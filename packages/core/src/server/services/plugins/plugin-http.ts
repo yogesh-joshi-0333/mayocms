@@ -15,10 +15,13 @@ function isPrivateIpv4(ip: string): boolean {
   const [a, b] = parts;
   if (a === 0) return true; // 0.0.0.0/8
   if (a === 10) return true; // 10.0.0.0/8
+  if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 (CGNAT)
   if (a === 127) return true; // 127.0.0.0/8 (loopback)
   if (a === 169 && b === 254) return true; // 169.254.0.0/16 (link-local)
   if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
   if (a === 192 && b === 168) return true; // 192.168.0.0/16
+  if (a === 198 && (b === 18 || b === 19)) return true; // 198.18.0.0/15 (benchmarking)
+  if (a >= 224) return true; // 224.0.0.0/4 (multicast), 240.0.0.0/4 (reserved), 255.255.255.255 (broadcast)
   return false;
 }
 
@@ -60,6 +63,8 @@ export function isPrivateOrReservedIp(rawIp: string): boolean {
       if ((firstVal & 0xfe00) === 0xfc00) return true;
       // fe80::/10 (Link-local IPv6: 0xfe80 - 0xfebf)
       if ((firstVal & 0xffc0) === 0xfe80) return true;
+      // ff00::/8 (Multicast IPv6: 0xff00 - 0xffff)
+      if ((firstVal & 0xff00) === 0xff00) return true;
     }
   }
 
