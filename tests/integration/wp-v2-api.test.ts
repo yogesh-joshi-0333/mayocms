@@ -233,4 +233,35 @@ describe('TASK 7: WordPress-Compatible REST API (/wp-json/wp/v2)', () => {
     });
     expect(res.status).toBe(403);
   });
+
+  it('scopes /wp/v2/users: users:manage sees all users+roles, others see only published authors without roles', async () => {
+    // Create a subscriber user with no published posts
+    await fetch(`${baseUrl}/api/v1/users`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({
+        username: 'silent-sub',
+        email: 'silent@example.com',
+        displayName: 'Silent Sub',
+        password: 'Password123!',
+        roleId: 'subscriber',
+      }),
+    });
+
+    // Admin with users:manage sees both admin and silent-sub WITH roles
+    const adminListRes = await fetch(`${baseUrl}/wp-json/wp/v2/users`, {
+      headers: { Cookie: adminCookie },
+    });
+    expect(adminListRes.status).toBe(200);
+    const adminList = (await adminListRes.json()) as Array<{ slug: string; roles?: string[] }>;
+    expect(adminList.some((u) => u.slug === 'silent-sub' && Array.isArray(u.roles))).toBe(true);
+
+    // Anonymous / non-users:manage only sees authors of published posts, WITHOUT roles
+    const anonListRes = await fetch(`${baseUrl}/wp-json/wp/v2/users`);
+    expect(anonListRes.status).toBe(200);
+    const anonList = (await anonListRes.json()) as Array<{ slug: string; roles?: unknown }>;
+    expect(anonList.some((u) => u.slug === 'admin')).toBe(true);
+    expect(anonList.some((u) => u.slug === 'silent-sub')).toBe(false);
+    expect(anonList.every((u) => u.roles === undefined)).toBe(true);
+  });
 });

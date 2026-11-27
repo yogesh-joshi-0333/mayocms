@@ -282,23 +282,59 @@ export function wpJsonRouter(): Router {
   });
 
   // Users
-  v2.get('/users', requireAuth(), (_req: Request, res: Response) => {
+  v2.get('/users', optionalAuth(), (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
+    const caller = req.userSession?.user;
+    const canManageUsers =
+      Boolean(caller) &&
+      (caller!.roleId === 'super-admin' || caller!.permissions.includes('users:manage'));
+
+    if (canManageUsers) {
+      const rows = db
+        .select({
+          id: users.id,
+          username: users.username,
+          displayName: users.displayName,
+          roleId: users.roleId,
+        })
+        .from(users)
+        .all();
+      res.status(200).json(
+        rows.map((u) => ({
+          id: u.id,
+          name: u.displayName,
+          slug: u.username,
+          roles: [u.roleId],
+        }))
+      );
+      return;
+    }
+
+    const publishedAuthorRows = db
+      .select({ authorId: posts.authorId })
+      .from(posts)
+      .where(eq(posts.status, 'published'))
+      .all();
+    const authorIds = [...new Set(publishedAuthorRows.map((r) => r.authorId))];
+    if (authorIds.length === 0) {
+      res.status(200).json([]);
+      return;
+    }
+
     const rows = db
       .select({
         id: users.id,
         username: users.username,
         displayName: users.displayName,
-        roleId: users.roleId,
       })
       .from(users)
+      .where(inArray(users.id, authorIds))
       .all();
     res.status(200).json(
       rows.map((u) => ({
         id: u.id,
         name: u.displayName,
         slug: u.username,
-        roles: [u.roleId],
       }))
     );
   });
