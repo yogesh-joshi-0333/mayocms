@@ -458,7 +458,10 @@ export async function activatePluginRuntime(
           void deactivatePluginRuntime(slug);
         },
       }
-    );
+    ).catch((err: unknown) => {
+      // PluginError so the admin sees why activation failed; the global handler masks plain 500s.
+      throw new PluginError('PLUGIN_INIT_FAILED', err instanceof Error ? err.message : String(err), 500);
+    });
     activePluginWorkers.set(plugin.manifest.slug, worker);
     return;
   }

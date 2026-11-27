@@ -4,7 +4,7 @@
  */
 
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, normalize, resolve } from 'node:path';
+import { dirname, normalize, resolve, sep } from 'node:path';
 import AdmZip from 'adm-zip';
 
 export class ZipSecurityError extends Error {
@@ -131,7 +131,7 @@ export function extractPackageZip(
       const destPath = resolve(targetDir, safeRel);
 
       // Strict Zip-Slip check
-      if (!destPath.startsWith(`${targetDir}/`) && destPath !== targetDir) {
+      if (!destPath.startsWith(targetDir + sep) && destPath !== targetDir) {
         throw new ZipSecurityError(
           'ZIP_SLIP_DETECTED',
           `Unsafe path detected in archive: ${entry.entryName}`

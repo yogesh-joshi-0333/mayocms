@@ -66,7 +66,7 @@ describe('TASK 7: WordPress-Compatible REST API (/wp-json/wp/v2)', () => {
     else process.env.MAYO_SITE_DIR = prevBaseDir;
     if (prevDbPath === undefined) delete process.env.DATABASE_PATH;
     else process.env.DATABASE_PATH = prevDbPath;
-    rmSync(tempBaseDir, { recursive: true, force: true });
+    rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('exposes /wp-json discovery index and /wp/v2/types & statuses', async () => {

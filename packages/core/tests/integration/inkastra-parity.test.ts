@@ -77,7 +77,7 @@ describe('Phase 9: Inkastra Full Parity Suite', () => {
     else process.env.MAYO_SITE_DIR = prevBaseDir;
     if (prevDbPath === undefined) delete process.env.DATABASE_PATH;
     else process.env.DATABASE_PATH = prevDbPath;
-    rmSync(tempBaseDir, { recursive: true, force: true });
+    rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('imports WordPress WXR XML posts, pages, and categories via POST /api/v1/tools/import', async () => {

@@ -79,7 +79,7 @@ describe('Phase 5 & Phase 6: Astro SSR Rendering, Route Cache, Plugins & Form Bu
     if (prevDbPath === undefined) delete process.env.DATABASE_PATH;
     else process.env.DATABASE_PATH = prevDbPath;
 
-    rmSync(tempBaseDir, { recursive: true, force: true });
+    rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('discovers form-builder plugin, creates form, embeds in published post, renders Astro SSR with cache & handles submissions', async () => {

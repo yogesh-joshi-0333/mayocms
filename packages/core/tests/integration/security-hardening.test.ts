@@ -84,7 +84,7 @@ describe('Phase 11: Strict Security & Anti-Hacking Verification Suite', () => {
     else process.env.MAYO_SITE_DIR = prevBaseDir;
     if (prevDbPath === undefined) delete process.env.DATABASE_PATH;
     else process.env.DATABASE_PATH = prevDbPath;
-    rmSync(tempBaseDir, { recursive: true, force: true });
+    rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('stores SHA-256 hashed session tokens in SQLite instead of plaintext tokens', async () => {

@@ -69,7 +69,7 @@ describe('TASK 8: Smaller Fixes (Symlink ZIP Rejection & CLI user:create)', () =
     else process.env.MAYO_SITE_DIR = prevBaseDir;
     if (prevDbPath === undefined) delete process.env.DATABASE_PATH;
     else process.env.DATABASE_PATH = prevDbPath;
-    rmSync(tempBaseDir, { recursive: true, force: true });
+    rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('rejects symlink entries inside uploaded plugin ZIP archives', async () => {

@@ -70,7 +70,7 @@ describe('Phase 2: Auth, RBAC, Settings & User Management APIs', () => {
     if (prevDbPath === undefined) delete process.env.DATABASE_PATH;
     else process.env.DATABASE_PATH = prevDbPath;
 
-    rmSync(tempBaseDir, { recursive: true, force: true });
+    rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('rejects unauthenticated /auth/me and invalid login credentials', async () => {
