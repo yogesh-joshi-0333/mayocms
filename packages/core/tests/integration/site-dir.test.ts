@@ -1,5 +1,7 @@
+import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import type { Server } from 'node:http';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -80,4 +82,62 @@ describe('PACKAGE_DIR & MAYO_SITE_DIR isolation', () => {
     const html = await homeRes.text();
     expect(html).toContain('External Site Test');
   });
+
+  it(
+    'CLI `mayo start` runs pending migrations automatically and starts the server',
+    async () => {
+    const cliSiteDir = mkdtempSync(join(tmpdir(), 'mayo-cli-start-'));
+    const freePort = await new Promise<number>((resolvePort, rejectPort) => {
+      const srv = createServer();
+      srv.listen(0, '127.0.0.1', () => {
+        const addr = srv.address();
+        const p = addr && typeof addr === 'object' ? addr.port : 0;
+        srv.close((err) => (err ? rejectPort(err) : resolvePort(p)));
+      });
+    });
+
+    const cliDist = join(PACKAGE_DIR, 'dist', 'server', 'cli.js');
+    const child = spawn(process.execPath, [cliDist, 'start'], {
+      cwd: cliSiteDir,
+      env: {
+        ...process.env,
+        MAYO_SITE_DIR: cliSiteDir,
+        HOST: '127.0.0.1',
+        PORT: String(freePort),
+        SITE_URL: `http://127.0.0.1:${freePort}`,
+        LOG_LEVEL: 'silent',
+      },
+      stdio: 'ignore',
+    });
+
+    try {
+      let statusOk = false;
+      for (let i = 0; i < 40; i++) {
+        try {
+          const res = await fetch(`http://127.0.0.1:${freePort}/api/v1/setup/health`);
+          if (res.status === 200) {
+            statusOk = true;
+            break;
+          }
+        } catch {
+          // Server still starting
+        }
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      expect(statusOk).toBe(true);
+      expect(existsSync(join(cliSiteDir, 'data', 'astro-press.db'))).toBe(true);
+    } finally {
+      child.kill('SIGTERM');
+      await new Promise<void>((resolveExit) => {
+        child.once('exit', () => resolveExit());
+        setTimeout(() => {
+          if (!child.killed) child.kill('SIGKILL');
+          resolveExit();
+        }, 1500);
+      });
+      rmSync(cliSiteDir, { recursive: true, force: true });
+    }
+  },
+  15000
+  );
 });

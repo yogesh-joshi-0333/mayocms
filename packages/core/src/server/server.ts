@@ -6,29 +6,38 @@
  * Related: TASK-101 in /var/www/html/plan/astro-press/implementation/phases.md
  */
 
-import { createServer } from 'node:http';
+import { createServer, type Server } from 'node:http';
 import { createApp } from './app.js';
 import { loadEnvConfig } from './config/env.js';
+import { getDatabase } from './db/client.js';
+import { runMigrations } from './db/migrate.js';
 import { createLogger } from './logger.js';
 import { startPostScheduler } from './services/content/scheduler.js';
 
-const env = loadEnvConfig();
-const PORT = env.PORT;
-const HOST = env.HOST;
+export async function startServer(): Promise<Server> {
+  const env = loadEnvConfig();
+  const PORT = env.PORT;
+  const HOST = env.HOST;
+  const logger = createLogger();
 
-const logger = createLogger();
-
-async function startServer(): Promise<void> {
   try {
+    const { db } = getDatabase(env.DATABASE_PATH);
+    runMigrations(db);
+
     const app = await createApp({ logger });
 
     const server = createServer(app);
     const stopScheduler = startPostScheduler();
 
-    server.listen(PORT, HOST, () => {
-      logger.info(`🚀 astro-press server running at http://${HOST}:${PORT}`);
-      logger.info(`   Site URL: ${env.SITE_URL}`);
-      logger.info(`   Environment: ${env.NODE_ENV}`);
+    await new Promise<void>((resolve) => {
+      server.listen(PORT, HOST, () => {
+        const addr = server.address();
+        const actualPort = addr && typeof addr === 'object' ? addr.port : PORT;
+        logger.info(`🚀 astro-press server running at http://${HOST}:${actualPort}`);
+        logger.info(`   Site URL: ${env.SITE_URL}`);
+        logger.info(`   Environment: ${env.NODE_ENV}`);
+        resolve();
+      });
     });
 
     // Graceful shutdown
@@ -59,10 +68,19 @@ async function startServer(): Promise<void> {
       logger.fatal({ err: error }, 'Uncaught exception — shutting down');
       process.exit(1);
     });
+
+    return server;
   } catch (error) {
     logger.fatal({ err: error }, 'Failed to start astro-press server');
     process.exit(1);
   }
 }
 
-startServer();
+const isDirectServerRun =
+  typeof process !== 'undefined' &&
+  Array.isArray(process.argv) &&
+  (process.argv[1]?.endsWith('server.js') || process.argv[1]?.endsWith('server.ts'));
+
+if (isDirectServerRun) {
+  void startServer();
+}

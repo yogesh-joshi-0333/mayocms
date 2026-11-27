@@ -10,12 +10,13 @@
  */
 
 import { randomBytes, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { getDatabase } from './db/client.js';
 import { runMigrations } from './db/migrate.js';
 import { customFieldDefinitions, customPostTypes, users } from './db/schema.js';
+import { startServer } from './server.js';
 import { hashPassword } from './services/auth/password.js';
 import { getSiteDir } from './config/paths.js';
 
@@ -38,8 +39,9 @@ export async function runCli(
 
   if (!command || command === '--help' || command === '-h') {
     return [
-      'astro-press CLI',
+      'mayo CLI',
       'Commands:',
+      '  start                                         Run pending migrations and start server',
       '  migrate                                       Run pending SQLite migrations',
       '  user:create <login> <email> [--role=<role>]   Create user with generated password',
       '  user:reset-password <username> <newPassword>  Reset a user password',
@@ -47,6 +49,13 @@ export async function runCli(
       '  scaffold:plugin <slug>                        Create a new plugin starter',
       '  generate:types                                Generate TS types for custom post types',
     ].join('\n');
+  }
+
+  if (command === 'start') {
+    if (options.baseDir) process.env.MAYO_SITE_DIR = options.baseDir;
+    if (options.dbPath) process.env.DATABASE_PATH = options.dbPath;
+    await startServer();
+    return 'Server started';
   }
 
   if (command === 'migrate') {
@@ -224,12 +233,21 @@ export async function runCli(
   throw new Error(`Unknown command '${command}'. Run --help for usage.`);
 }
 
-const isDirectExecution =
-  typeof process !== 'undefined' &&
-  Array.isArray(process.argv) &&
-  process.argv[1]?.endsWith('cli.js');
+const resolvedArgv1 =
+  typeof process !== 'undefined' && Array.isArray(process.argv) && process.argv[1]
+    ? (() => {
+        try {
+          return realpathSync(process.argv[1]);
+        } catch {
+          return process.argv[1];
+        }
+      })()
+    : '';
 
-if (isDirectExecution || process.argv[1]?.endsWith('cli.ts')) {
+const isDirectExecution =
+  resolvedArgv1.endsWith('cli.js') || resolvedArgv1.endsWith('cli.ts');
+
+if (isDirectExecution) {
   runCli(process.argv.slice(2))
     .then((output) => {
       console.log(output);
