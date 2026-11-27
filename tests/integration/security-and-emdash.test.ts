@@ -141,7 +141,7 @@ describe('Phase 10: Plugin/Theme Security Sandbox + EmDash Features (MCP, FTS5, 
         name: 'Safe Banner',
         version: '1.0.0',
         entry: 'index.cjs',
-        permissions: ['filters:html'],
+        permissions: ['hooks:wp_head'],
       }),
       'safe-banner/index.cjs': `module.exports = { register(ctx) { ctx.filters.on('wp_head', (h) => h + '<!-- safe-banner -->'); } };`,
     });
@@ -158,7 +158,8 @@ describe('Phase 10: Plugin/Theme Security Sandbox + EmDash Features (MCP, FTS5, 
 
     const toggleRes = await fetch(`${baseUrl}/api/v1/plugins/safe-banner/toggle`, {
       method: 'POST',
-      headers: { Cookie: adminCookie },
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ grantedPermissions: ['hooks:wp_head'] }),
     });
     expect(toggleRes.status).toBe(200);
 

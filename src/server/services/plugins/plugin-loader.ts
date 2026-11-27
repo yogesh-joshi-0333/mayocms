@@ -7,15 +7,17 @@
  * Related: TASK-602, FR-PLUGIN-001
  */
 
+import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Router } from 'express';
-import { eq } from 'drizzle-orm';
+import { eq, or } from 'drizzle-orm';
 import { z } from 'zod';
 import type { AstroPressDB } from '../../db/client.js';
-import { plugins, siteSettings } from '../../db/schema.js';
+import { plugins, posts, siteSettings } from '../../db/schema.js';
+import { validateManifestPermissions } from './plugin-permissions.js';
 import { extractPackageZip } from '../shared/zip-utils.js';
 import {
   activatePluginInWorkerSandbox,
@@ -184,6 +186,14 @@ export function installPluginFromZip(
       );
     }
 
+    const permCheck = validateManifestPermissions(parsed.data.permissions ?? []);
+    if (!permCheck.valid) {
+      throw new PluginError(
+        'INVALID_PLUGIN_PERMISSIONS',
+        `Unknown or disallowed permissions in plugin.json: ${permCheck.invalid.join(', ')}`
+      );
+    }
+
     parsedManifest = parsed.data;
     return join(customDir, parsed.data.slug);
   });
@@ -287,7 +297,8 @@ export async function deactivatePluginRuntime(
 export async function activatePluginRuntime(
   db: AstroPressDB,
   plugin: DiscoveredPlugin,
-  mountApiRouter: (prefix: string, router: Router) => void
+  mountApiRouter: (prefix: string, router: Router) => void,
+  grantedPermissions: string[] = plugin.manifest.permissions ?? []
 ): Promise<void> {
   await deactivatePluginRuntime(plugin.manifest.slug);
   const entryTs = join(plugin.directory, plugin.manifest.entry);
@@ -319,6 +330,13 @@ export async function activatePluginRuntime(
         403
       );
     }
+    const grantedSet = new Set(grantedPermissions);
+    const requirePerm = (perm: string) => {
+      if (!grantedSet.has(perm)) {
+        throw new Error(`Plugin "${plugin.manifest.slug}" lacks permission "${perm}".`);
+      }
+    };
+
     const worker = await activatePluginInWorkerSandbox(
       resolvedEntry,
       plugin.manifest.slug,
@@ -327,6 +345,90 @@ export async function activatePluginRuntime(
       trackedMount,
       {
         pluginDir: plugin.directory,
+        grantedPermissions,
+        apiHandler: async (method, args) => {
+          const slug = plugin.manifest.slug;
+          if (method === 'posts.list') {
+            if (!grantedSet.has('posts:read:all')) requirePerm('posts:read');
+            const rows = grantedSet.has('posts:read:all')
+              ? db.select({ id: posts.id, title: posts.title, slug: posts.slug, status: posts.status }).from(posts).limit(50).all()
+              : db.select({ id: posts.id, title: posts.title, slug: posts.slug, status: posts.status }).from(posts).where(eq(posts.status, 'published')).limit(50).all();
+            return rows;
+          }
+          if (method === 'posts.get') {
+            if (!grantedSet.has('posts:read:all')) requirePerm('posts:read');
+            const idOrSlug = String(args.idOrSlug ?? '');
+            const row = db.select().from(posts).where(or(eq(posts.id, idOrSlug), eq(posts.slug, idOrSlug))).get();
+            if (!row) return null;
+            if (row.status !== 'published' && !grantedSet.has('posts:read:all')) {
+              throw new Error(`Plugin "${slug}" lacks permission "posts:read:all".`);
+            }
+            return { id: row.id, title: row.title, slug: row.slug, status: row.status };
+          }
+          if (method === 'posts.create') {
+            requirePerm('posts:write');
+            const title = String(args.title ?? '').trim();
+            if (!title) throw new Error('title is required');
+            const id = randomUUID();
+            const nowIso = new Date().toISOString();
+            db.insert(posts)
+              .values({
+                id,
+                postTypeSlug: 'post',
+                title,
+                slug: title.toLowerCase().replace(/[^a-z0-9]+/g, '-') || `p-${Date.now()}`,
+                contentBlocks: '[]',
+                authorId: 'system',
+                status: 'draft',
+                createdAt: nowIso,
+                updatedAt: nowIso,
+              })
+              .run();
+            return { id, title, status: 'draft' };
+          }
+          if (method === 'options.get' || method === 'options.set') {
+            requirePerm('options:own');
+            const key = `plugin_${slug}_${String(args.key ?? '')}`;
+            if (method === 'options.get') {
+              return db.select().from(siteSettings).where(eq(siteSettings.key, key)).get()?.value ?? null;
+            }
+            const nowIso = new Date().toISOString();
+            db.insert(siteSettings)
+              .values({ key, value: String(args.value ?? ''), isPublic: false, updatedAt: nowIso })
+              .onConflictDoUpdate({ target: siteSettings.key, set: { value: String(args.value ?? ''), updatedAt: nowIso } })
+              .run();
+            return true;
+          }
+          if (method === 'options.readCore') {
+            const key = String(args.key ?? '');
+            requirePerm(`options:read:${key}`);
+            return db.select().from(siteSettings).where(eq(siteSettings.key, key)).get()?.value ?? null;
+          }
+          if (method === 'storage.get' || method === 'storage.set') {
+            requirePerm('storage');
+            const key = `storage_${slug}_${String(args.key ?? '')}`;
+            if (method === 'storage.get') {
+              return db.select().from(siteSettings).where(eq(siteSettings.key, key)).get()?.value ?? null;
+            }
+            const valStr = JSON.stringify(args.value ?? null);
+            if (valStr.length > 1024 * 1024) throw new Error('Plugin storage 1 MB limit exceeded.');
+            const nowIso = new Date().toISOString();
+            db.insert(siteSettings)
+              .values({ key, value: valStr, isPublic: false, updatedAt: nowIso })
+              .onConflictDoUpdate({ target: siteSettings.key, set: { value: valStr, updatedAt: nowIso } })
+              .run();
+            return true;
+          }
+          if (method === 'http.fetch') {
+            const urlStr = String(args.url ?? '');
+            const parsedUrl = new URL(urlStr);
+            if (parsedUrl.protocol !== 'https:') throw new Error('Only HTTPS requests are allowed.');
+            requirePerm(`http:fetch:${parsedUrl.host}`);
+            const resp = await fetch(urlStr);
+            return { status: resp.status, body: await resp.text() };
+          }
+          throw new Error(`Unknown plugin API method: ${method}`);
+        },
         onCrashAutoDeactivate: (slug, reason) => {
           db.update(plugins).set({ isActive: false }).where(eq(plugins.slug, slug)).run();
           const nowIso = new Date().toISOString();

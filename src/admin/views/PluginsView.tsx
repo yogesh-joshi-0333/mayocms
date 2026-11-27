@@ -18,6 +18,7 @@ interface PluginItem {
   isActive: boolean;
   sandboxed?: boolean;
   permissions?: string[];
+  permissionDescriptions?: Array<{ permission: string; description: string }>;
   security?: SecurityReport;
 }
 
@@ -30,6 +31,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [consentPlugin, setConsentPlugin] = useState<PluginItem | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadPlugins = useCallback(async () => {
@@ -57,11 +59,26 @@ export function PluginsView({ settings }: PluginsViewProps) {
     void loadPlugins();
   }, [loadPlugins]);
 
-  const handleToggle = async (slug: string) => {
-    const res = await fetch(`/api/v1/plugins/${slug}/toggle`, { method: 'POST' });
-    if (res.ok) {
-      await loadPlugins();
+  const handleToggle = async (plugin: PluginItem, approvedPermissions?: string[]) => {
+    if (!plugin.isActive && !plugin.isBuiltin && approvedPermissions === undefined) {
+      setConsentPlugin(plugin);
+      return;
     }
+    setError(null);
+    const res = await fetch(`/api/v1/plugins/${plugin.slug}/toggle`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        grantedPermissions: approvedPermissions ?? plugin.permissions ?? [],
+      }),
+    });
+    if (!res.ok) {
+      const json = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+      setError(json.error?.message ?? 'Failed to toggle plugin.');
+      return;
+    }
+    setConsentPlugin(null);
+    await loadPlugins();
   };
 
   const handleUploadZip = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -170,7 +187,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
                   ) : (
                     <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
                       <ShieldCheck className="w-3 h-3" />{' '}
-                      {plugin.isBuiltin ? 'Built-in · Trusted' : 'VM Sandboxed · No FS/Shell'}
+                      {plugin.isBuiltin ? 'Built-in · Trusted' : 'Process Sandboxed · Node Permissions'}
                     </span>
                   )}
                   {(plugin.permissions ?? []).map((perm) => (
@@ -187,7 +204,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={() => void handleToggle(plugin.slug)}
+                  onClick={() => void handleToggle(plugin)}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-white"
                   style={{
                     backgroundColor: plugin.isActive
@@ -211,6 +228,54 @@ export function PluginsView({ settings }: PluginsViewProps) {
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {consentPlugin && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <div className="max-w-md w-full rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl space-y-4">
+            <h2 className="text-lg font-bold text-slate-100">
+              Approve Permissions for {consentPlugin.name}
+            </h2>
+            <p className="text-xs text-slate-400">
+              This third-party plugin runs in an isolated process and requests the following
+              capabilities:
+            </p>
+            {(consentPlugin.permissionDescriptions ?? []).length === 0 ? (
+              <p className="text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-lg p-3">
+                No special permissions requested.
+              </p>
+            ) : (
+              <ul className="space-y-2 text-xs text-slate-200">
+                {(consentPlugin.permissionDescriptions ?? []).map((item) => (
+                  <li
+                    key={item.permission}
+                    className="p-2.5 rounded-lg bg-slate-950 border border-slate-800"
+                  >
+                    <p className="font-mono text-blue-300">{item.permission}</p>
+                    <p className="text-slate-400 mt-0.5">{item.description}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setConsentPlugin(null)}
+                className="px-4 py-2 rounded-lg text-xs text-slate-300 hover:bg-slate-800"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleToggle(consentPlugin, consentPlugin.permissions ?? [])}
+                className="px-4 py-2 rounded-lg text-xs font-semibold text-white"
+                style={{ backgroundColor: settings.primaryColor || '#3b82f6' }}
+              >
+                Approve &amp; Activate
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

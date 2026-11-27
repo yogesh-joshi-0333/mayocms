@@ -19,6 +19,16 @@ if (!entryPath) {
 const actionHandlers = new Map();
 const filterHandlers = new Map();
 const routeHandlers = [];
+const pendingApiCalls = new Map();
+let apiSeq = 1;
+
+function callHostApi(method, args) {
+  return new Promise((resolve, reject) => {
+    const id = apiSeq++;
+    pendingApiCalls.set(id, { resolve, reject });
+    process.send({ type: 'api_call', id, method, args });
+  });
+}
 
 const ctx = Object.freeze({
   hooks: Object.freeze({
@@ -60,6 +70,23 @@ const ctx = Object.freeze({
       routes: router && Array.isArray(router._routes) ? router._routes : [],
     });
   },
+  posts: Object.freeze({
+    list: (opts) => callHostApi('posts.list', opts || {}),
+    get: (idOrSlug) => callHostApi('posts.get', { idOrSlug }),
+    create: (data) => callHostApi('posts.create', data || {}),
+  }),
+  options: Object.freeze({
+    get: (key) => callHostApi('options.get', { key }),
+    set: (key, value) => callHostApi('options.set', { key, value }),
+    readCore: (key) => callHostApi('options.readCore', { key }),
+  }),
+  storage: Object.freeze({
+    get: (key) => callHostApi('storage.get', { key }),
+    set: (key, value) => callHostApi('storage.set', { key, value }),
+  }),
+  http: Object.freeze({
+    fetch: (url) => callHostApi('http.fetch', { url }),
+  }),
 });
 
 (async () => {
@@ -111,6 +138,15 @@ const ctx = Object.freeze({
 
 process.on('message', async (msg) => {
   if (!msg || typeof msg !== 'object') return;
+  if (msg.type === 'api_res') {
+    const entry = pendingApiCalls.get(msg.id);
+    if (entry) {
+      pendingApiCalls.delete(msg.id);
+      if (msg.error) entry.reject(new Error(msg.error));
+      else entry.resolve(msg.result);
+    }
+    return;
+  }
   try {
     if (msg.type === 'emit_hook') {
       for (const h of actionHandlers.get(msg.action) || []) {

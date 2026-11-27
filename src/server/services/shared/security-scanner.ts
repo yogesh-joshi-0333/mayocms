@@ -151,6 +151,8 @@ export interface SandboxedPluginHandle {
 
 export interface SandboxOptions {
   pluginDir: string;
+  grantedPermissions?: string[];
+  apiHandler?: (method: string, args: Record<string, unknown>) => Promise<unknown>;
   onCrashAutoDeactivate?: (pluginSlug: string, reason: string) => void;
   crashBackoffMs?: readonly number[];
   crashWindowMs?: number;
@@ -189,6 +191,10 @@ export async function activatePluginInWorkerSandbox(
   const pluginDir = resolve(options?.pluginDir ?? dirname(entryPath));
   const backoffSchedule = options?.crashBackoffMs ?? [500, 1000, 2000];
   const crashWindowMs = options?.crashWindowMs ?? 60_000;
+  const grantedSet = new Set(options?.grantedPermissions ?? []);
+
+  const denyPerm = (perm: string): Error =>
+    new Error(`Plugin "${pluginSlug}" lacks permission "${perm}".`);
 
   let currentChild: ChildProcess | null = null;
   let intentionallyStopped = false;
@@ -256,6 +262,15 @@ export async function activatePluginInWorkerSandbox(
           }
         } else if (msg.type === 'register_hook' && !isRestart) {
           const action = String(msg.action);
+          if (!grantedSet.has(`hooks:${action}`)) {
+            if (!settled) {
+              settled = true;
+              clearTimeout(initTimer);
+              if (!child.killed) child.kill('SIGKILL');
+              rejectReady(denyPerm(`hooks:${action}`));
+            }
+            return;
+          }
           hooks.on(
             action,
             async (payload: unknown) => {
@@ -266,6 +281,15 @@ export async function activatePluginInWorkerSandbox(
           );
         } else if (msg.type === 'register_filter' && !isRestart) {
           const name = String(msg.name);
+          if (!grantedSet.has(`hooks:${name}`)) {
+            if (!settled) {
+              settled = true;
+              clearTimeout(initTimer);
+              if (!child.killed) child.kill('SIGKILL');
+              rejectReady(denyPerm(`hooks:${name}`));
+            }
+            return;
+          }
           filters.on(
             name,
             async (value: unknown, context?: unknown) => {
@@ -275,6 +299,15 @@ export async function activatePluginInWorkerSandbox(
             pluginSlug
           );
         } else if (msg.type === 'mount_router' && mountApiRouter && !isRestart) {
+          if (!grantedSet.has('rest:register')) {
+            if (!settled) {
+              settled = true;
+              clearTimeout(initTimer);
+              if (!child.killed) child.kill('SIGKILL');
+              rejectReady(denyPerm('rest:register'));
+            }
+            return;
+          }
           const prefix = String(msg.prefix);
           const routes = (msg.routes as Array<{ method: string; path: string; idx: number }>) ?? [];
           const subRouter = Router();
@@ -308,6 +341,25 @@ export async function activatePluginInWorkerSandbox(
             }
           }
           mountApiRouter(prefix, subRouter);
+        } else if (msg.type === 'api_call') {
+          const apiId = Number(msg.id);
+          const method = String(msg.method ?? '');
+          const args = (msg.args ?? {}) as Record<string, unknown>;
+          Promise.resolve()
+            .then(async () => {
+              if (!options?.apiHandler) {
+                throw new Error('Core plugin API handler not configured.');
+              }
+              return await options.apiHandler(method, args);
+            })
+            .then((result) => child.send({ type: 'api_res', id: apiId, result }))
+            .catch((err) =>
+              child.send({
+                type: 'api_res',
+                id: apiId,
+                error: err instanceof Error ? err.message : String(err),
+              })
+            );
         } else if (msg.type === 'rpc_res') {
           const entry = pending.get(Number(msg.id));
           if (entry) {

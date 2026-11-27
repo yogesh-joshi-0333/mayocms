@@ -151,6 +151,7 @@ describe('Phase 7: WordPress-Style Theme & Plugin ZIP Upload + Hot-Swap', () => 
           version: '1.0.0',
           entry: 'index.cjs',
           apiPrefix: '/hello',
+          permissions: ['rest:register'],
         })
       )
     );
@@ -179,10 +180,11 @@ describe('Phase 7: WordPress-Style Theme & Plugin ZIP Upload + Hot-Swap', () => 
     });
     expect(uploadRes.status).toBe(201);
 
-    // Activate plugin
+    // Activate plugin with explicit consent
     const toggleRes = await fetch(`${baseUrl}/api/v1/plugins/hello-world/toggle`, {
       method: 'POST',
-      headers: { Cookie: adminCookie },
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ grantedPermissions: ['rest:register'] }),
     });
     expect(toggleRes.status).toBe(200);
 

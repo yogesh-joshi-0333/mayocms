@@ -21,6 +21,10 @@ import {
   syncPluginsWithDatabase,
 } from '../services/plugins/plugin-loader.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
+import {
+  describePermissionPlainEnglish,
+  permissionSetsMatch,
+} from '../services/plugins/plugin-permissions.js';
 import { ZipSecurityError } from '../services/shared/zip-utils.js';
 
 function getBaseDir(): string {
@@ -92,6 +96,10 @@ export function pluginsRouter(): Router {
       isActive: p.isActive,
       sandboxed: p.sandboxed,
       permissions: p.manifest.permissions ?? [],
+      permissionDescriptions: (p.manifest.permissions ?? []).map((perm) => ({
+        permission: perm,
+        description: describePermissionPlainEnglish(perm),
+      })),
       security: p.security,
       adminPath: p.manifest.adminPath ?? null,
     }));
@@ -174,12 +182,30 @@ export function pluginsRouter(): Router {
         }
 
         const nextState = !target.isActive;
-        db.update(plugins).set({ isActive: nextState }).where(eq(plugins.slug, slug)).run();
+        const declaredPermissions = target.manifest.permissions ?? [];
 
         if (nextState && !target.isBuiltin) {
-          await activatePluginRuntime(db, target, (prefix, subRouter) => {
-            mountedPluginRouters.set(prefix, subRouter);
-          });
+          const granted = req.body?.grantedPermissions as unknown;
+          if (!Array.isArray(granted) || !permissionSetsMatch(granted.map(String), declaredPermissions)) {
+            res.status(400).json({
+              success: false,
+              error: {
+                code: 'PERMISSION_CONSENT_REQUIRED',
+                message: 'Activation requires grantedPermissions matching the plugin manifest permissions.',
+                httpStatus: 400,
+              },
+              meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+            });
+            return;
+          }
+          await activatePluginRuntime(
+            db,
+            target,
+            (prefix, subRouter) => {
+              mountedPluginRouters.set(prefix, subRouter);
+            },
+            granted.map(String)
+          );
         } else if (!nextState) {
           await deactivatePluginRuntime(slug, (prefix) => {
             mountedPluginRouters.delete(prefix);
@@ -188,6 +214,8 @@ export function pluginsRouter(): Router {
             mountedPluginRouters.delete(target.manifest.apiPrefix);
           }
         }
+
+        db.update(plugins).set({ isActive: nextState }).where(eq(plugins.slug, slug)).run();
 
         void pluginEngine.hooks.emit(nextState ? 'activated_plugin' : 'deactivated_plugin', {
           slug,

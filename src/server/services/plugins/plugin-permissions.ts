@@ -1,0 +1,78 @@
+/**
+ * @module services/plugins/plugin-permissions.ts
+ * @description Plugin capability catalogue, manifest validator, and plain-English descriptions
+ * per /var/www/html/plan/inkastra/knowledge/security-standards.md §6.
+ */
+
+const EXACT_PERMISSIONS = new Set([
+  'posts:read',
+  'posts:read:all',
+  'posts:write',
+  'terms:read',
+  'terms:write',
+  'users:read',
+  'options:own',
+  'storage',
+  'rest:register',
+  'admin:page',
+]);
+
+export function isValidPluginPermission(perm: string): boolean {
+  if (EXACT_PERMISSIONS.has(perm)) return true;
+
+  if (perm.startsWith('hooks:')) {
+    const hookName = perm.slice('hooks:'.length);
+    if (!hookName || hookName === '*') return false;
+    return /^[a-z0-9_]+$/.test(hookName);
+  }
+
+  if (perm.startsWith('options:read:')) {
+    const optName = perm.slice('options:read:'.length);
+    return /^[a-z0-9_.-]+$/i.test(optName);
+  }
+
+  if (perm.startsWith('http:fetch:')) {
+    const host = perm.slice('http:fetch:'.length);
+    if (!host || host.includes('*')) return false;
+    return /^[a-z0-9.-]+(?::\d+)?$/i.test(host);
+  }
+
+  return false;
+}
+
+export function validateManifestPermissions(permissions: string[]): {
+  valid: boolean;
+  invalid: string[];
+} {
+  const invalid = permissions.filter((p) => !isValidPluginPermission(p));
+  return { valid: invalid.length === 0, invalid };
+}
+
+export function permissionSetsMatch(granted: string[], declared: string[]): boolean {
+  const gSet = new Set(granted);
+  const dSet = new Set(declared);
+  if (gSet.size !== dSet.size) return false;
+  for (const item of dSet) {
+    if (!gSet.has(item)) return false;
+  }
+  return true;
+}
+
+export function describePermissionPlainEnglish(perm: string): string {
+  if (perm.startsWith('hooks:')) {
+    return `Listen to or filter the "${perm.slice(6)}" lifecycle hook`;
+  }
+  if (perm === 'posts:read') return 'Read published posts and pages';
+  if (perm === 'posts:read:all') return 'Read all posts and pages including drafts and private content';
+  if (perm === 'posts:write') return 'Create, update, and delete posts and pages';
+  if (perm === 'terms:read') return 'Read categories and tags';
+  if (perm === 'terms:write') return 'Create and modify categories and tags';
+  if (perm === 'users:read') return 'Read basic user profiles (never emails or passwords)';
+  if (perm === 'options:own') return 'Read and write settings scoped to this plugin';
+  if (perm.startsWith('options:read:')) return `Read core site option "${perm.slice(13)}"`;
+  if (perm === 'storage') return 'Store plugin key/value data (up to 1 MB)';
+  if (perm === 'rest:register') return 'Register custom REST API routes under its plugin prefix';
+  if (perm.startsWith('http:fetch:')) return `Make outbound HTTPS requests to "${perm.slice(11)}"`;
+  if (perm === 'admin:page') return 'Add a custom admin page';
+  return perm;
+}

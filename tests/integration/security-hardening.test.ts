@@ -219,7 +219,8 @@ describe('Phase 11: Strict Security & Anti-Hacking Verification Suite', () => {
 
     const t1 = await fetch(`${baseUrl}/api/v1/plugins/bypass-try/toggle`, {
       method: 'POST',
-      headers: { Cookie: superAdminCookie },
+      headers: { 'Content-Type': 'application/json', Cookie: superAdminCookie },
+      body: JSON.stringify({ grantedPermissions: [] }),
     });
     // Worker rejects with Sandbox Security Violation
     expect(t1.status).toBe(500);
@@ -231,6 +232,7 @@ describe('Phase 11: Strict Security & Anti-Hacking Verification Suite', () => {
         name: 'Loop Plugin',
         version: '1.0.0',
         entry: 'index.cjs',
+        permissions: ['hooks:wp_head'],
       }),
       'loop-plugin/index.cjs': `
         module.exports = {
@@ -256,7 +258,8 @@ describe('Phase 11: Strict Security & Anti-Hacking Verification Suite', () => {
       (
         await fetch(`${baseUrl}/api/v1/plugins/loop-plugin/toggle`, {
           method: 'POST',
-          headers: { Cookie: superAdminCookie },
+          headers: { 'Content-Type': 'application/json', Cookie: superAdminCookie },
+          body: JSON.stringify({ grantedPermissions: ['hooks:wp_head'] }),
         })
       ).status
     ).toBe(200);
@@ -276,6 +279,7 @@ describe('Phase 11: Strict Security & Anti-Hacking Verification Suite', () => {
         name: 'Escape Try',
         version: '1.0.0',
         entry: 'index.cjs',
+        permissions: ['hooks:wp_head'],
       }),
       'escape-try/index.cjs': `
         module.exports = {
@@ -309,7 +313,8 @@ describe('Phase 11: Strict Security & Anti-Hacking Verification Suite', () => {
 
     const t3 = await fetch(`${baseUrl}/api/v1/plugins/escape-try/toggle`, {
       method: 'POST',
-      headers: { Cookie: superAdminCookie },
+      headers: { 'Content-Type': 'application/json', Cookie: superAdminCookie },
+      body: JSON.stringify({ grantedPermissions: ['hooks:wp_head'] }),
     });
     expect(t3.status).toBe(200);
     // Proves every single attempt (DB read, .env read, child_process spawn) threw ERR_ACCESS_DENIED
@@ -327,6 +332,7 @@ describe('Phase 11: Strict Security & Anti-Hacking Verification Suite', () => {
         name: 'Clean Toggle',
         version: '1.0.0',
         entry: 'index.cjs',
+        permissions: ['hooks:wp_head', 'rest:register'],
       }),
       'clean-toggle/index.cjs': `
         module.exports = {
@@ -356,7 +362,8 @@ describe('Phase 11: Strict Security & Anti-Hacking Verification Suite', () => {
       (
         await fetch(`${baseUrl}/api/v1/plugins/clean-toggle/toggle`, {
           method: 'POST',
-          headers: { Cookie: superAdminCookie },
+          headers: { 'Content-Type': 'application/json', Cookie: superAdminCookie },
+          body: JSON.stringify({ grantedPermissions: ['hooks:wp_head', 'rest:register'] }),
         })
       ).status
     ).toBe(200);
@@ -372,7 +379,7 @@ describe('Phase 11: Strict Security & Anti-Hacking Verification Suite', () => {
       (
         await fetch(`${baseUrl}/api/v1/plugins/clean-toggle/toggle`, {
           method: 'POST',
-          headers: { Cookie: superAdminCookie },
+          headers: { 'Content-Type': 'application/json', Cookie: superAdminCookie },
         })
       ).status
     ).toBe(200);
@@ -392,7 +399,8 @@ describe('Phase 11: Strict Security & Anti-Hacking Verification Suite', () => {
       (
         await fetch(`${baseUrl}/api/v1/plugins/clean-toggle/toggle`, {
           method: 'POST',
-          headers: { Cookie: superAdminCookie },
+          headers: { 'Content-Type': 'application/json', Cookie: superAdminCookie },
+          body: JSON.stringify({ grantedPermissions: ['hooks:wp_head', 'rest:register'] }),
         })
       ).status
     ).toBe(200);
