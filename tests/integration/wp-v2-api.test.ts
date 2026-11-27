@@ -288,4 +288,73 @@ describe('TASK 7: WordPress-Compatible REST API (/wp-json/wp/v2)', () => {
     expect(p2.status).toBe(200);
     expect(p2.headers.get('Link')).toContain('rel="prev"');
   });
+
+  it('exposes integer wp_id as id across wp/v2 endpoints, accepts integer IDs in URLs, and keeps UUIDs in /api/v1', async () => {
+    const createPostRes = await fetch(`${baseUrl}/wp-json/wp/v2/posts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({
+        title: 'WP Integer ID Post',
+        content: 'Testing integer wp_id',
+        status: 'publish',
+      }),
+    });
+    expect(createPostRes.status).toBe(201);
+    const createdPost = (await createPostRes.json()) as { id: unknown; author: unknown };
+    expect(typeof createdPost.id).toBe('number');
+    expect(Number.isInteger(createdPost.id)).toBe(true);
+    expect(typeof createdPost.author).toBe('number');
+
+    // GET / PATCH / DELETE using integer wp_id
+    const getByWpId = await fetch(`${baseUrl}/wp-json/wp/v2/posts/${createdPost.id}`);
+    expect(getByWpId.status).toBe(200);
+    expect(((await getByWpId.json()) as { id: number }).id).toBe(createdPost.id);
+
+    const patchByWpId = await fetch(`${baseUrl}/wp-json/wp/v2/posts/${createdPost.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ title: 'WP Integer ID Post Updated' }),
+    });
+    expect(patchByWpId.status).toBe(200);
+    expect(((await patchByWpId.json()) as { title: { rendered: string } }).title.rendered).toBe(
+      'WP Integer ID Post Updated'
+    );
+
+    const deleteByWpId = await fetch(`${baseUrl}/wp-json/wp/v2/posts/${createdPost.id}`, {
+      method: 'DELETE',
+      headers: { Cookie: adminCookie },
+    });
+    expect(deleteByWpId.status).toBe(200);
+
+    // Every wp/v2 resource collection & /users/me returns numeric integer IDs
+    const endpoints = ['/posts', '/pages', '/categories', '/tags', '/media', '/users'];
+    for (const ep of endpoints) {
+      const res = await fetch(`${baseUrl}/wp-json/wp/v2${ep}`, {
+        headers: { Cookie: adminCookie },
+      });
+      expect(res.status).toBe(200);
+      const items = (await res.json()) as Array<{ id: unknown }>;
+      for (const item of items) {
+        expect(typeof item.id).toBe('number');
+        expect(Number.isInteger(item.id)).toBe(true);
+      }
+    }
+
+    const meRes = await fetch(`${baseUrl}/wp-json/wp/v2/users/me`, {
+      headers: { Cookie: adminCookie },
+    });
+    expect(meRes.status).toBe(200);
+    expect(typeof ((await meRes.json()) as { id: unknown }).id).toBe('number');
+
+    // /api/v1 still returns UUID strings
+    const v1Res = await fetch(`${baseUrl}/api/v1/content/post`, {
+      headers: { Cookie: adminCookie },
+    });
+    expect(v1Res.status).toBe(200);
+    const v1Body = (await v1Res.json()) as { data: { items: Array<{ id: unknown }> } };
+    const v1Items = v1Body.data.items;
+    expect(v1Items.length).toBeGreaterThan(0);
+    expect(typeof v1Items[0].id).toBe('string');
+    expect(String(v1Items[0].id)).toMatch(/^[0-9a-f-]{36}$/i);
+  });
 });

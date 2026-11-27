@@ -134,8 +134,11 @@ async function formatWpPost(
     siteUrl: string;
     context?: string;
     embed?: boolean;
-    authorRow?: { id: string; displayName: string; username: string };
-    termRows?: Array<{ id: string; taxonomySlug: string; name: string; slug: string }>;
+    authorRow?: { id: string; wpId: number | null; displayName: string; username: string };
+    authorWpId?: number;
+    featuredMediaWpId?: number;
+    parentWpId?: number;
+    termRows?: Array<{ id: string; wpId: number | null; taxonomySlug: string; name: string; slug: string }>;
   }
 ): Promise<Record<string, unknown>> {
   const iso = row.publishedAt ?? row.createdAt;
@@ -147,10 +150,10 @@ async function formatWpPost(
 
   const categories = (options.termRows ?? [])
     .filter((t) => t.taxonomySlug === 'category')
-    .map((t) => t.id);
+    .map((t) => t.wpId ?? 0);
   const tags = (options.termRows ?? [])
     .filter((t) => t.taxonomySlug === 'post_tag')
-    .map((t) => t.id);
+    .map((t) => t.wpId ?? 0);
 
   let renderedTitle = row.title;
   let renderedContent = blocksToHtml(row.contentBlocks);
@@ -175,7 +178,7 @@ async function formatWpPost(
   }
 
   const base: Record<string, unknown> = {
-    id: row.id,
+    id: row.wpId ?? 0,
     date: iso,
     date_gmt: iso,
     modified: row.updatedAt,
@@ -196,9 +199,9 @@ async function formatWpPost(
       options.context === 'edit'
         ? { rendered: renderedExcerpt, raw: row.excerpt ?? '', protected: false }
         : { rendered: renderedExcerpt, protected: false },
-    author: row.authorId,
-    featured_media: row.featuredImageId ?? 0,
-    parent: row.parentId ?? 0,
+    author: options.authorWpId ?? options.authorRow?.wpId ?? 0,
+    featured_media: options.featuredMediaWpId ?? 0,
+    parent: options.parentWpId ?? 0,
     sticky: Boolean(row.isSticky),
     categories,
     tags,
@@ -208,14 +211,14 @@ async function formatWpPost(
     base._embedded = {
       author: [
         {
-          id: options.authorRow.id,
+          id: options.authorRow.wpId ?? 0,
           name: options.authorRow.displayName,
           slug: options.authorRow.username,
         },
       ],
       'wp:term': [
         (options.termRows ?? []).map((t) => ({
-          id: t.id,
+          id: t.wpId ?? 0,
           name: t.name,
           slug: t.slug,
           taxonomy: t.taxonomySlug,
@@ -292,7 +295,7 @@ export function wpJsonRouter(): Router {
     if (canManageUsers) {
       const rows = db
         .select({
-          id: users.id,
+          wpId: users.wpId,
           username: users.username,
           displayName: users.displayName,
           roleId: users.roleId,
@@ -301,7 +304,7 @@ export function wpJsonRouter(): Router {
         .all();
       res.status(200).json(
         rows.map((u) => ({
-          id: u.id,
+          id: u.wpId ?? 0,
           name: u.displayName,
           slug: u.username,
           roles: [u.roleId],
@@ -323,7 +326,7 @@ export function wpJsonRouter(): Router {
 
     const rows = db
       .select({
-        id: users.id,
+        wpId: users.wpId,
         username: users.username,
         displayName: users.displayName,
       })
@@ -332,7 +335,7 @@ export function wpJsonRouter(): Router {
       .all();
     res.status(200).json(
       rows.map((u) => ({
-        id: u.id,
+        id: u.wpId ?? 0,
         name: u.displayName,
         slug: u.username,
       }))
@@ -341,8 +344,10 @@ export function wpJsonRouter(): Router {
 
   v2.get('/users/me', requireAuth(), (req: Request, res: Response) => {
     const u = req.userSession!.user;
+    const { db } = getDatabase(getDbPath());
+    const userRow = db.select({ wpId: users.wpId }).from(users).where(eq(users.id, u.id)).get();
     res.status(200).json({
-      id: u.id,
+      id: userRow?.wpId ?? 0,
       username: u.username,
       name: u.displayName,
       slug: u.username,
@@ -463,16 +468,27 @@ export function wpJsonRouter(): Router {
         res.setHeader('Link', links.join(', '));
       }
 
+      const parentIds = [...new Set(rows.map((t) => t.parentId).filter((p): p is string => Boolean(p)))];
+      const parentRows =
+        parentIds.length > 0
+          ? db
+              .select({ id: terms.id, wpId: terms.wpId })
+              .from(terms)
+              .where(inArray(terms.id, parentIds))
+              .all()
+          : [];
+      const parentWpMap = new Map(parentRows.map((p) => [p.id, p.wpId ?? 0]));
+
       res.setHeader('X-WP-Total', String(total));
       res.setHeader('X-WP-TotalPages', String(totalPages));
       res.status(200).json(
         rows.map((t) => ({
-          id: t.id,
+          id: t.wpId ?? 0,
           name: t.name,
           slug: t.slug,
           description: t.description ?? '',
           taxonomy: taxonomySlug,
-          parent: t.parentId ?? 0,
+          parent: t.parentId ? (parentWpMap.get(t.parentId) ?? 0) : 0,
         }))
       );
     });
@@ -488,6 +504,17 @@ export function wpJsonRouter(): Router {
           ? req.body.slug.trim()
           : name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || `term-${Date.now()}`;
       const { db } = getDatabase(getDbPath());
+      let resolvedParentId: string | null = null;
+      if (typeof req.body?.parent === 'number' && req.body.parent > 0) {
+        resolvedParentId =
+          db.select({ id: terms.id }).from(terms).where(eq(terms.wpId, req.body.parent)).get()?.id ?? null;
+      } else if (typeof req.body?.parent === 'string' && req.body.parent.trim()) {
+        const rawParent = req.body.parent.trim();
+        resolvedParentId = /^\d+$/.test(rawParent)
+          ? (db.select({ id: terms.id }).from(terms).where(eq(terms.wpId, Number(rawParent))).get()?.id ?? null)
+          : rawParent;
+      }
+
       const id = randomUUID();
       db.insert(terms)
         .values({
@@ -496,10 +523,11 @@ export function wpJsonRouter(): Router {
           name,
           slug,
           description: typeof req.body?.description === 'string' ? req.body.description : null,
-          parentId: typeof req.body?.parent === 'string' ? req.body.parent : null,
+          parentId: resolvedParentId,
         })
         .run();
-      res.status(201).json({ id, name, slug, taxonomy: taxonomySlug });
+      const created = db.select().from(terms).where(eq(terms.id, id)).get()!;
+      res.status(201).json({ id: created.wpId ?? 0, name, slug, taxonomy: taxonomySlug });
     });
   };
   mountTaxonomy('categories', 'category');
@@ -513,7 +541,7 @@ export function wpJsonRouter(): Router {
     res.setHeader('X-WP-TotalPages', '1');
     res.status(200).json(
       rows.map((m) => ({
-        id: m.id,
+        id: m.wpId ?? 0,
         date: m.createdAt,
         slug: m.fileName,
         title: { rendered: m.originalName },
@@ -546,8 +574,13 @@ export function wpJsonRouter(): Router {
           uploadedBy: req.userSession!.user.id,
           uploadsDir: getUploadsDir(),
         });
+        const mediaRow = db
+          .select({ wpId: mediaAssets.wpId })
+          .from(mediaAssets)
+          .where(eq(mediaAssets.id, asset.id))
+          .get();
         res.status(201).json({
-          id: asset.id,
+          id: mediaRow?.wpId ?? 0,
           date: asset.createdAt,
           slug: asset.fileName,
           title: { rendered: asset.originalName },
@@ -616,6 +649,7 @@ export function wpJsonRouter(): Router {
               .select({
                 postId: postTerms.postId,
                 id: terms.id,
+                wpId: terms.wpId,
                 taxonomySlug: terms.taxonomySlug,
                 name: terms.name,
                 slug: terms.slug,
@@ -630,12 +664,39 @@ export function wpJsonRouter(): Router {
       const authorRows =
         authorIds.length > 0
           ? db
-              .select({ id: users.id, displayName: users.displayName, username: users.username })
+              .select({
+                id: users.id,
+                wpId: users.wpId,
+                displayName: users.displayName,
+                username: users.username,
+              })
               .from(users)
               .where(inArray(users.id, authorIds))
               .all()
           : [];
       const authorMap = new Map(authorRows.map((a) => [a.id, a]));
+
+      const mediaIds = [...new Set(rows.map((r) => r.featuredImageId).filter((m): m is string => Boolean(m)))];
+      const mediaRows =
+        mediaIds.length > 0
+          ? db
+              .select({ id: mediaAssets.id, wpId: mediaAssets.wpId })
+              .from(mediaAssets)
+              .where(inArray(mediaAssets.id, mediaIds))
+              .all()
+          : [];
+      const mediaWpMap = new Map(mediaRows.map((m) => [m.id, m.wpId ?? 0]));
+
+      const parentPostIds = [...new Set(rows.map((r) => r.parentId).filter((p): p is string => Boolean(p)))];
+      const parentPostRows =
+        parentPostIds.length > 0
+          ? db
+              .select({ id: posts.id, wpId: posts.wpId })
+              .from(posts)
+              .where(inArray(posts.id, parentPostIds))
+              .all()
+          : [];
+      const parentWpMap = new Map(parentPostRows.map((p) => [p.id, p.wpId ?? 0]));
 
       const formatted = await Promise.all(
         rows.map(async (r) => {
@@ -644,6 +705,8 @@ export function wpJsonRouter(): Router {
             context,
             embed,
             authorRow: authorMap.get(r.authorId),
+            featuredMediaWpId: r.featuredImageId ? (mediaWpMap.get(r.featuredImageId) ?? 0) : 0,
+            parentWpId: r.parentId ? (parentWpMap.get(r.parentId) ?? 0) : 0,
             termRows: termRowsAll.filter((t) => t.postId === r.id),
           });
           return applyFieldsFilter(item, req.query._fields);
@@ -655,17 +718,24 @@ export function wpJsonRouter(): Router {
       res.status(200).json(formatted);
     });
 
+    const findPostByParam = (db: ReturnType<typeof getDatabase>['db'], rawId: string, allowSlug: boolean) => {
+      const idCondition = /^\d+$/.test(rawId)
+        ? or(eq(posts.wpId, Number(rawId)), eq(posts.id, rawId), ...(allowSlug ? [eq(posts.slug, rawId)] : []))
+        : or(eq(posts.id, rawId), ...(allowSlug ? [eq(posts.slug, rawId)] : []));
+      return db
+        .select()
+        .from(posts)
+        .where(and(eq(posts.postTypeSlug, postTypeSlug), idCondition))
+        .get();
+    };
+
     v2.get(`/${restBase}/:id`, optionalAuth(), async (req: Request, res: Response) => {
       const { db } = getDatabase(getDbPath());
       const idOrSlug = String(req.params.id);
       const context = req.query.context === 'edit' ? 'edit' : 'view';
       const embed = req.query._embed !== undefined;
 
-      const row = db
-        .select()
-        .from(posts)
-        .where(and(eq(posts.postTypeSlug, postTypeSlug), or(eq(posts.id, idOrSlug), eq(posts.slug, idOrSlug))))
-        .get();
+      const row = findPostByParam(db, idOrSlug, true);
 
       if (!row) {
         wpError(res, 404, 'rest_post_invalid_id', 'Invalid post ID.');
@@ -686,13 +756,19 @@ export function wpJsonRouter(): Router {
         db.select().from(siteSettings).where(eq(siteSettings.key, 'site_url')).get()?.value ??
         'http://localhost:4444';
       const authorRow = db
-        .select({ id: users.id, displayName: users.displayName, username: users.username })
+        .select({
+          id: users.id,
+          wpId: users.wpId,
+          displayName: users.displayName,
+          username: users.username,
+        })
         .from(users)
         .where(eq(users.id, row.authorId))
         .get();
       const termRows = db
         .select({
           id: terms.id,
+          wpId: terms.wpId,
           taxonomySlug: terms.taxonomySlug,
           name: terms.name,
           slug: terms.slug,
@@ -701,8 +777,26 @@ export function wpJsonRouter(): Router {
         .innerJoin(terms, eq(postTerms.termId, terms.id))
         .where(eq(postTerms.postId, row.id))
         .all();
+      const featuredMediaWpId = row.featuredImageId
+        ? (db
+            .select({ wpId: mediaAssets.wpId })
+            .from(mediaAssets)
+            .where(eq(mediaAssets.id, row.featuredImageId))
+            .get()?.wpId ?? 0)
+        : 0;
+      const parentWpId = row.parentId
+        ? (db.select({ wpId: posts.wpId }).from(posts).where(eq(posts.id, row.parentId)).get()?.wpId ?? 0)
+        : 0;
 
-      const item = await formatWpPost(row, { siteUrl, context, embed, authorRow, termRows });
+      const item = await formatWpPost(row, {
+        siteUrl,
+        context,
+        embed,
+        authorRow,
+        featuredMediaWpId,
+        parentWpId,
+        termRows,
+      });
       res.status(200).json(applyFieldsFilter(item, req.query._fields));
     });
 
@@ -746,6 +840,17 @@ export function wpJsonRouter(): Router {
             ? body.excerpt
             : null;
 
+      let resolvedParentId: string | null = null;
+      if (typeof body.parent === 'number' && body.parent > 0) {
+        resolvedParentId =
+          db.select({ id: posts.id }).from(posts).where(eq(posts.wpId, body.parent)).get()?.id ?? null;
+      } else if (typeof body.parent === 'string' && body.parent.trim()) {
+        const rawParent = body.parent.trim();
+        resolvedParentId = /^\d+$/.test(rawParent)
+          ? (db.select({ id: posts.id }).from(posts).where(eq(posts.wpId, Number(rawParent))).get()?.id ?? null)
+          : rawParent;
+      }
+
       db.insert(posts)
         .values({
           id,
@@ -754,7 +859,7 @@ export function wpJsonRouter(): Router {
           slug: slugBase,
           excerpt,
           contentBlocks: JSON.stringify(blocks),
-          parentId: typeof body.parent === 'string' ? body.parent : null,
+          parentId: resolvedParentId,
           isSticky: Boolean(body.sticky),
           authorId: user.id,
           status,
@@ -765,14 +870,33 @@ export function wpJsonRouter(): Router {
         })
         .run();
 
+      const resolveTermUuid = (raw: unknown): string | null => {
+        if (typeof raw === 'number' && raw > 0) {
+          return db.select({ id: terms.id }).from(terms).where(eq(terms.wpId, raw)).get()?.id ?? null;
+        }
+        if (typeof raw === 'string' && raw.trim()) {
+          const s = raw.trim();
+          return /^\d+$/.test(s)
+            ? (db.select({ id: terms.id }).from(terms).where(eq(terms.wpId, Number(s))).get()?.id ?? null)
+            : s;
+        }
+        return null;
+      };
+
       if (Array.isArray(body.categories)) {
         for (const catId of body.categories) {
-          db.insert(postTerms).values({ postId: id, termId: String(catId) }).onConflictDoNothing().run();
+          const termUuid = resolveTermUuid(catId);
+          if (termUuid) {
+            db.insert(postTerms).values({ postId: id, termId: termUuid }).onConflictDoNothing().run();
+          }
         }
       }
       if (Array.isArray(body.tags)) {
         for (const tagId of body.tags) {
-          db.insert(postTerms).values({ postId: id, termId: String(tagId) }).onConflictDoNothing().run();
+          const termUuid = resolveTermUuid(tagId);
+          if (termUuid) {
+            db.insert(postTerms).values({ postId: id, termId: termUuid }).onConflictDoNothing().run();
+          }
         }
       }
 
@@ -784,21 +908,31 @@ export function wpJsonRouter(): Router {
       const siteUrl =
         db.select().from(siteSettings).where(eq(siteSettings.key, 'site_url')).get()?.value ??
         'http://localhost:4444';
-      res.status(201).json(await formatWpPost(created, { siteUrl }));
+      const authorWpId = db.select({ wpId: users.wpId }).from(users).where(eq(users.id, user.id)).get()?.wpId ?? 0;
+      const termRows = db
+        .select({
+          id: terms.id,
+          wpId: terms.wpId,
+          taxonomySlug: terms.taxonomySlug,
+          name: terms.name,
+          slug: terms.slug,
+        })
+        .from(postTerms)
+        .innerJoin(terms, eq(postTerms.termId, terms.id))
+        .where(eq(postTerms.postId, id))
+        .all();
+      res.status(201).json(await formatWpPost(created, { siteUrl, authorWpId, termRows }));
     });
 
     const handleWpUpdate = async (req: Request, res: Response) => {
       const { db, sqlite } = getDatabase(getDbPath());
-      const id = String(req.params.id);
-      const existing = db
-        .select()
-        .from(posts)
-        .where(and(eq(posts.id, id), eq(posts.postTypeSlug, postTypeSlug)))
-        .get();
+      const rawId = String(req.params.id);
+      const existing = findPostByParam(db, rawId, false);
       if (!existing) {
         wpError(res, 404, 'rest_post_invalid_id', 'Invalid post ID.');
         return;
       }
+      const id = existing.id;
       const user = req.userSession!.user;
       if (!['super-admin', 'admin', 'editor'].includes(user.roleId) && existing.authorId !== user.id) {
         wpError(res, 403, 'rest_cannot_edit', 'You can only edit your own posts.');
@@ -858,16 +992,13 @@ export function wpJsonRouter(): Router {
 
     v2.delete(`/${restBase}/:id`, requirePermission('posts:delete'), async (req: Request, res: Response) => {
       const { db, sqlite } = getDatabase(getDbPath());
-      const id = String(req.params.id);
-      const existing = db
-        .select()
-        .from(posts)
-        .where(and(eq(posts.id, id), eq(posts.postTypeSlug, postTypeSlug)))
-        .get();
+      const rawId = String(req.params.id);
+      const existing = findPostByParam(db, rawId, false);
       if (!existing) {
         wpError(res, 404, 'rest_post_invalid_id', 'Invalid post ID.');
         return;
       }
+      const id = existing.id;
       const user = req.userSession!.user;
       if (!['super-admin', 'admin', 'editor'].includes(user.roleId) && existing.authorId !== user.id) {
         wpError(res, 403, 'rest_cannot_delete', 'You can only delete your own posts.');

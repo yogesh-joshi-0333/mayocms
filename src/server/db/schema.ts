@@ -50,6 +50,7 @@ export const users = sqliteTable(
   'users',
   {
     id: text('id').primaryKey(), // UUID v4
+    wpId: integer('wp_id'),
     username: text('username').notNull().unique(),
     email: text('email').notNull().unique(),
     passwordHash: text('password_hash').notNull(), // Argon2id
@@ -166,6 +167,7 @@ export const mediaAssets = sqliteTable(
   'media_assets',
   {
     id: text('id').primaryKey(),
+    wpId: integer('wp_id'),
     fileName: text('file_name').notNull(),
     originalName: text('original_name').notNull(),
     mimeType: text('mime_type').notNull(),
@@ -188,6 +190,7 @@ export const posts = sqliteTable(
   'posts',
   {
     id: text('id').primaryKey(),
+    wpId: integer('wp_id'),
     postTypeSlug: text('post_type_slug')
       .notNull()
       .references(() => customPostTypes.slug, { onDelete: 'cascade' }),
@@ -329,6 +332,7 @@ export const terms = sqliteTable(
   'terms',
   {
     id: text('id').primaryKey(),
+    wpId: integer('wp_id'),
     taxonomySlug: text('taxonomy_slug')
       .notNull()
       .references(() => taxonomies.slug, { onDelete: 'cascade' }),
