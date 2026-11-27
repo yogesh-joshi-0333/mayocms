@@ -186,8 +186,8 @@ describe('Phase 7: WordPress-Style Theme & Plugin ZIP Upload + Hot-Swap', () => 
     });
     expect(toggleRes.status).toBe(200);
 
-    // Hot-mounted endpoint works immediately without server restart!
-    const pingRes = await fetch(`${baseUrl}/api/v1/hello/ping`);
+    // Hot-mounted endpoint works immediately without server restart (forced to /<plugin-slug>)!
+    const pingRes = await fetch(`${baseUrl}/api/v1/hello-world/ping`);
     expect(pingRes.status).toBe(200);
     const pingBody = (await pingRes.json()) as { data: { pong: boolean } };
     expect(pingBody.data.pong).toBe(true);

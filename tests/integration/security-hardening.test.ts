@@ -12,6 +12,7 @@ import { sessions } from '../../src/server/db/schema.js';
 import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
 import { publicRouteCache } from '../../src/server/services/cache/route-cache.js';
 import { pluginEngine } from '../../src/server/services/plugins/plugin-engine.js';
+import { getPluginProcessPid } from '../../src/server/services/plugins/plugin-loader.js';
 import { eq } from 'drizzle-orm';
 
 function extractCookie(setCookieHeader: string | null): string {
@@ -331,6 +332,9 @@ describe('Phase 11: Strict Security & Anti-Hacking Verification Suite', () => {
         module.exports = {
           register(ctx) {
             ctx.filters.on('wp_head', (h) => h + '|clean-toggle');
+            const r = ctx.createRouter();
+            r.get('/ping', (_req, res) => res.json({ ok: true }));
+            ctx.mountApiRouter('/ignored-custom-prefix', r);
           }
         };
       `,
@@ -356,9 +360,14 @@ describe('Phase 11: Strict Security & Anti-Hacking Verification Suite', () => {
         })
       ).status
     ).toBe(200);
+    const pid = getPluginProcessPid('clean-toggle');
+    expect(pid).toBeTypeOf('number');
     expect(await pluginEngine.filters.apply('wp_head', 'start')).toBe('start|clean-toggle');
+    // Forced prefix is /clean-toggle (ignores /ignored-custom-prefix)
+    expect((await fetch(`${baseUrl}/api/v1/clean-toggle/ping`)).status).toBe(200);
+    expect((await fetch(`${baseUrl}/api/v1/ignored-custom-prefix/ping`)).status).toBe(404);
 
-    // Deactivate -> filter must stop firing immediately
+    // Deactivate -> filter stops, route returns 404, and OS process is gone
     expect(
       (
         await fetch(`${baseUrl}/api/v1/plugins/clean-toggle/toggle`, {
@@ -368,6 +377,15 @@ describe('Phase 11: Strict Security & Anti-Hacking Verification Suite', () => {
       ).status
     ).toBe(200);
     expect(await pluginEngine.filters.apply('wp_head', 'start')).toBe('start');
+    expect((await fetch(`${baseUrl}/api/v1/clean-toggle/ping`)).status).toBe(404);
+    expect(getPluginProcessPid('clean-toggle')).toBeUndefined();
+    let processAlive = true;
+    try {
+      process.kill(pid!, 0);
+    } catch {
+      processAlive = false;
+    }
+    expect(processAlive).toBe(false);
 
     // Reactivate -> must fire exactly once (no duplicate registration)
     expect(

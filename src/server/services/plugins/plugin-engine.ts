@@ -96,7 +96,7 @@ export class PluginEngine {
     },
   };
 
-  removeByPluginSlug(pluginSlug: string): void {
+  removeAllForPlugin(pluginSlug: string): void {
     for (const [action, list] of this.actionListeners.entries()) {
       const filtered = list.filter((l) => l.pluginSlug !== pluginSlug);
       if (filtered.length === 0) this.actionListeners.delete(action);
@@ -107,6 +107,10 @@ export class PluginEngine {
       if (filtered.length === 0) this.filterListeners.delete(filterName);
       else this.filterListeners.set(filterName, filtered);
     }
+  }
+
+  removeByPluginSlug(pluginSlug: string): void {
+    this.removeAllForPlugin(pluginSlug);
   }
 
   clearAll(): void {

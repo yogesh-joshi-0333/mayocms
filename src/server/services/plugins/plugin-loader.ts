@@ -266,7 +266,7 @@ export async function deactivatePluginRuntime(
   slug: string,
   unmountApiPrefix?: (prefix: string) => void
 ): Promise<void> {
-  pluginEngine.removeByPluginSlug(slug);
+  pluginEngine.removeAllForPlugin(slug);
   const handle = activePluginWorkers.get(slug);
   if (handle) {
     await handle.terminate();
@@ -277,6 +277,9 @@ export async function deactivatePluginRuntime(
     for (const prefix of prefixes) {
       unmountApiPrefix(prefix);
     }
+  }
+  if (unmountApiPrefix) {
+    unmountApiPrefix(`/${slug}`);
   }
   mountedPrefixesBySlug.delete(slug);
 }
@@ -292,11 +295,12 @@ export async function activatePluginRuntime(
   const resolvedEntry = existsSync(entryTs) ? entryTs : existsSync(entryJs) ? entryJs : null;
   if (!resolvedEntry) return;
 
-  const trackedMount = (prefix: string, subRouter: Router) => {
+  const trackedMount = (_prefix: string, subRouter: Router) => {
+    const forcedPrefix = `/${plugin.manifest.slug}`;
     const set = mountedPrefixesBySlug.get(plugin.manifest.slug) ?? new Set<string>();
-    set.add(prefix);
+    set.add(forcedPrefix);
     mountedPrefixesBySlug.set(plugin.manifest.slug, set);
-    mountApiRouter(prefix, subRouter);
+    mountApiRouter(forcedPrefix, subRouter);
   };
 
   if (!plugin.isBuiltin) {
