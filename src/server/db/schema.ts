@@ -445,6 +445,11 @@ export const passkeys = sqliteTable(
   (table) => [index('idx_passkeys_user').on(table.userId)]
 );
 
+export const wpIdSequences = sqliteTable('wp_id_sequences', {
+  entity: text('entity').primaryKey(),
+  lastId: integer('last_id').notNull().default(0),
+});
+
 // Type exports for consumers
 export type Role = typeof roles.$inferSelect;
 export type NewRole = typeof roles.$inferInsert;

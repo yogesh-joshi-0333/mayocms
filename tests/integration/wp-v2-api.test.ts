@@ -357,4 +357,31 @@ describe('TASK 7: WordPress-Compatible REST API (/wp-json/wp/v2)', () => {
     expect(typeof v1Items[0].id).toBe('string');
     expect(String(v1Items[0].id)).toMatch(/^[0-9a-f-]{36}$/i);
   });
+
+  it('never reuses wp_id after deleting the latest post (1, 2, 3, delete 3 -> next is 4)', async () => {
+    const createPost = async (title: string) => {
+      const res = await fetch(`${baseUrl}/wp-json/wp/v2/posts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({ title, content: title, status: 'publish' }),
+      });
+      expect(res.status).toBe(201);
+      return (await res.json()) as { id: number };
+    };
+
+    const p1 = await createPost('Seq Post 1');
+    const p2 = await createPost('Seq Post 2');
+    const p3 = await createPost('Seq Post 3');
+    expect(p2.id).toBe(p1.id + 1);
+    expect(p3.id).toBe(p2.id + 1);
+
+    const delRes = await fetch(`${baseUrl}/wp-json/wp/v2/posts/${p3.id}`, {
+      method: 'DELETE',
+      headers: { Cookie: adminCookie },
+    });
+    expect(delRes.status).toBe(200);
+
+    const p4 = await createPost('Seq Post 4');
+    expect(p4.id).toBe(p3.id + 1);
+  });
 });
