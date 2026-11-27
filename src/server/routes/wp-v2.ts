@@ -1,42 +1,56 @@
 /**
  * @module routes/wp-v2.ts
  * @description WordPress-compatible REST API v2 compatibility layer (/wp-json/wp/v2/*).
- * Maps standard WordPress REST requests & responses onto astro-press SQLite services,
- * supporting Application Passwords (Basic Auth) and admin session cookies.
+ * Reuses existing astro-press services (app-passwords, media-service, search-service,
+ * pluginEngine) and formats responses/errors per WordPress REST API v2.
  */
 
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { Router, type Request, type Response } from 'express';
-import { and, desc, eq, or } from 'drizzle-orm';
+import express, { Router, type Request, type Response } from 'express';
+import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
+import { getEnvConfig } from '../config/env.js';
 import { getDatabase } from '../db/client.js';
-import { mediaAssets, posts, postTerms, siteSettings, terms } from '../db/schema.js';
+import { mediaAssets, posts, postTerms, siteSettings, terms, users } from '../db/schema.js';
 import { optionalAuth, requireAuth, requirePermission } from '../middleware/auth.js';
+import {
+  createApplicationPassword,
+  listApplicationPasswords,
+  revokeApplicationPassword,
+} from '../services/auth/app-passwords.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
-import { syncPostToFts, deletePostFromFts } from '../services/content/search-service.js';
+import { sanitizePluginHtml, stripAllTags } from '../services/content/html-sanitizer.js';
+import { deletePostFromFts, syncPostToFts } from '../services/content/search-service.js';
+import { MediaError, processAndStoreMedia } from '../services/media/media-service.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
-
-interface InlineNode {
-  type?: string;
-  text?: string;
-  attrs?: Record<string, unknown>;
-  content?: InlineNode[];
-  marks?: Array<{ type: string; attrs?: Record<string, unknown> }>;
-}
-
-function renderSimpleInline(nodes?: InlineNode[]): string {
-  if (!Array.isArray(nodes)) return '';
-  return nodes
-    .map((n) => (typeof n.text === 'string' ? n.text : Array.isArray(n.content) ? renderSimpleInline(n.content) : ''))
-    .join('');
-}
 
 function getDbPath(): string {
   const baseDir = process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
   return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
 }
 
-type InternalStatus = 'draft' | 'pending' | 'published' | 'private' | 'scheduled' | 'archived' | 'trash';
+function getUploadsDir(): string {
+  const baseDir = process.env.ASTROPRESS_BASE_DIR;
+  if (baseDir) return join(baseDir, 'uploads');
+  return getEnvConfig().UPLOADS_DIR;
+}
+
+type InternalStatus =
+  | 'draft'
+  | 'pending'
+  | 'published'
+  | 'private'
+  | 'scheduled'
+  | 'archived'
+  | 'trash';
+
+function wpError(res: Response, status: number, code: string, message: string): void {
+  res.status(status).json({
+    code,
+    message,
+    data: { status },
+  });
+}
 
 function toInternalStatus(wpStatus: unknown): InternalStatus {
   const s = String(wpStatus ?? 'draft');
@@ -52,6 +66,22 @@ function toWpStatus(internalStatus: string): string {
   if (internalStatus === 'published') return 'publish';
   if (internalStatus === 'scheduled') return 'future';
   return internalStatus;
+}
+
+interface InlineNode {
+  type?: string;
+  text?: string;
+  attrs?: Record<string, unknown>;
+  content?: InlineNode[];
+}
+
+function renderSimpleInline(nodes?: InlineNode[]): string {
+  if (!Array.isArray(nodes)) return '';
+  return nodes
+    .map((n) =>
+      typeof n.text === 'string' ? n.text : Array.isArray(n.content) ? renderSimpleInline(n.content) : ''
+    )
+    .join('');
 }
 
 function blocksToHtml(contentBlocksJson: string): string {
@@ -81,9 +111,70 @@ function htmlOrTextToBlocks(rawContent: string): Array<Record<string, unknown>> 
   return [{ type: 'paragraph', content: [{ type: 'text', text: plain }] }];
 }
 
-function formatWpPost(row: typeof posts.$inferSelect) {
+function applyFieldsFilter(obj: Record<string, unknown>, fieldsParam: unknown): Record<string, unknown> {
+  if (typeof fieldsParam !== 'string' || !fieldsParam.trim()) return obj;
+  const requested = new Set(
+    fieldsParam
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+  );
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(obj)) {
+    if (requested.has(key)) {
+      out[key] = obj[key];
+    }
+  }
+  return out;
+}
+
+async function formatWpPost(
+  row: typeof posts.$inferSelect,
+  options: {
+    siteUrl: string;
+    context?: string;
+    embed?: boolean;
+    authorRow?: { id: string; displayName: string; username: string };
+    termRows?: Array<{ id: string; taxonomySlug: string; name: string; slug: string }>;
+  }
+): Promise<Record<string, unknown>> {
   const iso = row.publishedAt ?? row.createdAt;
-  return {
+  const linkBase = options.siteUrl.replace(/\/+$/, '');
+  const link =
+    row.postTypeSlug === 'page'
+      ? `${linkBase}/${row.slug}`
+      : `${linkBase}/${row.postTypeSlug}/${row.slug}`;
+
+  const categories = (options.termRows ?? [])
+    .filter((t) => t.taxonomySlug === 'category')
+    .map((t) => t.id);
+  const tags = (options.termRows ?? [])
+    .filter((t) => t.taxonomySlug === 'post_tag')
+    .map((t) => t.id);
+
+  let renderedTitle = row.title;
+  let renderedContent = blocksToHtml(row.contentBlocks);
+  let renderedExcerpt = row.excerpt ? `<p>${row.excerpt}</p>` : '';
+
+  if (row.status === 'published') {
+    renderedTitle = stripAllTags(
+      await pluginEngine.filters.apply('the_title', renderedTitle, { post: row })
+    );
+    const filteredContent = await pluginEngine.filters.apply('the_content', renderedContent, {
+      post: row,
+    });
+    if (typeof filteredContent === 'string') {
+      renderedContent = sanitizePluginHtml(filteredContent);
+    }
+    if (row.excerpt) {
+      const filteredExcerpt = stripAllTags(
+        await pluginEngine.filters.apply('the_excerpt', row.excerpt, { post: row })
+      );
+      renderedExcerpt = `<p>${filteredExcerpt}</p>`;
+    }
+  }
+
+  const base: Record<string, unknown> = {
     id: row.id,
     date: iso,
     date_gmt: iso,
@@ -92,14 +183,48 @@ function formatWpPost(row: typeof posts.$inferSelect) {
     slug: row.slug,
     status: toWpStatus(row.status),
     type: row.postTypeSlug,
-    title: { rendered: row.title },
-    content: { rendered: blocksToHtml(row.contentBlocks), protected: false },
-    excerpt: { rendered: row.excerpt ? `<p>${row.excerpt}</p>` : '', protected: false },
+    link,
+    title:
+      options.context === 'edit'
+        ? { rendered: renderedTitle, raw: row.title }
+        : { rendered: renderedTitle },
+    content:
+      options.context === 'edit'
+        ? { rendered: renderedContent, raw: row.contentBlocks, protected: false }
+        : { rendered: renderedContent, protected: false },
+    excerpt:
+      options.context === 'edit'
+        ? { rendered: renderedExcerpt, raw: row.excerpt ?? '', protected: false }
+        : { rendered: renderedExcerpt, protected: false },
     author: row.authorId,
     featured_media: row.featuredImageId ?? 0,
     parent: row.parentId ?? 0,
     sticky: Boolean(row.isSticky),
+    categories,
+    tags,
   };
+
+  if (options.embed && options.authorRow) {
+    base._embedded = {
+      author: [
+        {
+          id: options.authorRow.id,
+          name: options.authorRow.displayName,
+          slug: options.authorRow.username,
+        },
+      ],
+      'wp:term': [
+        (options.termRows ?? []).map((t) => ({
+          id: t.id,
+          name: t.name,
+          slug: t.slug,
+          taxonomy: t.taxonomySlug,
+        })),
+      ],
+    };
+  }
+
+  return base;
 }
 
 export function wpJsonRouter(): Router {
@@ -114,16 +239,22 @@ export function wpJsonRouter(): Router {
     res.status(200).json({
       name: map.site_title ?? 'Astro-Press',
       description: map.site_tagline ?? '',
-      url: map.site_url ?? '',
+      url: map.site_url ?? 'http://localhost:4444',
       namespaces: ['wp/v2'],
       authentication: { 'application-passwords': { endpoints: { authorization: '/admin/users' } } },
       routes: {
         '/wp/v2/posts': { namespace: 'wp/v2', methods: ['GET', 'POST'] },
         '/wp/v2/pages': { namespace: 'wp/v2', methods: ['GET', 'POST'] },
-        '/wp/v2/categories': { namespace: 'wp/v2', methods: ['GET'] },
-        '/wp/v2/tags': { namespace: 'wp/v2', methods: ['GET'] },
-        '/wp/v2/media': { namespace: 'wp/v2', methods: ['GET'] },
+        '/wp/v2/categories': { namespace: 'wp/v2', methods: ['GET', 'POST'] },
+        '/wp/v2/tags': { namespace: 'wp/v2', methods: ['GET', 'POST'] },
+        '/wp/v2/media': { namespace: 'wp/v2', methods: ['GET', 'POST'] },
+        '/wp/v2/users': { namespace: 'wp/v2', methods: ['GET'] },
         '/wp/v2/users/me': { namespace: 'wp/v2', methods: ['GET'] },
+        '/wp/v2/users/me/application-passwords': {
+          namespace: 'wp/v2',
+          methods: ['GET', 'POST', 'DELETE'],
+        },
+        '/wp/v2/settings': { namespace: 'wp/v2', methods: ['GET', 'POST'] },
         '/wp/v2/types': { namespace: 'wp/v2', methods: ['GET'] },
         '/wp/v2/statuses': { namespace: 'wp/v2', methods: ['GET'] },
       },
@@ -150,52 +281,175 @@ export function wpJsonRouter(): Router {
     });
   });
 
+  // Users
+  v2.get('/users', requireAuth(), (_req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const rows = db
+      .select({
+        id: users.id,
+        username: users.username,
+        displayName: users.displayName,
+        roleId: users.roleId,
+      })
+      .from(users)
+      .all();
+    res.status(200).json(
+      rows.map((u) => ({
+        id: u.id,
+        name: u.displayName,
+        slug: u.username,
+        roles: [u.roleId],
+      }))
+    );
+  });
+
   v2.get('/users/me', requireAuth(), (req: Request, res: Response) => {
     const u = req.userSession!.user;
     res.status(200).json({
       id: u.id,
       username: u.username,
       name: u.displayName,
+      slug: u.username,
       email: u.email,
       roles: [u.roleId],
     });
   });
 
-  v2.get('/categories', (_req: Request, res: Response) => {
+  // Application Passwords under /wp/v2/users/me/application-passwords
+  v2.get('/users/me/application-passwords', requireAuth(), (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    const rows = db.select().from(terms).where(eq(terms.taxonomySlug, 'category')).all();
+    const items = listApplicationPasswords(db, req.userSession!.user.id);
     res.status(200).json(
-      rows.map((t) => ({
-        id: t.id,
-        name: t.name,
-        slug: t.slug,
-        taxonomy: 'category',
-        parent: t.parentId ?? 0,
+      items.map((ap) => ({
+        uuid: ap.id,
+        name: ap.name,
+        created: ap.createdAt,
+        last_used: ap.lastUsedAt,
       }))
     );
   });
 
-  v2.get('/tags', (_req: Request, res: Response) => {
+  v2.post('/users/me/application-passwords', requireAuth(), (req: Request, res: Response) => {
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    if (!name) {
+      wpError(res, 400, 'rest_missing_callback_param', 'Missing parameter(s): name');
+      return;
+    }
     const { db } = getDatabase(getDbPath());
-    const rows = db.select().from(terms).where(eq(terms.taxonomySlug, 'post_tag')).all();
-    res.status(200).json(
-      rows.map((t) => ({
-        id: t.id,
-        name: t.name,
-        slug: t.slug,
-        taxonomy: 'post_tag',
-      }))
-    );
+    const created = createApplicationPassword(db, req.userSession!.user.id, name);
+    res.status(201).json({
+      uuid: created.id,
+      name: created.name,
+      password: created.token,
+      created: created.createdAt,
+    });
   });
 
+  v2.delete('/users/me/application-passwords/:uuid', requireAuth(), (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    revokeApplicationPassword(db, req.userSession!.user.id, String(req.params.uuid));
+    res.status(200).json({ deleted: true });
+  });
+
+  // Settings
+  v2.get('/settings', requirePermission('settings:manage'), (_req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const rows = db.select().from(siteSettings).all();
+    const map = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+    res.status(200).json({
+      title: map.site_title ?? 'Astro-Press',
+      description: map.site_tagline ?? '',
+      url: map.site_url ?? 'http://localhost:4444',
+      posts_per_page: Number(map.posts_per_page ?? 10),
+    });
+  });
+
+  v2.post('/settings', requirePermission('settings:manage'), (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const nowIso = new Date().toISOString();
+    const body = req.body as Record<string, unknown>;
+    const updates: Array<[string, string, boolean]> = [];
+    if (typeof body.title === 'string') updates.push(['site_title', body.title, true]);
+    if (typeof body.description === 'string') updates.push(['site_tagline', body.description, true]);
+    if (body.posts_per_page !== undefined) {
+      updates.push(['posts_per_page', String(Number(body.posts_per_page) || 10), true]);
+    }
+    for (const [key, value, isPublic] of updates) {
+      db.insert(siteSettings)
+        .values({ key, value, isPublic, updatedAt: nowIso })
+        .onConflictDoUpdate({ target: siteSettings.key, set: { value, updatedAt: nowIso } })
+        .run();
+    }
+    publicRouteCache.invalidateAll();
+    const rows = db.select().from(siteSettings).all();
+    const map = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+    res.status(200).json({
+      title: map.site_title ?? 'Astro-Press',
+      description: map.site_tagline ?? '',
+      url: map.site_url ?? 'http://localhost:4444',
+      posts_per_page: Number(map.posts_per_page ?? 10),
+    });
+  });
+
+  // Taxonomies
+  const mountTaxonomy = (restBase: 'categories' | 'tags', taxonomySlug: 'category' | 'post_tag') => {
+    v2.get(`/${restBase}`, (_req: Request, res: Response) => {
+      const { db } = getDatabase(getDbPath());
+      const rows = db.select().from(terms).where(eq(terms.taxonomySlug, taxonomySlug)).all();
+      res.setHeader('X-WP-Total', String(rows.length));
+      res.setHeader('X-WP-TotalPages', '1');
+      res.status(200).json(
+        rows.map((t) => ({
+          id: t.id,
+          name: t.name,
+          slug: t.slug,
+          description: t.description ?? '',
+          taxonomy: taxonomySlug,
+          parent: t.parentId ?? 0,
+        }))
+      );
+    });
+
+    v2.post(`/${restBase}`, requirePermission('posts:publish'), (req: Request, res: Response) => {
+      const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+      if (!name) {
+        wpError(res, 400, 'rest_missing_callback_param', 'Missing parameter(s): name');
+        return;
+      }
+      const slug =
+        typeof req.body?.slug === 'string' && req.body.slug.trim()
+          ? req.body.slug.trim()
+          : name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || `term-${Date.now()}`;
+      const { db } = getDatabase(getDbPath());
+      const id = randomUUID();
+      db.insert(terms)
+        .values({
+          id,
+          taxonomySlug,
+          name,
+          slug,
+          description: typeof req.body?.description === 'string' ? req.body.description : null,
+          parentId: typeof req.body?.parent === 'string' ? req.body.parent : null,
+        })
+        .run();
+      res.status(201).json({ id, name, slug, taxonomy: taxonomySlug });
+    });
+  };
+  mountTaxonomy('categories', 'category');
+  mountTaxonomy('tags', 'post_tag');
+
+  // Media (GET + raw-body upload with Content-Disposition)
   v2.get('/media', (_req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const rows = db.select().from(mediaAssets).orderBy(desc(mediaAssets.createdAt)).limit(50).all();
+    res.setHeader('X-WP-Total', String(rows.length));
+    res.setHeader('X-WP-TotalPages', '1');
     res.status(200).json(
       rows.map((m) => ({
         id: m.id,
         date: m.createdAt,
         slug: m.fileName,
+        title: { rendered: m.originalName },
         mime_type: m.mimeType,
         alt_text: m.altText ?? '',
         source_url: `/uploads/${m.fileName}`,
@@ -203,36 +457,143 @@ export function wpJsonRouter(): Router {
     );
   });
 
-  const mountPostTypeEndpoints = (restBase: 'posts' | 'pages', postTypeSlug: 'post' | 'page') => {
-    v2.get(`/${restBase}`, optionalAuth(), (req: Request, res: Response) => {
-      const { db } = getDatabase(getDbPath());
-      const perPage = Math.min(Math.max(Number(req.query.per_page ?? 20), 1), 100);
-      const requestedStatus = req.query.status ? toInternalStatus(req.query.status) : 'published';
+  v2.post(
+    '/media',
+    requirePermission('media:upload'),
+    express.raw({ type: '*/*', limit: '25mb' }),
+    async (req: Request, res: Response) => {
+      const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+      if (buf.length === 0) {
+        wpError(res, 400, 'rest_upload_no_data', 'No media binary data provided.');
+        return;
+      }
+      const disp = req.get('content-disposition') ?? '';
+      const fnMatch = disp.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i);
+      const originalName = fnMatch?.[1]?.trim() || 'upload.bin';
 
-      if (requestedStatus !== 'published') {
+      try {
+        const { db } = getDatabase(getDbPath());
+        const asset = await processAndStoreMedia(db, {
+          buffer: buf,
+          originalName,
+          uploadedBy: req.userSession!.user.id,
+          uploadsDir: getUploadsDir(),
+        });
+        res.status(201).json({
+          id: asset.id,
+          date: asset.createdAt,
+          slug: asset.fileName,
+          title: { rendered: asset.originalName },
+          mime_type: asset.mimeType,
+          alt_text: asset.altText ?? '',
+          source_url: asset.url,
+        });
+      } catch (err) {
+        if (err instanceof MediaError) {
+          wpError(res, err.httpStatus, 'rest_upload_error', err.message);
+          return;
+        }
+        wpError(res, 500, 'rest_upload_error', 'Failed to store media upload.');
+      }
+    }
+  );
+
+  // Posts & Pages
+  const mountPostTypeEndpoints = (restBase: 'posts' | 'pages', postTypeSlug: 'post' | 'page') => {
+    v2.get(`/${restBase}`, optionalAuth(), async (req: Request, res: Response) => {
+      const { db } = getDatabase(getDbPath());
+      const perPage = Math.min(Math.max(Number(req.query.per_page ?? 10), 1), 100);
+      const page = Math.max(Number(req.query.page ?? 1), 1);
+      const requestedStatus = req.query.status ? toInternalStatus(req.query.status) : 'published';
+      const context = req.query.context === 'edit' ? 'edit' : 'view';
+      const embed = req.query._embed !== undefined;
+
+      if (requestedStatus !== 'published' || context === 'edit') {
         const user = req.userSession?.user;
-        if (!user || (!['super-admin', 'admin', 'editor'].includes(user.roleId) && !user.permissions.includes('posts:create'))) {
-          res.status(401).json({ code: 'rest_forbidden', message: 'Authentication required for non-public statuses.' });
+        if (
+          !user ||
+          (!['super-admin', 'admin', 'editor'].includes(user.roleId) &&
+            !user.permissions.includes('posts:create'))
+        ) {
+          wpError(res, 401, 'rest_forbidden', 'Authentication required for non-public queries.');
           return;
         }
       }
 
+      const condition = and(eq(posts.postTypeSlug, postTypeSlug), eq(posts.status, requestedStatus));
+      const total = Number(
+        db.select({ c: sql<number>`count(*)` }).from(posts).where(condition).get()?.c ?? 0
+      );
+      const totalPages = Math.max(Math.ceil(total / perPage), 1);
+
       const rows = db
         .select()
         .from(posts)
-        .where(and(eq(posts.postTypeSlug, postTypeSlug), eq(posts.status, requestedStatus)))
+        .where(condition)
         .orderBy(desc(posts.isSticky), desc(posts.publishedAt), desc(posts.createdAt))
         .limit(perPage)
+        .offset((page - 1) * perPage)
         .all();
 
-      res.setHeader('X-WP-Total', String(rows.length));
-      res.setHeader('X-WP-TotalPages', '1');
-      res.status(200).json(rows.map(formatWpPost));
+      const siteUrlRow = db
+        .select()
+        .from(siteSettings)
+        .where(eq(siteSettings.key, 'site_url'))
+        .get();
+      const siteUrl = siteUrlRow?.value ?? 'http://localhost:4444';
+
+      const postIds = rows.map((r) => r.id);
+      const termRowsAll =
+        postIds.length > 0
+          ? db
+              .select({
+                postId: postTerms.postId,
+                id: terms.id,
+                taxonomySlug: terms.taxonomySlug,
+                name: terms.name,
+                slug: terms.slug,
+              })
+              .from(postTerms)
+              .innerJoin(terms, eq(postTerms.termId, terms.id))
+              .where(inArray(postTerms.postId, postIds))
+              .all()
+          : [];
+
+      const authorIds = [...new Set(rows.map((r) => r.authorId))];
+      const authorRows =
+        authorIds.length > 0
+          ? db
+              .select({ id: users.id, displayName: users.displayName, username: users.username })
+              .from(users)
+              .where(inArray(users.id, authorIds))
+              .all()
+          : [];
+      const authorMap = new Map(authorRows.map((a) => [a.id, a]));
+
+      const formatted = await Promise.all(
+        rows.map(async (r) => {
+          const item = await formatWpPost(r, {
+            siteUrl,
+            context,
+            embed,
+            authorRow: authorMap.get(r.authorId),
+            termRows: termRowsAll.filter((t) => t.postId === r.id),
+          });
+          return applyFieldsFilter(item, req.query._fields);
+        })
+      );
+
+      res.setHeader('X-WP-Total', String(total));
+      res.setHeader('X-WP-TotalPages', String(totalPages));
+      res.status(200).json(formatted);
     });
 
-    v2.get(`/${restBase}/:id`, optionalAuth(), (req: Request, res: Response) => {
+    v2.get(`/${restBase}/:id`, optionalAuth(), async (req: Request, res: Response) => {
       const { db } = getDatabase(getDbPath());
       const idOrSlug = String(req.params.id);
+      const context = req.query.context === 'edit' ? 'edit' : 'view';
+      const embed = req.query._embed !== undefined;
+
       const row = db
         .select()
         .from(posts)
@@ -240,27 +601,52 @@ export function wpJsonRouter(): Router {
         .get();
 
       if (!row) {
-        res.status(404).json({ code: 'rest_post_invalid_id', message: 'Invalid post ID.' });
+        wpError(res, 404, 'rest_post_invalid_id', 'Invalid post ID.');
         return;
       }
-      if (row.status !== 'published') {
+      if (row.status !== 'published' || context === 'edit') {
         const user = req.userSession?.user;
-        if (!user || (!['super-admin', 'admin', 'editor'].includes(user.roleId) && row.authorId !== user.id)) {
-          res.status(403).json({ code: 'rest_forbidden', message: 'Sorry, you are not allowed to view this post.' });
+        if (
+          !user ||
+          (!['super-admin', 'admin', 'editor'].includes(user.roleId) && row.authorId !== user.id)
+        ) {
+          wpError(res, 403, 'rest_forbidden', 'Sorry, you are not allowed to view this post.');
           return;
         }
       }
-      res.status(200).json(formatWpPost(row));
+
+      const siteUrl =
+        db.select().from(siteSettings).where(eq(siteSettings.key, 'site_url')).get()?.value ??
+        'http://localhost:4444';
+      const authorRow = db
+        .select({ id: users.id, displayName: users.displayName, username: users.username })
+        .from(users)
+        .where(eq(users.id, row.authorId))
+        .get();
+      const termRows = db
+        .select({
+          id: terms.id,
+          taxonomySlug: terms.taxonomySlug,
+          name: terms.name,
+          slug: terms.slug,
+        })
+        .from(postTerms)
+        .innerJoin(terms, eq(postTerms.termId, terms.id))
+        .where(eq(postTerms.postId, row.id))
+        .all();
+
+      const item = await formatWpPost(row, { siteUrl, context, embed, authorRow, termRows });
+      res.status(200).json(applyFieldsFilter(item, req.query._fields));
     });
 
-    v2.post(`/${restBase}`, requirePermission('posts:create'), (req: Request, res: Response) => {
+    v2.post(`/${restBase}`, requirePermission('posts:create'), async (req: Request, res: Response) => {
       const body = req.body as Record<string, unknown>;
       const title =
         typeof body.title === 'object' && body.title !== null
           ? String((body.title as { raw?: string }).raw ?? '')
           : String(body.title ?? '').trim();
       if (!title) {
-        res.status(400).json({ code: 'rest_invalid_param', message: 'Title is required.' });
+        wpError(res, 400, 'rest_invalid_param', 'Title is required.');
         return;
       }
 
@@ -268,7 +654,7 @@ export function wpJsonRouter(): Router {
       const user = req.userSession!.user;
       const canPublish = user.roleId === 'super-admin' || user.permissions.includes('posts:publish');
       if (!canPublish && ['published', 'scheduled', 'private'].includes(status)) {
-        res.status(403).json({ code: 'rest_cannot_publish', message: 'Contributors cannot publish directly.' });
+        wpError(res, 403, 'rest_cannot_publish', 'Contributors cannot publish directly.');
         return;
       }
 
@@ -279,7 +665,8 @@ export function wpJsonRouter(): Router {
       const slugBase =
         typeof body.slug === 'string' && body.slug.trim()
           ? body.slug.trim()
-          : title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || `item-${Date.now()}`;
+          : title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') ||
+            `item-${Date.now()}`;
 
       const { db, sqlite } = getDatabase(getDbPath());
       const id = randomUUID();
@@ -304,7 +691,8 @@ export function wpJsonRouter(): Router {
           isSticky: Boolean(body.sticky),
           authorId: user.id,
           status,
-          publishedAt: status === 'published' ? nowIso : typeof body.date === 'string' ? body.date : null,
+          publishedAt:
+            status === 'published' ? nowIso : typeof body.date === 'string' ? body.date : null,
           createdAt: nowIso,
           updatedAt: nowIso,
         })
@@ -315,16 +703,24 @@ export function wpJsonRouter(): Router {
           db.insert(postTerms).values({ postId: id, termId: String(catId) }).onConflictDoNothing().run();
         }
       }
+      if (Array.isArray(body.tags)) {
+        for (const tagId of body.tags) {
+          db.insert(postTerms).values({ postId: id, termId: String(tagId) }).onConflictDoNothing().run();
+        }
+      }
 
       const created = db.select().from(posts).where(eq(posts.id, id)).get()!;
       syncPostToFts(sqlite, created);
       publicRouteCache.invalidateAll();
       void pluginEngine.hooks.emit('save_post', { postId: id, postTypeSlug, title, status, isNew: true });
 
-      res.status(201).json(formatWpPost(created));
+      const siteUrl =
+        db.select().from(siteSettings).where(eq(siteSettings.key, 'site_url')).get()?.value ??
+        'http://localhost:4444';
+      res.status(201).json(await formatWpPost(created, { siteUrl }));
     });
 
-    const handleWpUpdate = (req: Request, res: Response) => {
+    const handleWpUpdate = async (req: Request, res: Response) => {
       const { db, sqlite } = getDatabase(getDbPath());
       const id = String(req.params.id);
       const existing = db
@@ -333,12 +729,12 @@ export function wpJsonRouter(): Router {
         .where(and(eq(posts.id, id), eq(posts.postTypeSlug, postTypeSlug)))
         .get();
       if (!existing) {
-        res.status(404).json({ code: 'rest_post_invalid_id', message: 'Invalid post ID.' });
+        wpError(res, 404, 'rest_post_invalid_id', 'Invalid post ID.');
         return;
       }
       const user = req.userSession!.user;
       if (!['super-admin', 'admin', 'editor'].includes(user.roleId) && existing.authorId !== user.id) {
-        res.status(403).json({ code: 'rest_cannot_edit', message: 'You can only edit your own posts.' });
+        wpError(res, 403, 'rest_cannot_edit', 'You can only edit your own posts.');
         return;
       }
 
@@ -346,7 +742,7 @@ export function wpJsonRouter(): Router {
       const nextStatus = body.status !== undefined ? toInternalStatus(body.status) : existing.status;
       const canPublish = user.roleId === 'super-admin' || user.permissions.includes('posts:publish');
       if (!canPublish && ['published', 'scheduled', 'private'].includes(nextStatus)) {
-        res.status(403).json({ code: 'rest_cannot_publish', message: 'Contributors cannot publish directly.' });
+        wpError(res, 403, 'rest_cannot_publish', 'Contributors cannot publish directly.');
         return;
       }
 
@@ -384,13 +780,16 @@ export function wpJsonRouter(): Router {
       const updated = db.select().from(posts).where(eq(posts.id, id)).get()!;
       syncPostToFts(sqlite, updated);
       publicRouteCache.invalidateAll();
-      res.status(200).json(formatWpPost(updated));
+      const siteUrl =
+        db.select().from(siteSettings).where(eq(siteSettings.key, 'site_url')).get()?.value ??
+        'http://localhost:4444';
+      res.status(200).json(await formatWpPost(updated, { siteUrl }));
     };
 
     v2.put(`/${restBase}/:id`, requirePermission('posts:update'), handleWpUpdate);
     v2.patch(`/${restBase}/:id`, requirePermission('posts:update'), handleWpUpdate);
 
-    v2.delete(`/${restBase}/:id`, requirePermission('posts:delete'), (req: Request, res: Response) => {
+    v2.delete(`/${restBase}/:id`, requirePermission('posts:delete'), async (req: Request, res: Response) => {
       const { db, sqlite } = getDatabase(getDbPath());
       const id = String(req.params.id);
       const existing = db
@@ -399,18 +798,21 @@ export function wpJsonRouter(): Router {
         .where(and(eq(posts.id, id), eq(posts.postTypeSlug, postTypeSlug)))
         .get();
       if (!existing) {
-        res.status(404).json({ code: 'rest_post_invalid_id', message: 'Invalid post ID.' });
+        wpError(res, 404, 'rest_post_invalid_id', 'Invalid post ID.');
         return;
       }
       const user = req.userSession!.user;
       if (!['super-admin', 'admin', 'editor'].includes(user.roleId) && existing.authorId !== user.id) {
-        res.status(403).json({ code: 'rest_cannot_delete', message: 'You can only delete your own posts.' });
+        wpError(res, 403, 'rest_cannot_delete', 'You can only delete your own posts.');
         return;
       }
       db.delete(posts).where(eq(posts.id, id)).run();
       deletePostFromFts(sqlite, id);
       publicRouteCache.invalidateAll();
-      res.status(200).json({ deleted: true, previous: formatWpPost(existing) });
+      const siteUrl =
+        db.select().from(siteSettings).where(eq(siteSettings.key, 'site_url')).get()?.value ??
+        'http://localhost:4444';
+      res.status(200).json({ deleted: true, previous: await formatWpPost(existing, { siteUrl }) });
     });
   };
 

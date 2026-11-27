@@ -1,0 +1,223 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { createServer, type Server } from 'node:http';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pino from 'pino';
+import sharp from 'sharp';
+import { createApp } from '../../src/server/app.js';
+import { closeDatabase } from '../../src/server/db/client.js';
+import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
+import { publicRouteCache } from '../../src/server/services/cache/route-cache.js';
+
+function extractCookie(setCookieHeader: string | null): string {
+  if (!setCookieHeader) return '';
+  return setCookieHeader.split(';')[0] ?? '';
+}
+
+describe('TASK 7: WordPress-Compatible REST API (/wp-json/wp/v2)', () => {
+  let server: Server;
+  let baseUrl: string;
+  let tempBaseDir: string;
+  let adminCookie: string;
+  let prevBaseDir: string | undefined;
+  let prevDbPath: string | undefined;
+
+  beforeAll(async () => {
+    prevBaseDir = process.env.ASTROPRESS_BASE_DIR;
+    prevDbPath = process.env.DATABASE_PATH;
+
+    tempBaseDir = mkdtempSync(join(tmpdir(), 'astropress-wpv2-'));
+    process.env.ASTROPRESS_BASE_DIR = tempBaseDir;
+    process.env.DATABASE_PATH = join(tempBaseDir, 'data', 'astro-press.db');
+    resetLoginRateLimits();
+    publicRouteCache.invalidateAll();
+
+    const app = await createApp({ logger: pino({ level: 'silent' }) });
+    server = createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address();
+    if (!addr || typeof addr === 'string') throw new Error('Failed to bind');
+    baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    await fetch(`${baseUrl}/api/v1/setup/install`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        siteTitle: 'WP Compat Site',
+        adminUsername: 'admin',
+        adminEmail: 'admin@example.com',
+        adminPassword: 'Password123!',
+      }),
+    });
+
+    const loginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'admin', password: 'Password123!' }),
+    });
+    adminCookie = extractCookie(loginRes.headers.get('set-cookie'));
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    closeDatabase();
+    if (prevBaseDir === undefined) delete process.env.ASTROPRESS_BASE_DIR;
+    else process.env.ASTROPRESS_BASE_DIR = prevBaseDir;
+    if (prevDbPath === undefined) delete process.env.DATABASE_PATH;
+    else process.env.DATABASE_PATH = prevDbPath;
+    rmSync(tempBaseDir, { recursive: true, force: true });
+  });
+
+  it('exposes /wp-json discovery index and /wp/v2/types & statuses', async () => {
+    const idxRes = await fetch(`${baseUrl}/wp-json`);
+    expect(idxRes.status).toBe(200);
+    const idxJson = (await idxRes.json()) as { namespaces: string[]; routes: Record<string, unknown> };
+    expect(idxJson.namespaces).toContain('wp/v2');
+    expect(idxJson.routes['/wp/v2/posts']).toBeDefined();
+    expect(idxJson.routes['/wp/v2/users/me/application-passwords']).toBeDefined();
+
+    const typesRes = await fetch(`${baseUrl}/wp-json/wp/v2/types`);
+    expect(typesRes.status).toBe(200);
+    const statusesRes = await fetch(`${baseUrl}/wp-json/wp/v2/statuses`);
+    expect(statusesRes.status).toBe(200);
+  });
+
+  it('supports WP posts, pages, categories, tags, _fields, _embed, context=edit, headers, and WP error format', async () => {
+    // Create category and tag
+    const catRes = await fetch(`${baseUrl}/wp-json/wp/v2/categories`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ name: 'WP News', slug: 'wp-news' }),
+    });
+    expect(catRes.status).toBe(201);
+    const cat = (await catRes.json()) as { id: string; taxonomy: string };
+    expect(cat.taxonomy).toBe('category');
+
+    const tagRes = await fetch(`${baseUrl}/wp-json/wp/v2/tags`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ name: 'Release', slug: 'release' }),
+    });
+    expect(tagRes.status).toBe(201);
+    const tag = (await tagRes.json()) as { id: string; taxonomy: string };
+    expect(tag.taxonomy).toBe('post_tag');
+
+    // Create published post via /wp/v2/posts with status: 'publish'
+    const createRes = await fetch(`${baseUrl}/wp-json/wp/v2/posts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({
+        title: 'Hello WP v2',
+        content: '<p>Compatible body</p>',
+        excerpt: 'Short summary',
+        status: 'publish',
+        sticky: true,
+        categories: [cat.id],
+        tags: [tag.id],
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as Record<string, unknown>;
+    expect(created.status).toBe('publish');
+    expect(created.type).toBe('post');
+    expect(created.sticky).toBe(true);
+    expect(created.link).toBeTypeOf('string');
+    expect((created.title as { rendered: string }).rendered).toBe('Hello WP v2');
+    expect((created.content as { rendered: string }).rendered).toContain('Compatible body');
+
+    // List with pagination headers + _embed
+    const listRes = await fetch(`${baseUrl}/wp-json/wp/v2/posts?_embed=1`);
+    expect(listRes.status).toBe(200);
+    expect(Number(listRes.headers.get('X-WP-Total'))).toBeGreaterThanOrEqual(1);
+    expect(Number(listRes.headers.get('X-WP-TotalPages'))).toBeGreaterThanOrEqual(1);
+    const listJson = (await listRes.json()) as Array<Record<string, unknown>>;
+    expect(listJson[0]?._embedded).toBeDefined();
+
+    // _fields filtering
+    const fieldsRes = await fetch(`${baseUrl}/wp-json/wp/v2/posts/${created.id}?_fields=id,slug`);
+    expect(fieldsRes.status).toBe(200);
+    const fieldsJson = (await fieldsRes.json()) as Record<string, unknown>;
+    expect(Object.keys(fieldsJson).sort()).toEqual(['id', 'slug']);
+
+    // context=edit includes raw
+    const editRes = await fetch(`${baseUrl}/wp-json/wp/v2/posts/${created.id}?context=edit`, {
+      headers: { Cookie: adminCookie },
+    });
+    expect(editRes.status).toBe(200);
+    const editJson = (await editRes.json()) as { title: { raw?: string } };
+    expect(editJson.title.raw).toBe('Hello WP v2');
+
+    // Scheduled status mapping: future <-> scheduled
+    const futRes = await fetch(`${baseUrl}/wp-json/wp/v2/pages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ title: 'Future Page', status: 'future' }),
+    });
+    expect(futRes.status).toBe(201);
+    const futJson = (await futRes.json()) as { status: string; type: string };
+    expect(futJson.status).toBe('future');
+    expect(futJson.type).toBe('page');
+
+    // WordPress error shape: { code, message, data: { status } }
+    const errRes = await fetch(`${baseUrl}/wp-json/wp/v2/posts/nonexistent-id-999`);
+    expect(errRes.status).toBe(404);
+    const errJson = (await errRes.json()) as { code: string; message: string; data: { status: number } };
+    expect(errJson.code).toBe('rest_post_invalid_id');
+    expect(errJson.data.status).toBe(404);
+  });
+
+  it('supports raw-body media upload with Content-Disposition, users, settings, and application-passwords', async () => {
+    const pngBuf = await sharp({
+      create: { width: 8, height: 8, channels: 3, background: { r: 10, g: 20, b: 30 } },
+    })
+      .png()
+      .toBuffer();
+
+    const mediaRes = await fetch(`${baseUrl}/wp-json/wp/v2/media`, {
+      method: 'POST',
+      headers: {
+        Cookie: adminCookie,
+        'Content-Type': 'image/png',
+        'Content-Disposition': 'attachment; filename="wp-upload.png"',
+      },
+      body: new Uint8Array(pngBuf),
+    });
+    expect(mediaRes.status).toBe(201);
+    const mediaJson = (await mediaRes.json()) as { id: string; source_url: string; mime_type: string };
+    expect(mediaJson.mime_type).toBe('image/webp');
+    expect(mediaJson.source_url).toContain('/uploads/');
+
+    const meRes = await fetch(`${baseUrl}/wp-json/wp/v2/users/me`, {
+      headers: { Cookie: adminCookie },
+    });
+    expect(meRes.status).toBe(200);
+    const meJson = (await meRes.json()) as { username: string; roles: string[] };
+    expect(meJson.username).toBe('admin');
+
+    const settingsRes = await fetch(`${baseUrl}/wp-json/wp/v2/settings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ title: 'Updated via WP v2' }),
+    });
+    expect(settingsRes.status).toBe(200);
+    expect(((await settingsRes.json()) as { title: string }).title).toBe('Updated via WP v2');
+
+    const apCreate = await fetch(`${baseUrl}/wp-json/wp/v2/users/me/application-passwords`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ name: 'WP Mobile App' }),
+    });
+    expect(apCreate.status).toBe(201);
+    const apJson = (await apCreate.json()) as { uuid: string; password: string };
+    expect(apJson.password.length).toBeGreaterThan(10);
+
+    // Use generated WP Application Password via Basic Auth on /wp/v2/users/me
+    const basicRes = await fetch(`${baseUrl}/wp-json/wp/v2/users/me`, {
+      headers: {
+        Authorization: `Basic ${Buffer.from(`admin:${apJson.password}`).toString('base64')}`,
+      },
+    });
+    expect(basicRes.status).toBe(200);
+  });
+});
