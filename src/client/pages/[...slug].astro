@@ -15,6 +15,7 @@ import {
 } from '../../server/services/content/public-content-service';
 import { pluginEngine } from '../../server/services/plugins/plugin-engine';
 import { sanitizePluginHtml, stripAllTags } from '../../server/services/content/html-sanitizer';
+import { resolveTemplateHierarchy } from '../../server/services/themes/template-hierarchy';
 
 const settings = getPublicSiteSettings();
 const rawSlug = Astro.params.slug ?? '';
@@ -61,6 +62,23 @@ if (segments.length === 1 && segments[0] === 'search') {
 if (!singlePost && !archiveInfo && !isSearch) {
   Astro.response.status = 404;
 }
+
+const activeThemeSlug = (settings as { activeTheme?: string }).activeTheme ?? 'default';
+const resolvedTemplate = isSearch
+  ? resolveTemplateHierarchy('search', undefined, activeThemeSlug)
+  : singlePost && singlePost.postTypeSlug === 'page'
+    ? resolveTemplateHierarchy('page', singlePost.slug, activeThemeSlug)
+    : singlePost
+      ? resolveTemplateHierarchy('single', singlePost.postTypeSlug, activeThemeSlug)
+      : archiveInfo && segments[0] === 'category'
+        ? resolveTemplateHierarchy('category', segments[1], activeThemeSlug)
+        : archiveInfo && segments[0] === 'tag'
+          ? resolveTemplateHierarchy('tag', segments[1], activeThemeSlug)
+          : archiveInfo
+            ? resolveTemplateHierarchy('archive', archiveInfo.slug, activeThemeSlug)
+            : resolveTemplateHierarchy('404', undefined, activeThemeSlug);
+
+Astro.response.headers.set('X-AstroPress-Template', resolvedTemplate.templateName);
 
 await pluginEngine.hooks.emit('pre_get_posts', { path: Astro.url.pathname, isSearch });
 
