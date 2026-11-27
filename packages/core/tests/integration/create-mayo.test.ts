@@ -1,0 +1,83 @@
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+
+describe('create-mayo CLI', () => {
+  const tempDirs: string[] = [];
+  const binPath = resolve(process.cwd(), '..', 'create-mayo', 'bin', 'create-mayo.js');
+
+  afterEach(() => {
+    while (tempDirs.length > 0) {
+      const dir = tempDirs.pop()!;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  const runInstaller = (cwd: string, args: string[]) =>
+    spawnSync(process.execPath, [binPath, ...args], {
+      cwd,
+      encoding: 'utf8',
+    });
+
+  it('scaffolds all expected files with --yes --no-install --no-git and generates random 64-hex-char secrets', () => {
+    const parent = mkdtempSync(join(tmpdir(), 'create-mayo-test-'));
+    tempDirs.push(parent);
+
+    const res1 = runInstaller(parent, ['site-a', '--yes', '--no-install', '--no-git', '--port', '4555']);
+    expect(res1.status).toBe(0);
+    expect(res1.stdout).toContain('cd site-a && npm start');
+    expect(res1.stdout).toContain('http://localhost:4555/setup');
+
+    const siteA = join(parent, 'site-a');
+    for (const rel of [
+      'package.json',
+      '.env',
+      '.gitignore',
+      'README.md',
+      'data/.gitkeep',
+      'uploads/.gitkeep',
+      'themes/.gitkeep',
+      'plugins/.gitkeep',
+    ]) {
+      expect(existsSync(join(siteA, rel)), `Missing ${rel}`).toBe(true);
+    }
+
+    const pkg = JSON.parse(readFileSync(join(siteA, 'package.json'), 'utf8')) as {
+      private: boolean;
+      scripts: Record<string, string>;
+      dependencies: Record<string, string>;
+    };
+    expect(pkg.private).toBe(true);
+    expect(pkg.scripts.start).toBe('mayo start');
+    expect(pkg.scripts.migrate).toBe('mayo migrate');
+    expect(pkg.dependencies.mayocms).toBe('^0.1.0');
+
+    const envA = readFileSync(join(siteA, '.env'), 'utf8');
+    const matchA = envA.match(/^MAYO_SECRET=([0-9a-f]{64})$/m);
+    expect(matchA).not.toBeNull();
+
+    const res2 = runInstaller(parent, ['site-b', '--yes', '--no-install', '--no-git']);
+    expect(res2.status).toBe(0);
+    const envB = readFileSync(join(parent, 'site-b', '.env'), 'utf8');
+    const matchB = envB.match(/^MAYO_SECRET=([0-9a-f]{64})$/m);
+    expect(matchB).not.toBeNull();
+    expect(matchB![1]).not.toBe(matchA![1]);
+  });
+
+  it('refuses a non-empty target directory unless --force is passed', () => {
+    const parent = mkdtempSync(join(tmpdir(), 'create-mayo-force-'));
+    tempDirs.push(parent);
+    const target = join(parent, 'existing');
+    runInstaller(parent, ['existing', '--yes', '--no-install', '--no-git']);
+    writeFileSync(join(target, 'extra.txt'), 'keep');
+
+    const refused = runInstaller(parent, ['existing', '--yes', '--no-install', '--no-git']);
+    expect(refused.status).not.toBe(0);
+    expect(refused.stderr).toContain('not empty');
+
+    const forced = runInstaller(parent, ['existing', '--yes', '--no-install', '--no-git', '--force']);
+    expect(forced.status).toBe(0);
+  });
+});

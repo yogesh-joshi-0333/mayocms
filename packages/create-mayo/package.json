@@ -1,0 +1,27 @@
+{
+  "name": "create-mayo",
+  "version": "0.1.0",
+  "description": "Scaffold a new Mayo CMS site",
+  "homepage": "https://mayo.devyogesh.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yogesh-joshi-0333/mayocms.git",
+    "directory": "packages/create-mayo"
+  },
+  "bugs": {
+    "url": "https://github.com/yogesh-joshi-0333/mayocms/issues"
+  },
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "create-mayo": "./bin/create-mayo.js"
+  },
+  "files": [
+    "bin",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=26.13.0 <27"
+  }
+}

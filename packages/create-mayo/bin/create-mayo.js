@@ -1,0 +1,162 @@
+#!/usr/bin/env node
+import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+import { stdin as input, stdout as output } from 'node:process';
+import { createInterface } from 'node:readline/promises';
+import { fileURLToPath } from 'node:url';
+
+function readInstallerVersion() {
+  const pkgPath = resolve(fileURLToPath(new URL('../package.json', import.meta.url)));
+  const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
+  return String(pkg.version || '0.1.0');
+}
+
+function parseArgs(argv) {
+  const opts = {
+    dir: '',
+    yes: false,
+    port: undefined,
+    url: undefined,
+    install: true,
+    git: true,
+    force: false,
+  };
+
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--yes' || arg === '-y') opts.yes = true;
+    else if (arg === '--no-install') opts.install = false;
+    else if (arg === '--no-git') opts.git = false;
+    else if (arg === '--force') opts.force = true;
+    else if (arg === '--port' && argv[i + 1]) opts.port = Number(argv[++i]);
+    else if (arg.startsWith('--port=')) opts.port = Number(arg.slice('--port='.length));
+    else if (arg === '--url' && argv[i + 1]) opts.url = argv[++i];
+    else if (arg.startsWith('--url=')) opts.url = arg.slice('--url='.length);
+    else if (!arg.startsWith('-') && !opts.dir) opts.dir = arg;
+  }
+  return opts;
+}
+
+async function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  let folderName = opts.dir;
+  let port = opts.port ?? 4444;
+  let siteUrl = opts.url;
+  let runInstall = opts.install;
+  let runGit = opts.git;
+
+  if (!opts.yes) {
+    const rl = createInterface({ input, output });
+    try {
+      if (!folderName) {
+        const ans = (await rl.question('Folder name (my-site): ')).trim();
+        folderName = ans || 'my-site';
+      }
+      if (opts.port === undefined) {
+        const ans = (await rl.question(`Port (${port}): `)).trim();
+        if (ans) {
+          const parsed = Number(ans);
+          if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
+            throw new Error(`Invalid port: ${ans}`);
+          }
+          port = parsed;
+        }
+      }
+      if (!siteUrl) {
+        const defaultUrl = `http://localhost:${port}`;
+        const ans = (await rl.question(`Site URL (${defaultUrl}): `)).trim();
+        siteUrl = ans || defaultUrl;
+      }
+      if (opts.install) {
+        const ans = (await rl.question('Run npm install now? (Y/n): ')).trim().toLowerCase();
+        if (ans === 'n' || ans === 'no') runInstall = false;
+      }
+      if (opts.git) {
+        const ans = (await rl.question('Initialize git repository? (Y/n): ')).trim().toLowerCase();
+        if (ans === 'n' || ans === 'no') runGit = false;
+      }
+    } finally {
+      rl.close();
+    }
+  } else {
+    folderName = folderName || 'my-site';
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      throw new Error(`Invalid port: ${port}`);
+    }
+    siteUrl = siteUrl || `http://localhost:${port}`;
+  }
+
+  const targetDir = resolve(process.cwd(), folderName);
+  if (existsSync(targetDir)) {
+    const entries = readdirSync(targetDir);
+    if (entries.length > 0 && !opts.force) {
+      throw new Error(
+        `Target directory "${folderName}" is not empty. Use --force to overwrite.`
+      );
+    }
+  } else {
+    mkdirSync(targetDir, { recursive: true });
+  }
+
+  const version = readInstallerVersion();
+  const secret = randomBytes(32).toString('hex');
+  const sitePkgName = basename(targetDir).toLowerCase().replace(/[^a-z0-9-_]+/g, '-') || 'mayo-site';
+
+  const sitePkg = {
+    name: sitePkgName,
+    version: '0.1.0',
+    private: true,
+    type: 'module',
+    scripts: {
+      start: 'mayo start',
+      migrate: 'mayo migrate',
+    },
+    dependencies: {
+      mayocms: `^${version}`,
+    },
+  };
+
+  writeFileSync(join(targetDir, 'package.json'), `${JSON.stringify(sitePkg, null, 2)}\n`, 'utf8');
+  writeFileSync(
+    join(targetDir, '.env'),
+    `MAYO_SITE_DIR=.\nPORT=${port}\nSITE_URL=${siteUrl}\nMAYO_SECRET=${secret}\n`,
+    'utf8'
+  );
+  writeFileSync(
+    join(targetDir, '.gitignore'),
+    'node_modules/\ndata/\nuploads/\n.env\n',
+    'utf8'
+  );
+
+  for (const dir of ['data', 'uploads', 'themes', 'plugins']) {
+    const full = join(targetDir, dir);
+    mkdirSync(full, { recursive: true });
+    writeFileSync(join(full, '.gitkeep'), '', 'utf8');
+  }
+
+  writeFileSync(
+    join(targetDir, 'README.md'),
+    `# ${sitePkgName}\n\nPowered by [Mayo CMS](https://mayo.devyogesh.com).\n\n## Next Steps\n\n\`\`\`bash\nnpm start\n\`\`\`\n\nOpen ${siteUrl}/setup to complete the setup wizard.\n\nDocumentation: https://mayo.devyogesh.com/docs\n`,
+    'utf8'
+  );
+
+  if (runInstall) {
+    const res = spawnSync('npm', ['install'], { cwd: targetDir, stdio: 'inherit', shell: process.platform === 'win32' });
+    if (res.status !== 0) {
+      throw new Error('npm install failed.');
+    }
+  }
+
+  if (runGit) {
+    spawnSync('git', ['init'], { cwd: targetDir, stdio: 'inherit', shell: process.platform === 'win32' });
+  }
+
+  console.log(`\ncd ${folderName} && npm start  →  open http://localhost:${port}/setup`);
+}
+
+main().catch((err) => {
+  console.error(err instanceof Error ? err.message : String(err));
+  process.exit(1);
+});
