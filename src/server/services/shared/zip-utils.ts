@@ -64,6 +64,14 @@ export function extractPackageZip(
   let totalUnpackedBytes = 0;
   const entryBuffers = new Map<string, Buffer>();
   for (const e of entries) {
+    // Reject Unix symlink entries (POSIX S_IFLNK = 0o120000 in upper 16 bits of external attr)
+    const unixMode = (e.header.attr >>> 16) & 0o170000;
+    if (unixMode === 0o120000) {
+      throw new ZipSecurityError(
+        'ZIP_SYMLINK_REJECTED',
+        `Symlink entries are not permitted in uploaded archives ('${e.entryName}').`
+      );
+    }
     const buf = e.getData();
     totalUnpackedBytes += buf.length;
     if (totalUnpackedBytes > MAX_ZIP_UNCOMPRESSED_BYTES) {

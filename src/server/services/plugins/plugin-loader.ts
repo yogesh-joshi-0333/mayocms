@@ -430,27 +430,31 @@ export async function activatePluginRuntime(
           throw new Error(`Unknown plugin API method: ${method}`);
         },
         onCrashAutoDeactivate: (slug, reason) => {
-          db.update(plugins).set({ isActive: false }).where(eq(plugins.slug, slug)).run();
-          const nowIso = new Date().toISOString();
-          const existing = db
-            .select()
-            .from(siteSettings)
-            .where(eq(siteSettings.key, 'plugin_notices'))
-            .get();
-          const notices = existing ? (JSON.parse(existing.value) as Array<Record<string, unknown>>) : [];
-          notices.push({ slug, message: reason, createdAt: nowIso });
-          db.insert(siteSettings)
-            .values({
-              key: 'plugin_notices',
-              value: JSON.stringify(notices.slice(-20)),
-              isPublic: false,
-              updatedAt: nowIso,
-            })
-            .onConflictDoUpdate({
-              target: siteSettings.key,
-              set: { value: JSON.stringify(notices.slice(-20)), updatedAt: nowIso },
-            })
-            .run();
+          try {
+            db.update(plugins).set({ isActive: false }).where(eq(plugins.slug, slug)).run();
+            const nowIso = new Date().toISOString();
+            const existing = db
+              .select()
+              .from(siteSettings)
+              .where(eq(siteSettings.key, 'plugin_notices'))
+              .get();
+            const notices = existing ? (JSON.parse(existing.value) as Array<Record<string, unknown>>) : [];
+            notices.push({ slug, message: reason, createdAt: nowIso });
+            db.insert(siteSettings)
+              .values({
+                key: 'plugin_notices',
+                value: JSON.stringify(notices.slice(-20)),
+                isPublic: false,
+                updatedAt: nowIso,
+              })
+              .onConflictDoUpdate({
+                target: siteSettings.key,
+                set: { value: JSON.stringify(notices.slice(-20)), updatedAt: nowIso },
+              })
+              .run();
+          } catch {
+            // DB may already be closed during test/server teardown
+          }
           void deactivatePluginRuntime(slug);
         },
       }

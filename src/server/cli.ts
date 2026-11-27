@@ -9,6 +9,7 @@
  *   - scaffold:plugin <slug>
  */
 
+import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { eq } from 'drizzle-orm';
@@ -39,6 +40,7 @@ export async function runCli(
       'astro-press CLI',
       'Commands:',
       '  migrate                                       Run pending SQLite migrations',
+      '  user:create <login> <email> [--role=<role>]   Create user with generated password',
       '  user:reset-password <username> <newPassword>  Reset a user password',
       '  scaffold:theme <slug>                         Create a new theme starter',
       '  scaffold:plugin <slug>                        Create a new plugin starter',
@@ -50,6 +52,34 @@ export async function runCli(
     const { db } = getDatabase(dbPath);
     runMigrations(db);
     return `Migrations applied successfully to ${dbPath}`;
+  }
+
+  if (command === 'user:create') {
+    const positional = args.filter((a) => !a.startsWith('--'));
+    const roleFlag = args.find((a) => a.startsWith('--role='));
+    const [login, email] = positional;
+    const roleId = roleFlag ? roleFlag.slice('--role='.length).trim() : 'subscriber';
+    if (!login || !email) {
+      throw new Error('Usage: user:create <login> <email> [--role=<role>]');
+    }
+    const generatedPassword = randomBytes(12).toString('base64url');
+    const passwordHash = await hashPassword(generatedPassword);
+    const { db } = getDatabase(dbPath);
+    const nowIso = new Date().toISOString();
+    db.insert(users)
+      .values({
+        id: randomUUID(),
+        username: login.trim(),
+        email: email.trim().toLowerCase(),
+        passwordHash,
+        displayName: login.trim(),
+        roleId,
+        status: 'active',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      })
+      .run();
+    return `Created user '${login.trim()}' (${roleId}). Generated password: ${generatedPassword}`;
   }
 
   if (command === 'user:reset-password') {
