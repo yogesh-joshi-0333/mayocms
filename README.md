@@ -1,30 +1,37 @@
-# astro-press
+# Mayo
 
-A white-label CMS platform powered by Express.js and Astro SSR.
+An open-source, WordPress-style CMS built with Express 5, Astro 5 SSR, React, and SQLite.
 
 ## Quick Start
 
 ```bash
-npm install
-npm run dev
+npm create mayo@latest my-site
+cd my-site
+npm start
 ```
 
-Then visit `http://localhost:4444/setup` to complete the visual setup wizard.
+Then open `http://localhost:4444/setup` to complete the visual setup wizard.
 
-## Development
+## Features
 
-```bash
-npm run dev       # Start dev server with hot reload
-npm run build     # Production build
-npm run start     # Start production server
-npm run typecheck # Type checking
-npm run test      # Run tests
-```
+- **Visual Setup Wizard** (`/setup`) with Argon2id password hashing and automatic SQLite migrations
+- **WordPress-Compatible REST API** (`/wp-json/wp/v2`) alongside a modern `/api/v1` API
+- **Dynamic Content & Taxonomies** with custom post types, custom fields, revisions, and FTS5 full-text search
+- **Block Editor (TipTap)** with autosave, media library, and WebP/image resizing via Sharp
+- **Role-Based Access Control** (super-admin, admin, editor, author, contributor, subscriber) + passkeys & application passwords
+- **Theme & Plugin System** with ZIP upload, runtime hot-swap, and isolated child-process plugin execution
+- **WordPress (WXR) Importer** and MCP endpoint support
 
-## Database Migrations
+## Requirements
 
-**Rule:** Never edit a migration file once it has been committed to `main` (or `master`). Always generate and add a new migration instead (`npx drizzle-kit generate`), and record new migration hashes in `src/server/db/migrations/migrations.lock.json`.
+- **Node.js 26 LTS** (`>=26.13.0 <27`)
+
+## Links
+
+- Website: https://mayo.devyogesh.com
+- Documentation: https://mayo.devyogesh.com/docs
+- Repository: https://github.com/yogesh-joshi-0333/mayocms
 
 ## License
 
-MIT
+MIT — see [LICENSE](./LICENSE).
