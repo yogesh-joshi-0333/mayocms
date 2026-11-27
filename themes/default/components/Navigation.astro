@@ -1,0 +1,24 @@
+---
+import type { PublicNavLink } from '../../../src/server/services/content/public-content-service';
+
+interface Props {
+  links: PublicNavLink[];
+  currentPath: string;
+}
+
+const { links, currentPath } = Astro.props;
+---
+
+<nav aria-label="Primary Navigation" class="ap-nav">
+  {
+    links.map((link) => {
+      const isActive =
+        link.href === '/' ? currentPath === '/' : currentPath.startsWith(link.href);
+      return (
+        <a href={link.href} class={`ap-nav-link ${isActive ? 'ap-nav-link-active' : ''}`}>
+          {link.label}
+        </a>
+      );
+    })
+  }
+</nav>

@@ -1,0 +1,116 @@
+---
+import { join } from 'node:path';
+import { getDatabase } from '../../../../src/server/db/client';
+import { getFormByIdOrSlug } from '../../../../src/plugins/form-builder/form-service';
+
+interface Props {
+  formSlug: string;
+  accentColor?: string;
+}
+
+const { formSlug, accentColor = '#3b82f6' } = Astro.props;
+const baseDir = process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
+const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
+const { db } = getDatabase(dbPath);
+const form = formSlug ? getFormByIdOrSlug(db, formSlug) : null;
+---
+
+{
+  form ? (
+    <section
+      class="ap-form-block"
+      style="margin: 2rem 0; padding: 1.5rem; border: 1px solid #e2e8f0; border-radius: 12px; background: #f8fafc;"
+    >
+      <h3 style="font-size: 1.25rem; font-weight: 700; color: #0f172a; margin-bottom: 1rem;">
+        {form.name}
+      </h3>
+      <form data-ap-form={form.slug} style="display: grid; gap: 0.9rem;">
+        {/* Honeypot anti-spam trap */}
+        <div style="position: absolute; left: -9999px; opacity: 0; pointer-events: none;" aria-hidden="true">
+          <label>
+            Leave this empty
+            <input type="text" name="_hp" tabindex="-1" autocomplete="off" />
+          </label>
+        </div>
+
+        {form.fields.map((field) => (
+          <div>
+            <label
+              style="display: block; font-size: 0.85rem; font-weight: 600; color: #334155; margin-bottom: 0.25rem;"
+            >
+              {field.label} {field.required && <span style="color: #dc2626;">*</span>}
+            </label>
+            {field.type === 'textarea' ? (
+              <textarea
+                name={field.key}
+                required={field.required}
+                rows={4}
+                placeholder={field.placeholder ?? ''}
+                style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem; background: #fff;"
+              />
+            ) : (
+              <input
+                type={field.type === 'email' ? 'email' : 'text'}
+                name={field.key}
+                required={field.required}
+                placeholder={field.placeholder ?? ''}
+                style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem; background: #fff;"
+              />
+            )}
+          </div>
+        ))}
+
+        <div>
+          <button
+            type="submit"
+            style={`padding: 0.65rem 1.25rem; border: none; border-radius: 8px; color: #fff; font-weight: 600; font-size: 0.9rem; cursor: pointer; background-color: ${accentColor};`}
+          >
+            Submit
+          </button>
+        </div>
+        <p data-ap-form-status style="font-size: 0.88rem; display: none;"></p>
+      </form>
+    </section>
+  ) : (
+    <p style="color: #64748b; font-size: 0.85rem;">[Form not found: {formSlug}]</p>
+  )
+}
+
+<script is:inline>
+  document.querySelectorAll('form[data-ap-form]').forEach((formEl) => {
+    if (formEl.dataset.bound === '1') return;
+    formEl.dataset.bound = '1';
+    formEl.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const slug = formEl.getAttribute('data-ap-form');
+      const statusEl = formEl.querySelector('[data-ap-form-status]');
+      const payload = Object.fromEntries(new FormData(formEl).entries());
+
+      try {
+        const res = await fetch('/api/v1/forms/' + encodeURIComponent(slug) + '/submit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const json = await res.json();
+        if (statusEl) {
+          statusEl.style.display = 'block';
+          if (res.ok && json.success) {
+            statusEl.style.color = '#059669';
+            statusEl.textContent = json.data.message;
+            formEl.reset();
+          } else {
+            statusEl.style.color = '#dc2626';
+            statusEl.textContent = (json.error && json.error.message) || 'Submission failed.';
+          }
+        }
+      } catch {
+        if (statusEl) {
+          statusEl.style.display = 'block';
+          statusEl.style.color = '#dc2626';
+          statusEl.textContent = 'Network error. Please try again.';
+        }
+      }
+    });
+  });
+</script>

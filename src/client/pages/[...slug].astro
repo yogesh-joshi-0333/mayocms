@@ -1,0 +1,92 @@
+---
+import SinglePostTemplate from '../../../themes/default/templates/SinglePostTemplate.astro';
+import PageTemplate from '../../../themes/default/templates/PageTemplate.astro';
+import ArchiveTemplate from '../../../themes/default/templates/ArchiveTemplate.astro';
+import SearchTemplate from '../../../themes/default/templates/SearchTemplate.astro';
+import NotFoundTemplate from '../../../themes/default/templates/NotFoundTemplate.astro';
+import {
+  getArchivePostType,
+  getPublicSiteSettings,
+  getPublishedPostBySlug,
+  getPublishedPosts,
+  getPublishedPostsByTerm,
+  searchPublishedPosts,
+  type PublicPostDTO,
+} from '../../server/services/content/public-content-service';
+import { pluginEngine } from '../../server/services/plugins/plugin-engine';
+
+const settings = getPublicSiteSettings();
+const rawSlug = Astro.params.slug ?? '';
+const segments = rawSlug.split('/').filter(Boolean);
+
+let singlePost: PublicPostDTO | null = null;
+let archiveInfo: { slug: string; pluralName: string; description: string | null } | null = null;
+let archiveItems: PublicPostDTO[] = [];
+let isSearch = false;
+let searchQuery = '';
+
+if (segments.length === 1 && segments[0] === 'search') {
+  isSearch = true;
+  searchQuery = Astro.url.searchParams.get('q') ?? '';
+  archiveItems = searchPublishedPosts(searchQuery);
+} else if (segments.length === 1) {
+  const seg = segments[0]!;
+  singlePost = getPublishedPostBySlug('page', seg);
+  if (!singlePost) {
+    singlePost = getPublishedPostBySlug('post', seg);
+  }
+  if (!singlePost) {
+    archiveInfo = getArchivePostType(seg);
+    if (archiveInfo) {
+      archiveItems = getPublishedPosts(archiveInfo.slug, 50);
+    }
+  }
+} else if (segments.length === 2 && (segments[0] === 'category' || segments[0] === 'tag')) {
+  const taxSlug = segments[0] === 'category' ? 'category' : 'post_tag';
+  const res = getPublishedPostsByTerm(taxSlug, segments[1]!);
+  if (res.term) {
+    archiveInfo = {
+      slug: segments[0],
+      pluralName: `${segments[0] === 'category' ? 'Category' : 'Tag'}: ${res.term.name}`,
+      description: res.term.description,
+    };
+    archiveItems = res.items;
+  }
+} else if (segments.length === 2) {
+  const [postTypeSlug, itemSlug] = segments;
+  singlePost = getPublishedPostBySlug(postTypeSlug!, itemSlug!);
+}
+
+if (!singlePost && !archiveInfo && !isSearch) {
+  Astro.response.status = 404;
+}
+
+await pluginEngine.hooks.emit('pre_get_posts', { path: Astro.url.pathname, isSearch });
+
+if (singlePost) {
+  singlePost = {
+    ...singlePost,
+    title: await pluginEngine.filters.apply('the_title', singlePost.title, { post: singlePost }),
+    excerpt: singlePost.excerpt
+      ? await pluginEngine.filters.apply('the_excerpt', singlePost.excerpt, { post: singlePost })
+      : null,
+    contentBlocks: await pluginEngine.filters.apply('the_content', singlePost.contentBlocks, {
+      post: singlePost,
+    }),
+  };
+}
+---
+
+{
+  isSearch ? (
+    <SearchTemplate query={searchQuery} items={archiveItems} settings={settings} />
+  ) : singlePost && singlePost.postTypeSlug === 'page' ? (
+    <PageTemplate page={singlePost} settings={settings} />
+  ) : singlePost ? (
+    <SinglePostTemplate post={singlePost} settings={settings} />
+  ) : archiveInfo ? (
+    <ArchiveTemplate archive={archiveInfo} items={archiveItems} settings={settings} />
+  ) : (
+    <NotFoundTemplate settings={settings} />
+  )
+}

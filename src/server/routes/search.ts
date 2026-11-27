@@ -1,0 +1,33 @@
+/**
+ * @module routes/search.ts
+ * @description Public FTS5 Full-Text Search API (/api/v1/search?q=...).
+ */
+
+import { join } from 'node:path';
+import { Router, type Request, type Response } from 'express';
+import { getDatabase } from '../db/client.js';
+import { searchPublishedFts } from '../services/content/search-service.js';
+
+function getDbPath(): string {
+  const baseDir = process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
+  return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
+}
+
+export function searchRouter(): Router {
+  const router = Router();
+
+  router.get('/', (req: Request, res: Response) => {
+    const q = typeof req.query.q === 'string' ? req.query.q : '';
+    const limit = Number.parseInt(String(req.query.limit ?? '20'), 10) || 20;
+    const { sqlite } = getDatabase(getDbPath());
+    const items = searchPublishedFts(sqlite, q, limit);
+
+    res.status(200).json({
+      success: true,
+      data: { query: q, items },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
+  return router;
+}

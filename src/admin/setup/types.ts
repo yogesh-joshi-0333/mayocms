@@ -1,0 +1,22 @@
+export interface SystemHealthReport {
+  isInstalled: boolean;
+  nodeVersion: string;
+  isNodeSupported: boolean;
+  permissions: {
+    dataDirectoryWritable: boolean;
+    uploadsDirectoryWritable: boolean;
+  };
+}
+
+export interface SetupFormData {
+  databaseType: 'sqlite' | 'postgres' | 'mysql';
+  siteTitle: string;
+  tagline: string;
+  adminUsername: string;
+  adminEmail: string;
+  adminPassword: string;
+  confirmPassword: string;
+  brandName: string;
+  primaryColor: string;
+  logoUrl: string;
+}

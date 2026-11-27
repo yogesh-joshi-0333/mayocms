@@ -1,0 +1,66 @@
+/**
+ * @module config/env.ts
+ * @description Central Zod-validated global configuration loader.
+ * Loads `.env` (if present) without overriding existing shell environment variables,
+ * and provides typed defaults across the entire server runtime.
+ */
+
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import dotenv from 'dotenv';
+import { z } from 'zod';
+
+const EnvSchema = z.object({
+  NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+  HOST: z.string().trim().min(1).default('0.0.0.0'),
+  PORT: z.coerce.number().int().min(1).max(65535).default(4444),
+  SITE_URL: z.string().trim().default('http://localhost:4444'),
+  CORS_ORIGIN: z.string().trim().default(''),
+  DATABASE_PATH: z.string().trim().default('./data/astro-press.db'),
+  UPLOADS_DIR: z.string().trim().default('./uploads'),
+  MAX_UPLOAD_SIZE_MB: z.coerce.number().int().min(1).max(100).default(10),
+  SESSION_COOKIE_NAME: z.string().trim().min(1).default('astropress_session'),
+  SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(7),
+  LOGIN_RATE_LIMIT_MAX: z.coerce.number().int().min(0).max(1000).default(5),
+  LOG_LEVEL: z
+    .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
+    .optional(),
+  SMTP_HOST: z.string().trim().default(''),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+  SMTP_USER: z.string().trim().default(''),
+  SMTP_PASS: z.string().trim().default(''),
+  SMTP_FROM: z.string().trim().default('noreply@yourdomain.com'),
+});
+
+export type EnvConfig = z.infer<typeof EnvSchema>;
+
+let cachedConfig: EnvConfig | null = null;
+
+/**
+ * Loads `.env` from the current working directory (if present) and parses configuration.
+ */
+export function loadEnvConfig(forceReload: boolean = false): EnvConfig {
+  if (cachedConfig && !forceReload) {
+    return cachedConfig;
+  }
+
+  const envPath = join(process.cwd(), '.env');
+  if (existsSync(envPath)) {
+    dotenv.config({ path: envPath, override: false });
+  }
+
+  const parsed = EnvSchema.safeParse(process.env);
+  if (!parsed.success) {
+    const issues = parsed.error.issues
+      .map((i) => `${i.path.join('.')}: ${i.message}`)
+      .join('; ');
+    throw new Error(`Invalid environment configuration: ${issues}`);
+  }
+
+  cachedConfig = parsed.data;
+  return cachedConfig;
+}
+
+export function getEnvConfig(): EnvConfig {
+  return loadEnvConfig(false);
+}

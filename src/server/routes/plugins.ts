@@ -1,0 +1,234 @@
+/**
+ * @module routes/plugins.ts
+ * @description Plugin discovery, ZIP upload, activation & hot-mounting REST API (/api/v1/plugins).
+ *
+ * Related: TASK-602
+ */
+
+import { join } from 'node:path';
+import { Router, type NextFunction, type Request, type Response } from 'express';
+import multer from 'multer';
+import { eq } from 'drizzle-orm';
+import { getDatabase } from '../db/client.js';
+import { plugins } from '../db/schema.js';
+import { requirePermission } from '../middleware/auth.js';
+import {
+  activatePluginRuntime,
+  deactivatePluginRuntime,
+  deleteCustomPlugin,
+  installPluginFromZip,
+  PluginError,
+  syncPluginsWithDatabase,
+} from '../services/plugins/plugin-loader.js';
+import { pluginEngine } from '../services/plugins/plugin-engine.js';
+import { ZipSecurityError } from '../services/shared/zip-utils.js';
+
+function getBaseDir(): string {
+  return process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
+}
+
+function getDbPath(): string {
+  return process.env.DATABASE_PATH ?? join(getBaseDir(), 'data', 'astro-press.db');
+}
+
+function handlePluginError(err: unknown, res: Response, next: NextFunction): void {
+  if (err instanceof PluginError || err instanceof ZipSecurityError) {
+    res.status(err.httpStatus).json({
+      success: false,
+      error: {
+        code: err.code,
+        message: err.message,
+        httpStatus: err.httpStatus,
+      },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+    return;
+  }
+  next(err);
+}
+
+// Dynamic runtime router map for hot-mounted custom plugin APIs
+const mountedPluginRouters = new Map<string, Router>();
+
+export function dynamicPluginApiDispatcher(): Router {
+  const dispatcher = Router();
+  dispatcher.use((req: Request, res: Response, next: NextFunction) => {
+    for (const [prefix, subRouter] of mountedPluginRouters.entries()) {
+      const normalized = prefix.startsWith('/') ? prefix : `/${prefix}`;
+      if (req.path === normalized || req.path.startsWith(`${normalized}/`)) {
+        const origUrl = req.url;
+        req.url = req.url.slice(normalized.length) || '/';
+        subRouter(req, res, (err?: unknown) => {
+          req.url = origUrl;
+          next(err);
+        });
+        return;
+      }
+    }
+    next();
+  });
+  return dispatcher;
+}
+
+export function pluginsRouter(): Router {
+  const router = Router();
+  const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 25 * 1024 * 1024 },
+  });
+
+  /**
+   * GET /api/v1/plugins
+   */
+  router.get('/', requirePermission('plugins:manage'), (_req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const items = syncPluginsWithDatabase(db, getBaseDir()).map((p) => ({
+      slug: p.manifest.slug,
+      name: p.manifest.name,
+      version: p.manifest.version,
+      description: p.manifest.description,
+      author: p.manifest.author,
+      isBuiltin: p.isBuiltin,
+      isActive: p.isActive,
+      sandboxed: p.sandboxed,
+      permissions: p.manifest.permissions ?? [],
+      security: p.security,
+      adminPath: p.manifest.adminPath ?? null,
+    }));
+
+    res.status(200).json({
+      success: true,
+      data: { items },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
+  /**
+   * POST /api/v1/plugins/upload
+   */
+  router.post(
+    '/upload',
+    requirePermission('plugins:manage'),
+    upload.single('file'),
+    (req: Request, res: Response, next: NextFunction) => {
+      if (!req.file) {
+        res.status(400).json({
+          success: false,
+          error: {
+            code: 'MISSING_FILE',
+            message: 'No plugin .zip file provided in multipart field "file".',
+            httpStatus: 400,
+          },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+
+      try {
+        const { db } = getDatabase(getDbPath());
+        const installed = installPluginFromZip(db, req.file.buffer, getBaseDir());
+        res.status(201).json({
+          success: true,
+          data: {
+            plugin: {
+              slug: installed.manifest.slug,
+              name: installed.manifest.name,
+              version: installed.manifest.version,
+              description: installed.manifest.description,
+              isBuiltin: false,
+              isActive: installed.isActive,
+            },
+          },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+      } catch (err) {
+        handlePluginError(err, res, next);
+      }
+    }
+  );
+
+  /**
+   * POST /api/v1/plugins/:slug/toggle
+   */
+  router.post(
+    '/:slug/toggle',
+    requirePermission('plugins:manage'),
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const slug = String(req.params.slug);
+        const { db } = getDatabase(getDbPath());
+        const discovered = syncPluginsWithDatabase(db, getBaseDir());
+        const target = discovered.find((p) => p.manifest.slug === slug);
+
+        if (!target) {
+          res.status(404).json({
+            success: false,
+            error: {
+              code: 'PLUGIN_NOT_FOUND',
+              message: `Plugin '${slug}' not found.`,
+              httpStatus: 404,
+            },
+            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          });
+          return;
+        }
+
+        const nextState = !target.isActive;
+        db.update(plugins).set({ isActive: nextState }).where(eq(plugins.slug, slug)).run();
+
+        if (nextState && !target.isBuiltin) {
+          await activatePluginRuntime(db, target, (prefix, subRouter) => {
+            mountedPluginRouters.set(prefix, subRouter);
+          });
+        } else if (!nextState) {
+          deactivatePluginRuntime(slug, (prefix) => {
+            mountedPluginRouters.delete(prefix);
+          });
+          if (target.manifest.apiPrefix) {
+            mountedPluginRouters.delete(target.manifest.apiPrefix);
+          }
+        }
+
+        void pluginEngine.hooks.emit(nextState ? 'activated_plugin' : 'deactivated_plugin', {
+          slug,
+          isBuiltin: target.isBuiltin,
+        });
+
+        res.status(200).json({
+          success: true,
+          data: { slug, isActive: nextState },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+      } catch (err) {
+        handlePluginError(err, res, next);
+      }
+    }
+  );
+
+  /**
+   * DELETE /api/v1/plugins/:slug
+   */
+  router.delete(
+    '/:slug',
+    requirePermission('plugins:manage'),
+    (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const { db } = getDatabase(getDbPath());
+        const slug = String(req.params.slug);
+        deactivatePluginRuntime(slug, (prefix) => {
+          mountedPluginRouters.delete(prefix);
+        });
+        deleteCustomPlugin(db, slug, getBaseDir());
+        res.status(200).json({
+          success: true,
+          data: { deletedSlug: slug },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+      } catch (err) {
+        handlePluginError(err, res, next);
+      }
+    }
+  );
+
+  return router;
+}

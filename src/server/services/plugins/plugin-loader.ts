@@ -1,0 +1,345 @@
+/**
+ * @module services/plugins/plugin-loader.ts
+ * @description Scans built-in (`src/plugins/`) and uploaded (`plugins/`) directories
+ * for `plugin.json` manifests, installs `.zip` plugins, syncs with SQLite, and
+ * hot-mounts active plugin routes/hooks.
+ *
+ * Related: TASK-602, FR-PLUGIN-001
+ */
+
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { Router } from 'express';
+import { eq } from 'drizzle-orm';
+import { z } from 'zod';
+import type { AstroPressDB } from '../../db/client.js';
+import { plugins } from '../../db/schema.js';
+import { extractPackageZip } from '../shared/zip-utils.js';
+import {
+  activatePluginInWorkerSandbox,
+  scanPackageSecurity,
+  type SandboxedPluginHandle,
+  type SecurityScanReport,
+} from '../shared/security-scanner.js';
+
+const activePluginWorkers = new Map<string, SandboxedPluginHandle>();
+const mountedPrefixesBySlug = new Map<string, Set<string>>();
+import { pluginEngine, type PluginEngine } from './plugin-engine.js';
+
+export const PluginManifestSchema = z.object({
+  slug: z.string().regex(/^[a-z0-9-]+$/),
+  name: z.string().min(1),
+  version: z.string().min(1),
+  description: z.string().optional().default(''),
+  author: z.string().optional().default('astro-press'),
+  entry: z.string().optional().default('index.ts'),
+  defaultActive: z.boolean().optional().default(false),
+  apiPrefix: z.string().optional(),
+  adminPath: z.string().optional(),
+  adminLabel: z.string().optional(),
+  permissions: z.array(z.string()).optional().default([]),
+});
+
+export type PluginManifest = z.infer<typeof PluginManifestSchema>;
+
+export interface DiscoveredPlugin {
+  manifest: PluginManifest;
+  directory: string;
+  isBuiltin: boolean;
+  isActive: boolean;
+  sandboxed: boolean;
+  security: SecurityScanReport;
+}
+
+export interface PluginContext {
+  engine: PluginEngine;
+  db: AstroPressDB;
+  createRouter: () => Router;
+  mountApiRouter: (prefix: string, router: Router) => void;
+}
+
+export type PluginRegisterFn = (ctx: PluginContext) => void | Promise<void>;
+
+export class PluginError extends Error {
+  public readonly code: string;
+  public readonly httpStatus: number;
+
+  constructor(code: string, message: string, httpStatus: number = 400) {
+    super(message);
+    this.name = 'PluginError';
+    this.code = code;
+    this.httpStatus = httpStatus;
+  }
+}
+
+function scanDirectoryForManifests(
+  dir: string,
+  isBuiltin: boolean
+): Array<{ manifest: PluginManifest; directory: string; isBuiltin: boolean }> {
+  if (!existsSync(dir)) return [];
+
+  const results: Array<{ manifest: PluginManifest; directory: string; isBuiltin: boolean }> = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const manifestPath = join(dir, entry.name, 'plugin.json');
+    if (!existsSync(manifestPath)) continue;
+
+    try {
+      const raw = JSON.parse(readFileSync(manifestPath, 'utf8')) as unknown;
+      const parsed = PluginManifestSchema.safeParse(raw);
+      if (parsed.success) {
+        results.push({
+          manifest: parsed.data,
+          directory: join(dir, entry.name),
+          isBuiltin,
+        });
+      }
+    } catch {
+      // Skip malformed plugin.json
+    }
+  }
+  return results;
+}
+
+export function getBuiltinPluginsDir(): string {
+  return join(process.cwd(), 'src', 'plugins');
+}
+
+export function getCustomPluginsDir(
+  baseDir: string = process.env.ASTROPRESS_BASE_DIR ?? process.cwd()
+): string {
+  return join(baseDir, 'plugins');
+}
+
+export function syncPluginsWithDatabase(
+  db: AstroPressDB,
+  baseDir: string = process.env.ASTROPRESS_BASE_DIR ?? process.cwd()
+): DiscoveredPlugin[] {
+  const builtin = scanDirectoryForManifests(getBuiltinPluginsDir(), true);
+  const custom = scanDirectoryForManifests(getCustomPluginsDir(baseDir), false);
+
+  const bySlug = new Map<string, { manifest: PluginManifest; directory: string; isBuiltin: boolean }>();
+  for (const item of [...builtin, ...custom]) {
+    bySlug.set(item.manifest.slug, item);
+  }
+
+  const nowIso = new Date().toISOString();
+  const result: DiscoveredPlugin[] = [];
+
+  for (const item of bySlug.values()) {
+    const existing = db.select().from(plugins).where(eq(plugins.slug, item.manifest.slug)).get();
+    if (!existing) {
+      db.insert(plugins)
+        .values({
+          slug: item.manifest.slug,
+          name: item.manifest.name,
+          version: item.manifest.version,
+          isActive: item.manifest.defaultActive,
+          configJson: JSON.stringify({}),
+          installedAt: nowIso,
+        })
+        .run();
+    }
+
+    const record = db.select().from(plugins).where(eq(plugins.slug, item.manifest.slug)).get()!;
+    const security: SecurityScanReport = item.isBuiltin
+      ? { status: 'safe', scannedFiles: 1, findings: [] }
+      : scanPackageSecurity(item.directory, 'plugin');
+    result.push({
+      ...item,
+      isActive: record.isActive,
+      sandboxed: !item.isBuiltin,
+      security,
+    });
+  }
+
+  return result;
+}
+
+export function installPluginFromZip(
+  db: AstroPressDB,
+  zipBuffer: Buffer,
+  baseDir: string = process.env.ASTROPRESS_BASE_DIR ?? process.cwd()
+): DiscoveredPlugin {
+  const customDir = getCustomPluginsDir(baseDir);
+  mkdirSync(customDir, { recursive: true });
+
+  let parsedManifest: PluginManifest | null = null;
+
+  const { targetDir } = extractPackageZip(zipBuffer, 'plugin.json', (manifestRaw) => {
+    let json: unknown;
+    try {
+      json = JSON.parse(manifestRaw);
+    } catch {
+      throw new PluginError('INVALID_PLUGIN_MANIFEST', 'plugin.json is not valid JSON.');
+    }
+
+    const parsed = PluginManifestSchema.safeParse(json);
+    if (!parsed.success) {
+      throw new PluginError(
+        'INVALID_PLUGIN_MANIFEST',
+        `Invalid plugin.json: ${parsed.error.issues.map((i) => i.message).join(', ')}`
+      );
+    }
+
+    parsedManifest = parsed.data;
+    return join(customDir, parsed.data.slug);
+  });
+
+  if (!parsedManifest!.entry.endsWith('.cjs') && !parsedManifest!.entry.endsWith('.js')) {
+    rmSync(targetDir, { recursive: true, force: true });
+    throw new PluginError(
+      'UNSUPPORTED_PLUGIN_ENTRY',
+      'Uploaded third-party plugins must use a .cjs or .js entry file (raw .ts/.mjs host imports are disabled for security).',
+      400
+    );
+  }
+
+  const security = scanPackageSecurity(targetDir, 'plugin');
+  if (security.status === 'blocked') {
+    rmSync(targetDir, { recursive: true, force: true });
+    const reasons = security.findings
+      .filter((f) => f.severity === 'critical')
+      .map((f) => `${f.file}: ${f.message}`)
+      .join('; ');
+    throw new PluginError(
+      'SECURITY_VIOLATION',
+      `Plugin upload blocked by security scanner: ${reasons}`,
+      403
+    );
+  }
+
+  const nowIso = new Date().toISOString();
+  db.insert(plugins)
+    .values({
+      slug: parsedManifest!.slug,
+      name: parsedManifest!.name,
+      version: parsedManifest!.version,
+      isActive: false,
+      configJson: JSON.stringify({}),
+      installedAt: nowIso,
+    })
+    .onConflictDoUpdate({
+      target: plugins.slug,
+      set: {
+        name: parsedManifest!.name,
+        version: parsedManifest!.version,
+      },
+    })
+    .run();
+
+  const record = db.select().from(plugins).where(eq(plugins.slug, parsedManifest!.slug)).get()!;
+  return {
+    manifest: parsedManifest!,
+    directory: targetDir,
+    isBuiltin: false,
+    isActive: record.isActive,
+    sandboxed: true,
+    security,
+  };
+}
+
+export function deleteCustomPlugin(
+  db: AstroPressDB,
+  slug: string,
+  baseDir: string = process.env.ASTROPRESS_BASE_DIR ?? process.cwd()
+): void {
+  const pluginDir = resolve(getCustomPluginsDir(baseDir), slug);
+  if (!existsSync(pluginDir)) {
+    throw new PluginError(
+      'CANNOT_DELETE_PLUGIN',
+      `Custom uploaded plugin '${slug}' not found (built-in plugins cannot be deleted).`,
+      400
+    );
+  }
+  rmSync(pluginDir, { recursive: true, force: true });
+  db.delete(plugins).where(eq(plugins.slug, slug)).run();
+}
+
+export function deactivatePluginRuntime(
+  slug: string,
+  unmountApiPrefix?: (prefix: string) => void
+): void {
+  pluginEngine.removeByPluginSlug(slug);
+  const handle = activePluginWorkers.get(slug);
+  if (handle) {
+    handle.terminate();
+    activePluginWorkers.delete(slug);
+  }
+  const prefixes = mountedPrefixesBySlug.get(slug);
+  if (prefixes && unmountApiPrefix) {
+    for (const prefix of prefixes) {
+      unmountApiPrefix(prefix);
+    }
+  }
+  mountedPrefixesBySlug.delete(slug);
+}
+
+export async function activatePluginRuntime(
+  db: AstroPressDB,
+  plugin: DiscoveredPlugin,
+  mountApiRouter: (prefix: string, router: Router) => void
+): Promise<void> {
+  deactivatePluginRuntime(plugin.manifest.slug);
+  const entryTs = join(plugin.directory, plugin.manifest.entry);
+  const entryJs = entryTs.replace(/\.ts$/, '.js');
+  const resolvedEntry = existsSync(entryTs) ? entryTs : existsSync(entryJs) ? entryJs : null;
+  if (!resolvedEntry) return;
+
+  const trackedMount = (prefix: string, subRouter: Router) => {
+    const set = mountedPrefixesBySlug.get(plugin.manifest.slug) ?? new Set<string>();
+    set.add(prefix);
+    mountedPrefixesBySlug.set(plugin.manifest.slug, set);
+    mountApiRouter(prefix, subRouter);
+  };
+
+  if (!plugin.isBuiltin) {
+    if (!resolvedEntry.endsWith('.cjs') && !resolvedEntry.endsWith('.js')) {
+      throw new PluginError(
+        'UNSUPPORTED_PLUGIN_ENTRY',
+        'Third-party plugins must use a .cjs or .js entry file.',
+        400
+      );
+    }
+    const security = scanPackageSecurity(plugin.directory, 'plugin');
+    if (security.status === 'blocked') {
+      throw new PluginError(
+        'SECURITY_VIOLATION',
+        'Plugin execution blocked by security scanner.',
+        403
+      );
+    }
+    const worker = await activatePluginInWorkerSandbox(
+      resolvedEntry,
+      plugin.manifest.slug,
+      pluginEngine.hooks,
+      pluginEngine.filters,
+      trackedMount
+    );
+    activePluginWorkers.set(plugin.manifest.slug, worker);
+    return;
+  }
+
+  let mod: { register?: PluginRegisterFn };
+  if (resolvedEntry.endsWith('.cjs')) {
+    const req = createRequire(import.meta.url);
+    delete req.cache[resolvedEntry];
+    mod = req(resolvedEntry) as { register?: PluginRegisterFn };
+  } else {
+    mod = (await import(/* @vite-ignore */ `${pathToFileURL(resolvedEntry).href}?t=${Date.now()}`)) as {
+      register?: PluginRegisterFn;
+    };
+  }
+  if (typeof mod.register === 'function') {
+    await mod.register({
+      engine: pluginEngine,
+      hooks: pluginEngine.hooks,
+      filters: pluginEngine.filters,
+      db,
+      createRouter: () => Router(),
+      mountApiRouter: trackedMount,
+    } as PluginContext);
+  }
+}

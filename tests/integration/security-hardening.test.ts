@@ -1,0 +1,386 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { createServer, type Server } from 'node:http';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import AdmZip from 'adm-zip';
+import pino from 'pino';
+import { createApp } from '../../src/server/app.js';
+import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
+import { sessions } from '../../src/server/db/schema.js';
+import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
+import { publicRouteCache } from '../../src/server/services/cache/route-cache.js';
+import { pluginEngine } from '../../src/server/services/plugins/plugin-engine.js';
+import { eq } from 'drizzle-orm';
+
+function extractCookie(setCookieHeader: string | null): string {
+  if (!setCookieHeader) return '';
+  return setCookieHeader.split(';')[0] ?? '';
+}
+
+function makeZipBuffer(files: Record<string, string>): Buffer {
+  const zip = new AdmZip();
+  for (const [name, content] of Object.entries(files)) {
+    zip.addFile(name, Buffer.from(content, 'utf8'));
+  }
+  return zip.toBuffer();
+}
+
+describe('Phase 11: Strict Security & Anti-Hacking Verification Suite', () => {
+  let server: Server;
+  let baseUrl: string;
+  let tempBaseDir: string;
+  let dbPath: string;
+  let superAdminCookie: string;
+  let prevBaseDir: string | undefined;
+  let prevDbPath: string | undefined;
+
+  beforeAll(async () => {
+    prevBaseDir = process.env.ASTROPRESS_BASE_DIR;
+    prevDbPath = process.env.DATABASE_PATH;
+
+    tempBaseDir = mkdtempSync(join(tmpdir(), 'astropress-hardening-'));
+    dbPath = join(tempBaseDir, 'data', 'astro-press.db');
+    process.env.ASTROPRESS_BASE_DIR = tempBaseDir;
+    process.env.DATABASE_PATH = dbPath;
+    resetLoginRateLimits();
+    publicRouteCache.invalidateAll();
+
+    const logger = pino({ level: 'silent' });
+    const app = await createApp({ logger });
+    server = createServer(app);
+    await new Promise<void>((resolve) => {
+      server.listen(0, '127.0.0.1', () => resolve());
+    });
+    const addr = server.address();
+    if (!addr || typeof addr === 'string') throw new Error('Failed to bind ephemeral port');
+    baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    await fetch(`${baseUrl}/api/v1/setup/install`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        siteTitle: 'Hardening Test',
+        adminUsername: 'superadmin',
+        adminEmail: 'super@example.com',
+        adminPassword: 'Password123!',
+      }),
+    });
+
+    const loginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'superadmin', password: 'Password123!' }),
+    });
+    superAdminCookie = extractCookie(loginRes.headers.get('set-cookie'));
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    closeDatabase();
+    if (prevBaseDir === undefined) delete process.env.ASTROPRESS_BASE_DIR;
+    else process.env.ASTROPRESS_BASE_DIR = prevBaseDir;
+    if (prevDbPath === undefined) delete process.env.DATABASE_PATH;
+    else process.env.DATABASE_PATH = prevDbPath;
+    rmSync(tempBaseDir, { recursive: true, force: true });
+  });
+
+  it('stores SHA-256 hashed session tokens in SQLite instead of plaintext tokens', async () => {
+    const rawToken = superAdminCookie.replace('astropress_session=', '');
+    const expectedHash = createHash('sha256').update(rawToken).digest('hex');
+
+    const { db } = getDatabase(dbPath);
+    const rawMatch = db.select().from(sessions).where(eq(sessions.id, rawToken)).get();
+    const hashMatch = db.select().from(sessions).where(eq(sessions.id, expectedHash)).get();
+
+    expect(rawMatch).toBeUndefined();
+    expect(hashMatch).toBeDefined();
+  });
+
+  it('blocks CSRF cross-origin state-changing requests when Origin mismatches Host', async () => {
+    const res = await fetch(`${baseUrl}/api/v1/content/post`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: superAdminCookie,
+        Origin: 'https://attacker.evil.example',
+      },
+      body: JSON.stringify({ title: 'CSRF Post', status: 'draft' }),
+    });
+    expect(res.status).toBe(403);
+    const json = (await res.json()) as { error?: { code: string } };
+    expect(json.error?.code).toBe('CSRF_ORIGIN_MISMATCH');
+  });
+
+  it('prevents admin role (without plugins:manage) from uploading astro-ssr server-code themes', async () => {
+    await fetch(`${baseUrl}/api/v1/users`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: superAdminCookie },
+      body: JSON.stringify({
+        username: 'siteadmin',
+        email: 'siteadmin@example.com',
+        displayName: 'Site Admin',
+        password: 'Password123!',
+        roleId: 'admin',
+      }),
+    });
+
+    const loginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'siteadmin', password: 'Password123!' }),
+    });
+    const siteAdminCookie = extractCookie(loginRes.headers.get('set-cookie'));
+
+    const ssrThemeZip = makeZipBuffer({
+      'ssr-hack/theme.json': JSON.stringify({
+        slug: 'ssr-hack',
+        name: 'SSR Hack',
+        version: '1.0.0',
+        type: 'astro-ssr',
+      }),
+      'ssr-hack/server/entry.mjs': `export function handler(req, res) { res.end('ok'); }`,
+    });
+
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(ssrThemeZip)], { type: 'application/zip' }), 'ssr.zip');
+
+    const res = await fetch(`${baseUrl}/api/v1/themes/upload`, {
+      method: 'POST',
+      headers: { Cookie: siteAdminCookie },
+      body: form,
+    });
+    expect(res.status).toBe(403);
+    expect(existsSync(join(tempBaseDir, 'themes', 'ssr-hack'))).toBe(false);
+  });
+
+  it('rejects Zip-Slip traversal and non-ZIP magic bytes', async () => {
+    // Fake ZIP (plain text)
+    const fakeForm = new FormData();
+    fakeForm.append('file', new Blob([Buffer.from('not a zip')], { type: 'application/zip' }), 'fake.zip');
+    const fakeRes = await fetch(`${baseUrl}/api/v1/plugins/upload`, {
+      method: 'POST',
+      headers: { Cookie: superAdminCookie },
+      body: fakeForm,
+    });
+    expect(fakeRes.status).toBe(400);
+
+    // Zip-Slip path traversal
+    const zip = new AdmZip();
+    zip.addFile(
+      'plugin.json',
+      Buffer.from(
+        JSON.stringify({ slug: 'slip-test', name: 'Slip', version: '1.0.0', entry: 'index.cjs' })
+      )
+    );
+    zip.addFile('escaped.txt', Buffer.from('pwned'));
+    const slipEntry = zip.getEntry('escaped.txt');
+    if (slipEntry) slipEntry.entryName = '../../escaped.txt';
+    const slipForm = new FormData();
+    slipForm.append('file', new Blob([new Uint8Array(zip.toBuffer())], { type: 'application/zip' }), 'slip.zip');
+
+    const slipRes = await fetch(`${baseUrl}/api/v1/plugins/upload`, {
+      method: 'POST',
+      headers: { Cookie: superAdminCookie },
+      body: slipForm,
+    });
+    expect(slipRes.status).toBe(400);
+    expect(existsSync(join(tempBaseDir, 'escaped.txt'))).toBe(false);
+  });
+
+  it('blocks plugin runtime escape (Buffer.constructor / dynamic require) and terminates infinite-loop workers', async () => {
+    // 1. Dynamic string-concatenated require('no'+'de:fs') bypasses static regex, caught by worker sandbox!
+    const bypassZip = makeZipBuffer({
+      'bypass-try/plugin.json': JSON.stringify({
+        slug: 'bypass-try',
+        name: 'Bypass Try',
+        version: '1.0.0',
+        entry: 'index.cjs',
+      }),
+      'bypass-try/index.cjs': `
+        module.exports = {
+          register() {
+            const mod = 'node:' + 'fs';
+            require(mod);
+          }
+        };
+      `,
+    });
+    const f1 = new FormData();
+    f1.append('file', new Blob([new Uint8Array(bypassZip)], { type: 'application/zip' }), 'bypass.zip');
+    const u1 = await fetch(`${baseUrl}/api/v1/plugins/upload`, {
+      method: 'POST',
+      headers: { Cookie: superAdminCookie },
+      body: f1,
+    });
+    expect(u1.status).toBe(201);
+
+    const t1 = await fetch(`${baseUrl}/api/v1/plugins/bypass-try/toggle`, {
+      method: 'POST',
+      headers: { Cookie: superAdminCookie },
+    });
+    // Worker rejects with Sandbox Security Violation
+    expect(t1.status).toBe(500);
+
+    // 2. Infinite loop plugin is terminated at 1000ms without hanging server
+    const loopZip = makeZipBuffer({
+      'loop-plugin/plugin.json': JSON.stringify({
+        slug: 'loop-plugin',
+        name: 'Loop Plugin',
+        version: '1.0.0',
+        entry: 'index.cjs',
+      }),
+      'loop-plugin/index.cjs': `
+        module.exports = {
+          register(ctx) {
+            ctx.filters.on('wp_head', () => { while (true) {} });
+          }
+        };
+      `,
+    });
+    const f2 = new FormData();
+    f2.append('file', new Blob([new Uint8Array(loopZip)], { type: 'application/zip' }), 'loop.zip');
+    expect(
+      (
+        await fetch(`${baseUrl}/api/v1/plugins/upload`, {
+          method: 'POST',
+          headers: { Cookie: superAdminCookie },
+          body: f2,
+        })
+      ).status
+    ).toBe(201);
+
+    expect(
+      (
+        await fetch(`${baseUrl}/api/v1/plugins/loop-plugin/toggle`, {
+          method: 'POST',
+          headers: { Cookie: superAdminCookie },
+        })
+      ).status
+    ).toBe(200);
+
+    // Applying wp_head returns cleanly (filter error is isolated & worker terminated)
+    const result = await pluginEngine.filters.apply('wp_head', 'base-head');
+    expect(result).toBe('base-head');
+
+    // 3. Claude's exact exploit: require.constructor('return process')().getBuiltinModule('node:fs').readFileSync('/etc/hostname')
+    const escapeZip = makeZipBuffer({
+      'escape-try/plugin.json': JSON.stringify({
+        slug: 'escape-try',
+        name: 'Escape Try',
+        version: '1.0.0',
+        entry: 'index.cjs',
+      }),
+      'escape-try/index.cjs': `
+        module.exports = {
+          register() {
+            const p = require.constructor('return process')();
+            p.getBuiltinModule('node:fs').readFileSync('/etc/hostname', 'utf8');
+          }
+        };
+      `,
+    });
+    const f3 = new FormData();
+    f3.append('file', new Blob([new Uint8Array(escapeZip)], { type: 'application/zip' }), 'escape.zip');
+    expect(
+      (
+        await fetch(`${baseUrl}/api/v1/plugins/upload`, {
+          method: 'POST',
+          headers: { Cookie: superAdminCookie },
+          body: f3,
+        })
+      ).status
+    ).toBe(201);
+
+    const t3 = await fetch(`${baseUrl}/api/v1/plugins/escape-try/toggle`, {
+      method: 'POST',
+      headers: { Cookie: superAdminCookie },
+    });
+    // Blocked by Node --experimental-permission (ERR_ACCESS_DENIED)
+    expect(t3.status).toBe(500);
+  });
+
+  it('cleanly removes hooks/filters on plugin deactivation and does not duplicate on reactivation', async () => {
+    const cleanZip = makeZipBuffer({
+      'clean-toggle/plugin.json': JSON.stringify({
+        slug: 'clean-toggle',
+        name: 'Clean Toggle',
+        version: '1.0.0',
+        entry: 'index.cjs',
+      }),
+      'clean-toggle/index.cjs': `
+        module.exports = {
+          register(ctx) {
+            ctx.filters.on('wp_head', (h) => h + '|clean-toggle');
+          }
+        };
+      `,
+    });
+    const f = new FormData();
+    f.append('file', new Blob([new Uint8Array(cleanZip)], { type: 'application/zip' }), 'clean.zip');
+    expect(
+      (
+        await fetch(`${baseUrl}/api/v1/plugins/upload`, {
+          method: 'POST',
+          headers: { Cookie: superAdminCookie },
+          body: f,
+        })
+      ).status
+    ).toBe(201);
+
+    // Activate
+    expect(
+      (
+        await fetch(`${baseUrl}/api/v1/plugins/clean-toggle/toggle`, {
+          method: 'POST',
+          headers: { Cookie: superAdminCookie },
+        })
+      ).status
+    ).toBe(200);
+    expect(await pluginEngine.filters.apply('wp_head', 'start')).toBe('start|clean-toggle');
+
+    // Deactivate -> filter must stop firing immediately
+    expect(
+      (
+        await fetch(`${baseUrl}/api/v1/plugins/clean-toggle/toggle`, {
+          method: 'POST',
+          headers: { Cookie: superAdminCookie },
+        })
+      ).status
+    ).toBe(200);
+    expect(await pluginEngine.filters.apply('wp_head', 'start')).toBe('start');
+
+    // Reactivate -> must fire exactly once (no duplicate registration)
+    expect(
+      (
+        await fetch(`${baseUrl}/api/v1/plugins/clean-toggle/toggle`, {
+          method: 'POST',
+          headers: { Cookie: superAdminCookie },
+        })
+      ).status
+    ).toBe(200);
+    expect(await pluginEngine.filters.apply('wp_head', 'start')).toBe('start|clean-toggle');
+  });
+
+  it('sanitizes FTS5 search queries against SQL/FTS syntax injection and preserves DB on failed setup', async () => {
+    const sqliRes = await fetch(
+      `${baseUrl}/api/v1/search?q=${encodeURIComponent('" OR 1=1 -- NEAR(a,b) ***')}`
+    );
+    expect(sqliRes.status).toBe(200);
+
+    // Attempt locked setup again — DB must remain intact
+    const setupRes = await fetch(`${baseUrl}/api/v1/setup/install`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        siteTitle: 'Overwrite',
+        adminUsername: 'hacker',
+        adminEmail: 'hacker@example.com',
+        adminPassword: 'Password123!',
+      }),
+    });
+    expect(setupRes.status).toBe(403);
+    expect(existsSync(dbPath)).toBe(true);
+  });
+});

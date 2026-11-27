@@ -1,0 +1,45 @@
+---
+import Navigation from './Navigation.astro';
+import type {
+  PublicNavLink,
+  PublicSiteSettings,
+} from '../../../src/server/services/content/public-content-service';
+
+interface Props {
+  settings: PublicSiteSettings;
+  navLinks: PublicNavLink[];
+  currentPath: string;
+}
+
+const { settings, navLinks, currentPath } = Astro.props;
+---
+
+<header class="ap-header">
+  <div class="ap-container ap-header-inner">
+    <a href="/" class="ap-brand">
+      {
+        settings.logoUrl ? (
+          <img src={settings.logoUrl} alt={settings.brandName} class="ap-brand-logo" />
+        ) : (
+          <span class="ap-brand-badge" style={`background-color: ${settings.primaryColor}`}>
+            {settings.brandName.slice(0, 2).toUpperCase()}
+          </span>
+        )
+      }
+      <span>{settings.brandName}</span>
+    </a>
+
+    <div style="display: flex; align-items: center; gap: 1.25rem; flex-wrap: wrap;">
+      <Navigation links={navLinks} currentPath={currentPath} />
+      <form action="/search" method="get" style="display: flex; align-items: center;">
+        <input
+          type="search"
+          name="q"
+          placeholder="Search..."
+          aria-label="Search site"
+          style="padding: 0.35rem 0.7rem; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.82rem; width: 140px;"
+        />
+      </form>
+    </div>
+  </div>
+</header>

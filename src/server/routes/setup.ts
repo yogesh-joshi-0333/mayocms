@@ -1,0 +1,184 @@
+/**
+ * @module routes/setup.ts
+ * @description Setup wizard REST API endpoints.
+ * Handles system health checks and the 5-minute installation workflow.
+ *
+ * Related: TASK-104, FR-INST-001, FR-INST-002, FR-INST-003, architecture/api-design.md
+ */
+
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { Router, type NextFunction, type Request, type Response } from 'express';
+import { z } from 'zod';
+import { closeDatabase, getDatabase } from '../db/client.js';
+import { runMigrations } from '../db/migrate.js';
+import {
+  checkSystemHealth,
+  getLockFilePath,
+  isSystemInstalled,
+} from '../services/installer/health-check.js';
+import { seedInitialDatabase } from '../services/installer/seeder.js';
+
+const InstallInputSchema = z.object({
+  siteTitle: z.string().trim().min(1, 'Site title is required').max(100),
+  tagline: z.string().trim().max(200).optional().default(''),
+  adminUsername: z
+    .string()
+    .trim()
+    .min(3, 'Username must be at least 3 characters')
+    .max(30)
+    .regex(/^[a-zA-Z0-9_-]+$/, 'Username may only contain letters, numbers, _ and -'),
+  adminEmail: z.string().trim().email('Valid email address is required'),
+  adminPassword: z
+    .string()
+    .min(8, 'Password must be at least 8 characters')
+    .max(100)
+    .regex(/[a-z]/, 'Password must contain a lowercase letter')
+    .regex(/[A-Z]/, 'Password must contain an uppercase letter')
+    .regex(/[0-9]/, 'Password must contain a number'),
+  databaseType: z.enum(['sqlite', 'postgres', 'mysql']).default('sqlite'),
+  databaseUrl: z.string().optional(),
+  branding: z
+    .object({
+      brandName: z.string().trim().max(100).optional(),
+      primaryColor: z
+        .string()
+        .regex(/^#[0-9a-fA-F]{6}$/, 'Primary color must be a valid hex color (e.g., #3b82f6)')
+        .optional(),
+      logoUrl: z.string().trim().max(500).optional(),
+    })
+    .optional(),
+});
+
+function getBaseDir(): string {
+  return process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
+}
+
+export function setupRouter(): Router {
+  const router = Router();
+
+  /**
+   * GET /api/v1/setup/health
+   * Verifies Node.js version, directory write permissions, and installation lock state.
+   */
+  router.get('/health', (_req: Request, res: Response) => {
+    const report = checkSystemHealth(getBaseDir());
+
+    res.json({
+      success: true,
+      data: report,
+      meta: {
+        timestamp: new Date().toISOString(),
+        version: '1.0.0',
+      },
+    });
+  });
+
+  /**
+   * POST /api/v1/setup/install
+   * Runs migrations, seeds RBAC + Super Admin + settings, and writes data/installed.lock.
+   */
+  router.post('/install', async (req: Request, res: Response, next: NextFunction) => {
+    const baseDir = getBaseDir();
+
+    if (isSystemInstalled(baseDir)) {
+      res.status(403).json({
+        success: false,
+        error: {
+          code: 'SETUP_LOCKED',
+          message: 'astro-press is already installed. Setup is locked.',
+          httpStatus: 403,
+        },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    const parsed = InstallInputSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Invalid installation configuration provided.',
+          details: parsed.error.issues.map((issue) => ({
+            path: issue.path.join('.'),
+            message: issue.message,
+          })),
+          httpStatus: 400,
+        },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    const input = parsed.data;
+    if (input.databaseType !== 'sqlite') {
+      res.status(400).json({
+        success: false,
+        error: {
+          code: 'UNSUPPORTED_DATABASE_TYPE',
+          message: 'Only SQLite is supported in this release. External dialects are planned for v1.1.',
+          httpStatus: 400,
+        },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
+    const hadExistingDb = existsSync(dbPath);
+    const lockPath = getLockFilePath(baseDir);
+
+    try {
+      const { db } = getDatabase(dbPath);
+      runMigrations(db);
+      await seedInitialDatabase(db, {
+        siteTitle: input.siteTitle,
+        tagline: input.tagline,
+        adminUsername: input.adminUsername,
+        adminEmail: input.adminEmail,
+        adminPassword: input.adminPassword,
+        branding: input.branding,
+      });
+
+      mkdirSync(dirname(lockPath), { recursive: true });
+      writeFileSync(
+        lockPath,
+        JSON.stringify(
+          {
+            installedAt: new Date().toISOString(),
+            version: '1.0.0',
+            databaseType: input.databaseType,
+          },
+          null,
+          2
+        ),
+        { encoding: 'utf8', flag: 'wx' }
+      );
+
+      res.status(200).json({
+        success: true,
+        data: {
+          message: 'Installation completed successfully.',
+          redirectUrl: '/admin/login',
+        },
+        meta: {
+          timestamp: new Date().toISOString(),
+          version: '1.0.0',
+        },
+      });
+    } catch (error) {
+      // Only remove DB files if this request created a brand-new DB from scratch
+      closeDatabase();
+      if (!hadExistingDb) {
+        if (existsSync(dbPath)) rmSync(dbPath, { force: true });
+        if (existsSync(`${dbPath}-wal`)) rmSync(`${dbPath}-wal`, { force: true });
+        if (existsSync(`${dbPath}-shm`)) rmSync(`${dbPath}-shm`, { force: true });
+      }
+      next(error);
+    }
+  });
+
+  return router;
+}

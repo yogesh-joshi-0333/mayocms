@@ -1,0 +1,154 @@
+/**
+ * @module routes/menus.ts
+ * @description WordPress-equivalent Navigation Menu Builder API (/api/v1/menus).
+ */
+
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import { Router, type Request, type Response } from 'express';
+import { eq } from 'drizzle-orm';
+import { z } from 'zod';
+import { getDatabase } from '../db/client.js';
+import { menus } from '../db/schema.js';
+import { requirePermission } from '../middleware/auth.js';
+import { publicRouteCache } from '../services/cache/route-cache.js';
+
+const MenuItemSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().trim().min(1).max(80),
+  url: z.string().trim().min(1).max(300),
+});
+
+const UpsertMenuSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  location: z.enum(['header', 'footer', 'none']).default('none'),
+  items: z.array(MenuItemSchema).default([]),
+});
+
+function getDbPath(): string {
+  const baseDir = process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
+  return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
+}
+
+export function menusRouter(): Router {
+  const router = Router();
+
+  router.get('/', requirePermission('posts:read'), (_req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const rows = db.select().from(menus).all();
+    const items = rows.map((m) => ({
+      id: m.id,
+      name: m.name,
+      slug: m.slug,
+      location: m.location,
+      items: JSON.parse(m.itemsJson) as Array<{ id: string; label: string; url: string }>,
+      updatedAt: m.updatedAt,
+    }));
+
+    res.status(200).json({
+      success: true,
+      data: { items },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
+  router.post('/', requirePermission('settings:manage'), (req: Request, res: Response) => {
+    const parsed = UpsertMenuSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Invalid menu payload.', httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    const { db } = getDatabase(getDbPath());
+    const id = randomUUID();
+    const slug =
+      parsed.data.name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '') || `menu-${Date.now()}`;
+    const nowIso = new Date().toISOString();
+
+    if (parsed.data.location !== 'none') {
+      db.update(menus)
+        .set({ location: 'none' })
+        .where(eq(menus.location, parsed.data.location))
+        .run();
+    }
+
+    db.insert(menus)
+      .values({
+        id,
+        name: parsed.data.name,
+        slug: `${slug}-${Date.now().toString(36)}`,
+        location: parsed.data.location,
+        itemsJson: JSON.stringify(parsed.data.items),
+        updatedAt: nowIso,
+      })
+      .run();
+
+    publicRouteCache.invalidateAll();
+    res.status(201).json({
+      success: true,
+      data: { id, name: parsed.data.name, location: parsed.data.location, items: parsed.data.items },
+      meta: { timestamp: nowIso, version: '1.0.0' },
+    });
+  });
+
+  router.put('/:id', requirePermission('settings:manage'), (req: Request, res: Response) => {
+    const id = String(req.params.id);
+    const parsed = UpsertMenuSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Invalid menu update.', httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    const { db } = getDatabase(getDbPath());
+    const nowIso = new Date().toISOString();
+
+    if (parsed.data.location !== 'none') {
+      db.update(menus)
+        .set({ location: 'none' })
+        .where(eq(menus.location, parsed.data.location))
+        .run();
+    }
+
+    db.update(menus)
+      .set({
+        name: parsed.data.name,
+        location: parsed.data.location,
+        itemsJson: JSON.stringify(parsed.data.items),
+        updatedAt: nowIso,
+      })
+      .where(eq(menus.id, id))
+      .run();
+
+    publicRouteCache.invalidateAll();
+    res.status(200).json({
+      success: true,
+      data: { id, name: parsed.data.name, location: parsed.data.location, items: parsed.data.items },
+      meta: { timestamp: nowIso, version: '1.0.0' },
+    });
+  });
+
+  router.delete('/:id', requirePermission('settings:manage'), (req: Request, res: Response) => {
+    const id = String(req.params.id);
+    const { db } = getDatabase(getDbPath());
+    db.delete(menus).where(eq(menus.id, id)).run();
+    publicRouteCache.invalidateAll();
+    res.status(200).json({
+      success: true,
+      data: { deletedId: id },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
+  return router;
+}

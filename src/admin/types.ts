@@ -1,0 +1,121 @@
+export interface AdminUser {
+  id: string;
+  username: string;
+  email: string;
+  displayName: string;
+  avatarUrl: string | null;
+  role: string;
+  permissions: string[];
+}
+
+export interface SiteBrandingSettings {
+  siteTitle: string;
+  siteTagline: string;
+  brandName: string;
+  primaryColor: string;
+  logoUrl: string;
+  postsPerPage?: number;
+  blogPublic?: boolean;
+  commentsEnabled?: boolean;
+  commentModeration?: boolean;
+  permalinkStructure?: string;
+  timezone?: string;
+  dateFormat?: string;
+}
+
+export interface ManagedUser {
+  id: string;
+  username: string;
+  email: string;
+  displayName: string;
+  avatarUrl: string | null;
+  roleId: string;
+  status: 'active' | 'suspended' | 'pending';
+  createdAt: string;
+}
+
+export interface RoleOption {
+  id: string;
+  name: string;
+  description: string | null;
+  isSystem: boolean;
+}
+
+export type CustomFieldType =
+  | 'text'
+  | 'textarea'
+  | 'number'
+  | 'boolean'
+  | 'date'
+  | 'image'
+  | 'select';
+
+export interface CustomFieldDefinition {
+  id: string;
+  postTypeId: string;
+  fieldKey: string;
+  fieldLabel: string;
+  fieldType: CustomFieldType;
+  isRequired: boolean;
+  optionsJson: string | null;
+  defaultValue: string | null;
+  sortOrder: number;
+}
+
+export interface CustomPostType {
+  id: string;
+  slug: string;
+  singularName: string;
+  pluralName: string;
+  description: string | null;
+  icon: string;
+  hasArchive: boolean;
+  menuPosition: number;
+  supportsEditor: boolean;
+  supportsThumbnail: boolean;
+  supportsExcerpt: boolean;
+  supportsCustomFields: boolean;
+  fields: CustomFieldDefinition[];
+}
+
+export interface ContentPostItem {
+  id: string;
+  postTypeSlug: string;
+  title: string;
+  slug: string;
+  excerpt: string | null;
+  contentBlocks: Array<Record<string, unknown>>;
+  status: 'draft' | 'published' | 'scheduled' | 'archived' | 'trash';
+  author: { id: string; displayName: string };
+  publishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  customFields: Record<string, unknown>;
+}
+
+export interface MediaAsset {
+  id: string;
+  fileName: string;
+  originalName: string;
+  mimeType: string;
+  fileSize: number;
+  width: number | null;
+  height: number | null;
+  altText: string | null;
+  url: string;
+  variants: {
+    thumbnail?: string;
+    medium?: string;
+    large?: string;
+  };
+  createdAt: string;
+}
+
+export interface PostRevision {
+  id: string;
+  postId: string;
+  title: string;
+  contentBlocks: Array<Record<string, unknown>>;
+  author: { id: string; displayName: string };
+  createdAt: string;
+}

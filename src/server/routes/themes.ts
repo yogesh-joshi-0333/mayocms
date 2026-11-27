@@ -1,0 +1,186 @@
+/**
+ * @module routes/themes.ts
+ * @description Theme management & ZIP upload REST API (/api/v1/themes).
+ */
+
+import { join } from 'node:path';
+import { Router, type NextFunction, type Request, type Response } from 'express';
+import multer from 'multer';
+import { getDatabase } from '../db/client.js';
+import { requirePermission } from '../middleware/auth.js';
+import { ZipSecurityError } from '../services/shared/zip-utils.js';
+import {
+  activateTheme,
+  deleteTheme,
+  installThemeFromZip,
+  listInstalledThemes,
+  ThemeError,
+} from '../services/themes/theme-service.js';
+import { pluginEngine } from '../services/plugins/plugin-engine.js';
+
+function getBaseDir(): string {
+  return process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
+}
+
+function getDbPath(): string {
+  return process.env.DATABASE_PATH ?? join(getBaseDir(), 'data', 'astro-press.db');
+}
+
+function handleThemeError(err: unknown, res: Response, next: NextFunction): void {
+  if (err instanceof ThemeError || err instanceof ZipSecurityError) {
+    res.status(err.httpStatus).json({
+      success: false,
+      error: {
+        code: err.code,
+        message: err.message,
+        httpStatus: err.httpStatus,
+      },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+    return;
+  }
+  next(err);
+}
+
+export function themesRouter(): Router {
+  const router = Router();
+  const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 50 * 1024 * 1024 }, // 50MB max theme ZIP
+  });
+
+  /**
+   * GET /api/v1/themes
+   */
+  router.get('/', requirePermission('settings:manage'), (_req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const items = listInstalledThemes(db, getBaseDir());
+
+    res.status(200).json({
+      success: true,
+      data: { items },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
+  /**
+   * POST /api/v1/themes/upload
+   */
+  router.post(
+    '/upload',
+    requirePermission('settings:manage'),
+    upload.single('file'),
+    (req: Request, res: Response, next: NextFunction) => {
+      if (!req.file) {
+        res.status(400).json({
+          success: false,
+          error: {
+            code: 'MISSING_FILE',
+            message: 'No theme .zip file provided in multipart field "file".',
+            httpStatus: 400,
+          },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+
+      try {
+        const { db } = getDatabase(getDbPath());
+        const theme = installThemeFromZip(db, req.file.buffer, getBaseDir());
+        const user = req.userSession!.user;
+        if (
+          theme.type === 'astro-ssr' &&
+          user.roleId !== 'super-admin' &&
+          !user.permissions.includes('plugins:manage')
+        ) {
+          deleteTheme(db, theme.slug, getBaseDir());
+          res.status(403).json({
+            success: false,
+            error: {
+              code: 'AUTH_FORBIDDEN',
+              message: 'Uploading server-executable (astro-ssr) themes requires plugins:manage permission.',
+              httpStatus: 403,
+            },
+            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          });
+          return;
+        }
+        res.status(201).json({
+          success: true,
+          data: { theme },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+      } catch (err) {
+        handleThemeError(err, res, next);
+      }
+    }
+  );
+
+  /**
+   * POST /api/v1/themes/:slug/activate
+   */
+  router.post(
+    '/:slug/activate',
+    requirePermission('settings:manage'),
+    (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const { db } = getDatabase(getDbPath());
+        const slug = String(req.params.slug);
+        const existing = listInstalledThemes(db, getBaseDir()).find((t) => t.slug === slug);
+        const user = req.userSession!.user;
+        if (
+          existing?.type === 'astro-ssr' &&
+          user.roleId !== 'super-admin' &&
+          !user.permissions.includes('plugins:manage')
+        ) {
+          res.status(403).json({
+            success: false,
+            error: {
+              code: 'AUTH_FORBIDDEN',
+              message: 'Activating server-executable (astro-ssr) themes requires plugins:manage permission.',
+              httpStatus: 403,
+            },
+            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          });
+          return;
+        }
+        const theme = activateTheme(db, slug, getBaseDir());
+        void pluginEngine.hooks.emit('switch_theme', {
+          slug: theme.slug,
+          name: theme.name,
+        });
+        res.status(200).json({
+          success: true,
+          data: { theme },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+      } catch (err) {
+        handleThemeError(err, res, next);
+      }
+    }
+  );
+
+  /**
+   * DELETE /api/v1/themes/:slug
+   */
+  router.delete(
+    '/:slug',
+    requirePermission('settings:manage'),
+    (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const { db } = getDatabase(getDbPath());
+        const slug = String(req.params.slug);
+        deleteTheme(db, slug, getBaseDir());
+        res.status(200).json({
+          success: true,
+          data: { deletedSlug: slug },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+      } catch (err) {
+        handleThemeError(err, res, next);
+      }
+    }
+  );
+
+  return router;
+}

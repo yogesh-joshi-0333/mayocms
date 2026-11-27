@@ -1,0 +1,204 @@
+/**
+ * @module services/auth/auth-service.ts
+ * @description Authentication and session lifecycle management for astro-press.
+ *
+ * Related: TASK-201, FR-AUTH-001, FR-AUTH-002, modules/auth-and-rbac.md
+ */
+
+import { createHash, randomBytes } from 'node:crypto';
+import { eq, lt, or } from 'drizzle-orm';
+import type { AstroPressDB } from '../../db/client.js';
+import { rolePermissions, sessions, users } from '../../db/schema.js';
+import { verifyDummyPassword, verifyPassword } from './password.js';
+
+export const SESSION_COOKIE_NAME = 'astropress_session';
+export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+
+export interface AuthenticatedUser {
+  id: string;
+  username: string;
+  email: string;
+  displayName: string;
+  avatarUrl: string | null;
+  roleId: string;
+  permissions: string[];
+}
+
+export interface UserSession {
+  sessionId: string;
+  user: AuthenticatedUser;
+  expiresAt: Date;
+}
+
+export class AuthError extends Error {
+  public readonly httpStatus: number;
+  public readonly code: string;
+
+  constructor(code: string, message: string, httpStatus: number = 401) {
+    super(message);
+    this.name = 'AuthError';
+    this.code = code;
+    this.httpStatus = httpStatus;
+  }
+}
+
+export function hashSessionToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+function generateSessionToken(): string {
+  return randomBytes(32).toString('base64url');
+}
+
+export function getPermissionsForRole(db: AstroPressDB, roleId: string): string[] {
+  const rows = db
+    .select({ permissionId: rolePermissions.permissionId })
+    .from(rolePermissions)
+    .where(eq(rolePermissions.roleId, roleId))
+    .all();
+
+  return rows.map((r) => r.permissionId);
+}
+
+/**
+ * Authenticates a user by email or username and creates a persistent DB session.
+ */
+export async function loginWithCredentials(
+  db: AstroPressDB,
+  params: {
+    identifier: string; // email or username
+    password: string;
+    ipAddress?: string;
+    userAgent?: string;
+  }
+): Promise<UserSession> {
+  const normalized = params.identifier.trim().toLowerCase();
+
+  const user = db
+    .select()
+    .from(users)
+    .where(or(eq(users.email, normalized), eq(users.username, params.identifier.trim())))
+    .get();
+
+  if (!user) {
+    await verifyDummyPassword(params.password);
+    throw new AuthError('AUTH_INVALID_CREDENTIALS', 'Invalid email or password provided.', 401);
+  }
+
+  const isValid = await verifyPassword(user.passwordHash, params.password);
+  if (!isValid) {
+    throw new AuthError('AUTH_INVALID_CREDENTIALS', 'Invalid email or password provided.', 401);
+  }
+
+  if (user.status !== 'active') {
+    throw new AuthError(
+      'AUTH_ACCOUNT_DISABLED',
+      'Your account is currently suspended or pending activation.',
+      403
+    );
+  }
+
+  const sessionId = generateSessionToken();
+  const sessionIdHash = hashSessionToken(sessionId);
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
+
+  db.insert(sessions)
+    .values({
+      id: sessionIdHash,
+      userId: user.id,
+      ipAddress: params.ipAddress ?? null,
+      userAgent: params.userAgent ?? null,
+      expiresAt: expiresAt.toISOString(),
+      createdAt: now.toISOString(),
+    })
+    .run();
+
+  const perms = getPermissionsForRole(db, user.roleId);
+
+  return {
+    sessionId,
+    expiresAt,
+    user: {
+      id: user.id,
+      username: user.username,
+      email: user.email,
+      displayName: user.displayName,
+      avatarUrl: user.avatarUrl ?? null,
+      roleId: user.roleId,
+      permissions: perms,
+    },
+  };
+}
+
+/**
+ * Resolves and validates an active session token. Returns null if missing, expired, or inactive.
+ */
+export function resolveSession(db: AstroPressDB, sessionId: string | undefined): UserSession | null {
+  if (!sessionId || sessionId.length < 16) {
+    return null;
+  }
+
+  const sessionIdHash = hashSessionToken(sessionId);
+  const row = db
+    .select({
+      sessionId: sessions.id,
+      expiresAt: sessions.expiresAt,
+      userId: users.id,
+      username: users.username,
+      email: users.email,
+      displayName: users.displayName,
+      avatarUrl: users.avatarUrl,
+      roleId: users.roleId,
+      status: users.status,
+    })
+    .from(sessions)
+    .innerJoin(users, eq(sessions.userId, users.id))
+    .where(eq(sessions.id, sessionIdHash))
+    .get();
+
+  if (!row) {
+    return null;
+  }
+
+  const expiresAt = new Date(row.expiresAt);
+  if (Number.isNaN(expiresAt.getTime()) || expiresAt.getTime() <= Date.now()) {
+    // Clean up expired session lazily
+    db.delete(sessions).where(eq(sessions.id, sessionId)).run();
+    return null;
+  }
+
+  if (row.status !== 'active') {
+    return null;
+  }
+
+  const perms = getPermissionsForRole(db, row.roleId);
+
+  return {
+    sessionId: row.sessionId,
+    expiresAt,
+    user: {
+      id: row.userId,
+      username: row.username,
+      email: row.email,
+      displayName: row.displayName,
+      avatarUrl: row.avatarUrl ?? null,
+      roleId: row.roleId,
+      permissions: perms,
+    },
+  };
+}
+
+/**
+ * Revokes a session from the database.
+ */
+export function revokeSession(db: AstroPressDB, sessionId: string): void {
+  db.delete(sessions).where(eq(sessions.id, hashSessionToken(sessionId))).run();
+}
+
+/**
+ * Removes all expired sessions from the database.
+ */
+export function cleanupExpiredSessions(db: AstroPressDB): void {
+  db.delete(sessions).where(lt(sessions.expiresAt, new Date().toISOString())).run();
+}

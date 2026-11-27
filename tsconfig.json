@@ -1,0 +1,18 @@
+{
+  "extends": "astro/tsconfigs/strict",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@server/*": ["src/server/*"],
+      "@admin/*": ["src/admin/*"],
+      "@client/*": ["src/client/*"]
+    }
+  },
+  "include": [
+    "src/client/**/*.ts",
+    "src/client/**/*.astro",
+    "themes/default/**/*.ts",
+    "themes/default/**/*.astro"
+  ],
+  "exclude": ["node_modules", "dist"]
+}

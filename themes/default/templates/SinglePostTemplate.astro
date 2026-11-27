@@ -1,0 +1,163 @@
+---
+import ThemeLayout from '../layouts/ThemeLayout.astro';
+import BlockRenderer from '../components/blocks/BlockRenderer.astro';
+import {
+  getApprovedCommentsForPost,
+  type PublicPostDTO,
+  type PublicSiteSettings,
+} from '../../../src/server/services/content/public-content-service';
+
+interface Props {
+  post: PublicPostDTO;
+  settings: PublicSiteSettings;
+}
+
+const { post, settings } = Astro.props;
+const customFieldEntries = Object.entries(post.customFields ?? {});
+const approvedComments = getApprovedCommentsForPost(post.id);
+---
+
+<ThemeLayout
+  title={post.seoTitle || post.title}
+  description={post.seoDescription || post.excerpt || settings.siteTagline}
+  type="article"
+  publishedAt={post.publishedAt}
+  authorName={post.authorName}
+>
+  <article class="ap-card" style="padding: 2rem;">
+    <header style="margin-bottom: 1.75rem; border-bottom: 1px solid #e2e8f0; padding-bottom: 1.25rem;">
+      <span
+        style={`font-size: 0.75rem; font-weight: 700; text-transform: uppercase; color: ${settings.primaryColor};`}
+      >
+        {post.postTypeSlug}
+      </span>
+      <h1 style="font-size: 2.1rem; font-weight: 800; color: #0f172a; margin-top: 0.25rem;">
+        {post.title}
+      </h1>
+      <p style="font-size: 0.85rem; color: #64748b; margin-top: 0.5rem;">
+        By {post.authorName}
+        {post.publishedAt && ` • ${new Date(post.publishedAt).toLocaleDateString()}`}
+      </p>
+    </header>
+
+    <BlockRenderer blocks={post.contentBlocks} accentColor={settings.primaryColor} />
+
+    {
+      customFieldEntries.length > 0 && (
+        <section style="margin-top: 2rem; padding-top: 1.25rem; border-top: 1px solid #e2e8f0;">
+          <h2 style="font-size: 1rem; font-weight: 700; color: #0f172a; margin-bottom: 0.75rem;">
+            Details
+          </h2>
+          <dl style="display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0.75rem;">
+            {customFieldEntries.map(([key, value]) => (
+              <div style="background: #f8fafc; padding: 0.75rem; border-radius: 8px; border: 1px solid #e2e8f0;">
+                <dt style="font-size: 0.72rem; text-transform: uppercase; color: #64748b;">
+                  {key.replace(/_/g, ' ')}
+                </dt>
+                <dd style="font-size: 0.92rem; font-weight: 600; color: #0f172a; margin-top: 0.15rem;">
+                  {String(value)}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )
+    }
+  </article>
+
+  <!-- WordPress-Style Comments & Leave a Reply -->
+  <section class="ap-card" style="padding: 2rem; margin-top: 1.5rem;">
+    <h2 style="font-size: 1.25rem; font-weight: 700; color: #0f172a; margin-bottom: 1rem;">
+      Comments ({approvedComments.length})
+    </h2>
+
+    {approvedComments.length > 0 && (
+      <div style="display: grid; gap: 1rem; margin-bottom: 1.75rem;">
+        {approvedComments.map((c) => (
+          <div style="padding: 1rem; border-radius: 10px; background: #f8fafc; border: 1px solid #e2e8f0;">
+            <p style="font-size: 0.85rem; font-weight: 700; color: #0f172a;">
+              {c.authorName}
+              <span style="font-weight: 400; color: #64748b; margin-left: 0.5rem;">
+                {new Date(c.createdAt).toLocaleDateString()}
+              </span>
+            </p>
+            <p style="font-size: 0.92rem; color: #334155; margin-top: 0.35rem;">{c.content}</p>
+          </div>
+        ))}
+      </div>
+    )}
+
+    <h3 style="font-size: 1rem; font-weight: 700; color: #0f172a; margin-bottom: 0.75rem;">
+      Leave a Comment
+    </h3>
+    <form data-ap-comment-form={post.id} style="display: grid; gap: 0.85rem;">
+      <div style="position: absolute; left: -9999px; opacity: 0;" aria-hidden="true">
+        <input type="text" name="_hp" tabindex="-1" autocomplete="off" />
+      </div>
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+        <input
+          type="text"
+          name="authorName"
+          required
+          placeholder="Your Name *"
+          style="padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.9rem;"
+        />
+        <input
+          type="email"
+          name="authorEmail"
+          required
+          placeholder="Your Email *"
+          style="padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.9rem;"
+        />
+      </div>
+      <textarea
+        name="content"
+        required
+        rows={3}
+        placeholder="Write your comment..."
+        style="padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.9rem;"
+      ></textarea>
+      <div>
+        <button
+          type="submit"
+          style={`padding: 0.6rem 1.25rem; border: none; border-radius: 8px; color: #fff; font-weight: 600; font-size: 0.88rem; cursor: pointer; background-color: ${settings.primaryColor};`}
+        >
+          Post Comment
+        </button>
+      </div>
+      <p data-ap-comment-status style="font-size: 0.85rem; display: none;"></p>
+    </form>
+  </section>
+
+  <script is:inline>
+    document.querySelectorAll('form[data-ap-comment-form]').forEach((el) => {
+      if (el.dataset.bound === '1') return;
+      el.dataset.bound = '1';
+      el.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const postId = el.getAttribute('data-ap-comment-form');
+        const statusEl = el.querySelector('[data-ap-comment-status]');
+        const data = Object.fromEntries(new FormData(el).entries());
+        data.postId = postId;
+
+        const res = await fetch('/api/v1/comments', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data),
+        });
+        const json = await res.json();
+        if (statusEl) {
+          statusEl.style.display = 'block';
+          if (res.ok && json.success) {
+            statusEl.style.color = '#059669';
+            statusEl.textContent = json.data.message;
+            el.reset();
+          } else {
+            statusEl.style.color = '#dc2626';
+            statusEl.textContent = (json.error && json.error.message) || 'Failed to post comment.';
+          }
+        }
+      });
+    });
+  </script>
+</ThemeLayout>

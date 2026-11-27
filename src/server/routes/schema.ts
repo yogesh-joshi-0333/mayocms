@@ -1,0 +1,244 @@
+/**
+ * @module routes/schema.ts
+ * @description REST API for managing Custom Post Types and Custom Field Definitions (/api/v1/schema).
+ *
+ * Related: TASK-302, FR-CPT-001, FR-CPT-002
+ */
+
+import { join } from 'node:path';
+import { Router, type NextFunction, type Request, type Response } from 'express';
+import { z } from 'zod';
+import { getDatabase } from '../db/client.js';
+import { requirePermission } from '../middleware/auth.js';
+import {
+  addCustomField,
+  deleteCustomField,
+  deletePostType,
+  getPostTypeBySlug,
+  listPostTypes,
+  registerPostType,
+  SchemaError,
+} from '../services/schema/schema-service.js';
+
+const CreatePostTypeSchema = z.object({
+  slug: z
+    .string()
+    .trim()
+    .min(2)
+    .max(40)
+    .regex(/^[a-z0-9-]+$/, 'Slug must be lowercase letters, numbers, and hyphens only'),
+  singularName: z.string().trim().min(1).max(60),
+  pluralName: z.string().trim().min(1).max(60),
+  description: z.string().trim().max(300).optional(),
+  icon: z.string().trim().max(40).optional(),
+  hasArchive: z.boolean().optional(),
+  menuPosition: z.number().int().min(1).max(1000).optional(),
+  supportsEditor: z.boolean().optional(),
+  supportsThumbnail: z.boolean().optional(),
+  supportsExcerpt: z.boolean().optional(),
+  supportsCustomFields: z.boolean().optional(),
+});
+
+const CreateFieldSchema = z.object({
+  fieldKey: z
+    .string()
+    .trim()
+    .min(1)
+    .max(60)
+    .regex(/^[a-zA-Z][a-zA-Z0-9_]*$/, 'Field key must start with a letter (camelCase or snake_case)'),
+  fieldLabel: z.string().trim().min(1).max(80),
+  fieldType: z.enum(['text', 'textarea', 'number', 'boolean', 'date', 'image', 'select']),
+  isRequired: z.boolean().optional(),
+  options: z.array(z.string().trim().min(1)).optional(),
+  defaultValue: z.string().optional(),
+  sortOrder: z.number().int().min(0).optional(),
+});
+
+function getDbPath(): string {
+  const baseDir = process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
+  return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
+}
+
+function handleSchemaError(err: unknown, res: Response, next: NextFunction): void {
+  if (err instanceof SchemaError) {
+    res.status(err.httpStatus).json({
+      success: false,
+      error: {
+        code: err.code,
+        message: err.message,
+        httpStatus: err.httpStatus,
+      },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+    return;
+  }
+  next(err);
+}
+
+export function schemaRouter(): Router {
+  const router = Router();
+
+  /**
+   * GET /api/v1/schema/post-types
+   */
+  router.get('/post-types', requirePermission('posts:read'), (_req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const items = listPostTypes(db);
+
+    res.status(200).json({
+      success: true,
+      data: { items },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
+  /**
+   * GET /api/v1/schema/post-types/:slug
+   */
+  router.get('/post-types/:slug', requirePermission('posts:read'), (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const cpt = getPostTypeBySlug(db, String(req.params.slug));
+    if (!cpt) {
+      res.status(404).json({
+        success: false,
+        error: {
+          code: 'POST_TYPE_NOT_FOUND',
+          message: `Post type '${String(req.params.slug)}' not found.`,
+          httpStatus: 404,
+        },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    res.status(200).json({
+      success: true,
+      data: { postType: cpt },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
+  /**
+   * POST /api/v1/schema/post-types
+   */
+  router.post(
+    '/post-types',
+    requirePermission('schema:manage'),
+    (req: Request, res: Response, next: NextFunction) => {
+      const parsed = CreatePostTypeSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          success: false,
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: 'Invalid post type definition.',
+            details: parsed.error.issues.map((i) => ({
+              path: i.path.join('.'),
+              message: i.message,
+            })),
+            httpStatus: 400,
+          },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+
+      try {
+        const { db } = getDatabase(getDbPath());
+        const postType = registerPostType(db, parsed.data);
+        res.status(201).json({
+          success: true,
+          data: { postType },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+      } catch (err) {
+        handleSchemaError(err, res, next);
+      }
+    }
+  );
+
+  /**
+   * DELETE /api/v1/schema/post-types/:id
+   */
+  router.delete(
+    '/post-types/:id',
+    requirePermission('schema:manage'),
+    (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const { db } = getDatabase(getDbPath());
+        const id = String(req.params.id);
+        deletePostType(db, id);
+        res.status(200).json({
+          success: true,
+          data: { deletedId: id },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+      } catch (err) {
+        handleSchemaError(err, res, next);
+      }
+    }
+  );
+
+  /**
+   * POST /api/v1/schema/post-types/:id/fields
+   */
+  router.post(
+    '/post-types/:id/fields',
+    requirePermission('schema:manage'),
+    (req: Request, res: Response, next: NextFunction) => {
+      const parsed = CreateFieldSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          success: false,
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: 'Invalid custom field definition.',
+            details: parsed.error.issues.map((i) => ({
+              path: i.path.join('.'),
+              message: i.message,
+            })),
+            httpStatus: 400,
+          },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+
+      try {
+        const { db } = getDatabase(getDbPath());
+        const field = addCustomField(db, String(req.params.id), parsed.data);
+        res.status(201).json({
+          success: true,
+          data: { field },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+      } catch (err) {
+        handleSchemaError(err, res, next);
+      }
+    }
+  );
+
+  /**
+   * DELETE /api/v1/schema/fields/:fieldId
+   */
+  router.delete(
+    '/fields/:fieldId',
+    requirePermission('schema:manage'),
+    (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const { db } = getDatabase(getDbPath());
+        const fieldId = String(req.params.fieldId);
+        deleteCustomField(db, fieldId);
+        res.status(200).json({
+          success: true,
+          data: { deletedId: fieldId },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+      } catch (err) {
+        handleSchemaError(err, res, next);
+      }
+    }
+  );
+
+  return router;
+}

@@ -1,0 +1,23 @@
+---
+import ThemeLayout from '../layouts/ThemeLayout.astro';
+import type { PublicSiteSettings } from '../../../src/server/services/content/public-content-service';
+
+interface Props {
+  settings: PublicSiteSettings;
+}
+
+const { settings } = Astro.props;
+---
+
+<ThemeLayout title="Page Not Found">
+  <div class="ap-card" style="text-align: center; padding: 3rem;">
+    <h1 style="font-size: 2rem; font-weight: 800; color: #0f172a;">404 — Not Found</h1>
+    <p style="color: #475569; margin-top: 0.5rem;">The requested page could not be found.</p>
+    <a
+      href="/"
+      style={`display: inline-block; margin-top: 1.25rem; color: ${settings.primaryColor}; font-weight: 600;`}
+    >
+      &larr; Back to Home
+    </a>
+  </div>
+</ThemeLayout>

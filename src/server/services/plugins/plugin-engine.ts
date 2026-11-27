@@ -1,0 +1,120 @@
+/**
+ * @module services/plugins/plugin-engine.ts
+ * @description WordPress-equivalent JavaScript Event Hook & Filter Bus.
+ * Supports priority-ordered async listeners with per-listener error isolation.
+ *
+ * Related: TASK-601, FR-PLUGIN-001
+ */
+
+export type ActionHandler<T = unknown> = (payload: T) => void | Promise<void>;
+export type FilterHandler<T = unknown, C = unknown> = (value: T, context?: C) => T | Promise<T>;
+
+interface RegisteredListener<F> {
+  pluginSlug: string;
+  priority: number;
+  fn: F;
+}
+
+export interface PluginLogger {
+  warn: (obj: unknown, msg: string) => void;
+  error: (obj: unknown, msg: string) => void;
+}
+
+const defaultLogger: PluginLogger = {
+  warn: (obj, msg) => console.warn(msg, obj),
+  error: (obj, msg) => console.error(msg, obj),
+};
+
+export class PluginEngine {
+  private readonly actionListeners = new Map<string, Array<RegisteredListener<ActionHandler>>>();
+  private readonly filterListeners = new Map<string, Array<RegisteredListener<FilterHandler>>>();
+  private logger: PluginLogger = defaultLogger;
+
+  setLogger(logger: PluginLogger): void {
+    this.logger = logger;
+  }
+
+  readonly hooks = {
+    on: <T = unknown>(
+      action: string,
+      fn: ActionHandler<T>,
+      priority: number = 10,
+      pluginSlug: string = 'core'
+    ): void => {
+      const list = this.actionListeners.get(action) ?? [];
+      list.push({ pluginSlug, priority, fn: fn as ActionHandler });
+      list.sort((a, b) => a.priority - b.priority);
+      this.actionListeners.set(action, list);
+    },
+
+    emit: async <T = unknown>(action: string, payload: T): Promise<void> => {
+      const list = this.actionListeners.get(action) ?? [];
+      for (const listener of list) {
+        try {
+          await listener.fn(payload);
+        } catch (err) {
+          this.logger.error(
+            { err, action, pluginSlug: listener.pluginSlug },
+            `Plugin action '${action}' threw an error in '${listener.pluginSlug}' (isolated)`
+          );
+        }
+      }
+    },
+  };
+
+  readonly filters = {
+    on: <T = unknown, C = unknown>(
+      filterName: string,
+      fn: FilterHandler<T, C>,
+      priority: number = 10,
+      pluginSlug: string = 'core'
+    ): void => {
+      const list = this.filterListeners.get(filterName) ?? [];
+      list.push({ pluginSlug, priority, fn: fn as FilterHandler });
+      list.sort((a, b) => a.priority - b.priority);
+      this.filterListeners.set(filterName, list);
+    },
+
+    apply: async <T = unknown, C = unknown>(
+      filterName: string,
+      initialValue: T,
+      context?: C
+    ): Promise<T> => {
+      const list = this.filterListeners.get(filterName) ?? [];
+      let currentValue = initialValue;
+      for (const listener of list) {
+        try {
+          currentValue = (await listener.fn(currentValue, context)) as T;
+        } catch (err) {
+          this.logger.error(
+            { err, filterName, pluginSlug: listener.pluginSlug },
+            `Plugin filter '${filterName}' threw an error in '${listener.pluginSlug}' (isolated)`
+          );
+        }
+      }
+      return currentValue;
+    },
+  };
+
+  removeByPluginSlug(pluginSlug: string): void {
+    for (const [action, list] of this.actionListeners.entries()) {
+      const filtered = list.filter((l) => l.pluginSlug !== pluginSlug);
+      if (filtered.length === 0) this.actionListeners.delete(action);
+      else this.actionListeners.set(action, filtered);
+    }
+    for (const [filterName, list] of this.filterListeners.entries()) {
+      const filtered = list.filter((l) => l.pluginSlug !== pluginSlug);
+      if (filtered.length === 0) this.filterListeners.delete(filterName);
+      else this.filterListeners.set(filterName, filtered);
+    }
+  }
+
+  clearAll(): void {
+    this.actionListeners.clear();
+    this.filterListeners.clear();
+  }
+}
+
+const GLOBAL_KEY = '__astropress_plugin_engine__';
+const g = globalThis as unknown as Record<string, PluginEngine | undefined>;
+export const pluginEngine: PluginEngine = g[GLOBAL_KEY] ?? (g[GLOBAL_KEY] = new PluginEngine());

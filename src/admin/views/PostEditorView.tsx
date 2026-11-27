@@ -1,0 +1,650 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { ArrowLeft, Eye, History, Loader2, RotateCcw, Save } from 'lucide-react';
+import { TipTapEditor } from '../editor/TipTapEditor';
+import { MediaLibraryModal } from '../components/MediaLibraryModal';
+import type {
+  ContentPostItem,
+  CustomPostType,
+  PostRevision,
+  SiteBrandingSettings,
+} from '../types';
+
+interface TermOption {
+  id: string;
+  name: string;
+  slug: string;
+  taxonomySlug: string;
+}
+
+interface PostEditorViewProps {
+  postType: CustomPostType;
+  postId?: string;
+  settings: SiteBrandingSettings;
+  onBack: () => void;
+}
+
+export function PostEditorView({ postType, postId, settings, onBack }: PostEditorViewProps) {
+  const isEditing = Boolean(postId);
+  const [loading, setLoading] = useState(isEditing);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [savedMessage, setSavedMessage] = useState<string | null>(null);
+
+  const [title, setTitle] = useState('');
+  const [slug, setSlug] = useState('');
+  const [excerpt, setExcerpt] = useState('');
+  const [seoTitle, setSeoTitle] = useState('');
+  const [seoDescription, setSeoDescription] = useState('');
+  const [status, setStatus] = useState<
+    'draft' | 'pending' | 'published' | 'private' | 'scheduled' | 'archived'
+  >('draft');
+  const [isSticky, setIsSticky] = useState(false);
+  const [publishedAt, setPublishedAt] = useState('');
+  const [parentId, setParentId] = useState<string>('');
+  const [parentPages, setParentPages] = useState<Array<{ id: string; title: string }>>([]);
+  const [contentBlocks, setContentBlocks] = useState<Array<Record<string, unknown>>>([]);
+  const [customFields, setCustomFields] = useState<Record<string, unknown>>({});
+  const [selectedTermIds, setSelectedTermIds] = useState<string[]>([]);
+  const [categories, setCategories] = useState<TermOption[]>([]);
+  const [tags, setTags] = useState<TermOption[]>([]);
+  const [revisions, setRevisions] = useState<PostRevision[]>([]);
+  const [imageFieldTarget, setImageFieldTarget] = useState<string | null>(null);
+  const [editorKey, setEditorKey] = useState(0);
+
+  const loadPost = useCallback(async () => {
+    try {
+      const [catRes, tagRes] = await Promise.all([
+        fetch('/api/v1/taxonomies/category/terms'),
+        fetch('/api/v1/taxonomies/post_tag/terms'),
+      ]);
+      if (catRes.ok) {
+        const catJson = (await catRes.json()) as { data?: { items: TermOption[] } };
+        setCategories(catJson.data?.items ?? []);
+      }
+      if (tagRes.ok) {
+        const tagJson = (await tagRes.json()) as { data?: { items: TermOption[] } };
+        setTags(tagJson.data?.items ?? []);
+      }
+      if (postType.slug === 'page') {
+        const pagesRes = await fetch('/api/v1/content/page?limit=100');
+        if (pagesRes.ok) {
+          const pagesJson = (await pagesRes.json()) as {
+            data?: { items: Array<{ id: string; title: string }> };
+          };
+          setParentPages((pagesJson.data?.items ?? []).filter((item) => item.id !== postId));
+        }
+      }
+    } catch {
+      // Non-critical
+    }
+
+    if (!postId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const [postRes, revRes] = await Promise.all([
+        fetch(`/api/v1/content/${postType.slug}/${postId}`),
+        fetch(`/api/v1/content/${postType.slug}/${postId}/revisions`),
+      ]);
+      const postJson = (await postRes.json()) as {
+        success: boolean;
+        data?: {
+          post: ContentPostItem & {
+            seoTitle?: string | null;
+            seoDescription?: string | null;
+            terms?: TermOption[];
+          };
+        };
+        error?: { message: string };
+      };
+      if (!postRes.ok || !postJson.success || !postJson.data) {
+        throw new Error(postJson.error?.message ?? 'Failed to load post.');
+      }
+
+      const p = postJson.data.post as ContentPostItem & {
+        seoTitle?: string | null;
+        seoDescription?: string | null;
+        parentId?: string | null;
+        isSticky?: boolean;
+        publishedAt?: string | null;
+        terms?: TermOption[];
+      };
+      setTitle(p.title);
+      setSlug(p.slug);
+      setExcerpt(p.excerpt ?? '');
+      setSeoTitle(p.seoTitle ?? '');
+      setSeoDescription(p.seoDescription ?? '');
+      setParentId(p.parentId ?? '');
+      setIsSticky(Boolean(p.isSticky));
+      setPublishedAt(p.publishedAt ? p.publishedAt.slice(0, 16) : '');
+      setStatus(
+        p.status === 'trash'
+          ? 'draft'
+          : (p.status as 'draft' | 'pending' | 'published' | 'private' | 'scheduled' | 'archived')
+      );
+      setContentBlocks(p.contentBlocks ?? []);
+      setCustomFields(p.customFields ?? {});
+      setSelectedTermIds((p.terms ?? []).map((t) => t.id));
+      setEditorKey((k) => k + 1);
+
+      if (revRes.ok) {
+        const revJson = (await revRes.json()) as {
+          success: boolean;
+          data?: { items: PostRevision[] };
+        };
+        if (revJson.success && revJson.data) {
+          setRevisions(revJson.data.items);
+        }
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load post.');
+    } finally {
+      setLoading(false);
+    }
+  }, [postId, postType.slug]);
+
+  useEffect(() => {
+    void loadPost();
+  }, [loadPost]);
+
+  // 30-second draft autosave for existing posts
+  useEffect(() => {
+    if (!isEditing || status !== 'draft' || !title.trim()) return;
+    const timer = setInterval(async () => {
+      try {
+        const res = await fetch(`/api/v1/content/${postType.slug}/${postId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title,
+            slug: slug.trim() || undefined,
+            excerpt: excerpt.trim() || undefined,
+            seoTitle: seoTitle.trim() || undefined,
+            seoDescription: seoDescription.trim() || undefined,
+            parentId: parentId || null,
+            status: 'draft',
+            contentBlocks,
+            customFields,
+            termIds: selectedTermIds,
+          }),
+        });
+        if (res.ok) {
+          setSavedMessage(`Autosaved at ${new Date().toLocaleTimeString()}`);
+        }
+      } catch {
+        // Silent background autosave
+      }
+    }, 30_000);
+    return () => clearInterval(timer);
+  }, [
+    isEditing,
+    postId,
+    postType.slug,
+    status,
+    title,
+    slug,
+    excerpt,
+    seoTitle,
+    seoDescription,
+    parentId,
+    contentBlocks,
+    customFields,
+    selectedTermIds,
+  ]);
+
+  const handleSave = async (e: FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    setSavedMessage(null);
+
+    try {
+      const url = isEditing
+        ? `/api/v1/content/${postType.slug}/${postId}`
+        : `/api/v1/content/${postType.slug}`;
+      const method = isEditing ? 'PATCH' : 'POST';
+
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title,
+          slug: slug.trim() || undefined,
+          excerpt: excerpt.trim() || undefined,
+          seoTitle: seoTitle.trim() || undefined,
+          seoDescription: seoDescription.trim() || undefined,
+          parentId: parentId || null,
+          isSticky,
+          publishedAt:
+            status === 'scheduled' && publishedAt
+              ? new Date(publishedAt).toISOString()
+              : undefined,
+          status,
+          contentBlocks,
+          customFields,
+          termIds: selectedTermIds,
+        }),
+      });
+
+      const json = (await res.json()) as {
+        success: boolean;
+        data?: { post: ContentPostItem };
+        error?: { message: string };
+      };
+
+      if (!res.ok || !json.success || !json.data) {
+        throw new Error(json.error?.message ?? 'Failed to save.');
+      }
+
+      setSavedMessage('Saved successfully.');
+      if (!isEditing) {
+        onBack();
+      } else {
+        await loadPost();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Save failed.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRestore = async (revisionId: string) => {
+    if (!postId) return;
+    const res = await fetch(
+      `/api/v1/content/${postType.slug}/${postId}/revisions/${revisionId}/restore`,
+      { method: 'POST' }
+    );
+    if (res.ok) {
+      setSavedMessage('Revision restored.');
+      await loadPost();
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-16 text-slate-400">
+        <Loader2 className="w-6 h-6 animate-spin mr-2" /> Loading editor...
+      </div>
+    );
+  }
+
+  return (
+    <form onSubmit={(e) => void handleSave(e)} className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={onBack}
+            className="p-2 rounded-lg border border-slate-800 text-slate-300 hover:text-white hover:bg-slate-800"
+            aria-label="Back to list"
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </button>
+          <div>
+            <h1 className="text-xl font-bold text-slate-100">
+              {isEditing ? `Edit ${postType.singularName}` : `New ${postType.singularName}`}
+            </h1>
+            <p className="text-xs text-slate-400">TipTap Block Editor • Structured JSON output</p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3">
+          {isEditing && slug && status === 'published' && (
+            <a
+              href={postType.slug === 'page' ? `/${slug}` : `/${postType.slug}/${slug}`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-700 text-xs font-medium text-slate-200 hover:bg-slate-800"
+              title="View live page"
+            >
+              <Eye className="w-4 h-4 text-emerald-400" /> View
+            </a>
+          )}
+          <select
+            aria-label="Publication status"
+            value={status}
+            onChange={(e) =>
+              setStatus(
+                e.target.value as
+                  | 'draft'
+                  | 'pending'
+                  | 'published'
+                  | 'private'
+                  | 'scheduled'
+                  | 'archived'
+              )
+            }
+            className="px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 text-sm"
+          >
+            <option value="draft">Draft</option>
+            <option value="pending">Pending Review</option>
+            <option value="published">Published</option>
+            <option value="private">Private</option>
+            <option value="scheduled">Scheduled</option>
+            <option value="archived">Archived</option>
+          </select>
+
+          <button
+            type="submit"
+            disabled={saving}
+            className="inline-flex items-center gap-2 px-5 py-2 rounded-lg text-sm font-semibold text-white disabled:opacity-50"
+            style={{ backgroundColor: settings.primaryColor || '#3b82f6' }}
+          >
+            {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+            <span>{saving ? 'Saving...' : 'Save'}</span>
+          </button>
+        </div>
+      </div>
+
+      {error && (
+        <div className="p-3.5 rounded-lg border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
+          {error}
+        </div>
+      )}
+
+      {savedMessage && (
+        <div className="p-3.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">
+          {savedMessage}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="lg:col-span-2 space-y-5">
+          <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 space-y-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1">Title</label>
+              <input
+                type="text"
+                required
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="Enter post title..."
+                className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-base font-semibold"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1">
+                Content Blocks
+              </label>
+              <TipTapEditor
+                key={editorKey}
+                initialBlocks={contentBlocks}
+                settings={settings}
+                onChange={setContentBlocks}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Sidebar Meta + Custom Fields + Revisions */}
+        <div className="space-y-5">
+          <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 space-y-4">
+            <h2 className="text-sm font-semibold text-slate-100">Publishing Details</h2>
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1">URL Slug</label>
+              <input
+                type="text"
+                value={slug}
+                onChange={(e) => setSlug(e.target.value)}
+                placeholder="auto-generated-from-title"
+                className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 font-mono text-xs"
+              />
+            </div>
+            {postType.slug === 'post' && (
+              <label className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={isSticky}
+                  onChange={(e) => setIsSticky(e.target.checked)}
+                  className="rounded border-slate-700 bg-slate-950"
+                />
+                <span>Stick to the top of the blog</span>
+              </label>
+            )}
+            {status === 'scheduled' && (
+              <div>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  Publish At (UTC/Local)
+                </label>
+                <input
+                  type="datetime-local"
+                  value={publishedAt}
+                  onChange={(e) => setPublishedAt(e.target.value)}
+                  className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-xs"
+                />
+              </div>
+            )}
+            {postType.slug === 'page' && (
+              <div>
+                <label className="block text-xs font-medium text-slate-300 mb-1">
+                  Parent Page
+                </label>
+                <select
+                  aria-label="Parent page"
+                  value={parentId}
+                  onChange={(e) => setParentId(e.target.value)}
+                  className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-xs"
+                >
+                  <option value="">(no parent)</option>
+                  {parentPages.map((pg) => (
+                    <option key={pg.id} value={pg.id}>
+                      {pg.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {postType.supportsExcerpt && (
+              <div>
+                <label className="block text-xs font-medium text-slate-300 mb-1">Excerpt</label>
+                <textarea
+                  rows={2}
+                  value={excerpt}
+                  onChange={(e) => setExcerpt(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-xs"
+                />
+              </div>
+            )}
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1">SEO Title</label>
+              <input
+                type="text"
+                value={seoTitle}
+                onChange={(e) => setSeoTitle(e.target.value)}
+                placeholder="Optional custom <title>"
+                className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1">
+                SEO Meta Description
+              </label>
+              <textarea
+                rows={2}
+                value={seoDescription}
+                onChange={(e) => setSeoDescription(e.target.value)}
+                placeholder="Optional meta description"
+                className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-xs"
+              />
+            </div>
+          </div>
+
+          {(categories.length > 0 || tags.length > 0) && postType.slug === 'post' && (
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 space-y-3">
+              <h2 className="text-sm font-semibold text-slate-100">Categories & Tags</h2>
+              {categories.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-xs font-medium text-slate-400">Categories</p>
+                  <div className="space-y-1 max-h-32 overflow-y-auto">
+                    {categories.map((cat) => (
+                      <label key={cat.id} className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={selectedTermIds.includes(cat.id)}
+                          onChange={(e) =>
+                            setSelectedTermIds((prev) =>
+                              e.target.checked
+                                ? [...prev, cat.id]
+                                : prev.filter((id) => id !== cat.id)
+                            )
+                          }
+                        />
+                        <span>{cat.name}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {tags.length > 0 && (
+                <div className="space-y-1.5 pt-2 border-t border-slate-800">
+                  <p className="text-xs font-medium text-slate-400">Tags</p>
+                  <div className="flex flex-wrap gap-2">
+                    {tags.map((tag) => {
+                      const active = selectedTermIds.includes(tag.id);
+                      return (
+                        <button
+                          key={tag.id}
+                          type="button"
+                          onClick={() =>
+                            setSelectedTermIds((prev) =>
+                              active ? prev.filter((id) => id !== tag.id) : [...prev, tag.id]
+                            )
+                          }
+                          className={`px-2 py-0.5 rounded-full text-[11px] border transition ${
+                            active
+                              ? 'bg-blue-600/20 border-blue-500 text-blue-300'
+                              : 'bg-slate-950 border-slate-700 text-slate-400'
+                          }`}
+                        >
+                          #{tag.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {postType.fields.length > 0 && (
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 space-y-3">
+              <h2 className="text-sm font-semibold text-slate-100">Custom Fields</h2>
+              {postType.fields.map((field) => (
+                <div key={field.id}>
+                  <label className="block text-xs font-medium text-slate-300 mb-1">
+                    {field.fieldLabel} {field.isRequired && <span className="text-red-400">*</span>}
+                  </label>
+                  {field.fieldType === 'boolean' ? (
+                    <input
+                      type="checkbox"
+                      checked={Boolean(customFields[field.fieldKey])}
+                      onChange={(e) =>
+                        setCustomFields((prev) => ({
+                          ...prev,
+                          [field.fieldKey]: e.target.checked,
+                        }))
+                      }
+                    />
+                  ) : field.fieldType === 'image' ? (
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={String(customFields[field.fieldKey] ?? '')}
+                        onChange={(e) =>
+                          setCustomFields((prev) => ({
+                            ...prev,
+                            [field.fieldKey]: e.target.value,
+                          }))
+                        }
+                        placeholder="/uploads/..."
+                        className="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setImageFieldTarget(field.fieldKey)}
+                        className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200"
+                      >
+                        Browse
+                      </button>
+                    </div>
+                  ) : (
+                    <input
+                      type={
+                        field.fieldType === 'number'
+                          ? 'number'
+                          : field.fieldType === 'date'
+                          ? 'date'
+                          : 'text'
+                      }
+                      required={field.isRequired}
+                      value={String(customFields[field.fieldKey] ?? '')}
+                      onChange={(e) =>
+                        setCustomFields((prev) => ({
+                          ...prev,
+                          [field.fieldKey]: e.target.value,
+                        }))
+                      }
+                      className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-xs"
+                    />
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {isEditing && (
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 space-y-3">
+              <h2 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
+                <History className="w-4 h-4 text-blue-400" /> Revision History ({revisions.length})
+              </h2>
+              {revisions.length === 0 ? (
+                <p className="text-xs text-slate-400">
+                  Revisions are archived automatically when editing a published post.
+                </p>
+              ) : (
+                <div className="space-y-2 max-h-56 overflow-y-auto">
+                  {revisions.map((rev) => (
+                    <div
+                      key={rev.id}
+                      className="p-2.5 rounded-lg border border-slate-800 bg-slate-950/60 flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-medium text-slate-200 truncate">{rev.title}</p>
+                        <p className="text-[11px] text-slate-400">
+                          {new Date(rev.createdAt).toLocaleString()}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleRestore(rev.id)}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200 shrink-0"
+                      >
+                        <RotateCcw className="w-3 h-3" /> Restore
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <MediaLibraryModal
+        open={imageFieldTarget !== null}
+        settings={settings}
+        onClose={() => setImageFieldTarget(null)}
+        onSelect={(asset) => {
+          if (imageFieldTarget) {
+            setCustomFields((prev) => ({
+              ...prev,
+              [imageFieldTarget]: asset.variants.large ?? asset.url,
+            }));
+          }
+        }}
+      />
+    </form>
+  );
+}

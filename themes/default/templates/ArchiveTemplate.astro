@@ -1,0 +1,53 @@
+---
+import ThemeLayout from '../layouts/ThemeLayout.astro';
+import type {
+  PublicPostDTO,
+  PublicSiteSettings,
+} from '../../../src/server/services/content/public-content-service';
+
+interface Props {
+  archive: { slug: string; pluralName: string; description: string | null };
+  items: PublicPostDTO[];
+  settings: PublicSiteSettings;
+}
+
+const { archive, items, settings } = Astro.props;
+---
+
+<ThemeLayout
+  title={archive.pluralName}
+  description={archive.description || settings.siteTagline}
+>
+  <section style="margin-bottom: 2rem;">
+    <h1 style="font-size: 2rem; font-weight: 800; color: #0f172a;">{archive.pluralName}</h1>
+    {archive.description && (
+      <p style="color: #475569; margin-top: 0.35rem;">{archive.description}</p>
+    )}
+  </section>
+
+  {
+    items.length === 0 ? (
+      <div class="ap-card">
+        <p style="color: #475569;">No published {archive.pluralName.toLowerCase()} yet.</p>
+      </div>
+    ) : (
+      <div class="ap-grid">
+        {items.map((item) => (
+          <a
+            href={`/${item.postTypeSlug}/${item.slug}`}
+            class="ap-card"
+            style="text-decoration: none; display: block;"
+          >
+            <h2 style="font-size: 1.15rem; font-weight: 700; color: #0f172a;">{item.title}</h2>
+            {item.excerpt && (
+              <p style="font-size: 0.9rem; color: #475569; margin-top: 0.4rem;">{item.excerpt}</p>
+            )}
+            <p style="font-size: 0.78rem; color: #64748b; margin-top: 0.75rem;">
+              By {item.authorName}
+            </p>
+          </a>
+        ))}
+      </div>
+    )
+  }
+</ThemeLayout>

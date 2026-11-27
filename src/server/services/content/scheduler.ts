@@ -1,0 +1,58 @@
+/**
+ * @module services/content/scheduler.ts
+ * @description 60-second background scheduler that automatically publishes
+ * scheduled posts when `publishedAt <= now`.
+ */
+
+import { join } from 'node:path';
+import { and, eq, lte } from 'drizzle-orm';
+import { getDatabase, type AstroPressDB } from '../../db/client.js';
+import { posts } from '../../db/schema.js';
+import { publicRouteCache } from '../cache/route-cache.js';
+import { pluginEngine } from '../plugins/plugin-engine.js';
+
+export async function publishDueScheduledPosts(
+  db: AstroPressDB,
+  nowIso: string = new Date().toISOString()
+): Promise<number> {
+  const due = db
+    .select({ id: posts.id, postTypeSlug: posts.postTypeSlug, title: posts.title })
+    .from(posts)
+    .where(and(eq(posts.status, 'scheduled'), lte(posts.publishedAt, nowIso)))
+    .all();
+
+  if (due.length === 0) return 0;
+
+  for (const item of due) {
+    db.update(posts)
+      .set({ status: 'published', updatedAt: nowIso })
+      .where(eq(posts.id, item.id))
+      .run();
+
+    await pluginEngine.hooks.emit('transition_post_status', {
+      postId: item.id,
+      postTypeSlug: item.postTypeSlug,
+      oldStatus: 'scheduled',
+      newStatus: 'published',
+    });
+  }
+
+  publicRouteCache.invalidateAll();
+  return due.length;
+}
+
+export function startPostScheduler(intervalMs: number = 60_000): () => void {
+  const timer = setInterval(() => {
+    try {
+      const baseDir = process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
+      const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
+      const { db } = getDatabase(dbPath);
+      void publishDueScheduledPosts(db);
+    } catch {
+      // Ignore if DB is not yet initialized (pre-setup)
+    }
+  }, intervalMs);
+
+  timer.unref();
+  return () => clearInterval(timer);
+}

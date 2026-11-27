@@ -1,0 +1,12 @@
+{
+  "slug": "form-builder",
+  "name": "Form Builder & Submissions",
+  "version": "1.0.0",
+  "description": "Visual drag-and-drop form builder with Honeypot spam protection and submission storage.",
+  "author": "astro-press",
+  "entry": "index.ts",
+  "defaultActive": true,
+  "apiPrefix": "/forms",
+  "adminPath": "/admin/forms",
+  "adminLabel": "Forms"
+}

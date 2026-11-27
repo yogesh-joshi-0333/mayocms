@@ -1,0 +1,63 @@
+---
+import ThemeLayout from '../layouts/ThemeLayout.astro';
+import type {
+  PublicPostDTO,
+  PublicSiteSettings,
+} from '../../../src/server/services/content/public-content-service';
+
+interface Props {
+  settings: PublicSiteSettings;
+  recentPosts: PublicPostDTO[];
+}
+
+const { settings, recentPosts } = Astro.props;
+---
+
+<ThemeLayout title={settings.siteTitle} description={settings.siteTagline}>
+  <section style="margin-bottom: 2.5rem;">
+    <h1 style="font-size: 2.25rem; font-weight: 800; color: #0f172a;">{settings.siteTitle}</h1>
+    {
+      settings.siteTagline && (
+        <p style="font-size: 1.1rem; color: #475569; margin-top: 0.4rem;">
+          {settings.siteTagline}
+        </p>
+      )
+    }
+  </section>
+
+  {
+    recentPosts.length === 0 ? (
+      <div class="ap-card">
+        <h2 style="font-size: 1.15rem; font-weight: 700; color: #0f172a;">Welcome!</h2>
+        <p style="color: #475569; margin-top: 0.35rem; font-size: 0.95rem;">
+          No published posts yet. Visit <a href="/admin" style={`color: ${settings.primaryColor};`}>/admin</a> to publish your first post.
+        </p>
+      </div>
+    ) : (
+      <div class="ap-grid">
+        {recentPosts.map((item) => (
+          <a
+            href={`/${item.postTypeSlug}/${item.slug}`}
+            class="ap-card"
+            style="text-decoration: none; display: block;"
+          >
+            <span
+              style={`font-size: 0.72rem; font-weight: 700; text-transform: uppercase; color: ${settings.primaryColor};`}
+            >
+              {item.postTypeSlug}
+            </span>
+            <h2 style="font-size: 1.2rem; font-weight: 700; color: #0f172a; margin-top: 0.25rem;">
+              {item.title}
+            </h2>
+            {item.excerpt && (
+              <p style="font-size: 0.9rem; color: #475569; margin-top: 0.5rem;">{item.excerpt}</p>
+            )}
+            <p style="font-size: 0.78rem; color: #64748b; margin-top: 0.85rem;">
+              By {item.authorName}
+            </p>
+          </a>
+        ))}
+      </div>
+    )
+  }
+</ThemeLayout>

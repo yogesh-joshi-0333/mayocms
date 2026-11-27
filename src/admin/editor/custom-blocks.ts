@@ -1,0 +1,136 @@
+/**
+ * @module editor/custom-blocks.ts
+ * @description Custom TipTap Block Nodes for astro-press (Hero, Callout, Gallery).
+ * Outputs clean JSON block trees consumable by Astro SSR block components in Phase 5.
+ *
+ * Related: TASK-401
+ */
+
+import { mergeAttributes, Node } from '@tiptap/core';
+
+export const HeroBlock = Node.create({
+  name: 'hero',
+  group: 'block',
+  atom: true,
+
+  addAttributes() {
+    return {
+      title: { default: 'Hero Headline' },
+      subtitle: { default: 'Supporting subtitle text goes here.' },
+      ctaLabel: { default: 'Get Started' },
+      ctaUrl: { default: '#' },
+    };
+  },
+
+  parseHTML() {
+    return [{ tag: 'section[data-block-type="hero"]' }];
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    return [
+      'section',
+      mergeAttributes(HTMLAttributes, {
+        'data-block-type': 'hero',
+        class: 'my-4 rounded-xl border border-blue-500/40 bg-slate-900 p-6 text-center',
+      }),
+      ['h2', { class: 'text-xl font-bold text-white' }, String(HTMLAttributes.title ?? '')],
+      ['p', { class: 'text-sm text-slate-300 mt-1' }, String(HTMLAttributes.subtitle ?? '')],
+      [
+        'span',
+        { class: 'inline-block mt-3 px-4 py-1.5 rounded-lg bg-blue-600 text-xs text-white' },
+        String(HTMLAttributes.ctaLabel ?? 'Get Started'),
+      ],
+    ];
+  },
+});
+
+export const CalloutBlock = Node.create({
+  name: 'callout',
+  group: 'block',
+  content: 'inline*',
+
+  addAttributes() {
+    return {
+      variant: { default: 'info' },
+      title: { default: 'Note' },
+    };
+  },
+
+  parseHTML() {
+    return [{ tag: 'aside[data-block-type="callout"]' }];
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    return [
+      'aside',
+      mergeAttributes(HTMLAttributes, {
+        'data-block-type': 'callout',
+        class:
+          'my-3 rounded-lg border-l-4 border-blue-500 bg-blue-500/10 px-4 py-3 text-sm text-slate-100',
+      }),
+      0,
+    ];
+  },
+});
+
+export const GalleryBlock = Node.create({
+  name: 'gallery',
+  group: 'block',
+  atom: true,
+
+  addAttributes() {
+    return {
+      images: {
+        default: [],
+      },
+    };
+  },
+
+  parseHTML() {
+    return [{ tag: 'div[data-block-type="gallery"]' }];
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    const images = Array.isArray(HTMLAttributes.images)
+      ? (HTMLAttributes.images as Array<{ url: string; alt?: string }>)
+      : [];
+    return [
+      'div',
+      mergeAttributes(HTMLAttributes, {
+        'data-block-type': 'gallery',
+        class: 'my-4 grid grid-cols-3 gap-2 rounded-lg border border-slate-700 p-2 bg-slate-950',
+      }),
+      ...images.map((img) => [
+        'img',
+        { src: img.url, alt: img.alt ?? '', class: 'rounded object-cover h-24 w-full' },
+      ]),
+    ];
+  },
+});
+
+export const FormEmbedBlock = Node.create({
+  name: 'form',
+  group: 'block',
+  atom: true,
+
+  addAttributes() {
+    return {
+      formSlug: { default: '' },
+    };
+  },
+
+  parseHTML() {
+    return [{ tag: 'div[data-block-type="form"]' }];
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    return [
+      'div',
+      mergeAttributes(HTMLAttributes, {
+        'data-block-type': 'form',
+        class: 'my-3 rounded-lg border border-blue-500/40 bg-blue-500/10 p-3 text-xs text-blue-200',
+      }),
+      `Embedded Form: ${String(HTMLAttributes.formSlug ?? '')}`,
+    ];
+  },
+});

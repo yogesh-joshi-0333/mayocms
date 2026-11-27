@@ -1,0 +1,159 @@
+/**
+ * @module services/content/search-service.ts
+ * @description SQLite FTS5 Full-Text Search indexer and ranked query service.
+ */
+
+import type Database from 'better-sqlite3';
+
+export interface FtsSearchHit {
+  id: string;
+  postTypeSlug: string;
+  slug: string;
+  title: string;
+  excerpt: string | null;
+  snippet: string;
+  rank: number;
+}
+
+export function extractPlainTextFromBlocks(contentBlocksJson: string): string {
+  try {
+    const blocks = JSON.parse(contentBlocksJson) as unknown[];
+    const parts: string[] = [];
+    const walk = (node: unknown): void => {
+      if (!node || typeof node !== 'object') return;
+      const rec = node as Record<string, unknown>;
+      if (typeof rec.text === 'string') {
+        parts.push(rec.text);
+      }
+      if (Array.isArray(rec.content)) {
+        for (const child of rec.content) walk(child);
+      }
+    };
+    if (Array.isArray(blocks)) {
+      for (const b of blocks) walk(b);
+    }
+    return parts.join(' ').replace(/\s+/g, ' ').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function ensureFtsIndex(sqlite: Database.Database): void {
+  sqlite.exec(`
+    CREATE VIRTUAL TABLE IF NOT EXISTS posts_fts USING fts5(
+      post_id UNINDEXED,
+      post_type UNINDEXED,
+      slug UNINDEXED,
+      title,
+      excerpt,
+      content_text
+    );
+  `);
+
+  const ftsCount = sqlite.prepare('SELECT count(*) as c FROM posts_fts').get() as { c: number };
+  if (ftsCount.c === 0) {
+    const rows = sqlite
+      .prepare(
+        "SELECT id, post_type_slug, slug, title, excerpt, content_blocks FROM posts WHERE status = 'published'"
+      )
+      .all() as Array<{
+      id: string;
+      post_type_slug: string;
+      slug: string;
+      title: string;
+      excerpt: string | null;
+      content_blocks: string;
+    }>;
+
+    const insert = sqlite.prepare(
+      'INSERT INTO posts_fts (post_id, post_type, slug, title, excerpt, content_text) VALUES (?, ?, ?, ?, ?, ?)'
+    );
+    const tx = sqlite.transaction(() => {
+      for (const r of rows) {
+        insert.run(
+          r.id,
+          r.post_type_slug,
+          r.slug,
+          r.title,
+          r.excerpt ?? '',
+          extractPlainTextFromBlocks(r.content_blocks)
+        );
+      }
+    });
+    tx();
+  }
+}
+
+export function syncPostToFts(
+  sqlite: Database.Database,
+  post: {
+    id: string;
+    postTypeSlug: string;
+    slug: string;
+    title: string;
+    excerpt: string | null;
+    contentBlocks: string;
+    status: string;
+  }
+): void {
+  ensureFtsIndex(sqlite);
+  sqlite.prepare('DELETE FROM posts_fts WHERE post_id = ?').run(post.id);
+  if (post.status === 'published') {
+    sqlite
+      .prepare(
+        'INSERT INTO posts_fts (post_id, post_type, slug, title, excerpt, content_text) VALUES (?, ?, ?, ?, ?, ?)'
+      )
+      .run(
+        post.id,
+        post.postTypeSlug,
+        post.slug,
+        post.title,
+        post.excerpt ?? '',
+        extractPlainTextFromBlocks(post.contentBlocks)
+      );
+  }
+}
+
+export function deletePostFromFts(sqlite: Database.Database, postId: string): void {
+  ensureFtsIndex(sqlite);
+  sqlite.prepare('DELETE FROM posts_fts WHERE post_id = ?').run(postId);
+}
+
+function sanitizeFtsQuery(raw: string): string {
+  const tokens = raw
+    .trim()
+    .split(/\s+/)
+    .map((t) => t.replace(/[^a-zA-Z0-9_-]/g, ''))
+    .filter(Boolean);
+  if (tokens.length === 0) return '';
+  return tokens.map((t) => `"${t}"*`).join(' ');
+}
+
+export function searchPublishedFts(
+  sqlite: Database.Database,
+  rawQuery: string,
+  limit: number = 20
+): FtsSearchHit[] {
+  ensureFtsIndex(sqlite);
+  const ftsQuery = sanitizeFtsQuery(rawQuery);
+  if (!ftsQuery) return [];
+
+  const rows = sqlite
+    .prepare(
+      `SELECT
+         post_id as id,
+         post_type as postTypeSlug,
+         slug,
+         title,
+         excerpt,
+         snippet(posts_fts, 5, '<mark>', '</mark>', '...', 24) as snippet,
+         bm25(posts_fts) as rank
+       FROM posts_fts
+       WHERE posts_fts MATCH ?
+       ORDER BY rank ASC
+       LIMIT ?`
+    )
+    .all(ftsQuery, Math.min(Math.max(limit, 1), 50)) as FtsSearchHit[];
+
+  return rows;
+}

@@ -1,0 +1,410 @@
+/**
+ * @module app.ts
+ * @description Express application factory.
+ * Configures global middleware pipeline, mounts API routes, admin static assets,
+ * and falls through to Astro SSR middleware for public pages.
+ *
+ * Architecture: Express is the outer HTTP handler. Astro SSR runs as a
+ * middleware handler mounted AFTER all Express-owned routes, catching public
+ * page requests that fall through.
+ *
+ * Related: TASK-101, FR-INST-001, FR-THEME-001
+ */
+
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import express, { type Express, type Request, type Response, type NextFunction } from 'express';
+import helmet from 'helmet';
+import cors from 'cors';
+import cookieParser from 'cookie-parser';
+import pinoHttp from 'pino-http';
+import type { Logger } from 'pino';
+import { installGuard } from './middleware/install-guard.js';
+import { globalErrorHandler } from './middleware/error-handler.js';
+import { apiRouter } from './routes/api.js';
+import { wpJsonRouter } from './routes/wp-v2.js';
+import { pluginEngine } from './services/plugins/plugin-engine.js';
+import { getEnvConfig } from './config/env.js';
+import { publicRouteCache } from './services/cache/route-cache.js';
+import { getDatabase } from './db/client.js';
+import { getPublishedPosts, getPublicSiteSettings } from './services/content/public-content-service.js';
+import { handleCustomThemeRequest } from './services/themes/theme-service.js';
+
+export interface AppConfig {
+  logger: Logger;
+}
+
+export async function createApp(config: AppConfig): Promise<Express> {
+  const app = express();
+  const env = getEnvConfig();
+
+  // ---------------------------------------------------------------------------
+  // Global Middleware Pipeline
+  // ---------------------------------------------------------------------------
+
+  // Structured HTTP request logging
+  app.use(pinoHttp({ logger: config.logger, autoLogging: true }));
+
+  // Security headers via Helmet
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'"], // Admin React SPA needs inline for dev
+          styleSrc: ["'self'", "'unsafe-inline'"],
+          imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+          connectSrc: ["'self'"],
+          fontSrc: ["'self'"],
+          objectSrc: ["'none'"],
+          frameAncestors: ["'none'"],
+        },
+      },
+    })
+  );
+
+  // CORS — explicit localhost allowlist in development, configurable via CORS_ORIGIN in production
+  const corsOrigins = env.CORS_ORIGIN
+    ? env.CORS_ORIGIN.split(',').map((s) => s.trim()).filter(Boolean)
+    : [];
+  const devOrigins = [
+    'http://localhost:4444',
+    'http://127.0.0.1:4444',
+    'http://localhost:4321',
+    'http://localhost:5173',
+  ];
+  app.use(
+    cors({
+      origin: env.NODE_ENV === 'production' ? (corsOrigins.length > 0 ? corsOrigins : false) : devOrigins,
+      credentials: true,
+    })
+  );
+
+  // Parse cookies (session tokens)
+  app.use(cookieParser());
+
+  // CSRF Origin/Referer guard for cookie-authenticated state-changing API requests
+  app.use('/api/v1', (req: Request, res: Response, next: NextFunction) => {
+    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+      next();
+      return;
+    }
+    const cookies = req.cookies as Record<string, string | undefined> | undefined;
+    if (!cookies?.astropress_session || req.headers.authorization?.startsWith('Basic ')) {
+      next();
+      return;
+    }
+    const origin = req.get('origin');
+    const host = req.get('host');
+    if (origin && host) {
+      try {
+        if (new URL(origin).host !== host) {
+          res.status(403).json({
+            success: false,
+            error: { code: 'CSRF_ORIGIN_MISMATCH', message: 'Cross-origin mutation blocked.', httpStatus: 403 },
+            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          });
+          return;
+        }
+      } catch {
+        res.status(403).json({
+          success: false,
+          error: { code: 'CSRF_INVALID_ORIGIN', message: 'Invalid Origin header.', httpStatus: 403 },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+    }
+    next();
+  });
+
+  // Parse JSON & URL-encoded bodies (tight 2MB limit; file uploads use multer)
+  app.use(express.json({ limit: '2mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '2mb' }));
+
+  // ---------------------------------------------------------------------------
+  // Installation Guard — Redirect to /setup if not installed
+  // ---------------------------------------------------------------------------
+  app.use(installGuard());
+
+  // ---------------------------------------------------------------------------
+  // Static Asset Routes
+  // ---------------------------------------------------------------------------
+
+  // Serve uploaded media files
+  app.use('/uploads', express.static(env.UPLOADS_DIR, { maxAge: '30d' }));
+
+  // Serve built Admin / Setup React SPA static assets
+  const adminDistDir = join(process.cwd(), 'dist', 'admin');
+  if (existsSync(adminDistDir)) {
+    app.use('/admin-assets', express.static(adminDistDir, { maxAge: '1d' }));
+  }
+
+  // ---------------------------------------------------------------------------
+  // Setup Wizard Route (/setup)
+  // Serves the built React Setup Wizard SPA (TASK-105), with fallback if unbuilt
+  // ---------------------------------------------------------------------------
+  app.get('/setup', (_req: Request, res: Response) => {
+    const setupHtmlPath = join(adminDistDir, 'setup.html');
+    if (existsSync(setupHtmlPath)) {
+      res.status(200).sendFile(setupHtmlPath);
+      return;
+    }
+    res.status(200).send(getSetupPageHTML());
+  });
+
+  // ---------------------------------------------------------------------------
+  // API Routes (/api/v1/*) & WordPress-Compatible REST API (/wp-json/wp/v2/*)
+  // ---------------------------------------------------------------------------
+  app.use('/api/v1', apiRouter());
+  app.use('/wp-json', wpJsonRouter());
+  void pluginEngine.hooks.emit('init', { version: '0.1.0' });
+  void pluginEngine.hooks.emit('rest_api_init', { namespaces: ['astro-press/v1', 'wp/v2'] });
+
+  // ---------------------------------------------------------------------------
+  // SEO Endpoints: /robots.txt & /sitemap.xml
+  // ---------------------------------------------------------------------------
+  app.get('/robots.txt', (_req: Request, res: Response) => {
+    const siteUrl = env.SITE_URL.replace(/\/+$/, '');
+    res.type('text/plain').send(`User-agent: *\nAllow: /\nSitemap: ${siteUrl}/sitemap.xml\n`);
+  });
+
+  app.get('/sitemap.xml', (_req: Request, res: Response) => {
+    const siteUrl = env.SITE_URL.replace(/\/+$/, '');
+    const items = getPublishedPosts(undefined, 500);
+    const urls = [
+      `<url><loc>${siteUrl}/</loc></url>`,
+      ...items.map((p) => {
+        const path = p.postTypeSlug === 'page' ? `/${p.slug}` : `/${p.postTypeSlug}/${p.slug}`;
+        return `<url><loc>${siteUrl}${path}</loc><lastmod>${p.updatedAt}</lastmod></url>`;
+      }),
+    ].join('');
+    res
+      .type('application/xml')
+      .send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>`);
+  });
+
+  // ---------------------------------------------------------------------------
+  // Admin SPA Route (/admin/*)
+  // Serves the built White-Label React Admin SPA (TASK-203)
+  // ---------------------------------------------------------------------------
+  app.use('/admin', (_req: Request, res: Response) => {
+    const adminHtmlPath = join(adminDistDir, 'index.html');
+    if (existsSync(adminHtmlPath)) {
+      res.status(200).sendFile(adminHtmlPath);
+      return;
+    }
+    res.status(503).json({
+      success: false,
+      error: {
+        code: 'ADMIN_NOT_BUILT',
+        message: 'Admin SPA bundle not found. Run npm run build first.',
+        httpStatus: 503,
+      },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Astro SSR Middleware (Fall-through for public routes)
+  // Mounts @astrojs/node middleware handler when built (dist/client/server/entry.mjs)
+  // ---------------------------------------------------------------------------
+  try {
+    const { existsSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const { pathToFileURL } = await import('node:url');
+    const astroEntryPath = join(process.cwd(), 'dist', 'client', 'server', 'entry.mjs');
+    const astroClientDir = join(process.cwd(), 'dist', 'client', 'client');
+
+    if (existsSync(astroEntryPath)) {
+      if (existsSync(astroClientDir)) {
+        app.use(express.static(astroClientDir));
+      }
+      const { handler: ssrHandler } = (await import(pathToFileURL(astroEntryPath).href)) as {
+        handler: (req: Request, res: Response, next: NextFunction) => void;
+      };
+
+      // Tier 1 In-Memory LRU Route Cache for public GET HTML pages (TASK-505)
+      app.use((req: Request, res: Response, next: NextFunction) => {
+        if (req.method !== 'GET' || req.path.startsWith('/_astro')) {
+          next();
+          return;
+        }
+
+        const cacheKey = req.originalUrl;
+        const cached = publicRouteCache.get(cacheKey);
+        if (cached) {
+          res.setHeader('X-Cache', 'HIT');
+          res.setHeader('Cache-Control', 'public, s-maxage=600');
+          res.status(cached.statusCode).type(cached.contentType).send(cached.html);
+          return;
+        }
+
+        const toBuffer = (chunk: unknown): Buffer => {
+          if (Buffer.isBuffer(chunk)) return chunk;
+          if (chunk instanceof Uint8Array) return Buffer.from(chunk);
+          return Buffer.from(String(chunk));
+        };
+
+        const chunks: Buffer[] = [];
+        const origWrite = res.write.bind(res);
+        const origEnd = res.end.bind(res);
+
+        res.write = ((chunk: unknown, ...args: unknown[]) => {
+          if (chunk) {
+            chunks.push(toBuffer(chunk));
+          }
+          return (origWrite as (...a: unknown[]) => boolean)(chunk, ...args);
+        }) as typeof res.write;
+
+        res.end = ((chunk?: unknown, ...args: unknown[]) => {
+          if (chunk && typeof chunk !== 'function') {
+            chunks.push(toBuffer(chunk));
+          }
+          const contentType = String(res.getHeader('content-type') ?? '');
+          if (res.statusCode === 200 && contentType.includes('text/html') && chunks.length > 0) {
+            publicRouteCache.set(cacheKey, {
+              html: Buffer.concat(chunks).toString('utf8'),
+              statusCode: 200,
+              contentType: 'text/html; charset=utf-8',
+            });
+          }
+          return (origEnd as (...a: unknown[]) => Response)(chunk, ...args);
+        }) as typeof res.end;
+
+        res.setHeader('X-Cache', 'MISS');
+        next();
+      });
+
+      // Custom Uploaded Theme Dispatcher (falls through to built-in Astro SSR if 'default')
+      app.use((req: Request, res: Response, next: NextFunction) => {
+        const baseDir = process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
+        const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
+        const { db } = getDatabase(dbPath);
+        void handleCustomThemeRequest(db, req, res, next).catch(next);
+      });
+
+      app.use(ssrHandler);
+      config.logger.info('Astro SSR middleware mounted from dist/client/server/entry.mjs');
+    }
+  } catch (err) {
+    config.logger.warn({ err }, 'Astro SSR build not found; using placeholder public handler');
+  }
+
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    // Don't interfere with API routes or admin that already responded
+    if (res.headersSent) {
+      next();
+      return;
+    }
+
+    res.status(200).send(getPublicPageHTML());
+  });
+
+  // ---------------------------------------------------------------------------
+  // Global Error Handler (must be last middleware)
+  // ---------------------------------------------------------------------------
+  app.use(globalErrorHandler(config.logger));
+
+  return app;
+}
+
+/**
+ * Placeholder HTML for the setup page (until TASK-105 React wizard)
+ */
+function getSetupPageHTML(): string {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Setup — astro-press</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      background: #0f172a; color: #e2e8f0;
+      min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    }
+    .wizard {
+      max-width: 540px; width: 100%; padding: 2.5rem;
+      background: #1e293b; border-radius: 1rem;
+      border: 1px solid #334155; box-shadow: 0 25px 50px -12px rgba(0,0,0,.5);
+      text-align: center;
+    }
+    .logo { font-size: 3rem; margin-bottom: 1rem; }
+    h1 { font-size: 1.75rem; margin-bottom: .5rem; font-weight: 700; }
+    .subtitle { color: #94a3b8; margin-bottom: 2rem; line-height: 1.6; }
+    .steps { display: flex; justify-content: center; gap: .5rem; margin-bottom: 2rem; }
+    .step {
+      width: 2.5rem; height: 2.5rem; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 600; font-size: .875rem; background: #334155; color: #94a3b8;
+    }
+    .step.active { background: #3b82f6; color: #fff; }
+    .info {
+      background: #0f172a; border: 1px solid #334155; border-radius: .5rem;
+      padding: 1.25rem; margin-bottom: 1.5rem; text-align: left;
+      font-size: .875rem; line-height: 1.6;
+    }
+    .info code { background: #1e293b; padding: 2px 6px; border-radius: 4px; font-size: .8125rem; }
+    .badge {
+      display: inline-block; background: #22c55e22; color: #22c55e;
+      padding: .25rem .75rem; border-radius: 1rem; font-size: .75rem; font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <div class="wizard">
+    <div class="logo">🚀</div>
+    <h1>Welcome to astro-press</h1>
+    <p class="subtitle">Your server is running! The interactive setup wizard<br/>will be available after TASK-105 is implemented.</p>
+    <div class="steps">
+      <div class="step active">1</div><div class="step">2</div><div class="step">3</div><div class="step">4</div><div class="step">5</div>
+    </div>
+    <div class="info">
+      <strong>Server Status</strong><br/>
+      ✅ Express.js server: <code>Running</code><br/>
+      ✅ Middleware pipeline: <code>Active</code><br/>
+      ⏳ Database: <code>Pending TASK-102</code><br/>
+      ⏳ Setup API: <code>Pending TASK-104</code><br/>
+      ⏳ Setup UI: <code>Pending TASK-105</code>
+    </div>
+    <div class="badge">Phase 1 — Foundation</div>
+  </div>
+</body>
+</html>`;
+}
+
+/**
+ * Placeholder HTML for public pages (until TASK-501 Astro SSR)
+ */
+function getPublicPageHTML(): string {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>astro-press</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      display: flex; align-items: center; justify-content: center;
+      min-height: 100vh; margin: 0; background: #0f172a; color: #e2e8f0;
+    }
+    .container { text-align: center; max-width: 480px; }
+    h1 { font-size: 2rem; margin-bottom: .5rem; }
+    p { color: #94a3b8; }
+    code { background: #1e293b; padding: 2px 8px; border-radius: 4px; font-size: .875rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>🚀 astro-press</h1>
+    <p>Server is running. Astro SSR theme will be available after Phase 5.</p>
+    <p>Visit <code>/setup</code> to begin installation or <code>/admin</code> for the dashboard.</p>
+  </div>
+</body>
+</html>`;
+}

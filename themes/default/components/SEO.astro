@@ -1,0 +1,59 @@
+---
+/**
+ * SEO.astro — Automated OpenGraph, Twitter Cards & Schema.org JSON-LD (TASK-504)
+ */
+interface Props {
+  title: string;
+  description?: string;
+  siteTitle: string;
+  url: string;
+  type?: 'website' | 'article';
+  publishedAt?: string | null;
+  authorName?: string;
+}
+
+const {
+  title,
+  description = '',
+  siteTitle,
+  url,
+  type = 'website',
+  publishedAt,
+  authorName,
+} = Astro.props;
+
+const fullTitle = title === siteTitle ? siteTitle : `${title} | ${siteTitle}`;
+
+const jsonLd =
+  type === 'article'
+    ? {
+        '@context': 'https://schema.org',
+        '@type': 'Article',
+        headline: title,
+        description,
+        datePublished: publishedAt ?? undefined,
+        author: authorName ? { '@type': 'Person', name: authorName } : undefined,
+        publisher: { '@type': 'Organization', name: siteTitle },
+      }
+    : {
+        '@context': 'https://schema.org',
+        '@type': 'WebSite',
+        name: siteTitle,
+        description,
+        url,
+      };
+---
+
+<title>{fullTitle}</title>
+{description && <meta name="description" content={description} />}
+<meta property="og:type" content={type} />
+<meta property="og:title" content={fullTitle} />
+{description && <meta property="og:description" content={description} />}
+<meta property="og:url" content={url} />
+<meta property="og:site_name" content={siteTitle} />
+
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content={fullTitle} />
+{description && <meta name="twitter:description" content={description} />}
+
+<script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />

@@ -1,0 +1,55 @@
+import { Globe } from 'lucide-react';
+import type { SetupFormData } from './types';
+
+interface StepSiteInfoProps {
+  formData: SetupFormData;
+  onChange: (patch: Partial<SetupFormData>) => void;
+  errors: Record<string, string>;
+}
+
+export function StepSiteInfo({ formData, onChange, errors }: StepSiteInfoProps) {
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-2 text-slate-200">
+        <Globe className="w-5 h-5 text-blue-400" />
+        <h2 className="text-lg font-semibold">Site Information</h2>
+      </div>
+      <p className="text-sm text-slate-400">
+        Set your website&apos;s public title and tagline. You can change these anytime in Settings.
+      </p>
+
+      <div className="space-y-4 mt-4">
+        <div>
+          <label htmlFor="siteTitle" className="block text-sm font-medium text-slate-200 mb-1.5">
+            Site Title <span className="text-red-400">*</span>
+          </label>
+          <input
+            id="siteTitle"
+            type="text"
+            value={formData.siteTitle}
+            onChange={(e) => onChange({ siteTitle: e.target.value })}
+            placeholder="e.g., Acme Digital Studio"
+            maxLength={100}
+            className="w-full px-3.5 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+          {errors.siteTitle && <p className="text-xs text-red-400 mt-1">{errors.siteTitle}</p>}
+        </div>
+
+        <div>
+          <label htmlFor="tagline" className="block text-sm font-medium text-slate-200 mb-1.5">
+            Tagline
+          </label>
+          <input
+            id="tagline"
+            type="text"
+            value={formData.tagline}
+            onChange={(e) => onChange({ tagline: e.target.value })}
+            placeholder="e.g., Fast, modern publishing built with JavaScript"
+            maxLength={200}
+            className="w-full px-3.5 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+        </div>
+      </div>
+    </div>
+  );
+}

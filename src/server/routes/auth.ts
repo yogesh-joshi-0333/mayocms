@@ -1,0 +1,443 @@
+/**
+ * @module routes/auth.ts
+ * @description Authentication REST endpoints (/api/v1/auth/login, /me, /logout).
+ *
+ * Related: TASK-201, FR-AUTH-001, architecture/api-design.md
+ */
+
+import { join } from 'node:path';
+import { Router, type NextFunction, type Request, type Response } from 'express';
+import { z } from 'zod';
+import { getDatabase } from '../db/client.js';
+import { requireAuth } from '../middleware/auth.js';
+import {
+  AuthError,
+  loginWithCredentials,
+  revokeSession,
+  SESSION_COOKIE_NAME,
+  SESSION_TTL_MS,
+} from '../services/auth/auth-service.js';
+import {
+  createApplicationPassword,
+  listApplicationPasswords,
+  revokeApplicationPassword,
+} from '../services/auth/app-passwords.js';
+import {
+  createPasskeyChallenge,
+  deletePasskey,
+  listUserPasskeys,
+  registerPasskeyCredential,
+  verifyPasskeyLogin,
+} from '../services/auth/passkey-service.js';
+import { pluginEngine } from '../services/plugins/plugin-engine.js';
+
+const LoginInputSchema = z.object({
+  email: z.string().trim().min(1, 'Email or username is required').max(200),
+  password: z.string().min(1, 'Password is required').max(200),
+});
+
+interface RateEntry {
+  count: number;
+  resetAt: number;
+}
+
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const loginAttempts = new Map<string, RateEntry>();
+
+function getDbPath(): string {
+  const baseDir = process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
+  return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
+}
+
+function checkLoginRateLimit(ip: string): boolean {
+  const maxAttempts = Number.parseInt(process.env.LOGIN_RATE_LIMIT_MAX ?? '5', 10);
+  if (maxAttempts <= 0) return true;
+
+  const now = Date.now();
+  const entry = loginAttempts.get(ip);
+
+  if (!entry || entry.resetAt <= now) {
+    loginAttempts.set(ip, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
+    return true;
+  }
+
+  if (entry.count >= maxAttempts) {
+    return false;
+  }
+
+  entry.count += 1;
+  return true;
+}
+
+export function resetLoginRateLimits(): void {
+  loginAttempts.clear();
+}
+
+export function authRouter(): Router {
+  const router = Router();
+
+  /**
+   * POST /api/v1/auth/login
+   */
+  router.post('/login', async (req: Request, res: Response, next: NextFunction) => {
+    const clientIp = req.ip ?? req.socket.remoteAddress ?? 'unknown';
+    if (!checkLoginRateLimit(clientIp)) {
+      res.status(429).json({
+        success: false,
+        error: {
+          code: 'RATE_LIMIT_EXCEEDED',
+          message: 'Too many login attempts. Please try again in 15 minutes.',
+          httpStatus: 429,
+        },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    const parsed = LoginInputSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Please provide both email/username and password.',
+          details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+          httpStatus: 400,
+        },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    try {
+      const { db } = getDatabase(getDbPath());
+      const session = await loginWithCredentials(db, {
+        identifier: parsed.data.email,
+        password: parsed.data.password,
+        ipAddress: clientIp,
+        userAgent: req.get('user-agent'),
+      });
+
+      // Reset rate limit counter on successful login
+      loginAttempts.delete(clientIp);
+      void pluginEngine.hooks.emit('wp_login', {
+        userId: session.user.id,
+        username: session.user.username,
+        ipAddress: clientIp,
+      });
+
+      res.cookie(SESSION_COOKIE_NAME, session.sessionId, {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: process.env.NODE_ENV === 'production',
+        maxAge: SESSION_TTL_MS,
+        path: '/',
+      });
+
+      res.status(200).json({
+        success: true,
+        data: {
+          user: {
+            id: session.user.id,
+            username: session.user.username,
+            email: session.user.email,
+            displayName: session.user.displayName,
+            avatarUrl: session.user.avatarUrl,
+            role: session.user.roleId,
+            permissions: session.user.permissions,
+          },
+        },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+    } catch (err) {
+      if (err instanceof AuthError) {
+        res.status(err.httpStatus).json({
+          success: false,
+          error: {
+            code: err.code,
+            message: err.message,
+            httpStatus: err.httpStatus,
+          },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+      next(err);
+    }
+  });
+
+  /**
+   * GET /api/v1/auth/me
+   */
+  router.get('/me', requireAuth(), (req: Request, res: Response) => {
+    const user = req.userSession!.user;
+    res.status(200).json({
+      success: true,
+      data: {
+        user: {
+          id: user.id,
+          username: user.username,
+          email: user.email,
+          displayName: user.displayName,
+          avatarUrl: user.avatarUrl,
+          role: user.roleId,
+          permissions: user.permissions,
+        },
+      },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
+  /**
+   * POST /api/v1/auth/logout
+   */
+  router.post('/logout', (req: Request, res: Response) => {
+    const cookies = req.cookies as Record<string, string | undefined> | undefined;
+    const token = cookies?.[SESSION_COOKIE_NAME];
+
+    if (token) {
+      const { db } = getDatabase(getDbPath());
+      revokeSession(db, token);
+      void pluginEngine.hooks.emit('wp_logout', { sessionId: token });
+    }
+
+    res.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
+    res.status(200).json({
+      success: true,
+      data: { message: 'Logged out successfully.' },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
+  /**
+   * GET /api/v1/auth/app-passwords
+   */
+  router.get('/app-passwords', requireAuth(), (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const items = listApplicationPasswords(db, req.userSession!.user.id);
+    res.status(200).json({
+      success: true,
+      data: items,
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
+  /**
+   * POST /api/v1/auth/app-passwords
+   */
+  router.post('/app-passwords', requireAuth(), (req: Request, res: Response) => {
+    const schema = z.object({ name: z.string().trim().min(1).max(100) });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Application password name is required.',
+          httpStatus: 400,
+        },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    const { db } = getDatabase(getDbPath());
+    const created = createApplicationPassword(db, req.userSession!.user.id, parsed.data.name);
+    res.status(201).json({
+      success: true,
+      data: created,
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
+  /**
+   * DELETE /api/v1/auth/app-passwords/:id
+   */
+  router.delete('/app-passwords/:id', requireAuth(), (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    revokeApplicationPassword(db, req.userSession!.user.id, String(req.params.id));
+    res.status(200).json({
+      success: true,
+      data: { revoked: true },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
+  /**
+   * Passkeys (WebAuthn) endpoints
+   */
+  router.get('/passkeys', requireAuth(), (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const items = listUserPasskeys(db, req.userSession!.user.id);
+    res.status(200).json({
+      success: true,
+      data: items,
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
+  router.post('/passkeys/register/options', requireAuth(), (req: Request, res: Response) => {
+    const u = req.userSession!.user;
+    const challenge = createPasskeyChallenge(u.id);
+    res.status(200).json({
+      success: true,
+      data: {
+        challenge,
+        rp: { name: 'Astro-Press', id: req.hostname },
+        user: {
+          id: Buffer.from(u.id).toString('base64url'),
+          name: u.username,
+          displayName: u.displayName,
+        },
+        pubKeyCredParams: [
+          { type: 'public-key', alg: -7 },
+          { type: 'public-key', alg: -257 },
+        ],
+        timeout: 60000,
+      },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
+  router.post('/passkeys/register/verify', requireAuth(), (req: Request, res: Response) => {
+    const schema = z.object({
+      name: z.string().trim().min(1).max(100),
+      credentialId: z.string().min(1),
+      publicKeySpki: z.string().min(1),
+      algorithm: z.number().optional(),
+      challenge: z.string().min(1),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Invalid passkey payload.', httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    try {
+      const { db } = getDatabase(getDbPath());
+      const created = registerPasskeyCredential(db, {
+        userId: req.userSession!.user.id,
+        name: parsed.data.name,
+        credentialId: parsed.data.credentialId,
+        publicKeySpkiBase64Url: parsed.data.publicKeySpki,
+        algorithm: parsed.data.algorithm,
+        challenge: parsed.data.challenge,
+      });
+      res.status(201).json({
+        success: true,
+        data: created,
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+    } catch (err) {
+      if (err instanceof AuthError) {
+        res.status(err.httpStatus).json({
+          success: false,
+          error: { code: err.code, message: err.message, httpStatus: err.httpStatus },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+      res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_PUBLIC_KEY', message: 'Invalid SPKI public key.', httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+    }
+  });
+
+  router.delete('/passkeys/:id', requireAuth(), (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    deletePasskey(db, req.userSession!.user.id, String(req.params.id));
+    res.status(200).json({
+      success: true,
+      data: { deleted: true },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
+  router.post('/passkeys/login/options', (req: Request, res: Response) => {
+    const challenge = createPasskeyChallenge();
+    res.status(200).json({
+      success: true,
+      data: { challenge, rpId: req.hostname, timeout: 60000 },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
+  router.post('/passkeys/login/verify', (req: Request, res: Response) => {
+    const schema = z.object({
+      credentialId: z.string().min(1),
+      clientDataJSON: z.string().min(1),
+      authenticatorData: z.string().min(1),
+      signature: z.string().min(1),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Invalid passkey assertion.', httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    try {
+      const { db } = getDatabase(getDbPath());
+      const session = verifyPasskeyLogin(db, {
+        ...parsed.data,
+        ipAddress: req.ip ?? req.socket.remoteAddress ?? 'unknown',
+        userAgent: req.get('user-agent'),
+      });
+
+      res.cookie(SESSION_COOKIE_NAME, session.sessionId, {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: process.env.NODE_ENV === 'production',
+        maxAge: SESSION_TTL_MS,
+        path: '/',
+      });
+
+      void pluginEngine.hooks.emit('wp_login', {
+        userId: session.user.id,
+        username: session.user.username,
+        method: 'passkey',
+      });
+
+      res.status(200).json({
+        success: true,
+        data: {
+          user: {
+            id: session.user.id,
+            username: session.user.username,
+            email: session.user.email,
+            displayName: session.user.displayName,
+            avatarUrl: session.user.avatarUrl,
+            role: session.user.roleId,
+            permissions: session.user.permissions,
+          },
+        },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+    } catch (err) {
+      if (err instanceof AuthError) {
+        res.status(err.httpStatus).json({
+          success: false,
+          error: { code: err.code, message: err.message, httpStatus: err.httpStatus },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+      res.status(401).json({
+        success: false,
+        error: { code: 'PASSKEY_AUTH_FAILED', message: 'Passkey verification failed.', httpStatus: 401 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+    }
+  });
+
+  return router;
+}

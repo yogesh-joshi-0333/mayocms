@@ -1,0 +1,17 @@
+---
+import type { PublicSiteSettings } from '../../../src/server/services/content/public-content-service';
+
+interface Props {
+  settings: PublicSiteSettings;
+}
+
+const { settings } = Astro.props;
+const year = new Date().getFullYear();
+---
+
+<footer class="ap-footer">
+  <div class="ap-container ap-footer-inner">
+    <p>&copy; {year} {settings.siteTitle}. All rights reserved.</p>
+    <a href="/admin" class="ap-footer-link">Admin</a>
+  </div>
+</footer>

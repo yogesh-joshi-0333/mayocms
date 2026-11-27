@@ -1,0 +1,462 @@
+/**
+ * @module db/schema.ts
+ * @description Core Drizzle ORM SQLite schema for astro-press.
+ * Covers authentication, RBAC (users, roles, permissions, role_permissions, sessions),
+ * and platform site_settings.
+ *
+ * Related: TASK-103, architecture/database-design.md
+ */
+
+import { sql } from 'drizzle-orm';
+import { sqliteTable, text, integer, primaryKey, index, uniqueIndex } from 'drizzle-orm/sqlite-core';
+
+// -----------------------------------------------------------------------------
+// Roles & Permissions (RBAC)
+// -----------------------------------------------------------------------------
+
+export const roles = sqliteTable('roles', {
+  id: text('id').primaryKey(), // e.g., 'super-admin', 'admin', 'editor', 'author', 'subscriber'
+  name: text('name').notNull(),
+  description: text('description'),
+  isSystem: integer('is_system', { mode: 'boolean' }).notNull().default(false),
+  createdAt: text('created_at')
+    .notNull()
+    .default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const permissions = sqliteTable('permissions', {
+  id: text('id').primaryKey(), // e.g., 'posts:create', 'users:delete', 'settings:manage'
+  description: text('description').notNull(),
+});
+
+export const rolePermissions = sqliteTable(
+  'role_permissions',
+  {
+    roleId: text('role_id')
+      .notNull()
+      .references(() => roles.id, { onDelete: 'cascade' }),
+    permissionId: text('permission_id')
+      .notNull()
+      .references(() => permissions.id, { onDelete: 'cascade' }),
+  },
+  (table) => [primaryKey({ columns: [table.roleId, table.permissionId] })]
+);
+
+// -----------------------------------------------------------------------------
+// Users & Sessions
+// -----------------------------------------------------------------------------
+
+export const users = sqliteTable(
+  'users',
+  {
+    id: text('id').primaryKey(), // UUID v4
+    username: text('username').notNull().unique(),
+    email: text('email').notNull().unique(),
+    passwordHash: text('password_hash').notNull(), // Argon2id
+    displayName: text('display_name').notNull(),
+    avatarUrl: text('avatar_url'),
+    roleId: text('role_id')
+      .notNull()
+      .references(() => roles.id, { onDelete: 'restrict' }),
+    status: text('status', { enum: ['active', 'suspended', 'pending'] })
+      .notNull()
+      .default('active'),
+    createdAt: text('created_at')
+      .notNull()
+      .default(sql`CURRENT_TIMESTAMP`),
+    updatedAt: text('updated_at')
+      .notNull()
+      .default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [
+    index('idx_users_email').on(table.email),
+    index('idx_users_role').on(table.roleId),
+  ]
+);
+
+export const sessions = sqliteTable(
+  'sessions',
+  {
+    id: text('id').primaryKey(), // Secure random token
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    ipAddress: text('ip_address'),
+    userAgent: text('user_agent'),
+    expiresAt: text('expires_at').notNull(), // ISO 8601 UTC
+    createdAt: text('created_at')
+      .notNull()
+      .default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [
+    index('idx_sessions_user_id').on(table.userId),
+    index('idx_sessions_expires_at').on(table.expiresAt),
+  ]
+);
+
+// -----------------------------------------------------------------------------
+// Global Site Settings (White-Label Branding & Config)
+// -----------------------------------------------------------------------------
+
+export const siteSettings = sqliteTable('site_settings', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
+  isPublic: integer('is_public', { mode: 'boolean' }).notNull().default(true),
+  updatedAt: text('updated_at')
+    .notNull()
+    .default(sql`CURRENT_TIMESTAMP`),
+});
+
+// -----------------------------------------------------------------------------
+// Custom Post Types & Custom Field Definitions (ACF Engine) — TASK-301
+// -----------------------------------------------------------------------------
+
+export const customPostTypes = sqliteTable(
+  'custom_post_types',
+  {
+    id: text('id').primaryKey(),
+    slug: text('slug').notNull().unique(),
+    singularName: text('singular_name').notNull(),
+    pluralName: text('plural_name').notNull(),
+    description: text('description'),
+    icon: text('icon').notNull().default('file-text'),
+    hasArchive: integer('has_archive', { mode: 'boolean' }).notNull().default(true),
+    menuPosition: integer('menu_position').notNull().default(20),
+    supportsEditor: integer('supports_editor', { mode: 'boolean' }).notNull().default(true),
+    supportsThumbnail: integer('supports_thumbnail', { mode: 'boolean' }).notNull().default(true),
+    supportsExcerpt: integer('supports_excerpt', { mode: 'boolean' }).notNull().default(true),
+    supportsCustomFields: integer('supports_custom_fields', { mode: 'boolean' })
+      .notNull()
+      .default(true),
+    createdAt: text('created_at')
+      .notNull()
+      .default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [index('idx_cpt_slug').on(table.slug)]
+);
+
+export const customFieldDefinitions = sqliteTable(
+  'custom_field_definitions',
+  {
+    id: text('id').primaryKey(),
+    postTypeId: text('post_type_id')
+      .notNull()
+      .references(() => customPostTypes.id, { onDelete: 'cascade' }),
+    fieldKey: text('field_key').notNull(),
+    fieldLabel: text('field_label').notNull(),
+    fieldType: text('field_type', {
+      enum: ['text', 'textarea', 'number', 'boolean', 'date', 'image', 'select'],
+    }).notNull(),
+    isRequired: integer('is_required', { mode: 'boolean' }).notNull().default(false),
+    optionsJson: text('options_json'),
+    defaultValue: text('default_value'),
+    sortOrder: integer('sort_order').notNull().default(0),
+  },
+  (table) => [
+    index('idx_cfd_post_type').on(table.postTypeId),
+    uniqueIndex('uq_cfd_post_type_key').on(table.postTypeId, table.fieldKey),
+  ]
+);
+
+// -----------------------------------------------------------------------------
+// Media Assets, Posts, Custom Field Values & Revisions
+// -----------------------------------------------------------------------------
+
+export const mediaAssets = sqliteTable(
+  'media_assets',
+  {
+    id: text('id').primaryKey(),
+    fileName: text('file_name').notNull(),
+    originalName: text('original_name').notNull(),
+    mimeType: text('mime_type').notNull(),
+    fileSize: integer('file_size').notNull(),
+    width: integer('width'),
+    height: integer('height'),
+    altText: text('alt_text'),
+    variantsJson: text('variants_json'),
+    uploadedBy: text('uploaded_by')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    createdAt: text('created_at')
+      .notNull()
+      .default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [index('idx_media_uploaded_by').on(table.uploadedBy)]
+);
+
+export const posts = sqliteTable(
+  'posts',
+  {
+    id: text('id').primaryKey(),
+    postTypeSlug: text('post_type_slug')
+      .notNull()
+      .references(() => customPostTypes.slug, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    slug: text('slug').notNull(),
+    excerpt: text('excerpt'),
+    contentBlocks: text('content_blocks').notNull(),
+    featuredImageId: text('featured_image_id').references(() => mediaAssets.id, {
+      onDelete: 'set null',
+    }),
+    authorId: text('author_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    status: text('status', {
+      enum: ['draft', 'pending', 'published', 'private', 'scheduled', 'archived', 'trash'],
+    })
+      .notNull()
+      .default('draft'),
+    isSticky: integer('is_sticky', { mode: 'boolean' }).notNull().default(false),
+    publishedAt: text('published_at'),
+    seoTitle: text('seo_title'),
+    seoDescription: text('seo_description'),
+    parentId: text('parent_id'),
+    createdAt: text('created_at')
+      .notNull()
+      .default(sql`CURRENT_TIMESTAMP`),
+    updatedAt: text('updated_at')
+      .notNull()
+      .default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [
+    uniqueIndex('uq_posts_type_slug').on(table.postTypeSlug, table.slug),
+    index('idx_posts_type_slug').on(table.postTypeSlug, table.slug),
+    index('idx_posts_status').on(table.status),
+    index('idx_posts_author').on(table.authorId),
+    index('idx_posts_published_at').on(table.publishedAt),
+  ]
+);
+
+export const postCustomFields = sqliteTable(
+  'post_custom_fields',
+  {
+    postId: text('post_id')
+      .notNull()
+      .references(() => posts.id, { onDelete: 'cascade' }),
+    fieldDefinitionId: text('field_definition_id')
+      .notNull()
+      .references(() => customFieldDefinitions.id, { onDelete: 'cascade' }),
+    fieldValue: text('field_value'),
+  },
+  (table) => [
+    primaryKey({ columns: [table.postId, table.fieldDefinitionId] }),
+    index('idx_pcf_post').on(table.postId),
+  ]
+);
+
+export const postRevisions = sqliteTable(
+  'post_revisions',
+  {
+    id: text('id').primaryKey(),
+    postId: text('post_id')
+      .notNull()
+      .references(() => posts.id, { onDelete: 'cascade' }),
+    authorId: text('author_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'restrict' }),
+    title: text('title').notNull(),
+    contentBlocks: text('content_blocks').notNull(),
+    createdAt: text('created_at')
+      .notNull()
+      .default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [index('idx_revisions_post_id').on(table.postId)]
+);
+
+// -----------------------------------------------------------------------------
+// Plugins & Form Builder Tables — Phase 6 (TASK-602, TASK-603)
+// -----------------------------------------------------------------------------
+
+export const plugins = sqliteTable('plugins', {
+  slug: text('slug').primaryKey(),
+  name: text('name').notNull(),
+  version: text('version').notNull(),
+  isActive: integer('is_active', { mode: 'boolean' }).notNull().default(false),
+  configJson: text('config_json'),
+  installedAt: text('installed_at')
+    .notNull()
+    .default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const forms = sqliteTable('forms', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  slug: text('slug').notNull().unique(),
+  fieldsJson: text('fields_json').notNull(), // JSON array of FormFieldConfig
+  notifyEmail: text('notify_email'),
+  successMessage: text('success_message')
+    .notNull()
+    .default('Thank you! Your message has been received.'),
+  createdAt: text('created_at')
+    .notNull()
+    .default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: text('updated_at')
+    .notNull()
+    .default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const formSubmissions = sqliteTable(
+  'form_submissions',
+  {
+    id: text('id').primaryKey(),
+    formId: text('form_id')
+      .notNull()
+      .references(() => forms.id, { onDelete: 'cascade' }),
+    dataJson: text('data_json').notNull(),
+    ipAddress: text('ip_address'),
+    createdAt: text('created_at')
+      .notNull()
+      .default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [index('idx_form_submissions_form_id').on(table.formId)]
+);
+
+// -----------------------------------------------------------------------------
+// WordPress Parity: Taxonomies (Categories/Tags), Comments & Menus — Phase 8
+// -----------------------------------------------------------------------------
+
+export const taxonomies = sqliteTable('taxonomies', {
+  id: text('id').primaryKey(),
+  slug: text('slug').notNull().unique(), // e.g., 'category', 'post_tag'
+  name: text('name').notNull(),
+  hierarchical: integer('hierarchical', { mode: 'boolean' }).notNull().default(false),
+  createdAt: text('created_at')
+    .notNull()
+    .default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const terms = sqliteTable(
+  'terms',
+  {
+    id: text('id').primaryKey(),
+    taxonomySlug: text('taxonomy_slug')
+      .notNull()
+      .references(() => taxonomies.slug, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    slug: text('slug').notNull(),
+    description: text('description'),
+    parentId: text('parent_id'),
+    createdAt: text('created_at')
+      .notNull()
+      .default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [
+    uniqueIndex('uq_terms_tax_slug').on(table.taxonomySlug, table.slug),
+    index('idx_terms_taxonomy').on(table.taxonomySlug),
+  ]
+);
+
+export const postTerms = sqliteTable(
+  'post_terms',
+  {
+    postId: text('post_id')
+      .notNull()
+      .references(() => posts.id, { onDelete: 'cascade' }),
+    termId: text('term_id')
+      .notNull()
+      .references(() => terms.id, { onDelete: 'cascade' }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.postId, table.termId] }),
+    index('idx_post_terms_term').on(table.termId),
+  ]
+);
+
+export const comments = sqliteTable(
+  'comments',
+  {
+    id: text('id').primaryKey(),
+    postId: text('post_id')
+      .notNull()
+      .references(() => posts.id, { onDelete: 'cascade' }),
+    authorName: text('author_name').notNull(),
+    authorEmail: text('author_email').notNull(),
+    userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+    content: text('content').notNull(),
+    status: text('status', { enum: ['approved', 'pending', 'spam', 'trash'] })
+      .notNull()
+      .default('pending'),
+    parentId: text('parent_id'),
+    ipAddress: text('ip_address'),
+    createdAt: text('created_at')
+      .notNull()
+      .default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [
+    index('idx_comments_post_id').on(table.postId),
+    index('idx_comments_status').on(table.status),
+  ]
+);
+
+export const menus = sqliteTable('menus', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  slug: text('slug').notNull().unique(),
+  location: text('location', { enum: ['header', 'footer', 'none'] })
+    .notNull()
+    .default('none'),
+  itemsJson: text('items_json').notNull(), // JSON array of { id, label, url, target }
+  updatedAt: text('updated_at')
+    .notNull()
+    .default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const applicationPasswords = sqliteTable(
+  'application_passwords',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    tokenHash: text('token_hash').notNull(), // SHA-256 hex
+    lastUsedAt: text('last_used_at'),
+    createdAt: text('created_at')
+      .notNull()
+      .default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [index('idx_app_passwords_user').on(table.userId)]
+);
+
+// -----------------------------------------------------------------------------
+// Passkeys (WebAuthn)
+// -----------------------------------------------------------------------------
+
+export const passkeys = sqliteTable(
+  'passkeys',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    credentialId: text('credential_id').notNull().unique(),
+    publicKeySpki: text('public_key_spki').notNull(),
+    algorithm: integer('algorithm').notNull().default(-7),
+    counter: integer('counter').notNull().default(0),
+    name: text('name').notNull(),
+    createdAt: text('created_at')
+      .notNull()
+      .default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [index('idx_passkeys_user').on(table.userId)]
+);
+
+// Type exports for consumers
+export type Role = typeof roles.$inferSelect;
+export type NewRole = typeof roles.$inferInsert;
+export type Permission = typeof permissions.$inferSelect;
+export type User = typeof users.$inferSelect;
+export type NewUser = typeof users.$inferInsert;
+export type Session = typeof sessions.$inferSelect;
+export type NewSession = typeof sessions.$inferInsert;
+export type SiteSetting = typeof siteSettings.$inferSelect;
+export type NewSiteSetting = typeof siteSettings.$inferInsert;
+export type CustomPostTypeRow = typeof customPostTypes.$inferSelect;
+export type CustomFieldDefinitionRow = typeof customFieldDefinitions.$inferSelect;
+export type MediaAssetRow = typeof mediaAssets.$inferSelect;
+export type PostRow = typeof posts.$inferSelect;
+export type PostCustomFieldRow = typeof postCustomFields.$inferSelect;
+export type PostRevisionRow = typeof postRevisions.$inferSelect;
+export type PluginRow = typeof plugins.$inferSelect;
+export type FormRow = typeof forms.$inferSelect;
+export type FormSubmissionRow = typeof formSubmissions.$inferSelect;

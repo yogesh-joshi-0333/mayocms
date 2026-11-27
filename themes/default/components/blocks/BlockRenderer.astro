@@ -1,0 +1,123 @@
+---
+import HeadingBlock from './HeadingBlock.astro';
+import HeroBlock from './HeroBlock.astro';
+import CalloutBlock from './CalloutBlock.astro';
+import GalleryBlock from './GalleryBlock.astro';
+import FormBlock from './FormBlock.astro';
+import {
+  escapeHtml,
+  extractPlainText,
+  renderInlineHtml,
+  renderListItemHtml,
+  sanitizeHref,
+  type TipTapNode,
+} from './tiptap-html';
+
+interface GalleryImage {
+  url: string;
+  alt?: string;
+}
+
+interface Props {
+  blocks: TipTapNode[];
+  accentColor?: string;
+}
+
+const { blocks = [], accentColor = '#3b82f6' } = Astro.props;
+---
+
+<div class="ap-blocks">
+  {
+    blocks.map((block) => {
+      switch (block.type) {
+        case 'heading': {
+          const level = Number(block.attrs?.level ?? 2);
+          return <HeadingBlock level={level} text={extractPlainText(block)} />;
+        }
+
+        case 'paragraph': {
+          const html = renderInlineHtml(block.content);
+          if (!html.trim()) return null;
+          return <p class="ap-p" set:html={html}></p>;
+        }
+
+        case 'blockquote': {
+          const html = renderInlineHtml(block.content);
+          return <blockquote class="ap-quote" set:html={html}></blockquote>;
+        }
+
+        case 'codeBlock': {
+          const codeHtml = '<code>' + escapeHtml(extractPlainText(block)) + '</code>';
+          return <pre class="ap-code" set:html={codeHtml}></pre>;
+        }
+
+        case 'bulletList': {
+          const items = Array.isArray(block.content) ? block.content : [];
+          return (
+            <ul class="ap-ul">
+              {items.map((item) => (
+                <li set:html={renderListItemHtml(item)}></li>
+              ))}
+            </ul>
+          );
+        }
+
+        case 'orderedList': {
+          const items = Array.isArray(block.content) ? block.content : [];
+          return (
+            <ol class="ap-ol">
+              {items.map((item) => (
+                <li set:html={renderListItemHtml(item)}></li>
+              ))}
+            </ol>
+          );
+        }
+
+        case 'image': {
+          const src = sanitizeHref(String(block.attrs?.src ?? ''));
+          const alt = String(block.attrs?.alt ?? '');
+          if (!src || src === '#') return null;
+          return (
+            <figure class="ap-figure">
+              <img src={src} alt={alt} loading="lazy" class="ap-img" />
+              {alt && <figcaption class="ap-figcaption">{alt}</figcaption>}
+            </figure>
+          );
+        }
+
+        case 'hero': {
+          return (
+            <HeroBlock
+              title={String(block.attrs?.title ?? '')}
+              subtitle={String(block.attrs?.subtitle ?? '')}
+              ctaLabel={String(block.attrs?.ctaLabel ?? '')}
+              ctaUrl={String(block.attrs?.ctaUrl ?? '#')}
+              accentColor={accentColor}
+            />
+          );
+        }
+
+        case 'callout': {
+          const variant = (block.attrs?.variant as 'info' | 'warning' | 'success') ?? 'info';
+          const title = String(block.attrs?.title ?? 'Note');
+          return <CalloutBlock variant={variant} title={title} text={extractPlainText(block)} />;
+        }
+
+        case 'gallery': {
+          const images = Array.isArray(block.attrs?.images)
+            ? (block.attrs.images as GalleryImage[])
+            : [];
+          return <GalleryBlock images={images} />;
+        }
+
+        case 'form': {
+          const formSlug = String(block.attrs?.formSlug ?? '');
+          return <FormBlock formSlug={formSlug} accentColor={accentColor} />;
+        }
+
+        default:
+          return null;
+      }
+    })
+  }
+</div>

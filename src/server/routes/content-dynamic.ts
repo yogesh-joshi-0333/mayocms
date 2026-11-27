@@ -1,0 +1,886 @@
+/**
+ * @module routes/content-dynamic.ts
+ * @description Dynamic REST API router for Custom Post Types (/api/v1/content/:postType).
+ * Handles CRUD, pagination, filtering, and Custom Field validation/hydration.
+ *
+ * Related: TASK-304, FR-CPT-001, FR-CPT-002, architecture/api-design.md
+ */
+
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import { Router, type Request, type Response } from 'express';
+import { and, desc, eq, like, or, sql, type SQL } from 'drizzle-orm';
+import { z } from 'zod';
+import { getDatabase } from '../db/client.js';
+import { postCustomFields, posts, postTerms, terms, users } from '../db/schema.js';
+import { optionalAuth, requirePermission } from '../middleware/auth.js';
+import {
+  deserializeFieldValue,
+  validateCustomFields,
+} from '../services/schema/field-validator.js';
+import { getPostTypeBySlug } from '../services/schema/schema-service.js';
+import {
+  archivePostRevision,
+  getPostRevision,
+  listPostRevisions,
+} from '../services/content/revision-service.js';
+import { publicRouteCache } from '../services/cache/route-cache.js';
+import { pluginEngine } from '../services/plugins/plugin-engine.js';
+import { deletePostFromFts, syncPostToFts } from '../services/content/search-service.js';
+
+const CreatePostSchema = z.object({
+  title: z.string().trim().min(1, 'Title is required').max(250),
+  slug: z
+    .string()
+    .trim()
+    .regex(/^[a-z0-9-]+$/, 'Slug may only contain lowercase letters, numbers, and hyphens')
+    .max(200)
+    .optional(),
+  excerpt: z.string().trim().max(500).optional(),
+  contentBlocks: z.array(z.record(z.unknown())).optional().default([]),
+  featuredImageId: z.string().optional().nullable(),
+  parentId: z.string().optional().nullable(),
+  publishedAt: z.string().optional().nullable(),
+  isSticky: z.boolean().optional().default(false),
+  status: z
+    .enum(['draft', 'pending', 'published', 'private', 'scheduled', 'archived', 'trash'])
+    .optional()
+    .default('draft'),
+  seoTitle: z.string().trim().max(160).optional(),
+  seoDescription: z.string().trim().max(320).optional(),
+  customFields: z.record(z.unknown()).optional(),
+  termIds: z.array(z.string()).optional(),
+});
+
+const UpdatePostSchema = CreatePostSchema.partial();
+
+function getDbPath(): string {
+  const baseDir = process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
+  return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
+}
+
+function slugifyTitle(title: string): string {
+  const base = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 120);
+  return base || `item-${Date.now()}`;
+}
+
+function hydrateCustomFieldsForPosts(
+  postIds: string[],
+  definitions: Array<{ id: string; fieldKey: string; fieldType: 'text' | 'textarea' | 'number' | 'boolean' | 'date' | 'image' | 'select' }>
+): Map<string, Record<string, unknown>> {
+  const result = new Map<string, Record<string, unknown>>();
+  for (const id of postIds) {
+    result.set(id, {});
+  }
+  if (postIds.length === 0 || definitions.length === 0) {
+    return result;
+  }
+
+  const defMap = new Map(definitions.map((d) => [d.id, d]));
+  const { db } = getDatabase(getDbPath());
+
+  for (const postId of postIds) {
+    const rows = db
+      .select()
+      .from(postCustomFields)
+      .where(eq(postCustomFields.postId, postId))
+      .all();
+
+    const map: Record<string, unknown> = {};
+    for (const row of rows) {
+      const def = defMap.get(row.fieldDefinitionId);
+      if (def) {
+        map[def.fieldKey] = deserializeFieldValue(def.fieldType, row.fieldValue);
+      }
+    }
+    result.set(postId, map);
+  }
+
+  return result;
+}
+
+function canMutatePost(req: Request, authorId: string): boolean {
+  const user = req.userSession?.user;
+  if (!user) return false;
+  if (['super-admin', 'admin', 'editor'].includes(user.roleId)) return true;
+  return user.id === authorId;
+}
+
+export function contentDynamicRouter(): Router {
+  const router = Router();
+
+  /**
+   * GET /api/v1/content/:postType
+   * Lists posts for a registered post type with pagination, status, and search filters.
+   */
+  router.get('/:postType', optionalAuth(), (req: Request, res: Response) => {
+    const postTypeSlug = String(req.params.postType);
+    const { db } = getDatabase(getDbPath());
+
+    const cpt = getPostTypeBySlug(db, postTypeSlug);
+    if (!cpt) {
+      res.status(404).json({
+        success: false,
+        error: {
+          code: 'POST_TYPE_NOT_FOUND',
+          message: `Post type '${postTypeSlug}' does not exist.`,
+          httpStatus: 404,
+        },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    const page = Math.max(1, Number.parseInt(String(req.query.page ?? '1'), 10) || 1);
+    const limit = Math.min(100, Math.max(1, Number.parseInt(String(req.query.limit ?? '20'), 10) || 20));
+    const requestedStatus = String(req.query.status ?? 'published');
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+
+    // Non-published status queries require authenticated posts:read / posts:update
+    if (requestedStatus !== 'published') {
+      const canViewNonPublished =
+        req.userSession?.user.roleId === 'super-admin' ||
+        req.userSession?.user.permissions.includes('posts:update') ||
+        req.userSession?.user.permissions.includes('posts:create');
+
+      if (!canViewNonPublished) {
+        res.status(403).json({
+          success: false,
+          error: {
+            code: 'AUTH_FORBIDDEN',
+            message: 'Viewing draft or archived posts requires editor permissions.',
+            httpStatus: 403,
+          },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+    }
+
+    const conditions: SQL[] = [eq(posts.postTypeSlug, postTypeSlug)];
+    if (requestedStatus !== 'all') {
+      conditions.push(
+        eq(posts.status, requestedStatus as 'draft' | 'published' | 'scheduled' | 'archived' | 'trash')
+      );
+    }
+    if (search) {
+      const pattern = `%${search}%`;
+      const searchCond = or(like(posts.title, pattern), like(posts.slug, pattern));
+      if (searchCond) conditions.push(searchCond);
+    }
+
+    const whereClause = and(...conditions);
+
+    const countRow = db
+      .select({ count: sql<number>`count(*)` })
+      .from(posts)
+      .where(whereClause)
+      .get();
+    const total = Number(countRow?.count ?? 0);
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const offset = (page - 1) * limit;
+
+    const rows = db
+      .select({
+        id: posts.id,
+        postTypeSlug: posts.postTypeSlug,
+        title: posts.title,
+        slug: posts.slug,
+        excerpt: posts.excerpt,
+        contentBlocks: posts.contentBlocks,
+        parentId: posts.parentId,
+        isSticky: posts.isSticky,
+        status: posts.status,
+        publishedAt: posts.publishedAt,
+        createdAt: posts.createdAt,
+        updatedAt: posts.updatedAt,
+        authorId: users.id,
+        authorName: users.displayName,
+      })
+      .from(posts)
+      .innerJoin(users, eq(posts.authorId, users.id))
+      .where(whereClause)
+      .orderBy(desc(posts.createdAt))
+      .limit(limit)
+      .offset(offset)
+      .all();
+
+    const customFieldMap = hydrateCustomFieldsForPosts(
+      rows.map((r) => r.id),
+      cpt.fields
+    );
+
+    const items = rows.map((row) => ({
+      id: row.id,
+      postTypeSlug: row.postTypeSlug,
+      title: row.title,
+      slug: row.slug,
+      excerpt: row.excerpt,
+      contentBlocks: JSON.parse(row.contentBlocks) as unknown[],
+      parentId: row.parentId,
+      isSticky: row.isSticky,
+      status: row.status,
+      author: { id: row.authorId, displayName: row.authorName },
+      publishedAt: row.publishedAt,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+      customFields: customFieldMap.get(row.id) ?? {},
+    }));
+
+    res.status(200).json({
+      success: true,
+      data: {
+        items,
+        pagination: { total, page, limit, totalPages },
+      },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
+  /**
+   * POST /api/v1/content/:postType
+   * Creates a new post entry and validates all attached Custom Fields.
+   */
+  router.post('/:postType', requirePermission('posts:create'), (req: Request, res: Response) => {
+    const postTypeSlug = String(req.params.postType);
+    const { db } = getDatabase(getDbPath());
+
+    const cpt = getPostTypeBySlug(db, postTypeSlug);
+    if (!cpt) {
+      res.status(404).json({
+        success: false,
+        error: {
+          code: 'POST_TYPE_NOT_FOUND',
+          message: `Post type '${postTypeSlug}' does not exist.`,
+          httpStatus: 404,
+        },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    const parsed = CreatePostSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Invalid post payload.',
+          details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+          httpStatus: 400,
+        },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    const input = parsed.data;
+    const fieldValidation = validateCustomFields(cpt.fields, input.customFields);
+    if (!fieldValidation.valid) {
+      res.status(400).json({
+        success: false,
+        error: {
+          code: 'CUSTOM_FIELD_VALIDATION_ERROR',
+          message: 'One or more custom fields failed validation.',
+          details: fieldValidation.issues,
+          httpStatus: 400,
+        },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    let slug = input.slug || slugifyTitle(input.title);
+    const duplicate = db
+      .select({ id: posts.id })
+      .from(posts)
+      .where(and(eq(posts.postTypeSlug, postTypeSlug), eq(posts.slug, slug)))
+      .get();
+
+    if (duplicate) {
+      if (input.slug) {
+        res.status(409).json({
+          success: false,
+          error: {
+            code: 'POST_SLUG_EXISTS',
+            message: `A '${postTypeSlug}' with slug '${slug}' already exists.`,
+            httpStatus: 409,
+          },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+      slug = `${slug}-${Date.now().toString(36)}`;
+    }
+
+    const canPublish =
+      req.userSession!.user.roleId === 'super-admin' ||
+      req.userSession!.user.permissions.includes('posts:publish');
+    if (
+      !canPublish &&
+      ['published', 'scheduled', 'private'].includes(input.status)
+    ) {
+      res.status(403).json({
+        success: false,
+        error: {
+          code: 'AUTH_FORBIDDEN',
+          message: 'Your role cannot publish content directly. Save as draft or pending review.',
+          httpStatus: 403,
+        },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    const postId = randomUUID();
+    const nowIso = new Date().toISOString();
+    const publishedAt =
+      input.status === 'published'
+        ? input.publishedAt ?? nowIso
+        : input.status === 'scheduled'
+          ? input.publishedAt ?? nowIso
+          : null;
+
+    db.transaction((tx) => {
+      tx.insert(posts)
+        .values({
+          id: postId,
+          postTypeSlug,
+          title: input.title,
+          slug,
+          excerpt: input.excerpt ?? null,
+          contentBlocks: JSON.stringify(input.contentBlocks),
+          featuredImageId: input.featuredImageId ?? null,
+          parentId: input.parentId ?? null,
+          isSticky: input.isSticky ?? false,
+          authorId: req.userSession!.user.id,
+          status: input.status,
+          publishedAt,
+          seoTitle: input.seoTitle ?? null,
+          seoDescription: input.seoDescription ?? null,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        })
+        .run();
+
+      for (const entry of fieldValidation.entries) {
+        tx.insert(postCustomFields)
+          .values({
+            postId,
+            fieldDefinitionId: entry.fieldDefinitionId,
+            fieldValue: entry.serializedValue,
+          })
+          .run();
+      }
+
+      if (input.termIds && input.termIds.length > 0) {
+        for (const termId of input.termIds) {
+          tx.insert(postTerms).values({ postId, termId }).onConflictDoNothing().run();
+        }
+      }
+    });
+
+    const hydrated = hydrateCustomFieldsForPosts([postId], cpt.fields).get(postId) ?? {};
+    syncPostToFts(getDatabase(getDbPath()).sqlite, {
+      id: postId,
+      postTypeSlug,
+      slug,
+      title: input.title,
+      excerpt: input.excerpt ?? null,
+      contentBlocks: JSON.stringify(input.contentBlocks),
+      status: input.status,
+    });
+    publicRouteCache.invalidateAll();
+    void pluginEngine.hooks.emit('save_post', { postId, postTypeSlug, title: input.title, status: input.status, isNew: true });
+    void pluginEngine.hooks.emit('transition_post_status', { postId, oldStatus: null, newStatus: input.status });
+
+    res.status(201).json({
+      success: true,
+      data: {
+        post: {
+          id: postId,
+          postTypeSlug,
+          title: input.title,
+          slug,
+          excerpt: input.excerpt ?? null,
+          contentBlocks: input.contentBlocks,
+          parentId: input.parentId ?? null,
+          isSticky: input.isSticky ?? false,
+          status: input.status,
+          publishedAt,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+          customFields: hydrated,
+        },
+      },
+      meta: { timestamp: nowIso, version: '1.0.0' },
+    });
+  });
+
+  /**
+   * GET /api/v1/content/:postType/:id
+   * Fetches a single post by ID (or slug).
+   */
+  router.get('/:postType/:id', optionalAuth(), (req: Request, res: Response) => {
+    const postTypeSlug = String(req.params.postType);
+    const idOrSlug = String(req.params.id);
+    const { db } = getDatabase(getDbPath());
+
+    const cpt = getPostTypeBySlug(db, postTypeSlug);
+    if (!cpt) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'POST_TYPE_NOT_FOUND', message: `Post type '${postTypeSlug}' does not exist.`, httpStatus: 404 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    const row = db
+      .select({
+        id: posts.id,
+        postTypeSlug: posts.postTypeSlug,
+        title: posts.title,
+        slug: posts.slug,
+        excerpt: posts.excerpt,
+        contentBlocks: posts.contentBlocks,
+        parentId: posts.parentId,
+        isSticky: posts.isSticky,
+        status: posts.status,
+        publishedAt: posts.publishedAt,
+        createdAt: posts.createdAt,
+        updatedAt: posts.updatedAt,
+        authorId: users.id,
+        authorName: users.displayName,
+      })
+      .from(posts)
+      .innerJoin(users, eq(posts.authorId, users.id))
+      .where(and(eq(posts.postTypeSlug, postTypeSlug), or(eq(posts.id, idOrSlug), eq(posts.slug, idOrSlug))))
+      .get();
+
+    if (!row) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'POST_NOT_FOUND', message: 'Post not found.', httpStatus: 404 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    if (row.status !== 'published') {
+      const canView =
+        req.userSession?.user.roleId === 'super-admin' ||
+        req.userSession?.user.permissions.includes('posts:update') ||
+        req.userSession?.user.permissions.includes('posts:create');
+      if (!canView) {
+        res.status(403).json({
+          success: false,
+          error: { code: 'AUTH_FORBIDDEN', message: 'Insufficient permissions.', httpStatus: 403 },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+    }
+
+    const customFields = hydrateCustomFieldsForPosts([row.id], cpt.fields).get(row.id) ?? {};
+
+    const postTermsRows = db
+      .select({ id: terms.id, name: terms.name, slug: terms.slug, taxonomySlug: terms.taxonomySlug })
+      .from(postTerms)
+      .innerJoin(terms, eq(postTerms.termId, terms.id))
+      .where(eq(postTerms.postId, row.id))
+      .all();
+
+    res.status(200).json({
+      success: true,
+      data: {
+        post: {
+          id: row.id,
+          postTypeSlug: row.postTypeSlug,
+          title: row.title,
+          slug: row.slug,
+          excerpt: row.excerpt,
+          contentBlocks: JSON.parse(row.contentBlocks) as unknown[],
+          parentId: row.parentId,
+          isSticky: row.isSticky,
+          status: row.status,
+          author: { id: row.authorId, displayName: row.authorName },
+          publishedAt: row.publishedAt,
+          createdAt: row.createdAt,
+          updatedAt: row.updatedAt,
+          customFields,
+          terms: postTermsRows,
+        },
+      },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
+  /**
+   * PATCH /api/v1/content/:postType/:id
+   */
+  router.patch('/:postType/:id', requirePermission('posts:update'), (req: Request, res: Response) => {
+    const postTypeSlug = String(req.params.postType);
+    const id = String(req.params.id);
+    const { db } = getDatabase(getDbPath());
+
+    const cpt = getPostTypeBySlug(db, postTypeSlug);
+    if (!cpt) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'POST_TYPE_NOT_FOUND', message: `Post type '${postTypeSlug}' does not exist.`, httpStatus: 404 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    const existing = db
+      .select()
+      .from(posts)
+      .where(and(eq(posts.id, id), eq(posts.postTypeSlug, postTypeSlug)))
+      .get();
+
+    if (!existing) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'POST_NOT_FOUND', message: 'Post not found.', httpStatus: 404 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    if (!canMutatePost(req, existing.authorId)) {
+      res.status(403).json({
+        success: false,
+        error: { code: 'AUTH_FORBIDDEN', message: 'You can only edit your own content.', httpStatus: 403 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    const parsed = UpdatePostSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Invalid post update payload.',
+          details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+          httpStatus: 400,
+        },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    const input = parsed.data;
+    const nowIso = new Date().toISOString();
+
+    let validatedEntries: ReturnType<typeof validateCustomFields> | null = null;
+    if (input.customFields !== undefined) {
+      validatedEntries = validateCustomFields(cpt.fields, input.customFields);
+      if (!validatedEntries.valid) {
+        res.status(400).json({
+          success: false,
+          error: {
+            code: 'CUSTOM_FIELD_VALIDATION_ERROR',
+            message: 'One or more custom fields failed validation.',
+            details: validatedEntries.issues,
+            httpStatus: 400,
+          },
+          meta: { timestamp: nowIso, version: '1.0.0' },
+        });
+        return;
+      }
+    }
+
+    if (input.parentId !== undefined && input.parentId === id) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'A post cannot be its own parent.', httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    const updateValues: Partial<typeof posts.$inferInsert> = { updatedAt: nowIso };
+    if (input.title !== undefined) updateValues.title = input.title;
+    if (input.slug !== undefined) updateValues.slug = input.slug;
+    if (input.excerpt !== undefined) updateValues.excerpt = input.excerpt;
+    if (input.contentBlocks !== undefined) updateValues.contentBlocks = JSON.stringify(input.contentBlocks);
+    if (input.featuredImageId !== undefined) updateValues.featuredImageId = input.featuredImageId;
+    if (input.parentId !== undefined) updateValues.parentId = input.parentId;
+    if (input.isSticky !== undefined) updateValues.isSticky = input.isSticky;
+    if (input.publishedAt !== undefined) updateValues.publishedAt = input.publishedAt;
+    if (input.seoTitle !== undefined) updateValues.seoTitle = input.seoTitle;
+    if (input.seoDescription !== undefined) updateValues.seoDescription = input.seoDescription;
+    if (input.status !== undefined) {
+      const canPublish =
+        req.userSession!.user.roleId === 'super-admin' ||
+        req.userSession!.user.permissions.includes('posts:publish');
+      if (
+        !canPublish &&
+        ['published', 'scheduled', 'private'].includes(input.status)
+      ) {
+        res.status(403).json({
+          success: false,
+          error: {
+            code: 'AUTH_FORBIDDEN',
+            message: 'Your role cannot publish content directly.',
+            httpStatus: 403,
+          },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+      updateValues.status = input.status;
+      if (input.status === 'published' && !existing.publishedAt && input.publishedAt === undefined) {
+        updateValues.publishedAt = nowIso;
+      }
+    }
+
+    db.transaction((tx) => {
+      // Archive snapshot if editing an already-published post (TASK-402)
+      if (existing.status === 'published') {
+        archivePostRevision(tx as unknown as typeof db, {
+          postId: id,
+          authorId: req.userSession!.user.id,
+          title: existing.title,
+          contentBlocksJson: existing.contentBlocks,
+        });
+      }
+
+      tx.update(posts).set(updateValues).where(eq(posts.id, id)).run();
+      if (validatedEntries && validatedEntries.valid) {
+        tx.delete(postCustomFields).where(eq(postCustomFields.postId, id)).run();
+        for (const entry of validatedEntries.entries) {
+          tx.insert(postCustomFields)
+            .values({
+              postId: id,
+              fieldDefinitionId: entry.fieldDefinitionId,
+              fieldValue: entry.serializedValue,
+            })
+            .run();
+        }
+      }
+      if (input.termIds !== undefined) {
+        tx.delete(postTerms).where(eq(postTerms.postId, id)).run();
+        for (const termId of input.termIds) {
+          tx.insert(postTerms).values({ postId: id, termId }).onConflictDoNothing().run();
+        }
+      }
+    });
+
+    const customFields = hydrateCustomFieldsForPosts([id], cpt.fields).get(id) ?? {};
+    syncPostToFts(getDatabase(getDbPath()).sqlite, {
+      id,
+      postTypeSlug,
+      slug: updateValues.slug ?? existing.slug,
+      title: updateValues.title ?? existing.title,
+      excerpt: updateValues.excerpt ?? existing.excerpt,
+      contentBlocks: updateValues.contentBlocks ?? existing.contentBlocks,
+      status: updateValues.status ?? existing.status,
+    });
+    publicRouteCache.invalidateAll();
+    void pluginEngine.hooks.emit('save_post', {
+      postId: id,
+      postTypeSlug,
+      title: updateValues.title ?? existing.title,
+      status: updateValues.status ?? existing.status,
+      isNew: false,
+    });
+    if (input.status !== undefined && input.status !== existing.status) {
+      void pluginEngine.hooks.emit('transition_post_status', {
+        postId: id,
+        oldStatus: existing.status,
+        newStatus: input.status,
+      });
+    }
+    res.status(200).json({
+      success: true,
+      data: {
+        post: {
+          ...existing,
+          ...updateValues,
+          contentBlocks: JSON.parse(
+            updateValues.contentBlocks ?? existing.contentBlocks
+          ) as unknown[],
+          customFields,
+        },
+      },
+      meta: { timestamp: nowIso, version: '1.0.0' },
+    });
+  });
+
+  /**
+   * GET /api/v1/content/:postType/:id/revisions
+   * Lists archived revisions for a post.
+   */
+  router.get('/:postType/:id/revisions', requirePermission('posts:update'), (req: Request, res: Response) => {
+    const postTypeSlug = String(req.params.postType);
+    const id = String(req.params.id);
+    const { db } = getDatabase(getDbPath());
+
+    const existing = db
+      .select({ id: posts.id, authorId: posts.authorId })
+      .from(posts)
+      .where(and(eq(posts.id, id), eq(posts.postTypeSlug, postTypeSlug)))
+      .get();
+
+    if (!existing) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'POST_NOT_FOUND', message: 'Post not found.', httpStatus: 404 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    if (!canMutatePost(req, existing.authorId)) {
+      res.status(403).json({
+        success: false,
+        error: { code: 'AUTH_FORBIDDEN', message: 'You can only edit your own content.', httpStatus: 403 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    const items = listPostRevisions(db, id);
+    res.status(200).json({
+      success: true,
+      data: { items },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
+  /**
+   * POST /api/v1/content/:postType/:id/revisions/:revisionId/restore
+   * Restores a post's title and contentBlocks from an archived revision.
+   */
+  router.post(
+    '/:postType/:id/revisions/:revisionId/restore',
+    requirePermission('posts:update'),
+    (req: Request, res: Response) => {
+      const postTypeSlug = String(req.params.postType);
+      const id = String(req.params.id);
+      const revisionId = String(req.params.revisionId);
+      const { db } = getDatabase(getDbPath());
+
+      const existing = db
+        .select()
+        .from(posts)
+        .where(and(eq(posts.id, id), eq(posts.postTypeSlug, postTypeSlug)))
+        .get();
+
+      if (!existing) {
+        res.status(404).json({
+          success: false,
+          error: { code: 'POST_NOT_FOUND', message: 'Post not found.', httpStatus: 404 },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+
+      if (!canMutatePost(req, existing.authorId)) {
+        res.status(403).json({
+          success: false,
+          error: { code: 'AUTH_FORBIDDEN', message: 'You can only restore revisions on your own content.', httpStatus: 403 },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+
+      const revision = getPostRevision(db, id, revisionId);
+      if (!revision) {
+        res.status(404).json({
+          success: false,
+          error: { code: 'REVISION_NOT_FOUND', message: 'Revision not found.', httpStatus: 404 },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      db.transaction((tx) => {
+        archivePostRevision(tx as unknown as typeof db, {
+          postId: id,
+          authorId: req.userSession!.user.id,
+          title: existing.title,
+          contentBlocksJson: existing.contentBlocks,
+        });
+        tx.update(posts)
+          .set({
+            title: revision.title,
+            contentBlocks: revision.contentBlocks,
+            updatedAt: nowIso,
+          })
+          .where(eq(posts.id, id))
+          .run();
+      });
+
+      res.status(200).json({
+        success: true,
+        data: {
+          restoredFrom: revisionId,
+          title: revision.title,
+          contentBlocks: JSON.parse(revision.contentBlocks) as unknown[],
+        },
+        meta: { timestamp: nowIso, version: '1.0.0' },
+      });
+    }
+  );
+
+  /**
+   * DELETE /api/v1/content/:postType/:id
+   */
+  router.delete('/:postType/:id', requirePermission('posts:delete'), (req: Request, res: Response) => {
+    const postTypeSlug = String(req.params.postType);
+    const id = String(req.params.id);
+    const { db } = getDatabase(getDbPath());
+
+    const existing = db
+      .select({ id: posts.id, authorId: posts.authorId })
+      .from(posts)
+      .where(and(eq(posts.id, id), eq(posts.postTypeSlug, postTypeSlug)))
+      .get();
+
+    if (!existing) {
+      res.status(404).json({
+        success: false,
+        error: {
+          code: 'POST_NOT_FOUND',
+          message: 'Post not found.',
+          httpStatus: 404,
+        },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    if (!canMutatePost(req, existing.authorId)) {
+      res.status(403).json({
+        success: false,
+        error: { code: 'AUTH_FORBIDDEN', message: 'You can only delete your own content.', httpStatus: 403 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    db.delete(posts).where(eq(posts.id, id)).run();
+    deletePostFromFts(getDatabase(getDbPath()).sqlite, id);
+    publicRouteCache.invalidateAll();
+    void pluginEngine.hooks.emit('deleted_post', { postId: id, postTypeSlug });
+
+    res.status(200).json({
+      success: true,
+      data: { deletedId: id },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
+  return router;
+}

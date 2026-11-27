@@ -1,0 +1,340 @@
+import { useCallback, useEffect, useState } from 'react';
+import { ArrowLeft, ArrowRight, CheckCircle2, Loader2, Rocket } from 'lucide-react';
+import { StepHealth } from './StepHealth';
+import { StepDatabase } from './StepDatabase';
+import { StepSiteInfo } from './StepSiteInfo';
+import { StepAdminUser } from './StepAdminUser';
+import { StepBranding } from './StepBranding';
+import type { SetupFormData, SystemHealthReport } from './types';
+
+const STEPS = [
+  { id: 1, label: 'Health' },
+  { id: 2, label: 'Database' },
+  { id: 3, label: 'Site Info' },
+  { id: 4, label: 'Admin' },
+  { id: 5, label: 'Branding' },
+] as const;
+
+const INITIAL_FORM: SetupFormData = {
+  databaseType: 'sqlite',
+  siteTitle: '',
+  tagline: '',
+  adminUsername: 'admin',
+  adminEmail: '',
+  adminPassword: '',
+  confirmPassword: '',
+  brandName: '',
+  primaryColor: '#3b82f6',
+  logoUrl: '',
+};
+
+export function SetupWizard() {
+  const [step, setStep] = useState<number>(1);
+  const [formData, setFormData] = useState<SetupFormData>(INITIAL_FORM);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState<boolean>(false);
+  const [installedRedirect, setInstalledRedirect] = useState<string | null>(null);
+
+  const [health, setHealth] = useState<SystemHealthReport | null>(null);
+  const [healthLoading, setHealthLoading] = useState<boolean>(true);
+  const [healthError, setHealthError] = useState<string | null>(null);
+
+  const loadHealth = useCallback(async () => {
+    setHealthLoading(true);
+    setHealthError(null);
+    try {
+      const res = await fetch('/api/v1/setup/health');
+      const json = (await res.json()) as {
+        success: boolean;
+        data?: SystemHealthReport;
+        error?: { message: string };
+      };
+      if (!res.ok || !json.success || !json.data) {
+        throw new Error(json.error?.message ?? 'Failed to fetch health check.');
+      }
+      setHealth(json.data);
+    } catch (err) {
+      setHealthError(err instanceof Error ? err.message : 'Unable to reach server.');
+    } finally {
+      setHealthLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadHealth();
+  }, [loadHealth]);
+
+  const updateForm = (patch: Partial<SetupFormData>) => {
+    setFormData((prev) => ({ ...prev, ...patch }));
+    setErrors({});
+    setSubmitError(null);
+  };
+
+  const validateCurrentStep = (): boolean => {
+    const nextErrors: Record<string, string> = {};
+
+    if (step === 1) {
+      if (
+        !health ||
+        !health.isNodeSupported ||
+        !health.permissions.dataDirectoryWritable ||
+        !health.permissions.uploadsDirectoryWritable
+      ) {
+        setSubmitError('All system readiness checks must pass before continuing.');
+        return false;
+      }
+    }
+
+    if (step === 3) {
+      if (!formData.siteTitle.trim()) {
+        nextErrors.siteTitle = 'Site title is required.';
+      }
+    }
+
+    if (step === 4) {
+      if (!/^[a-zA-Z0-9_-]{3,30}$/.test(formData.adminUsername.trim())) {
+        nextErrors.adminUsername =
+          'Username must be 3–30 characters (letters, numbers, _ or -).';
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.adminEmail.trim())) {
+        nextErrors.adminEmail = 'Please enter a valid email address.';
+      }
+      if (
+        formData.adminPassword.length < 8 ||
+        !/[a-z]/.test(formData.adminPassword) ||
+        !/[A-Z]/.test(formData.adminPassword) ||
+        !/[0-9]/.test(formData.adminPassword)
+      ) {
+        nextErrors.adminPassword =
+          'Password must be 8+ chars with lowercase, uppercase, and a number.';
+      }
+      if (formData.adminPassword !== formData.confirmPassword) {
+        nextErrors.confirmPassword = 'Passwords do not match.';
+      }
+    }
+
+    if (step === 5) {
+      if (formData.primaryColor && !/^#[0-9a-fA-F]{6}$/.test(formData.primaryColor)) {
+        nextErrors.primaryColor = 'Color must be a 6-digit hex code (e.g., #3b82f6).';
+      }
+    }
+
+    setErrors(nextErrors);
+    return Object.keys(nextErrors).length === 0;
+  };
+
+  const handleNext = () => {
+    if (validateCurrentStep()) {
+      setStep((s) => Math.min(5, s + 1));
+    }
+  };
+
+  const handleBack = () => {
+    setErrors({});
+    setSubmitError(null);
+    setStep((s) => Math.max(1, s - 1));
+  };
+
+  const handleInstall = async () => {
+    if (!validateCurrentStep()) return;
+
+    setSubmitting(true);
+    setSubmitError(null);
+
+    try {
+      const res = await fetch('/api/v1/setup/install', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          siteTitle: formData.siteTitle.trim(),
+          tagline: formData.tagline.trim(),
+          adminUsername: formData.adminUsername.trim(),
+          adminEmail: formData.adminEmail.trim(),
+          adminPassword: formData.adminPassword,
+          databaseType: formData.databaseType,
+          branding: {
+            brandName: formData.brandName.trim() || formData.siteTitle.trim(),
+            primaryColor: formData.primaryColor,
+            logoUrl: formData.logoUrl.trim() || undefined,
+          },
+        }),
+      });
+
+      const json = (await res.json()) as {
+        success: boolean;
+        data?: { redirectUrl: string };
+        error?: { message: string };
+      };
+
+      if (!res.ok || !json.success) {
+        throw new Error(json.error?.message ?? 'Installation failed.');
+      }
+
+      setInstalledRedirect(json.data?.redirectUrl ?? '/admin/login');
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Unexpected installation error.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (health?.isInstalled && !installedRedirect) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-4">
+        <div className="max-w-md w-full rounded-2xl border border-slate-800 bg-slate-900 p-8 text-center shadow-2xl">
+          <CheckCircle2 className="w-12 h-12 text-emerald-400 mx-auto mb-4" />
+          <h1 className="text-xl font-bold text-slate-100">Already Installed</h1>
+          <p className="text-sm text-slate-400 mt-2 mb-6">
+            This platform has already been configured and locked.
+          </p>
+          <a
+            href="/admin"
+            className="inline-flex items-center justify-center px-5 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium transition"
+          >
+            Go to Admin Dashboard
+          </a>
+        </div>
+      </div>
+    );
+  }
+
+  if (installedRedirect) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-4">
+        <div className="max-w-md w-full rounded-2xl border border-emerald-500/30 bg-slate-900 p-8 text-center shadow-2xl">
+          <CheckCircle2 className="w-14 h-14 text-emerald-400 mx-auto mb-4" />
+          <h1 className="text-2xl font-bold text-slate-100">Installation Complete!</h1>
+          <p className="text-sm text-slate-400 mt-2 mb-6">
+            Your database is initialized, your Super Admin account is ready, and setup is locked.
+          </p>
+          <a
+            href={installedRedirect}
+            className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold transition"
+          >
+            Continue to Login <ArrowRight className="w-4 h-4" />
+          </a>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen flex items-center justify-center p-4 sm:p-6">
+      <div className="max-w-2xl w-full rounded-2xl border border-slate-800 bg-slate-900/90 shadow-2xl overflow-hidden">
+        {/* Header */}
+        <div className="px-6 py-5 border-b border-slate-800 flex items-center justify-between bg-slate-900">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-lg bg-blue-600/20 border border-blue-500/30 flex items-center justify-center text-blue-400">
+              <Rocket className="w-5 h-5" />
+            </div>
+            <div>
+              <h1 className="text-base font-bold text-slate-100">Platform Setup Wizard</h1>
+              <p className="text-xs text-slate-400">Step {step} of {STEPS.length}</p>
+            </div>
+          </div>
+        </div>
+
+        {/* Stepper */}
+        <div className="px-6 py-4 border-b border-slate-800/70 bg-slate-950/40">
+          <div className="flex items-center justify-between gap-2">
+            {STEPS.map((item) => {
+              const isCompleted = item.id < step;
+              const isActive = item.id === step;
+              return (
+                <div key={item.id} className="flex-1 flex flex-col items-center gap-1.5">
+                  <div
+                    className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold transition ${
+                      isActive
+                        ? 'bg-blue-600 text-white ring-4 ring-blue-500/20'
+                        : isCompleted
+                        ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
+                        : 'bg-slate-800 text-slate-500'
+                    }`}
+                  >
+                    {isCompleted ? <CheckCircle2 className="w-4 h-4" /> : item.id}
+                  </div>
+                  <span
+                    className={`text-[11px] font-medium ${
+                      isActive ? 'text-blue-400' : isCompleted ? 'text-emerald-400' : 'text-slate-500'
+                    }`}
+                  >
+                    {item.label}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Body */}
+        <div className="p-6 sm:p-8">
+          {submitError && (
+            <div className="mb-5 p-3.5 rounded-lg border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
+              {submitError}
+            </div>
+          )}
+
+          {step === 1 && (
+            <StepHealth
+              health={health}
+              loading={healthLoading}
+              error={healthError}
+              onRetry={() => void loadHealth()}
+            />
+          )}
+          {step === 2 && <StepDatabase formData={formData} onChange={updateForm} />}
+          {step === 3 && (
+            <StepSiteInfo formData={formData} onChange={updateForm} errors={errors} />
+          )}
+          {step === 4 && (
+            <StepAdminUser formData={formData} onChange={updateForm} errors={errors} />
+          )}
+          {step === 5 && (
+            <StepBranding formData={formData} onChange={updateForm} errors={errors} />
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="px-6 py-4 border-t border-slate-800 bg-slate-900 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={handleBack}
+            disabled={step === 1 || submitting}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none transition"
+          >
+            <ArrowLeft className="w-4 h-4" /> Back
+          </button>
+
+          {step < 5 ? (
+            <button
+              type="button"
+              onClick={handleNext}
+              disabled={healthLoading}
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg text-sm font-semibold bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50 transition"
+            >
+              Continue <ArrowRight className="w-4 h-4" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void handleInstall()}
+              disabled={submitting}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-50 transition"
+            >
+              {submitting ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" /> Installing...
+                </>
+              ) : (
+                <>
+                  <Rocket className="w-4 h-4" /> Complete Installation
+                </>
+              )}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,29 @@
+---
+interface GalleryImage {
+  url: string;
+  alt?: string;
+}
+
+interface Props {
+  images?: GalleryImage[];
+}
+
+const { images = [] } = Astro.props;
+---
+
+{
+  images.length > 0 && (
+    <div class="my-6 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+      {images.map((img) => (
+        <figure class="overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
+          <img
+            src={img.url}
+            alt={img.alt ?? ''}
+            loading="lazy"
+            class="w-full h-56 object-cover"
+          />
+        </figure>
+      ))}
+    </div>
+  )
+}
