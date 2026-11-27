@@ -220,4 +220,17 @@ describe('TASK 7: WordPress-Compatible REST API (/wp-json/wp/v2)', () => {
     });
     expect(basicRes.status).toBe(200);
   });
+
+  it('blocks cookie-authenticated POST to /wp-json/wp/v2/posts with a foreign Origin (403 CSRF)', async () => {
+    const res = await fetch(`${baseUrl}/wp-json/wp/v2/posts`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: adminCookie,
+        Origin: 'https://foreign.evil.example',
+      },
+      body: JSON.stringify({ title: 'CSRF WP Post', status: 'draft' }),
+    });
+    expect(res.status).toBe(403);
+  });
 });

@@ -85,7 +85,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
   app.use(cookieParser());
 
   // CSRF Origin/Referer guard for cookie-authenticated state-changing API requests
-  app.use('/api/v1', (req: Request, res: Response, next: NextFunction) => {
+  app.use(['/api/v1', '/wp-json'], (req: Request, res: Response, next: NextFunction) => {
     if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
       next();
       return;
