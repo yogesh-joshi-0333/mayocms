@@ -21,6 +21,10 @@ npm run typecheck # Type checking
 npm run test      # Run tests
 ```
 
+## Database Migrations
+
+**Rule:** Never edit a migration file once it has been committed to `main` (or `master`). Always generate and add a new migration instead (`npx drizzle-kit generate`), and record new migration hashes in `src/server/db/migrations/migrations.lock.json`.
+
 ## License
 
 MIT
