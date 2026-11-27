@@ -335,7 +335,7 @@ export function getPublishedPosts(
     .from(posts)
     .innerJoin(users, eq(posts.authorId, users.id))
     .where(condition)
-    .orderBy(desc(posts.publishedAt), desc(posts.createdAt))
+    .orderBy(desc(posts.isSticky), desc(posts.publishedAt), desc(posts.createdAt))
     .limit(limit)
     .all();
 
