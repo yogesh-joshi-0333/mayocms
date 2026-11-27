@@ -429,11 +429,42 @@ export function wpJsonRouter(): Router {
 
   // Taxonomies
   const mountTaxonomy = (restBase: 'categories' | 'tags', taxonomySlug: 'category' | 'post_tag') => {
-    v2.get(`/${restBase}`, (_req: Request, res: Response) => {
+    v2.get(`/${restBase}`, (req: Request, res: Response) => {
       const { db } = getDatabase(getDbPath());
-      const rows = db.select().from(terms).where(eq(terms.taxonomySlug, taxonomySlug)).all();
-      res.setHeader('X-WP-Total', String(rows.length));
-      res.setHeader('X-WP-TotalPages', '1');
+      const perPage = Math.min(Math.max(Number(req.query.per_page ?? 10) || 10, 1), 100);
+      const page = Math.max(Number(req.query.page ?? 1) || 1, 1);
+
+      const total = Number(
+        db
+          .select({ c: sql<number>`count(*)` })
+          .from(terms)
+          .where(eq(terms.taxonomySlug, taxonomySlug))
+          .get()?.c ?? 0
+      );
+      const totalPages = Math.max(Math.ceil(total / perPage), 1);
+
+      const rows = db
+        .select()
+        .from(terms)
+        .where(eq(terms.taxonomySlug, taxonomySlug))
+        .limit(perPage)
+        .offset((page - 1) * perPage)
+        .all();
+
+      const links: string[] = [];
+      const baseLink = `/wp-json/wp/v2/${restBase}`;
+      if (page > 1) {
+        links.push(`<${baseLink}?page=${page - 1}&per_page=${perPage}>; rel="prev"`);
+      }
+      if (page < totalPages) {
+        links.push(`<${baseLink}?page=${page + 1}&per_page=${perPage}>; rel="next"`);
+      }
+      if (links.length > 0) {
+        res.setHeader('Link', links.join(', '));
+      }
+
+      res.setHeader('X-WP-Total', String(total));
+      res.setHeader('X-WP-TotalPages', String(totalPages));
       res.status(200).json(
         rows.map((t) => ({
           id: t.id,

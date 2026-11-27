@@ -264,4 +264,28 @@ describe('TASK 7: WordPress-Compatible REST API (/wp-json/wp/v2)', () => {
     expect(anonList.some((u) => u.slug === 'silent-sub')).toBe(false);
     expect(anonList.every((u) => u.roles === undefined)).toBe(true);
   });
+
+  it('paginates /wp/v2/categories and /wp/v2/tags with X-WP-Total, X-WP-TotalPages, and Link headers', async () => {
+    for (let i = 1; i <= 4; i++) {
+      await fetch(`${baseUrl}/wp-json/wp/v2/categories`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({ name: `Cat Page ${i}`, slug: `cat-page-${i}` }),
+      });
+    }
+
+    const p1 = await fetch(`${baseUrl}/wp-json/wp/v2/categories?page=1&per_page=2`);
+    expect(p1.status).toBe(200);
+    const total = Number(p1.headers.get('X-WP-Total'));
+    const totalPages = Number(p1.headers.get('X-WP-TotalPages'));
+    expect(total).toBeGreaterThanOrEqual(4);
+    expect(totalPages).toBe(Math.ceil(total / 2));
+    expect(p1.headers.get('Link')).toContain('rel="next"');
+    expect(p1.headers.get('Link')).not.toContain('rel="prev"');
+    expect(((await p1.json()) as unknown[]).length).toBe(2);
+
+    const p2 = await fetch(`${baseUrl}/wp-json/wp/v2/categories?page=2&per_page=2`);
+    expect(p2.status).toBe(200);
+    expect(p2.headers.get('Link')).toContain('rel="prev"');
+  });
 });
