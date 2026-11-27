@@ -20,13 +20,14 @@ import {
   updateMediaAltText,
 } from '../services/media/media-service.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
+import { getSiteDir } from '../config/paths.js';
 
 const UpdateAltSchema = z.object({
   altText: z.string().trim().max(300),
 });
 
 function getDbPath(): string {
-  const baseDir = process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
+  const baseDir = getSiteDir();
   return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
 }
 

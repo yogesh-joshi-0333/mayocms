@@ -13,9 +13,10 @@ import { getDatabase } from '../db/client.js';
 import { mediaAssets, posts, siteSettings } from '../db/schema.js';
 import { requireAuth } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
+import { getSiteDir } from '../config/paths.js';
 
 function getDbPath(): string {
-  const baseDir = process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
+  const baseDir = getSiteDir();
   return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
 }
 

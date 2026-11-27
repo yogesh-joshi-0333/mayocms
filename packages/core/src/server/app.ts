@@ -26,6 +26,7 @@ import { apiRouter } from './routes/api.js';
 import { wpJsonRouter } from './routes/wp-v2.js';
 import { pluginEngine } from './services/plugins/plugin-engine.js';
 import { getEnvConfig } from './config/env.js';
+import { getSiteDir, PACKAGE_DIR } from './config/paths.js';
 import { publicRouteCache } from './services/cache/route-cache.js';
 import { getDatabase } from './db/client.js';
 import { getPublishedPosts, getPublicSiteSettings } from './services/content/public-content-service.js';
@@ -136,7 +137,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
   app.use('/uploads', express.static(env.UPLOADS_DIR, { maxAge: '30d' }));
 
   // Serve built Admin / Setup React SPA static assets
-  const adminDistDir = join(process.cwd(), 'dist', 'admin');
+  const adminDistDir = join(PACKAGE_DIR, 'dist', 'admin');
   if (existsSync(adminDistDir)) {
     app.use('/admin-assets', express.static(adminDistDir, { maxAge: '1d' }));
   }
@@ -214,8 +215,8 @@ export async function createApp(config: AppConfig): Promise<Express> {
     const { existsSync } = await import('node:fs');
     const { join } = await import('node:path');
     const { pathToFileURL } = await import('node:url');
-    const astroEntryPath = join(process.cwd(), 'dist', 'client', 'server', 'entry.mjs');
-    const astroClientDir = join(process.cwd(), 'dist', 'client', 'client');
+    const astroEntryPath = join(PACKAGE_DIR, 'dist', 'client', 'server', 'entry.mjs');
+    const astroClientDir = join(PACKAGE_DIR, 'dist', 'client', 'client');
 
     if (existsSync(astroEntryPath)) {
       if (existsSync(astroClientDir)) {
@@ -279,7 +280,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
 
       // Custom Uploaded Theme Dispatcher (falls through to built-in Astro SSR if 'default')
       app.use((req: Request, res: Response, next: NextFunction) => {
-        const baseDir = process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
+        const baseDir = getSiteDir();
         const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
         const { db } = getDatabase(dbPath);
         void handleCustomThemeRequest(db, req, res, next).catch(next);

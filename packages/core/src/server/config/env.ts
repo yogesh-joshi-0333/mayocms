@@ -6,9 +6,10 @@
  */
 
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import dotenv from 'dotenv';
 import { z } from 'zod';
+import { getSiteDir } from './paths.js';
 
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
@@ -44,7 +45,8 @@ export function loadEnvConfig(forceReload: boolean = false): EnvConfig {
     return cachedConfig;
   }
 
-  const envPath = join(process.cwd(), '.env');
+  const siteDir = getSiteDir();
+  const envPath = join(siteDir, '.env');
   if (existsSync(envPath)) {
     dotenv.config({ path: envPath, override: false });
   }
@@ -57,7 +59,15 @@ export function loadEnvConfig(forceReload: boolean = false): EnvConfig {
     throw new Error(`Invalid environment configuration: ${issues}`);
   }
 
-  cachedConfig = parsed.data;
+  const data = parsed.data;
+  if (data.DATABASE_PATH !== ':memory:' && !isAbsolute(data.DATABASE_PATH)) {
+    data.DATABASE_PATH = resolve(siteDir, data.DATABASE_PATH);
+  }
+  if (!isAbsolute(data.UPLOADS_DIR)) {
+    data.UPLOADS_DIR = resolve(siteDir, data.UPLOADS_DIR);
+  }
+
+  cachedConfig = data;
   return cachedConfig;
 }
 

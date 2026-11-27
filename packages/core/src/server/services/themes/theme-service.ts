@@ -12,6 +12,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { AstroPressDB } from '../../db/client.js';
+import { getSiteDir } from '../../config/paths.js';
 import { siteSettings } from '../../db/schema.js';
 import { publicRouteCache } from '../cache/route-cache.js';
 import {
@@ -63,7 +64,7 @@ export class ThemeError extends Error {
   }
 }
 
-export function getThemesRootDir(baseDir: string = process.env.ASTROPRESS_BASE_DIR ?? process.cwd()): string {
+export function getThemesRootDir(baseDir: string = getSiteDir()): string {
   return join(baseDir, 'themes');
 }
 
@@ -78,7 +79,7 @@ export function getActiveThemeSlug(db: AstroPressDB): string {
 
 export function listInstalledThemes(
   db: AstroPressDB,
-  baseDir: string = process.env.ASTROPRESS_BASE_DIR ?? process.cwd()
+  baseDir: string = getSiteDir()
 ): InstalledTheme[] {
   const activeSlug = getActiveThemeSlug(db);
   const themes: InstalledTheme[] = [
@@ -136,7 +137,7 @@ export function listInstalledThemes(
 export function installThemeFromZip(
   db: AstroPressDB,
   zipBuffer: Buffer,
-  baseDir: string = process.env.ASTROPRESS_BASE_DIR ?? process.cwd()
+  baseDir: string = getSiteDir()
 ): InstalledTheme {
   const root = getThemesRootDir(baseDir);
   mkdirSync(root, { recursive: true });
@@ -193,7 +194,7 @@ export function installThemeFromZip(
 export function activateTheme(
   db: AstroPressDB,
   slug: string,
-  baseDir: string = process.env.ASTROPRESS_BASE_DIR ?? process.cwd()
+  baseDir: string = getSiteDir()
 ): InstalledTheme {
   const installed = listInstalledThemes(db, baseDir);
   const target = installed.find((t) => t.slug === slug);
@@ -229,7 +230,7 @@ export function activateTheme(
 export function deleteTheme(
   db: AstroPressDB,
   slug: string,
-  baseDir: string = process.env.ASTROPRESS_BASE_DIR ?? process.cwd()
+  baseDir: string = getSiteDir()
 ): void {
   if (slug === 'default') {
     throw new ThemeError('CANNOT_DELETE_BUILTIN_THEME', 'Default theme cannot be deleted.', 400);

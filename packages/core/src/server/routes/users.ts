@@ -15,6 +15,7 @@ import { roles, users } from '../db/schema.js';
 import { requirePermission } from '../middleware/auth.js';
 import { hashPassword } from '../services/auth/password.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
+import { getSiteDir } from '../config/paths.js';
 
 const CreateUserSchema = z.object({
   username: z
@@ -51,7 +52,7 @@ const UpdateUserSchema = z.object({
 });
 
 function getDbPath(): string {
-  const baseDir = process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
+  const baseDir = getSiteDir();
   return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
 }
 

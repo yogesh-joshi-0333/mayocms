@@ -17,6 +17,7 @@ import { getDatabase } from './db/client.js';
 import { runMigrations } from './db/migrate.js';
 import { customFieldDefinitions, customPostTypes, users } from './db/schema.js';
 import { hashPassword } from './services/auth/password.js';
+import { getSiteDir } from './config/paths.js';
 
 function validateSlug(slug: string): string {
   const clean = slug.trim().toLowerCase();
@@ -30,7 +31,7 @@ export async function runCli(
   argv: string[],
   options: { baseDir?: string; dbPath?: string } = {}
 ): Promise<string> {
-  const baseDir = options.baseDir ?? process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
+  const baseDir = options.baseDir ?? getSiteDir();
   const dbPath =
     options.dbPath ?? process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
   const [command, ...args] = argv;

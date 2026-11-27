@@ -16,6 +16,7 @@ import { Router } from 'express';
 import { eq, or } from 'drizzle-orm';
 import { z } from 'zod';
 import type { AstroPressDB } from '../../db/client.js';
+import { getSiteDir, PACKAGE_DIR } from '../../config/paths.js';
 import { plugins, posts, siteSettings } from '../../db/schema.js';
 import { validateManifestPermissions } from './plugin-permissions.js';
 import { safePluginFetch } from './plugin-http.js';
@@ -107,18 +108,20 @@ function scanDirectoryForManifests(
 }
 
 export function getBuiltinPluginsDir(): string {
-  return join(process.cwd(), 'src', 'plugins');
+  const srcPlugins = join(PACKAGE_DIR, 'src', 'plugins');
+  if (existsSync(srcPlugins)) return srcPlugins;
+  return join(PACKAGE_DIR, 'dist', 'plugins');
 }
 
 export function getCustomPluginsDir(
-  baseDir: string = process.env.ASTROPRESS_BASE_DIR ?? process.cwd()
+  baseDir: string = getSiteDir()
 ): string {
   return join(baseDir, 'plugins');
 }
 
 export function syncPluginsWithDatabase(
   db: AstroPressDB,
-  baseDir: string = process.env.ASTROPRESS_BASE_DIR ?? process.cwd()
+  baseDir: string = getSiteDir()
 ): DiscoveredPlugin[] {
   const builtin = scanDirectoryForManifests(getBuiltinPluginsDir(), true);
   const custom = scanDirectoryForManifests(getCustomPluginsDir(baseDir), false);
@@ -164,7 +167,7 @@ export function syncPluginsWithDatabase(
 export function installPluginFromZip(
   db: AstroPressDB,
   zipBuffer: Buffer,
-  baseDir: string = process.env.ASTROPRESS_BASE_DIR ?? process.cwd()
+  baseDir: string = getSiteDir()
 ): DiscoveredPlugin {
   const customDir = getCustomPluginsDir(baseDir);
   mkdirSync(customDir, { recursive: true });
@@ -255,7 +258,7 @@ export function installPluginFromZip(
 export function deleteCustomPlugin(
   db: AstroPressDB,
   slug: string,
-  baseDir: string = process.env.ASTROPRESS_BASE_DIR ?? process.cwd()
+  baseDir: string = getSiteDir()
 ): void {
   const pluginDir = resolve(getCustomPluginsDir(baseDir), slug);
   if (!existsSync(pluginDir)) {

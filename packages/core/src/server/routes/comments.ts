@@ -12,6 +12,7 @@ import { getDatabase } from '../db/client.js';
 import { comments, posts, siteSettings } from '../db/schema.js';
 import { optionalAuth, requirePermission } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
+import { getSiteDir } from '../config/paths.js';
 
 const CreateCommentSchema = z.object({
   postId: z.string().min(1),
@@ -27,7 +28,7 @@ const ModerateCommentSchema = z.object({
 });
 
 function getDbPath(): string {
-  const baseDir = process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
+  const baseDir = getSiteDir();
   return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
 }
 

@@ -7,9 +7,10 @@ import { join } from 'node:path';
 import { Router, type Request, type Response } from 'express';
 import { getDatabase } from '../db/client.js';
 import { searchPublishedFts } from '../services/content/search-service.js';
+import { getSiteDir } from '../config/paths.js';
 
 function getDbPath(): string {
-  const baseDir = process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
+  const baseDir = getSiteDir();
   return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
 }
 

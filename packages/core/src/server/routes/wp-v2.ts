@@ -23,9 +23,10 @@ import { sanitizePluginHtml, stripAllTags } from '../services/content/html-sanit
 import { deletePostFromFts, syncPostToFts } from '../services/content/search-service.js';
 import { MediaError, processAndStoreMedia } from '../services/media/media-service.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
+import { getSiteDir } from '../config/paths.js';
 
 function getDbPath(): string {
-  const baseDir = process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
+  const baseDir = getSiteDir();
   return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
 }
 

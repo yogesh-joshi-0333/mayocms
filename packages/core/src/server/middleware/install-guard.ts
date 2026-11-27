@@ -9,12 +9,13 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Request, Response, NextFunction, RequestHandler } from 'express';
+import { getSiteDir } from '../config/paths.js';
 
 // Routes that bypass the installation guard
 const ALLOWED_PATHS = ['/setup', '/api/v1/setup'];
 
 function getLockFilePath(): string {
-  const baseDir = process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
+  const baseDir = getSiteDir();
   return join(baseDir, 'data', 'installed.lock');
 }
 

@@ -19,6 +19,7 @@ import {
   registerPostType,
   SchemaError,
 } from '../services/schema/schema-service.js';
+import { getSiteDir } from '../config/paths.js';
 
 const CreatePostTypeSchema = z.object({
   slug: z
@@ -55,7 +56,7 @@ const CreateFieldSchema = z.object({
 });
 
 function getDbPath(): string {
-  const baseDir = process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
+  const baseDir = getSiteDir();
   return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
 }
 

@@ -14,6 +14,7 @@ import {
   type UserSession,
 } from '../services/auth/auth-service.js';
 import { verifyBasicAuthAppPassword } from '../services/auth/app-passwords.js';
+import { getSiteDir } from '../config/paths.js';
 
 declare global {
   namespace Express {
@@ -24,7 +25,7 @@ declare global {
 }
 
 function getDbPath(): string {
-  const baseDir = process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
+  const baseDir = getSiteDir();
   return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
 }
 

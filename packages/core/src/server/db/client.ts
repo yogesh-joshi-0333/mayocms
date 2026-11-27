@@ -9,6 +9,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import Database from 'better-sqlite3';
 import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
+import { getSiteDir } from '../config/paths.js';
 import * as schema from './schema.js';
 
 export type AstroPressDB = BetterSQLite3Database<typeof schema>;
@@ -19,7 +20,9 @@ export interface DatabaseConnection {
   close: () => void;
 }
 
-const DEFAULT_DB_PATH = join(process.cwd(), 'data', 'astro-press.db');
+function getDefaultDbPath(): string {
+  return join(getSiteDir(), 'data', 'astro-press.db');
+}
 
 let singletonConnection: DatabaseConnection | null = null;
 
@@ -43,7 +46,7 @@ function configurePragmas(sqlite: Database.Database, isMemory: boolean): void {
  * Creates a new SQLite + Drizzle database connection.
  * Pass `':memory:'` for isolated unit/integration tests.
  */
-export function createDatabase(dbPath: string = process.env.DATABASE_PATH ?? DEFAULT_DB_PATH): DatabaseConnection {
+export function createDatabase(dbPath: string = process.env.DATABASE_PATH ?? getDefaultDbPath()): DatabaseConnection {
   const isMemory = dbPath === ':memory:';
 
   if (!isMemory) {

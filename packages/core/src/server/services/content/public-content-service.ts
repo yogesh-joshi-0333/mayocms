@@ -23,6 +23,7 @@ import {
   users,
 } from '../../db/schema.js';
 import { deserializeFieldValue } from '../schema/field-validator.js';
+import { getSiteDir } from '../../config/paths.js';
 
 export interface PublicSiteSettings {
   siteTitle: string;
@@ -53,7 +54,7 @@ export interface PublicPostDTO {
 }
 
 function getDbPath(): string {
-  const baseDir = process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
+  const baseDir = getSiteDir();
   return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
 }
 

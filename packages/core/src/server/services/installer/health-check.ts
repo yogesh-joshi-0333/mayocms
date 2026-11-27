@@ -7,6 +7,7 @@
 
 import { accessSync, constants, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { getSiteDir } from '../../config/paths.js';
 
 export interface SystemHealthReport {
   isInstalled: boolean;
@@ -18,11 +19,11 @@ export interface SystemHealthReport {
   };
 }
 
-export function getLockFilePath(baseDir: string = process.cwd()): string {
+export function getLockFilePath(baseDir: string = getSiteDir()): string {
   return join(baseDir, 'data', 'installed.lock');
 }
 
-export function isSystemInstalled(baseDir: string = process.cwd()): boolean {
+export function isSystemInstalled(baseDir: string = getSiteDir()): boolean {
   return existsSync(getLockFilePath(baseDir));
 }
 
@@ -49,7 +50,7 @@ function isDirectoryWritable(dirPath: string): boolean {
   }
 }
 
-export function checkSystemHealth(baseDir: string = process.cwd()): SystemHealthReport {
+export function checkSystemHealth(baseDir: string = getSiteDir()): SystemHealthReport {
   const dataDir = join(baseDir, 'data');
   const uploadsDir = join(baseDir, 'uploads');
 

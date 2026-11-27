@@ -17,9 +17,10 @@ import {
   ThemeError,
 } from '../services/themes/theme-service.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
+import { getSiteDir } from '../config/paths.js';
 
 function getBaseDir(): string {
-  return process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
+  return getSiteDir();
 }
 
 function getDbPath(): string {

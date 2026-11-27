@@ -12,6 +12,7 @@ import { getDatabase } from '../db/client.js';
 import { taxonomies, terms } from '../db/schema.js';
 import { requirePermission } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
+import { getSiteDir } from '../config/paths.js';
 
 const CreateTermSchema = z.object({
   name: z.string().trim().min(1).max(100),
@@ -25,7 +26,7 @@ const CreateTermSchema = z.object({
 });
 
 function getDbPath(): string {
-  const baseDir = process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
+  const baseDir = getSiteDir();
   return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
 }
 

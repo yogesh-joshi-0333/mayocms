@@ -30,6 +30,7 @@ import {
   verifyPasskeyLogin,
 } from '../services/auth/passkey-service.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
+import { getSiteDir } from '../config/paths.js';
 
 const LoginInputSchema = z.object({
   email: z.string().trim().min(1, 'Email or username is required').max(200),
@@ -45,7 +46,7 @@ const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const loginAttempts = new Map<string, RateEntry>();
 
 function getDbPath(): string {
-  const baseDir = process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
+  const baseDir = getSiteDir();
   return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
 }
 

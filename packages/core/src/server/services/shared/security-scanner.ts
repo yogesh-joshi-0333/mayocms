@@ -10,6 +10,7 @@ import { dirname, extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fork, type ChildProcess } from 'node:child_process';
 import { Router, type Request, type Response } from 'express';
+import { PACKAGE_DIR } from '../../config/paths.js';
 
 export interface SecurityFinding {
   file: string;
@@ -162,7 +163,9 @@ function resolveRunnerPath(): string {
   const here = dirname(fileURLToPath(import.meta.url));
   const localRunner = join(here, 'plugin-runner.cjs');
   if (existsSync(localRunner)) return localRunner;
-  return resolve(process.cwd(), 'src', 'server', 'services', 'shared', 'plugin-runner.cjs');
+  const distRunner = join(PACKAGE_DIR, 'dist', 'server', 'services', 'shared', 'plugin-runner.cjs');
+  if (existsSync(distRunner)) return distRunner;
+  return resolve(PACKAGE_DIR, 'src', 'server', 'services', 'shared', 'plugin-runner.cjs');
 }
 
 /**

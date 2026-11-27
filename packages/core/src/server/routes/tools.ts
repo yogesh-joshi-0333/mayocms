@@ -22,6 +22,7 @@ import {
 import { requirePermission } from '../middleware/auth.js';
 import { checkSystemHealth } from '../services/installer/health-check.js';
 import { importJsonExport, importWxrXml } from '../services/importer/wxr-importer.js';
+import { getSiteDir } from '../config/paths.js';
 
 const importUpload = multer({
   storage: multer.memoryStorage(),
@@ -29,7 +30,7 @@ const importUpload = multer({
 });
 
 function getBaseDir(): string {
-  return process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
+  return getSiteDir();
 }
 
 function getDbPath(): string {

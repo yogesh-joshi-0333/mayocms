@@ -26,9 +26,10 @@ import {
   permissionSetsMatch,
 } from '../services/plugins/plugin-permissions.js';
 import { ZipSecurityError } from '../services/shared/zip-utils.js';
+import { getSiteDir } from '../config/paths.js';
 
 function getBaseDir(): string {
-  return process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
+  return getSiteDir();
 }
 
 function getDbPath(): string {

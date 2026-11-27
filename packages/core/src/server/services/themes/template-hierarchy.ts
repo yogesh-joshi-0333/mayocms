@@ -12,6 +12,7 @@
 
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { getSiteDir, PACKAGE_DIR } from '../../config/paths.js';
 
 export type TemplateRouteKind =
   | 'single'
@@ -55,10 +56,14 @@ export function resolveTemplateHierarchy(
   kind: TemplateRouteKind,
   slugOrType: string | undefined,
   activeThemeSlug: string = 'default',
-  baseDir: string = process.env.ASTROPRESS_BASE_DIR ?? process.cwd()
+  baseDir: string = getSiteDir()
 ): ResolvedTemplate {
   const candidates = getTemplateCandidates(kind, slugOrType);
-  const templatesDir = join(baseDir, 'themes', activeThemeSlug, 'templates');
+  const siteTemplatesDir = join(baseDir, 'themes', activeThemeSlug, 'templates');
+  const templatesDir =
+    existsSync(siteTemplatesDir) || activeThemeSlug !== 'default'
+      ? siteTemplatesDir
+      : join(PACKAGE_DIR, 'themes', 'default', 'templates');
 
   for (const name of candidates) {
     for (const ext of ['.astro', '.html']) {

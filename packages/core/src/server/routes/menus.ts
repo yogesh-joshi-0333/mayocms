@@ -12,6 +12,7 @@ import { getDatabase } from '../db/client.js';
 import { menus } from '../db/schema.js';
 import { requirePermission } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
+import { getSiteDir } from '../config/paths.js';
 
 const MenuItemSchema = z.object({
   id: z.string().min(1),
@@ -26,7 +27,7 @@ const UpsertMenuSchema = z.object({
 });
 
 function getDbPath(): string {
-  const baseDir = process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
+  const baseDir = getSiteDir();
   return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
 }
 

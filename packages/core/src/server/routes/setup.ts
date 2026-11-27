@@ -18,6 +18,7 @@ import {
   isSystemInstalled,
 } from '../services/installer/health-check.js';
 import { seedInitialDatabase } from '../services/installer/seeder.js';
+import { getSiteDir } from '../config/paths.js';
 
 const InstallInputSchema = z.object({
   siteTitle: z.string().trim().min(1, 'Site title is required').max(100),
@@ -51,7 +52,7 @@ const InstallInputSchema = z.object({
 });
 
 function getBaseDir(): string {
-  return process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
+  return getSiteDir();
 }
 
 export function setupRouter(): Router {

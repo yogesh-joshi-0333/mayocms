@@ -20,6 +20,7 @@ import {
   listFormSubmissions,
   submitForm,
 } from './form-service.js';
+import { getSiteDir } from '../../server/config/paths.js';
 
 const FormFieldSchema = z.object({
   key: z.string().trim().min(1).regex(/^[a-zA-Z][a-zA-Z0-9_]*$/),
@@ -39,7 +40,7 @@ const CreateFormSchema = z.object({
 });
 
 function getDbPath(): string {
-  const baseDir = process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
+  const baseDir = getSiteDir();
   return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
 }
 

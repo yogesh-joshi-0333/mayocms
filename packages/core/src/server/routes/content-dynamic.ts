@@ -28,6 +28,7 @@ import { publicRouteCache } from '../services/cache/route-cache.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
 import { deletePostFromFts, syncPostToFts } from '../services/content/search-service.js';
 import { sanitizePluginHtml, stripAllTags } from '../services/content/html-sanitizer.js';
+import { getSiteDir } from '../config/paths.js';
 
 const CreatePostSchema = z.object({
   title: z.string().trim().min(1, 'Title is required').max(250),
@@ -56,7 +57,7 @@ const CreatePostSchema = z.object({
 const UpdatePostSchema = CreatePostSchema.partial();
 
 function getDbPath(): string {
-  const baseDir = process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
+  const baseDir = getSiteDir();
   return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
 }
 
