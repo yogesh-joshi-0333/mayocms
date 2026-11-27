@@ -170,9 +170,8 @@ function resolveRunnerPath(): string {
  * via `child_process.fork` locked down with Node's permission model:
  *   `--permission --allow-fs-read=<pluginDir> --allow-fs-read=<runnerDir>`
  * (falls back to `--experimental-permission` on Node < 22).
- * On Node >= 25, `--allow-net` is added ONLY if the plugin was granted at least
- * one `http:fetch:<host>` permission (`ctx.http.fetch` is routed through the host
- * process where the per-host allowlist is enforced).
+ * `--allow-net` is NEVER passed for any plugin; all outbound HTTP goes through
+ * host-side `ctx.http.fetch` with `http:fetch:<host>` allowlist and SSRF guards.
  * No fs-write, no child_process, no worker_threads, empty `env: {}`, 64MB heap cap.
  * Supervises unexpected crashes with backoff (0.5s, 1s, 2s) and auto-deactivates
  * after 3 crashes within 60s.
@@ -202,7 +201,6 @@ export async function activatePluginInWorkerSandbox(
 
   const nodeMajor = Number(process.versions.node.split('.')[0]);
   const permissionFlag = nodeMajor >= 22 ? '--permission' : '--experimental-permission';
-  const hasHttpFetchPerm = (options?.grantedPermissions ?? []).some((p) => p.startsWith('http:fetch:'));
 
   let currentChild: ChildProcess | null = null;
   let intentionallyStopped = false;
@@ -214,7 +212,6 @@ export async function activatePluginInWorkerSandbox(
         permissionFlag,
         `--allow-fs-read=${pluginDir}`,
         `--allow-fs-read=${runnerDir}`,
-        ...(nodeMajor >= 25 && hasHttpFetchPerm ? ['--allow-net'] : []),
         '--max-old-space-size=64',
       ];
       const child = fork(runnerPath, [entryPath], {

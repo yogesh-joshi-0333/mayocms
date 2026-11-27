@@ -430,7 +430,7 @@ describe('Phase 11: Strict Security & Anti-Hacking Verification Suite', () => {
 
   const nodeMajor = Number(process.versions.node.split('.')[0]);
   it.skipIf(nodeMajor < 25)(
-    'blocks outbound net.connect() with ERR_ACCESS_DENIED on Node >= 25 when plugin lacks http:fetch',
+    'blocks outbound net.connect() with ERR_ACCESS_DENIED on Node >= 25 even when plugin has http:fetch:example.com',
     async () => {
       const netZip = makeZipBuffer({
         'net-probe/plugin.json': JSON.stringify({
@@ -438,7 +438,7 @@ describe('Phase 11: Strict Security & Anti-Hacking Verification Suite', () => {
           name: 'Net Probe',
           version: '1.0.0',
           entry: 'index.cjs',
-          permissions: [],
+          permissions: ['http:fetch:example.com'],
         }),
         'net-probe/index.cjs': `
           module.exports = {
@@ -462,7 +462,7 @@ describe('Phase 11: Strict Security & Anti-Hacking Verification Suite', () => {
       const toggleRes = await fetch(`${baseUrl}/api/v1/plugins/net-probe/toggle`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Cookie: superAdminCookie },
-        body: JSON.stringify({ grantedPermissions: [] }),
+        body: JSON.stringify({ grantedPermissions: ['http:fetch:example.com'] }),
       });
       expect(toggleRes.status).toBe(500);
       const body = (await toggleRes.json()) as { error?: { message?: string } };

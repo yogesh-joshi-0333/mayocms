@@ -18,6 +18,7 @@ import { z } from 'zod';
 import type { AstroPressDB } from '../../db/client.js';
 import { plugins, posts, siteSettings } from '../../db/schema.js';
 import { validateManifestPermissions } from './plugin-permissions.js';
+import { safePluginFetch } from './plugin-http.js';
 import { extractPackageZip } from '../shared/zip-utils.js';
 import {
   activatePluginInWorkerSandbox,
@@ -421,11 +422,7 @@ export async function activatePluginRuntime(
           }
           if (method === 'http.fetch') {
             const urlStr = String(args.url ?? '');
-            const parsedUrl = new URL(urlStr);
-            if (parsedUrl.protocol !== 'https:') throw new Error('Only HTTPS requests are allowed.');
-            requirePerm(`http:fetch:${parsedUrl.host}`);
-            const resp = await fetch(urlStr);
-            return { status: resp.status, body: await resp.text() };
+            return await safePluginFetch(urlStr, requirePerm);
           }
           throw new Error(`Unknown plugin API method: ${method}`);
         },

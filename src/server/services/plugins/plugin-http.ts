@@ -1,0 +1,139 @@
+/**
+ * @module services/plugins/plugin-http.ts
+ * @description Host-side HTTP fetch helper for plugins with per-host allowlist,
+ * post-DNS SSRF blocking (private/loopback/link-local IPs), and cross-host redirect rejection.
+ */
+
+import { lookup as dnsLookup } from 'node:dns/promises';
+import net from 'node:net';
+
+function isPrivateIpv4(ip: string): boolean {
+  const parts = ip.split('.').map(Number);
+  if (parts.length !== 4 || parts.some((n) => Number.isNaN(n) || n < 0 || n > 255)) {
+    return true;
+  }
+  const [a, b] = parts;
+  if (a === 0) return true; // 0.0.0.0/8
+  if (a === 10) return true; // 10.0.0.0/8
+  if (a === 127) return true; // 127.0.0.0/8 (loopback)
+  if (a === 169 && b === 254) return true; // 169.254.0.0/16 (link-local)
+  if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
+  if (a === 192 && b === 168) return true; // 192.168.0.0/16
+  return false;
+}
+
+export function isPrivateOrReservedIp(rawIp: string): boolean {
+  const ip = rawIp.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!ip) return true;
+
+  if (net.isIPv4(ip)) {
+    return isPrivateIpv4(ip);
+  }
+
+  // Handle IPv4-mapped IPv6 addresses (e.g. ::ffff:127.0.0.1 or ::ffff:7f00:1)
+  if (ip.startsWith('::ffff:')) {
+    const rest = ip.slice('::ffff:'.length);
+    if (net.isIPv4(rest)) {
+      return isPrivateIpv4(rest);
+    }
+    const hexParts = rest.split(':');
+    if (hexParts.length === 2) {
+      const hi = parseInt(hexParts[0], 16);
+      const lo = parseInt(hexParts[1], 16);
+      if (!Number.isNaN(hi) && !Number.isNaN(lo)) {
+        const ipv4 = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+        return isPrivateIpv4(ipv4);
+      }
+    }
+  }
+
+  if (net.isIPv6(ip)) {
+    // Strip zone index if present (e.g. fe80::1%eth0)
+    const clean = ip.split('%')[0];
+    if (clean === '::1' || clean === '0:0:0:0:0:0:0:1' || clean === '::' || clean === '0:0:0:0:0:0:0:0') {
+      return true;
+    }
+    const firstHextet = clean.split(':')[0] ?? '';
+    const firstVal = parseInt(firstHextet || '0', 16);
+    if (!Number.isNaN(firstVal)) {
+      // fc00::/7 (Unique local IPv6: 0xfc00 - 0xfdff)
+      if ((firstVal & 0xfe00) === 0xfc00) return true;
+      // fe80::/10 (Link-local IPv6: 0xfe80 - 0xfebf)
+      if ((firstVal & 0xffc0) === 0xfe80) return true;
+    }
+  }
+
+  return false;
+}
+
+export interface SafePluginFetchOptions {
+  lookup?: (hostname: string) => Promise<Array<{ address: string }>>;
+  fetchFn?: typeof fetch;
+}
+
+export async function safePluginFetch(
+  urlStr: string,
+  requirePerm: (perm: string) => void,
+  options?: SafePluginFetchOptions
+): Promise<{ status: number; body: string }> {
+  const initialUrl = new URL(urlStr);
+  if (initialUrl.protocol !== 'https:') {
+    throw new Error('Only HTTPS requests are allowed.');
+  }
+  requirePerm(`http:fetch:${initialUrl.host}`);
+
+  const lookupFn = options?.lookup ?? ((host: string) => dnsLookup(host, { all: true }));
+  const fetchFn = options?.fetchFn ?? fetch;
+
+  const assertPublicHost = async (hostname: string) => {
+    const cleanHost = hostname.replace(/^\[|\]$/g, '');
+    if (net.isIP(cleanHost)) {
+      if (isPrivateOrReservedIp(cleanHost)) {
+        throw new Error(`SSRF blocked: private/loopback/link-local IP "${cleanHost}" is not allowed.`);
+      }
+      return;
+    }
+    const records = await lookupFn(cleanHost);
+    if (!records || records.length === 0) {
+      throw new Error(`DNS resolution failed for "${cleanHost}".`);
+    }
+    for (const rec of records) {
+      if (isPrivateOrReservedIp(rec.address)) {
+        throw new Error(
+          `SSRF blocked: "${cleanHost}" resolved to private/loopback/link-local IP "${rec.address}".`
+        );
+      }
+    }
+  };
+
+  let currentUrl = initialUrl;
+  const maxRedirects = 3;
+
+  for (let hop = 0; hop <= maxRedirects; hop++) {
+    await assertPublicHost(currentUrl.hostname);
+
+    const resp = await fetchFn(currentUrl.toString(), { redirect: 'manual' });
+    if (resp.status >= 300 && resp.status < 400) {
+      const location = resp.headers.get('location');
+      if (!location) {
+        throw new Error('Redirect response missing Location header.');
+      }
+      const nextUrl = new URL(location, currentUrl);
+      if (nextUrl.protocol !== 'https:') {
+        throw new Error('Redirect to non-HTTPS URL is not allowed.');
+      }
+      if (nextUrl.host !== initialUrl.host) {
+        throw new Error(`Redirect to a different host ("${nextUrl.host}") is not allowed.`);
+      }
+      if (hop === maxRedirects) {
+        throw new Error('Too many redirects.');
+      }
+      currentUrl = nextUrl;
+      continue;
+    }
+
+    return { status: resp.status, body: await resp.text() };
+  }
+
+  throw new Error('Too many redirects.');
+}

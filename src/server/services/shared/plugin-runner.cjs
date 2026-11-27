@@ -3,13 +3,12 @@
  * @description Isolated OS child-process runner for third-party plugins.
  * Launched via `child_process.fork` with Node's permission model:
  *   --permission --allow-fs-read=<pluginDir> --allow-fs-read=<runnerDir>
- *   (+ --allow-net only when granted at least one http:fetch:<host> permission on Node >= 25)
  *
  * Security note:
  * Node's permission model restricts filesystem reads/writes, child_process,
  * worker_threads, native addons, and (on Node >= 25) outbound network sockets
- * unless --allow-net is passed. ctx.http.fetch is always routed through the
- * host process to enforce per-host http:fetch:<host> allowlists.
+ * (--allow-net is never passed). ctx.http.fetch is always routed through the
+ * host process to enforce per-host http:fetch:<host> allowlists and SSRF guards.
  */
 
 const entryPath = process.argv[2];

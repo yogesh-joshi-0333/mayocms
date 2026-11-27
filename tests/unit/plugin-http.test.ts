@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest';
+import { isPrivateOrReservedIp, safePluginFetch } from '../../src/server/services/plugins/plugin-http.js';
+
+describe('plugin-http SSRF & allowlist guards', () => {
+  const allowExampleCom = (perm: string) => {
+    if (perm !== 'http:fetch:example.com') {
+      throw new Error(`Plugin lacks permission "${perm}".`);
+    }
+  };
+
+  it('allows ctx.http.fetch to allowlisted public host and denies ungranted hosts', async () => {
+    const res = await safePluginFetch('https://example.com/data', allowExampleCom, {
+      lookup: async () => [{ address: '93.184.216.34' }],
+      fetchFn: async () => new Response('ok', { status: 200 }),
+    });
+    expect(res).toEqual({ status: 200, body: 'ok' });
+
+    await expect(
+      safePluginFetch('https://other.example.com/data', allowExampleCom, {
+        lookup: async () => [{ address: '93.184.216.34' }],
+        fetchFn: async () => new Response('ok', { status: 200 }),
+      })
+    ).rejects.toThrow('lacks permission');
+  });
+
+  it('blocks private, loopback, and link-local IPs after DNS resolution even when allowlisted', async () => {
+    const blockedIps = [
+      '127.0.0.1',
+      '127.255.0.1',
+      '::1',
+      '10.0.0.5',
+      '172.16.0.1',
+      '172.31.255.254',
+      '192.168.1.10',
+      '169.254.169.254',
+      'fc00::1',
+      'fd12:3456::1',
+      '::ffff:127.0.0.1',
+    ];
+
+    for (const ip of blockedIps) {
+      expect(isPrivateOrReservedIp(ip)).toBe(true);
+      await expect(
+        safePluginFetch('https://example.com/ssrf', allowExampleCom, {
+          lookup: async () => [{ address: ip }],
+          fetchFn: async () => {
+            throw new Error('fetch should not be called');
+          },
+        })
+      ).rejects.toThrow(/SSRF blocked/i);
+    }
+
+    expect(isPrivateOrReservedIp('93.184.216.34')).toBe(false);
+    expect(isPrivateOrReservedIp('172.32.0.1')).toBe(false);
+  });
+
+  it('refuses redirects to a different host', async () => {
+    await expect(
+      safePluginFetch('https://example.com/start', allowExampleCom, {
+        lookup: async () => [{ address: '93.184.216.34' }],
+        fetchFn: async () =>
+          new Response(null, {
+            status: 302,
+            headers: { location: 'https://evil.example.com/steal' },
+          }),
+      })
+    ).rejects.toThrow(/different host/i);
+  });
+});
