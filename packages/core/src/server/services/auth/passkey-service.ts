@@ -5,7 +5,7 @@
 
 import { createHash, createPublicKey, randomBytes, randomUUID, verify } from 'node:crypto';
 import { and, desc, eq } from 'drizzle-orm';
-import type { AstroPressDB } from '../../db/client.js';
+import type { MayoDB } from '../../db/client.js';
 import { passkeys, roles, rolePermissions, sessions, users } from '../../db/schema.js';
 import { AuthError, hashSessionToken, SESSION_TTL_MS, type UserSession } from './auth-service.js';
 
@@ -37,7 +37,7 @@ function consumeChallenge(challenge: string, expectedUserId?: string): boolean {
   return true;
 }
 
-export function listUserPasskeys(db: AstroPressDB, userId: string) {
+export function listUserPasskeys(db: MayoDB, userId: string) {
   return db
     .select({
       id: passkeys.id,
@@ -53,14 +53,14 @@ export function listUserPasskeys(db: AstroPressDB, userId: string) {
     .all();
 }
 
-export function deletePasskey(db: AstroPressDB, userId: string, id: string): void {
+export function deletePasskey(db: MayoDB, userId: string, id: string): void {
   db.delete(passkeys)
     .where(and(eq(passkeys.id, id), eq(passkeys.userId, userId)))
     .run();
 }
 
 export function registerPasskeyCredential(
-  db: AstroPressDB,
+  db: MayoDB,
   input: {
     userId: string;
     name: string;
@@ -97,7 +97,7 @@ export function registerPasskeyCredential(
 }
 
 export function verifyPasskeyLogin(
-  db: AstroPressDB,
+  db: MayoDB,
   input: {
     credentialId: string;
     clientDataJSON: string;

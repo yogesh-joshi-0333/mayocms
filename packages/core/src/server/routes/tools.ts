@@ -34,7 +34,7 @@ function getBaseDir(): string {
 }
 
 function getDbPath(): string {
-  return process.env.DATABASE_PATH ?? join(getBaseDir(), 'data', 'astro-press.db');
+  return process.env.DATABASE_PATH ?? join(getBaseDir(), 'data', 'mayo.db');
 }
 
 export function toolsRouter(): Router {
@@ -106,7 +106,7 @@ export function toolsRouter(): Router {
 
     const bundle = {
       exportedAt: new Date().toISOString(),
-      format: 'astro-press-export-v1',
+      format: 'mayo-export-v1',
       postTypes: db.select().from(customPostTypes).all(),
       terms: db.select().from(terms).all(),
       posts: db.select().from(posts).all(),
@@ -115,7 +115,7 @@ export function toolsRouter(): Router {
       settings: db.select().from(siteSettings).all(),
     };
 
-    res.setHeader('Content-Disposition', 'attachment; filename="astro-press-export.json"');
+    res.setHeader('Content-Disposition', 'attachment; filename="mayo-export.json"');
     res.status(200).json({
       success: true,
       data: bundle,
@@ -125,7 +125,7 @@ export function toolsRouter(): Router {
 
   /**
    * POST /api/v1/tools/import
-   * WordPress WXR XML or Astro-Press JSON importer.
+   * WordPress WXR XML or Mayo JSON importer.
    */
   router.post(
     '/import',
@@ -143,7 +143,7 @@ export function toolsRouter(): Router {
           success: false,
           error: {
             code: 'VALIDATION_ERROR',
-            message: 'Please provide a WordPress WXR (.xml) or Astro-Press (.json) file/content.',
+            message: 'Please provide a WordPress WXR (.xml) or Mayo (.json) file/content.',
             httpStatus: 400,
           },
           meta: { timestamp: new Date().toISOString(), version: '1.0.0' },

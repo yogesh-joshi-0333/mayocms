@@ -78,7 +78,7 @@ const resolvedTemplate = isSearch
             ? resolveTemplateHierarchy('archive', archiveInfo.slug, activeThemeSlug)
             : resolveTemplateHierarchy('404', undefined, activeThemeSlug);
 
-Astro.response.headers.set('X-AstroPress-Template', resolvedTemplate.templateName);
+Astro.response.headers.set('X-Mayo-Template', resolvedTemplate.templateName);
 
 await pluginEngine.hooks.emit('pre_get_posts', { path: Astro.url.pathname, isSearch });
 

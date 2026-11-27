@@ -21,12 +21,12 @@ describe('Phase 2: Auth, RBAC, Settings & User Management APIs', () => {
   let prevDbPath: string | undefined;
 
   beforeAll(async () => {
-    prevBaseDir = process.env.ASTROPRESS_BASE_DIR;
+    prevBaseDir = process.env.MAYO_SITE_DIR;
     prevDbPath = process.env.DATABASE_PATH;
 
-    tempBaseDir = mkdtempSync(join(tmpdir(), 'astropress-auth-'));
-    process.env.ASTROPRESS_BASE_DIR = tempBaseDir;
-    process.env.DATABASE_PATH = join(tempBaseDir, 'data', 'astro-press.db');
+    tempBaseDir = mkdtempSync(join(tmpdir(), 'mayo-auth-'));
+    process.env.MAYO_SITE_DIR = tempBaseDir;
+    process.env.DATABASE_PATH = join(tempBaseDir, 'data', 'mayo.db');
     resetLoginRateLimits();
 
     const logger = pino({ level: 'silent' });
@@ -64,8 +64,8 @@ describe('Phase 2: Auth, RBAC, Settings & User Management APIs', () => {
       server.close((err) => (err ? reject(err) : resolve()));
     });
 
-    if (prevBaseDir === undefined) delete process.env.ASTROPRESS_BASE_DIR;
-    else process.env.ASTROPRESS_BASE_DIR = prevBaseDir;
+    if (prevBaseDir === undefined) delete process.env.MAYO_SITE_DIR;
+    else process.env.MAYO_SITE_DIR = prevBaseDir;
 
     if (prevDbPath === undefined) delete process.env.DATABASE_PATH;
     else process.env.DATABASE_PATH = prevDbPath;
@@ -96,7 +96,7 @@ describe('Phase 2: Auth, RBAC, Settings & User Management APIs', () => {
     });
     expect(loginRes.status).toBe(200);
     const setCookie = loginRes.headers.get('set-cookie');
-    expect(setCookie).toContain('astropress_session=');
+    expect(setCookie).toContain('mayo_session=');
     expect(setCookie).toContain('HttpOnly');
     const adminCookie = extractCookie(setCookie);
 

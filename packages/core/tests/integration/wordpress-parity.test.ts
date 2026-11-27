@@ -23,12 +23,12 @@ describe('Phase 8: Full WordPress Parity Suite', () => {
   let prevDbPath: string | undefined;
 
   beforeAll(async () => {
-    prevBaseDir = process.env.ASTROPRESS_BASE_DIR;
+    prevBaseDir = process.env.MAYO_SITE_DIR;
     prevDbPath = process.env.DATABASE_PATH;
 
-    tempBaseDir = mkdtempSync(join(tmpdir(), 'astropress-wp-'));
-    process.env.ASTROPRESS_BASE_DIR = tempBaseDir;
-    process.env.DATABASE_PATH = join(tempBaseDir, 'data', 'astro-press.db');
+    tempBaseDir = mkdtempSync(join(tmpdir(), 'mayo-wp-'));
+    process.env.MAYO_SITE_DIR = tempBaseDir;
+    process.env.DATABASE_PATH = join(tempBaseDir, 'data', 'mayo.db');
     resetLoginRateLimits();
     publicRouteCache.invalidateAll();
 
@@ -71,8 +71,8 @@ describe('Phase 8: Full WordPress Parity Suite', () => {
       server.close((err) => (err ? reject(err) : resolve()));
     });
 
-    if (prevBaseDir === undefined) delete process.env.ASTROPRESS_BASE_DIR;
-    else process.env.ASTROPRESS_BASE_DIR = prevBaseDir;
+    if (prevBaseDir === undefined) delete process.env.MAYO_SITE_DIR;
+    else process.env.MAYO_SITE_DIR = prevBaseDir;
 
     if (prevDbPath === undefined) delete process.env.DATABASE_PATH;
     else process.env.DATABASE_PATH = prevDbPath;
@@ -94,11 +94,11 @@ describe('Phase 8: Full WordPress Parity Suite', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
       body: JSON.stringify({
-        title: 'AstroPress Tutorial Guide',
+        title: 'Mayo Tutorial Guide',
         slug: 'tutorial-guide',
         status: 'published',
         termIds: [catId],
-        contentBlocks: [{ type: 'paragraph', content: [{ type: 'text', text: 'Learn AstroPress.' }] }],
+        contentBlocks: [{ type: 'paragraph', content: [{ type: 'text', text: 'Learn Mayo.' }] }],
       }),
     });
     expect(postRes.status).toBe(201);
@@ -107,7 +107,7 @@ describe('Phase 8: Full WordPress Parity Suite', () => {
     // 2. Category archive page renders post
     const catPage = await fetch(`${baseUrl}/category/tutorials`);
     expect(catPage.status).toBe(200);
-    expect(await catPage.text()).toContain('AstroPress Tutorial Guide');
+    expect(await catPage.text()).toContain('Mayo Tutorial Guide');
 
     // 3. Submit visitor comment (pending) -> approve -> appears on post page
     const commentRes = await fetch(`${baseUrl}/api/v1/comments`, {
@@ -138,7 +138,7 @@ describe('Phase 8: Full WordPress Parity Suite', () => {
     // 4. Search, Sitemap, Robots, Dashboard Stats & Export
     const searchRes = await fetch(`${baseUrl}/search?q=Tutorial`);
     expect(searchRes.status).toBe(200);
-    expect(await searchRes.text()).toContain('AstroPress Tutorial Guide');
+    expect(await searchRes.text()).toContain('Mayo Tutorial Guide');
 
     const sitemapRes = await fetch(`${baseUrl}/sitemap.xml`);
     expect(sitemapRes.status).toBe(200);

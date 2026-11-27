@@ -9,8 +9,8 @@ interface Props {
 }
 
 const { formSlug, accentColor = '#3b82f6' } = Astro.props;
-const baseDir = process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
-const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
+const baseDir = process.env.MAYO_SITE_DIR ?? process.cwd();
+const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
 const { db } = getDatabase(dbPath);
 const form = formSlug ? getFormByIdOrSlug(db, formSlug) : null;
 ---

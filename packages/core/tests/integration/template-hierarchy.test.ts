@@ -11,7 +11,7 @@ describe('TASK 6: WordPress Template Hierarchy Resolution', () => {
   let tempDir: string;
 
   beforeAll(() => {
-    tempDir = mkdtempSync(join(tmpdir(), 'astropress-tpl-'));
+    tempDir = mkdtempSync(join(tmpdir(), 'mayo-tpl-'));
     const tplDir = join(tempDir, 'themes', 'custom', 'templates');
     mkdirSync(tplDir, { recursive: true });
     writeFileSync(join(tplDir, 'single-portfolio.astro'), '<div>portfolio</div>');

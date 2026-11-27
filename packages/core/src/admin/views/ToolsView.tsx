@@ -68,7 +68,7 @@ export function ToolsView({ settings }: ToolsViewProps) {
           <Wrench className="w-6 h-6 text-blue-400" /> Tools & Import / Export
         </h1>
         <p className="text-sm text-slate-400 mt-1">
-          Export your site backup or import content from WordPress WXR (.xml) and Astro-Press (.json).
+          Export your site backup or import content from WordPress WXR (.xml) and Mayo (.json).
         </p>
       </div>
 
@@ -80,7 +80,7 @@ export function ToolsView({ settings }: ToolsViewProps) {
         </p>
         <a
           href="/api/v1/tools/export"
-          download="astro-press-export.json"
+          download="mayo-export.json"
           className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold text-white"
           style={{ backgroundColor: settings.primaryColor || '#3b82f6' }}
         >
@@ -91,7 +91,7 @@ export function ToolsView({ settings }: ToolsViewProps) {
       <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 space-y-4">
         <h2 className="text-base font-bold text-slate-100">Import Content (WordPress WXR / JSON)</h2>
         <p className="text-sm text-slate-400">
-          Upload a WordPress eXtended RSS (<code>.xml</code>) export or an Astro-Press{' '}
+          Upload a WordPress eXtended RSS (<code>.xml</code>) export or an Mayo{' '}
           <code>.json</code> backup to import posts, pages, categories, and tags.
         </p>
 

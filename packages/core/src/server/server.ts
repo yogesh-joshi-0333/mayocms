@@ -1,9 +1,9 @@
 /**
  * @module server.ts
- * @description Primary entry point for the astro-press unified server.
+ * @description Primary entry point for the mayo unified server.
  * Instantiates Express + Astro SSR middleware in a single Node.js process.
  *
- * Related: TASK-101 in /var/www/html/plan/astro-press/implementation/phases.md
+ * Related: TASK-101 in /var/www/html/plan/mayo/implementation/phases.md
  */
 
 import { createServer, type Server } from 'node:http';
@@ -33,7 +33,7 @@ export async function startServer(): Promise<Server> {
       server.listen(PORT, HOST, () => {
         const addr = server.address();
         const actualPort = addr && typeof addr === 'object' ? addr.port : PORT;
-        logger.info(`🚀 astro-press server running at http://${HOST}:${actualPort}`);
+        logger.info(`🚀 mayo server running at http://${HOST}:${actualPort}`);
         logger.info(`   Site URL: ${env.SITE_URL}`);
         logger.info(`   Environment: ${env.NODE_ENV}`);
         resolve();
@@ -71,7 +71,7 @@ export async function startServer(): Promise<Server> {
 
     return server;
   } catch (error) {
-    logger.fatal({ err: error }, 'Failed to start astro-press server');
+    logger.fatal({ err: error }, 'Failed to start mayo server');
     process.exit(1);
   }
 }

@@ -1,6 +1,6 @@
 /**
  * @module services/themes/theme-service.ts
- * @description WordPress-equivalent Theme Manager for astro-press.
+ * @description WordPress-equivalent Theme Manager for mayo.
  * Discovers themes in `themes/`, installs `.zip` theme packages, switches active themes
  * in `site_settings`, and renders active custom themes (compiled Astro SSR or HTML templates).
  */
@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 import type { NextFunction, Request, Response } from 'express';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
-import type { AstroPressDB } from '../../db/client.js';
+import type { MayoDB } from '../../db/client.js';
 import { getSiteDir } from '../../config/paths.js';
 import { siteSettings } from '../../db/schema.js';
 import { publicRouteCache } from '../cache/route-cache.js';
@@ -68,7 +68,7 @@ export function getThemesRootDir(baseDir: string = getSiteDir()): string {
   return join(baseDir, 'themes');
 }
 
-export function getActiveThemeSlug(db: AstroPressDB): string {
+export function getActiveThemeSlug(db: MayoDB): string {
   const row = db
     .select()
     .from(siteSettings)
@@ -78,17 +78,17 @@ export function getActiveThemeSlug(db: AstroPressDB): string {
 }
 
 export function listInstalledThemes(
-  db: AstroPressDB,
+  db: MayoDB,
   baseDir: string = getSiteDir()
 ): InstalledTheme[] {
   const activeSlug = getActiveThemeSlug(db);
   const themes: InstalledTheme[] = [
     {
       slug: 'default',
-      name: 'AstroPress Default',
+      name: 'Mayo Default',
       version: '1.0.0',
       description: 'Built-in zero-JS Astro SSR theme with OpenGraph, Schema.org JSON-LD, and block components.',
-      author: 'astro-press',
+      author: 'mayo',
       type: 'builtin',
       isActive: activeSlug === 'default',
       directory: null,
@@ -135,7 +135,7 @@ export function listInstalledThemes(
 }
 
 export function installThemeFromZip(
-  db: AstroPressDB,
+  db: MayoDB,
   zipBuffer: Buffer,
   baseDir: string = getSiteDir()
 ): InstalledTheme {
@@ -192,7 +192,7 @@ export function installThemeFromZip(
 }
 
 export function activateTheme(
-  db: AstroPressDB,
+  db: MayoDB,
   slug: string,
   baseDir: string = getSiteDir()
 ): InstalledTheme {
@@ -228,7 +228,7 @@ export function activateTheme(
 }
 
 export function deleteTheme(
-  db: AstroPressDB,
+  db: MayoDB,
   slug: string,
   baseDir: string = getSiteDir()
 ): void {
@@ -269,7 +269,7 @@ function renderTemplateTokens(template: string, vars: Record<string, string>): s
  * `active_theme` !== 'default'. Falls through to core Astro SSR when `'default'` is active.
  */
 export async function handleCustomThemeRequest(
-  db: AstroPressDB,
+  db: MayoDB,
   req: Request,
   res: Response,
   next: NextFunction

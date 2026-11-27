@@ -22,7 +22,7 @@ describe('TASK-102 & TASK-103: SQLite WAL Client & Core Schema Migrations', () =
   });
 
   it('enables WAL mode, foreign keys, and busy_timeout on file-backed SQLite DB', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'astropress-db-'));
+    const dir = mkdtempSync(join(tmpdir(), 'mayo-db-'));
     tempDirs.push(dir);
     const dbFile = join(dir, 'test.db');
 
@@ -68,7 +68,7 @@ describe('TASK-102 & TASK-103: SQLite WAL Client & Core Schema Migrations', () =
       .insert(siteSettings)
       .values({
         key: 'site_title',
-        value: 'My AstroPress Site',
+        value: 'My Mayo Site',
         isPublic: true,
       })
       .run();
@@ -79,6 +79,6 @@ describe('TASK-102 & TASK-103: SQLite WAL Client & Core Schema Migrations', () =
       .where(eq(siteSettings.key, 'site_title'))
       .get();
 
-    expect(setting?.value).toBe('My AstroPress Site');
+    expect(setting?.value).toBe('My Mayo Site');
   });
 });

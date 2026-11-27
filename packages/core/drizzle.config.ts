@@ -5,6 +5,6 @@ export default defineConfig({
   out: './src/server/db/migrations',
   dialect: 'sqlite',
   dbCredentials: {
-    url: process.env.DATABASE_PATH ?? './data/astro-press.db',
+    url: process.env.DATABASE_PATH ?? './data/mayo.db',
   },
 });

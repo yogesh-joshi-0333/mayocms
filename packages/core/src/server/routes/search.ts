@@ -11,7 +11,7 @@ import { getSiteDir } from '../config/paths.js';
 
 function getDbPath(): string {
   const baseDir = getSiteDir();
-  return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
+  return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
 }
 
 export function searchRouter(): Router {

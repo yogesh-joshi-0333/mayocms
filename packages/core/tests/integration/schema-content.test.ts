@@ -22,12 +22,12 @@ describe('Phase 3: Dynamic Schema & Custom Post Types API', () => {
   let prevDbPath: string | undefined;
 
   beforeAll(async () => {
-    prevBaseDir = process.env.ASTROPRESS_BASE_DIR;
+    prevBaseDir = process.env.MAYO_SITE_DIR;
     prevDbPath = process.env.DATABASE_PATH;
 
-    tempBaseDir = mkdtempSync(join(tmpdir(), 'astropress-cpt-'));
-    process.env.ASTROPRESS_BASE_DIR = tempBaseDir;
-    process.env.DATABASE_PATH = join(tempBaseDir, 'data', 'astro-press.db');
+    tempBaseDir = mkdtempSync(join(tmpdir(), 'mayo-cpt-'));
+    process.env.MAYO_SITE_DIR = tempBaseDir;
+    process.env.DATABASE_PATH = join(tempBaseDir, 'data', 'mayo.db');
     resetLoginRateLimits();
 
     const logger = pino({ level: 'silent' });
@@ -68,8 +68,8 @@ describe('Phase 3: Dynamic Schema & Custom Post Types API', () => {
       server.close((err) => (err ? reject(err) : resolve()));
     });
 
-    if (prevBaseDir === undefined) delete process.env.ASTROPRESS_BASE_DIR;
-    else process.env.ASTROPRESS_BASE_DIR = prevBaseDir;
+    if (prevBaseDir === undefined) delete process.env.MAYO_SITE_DIR;
+    else process.env.MAYO_SITE_DIR = prevBaseDir;
 
     if (prevDbPath === undefined) delete process.env.DATABASE_PATH;
     else process.env.DATABASE_PATH = prevDbPath;

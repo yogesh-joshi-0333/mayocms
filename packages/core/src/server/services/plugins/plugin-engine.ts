@@ -119,6 +119,6 @@ export class PluginEngine {
   }
 }
 
-const GLOBAL_KEY = '__astropress_plugin_engine__';
+const GLOBAL_KEY = '__mayo_plugin_engine__';
 const g = globalThis as unknown as Record<string, PluginEngine | undefined>;
 export const pluginEngine: PluginEngine = g[GLOBAL_KEY] ?? (g[GLOBAL_KEY] = new PluginEngine());

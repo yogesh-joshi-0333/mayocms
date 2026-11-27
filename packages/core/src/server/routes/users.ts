@@ -53,7 +53,7 @@ const UpdateUserSchema = z.object({
 
 function getDbPath(): string {
   const baseDir = getSiteDir();
-  return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
+  return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
 }
 
 export function usersRouter(): Router {

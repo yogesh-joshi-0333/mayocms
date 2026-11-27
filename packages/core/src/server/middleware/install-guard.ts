@@ -47,7 +47,7 @@ export function installGuard(): RequestHandler {
           success: false,
           error: {
             code: 'SYSTEM_NOT_INSTALLED',
-            message: 'astro-press has not been installed yet. Please complete the setup wizard.',
+            message: 'mayo has not been installed yet. Please complete the setup wizard.',
             httpStatus: 503,
           },
           meta: { timestamp: new Date().toISOString(), version: '0.1.0' },

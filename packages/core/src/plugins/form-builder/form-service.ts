@@ -8,7 +8,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { desc, eq, or } from 'drizzle-orm';
-import type { AstroPressDB } from '../../server/db/client.js';
+import type { MayoDB } from '../../server/db/client.js';
 import { forms, formSubmissions } from '../../server/db/schema.js';
 import { pluginEngine } from '../../server/services/plugins/plugin-engine.js';
 
@@ -65,12 +65,12 @@ function toFormDTO(row: typeof forms.$inferSelect): FormDTO {
   };
 }
 
-export function listForms(db: AstroPressDB): FormDTO[] {
+export function listForms(db: MayoDB): FormDTO[] {
   const rows = db.select().from(forms).orderBy(desc(forms.createdAt)).all();
   return rows.map(toFormDTO);
 }
 
-export function getFormByIdOrSlug(db: AstroPressDB, idOrSlug: string): FormDTO | null {
+export function getFormByIdOrSlug(db: MayoDB, idOrSlug: string): FormDTO | null {
   const row = db
     .select()
     .from(forms)
@@ -80,7 +80,7 @@ export function getFormByIdOrSlug(db: AstroPressDB, idOrSlug: string): FormDTO |
 }
 
 export function createForm(
-  db: AstroPressDB,
+  db: MayoDB,
   input: {
     name: string;
     slug?: string;
@@ -122,7 +122,7 @@ export function createForm(
   return getFormByIdOrSlug(db, id)!;
 }
 
-export function deleteForm(db: AstroPressDB, id: string): void {
+export function deleteForm(db: MayoDB, id: string): void {
   const existing = db.select({ id: forms.id }).from(forms).where(eq(forms.id, id)).get();
   if (!existing) {
     throw new FormError('FORM_NOT_FOUND', 'Form not found.', 404);
@@ -130,7 +130,7 @@ export function deleteForm(db: AstroPressDB, id: string): void {
   db.delete(forms).where(eq(forms.id, id)).run();
 }
 
-export function listFormSubmissions(db: AstroPressDB, formId: string): FormSubmissionDTO[] {
+export function listFormSubmissions(db: MayoDB, formId: string): FormSubmissionDTO[] {
   const rows = db
     .select()
     .from(formSubmissions)
@@ -148,7 +148,7 @@ export function listFormSubmissions(db: AstroPressDB, formId: string): FormSubmi
 }
 
 export async function submitForm(
-  db: AstroPressDB,
+  db: MayoDB,
   params: {
     formIdOrSlug: string;
     payload: Record<string, unknown>;

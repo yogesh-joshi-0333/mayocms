@@ -1,12 +1,12 @@
 /**
  * @module services/importer/wxr-importer.ts
- * @description WordPress WXR (1.0-1.2 XML) and astro-press JSON Importer.
+ * @description WordPress WXR (1.0-1.2 XML) and mayo JSON Importer.
  * Imports categories, tags, posts, and pages safely inside transactions.
  */
 
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
-import type { AstroPressDB } from '../../db/client.js';
+import type { MayoDB } from '../../db/client.js';
 import { customPostTypes, posts, postTerms, terms } from '../../db/schema.js';
 import { publicRouteCache } from '../cache/route-cache.js';
 
@@ -51,10 +51,10 @@ function slugify(input: string): string {
 }
 
 /**
- * Imports a WordPress WXR XML export file into astro-press.
+ * Imports a WordPress WXR XML export file into mayo.
  */
 export function importWxrXml(
-  db: AstroPressDB,
+  db: MayoDB,
   xmlContent: string,
   actorUserId: string
 ): ImportReport {
@@ -204,10 +204,10 @@ export function importWxrXml(
 }
 
 /**
- * Imports an astro-press JSON export file (`astro-press-export-v1`).
+ * Imports an mayo JSON export file (`mayo-export-v1`).
  */
 export function importJsonExport(
-  db: AstroPressDB,
+  db: MayoDB,
   jsonContent: string,
   actorUserId: string
 ): ImportReport {

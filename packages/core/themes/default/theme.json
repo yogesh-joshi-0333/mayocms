@@ -1,9 +1,9 @@
 {
   "slug": "default",
-  "name": "AstroPress Default",
+  "name": "Mayo Default",
   "version": "1.0.0",
   "description": "Built-in zero-JS Astro SSR theme with OpenGraph, Schema.org JSON-LD, and native block components (src/client/).",
-  "author": "astro-press",
+  "author": "mayo",
   "type": "builtin",
   "entry": "src/client/layouts/ThemeLayout.astro"
 }

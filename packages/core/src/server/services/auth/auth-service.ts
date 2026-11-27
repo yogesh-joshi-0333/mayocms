@@ -1,17 +1,17 @@
 /**
  * @module services/auth/auth-service.ts
- * @description Authentication and session lifecycle management for astro-press.
+ * @description Authentication and session lifecycle management for mayo.
  *
  * Related: TASK-201, FR-AUTH-001, FR-AUTH-002, modules/auth-and-rbac.md
  */
 
 import { createHash, randomBytes } from 'node:crypto';
 import { eq, lt, or } from 'drizzle-orm';
-import type { AstroPressDB } from '../../db/client.js';
+import type { MayoDB } from '../../db/client.js';
 import { rolePermissions, sessions, users } from '../../db/schema.js';
 import { verifyDummyPassword, verifyPassword } from './password.js';
 
-export const SESSION_COOKIE_NAME = 'astropress_session';
+export const SESSION_COOKIE_NAME = 'mayo_session';
 export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 export interface AuthenticatedUser {
@@ -50,7 +50,7 @@ function generateSessionToken(): string {
   return randomBytes(32).toString('base64url');
 }
 
-export function getPermissionsForRole(db: AstroPressDB, roleId: string): string[] {
+export function getPermissionsForRole(db: MayoDB, roleId: string): string[] {
   const rows = db
     .select({ permissionId: rolePermissions.permissionId })
     .from(rolePermissions)
@@ -64,7 +64,7 @@ export function getPermissionsForRole(db: AstroPressDB, roleId: string): string[
  * Authenticates a user by email or username and creates a persistent DB session.
  */
 export async function loginWithCredentials(
-  db: AstroPressDB,
+  db: MayoDB,
   params: {
     identifier: string; // email or username
     password: string;
@@ -134,7 +134,7 @@ export async function loginWithCredentials(
 /**
  * Resolves and validates an active session token. Returns null if missing, expired, or inactive.
  */
-export function resolveSession(db: AstroPressDB, sessionId: string | undefined): UserSession | null {
+export function resolveSession(db: MayoDB, sessionId: string | undefined): UserSession | null {
   if (!sessionId || sessionId.length < 16) {
     return null;
   }
@@ -192,13 +192,13 @@ export function resolveSession(db: AstroPressDB, sessionId: string | undefined):
 /**
  * Revokes a session from the database.
  */
-export function revokeSession(db: AstroPressDB, sessionId: string): void {
+export function revokeSession(db: MayoDB, sessionId: string): void {
   db.delete(sessions).where(eq(sessions.id, hashSessionToken(sessionId))).run();
 }
 
 /**
  * Removes all expired sessions from the database.
  */
-export function cleanupExpiredSessions(db: AstroPressDB): void {
+export function cleanupExpiredSessions(db: MayoDB): void {
   db.delete(sessions).where(lt(sessions.expiresAt, new Date().toISOString())).run();
 }

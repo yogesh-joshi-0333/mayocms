@@ -6,14 +6,14 @@
 
 import { join } from 'node:path';
 import { and, eq, lte } from 'drizzle-orm';
-import { getDatabase, type AstroPressDB } from '../../db/client.js';
+import { getDatabase, type MayoDB } from '../../db/client.js';
 import { posts } from '../../db/schema.js';
 import { publicRouteCache } from '../cache/route-cache.js';
 import { pluginEngine } from '../plugins/plugin-engine.js';
 import { getSiteDir } from '../../config/paths.js';
 
 export async function publishDueScheduledPosts(
-  db: AstroPressDB,
+  db: MayoDB,
   nowIso: string = new Date().toISOString()
 ): Promise<number> {
   const due = db
@@ -46,7 +46,7 @@ export function startPostScheduler(intervalMs: number = 60_000): () => void {
   const timer = setInterval(() => {
     try {
       const baseDir = getSiteDir();
-      const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
+      const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
       const { db } = getDatabase(dbPath);
       void publishDueScheduledPosts(db);
     } catch {

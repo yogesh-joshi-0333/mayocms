@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { desc, eq, like, or, sql, type SQL } from 'drizzle-orm';
 import sharp from 'sharp';
-import type { AstroPressDB } from '../../db/client.js';
+import type { MayoDB } from '../../db/client.js';
 import { mediaAssets } from '../../db/schema.js';
 
 export type AllowedMimeType =
@@ -130,7 +130,7 @@ function toMediaDTO(row: typeof mediaAssets.$inferSelect): MediaAssetDTO {
  * Processes an uploaded file buffer, generates WebP variants for images, and persists metadata.
  */
 export async function processAndStoreMedia(
-  db: AstroPressDB,
+  db: MayoDB,
   params: {
     buffer: Buffer;
     originalName: string;
@@ -239,7 +239,7 @@ export async function processAndStoreMedia(
 }
 
 export function listMediaAssets(
-  db: AstroPressDB,
+  db: MayoDB,
   options: { search?: string; page?: number; limit?: number } = {}
 ): { items: MediaAssetDTO[]; pagination: { total: number; page: number; limit: number; totalPages: number } } {
   const page = Math.max(1, options.page ?? 1);
@@ -279,7 +279,7 @@ export function listMediaAssets(
 }
 
 export function updateMediaAltText(
-  db: AstroPressDB,
+  db: MayoDB,
   id: string,
   altText: string
 ): MediaAssetDTO {
@@ -294,7 +294,7 @@ export function updateMediaAltText(
 }
 
 export function deleteMediaAsset(
-  db: AstroPressDB,
+  db: MayoDB,
   id: string,
   uploadsDir: string
 ): void {

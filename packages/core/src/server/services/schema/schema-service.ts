@@ -8,7 +8,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { asc, eq } from 'drizzle-orm';
-import type { AstroPressDB } from '../../db/client.js';
+import type { MayoDB } from '../../db/client.js';
 import {
   customFieldDefinitions,
   customPostTypes,
@@ -49,7 +49,7 @@ const RESERVED_SLUGS = new Set([
 
 const BUILTIN_POST_TYPES = new Set(['post', 'page']);
 
-export function listPostTypes(db: AstroPressDB): CustomPostTypeWithFields[] {
+export function listPostTypes(db: MayoDB): CustomPostTypeWithFields[] {
   const types = db
     .select()
     .from(customPostTypes)
@@ -76,7 +76,7 @@ export function listPostTypes(db: AstroPressDB): CustomPostTypeWithFields[] {
 }
 
 export function getPostTypeBySlug(
-  db: AstroPressDB,
+  db: MayoDB,
   slug: string
 ): CustomPostTypeWithFields | null {
   const cpt = db.select().from(customPostTypes).where(eq(customPostTypes.slug, slug)).get();
@@ -93,7 +93,7 @@ export function getPostTypeBySlug(
 }
 
 export function registerPostType(
-  db: AstroPressDB,
+  db: MayoDB,
   input: {
     slug: string;
     singularName: string;
@@ -150,7 +150,7 @@ export function registerPostType(
   return getPostTypeBySlug(db, slug)!;
 }
 
-export function deletePostType(db: AstroPressDB, id: string): void {
+export function deletePostType(db: MayoDB, id: string): void {
   const existing = db.select().from(customPostTypes).where(eq(customPostTypes.id, id)).get();
   if (!existing) {
     throw new SchemaError('POST_TYPE_NOT_FOUND', 'Post type not found.', 404);
@@ -167,7 +167,7 @@ export function deletePostType(db: AstroPressDB, id: string): void {
 }
 
 export function addCustomField(
-  db: AstroPressDB,
+  db: MayoDB,
   postTypeId: string,
   input: {
     fieldKey: string;
@@ -223,7 +223,7 @@ export function addCustomField(
     .get()!;
 }
 
-export function deleteCustomField(db: AstroPressDB, fieldId: string): void {
+export function deleteCustomField(db: MayoDB, fieldId: string): void {
   const existing = db
     .select()
     .from(customFieldDefinitions)

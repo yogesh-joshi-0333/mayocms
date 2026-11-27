@@ -47,7 +47,7 @@ const loginAttempts = new Map<string, RateEntry>();
 
 function getDbPath(): string {
   const baseDir = getSiteDir();
-  return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
+  return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
 }
 
 function checkLoginRateLimit(ip: string): boolean {
@@ -284,7 +284,7 @@ export function authRouter(): Router {
       success: true,
       data: {
         challenge,
-        rp: { name: 'Astro-Press', id: req.hostname },
+        rp: { name: 'Mayo', id: req.hostname },
         user: {
           id: Buffer.from(u.id).toString('base64url'),
           name: u.username,

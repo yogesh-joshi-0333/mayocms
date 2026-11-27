@@ -16,13 +16,13 @@ describe('PACKAGE_DIR & MAYO_SITE_DIR isolation', () => {
   let server: Server | undefined;
   let baseUrl: string;
   const prevSiteDir = process.env.MAYO_SITE_DIR;
-  const prevBaseDir = process.env.ASTROPRESS_BASE_DIR;
+  const prevBaseDir = process.env.MAYO_SITE_DIR;
   const prevDbPath = process.env.DATABASE_PATH;
   const prevUploadsDir = process.env.UPLOADS_DIR;
 
   beforeAll(async () => {
     externalSiteDir = mkdtempSync(join(tmpdir(), 'mayo-external-site-'));
-    delete process.env.ASTROPRESS_BASE_DIR;
+    delete process.env.MAYO_SITE_DIR;
     delete process.env.DATABASE_PATH;
     delete process.env.UPLOADS_DIR;
     process.env.MAYO_SITE_DIR = externalSiteDir;
@@ -49,8 +49,8 @@ describe('PACKAGE_DIR & MAYO_SITE_DIR isolation', () => {
     closeDatabase();
     if (prevSiteDir === undefined) delete process.env.MAYO_SITE_DIR;
     else process.env.MAYO_SITE_DIR = prevSiteDir;
-    if (prevBaseDir === undefined) delete process.env.ASTROPRESS_BASE_DIR;
-    else process.env.ASTROPRESS_BASE_DIR = prevBaseDir;
+    if (prevBaseDir === undefined) delete process.env.MAYO_SITE_DIR;
+    else process.env.MAYO_SITE_DIR = prevBaseDir;
     if (prevDbPath === undefined) delete process.env.DATABASE_PATH;
     else process.env.DATABASE_PATH = prevDbPath;
     if (prevUploadsDir === undefined) delete process.env.UPLOADS_DIR;
@@ -74,7 +74,7 @@ describe('PACKAGE_DIR & MAYO_SITE_DIR isolation', () => {
     });
     expect(installRes.status).toBe(200);
 
-    expect(existsSync(join(externalSiteDir, 'data', 'astro-press.db'))).toBe(true);
+    expect(existsSync(join(externalSiteDir, 'data', 'mayo.db'))).toBe(true);
     expect(existsSync(join(externalSiteDir, 'data', 'installed.lock'))).toBe(true);
 
     const homeRes = await fetch(`${baseUrl}/`);
@@ -125,7 +125,7 @@ describe('PACKAGE_DIR & MAYO_SITE_DIR isolation', () => {
         await new Promise((r) => setTimeout(r, 150));
       }
       expect(statusOk).toBe(true);
-      expect(existsSync(join(cliSiteDir, 'data', 'astro-press.db'))).toBe(true);
+      expect(existsSync(join(cliSiteDir, 'data', 'mayo.db'))).toBe(true);
     } finally {
       child.kill('SIGTERM');
       await new Promise<void>((resolveExit) => {

@@ -1,6 +1,6 @@
 /**
  * @module editor/custom-blocks.ts
- * @description Custom TipTap Block Nodes for astro-press (Hero, Callout, Gallery).
+ * @description Custom TipTap Block Nodes for mayo (Hero, Callout, Gallery).
  * Outputs clean JSON block trees consumable by Astro SSR block components in Phase 5.
  *
  * Related: TASK-401

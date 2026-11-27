@@ -24,9 +24,9 @@ function findPackageDir(): string {
 /** Directory of the installed core package (code, dist, built-in plugins, default theme). */
 export const PACKAGE_DIR: string = findPackageDir();
 
-/** Resolves the current site directory dynamically from MAYO_SITE_DIR (or ASTROPRESS_BASE_DIR) or cwd. */
+/** Resolves the current site directory dynamically from MAYO_SITE_DIR (or MAYO_SITE_DIR) or cwd. */
 export function getSiteDir(): string {
-  return resolve(process.env.MAYO_SITE_DIR ?? process.env.ASTROPRESS_BASE_DIR ?? process.cwd());
+  return resolve(process.env.MAYO_SITE_DIR ?? process.cwd());
 }
 
 /** Snapshot of SITE_DIR at module load time. Prefer getSiteDir() when env vars may be set dynamically. */

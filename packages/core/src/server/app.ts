@@ -92,7 +92,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
       return;
     }
     const cookies = req.cookies as Record<string, string | undefined> | undefined;
-    if (!cookies?.astropress_session || req.headers.authorization?.startsWith('Basic ')) {
+    if (!cookies?.mayo_session || req.headers.authorization?.startsWith('Basic ')) {
       next();
       return;
     }
@@ -161,7 +161,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
   app.use('/api/v1', apiRouter());
   app.use('/wp-json', wpJsonRouter());
   void pluginEngine.hooks.emit('init', { version: '0.1.0' });
-  void pluginEngine.hooks.emit('rest_api_init', { namespaces: ['astro-press/v1', 'wp/v2'] });
+  void pluginEngine.hooks.emit('rest_api_init', { namespaces: ['mayo/v1', 'wp/v2'] });
 
   // ---------------------------------------------------------------------------
   // SEO Endpoints: /robots.txt & /sitemap.xml
@@ -281,7 +281,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
       // Custom Uploaded Theme Dispatcher (falls through to built-in Astro SSR if 'default')
       app.use((req: Request, res: Response, next: NextFunction) => {
         const baseDir = getSiteDir();
-        const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
+        const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
         const { db } = getDatabase(dbPath);
         void handleCustomThemeRequest(db, req, res, next).catch(next);
       });
@@ -320,7 +320,7 @@ function getSetupPageHTML(): string {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Setup — astro-press</title>
+  <title>Setup — mayo</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
@@ -359,7 +359,7 @@ function getSetupPageHTML(): string {
 <body>
   <div class="wizard">
     <div class="logo">🚀</div>
-    <h1>Welcome to astro-press</h1>
+    <h1>Welcome to mayo</h1>
     <p class="subtitle">Your server is running! The interactive setup wizard<br/>will be available after TASK-105 is implemented.</p>
     <div class="steps">
       <div class="step active">1</div><div class="step">2</div><div class="step">3</div><div class="step">4</div><div class="step">5</div>
@@ -387,7 +387,7 @@ function getPublicPageHTML(): string {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>astro-press</title>
+  <title>mayo</title>
   <style>
     body {
       font-family: system-ui, -apple-system, sans-serif;
@@ -402,7 +402,7 @@ function getPublicPageHTML(): string {
 </head>
 <body>
   <div class="container">
-    <h1>🚀 astro-press</h1>
+    <h1>🚀 mayo</h1>
     <p>Server is running. Astro SSR theme will be available after Phase 5.</p>
     <p>Visit <code>/setup</code> to begin installation or <code>/admin</code> for the dashboard.</p>
   </div>

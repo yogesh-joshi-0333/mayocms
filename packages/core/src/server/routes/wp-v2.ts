@@ -1,7 +1,7 @@
 /**
  * @module routes/wp-v2.ts
  * @description WordPress-compatible REST API v2 compatibility layer (/wp-json/wp/v2/*).
- * Reuses existing astro-press services (app-passwords, media-service, search-service,
+ * Reuses existing mayo services (app-passwords, media-service, search-service,
  * pluginEngine) and formats responses/errors per WordPress REST API v2.
  */
 
@@ -27,11 +27,11 @@ import { getSiteDir } from '../config/paths.js';
 
 function getDbPath(): string {
   const baseDir = getSiteDir();
-  return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
+  return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
 }
 
 function getUploadsDir(): string {
-  const baseDir = process.env.ASTROPRESS_BASE_DIR;
+  const baseDir = process.env.MAYO_SITE_DIR;
   if (baseDir) return join(baseDir, 'uploads');
   return getEnvConfig().UPLOADS_DIR;
 }
@@ -241,7 +241,7 @@ export function wpJsonRouter(): Router {
     const map = Object.fromEntries(rows.map((r) => [r.key, r.value]));
 
     res.status(200).json({
-      name: map.site_title ?? 'Astro-Press',
+      name: map.site_title ?? 'Mayo',
       description: map.site_tagline ?? '',
       url: map.site_url ?? 'http://localhost:4444',
       namespaces: ['wp/v2'],
@@ -399,7 +399,7 @@ export function wpJsonRouter(): Router {
     const rows = db.select().from(siteSettings).all();
     const map = Object.fromEntries(rows.map((r) => [r.key, r.value]));
     res.status(200).json({
-      title: map.site_title ?? 'Astro-Press',
+      title: map.site_title ?? 'Mayo',
       description: map.site_tagline ?? '',
       url: map.site_url ?? 'http://localhost:4444',
       posts_per_page: Number(map.posts_per_page ?? 10),
@@ -426,7 +426,7 @@ export function wpJsonRouter(): Router {
     const rows = db.select().from(siteSettings).all();
     const map = Object.fromEntries(rows.map((r) => [r.key, r.value]));
     res.status(200).json({
-      title: map.site_title ?? 'Astro-Press',
+      title: map.site_title ?? 'Mayo',
       description: map.site_tagline ?? '',
       url: map.site_url ?? 'http://localhost:4444',
       posts_per_page: Number(map.posts_per_page ?? 10),

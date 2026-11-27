@@ -17,13 +17,13 @@ import { getSiteDir } from '../config/paths.js';
 
 function getDbPath(): string {
   const baseDir = getSiteDir();
-  return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
+  return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
 }
 
 const MCP_TOOLS = [
   {
     name: 'list_posts',
-    description: 'List posts or pages in Astro-Press.',
+    description: 'List posts or pages in Mayo.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -103,7 +103,7 @@ export function mcpRouter(): Router {
     res.status(200).json({
       success: true,
       data: {
-        name: 'astro-press-mcp',
+        name: 'mayo-mcp',
         version: '1.0.0',
         protocolVersion: '2024-11-05',
         transport: 'streamable-http',
@@ -131,7 +131,7 @@ export function mcpRouter(): Router {
         id: rpcId,
         result: {
           protocolVersion: '2024-11-05',
-          serverInfo: { name: 'astro-press-mcp', version: '1.0.0' },
+          serverInfo: { name: 'mayo-mcp', version: '1.0.0' },
           capabilities: { tools: {} },
         },
       });

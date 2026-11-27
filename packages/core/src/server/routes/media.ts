@@ -28,12 +28,12 @@ const UpdateAltSchema = z.object({
 
 function getDbPath(): string {
   const baseDir = getSiteDir();
-  return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
+  return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
 }
 
 function getUploadsDir(): string {
-  if (process.env.ASTROPRESS_BASE_DIR) {
-    return join(process.env.ASTROPRESS_BASE_DIR, 'uploads');
+  if (process.env.MAYO_SITE_DIR) {
+    return join(process.env.MAYO_SITE_DIR, 'uploads');
   }
   return getEnvConfig().UPLOADS_DIR;
 }

@@ -55,7 +55,7 @@ export interface PublicPostDTO {
 
 function getDbPath(): string {
   const baseDir = getSiteDir();
-  return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
+  return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
 }
 
 export function getPublicSiteSettings(): PublicSiteSettings {
@@ -72,9 +72,9 @@ export function getPublicSiteSettings(): PublicSiteSettings {
   }
 
   return {
-    siteTitle: map.site_title ?? 'astro-press',
+    siteTitle: map.site_title ?? 'mayo',
     siteTagline: map.site_tagline ?? '',
-    brandName: map.brand_name ?? map.site_title ?? 'astro-press',
+    brandName: map.brand_name ?? map.site_title ?? 'mayo',
     primaryColor: map.primary_color ?? '#3b82f6',
     logoUrl: map.logo_url ?? '',
   };

@@ -19,9 +19,9 @@ import { ToolsView } from './views/ToolsView';
 import type { AdminUser, CustomPostType, SiteBrandingSettings } from './types';
 
 const DEFAULT_SETTINGS: SiteBrandingSettings = {
-  siteTitle: 'astro-press',
+  siteTitle: 'mayo',
   siteTagline: '',
-  brandName: 'astro-press',
+  brandName: 'mayo',
   primaryColor: '#3b82f6',
   logoUrl: '',
 };

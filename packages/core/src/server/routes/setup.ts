@@ -87,7 +87,7 @@ export function setupRouter(): Router {
         success: false,
         error: {
           code: 'SETUP_LOCKED',
-          message: 'astro-press is already installed. Setup is locked.',
+          message: 'mayo is already installed. Setup is locked.',
           httpStatus: 403,
         },
         meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
@@ -127,7 +127,7 @@ export function setupRouter(): Router {
       return;
     }
 
-    const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
+    const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
     const hadExistingDb = existsSync(dbPath);
     const lockPath = getLockFilePath(baseDir);
 

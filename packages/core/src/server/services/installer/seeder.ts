@@ -6,7 +6,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import type { AstroPressDB } from '../../db/client.js';
+import type { MayoDB } from '../../db/client.js';
 import { hashPassword } from '../auth/password.js';
 import {
   customPostTypes,
@@ -110,7 +110,7 @@ const ROLE_PERMISSION_MATRIX: Record<string, readonly string[]> = {
  * Seeds initial roles, permissions, Super Admin user, and site settings in a single transaction.
  */
 export async function seedInitialDatabase(
-  db: AstroPressDB,
+  db: MayoDB,
   options: SeedInstallOptions
 ): Promise<{ adminUserId: string }> {
   const passwordHash = await hashPassword(options.adminPassword);

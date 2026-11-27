@@ -15,7 +15,7 @@ import { pathToFileURL } from 'node:url';
 import { Router } from 'express';
 import { eq, or } from 'drizzle-orm';
 import { z } from 'zod';
-import type { AstroPressDB } from '../../db/client.js';
+import type { MayoDB } from '../../db/client.js';
 import { getSiteDir, PACKAGE_DIR } from '../../config/paths.js';
 import { plugins, posts, siteSettings } from '../../db/schema.js';
 import { validateManifestPermissions } from './plugin-permissions.js';
@@ -37,7 +37,7 @@ export const PluginManifestSchema = z.object({
   name: z.string().min(1),
   version: z.string().min(1),
   description: z.string().optional().default(''),
-  author: z.string().optional().default('astro-press'),
+  author: z.string().optional().default('mayo'),
   entry: z.string().optional().default('index.ts'),
   defaultActive: z.boolean().optional().default(false),
   apiPrefix: z.string().optional(),
@@ -59,7 +59,7 @@ export interface DiscoveredPlugin {
 
 export interface PluginContext {
   engine: PluginEngine;
-  db: AstroPressDB;
+  db: MayoDB;
   createRouter: () => Router;
   mountApiRouter: (prefix: string, router: Router) => void;
 }
@@ -120,7 +120,7 @@ export function getCustomPluginsDir(
 }
 
 export function syncPluginsWithDatabase(
-  db: AstroPressDB,
+  db: MayoDB,
   baseDir: string = getSiteDir()
 ): DiscoveredPlugin[] {
   const builtin = scanDirectoryForManifests(getBuiltinPluginsDir(), true);
@@ -165,7 +165,7 @@ export function syncPluginsWithDatabase(
 }
 
 export function installPluginFromZip(
-  db: AstroPressDB,
+  db: MayoDB,
   zipBuffer: Buffer,
   baseDir: string = getSiteDir()
 ): DiscoveredPlugin {
@@ -256,7 +256,7 @@ export function installPluginFromZip(
 }
 
 export function deleteCustomPlugin(
-  db: AstroPressDB,
+  db: MayoDB,
   slug: string,
   baseDir: string = getSiteDir()
 ): void {
@@ -299,7 +299,7 @@ export async function deactivatePluginRuntime(
 }
 
 export async function activatePluginRuntime(
-  db: AstroPressDB,
+  db: MayoDB,
   plugin: DiscoveredPlugin,
   mountApiRouter: (prefix: string, router: Router) => void,
   grantedPermissions: string[] = plugin.manifest.permissions ?? []

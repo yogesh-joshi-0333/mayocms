@@ -1,7 +1,24 @@
 {
-  "name": "mayo",
+  "name": "mayocms",
   "version": "0.1.0",
-  "description": "A white-label CMS platform powered by Express.js and Astro SSR",
+  "description": "Mayo — an open-source WordPress-style CMS powered by Express 5, Astro SSR, React, and SQLite",
+  "homepage": "https://mayo.devyogesh.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yogesh-joshi-0333/mayocms.git",
+    "directory": "packages/core"
+  },
+  "bugs": {
+    "url": "https://github.com/yogesh-joshi-0333/mayocms/issues"
+  },
+  "license": "MIT",
+  "keywords": [
+    "cms",
+    "wordpress-alternative",
+    "express",
+    "astro",
+    "headless-cms"
+  ],
   "type": "module",
   "bin": {
     "mayo": "./dist/server/cli.js"

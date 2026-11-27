@@ -8,7 +8,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq } from 'drizzle-orm';
-import type { AstroPressDB } from '../../db/client.js';
+import type { MayoDB } from '../../db/client.js';
 import { postRevisions, users, type PostRevisionRow } from '../../db/schema.js';
 
 export interface PostRevisionSummary {
@@ -27,7 +27,7 @@ export interface PostRevisionSummary {
  * Archives a snapshot of a post's title and contentBlocks into post_revisions.
  */
 export function archivePostRevision(
-  db: AstroPressDB,
+  db: MayoDB,
   params: {
     postId: string;
     authorId: string;
@@ -56,7 +56,7 @@ export function archivePostRevision(
  * Lists all archived revisions for a given post, newest first.
  */
 export function listPostRevisions(
-  db: AstroPressDB,
+  db: MayoDB,
   postId: string
 ): PostRevisionSummary[] {
   const rows = db
@@ -92,7 +92,7 @@ export function listPostRevisions(
  * Retrieves a specific revision for restoration.
  */
 export function getPostRevision(
-  db: AstroPressDB,
+  db: MayoDB,
   postId: string,
   revisionId: string
 ): PostRevisionRow | null {

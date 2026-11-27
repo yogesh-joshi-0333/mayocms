@@ -12,16 +12,16 @@ import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import { getSiteDir } from '../config/paths.js';
 import * as schema from './schema.js';
 
-export type AstroPressDB = BetterSQLite3Database<typeof schema>;
+export type MayoDB = BetterSQLite3Database<typeof schema>;
 
 export interface DatabaseConnection {
-  db: AstroPressDB;
+  db: MayoDB;
   sqlite: Database.Database;
   close: () => void;
 }
 
 function getDefaultDbPath(): string {
-  return join(getSiteDir(), 'data', 'astro-press.db');
+  return join(getSiteDir(), 'data', 'mayo.db');
 }
 
 let singletonConnection: DatabaseConnection | null = null;

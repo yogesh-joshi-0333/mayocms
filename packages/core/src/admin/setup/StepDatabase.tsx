@@ -35,7 +35,7 @@ export function StepDatabase({ formData, onChange }: StepDatabaseProps) {
               </span>
             </div>
             <p className="text-xs text-slate-400 mt-1">
-              Single-file high-concurrency database stored in <code className="text-slate-300">data/astro-press.db</code>.
+              Single-file high-concurrency database stored in <code className="text-slate-300">data/mayo.db</code>.
               No external database server required.
             </p>
           </div>

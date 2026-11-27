@@ -35,12 +35,12 @@ describe('Phase 10: Plugin/Theme Security Sandbox + EmDash Features (MCP, FTS5, 
   let prevDbPath: string | undefined;
 
   beforeAll(async () => {
-    prevBaseDir = process.env.ASTROPRESS_BASE_DIR;
+    prevBaseDir = process.env.MAYO_SITE_DIR;
     prevDbPath = process.env.DATABASE_PATH;
 
-    tempBaseDir = mkdtempSync(join(tmpdir(), 'astropress-sec-'));
-    dbPath = join(tempBaseDir, 'data', 'astro-press.db');
-    process.env.ASTROPRESS_BASE_DIR = tempBaseDir;
+    tempBaseDir = mkdtempSync(join(tmpdir(), 'mayo-sec-'));
+    dbPath = join(tempBaseDir, 'data', 'mayo.db');
+    process.env.MAYO_SITE_DIR = tempBaseDir;
     process.env.DATABASE_PATH = dbPath;
     resetLoginRateLimits();
     publicRouteCache.invalidateAll();
@@ -77,8 +77,8 @@ describe('Phase 10: Plugin/Theme Security Sandbox + EmDash Features (MCP, FTS5, 
   afterAll(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     closeDatabase();
-    if (prevBaseDir === undefined) delete process.env.ASTROPRESS_BASE_DIR;
-    else process.env.ASTROPRESS_BASE_DIR = prevBaseDir;
+    if (prevBaseDir === undefined) delete process.env.MAYO_SITE_DIR;
+    else process.env.MAYO_SITE_DIR = prevBaseDir;
     if (prevDbPath === undefined) delete process.env.DATABASE_PATH;
     else process.env.DATABASE_PATH = prevDbPath;
     rmSync(tempBaseDir, { recursive: true, force: true });
@@ -232,7 +232,7 @@ describe('Phase 10: Plugin/Theme Security Sandbox + EmDash Features (MCP, FTS5, 
           arguments: {
             title: 'Quantum Serverless Architecture',
             status: 'published',
-            contentText: 'FTS5 ranked search makes Astro-Press blazing fast.',
+            contentText: 'FTS5 ranked search makes Mayo blazing fast.',
           },
         },
       }),
@@ -298,13 +298,13 @@ describe('Phase 10: Plugin/Theme Security Sandbox + EmDash Features (MCP, FTS5, 
     });
     expect(loginVerifyRes.status).toBe(200);
     const passkeyCookie = extractCookie(loginVerifyRes.headers.get('set-cookie'));
-    expect(passkeyCookie).toContain('astropress_session=');
+    expect(passkeyCookie).toContain('mayo_session=');
   });
 
   it('generates TypeScript definitions via CLI generate:types', async () => {
     const out = await runCli(['generate:types'], { baseDir: tempBaseDir, dbPath });
     expect(out).toContain('Generated TypeScript definitions');
-    const dtsPath = join(tempBaseDir, 'src', 'types', 'astro-press-content.d.ts');
+    const dtsPath = join(tempBaseDir, 'src', 'types', 'mayo-content.d.ts');
     expect(existsSync(dtsPath)).toBe(true);
     const content = readFileSync(dtsPath, 'utf8');
     expect(content).toContain('export interface PostContent');

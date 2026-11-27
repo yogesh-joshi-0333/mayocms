@@ -57,7 +57,7 @@ const CreateFieldSchema = z.object({
 
 function getDbPath(): string {
   const baseDir = getSiteDir();
-  return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
+  return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
 }
 
 function handleSchemaError(err: unknown, res: Response, next: NextFunction): void {

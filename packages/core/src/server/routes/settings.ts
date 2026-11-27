@@ -34,7 +34,7 @@ const UpdateSettingsSchema = z.object({
 
 function getDbPath(): string {
   const baseDir = getSiteDir();
-  return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'astro-press.db');
+  return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
 }
 
 function readSettingsMap(onlyPublic: boolean): Record<string, string> {
@@ -67,9 +67,9 @@ export function settingsRouter(): Router {
     res.status(200).json({
       success: true,
       data: {
-        siteTitle: map.site_title ?? 'astro-press',
+        siteTitle: map.site_title ?? 'mayo',
         siteTagline: map.site_tagline ?? '',
-        brandName: map.brand_name ?? map.site_title ?? 'astro-press',
+        brandName: map.brand_name ?? map.site_title ?? 'mayo',
         primaryColor: map.primary_color ?? '#3b82f6',
         logoUrl: map.logo_url ?? '',
         postsPerPage: Number.parseInt(map.posts_per_page ?? '10', 10) || 10,

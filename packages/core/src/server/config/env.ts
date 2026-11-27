@@ -17,10 +17,10 @@ const EnvSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(4444),
   SITE_URL: z.string().trim().default('http://localhost:4444'),
   CORS_ORIGIN: z.string().trim().default(''),
-  DATABASE_PATH: z.string().trim().default('./data/astro-press.db'),
+  DATABASE_PATH: z.string().trim().default('./data/mayo.db'),
   UPLOADS_DIR: z.string().trim().default('./uploads'),
   MAX_UPLOAD_SIZE_MB: z.coerce.number().int().min(1).max(100).default(10),
-  SESSION_COOKIE_NAME: z.string().trim().min(1).default('astropress_session'),
+  SESSION_COOKIE_NAME: z.string().trim().min(1).default('mayo_session'),
   SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(7),
   LOGIN_RATE_LIMIT_MAX: z.coerce.number().int().min(0).max(1000).default(5),
   LOG_LEVEL: z

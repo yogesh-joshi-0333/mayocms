@@ -1,6 +1,6 @@
 /**
  * @module db/schema.ts
- * @description Core Drizzle ORM SQLite schema for astro-press.
+ * @description Core Drizzle ORM SQLite schema for mayo.
  * Covers authentication, RBAC (users, roles, permissions, role_permissions, sessions),
  * and platform site_settings.
  *

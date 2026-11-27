@@ -24,7 +24,7 @@ function getBaseDir(): string {
 }
 
 function getDbPath(): string {
-  return process.env.DATABASE_PATH ?? join(getBaseDir(), 'data', 'astro-press.db');
+  return process.env.DATABASE_PATH ?? join(getBaseDir(), 'data', 'mayo.db');
 }
 
 function handleThemeError(err: unknown, res: Response, next: NextFunction): void {

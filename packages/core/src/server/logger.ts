@@ -1,6 +1,6 @@
 /**
  * @module logger.ts
- * @description Creates a structured Pino logger instance for astro-press.
+ * @description Creates a structured Pino logger instance for mayo.
  * Uses pino-pretty in development for human-readable output.
  */
 

@@ -6,7 +6,7 @@
 
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { and, desc, eq } from 'drizzle-orm';
-import type { AstroPressDB } from '../../db/client.js';
+import type { MayoDB } from '../../db/client.js';
 import { applicationPasswords, users } from '../../db/schema.js';
 import { getPermissionsForRole, type AuthenticatedUser } from './auth-service.js';
 
@@ -26,7 +26,7 @@ function sha256(token: string): string {
 }
 
 export function createApplicationPassword(
-  db: AstroPressDB,
+  db: MayoDB,
   userId: string,
   name: string
 ): { id: string; name: string; token: string; createdAt: string } {
@@ -47,7 +47,7 @@ export function createApplicationPassword(
   return { id, name: name.trim(), token, createdAt: nowIso };
 }
 
-export function listApplicationPasswords(db: AstroPressDB, userId: string) {
+export function listApplicationPasswords(db: MayoDB, userId: string) {
   return db
     .select({
       id: applicationPasswords.id,
@@ -61,14 +61,14 @@ export function listApplicationPasswords(db: AstroPressDB, userId: string) {
     .all();
 }
 
-export function revokeApplicationPassword(db: AstroPressDB, userId: string, id: string): void {
+export function revokeApplicationPassword(db: MayoDB, userId: string, id: string): void {
   db.delete(applicationPasswords)
     .where(and(eq(applicationPasswords.id, id), eq(applicationPasswords.userId, userId)))
     .run();
 }
 
 export function verifyBasicAuthAppPassword(
-  db: AstroPressDB,
+  db: MayoDB,
   authHeader: string | undefined
 ): AuthenticatedUser | null {
   if (!authHeader || !authHeader.startsWith('Basic ')) return null;

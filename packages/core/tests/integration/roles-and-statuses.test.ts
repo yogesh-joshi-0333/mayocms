@@ -26,12 +26,12 @@ describe('TASK 5: WordPress Statuses (pending, private, sticky) & Contributor Ro
   let prevDbPath: string | undefined;
 
   beforeAll(async () => {
-    prevBaseDir = process.env.ASTROPRESS_BASE_DIR;
+    prevBaseDir = process.env.MAYO_SITE_DIR;
     prevDbPath = process.env.DATABASE_PATH;
 
-    tempBaseDir = mkdtempSync(join(tmpdir(), 'astropress-roles-'));
-    process.env.ASTROPRESS_BASE_DIR = tempBaseDir;
-    process.env.DATABASE_PATH = join(tempBaseDir, 'data', 'astro-press.db');
+    tempBaseDir = mkdtempSync(join(tmpdir(), 'mayo-roles-'));
+    process.env.MAYO_SITE_DIR = tempBaseDir;
+    process.env.DATABASE_PATH = join(tempBaseDir, 'data', 'mayo.db');
     resetLoginRateLimits();
     publicRouteCache.invalidateAll();
 
@@ -102,8 +102,8 @@ describe('TASK 5: WordPress Statuses (pending, private, sticky) & Contributor Ro
   afterAll(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     closeDatabase();
-    if (prevBaseDir === undefined) delete process.env.ASTROPRESS_BASE_DIR;
-    else process.env.ASTROPRESS_BASE_DIR = prevBaseDir;
+    if (prevBaseDir === undefined) delete process.env.MAYO_SITE_DIR;
+    else process.env.MAYO_SITE_DIR = prevBaseDir;
     if (prevDbPath === undefined) delete process.env.DATABASE_PATH;
     else process.env.DATABASE_PATH = prevDbPath;
     rmSync(tempBaseDir, { recursive: true, force: true });
