@@ -50,7 +50,7 @@ describe('TASK-104: Visual Setup Wizard REST API', () => {
     if (prevDbPath === undefined) delete process.env.DATABASE_PATH;
     else process.env.DATABASE_PATH = prevDbPath;
 
-    rmSync(tempBaseDir, { recursive: true, force: true });
+    rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('rejects weak passwords or invalid payloads with 400 VALIDATION_ERROR', async () => {

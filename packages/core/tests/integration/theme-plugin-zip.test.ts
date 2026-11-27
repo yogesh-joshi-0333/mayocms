@@ -78,7 +78,7 @@ describe('Phase 7: WordPress-Style Theme & Plugin ZIP Upload + Hot-Swap', () => 
     if (prevDbPath === undefined) delete process.env.DATABASE_PATH;
     else process.env.DATABASE_PATH = prevDbPath;
 
-    rmSync(tempBaseDir, { recursive: true, force: true });
+    rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('uploads a custom theme ZIP, hot-switches active theme on /, and deletes cleanly', async () => {

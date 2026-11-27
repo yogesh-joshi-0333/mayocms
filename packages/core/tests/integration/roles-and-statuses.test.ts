@@ -106,7 +106,7 @@ describe('TASK 5: WordPress Statuses (pending, private, sticky) & Contributor Ro
     else process.env.MAYO_SITE_DIR = prevBaseDir;
     if (prevDbPath === undefined) delete process.env.DATABASE_PATH;
     else process.env.DATABASE_PATH = prevDbPath;
-    rmSync(tempBaseDir, { recursive: true, force: true });
+    rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('enforces contributor restrictions: can draft & submit pending, cannot publish or upload media', async () => {
