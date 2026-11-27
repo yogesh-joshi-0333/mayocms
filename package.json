@@ -8,7 +8,7 @@
     "astro-press": "./dist/server/cli.js"
   },
   "engines": {
-    "node": ">=20.18.0"
+    "node": ">=26.13.0 <27"
   },
   "scripts": {
     "dev": "tsx watch src/server/server.ts",

@@ -427,4 +427,46 @@ describe('Phase 11: Strict Security & Anti-Hacking Verification Suite', () => {
     expect(setupRes.status).toBe(403);
     expect(existsSync(dbPath)).toBe(true);
   });
+
+  const nodeMajor = Number(process.versions.node.split('.')[0]);
+  it.skipIf(nodeMajor < 25)(
+    'blocks outbound net.connect() with ERR_ACCESS_DENIED on Node >= 25 when plugin lacks http:fetch',
+    async () => {
+      const netZip = makeZipBuffer({
+        'net-probe/plugin.json': JSON.stringify({
+          slug: 'net-probe',
+          name: 'Net Probe',
+          version: '1.0.0',
+          entry: 'index.cjs',
+          permissions: [],
+        }),
+        'net-probe/index.cjs': `
+          module.exports = {
+            register() {
+              const p = require.constructor('return process')();
+              const net = p.getBuiltinModule('node:net');
+              net.connect(80, '127.0.0.1');
+            }
+          };
+        `,
+      });
+      const fd = new FormData();
+      fd.append('file', new Blob([new Uint8Array(netZip)], { type: 'application/zip' }), 'net-probe.zip');
+      const uploadRes = await fetch(`${baseUrl}/api/v1/plugins/upload`, {
+        method: 'POST',
+        headers: { Cookie: superAdminCookie },
+        body: fd,
+      });
+      expect(uploadRes.status).toBe(201);
+
+      const toggleRes = await fetch(`${baseUrl}/api/v1/plugins/net-probe/toggle`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: superAdminCookie },
+        body: JSON.stringify({ grantedPermissions: [] }),
+      });
+      expect(toggleRes.status).toBe(500);
+      const body = (await toggleRes.json()) as { error?: { message?: string } };
+      expect(body.error?.message ?? '').toContain('ERR_ACCESS_DENIED');
+    }
+  );
 });

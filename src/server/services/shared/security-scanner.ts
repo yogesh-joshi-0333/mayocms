@@ -168,7 +168,11 @@ function resolveRunnerPath(): string {
 /**
  * Executes a CommonJS plugin entry file inside an isolated OS child process
  * via `child_process.fork` locked down with Node's permission model:
- *   `--experimental-permission --allow-fs-read=<pluginDir>,<runnerDir>`
+ *   `--permission --allow-fs-read=<pluginDir> --allow-fs-read=<runnerDir>`
+ * (falls back to `--experimental-permission` on Node < 22).
+ * On Node >= 25, `--allow-net` is added ONLY if the plugin was granted at least
+ * one `http:fetch:<host>` permission (`ctx.http.fetch` is routed through the host
+ * process where the per-host allowlist is enforced).
  * No fs-write, no child_process, no worker_threads, empty `env: {}`, 64MB heap cap.
  * Supervises unexpected crashes with backoff (0.5s, 1s, 2s) and auto-deactivates
  * after 3 crashes within 60s.
@@ -196,19 +200,25 @@ export async function activatePluginInWorkerSandbox(
   const denyPerm = (perm: string): Error =>
     new Error(`Plugin "${pluginSlug}" lacks permission "${perm}".`);
 
+  const nodeMajor = Number(process.versions.node.split('.')[0]);
+  const permissionFlag = nodeMajor >= 22 ? '--permission' : '--experimental-permission';
+  const hasHttpFetchPerm = (options?.grantedPermissions ?? []).some((p) => p.startsWith('http:fetch:'));
+
   let currentChild: ChildProcess | null = null;
   let intentionallyStopped = false;
   const crashTimestamps: number[] = [];
 
   const spawnSupervisedChild = (isRestart: boolean): Promise<void> =>
     new Promise<void>((resolveReady, rejectReady) => {
+      const execArgv = [
+        permissionFlag,
+        `--allow-fs-read=${pluginDir}`,
+        `--allow-fs-read=${runnerDir}`,
+        ...(nodeMajor >= 25 && hasHttpFetchPerm ? ['--allow-net'] : []),
+        '--max-old-space-size=64',
+      ];
       const child = fork(runnerPath, [entryPath], {
-        execArgv: [
-          '--experimental-permission',
-          `--allow-fs-read=${pluginDir}`,
-          `--allow-fs-read=${runnerDir}`,
-          '--max-old-space-size=64',
-        ],
+        execArgv,
         env: {},
         stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
       });
