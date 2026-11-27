@@ -14,6 +14,7 @@ import {
   type PublicPostDTO,
 } from '../../server/services/content/public-content-service';
 import { pluginEngine } from '../../server/services/plugins/plugin-engine';
+import { sanitizePluginHtml, stripAllTags } from '../../server/services/content/html-sanitizer';
 
 const settings = getPublicSiteSettings();
 const rawSlug = Astro.params.slug ?? '';
@@ -64,15 +65,28 @@ if (!singlePost && !archiveInfo && !isSearch) {
 await pluginEngine.hooks.emit('pre_get_posts', { path: Astro.url.pathname, isSearch });
 
 if (singlePost) {
+  const filteredTitle = stripAllTags(
+    await pluginEngine.filters.apply('the_title', singlePost.title, { post: singlePost })
+  );
+  const filteredExcerpt = singlePost.excerpt
+    ? stripAllTags(
+        await pluginEngine.filters.apply('the_excerpt', singlePost.excerpt, { post: singlePost })
+      )
+    : null;
+  const filteredContent = await pluginEngine.filters.apply(
+    'the_content',
+    singlePost.contentBlocks,
+    { post: singlePost }
+  );
   singlePost = {
     ...singlePost,
-    title: await pluginEngine.filters.apply('the_title', singlePost.title, { post: singlePost }),
-    excerpt: singlePost.excerpt
-      ? await pluginEngine.filters.apply('the_excerpt', singlePost.excerpt, { post: singlePost })
-      : null,
-    contentBlocks: await pluginEngine.filters.apply('the_content', singlePost.contentBlocks, {
-      post: singlePost,
-    }),
+    title: filteredTitle,
+    excerpt: filteredExcerpt,
+    contentBlocks: Array.isArray(filteredContent)
+      ? filteredContent
+      : typeof filteredContent === 'string'
+        ? [{ type: 'rawHtml', attrs: { html: sanitizePluginHtml(filteredContent) } }]
+        : singlePost.contentBlocks,
   };
 }
 ---

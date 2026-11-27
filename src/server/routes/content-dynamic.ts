@@ -27,6 +27,7 @@ import {
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
 import { deletePostFromFts, syncPostToFts } from '../services/content/search-service.js';
+import { sanitizePluginHtml, stripAllTags } from '../services/content/html-sanitizer.js';
 
 const CreatePostSchema = z.object({
   title: z.string().trim().min(1, 'Title is required').max(250),
@@ -425,7 +426,7 @@ export function contentDynamicRouter(): Router {
    * GET /api/v1/content/:postType/:id
    * Fetches a single post by ID (or slug).
    */
-  router.get('/:postType/:id', optionalAuth(), (req: Request, res: Response) => {
+  router.get('/:postType/:id', optionalAuth(), async (req: Request, res: Response) => {
     const postTypeSlug = String(req.params.postType);
     const idOrSlug = String(req.params.id);
     const { db } = getDatabase(getDbPath());
@@ -495,16 +496,42 @@ export function contentDynamicRouter(): Router {
       .where(eq(postTerms.postId, row.id))
       .all();
 
+    let finalTitle = row.title;
+    let finalExcerpt = row.excerpt;
+    let finalContentBlocks = JSON.parse(row.contentBlocks) as unknown[];
+
+    if (row.status === 'published') {
+      finalTitle = stripAllTags(
+        await pluginEngine.filters.apply('the_title', row.title, { post: row })
+      );
+      if (row.excerpt) {
+        finalExcerpt = stripAllTags(
+          await pluginEngine.filters.apply('the_excerpt', row.excerpt, { post: row })
+        );
+      }
+      const filteredContent = await pluginEngine.filters.apply(
+        'the_content',
+        finalContentBlocks,
+        { post: row }
+      );
+      if (typeof filteredContent === 'string') {
+        const cleanHtml = sanitizePluginHtml(filteredContent);
+        finalContentBlocks = [{ type: 'paragraph', content: [{ type: 'text', text: stripAllTags(cleanHtml) }] }];
+      } else if (Array.isArray(filteredContent)) {
+        finalContentBlocks = filteredContent;
+      }
+    }
+
     res.status(200).json({
       success: true,
       data: {
         post: {
           id: row.id,
           postTypeSlug: row.postTypeSlug,
-          title: row.title,
+          title: finalTitle,
           slug: row.slug,
-          excerpt: row.excerpt,
-          contentBlocks: JSON.parse(row.contentBlocks) as unknown[],
+          excerpt: finalExcerpt,
+          contentBlocks: finalContentBlocks,
           parentId: row.parentId,
           isSticky: row.isSticky,
           status: row.status,
