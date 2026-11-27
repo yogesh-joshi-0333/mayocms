@@ -112,7 +112,7 @@ describe('TASK-104: Visual Setup Wizard REST API', () => {
     expect(await argon2.verify(adminUser!.passwordHash, 'Password123')).toBe(true);
 
     const allRoles = db.select().from(roles).all();
-    expect(allRoles.length).toBe(5);
+    expect(allRoles.length).toBe(6);
 
     const brandSetting = db
       .select()

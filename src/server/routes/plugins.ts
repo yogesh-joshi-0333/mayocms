@@ -181,7 +181,7 @@ export function pluginsRouter(): Router {
             mountedPluginRouters.set(prefix, subRouter);
           });
         } else if (!nextState) {
-          deactivatePluginRuntime(slug, (prefix) => {
+          await deactivatePluginRuntime(slug, (prefix) => {
             mountedPluginRouters.delete(prefix);
           });
           if (target.manifest.apiPrefix) {
@@ -211,11 +211,11 @@ export function pluginsRouter(): Router {
   router.delete(
     '/:slug',
     requirePermission('plugins:manage'),
-    (req: Request, res: Response, next: NextFunction) => {
+    async (req: Request, res: Response, next: NextFunction) => {
       try {
         const { db } = getDatabase(getDbPath());
         const slug = String(req.params.slug);
-        deactivatePluginRuntime(slug, (prefix) => {
+        await deactivatePluginRuntime(slug, (prefix) => {
           mountedPluginRouters.delete(prefix);
         });
         deleteCustomPlugin(db, slug, getBaseDir());

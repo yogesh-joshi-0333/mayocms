@@ -1,0 +1,180 @@
+/**
+ * @module services/shared/plugin-runner.cjs
+ * @description Isolated OS child-process runner for third-party plugins.
+ * Launched via `child_process.fork` with Node's permission model:
+ *   --experimental-permission --allow-fs-read=<pluginDir>,<runnerDir>
+ *
+ * Security note (Node.js 20.x):
+ * Node 20's permission model restricts filesystem reads/writes, child_process,
+ * worker_threads, and native addons, but does NOT support restricting outbound
+ * network sockets (no --allow-net flag exists in Node 20).
+ */
+
+const entryPath = process.argv[2];
+if (!entryPath) {
+  process.send({ type: 'init_error', error: 'Missing plugin entryPath argument.' });
+  process.exit(1);
+}
+
+const actionHandlers = new Map();
+const filterHandlers = new Map();
+const routeHandlers = [];
+
+const ctx = Object.freeze({
+  hooks: Object.freeze({
+    on: (action, handler) => {
+      const list = actionHandlers.get(action) || [];
+      list.push(handler);
+      actionHandlers.set(action, list);
+      process.send({ type: 'register_hook', action });
+    },
+  }),
+  filters: Object.freeze({
+    on: (name, handler) => {
+      const list = filterHandlers.get(name) || [];
+      list.push(handler);
+      filterHandlers.set(name, list);
+      process.send({ type: 'register_filter', name });
+    },
+  }),
+  createRouter: () => {
+    const routes = [];
+    const registerRoute = (method, path, handler) => {
+      const idx = routeHandlers.length;
+      routeHandlers.push(handler);
+      routes.push({ method, path, idx });
+    };
+    return {
+      _routes: routes,
+      get: (p, h) => registerRoute('get', p, h),
+      post: (p, h) => registerRoute('post', p, h),
+      put: (p, h) => registerRoute('put', p, h),
+      patch: (p, h) => registerRoute('patch', p, h),
+      delete: (p, h) => registerRoute('delete', p, h),
+    };
+  },
+  mountApiRouter: (prefix, router) => {
+    process.send({
+      type: 'mount_router',
+      prefix,
+      routes: router && Array.isArray(router._routes) ? router._routes : [],
+    });
+  },
+});
+
+(async () => {
+  try {
+    const fs = require('node:fs');
+    const vm = require('node:vm');
+    const { createRequire } = require('node:module');
+    const SAFE_MODULES = new Set(['crypto', 'node:crypto', 'url', 'node:url', 'querystring', 'node:querystring']);
+    const hostRequire = createRequire(entryPath);
+    const sandboxRequire = (specifier) => {
+      if (!SAFE_MODULES.has(specifier)) {
+        throw new Error('Sandbox Security Violation: module "' + specifier + '" is blocked.');
+      }
+      return hostRequire(specifier);
+    };
+
+    const code = fs.readFileSync(entryPath, 'utf8');
+    const moduleObj = { exports: {} };
+    const sandbox = Object.assign(Object.create(null), {
+      module: moduleObj,
+      exports: moduleObj.exports,
+      require: sandboxRequire,
+      console: Object.freeze({
+        log: (...a) => console.log('[plugin]', ...a),
+        warn: (...a) => console.warn('[plugin]', ...a),
+        error: (...a) => console.error('[plugin]', ...a),
+      }),
+    });
+    const context = vm.createContext(sandbox, { codeGeneration: { strings: false, wasm: false } });
+    const script = new vm.Script('(function(exports, require, module) {\n' + code + '\n})', {
+      filename: entryPath,
+    });
+    const fn = script.runInContext(context, { timeout: 1000 });
+    fn(moduleObj.exports, sandboxRequire, moduleObj);
+
+    const mod = moduleObj.exports;
+    if (mod && typeof mod.register === 'function') {
+      await mod.register(ctx);
+    }
+    process.send({ type: 'ready' });
+  } catch (err) {
+    process.send({
+      type: 'init_error',
+      error: err && err.message ? err.message : String(err),
+    });
+    process.exit(1);
+  }
+})();
+
+process.on('message', async (msg) => {
+  if (!msg || typeof msg !== 'object') return;
+  try {
+    if (msg.type === 'emit_hook') {
+      for (const h of actionHandlers.get(msg.action) || []) {
+        await h(msg.payload);
+      }
+      process.send({ type: 'rpc_res', id: msg.id, result: null });
+    } else if (msg.type === 'apply_filter') {
+      let val = msg.value;
+      for (const h of filterHandlers.get(msg.name) || []) {
+        val = await h(val, msg.context);
+      }
+      process.send({ type: 'rpc_res', id: msg.id, result: val });
+    } else if (msg.type === 'http_req') {
+      const handler = routeHandlers[msg.idx];
+      if (!handler) {
+        process.send({
+          type: 'rpc_res',
+          id: msg.id,
+          result: { status: 404, body: { error: 'Not found' } },
+        });
+        return;
+      }
+      let sent = false;
+      let statusCode = 200;
+      const res = {
+        status(code) {
+          statusCode = code;
+          return res;
+        },
+        json(data) {
+          if (!sent) {
+            sent = true;
+            process.send({
+              type: 'rpc_res',
+              id: msg.id,
+              result: { status: statusCode, body: data },
+            });
+          }
+        },
+        send(data) {
+          if (!sent) {
+            sent = true;
+            process.send({
+              type: 'rpc_res',
+              id: msg.id,
+              result: { status: statusCode, body: data },
+            });
+          }
+        },
+      };
+      await handler(msg.req, res);
+      if (!sent) {
+        process.send({
+          type: 'rpc_res',
+          id: msg.id,
+          result: { status: statusCode, body: null },
+        });
+      }
+    }
+  } catch (err) {
+    process.send({
+      type: 'rpc_res',
+      id: msg.id,
+      error: err && err.message ? err.message : String(err),
+    });
+  }
+});

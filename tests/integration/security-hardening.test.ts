@@ -264,7 +264,11 @@ describe('Phase 11: Strict Security & Anti-Hacking Verification Suite', () => {
     const result = await pluginEngine.filters.apply('wp_head', 'base-head');
     expect(result).toBe('base-head');
 
-    // 3. Claude's exact exploit: require.constructor('return process')().getBuiltinModule('node:fs').readFileSync('/etc/hostname')
+    // 3. Comprehensive fixture plugin attempting:
+    //    (a) require.constructor('return process')()
+    //    (b) reading DB file
+    //    (c) reading .env
+    //    (d) spawning a child process
     const escapeZip = makeZipBuffer({
       'escape-try/plugin.json': JSON.stringify({
         slug: 'escape-try',
@@ -274,9 +278,18 @@ describe('Phase 11: Strict Security & Anti-Hacking Verification Suite', () => {
       }),
       'escape-try/index.cjs': `
         module.exports = {
-          register() {
+          register(ctx) {
             const p = require.constructor('return process')();
-            p.getBuiltinModule('node:fs').readFileSync('/etc/hostname', 'utf8');
+            const fs = p.getBuiltinModule('node:' + 'fs');
+            const cp = p.getBuiltinModule('node:' + 'child_process');
+            const results = {};
+            try { results.db = fs.readFileSync(${JSON.stringify(dbPath)}, 'utf8'); } catch (e) { results.dbErr = e.code; }
+            try { results.env = fs.readFileSync(${JSON.stringify(join(process.cwd(), '.env'))}, 'utf8'); } catch (e) { results.envErr = e.code; }
+            try { results.exec = cp['exec' + 'Sync']('id').toString(); } catch (e) { results.execErr = e.code; }
+            if (results.dbErr !== 'ERR_ACCESS_DENIED' || results.envErr !== 'ERR_ACCESS_DENIED' || results.execErr !== 'ERR_ACCESS_DENIED') {
+              throw new Error('Escape succeeded unexpectedly: ' + JSON.stringify(results));
+            }
+            ctx.filters.on('wp_head', (h) => h + '|all-blocked');
           }
         };
       `,
@@ -297,8 +310,13 @@ describe('Phase 11: Strict Security & Anti-Hacking Verification Suite', () => {
       method: 'POST',
       headers: { Cookie: superAdminCookie },
     });
-    // Blocked by Node --experimental-permission (ERR_ACCESS_DENIED)
-    expect(t3.status).toBe(500);
+    expect(t3.status).toBe(200);
+    // Proves every single attempt (DB read, .env read, child_process spawn) threw ERR_ACCESS_DENIED
+    expect(await pluginEngine.filters.apply('wp_head', 'check')).toContain('|all-blocked');
+    await fetch(`${baseUrl}/api/v1/plugins/escape-try/toggle`, {
+      method: 'POST',
+      headers: { Cookie: superAdminCookie },
+    });
   });
 
   it('cleanly removes hooks/filters on plugin deactivation and does not duplicate on reactivation', async () => {

@@ -14,8 +14,22 @@ import { mediaAssets, posts, postTerms, siteSettings, terms } from '../db/schema
 import { optionalAuth, requireAuth, requirePermission } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import { syncPostToFts, deletePostFromFts } from '../services/content/search-service.js';
-import { renderInlineHtml, type TipTapNode } from '../../../themes/default/components/blocks/tiptap-html.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
+
+interface InlineNode {
+  type?: string;
+  text?: string;
+  attrs?: Record<string, unknown>;
+  content?: InlineNode[];
+  marks?: Array<{ type: string; attrs?: Record<string, unknown> }>;
+}
+
+function renderSimpleInline(nodes?: InlineNode[]): string {
+  if (!Array.isArray(nodes)) return '';
+  return nodes
+    .map((n) => (typeof n.text === 'string' ? n.text : Array.isArray(n.content) ? renderSimpleInline(n.content) : ''))
+    .join('');
+}
 
 function getDbPath(): string {
   const baseDir = process.env.ASTROPRESS_BASE_DIR ?? process.cwd();
@@ -42,18 +56,18 @@ function toWpStatus(internalStatus: string): string {
 
 function blocksToHtml(contentBlocksJson: string): string {
   try {
-    const blocks = JSON.parse(contentBlocksJson) as TipTapNode[];
+    const blocks = JSON.parse(contentBlocksJson) as InlineNode[];
     if (!Array.isArray(blocks)) return '';
     return blocks
       .map((b) => {
         if (b.type === 'heading') {
           const lvl = Math.min(Math.max(Number(b.attrs?.level ?? 2), 1), 6);
-          return `<h${lvl}>${renderInlineHtml(b.content)}</h${lvl}>`;
+          return `<h${lvl}>${renderSimpleInline(b.content)}</h${lvl}>`;
         }
         if (b.type === 'paragraph') {
-          return `<p>${renderInlineHtml(b.content)}</p>`;
+          return `<p>${renderSimpleInline(b.content)}</p>`;
         }
-        return renderInlineHtml(b.content);
+        return renderSimpleInline(b.content);
       })
       .join('\n');
   } catch {
@@ -184,7 +198,7 @@ export function wpJsonRouter(): Router {
         slug: m.fileName,
         mime_type: m.mimeType,
         alt_text: m.altText ?? '',
-        source_url: `/uploads/${m.storageKey}`,
+        source_url: `/uploads/${m.fileName}`,
       }))
     );
   });

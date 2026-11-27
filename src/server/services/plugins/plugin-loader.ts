@@ -15,7 +15,7 @@ import { Router } from 'express';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { AstroPressDB } from '../../db/client.js';
-import { plugins } from '../../db/schema.js';
+import { plugins, siteSettings } from '../../db/schema.js';
 import { extractPackageZip } from '../shared/zip-utils.js';
 import {
   activatePluginInWorkerSandbox,
@@ -258,14 +258,18 @@ export function deleteCustomPlugin(
   db.delete(plugins).where(eq(plugins.slug, slug)).run();
 }
 
-export function deactivatePluginRuntime(
+export function getPluginProcessPid(slug: string): number | undefined {
+  return activePluginWorkers.get(slug)?.getPid();
+}
+
+export async function deactivatePluginRuntime(
   slug: string,
   unmountApiPrefix?: (prefix: string) => void
-): void {
+): Promise<void> {
   pluginEngine.removeByPluginSlug(slug);
   const handle = activePluginWorkers.get(slug);
   if (handle) {
-    handle.terminate();
+    await handle.terminate();
     activePluginWorkers.delete(slug);
   }
   const prefixes = mountedPrefixesBySlug.get(slug);
@@ -282,7 +286,7 @@ export async function activatePluginRuntime(
   plugin: DiscoveredPlugin,
   mountApiRouter: (prefix: string, router: Router) => void
 ): Promise<void> {
-  deactivatePluginRuntime(plugin.manifest.slug);
+  await deactivatePluginRuntime(plugin.manifest.slug);
   const entryTs = join(plugin.directory, plugin.manifest.entry);
   const entryJs = entryTs.replace(/\.ts$/, '.js');
   const resolvedEntry = existsSync(entryTs) ? entryTs : existsSync(entryJs) ? entryJs : null;
@@ -316,7 +320,34 @@ export async function activatePluginRuntime(
       plugin.manifest.slug,
       pluginEngine.hooks,
       pluginEngine.filters,
-      trackedMount
+      trackedMount,
+      {
+        pluginDir: plugin.directory,
+        onCrashAutoDeactivate: (slug, reason) => {
+          db.update(plugins).set({ isActive: false }).where(eq(plugins.slug, slug)).run();
+          const nowIso = new Date().toISOString();
+          const existing = db
+            .select()
+            .from(siteSettings)
+            .where(eq(siteSettings.key, 'plugin_notices'))
+            .get();
+          const notices = existing ? (JSON.parse(existing.value) as Array<Record<string, unknown>>) : [];
+          notices.push({ slug, message: reason, createdAt: nowIso });
+          db.insert(siteSettings)
+            .values({
+              key: 'plugin_notices',
+              value: JSON.stringify(notices.slice(-20)),
+              isPublic: false,
+              updatedAt: nowIso,
+            })
+            .onConflictDoUpdate({
+              target: siteSettings.key,
+              set: { value: JSON.stringify(notices.slice(-20)), updatedAt: nowIso },
+            })
+            .run();
+          void deactivatePluginRuntime(slug);
+        },
+      }
     );
     activePluginWorkers.set(plugin.manifest.slug, worker);
     return;
