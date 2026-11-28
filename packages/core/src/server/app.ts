@@ -60,6 +60,8 @@ export async function createApp(config: AppConfig): Promise<Express> {
           fontSrc: ["'self'"],
           objectSrc: ["'none'"],
           frameAncestors: ["'none'"],
+          // Helmet adds this by default; on plain-HTTP installs it rewrites every request to https:// and breaks the site.
+          upgradeInsecureRequests: null,
         },
       },
     })

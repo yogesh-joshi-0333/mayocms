@@ -129,14 +129,14 @@ const approvedComments = getApprovedCommentsForPost(post.id);
     </form>
   </section>
 
-  <script is:inline>
-    document.querySelectorAll('form[data-ap-comment-form]').forEach((el) => {
+  <script>
+    document.querySelectorAll<HTMLFormElement>('form[data-ap-comment-form]').forEach((el) => {
       if (el.dataset.bound === '1') return;
       el.dataset.bound = '1';
       el.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const postId = el.getAttribute('data-ap-comment-form');
-        const statusEl = el.querySelector('[data-ap-comment-status]');
+        const postId = el.getAttribute('data-ap-comment-form') ?? '';
+        const statusEl = el.querySelector<HTMLElement>('[data-ap-comment-status]');
         const data = Object.fromEntries(new FormData(el).entries());
         data.postId = postId;
 
