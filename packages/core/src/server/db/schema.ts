@@ -214,6 +214,8 @@ export const posts = sqliteTable(
     seoTitle: text('seo_title'),
     seoDescription: text('seo_description'),
     parentId: text('parent_id'),
+    locale: text('locale').notNull().default('en'),
+    translationGroupId: text('translation_group_id'),
     createdAt: text('created_at')
       .notNull()
       .default(sql`CURRENT_TIMESTAMP`),
@@ -227,6 +229,8 @@ export const posts = sqliteTable(
     index('idx_posts_status').on(table.status),
     index('idx_posts_author').on(table.authorId),
     index('idx_posts_published_at').on(table.publishedAt),
+    index('idx_posts_locale').on(table.locale),
+    index('idx_posts_translation_group').on(table.translationGroupId),
   ]
 );
 

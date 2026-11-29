@@ -8,5 +8,6 @@
   "0006_heavy_steve_rogers.sql": "ef2307bda2b849895454340ac9d48d5c25ea1eb8afefde019d342edd2b3d1f29",
   "0007_shiny_dormammu.sql": "c9e71694eea7f9bbbdca6459b260af14b65128fb81a74bc3bc12b0915c50b50b",
   "0008_rare_doctor_doom.sql": "82310710927a45b3fe9da7d2c3edfdb70aeb35ff2324cb0cb64ec818930bde77",
-  "0009_hard_the_executioner.sql": "731cc56c9cbcfb1b2b3e08460cd473f428dc9c032f7b22bfbe2721345db721bb"
+  "0009_hard_the_executioner.sql": "731cc56c9cbcfb1b2b3e08460cd473f428dc9c032f7b22bfbe2721345db721bb",
+  "0010_needy_millenium_guard.sql": "64e4dea03a6014a76b13406ab6c6bf211977710b5f82ccebdf7e3f301bcfd893"
 }
