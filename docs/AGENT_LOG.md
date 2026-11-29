@@ -98,8 +98,29 @@ Shared log for every agent (human or AI) working on Mayo.
 
 ### Open / pending
 - **ESLint 9 setup** (`eslint.config.js` + `typescript-eslint` + `eslint-plugin-astro` — awaiting owner approval to add devDependencies).
-- **ESLint 9 setup** (`eslint.config.js` + `typescript-eslint` + `eslint-plugin-astro` — awaiting owner approval to add devDependencies).
 - **`npm audit`** major upgrades (Astro 5→7, `@astrojs/node`→11, Vitest→5, Zod→4).
 - **Product decision:** `Header.astro` uses `settings.brandName` (admin dashboard identity) vs `siteTitle`.
 - **Packaging:** Test `create-mayo` + `mayocms` locally with `npm pack` before release.
-- **Root untracked files:** `mayocms.zip` and empty `PostgreSQL adapter for larger installati.md` are still untracked in the repo root.
+- **Root untracked files:** `mayocms.zip` is still untracked in the repo root.
+
+---
+
+## 2026-11-29 — Antigravity, branch `feat/db-backup-restore` (Feature 1)
+
+### What was done
+- Merged `fix/windows-node26-test-suite` (`5dbf5f3`) into `main` (`292c7a8`) and pushed `main`.
+- Implemented **Feature 1: Automated Database Backup & Restoration** from `docs/planning/implementation/v1-roadmap.md`:
+  - `packages/core/src/server/services/db/backup-service.ts`: online SQLite backup (`sqlite.backup()`), `PRAGMA integrity_check` + schema verification, retention pruning, rollback-safe restore (`pre-restore-*.db` safety backup), and `startBackupScheduler()`.
+  - `packages/core/src/server/routes/tools.ts`: `GET/POST /api/v1/tools/backups`, `GET /api/v1/tools/backups/:fileName/download`, `POST /api/v1/tools/backups/:fileName/restore`, `DELETE /api/v1/tools/backups/:fileName` (all guarded by `settings:manage`).
+  - `packages/core/src/server/server.ts`: wired `startBackupScheduler()` and graceful shutdown.
+  - `packages/core/src/server/cli.ts`: added `backup:create`, `backup:list`, and `backup:restore <fileName>`.
+  - `packages/core/src/admin/views/ToolsView.tsx`: added Database Backups & Restore UI card.
+  - `packages/core/tests/integration/db-backup-restore.test.ts`: integration tests for RBAC, online backup, download, restore round-trip, retention pruning, path traversal/corrupt DB rejection, and CLI commands.
+
+### Verification
+- `npm run build`: passed.
+- `npm run typecheck`: passed (0 errors, 0 warnings, 0 hints).
+- `npm run test:coverage`: passed (28 test files including `db-backup-restore.test.ts`; `backup-service.ts` 75.8% statements / 90.9% functions; `tools.ts` 79.06% statements / 100% functions).
+
+### Open / pending
+- Next feature in `docs/planning/implementation/v1-roadmap.md`: **Feature 2: Background Job Infrastructure (Image Processing & Scheduled Tasks)**.
