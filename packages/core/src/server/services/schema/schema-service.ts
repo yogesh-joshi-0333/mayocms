@@ -9,6 +9,7 @@
 import { randomUUID } from 'node:crypto';
 import { asc, eq } from 'drizzle-orm';
 import type { MayoDB } from '../../db/client.js';
+import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import {
   customFieldDefinitions,
   customPostTypes,
@@ -49,18 +50,20 @@ const RESERVED_SLUGS = new Set([
 
 const BUILTIN_POST_TYPES = new Set(['post', 'page']);
 
-export function listPostTypes(db: MayoDB): CustomPostTypeWithFields[] {
-  const types = db
-    .select()
-    .from(customPostTypes)
-    .orderBy(asc(customPostTypes.menuPosition), asc(customPostTypes.singularName))
-    .all();
+export async function listPostTypes(db: MayoDB): Promise<CustomPostTypeWithFields[]> {
+  const types = await execAll(
+    db
+      .select()
+      .from(customPostTypes)
+      .orderBy(asc(customPostTypes.menuPosition), asc(customPostTypes.singularName))
+  );
 
-  const allFields = db
-    .select()
-    .from(customFieldDefinitions)
-    .orderBy(asc(customFieldDefinitions.sortOrder))
-    .all();
+  const allFields = await execAll(
+    db
+      .select()
+      .from(customFieldDefinitions)
+      .orderBy(asc(customFieldDefinitions.sortOrder))
+  );
 
   const fieldsByType = new Map<string, CustomFieldDefinitionRow[]>();
   for (const field of allFields) {
@@ -75,24 +78,25 @@ export function listPostTypes(db: MayoDB): CustomPostTypeWithFields[] {
   }));
 }
 
-export function getPostTypeBySlug(
+export async function getPostTypeBySlug(
   db: MayoDB,
   slug: string
-): CustomPostTypeWithFields | null {
-  const cpt = db.select().from(customPostTypes).where(eq(customPostTypes.slug, slug)).get();
+): Promise<CustomPostTypeWithFields | null> {
+  const cpt = await execGet(db.select().from(customPostTypes).where(eq(customPostTypes.slug, slug)));
   if (!cpt) return null;
 
-  const fields = db
-    .select()
-    .from(customFieldDefinitions)
-    .where(eq(customFieldDefinitions.postTypeId, cpt.id))
-    .orderBy(asc(customFieldDefinitions.sortOrder))
-    .all();
+  const fields = await execAll(
+    db
+      .select()
+      .from(customFieldDefinitions)
+      .where(eq(customFieldDefinitions.postTypeId, cpt.id))
+      .orderBy(asc(customFieldDefinitions.sortOrder))
+  );
 
   return { ...cpt, fields };
 }
 
-export function registerPostType(
+export async function registerPostType(
   db: MayoDB,
   input: {
     slug: string;
@@ -107,7 +111,7 @@ export function registerPostType(
     supportsExcerpt?: boolean;
     supportsCustomFields?: boolean;
   }
-): CustomPostTypeWithFields {
+): Promise<CustomPostTypeWithFields> {
   const slug = input.slug.trim().toLowerCase();
   if (RESERVED_SLUGS.has(slug)) {
     throw new SchemaError(
@@ -117,7 +121,7 @@ export function registerPostType(
     );
   }
 
-  const existing = db.select().from(customPostTypes).where(eq(customPostTypes.slug, slug)).get();
+  const existing = await execGet(db.select().from(customPostTypes).where(eq(customPostTypes.slug, slug)));
   if (existing) {
     throw new SchemaError(
       'POST_TYPE_ALREADY_EXISTS',
@@ -129,8 +133,8 @@ export function registerPostType(
   const id = randomUUID();
   const nowIso = new Date().toISOString();
 
-  db.insert(customPostTypes)
-    .values({
+  await execRun(
+    db.insert(customPostTypes).values({
       id,
       slug,
       singularName: input.singularName.trim(),
@@ -145,13 +149,13 @@ export function registerPostType(
       supportsCustomFields: input.supportsCustomFields ?? true,
       createdAt: nowIso,
     })
-    .run();
+  );
 
-  return getPostTypeBySlug(db, slug)!;
+  return (await getPostTypeBySlug(db, slug))!;
 }
 
-export function deletePostType(db: MayoDB, id: string): void {
-  const existing = db.select().from(customPostTypes).where(eq(customPostTypes.id, id)).get();
+export async function deletePostType(db: MayoDB, id: string): Promise<void> {
+  const existing = await execGet(db.select().from(customPostTypes).where(eq(customPostTypes.id, id)));
   if (!existing) {
     throw new SchemaError('POST_TYPE_NOT_FOUND', 'Post type not found.', 404);
   }
@@ -163,10 +167,10 @@ export function deletePostType(db: MayoDB, id: string): void {
     );
   }
 
-  db.delete(customPostTypes).where(eq(customPostTypes.id, id)).run();
+  await execRun(db.delete(customPostTypes).where(eq(customPostTypes.id, id)));
 }
 
-export function addCustomField(
+export async function addCustomField(
   db: MayoDB,
   postTypeId: string,
   input: {
@@ -178,17 +182,18 @@ export function addCustomField(
     defaultValue?: string;
     sortOrder?: number;
   }
-): CustomFieldDefinitionRow {
-  const cpt = db.select().from(customPostTypes).where(eq(customPostTypes.id, postTypeId)).get();
+): Promise<CustomFieldDefinitionRow> {
+  const cpt = await execGet(db.select().from(customPostTypes).where(eq(customPostTypes.id, postTypeId)));
   if (!cpt) {
     throw new SchemaError('POST_TYPE_NOT_FOUND', 'Post type not found.', 404);
   }
 
-  const existingFields = db
-    .select()
-    .from(customFieldDefinitions)
-    .where(eq(customFieldDefinitions.postTypeId, postTypeId))
-    .all();
+  const existingFields = await execAll(
+    db
+      .select()
+      .from(customFieldDefinitions)
+      .where(eq(customFieldDefinitions.postTypeId, postTypeId))
+  );
 
   if (existingFields.some((f) => f.fieldKey === input.fieldKey)) {
     throw new SchemaError(
@@ -205,8 +210,8 @@ export function addCustomField(
       ? JSON.stringify(input.options)
       : null;
 
-  db.insert(customFieldDefinitions)
-    .values({
+  await execRun(
+    db.insert(customFieldDefinitions).values({
       id,
       postTypeId,
       fieldKey: input.fieldKey.trim(),
@@ -217,23 +222,19 @@ export function addCustomField(
       defaultValue: input.defaultValue ?? null,
       sortOrder: input.sortOrder ?? existingFields.length,
     })
-    .run();
+  );
 
-  return db
-    .select()
-    .from(customFieldDefinitions)
-    .where(eq(customFieldDefinitions.id, id))
-    .get()!;
+  return (await execGet(
+    db.select().from(customFieldDefinitions).where(eq(customFieldDefinitions.id, id))
+  ))!;
 }
 
-export function deleteCustomField(db: MayoDB, fieldId: string): void {
-  const existing = db
-    .select()
-    .from(customFieldDefinitions)
-    .where(eq(customFieldDefinitions.id, fieldId))
-    .get();
+export async function deleteCustomField(db: MayoDB, fieldId: string): Promise<void> {
+  const existing = await execGet(
+    db.select().from(customFieldDefinitions).where(eq(customFieldDefinitions.id, fieldId))
+  );
   if (!existing) {
     throw new SchemaError('FIELD_NOT_FOUND', 'Custom field definition not found.', 404);
   }
-  db.delete(customFieldDefinitions).where(eq(customFieldDefinitions.id, fieldId)).run();
+  await execRun(db.delete(customFieldDefinitions).where(eq(customFieldDefinitions.id, fieldId)));
 }

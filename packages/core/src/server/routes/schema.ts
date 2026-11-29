@@ -82,41 +82,49 @@ export function schemaRouter(): Router {
   /**
    * GET /api/v1/schema/post-types
    */
-  router.get('/post-types', requirePermission('posts:read'), (_req: Request, res: Response) => {
-    const { db } = getDatabase(getDbPath());
-    const items = listPostTypes(db);
+  router.get('/post-types', requirePermission('posts:read'), async (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { db } = getDatabase(getDbPath());
+      const items = await listPostTypes(db);
 
-    res.status(200).json({
-      success: true,
-      data: { items },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
-    });
+      res.status(200).json({
+        success: true,
+        data: { items },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+    } catch (err) {
+      next(err);
+    }
   });
 
   /**
    * GET /api/v1/schema/post-types/:slug
    */
-  router.get('/post-types/:slug', requirePermission('posts:read'), (req: Request, res: Response) => {
-    const { db } = getDatabase(getDbPath());
-    const cpt = getPostTypeBySlug(db, String(req.params.slug));
-    if (!cpt) {
-      res.status(404).json({
-        success: false,
-        error: {
-          code: 'POST_TYPE_NOT_FOUND',
-          message: `Post type '${String(req.params.slug)}' not found.`,
-          httpStatus: 404,
-        },
+  router.get('/post-types/:slug', requirePermission('posts:read'), async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { db } = getDatabase(getDbPath());
+      const cpt = await getPostTypeBySlug(db, String(req.params.slug));
+      if (!cpt) {
+        res.status(404).json({
+          success: false,
+          error: {
+            code: 'POST_TYPE_NOT_FOUND',
+            message: `Post type '${String(req.params.slug)}' not found.`,
+            httpStatus: 404,
+          },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+
+      res.status(200).json({
+        success: true,
+        data: { postType: cpt },
         meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
       });
-      return;
+    } catch (err) {
+      next(err);
     }
-
-    res.status(200).json({
-      success: true,
-      data: { postType: cpt },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
-    });
   });
 
   /**
@@ -125,7 +133,7 @@ export function schemaRouter(): Router {
   router.post(
     '/post-types',
     requirePermission('schema:manage'),
-    (req: Request, res: Response, next: NextFunction) => {
+    async (req: Request, res: Response, next: NextFunction) => {
       const parsed = CreatePostTypeSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({
@@ -146,7 +154,7 @@ export function schemaRouter(): Router {
 
       try {
         const { db } = getDatabase(getDbPath());
-        const postType = registerPostType(db, parsed.data);
+        const postType = await registerPostType(db, parsed.data);
         res.status(201).json({
           success: true,
           data: { postType },
@@ -164,11 +172,11 @@ export function schemaRouter(): Router {
   router.delete(
     '/post-types/:id',
     requirePermission('schema:manage'),
-    (req: Request, res: Response, next: NextFunction) => {
+    async (req: Request, res: Response, next: NextFunction) => {
       try {
         const { db } = getDatabase(getDbPath());
         const id = String(req.params.id);
-        deletePostType(db, id);
+        await deletePostType(db, id);
         res.status(200).json({
           success: true,
           data: { deletedId: id },
@@ -186,7 +194,7 @@ export function schemaRouter(): Router {
   router.post(
     '/post-types/:id/fields',
     requirePermission('schema:manage'),
-    (req: Request, res: Response, next: NextFunction) => {
+    async (req: Request, res: Response, next: NextFunction) => {
       const parsed = CreateFieldSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({
@@ -207,7 +215,7 @@ export function schemaRouter(): Router {
 
       try {
         const { db } = getDatabase(getDbPath());
-        const field = addCustomField(db, String(req.params.id), parsed.data);
+        const field = await addCustomField(db, String(req.params.id), parsed.data);
         res.status(201).json({
           success: true,
           data: { field },
@@ -225,11 +233,11 @@ export function schemaRouter(): Router {
   router.delete(
     '/fields/:fieldId',
     requirePermission('schema:manage'),
-    (req: Request, res: Response, next: NextFunction) => {
+    async (req: Request, res: Response, next: NextFunction) => {
       try {
         const { db } = getDatabase(getDbPath());
         const fieldId = String(req.params.fieldId);
-        deleteCustomField(db, fieldId);
+        await deleteCustomField(db, fieldId);
         res.status(200).json({
           success: true,
           data: { deletedId: fieldId },

@@ -9,6 +9,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq } from 'drizzle-orm';
 import type { MayoDB } from '../../db/client.js';
+import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import { postRevisions, users, type PostRevisionRow } from '../../db/schema.js';
 
 export interface PostRevisionSummary {
@@ -26,7 +27,7 @@ export interface PostRevisionSummary {
 /**
  * Archives a snapshot of a post's title and contentBlocks into post_revisions.
  */
-export function archivePostRevision(
+export async function archivePostRevision(
   db: MayoDB,
   params: {
     postId: string;
@@ -34,12 +35,12 @@ export function archivePostRevision(
     title: string;
     contentBlocksJson: string;
   }
-): PostRevisionRow {
+): Promise<PostRevisionRow> {
   const id = randomUUID();
   const nowIso = new Date().toISOString();
 
-  db.insert(postRevisions)
-    .values({
+  await execRun(
+    db.insert(postRevisions).values({
       id,
       postId: params.postId,
       authorId: params.authorId,
@@ -47,33 +48,34 @@ export function archivePostRevision(
       contentBlocks: params.contentBlocksJson,
       createdAt: nowIso,
     })
-    .run();
+  );
 
-  return db.select().from(postRevisions).where(eq(postRevisions.id, id)).get()!;
+  return (await execGet(db.select().from(postRevisions).where(eq(postRevisions.id, id))))!;
 }
 
 /**
  * Lists all archived revisions for a given post, newest first.
  */
-export function listPostRevisions(
+export async function listPostRevisions(
   db: MayoDB,
   postId: string
-): PostRevisionSummary[] {
-  const rows = db
-    .select({
-      id: postRevisions.id,
-      postId: postRevisions.postId,
-      title: postRevisions.title,
-      contentBlocks: postRevisions.contentBlocks,
-      createdAt: postRevisions.createdAt,
-      authorId: users.id,
-      authorName: users.displayName,
-    })
-    .from(postRevisions)
-    .innerJoin(users, eq(postRevisions.authorId, users.id))
-    .where(eq(postRevisions.postId, postId))
-    .orderBy(desc(postRevisions.createdAt))
-    .all();
+): Promise<PostRevisionSummary[]> {
+  const rows = await execAll(
+    db
+      .select({
+        id: postRevisions.id,
+        postId: postRevisions.postId,
+        title: postRevisions.title,
+        contentBlocks: postRevisions.contentBlocks,
+        createdAt: postRevisions.createdAt,
+        authorId: users.id,
+        authorName: users.displayName,
+      })
+      .from(postRevisions)
+      .innerJoin(users, eq(postRevisions.authorId, users.id))
+      .where(eq(postRevisions.postId, postId))
+      .orderBy(desc(postRevisions.createdAt))
+  );
 
   return rows.map((r) => ({
     id: r.id,
@@ -91,16 +93,17 @@ export function listPostRevisions(
 /**
  * Retrieves a specific revision for restoration.
  */
-export function getPostRevision(
+export async function getPostRevision(
   db: MayoDB,
   postId: string,
   revisionId: string
-): PostRevisionRow | null {
+): Promise<PostRevisionRow | null> {
   return (
-    db
-      .select()
-      .from(postRevisions)
-      .where(and(eq(postRevisions.id, revisionId), eq(postRevisions.postId, postId)))
-      .get() ?? null
+    (await execGet(
+      db
+        .select()
+        .from(postRevisions)
+        .where(and(eq(postRevisions.id, revisionId), eq(postRevisions.postId, postId)))
+    )) ?? null
   );
 }

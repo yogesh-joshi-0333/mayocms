@@ -245,9 +245,9 @@ export async function createApp(config: AppConfig): Promise<Express> {
     res.type('text/plain').send(`User-agent: *\nAllow: /\nSitemap: ${siteUrl}/sitemap.xml\n`);
   });
 
-  app.get('/sitemap.xml', (_req: Request, res: Response) => {
+  app.get('/sitemap.xml', async (_req: Request, res: Response) => {
     const siteUrl = env.SITE_URL.replace(/\/+$/, '');
-    const items = getPublishedPosts(undefined, 500);
+    const items = await getPublishedPosts(undefined, 500);
     const urls = [
       `<url><loc>${siteUrl}/</loc></url>`,
       ...items.map((p) => {

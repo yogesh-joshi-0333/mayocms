@@ -5,8 +5,8 @@ import {
   getPublishedPosts,
 } from '../../server/services/content/public-content-service';
 
-const settings = getPublicSiteSettings();
-const recentPosts = getPublishedPosts(undefined, 12);
+const settings = await getPublicSiteSettings();
+const recentPosts = await getPublishedPosts(undefined, 12);
 ---
 
 <HomeTemplate settings={settings} recentPosts={recentPosts} />
