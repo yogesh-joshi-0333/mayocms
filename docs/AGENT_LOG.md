@@ -220,3 +220,22 @@ Shared log for every agent (human or AI) working on Mayo.
 
 ### Open / pending
 - Next feature in `docs/planning/implementation/v1-roadmap.md`: **Feature 7: Plugin Marketplace and Update Mechanism**.
+
+---
+
+## 2026-11-29 — Antigravity, branch `feat/marketplace-updater` (Feature 7)
+
+### What was done
+- Implemented **Feature 7: Plugin Marketplace and Update Mechanism**:
+  - `packages/core/src/server/config/env.ts`: added `MARKETPLACE_URL`.
+  - `packages/core/src/server/services/marketplace/marketplace-service.ts`: Zod-validated catalog client, `compareSemver()`, `checkInstalledUpdates()`, SHA-256 verified package downloader, and `installOrUpdateFromMarketplace()` (keeping fresh admin consent on plugin updates).
+  - `packages/core/src/server/routes/marketplace.ts` & `api.ts`: mounted `/api/v1/marketplace` (`/catalog`, `/updates`, `/install`, guarded by `plugins:manage`).
+  - `packages/core/tests/integration/marketplace.test.ts`: end-to-end tests with mock registry server covering catalog, install, semver update detection, and SHA-256 mismatch rejection.
+
+### Verification
+- `npm run build`: passed.
+- `npm run typecheck`: passed (0 errors, 0 warnings, 0 hints).
+- `npm run test:coverage`: passed (**34 test files**; `marketplace-service.ts` 78.7% statements / 100% functions).
+
+### Open / pending
+- Next feature in `docs/planning/implementation/v1-roadmap.md`: **Feature 8: Multilingual Content Management**.
