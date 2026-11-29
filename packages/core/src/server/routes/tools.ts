@@ -4,7 +4,8 @@
  */
 
 import { join } from 'node:path';
-import { Router, type Request, type Response } from 'express';
+import { existsSync } from 'node:fs';
+import { Router, type NextFunction, type Request, type Response } from 'express';
 import { and, eq, sql } from 'drizzle-orm';
 import multer from 'multer';
 import { getDatabase } from '../db/client.js';
@@ -22,6 +23,15 @@ import {
 import { requirePermission } from '../middleware/auth.js';
 import { checkSystemHealth } from '../services/installer/health-check.js';
 import { importJsonExport, importWxrXml } from '../services/importer/wxr-importer.js';
+import {
+  BackupError,
+  createDatabaseBackup,
+  deleteDatabaseBackup,
+  getBackupsDir,
+  listDatabaseBackups,
+  resolveBackupFilePath,
+  restoreDatabaseBackup,
+} from '../services/db/backup-service.js';
 import { getSiteDir } from '../config/paths.js';
 
 const importUpload = multer({
@@ -169,6 +179,149 @@ export function toolsRouter(): Router {
         data: report,
         meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
       });
+    }
+  );
+
+  /**
+   * GET /api/v1/tools/backups
+   */
+  router.get('/backups', requirePermission('settings:manage'), (_req: Request, res: Response) => {
+    const items = listDatabaseBackups(getBackupsDir(getBaseDir()));
+    res.status(200).json({
+      success: true,
+      data: { items },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
+  /**
+   * POST /api/v1/tools/backups
+   */
+  router.post(
+    '/backups',
+    requirePermission('settings:manage'),
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const { sqlite } = getDatabase(getDbPath());
+        const rawMax = (req.body as { maxRetained?: unknown } | undefined)?.maxRetained;
+        const maxRetained =
+          typeof rawMax === 'number' && Number.isInteger(rawMax) && rawMax > 0 ? rawMax : 10;
+        const backup = await createDatabaseBackup({
+          sqlite,
+          backupsDir: getBackupsDir(getBaseDir()),
+          maxRetained,
+        });
+        res.status(201).json({
+          success: true,
+          data: { backup },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+      } catch (err) {
+        if (err instanceof BackupError) {
+          res.status(err.httpStatus).json({
+            success: false,
+            error: { code: err.code, message: err.message, httpStatus: err.httpStatus },
+            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          });
+          return;
+        }
+        next(err);
+      }
+    }
+  );
+
+  /**
+   * GET /api/v1/tools/backups/:fileName/download
+   */
+  router.get(
+    '/backups/:fileName/download',
+    requirePermission('settings:manage'),
+    (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const fileName = String(req.params.fileName ?? '');
+        const fullPath = resolveBackupFilePath(fileName, getBackupsDir(getBaseDir()));
+        if (!existsSync(fullPath)) {
+          res.status(404).json({
+            success: false,
+            error: { code: 'BACKUP_NOT_FOUND', message: 'Backup file not found.', httpStatus: 404 },
+            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          });
+          return;
+        }
+        res.download(fullPath, fileName);
+      } catch (err) {
+        if (err instanceof BackupError) {
+          res.status(err.httpStatus).json({
+            success: false,
+            error: { code: err.code, message: err.message, httpStatus: err.httpStatus },
+            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          });
+          return;
+        }
+        next(err);
+      }
+    }
+  );
+
+  /**
+   * POST /api/v1/tools/backups/:fileName/restore
+   */
+  router.post(
+    '/backups/:fileName/restore',
+    requirePermission('settings:manage'),
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const fileName = String(req.params.fileName ?? '');
+        const result = await restoreDatabaseBackup({
+          fileName,
+          dbPath: getDbPath(),
+          backupsDir: getBackupsDir(getBaseDir()),
+        });
+        res.status(200).json({
+          success: true,
+          data: result,
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+      } catch (err) {
+        if (err instanceof BackupError) {
+          res.status(err.httpStatus).json({
+            success: false,
+            error: { code: err.code, message: err.message, httpStatus: err.httpStatus },
+            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          });
+          return;
+        }
+        next(err);
+      }
+    }
+  );
+
+  /**
+   * DELETE /api/v1/tools/backups/:fileName
+   */
+  router.delete(
+    '/backups/:fileName',
+    requirePermission('settings:manage'),
+    (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const fileName = String(req.params.fileName ?? '');
+        deleteDatabaseBackup(fileName, getBackupsDir(getBaseDir()));
+        res.status(200).json({
+          success: true,
+          data: { deleted: fileName },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+      } catch (err) {
+        if (err instanceof BackupError) {
+          res.status(err.httpStatus).json({
+            success: false,
+            error: { code: err.code, message: err.message, httpStatus: err.httpStatus },
+            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          });
+          return;
+        }
+        next(err);
+      }
     }
   );
 
