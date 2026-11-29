@@ -6,7 +6,7 @@
 
 import { createHash, createHmac } from 'node:crypto';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve, sep } from 'node:path';
+import { dirname, resolve, sep } from 'node:path';
 import { getEnvConfig } from '../../config/env.js';
 
 export interface StorageProvider {
