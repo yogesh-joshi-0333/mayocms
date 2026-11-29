@@ -13,6 +13,7 @@ import { getDatabase } from '../db/client.js';
 import { siteSettings } from '../db/schema.js';
 import { optionalAuth, requirePermission } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
+import { getLocaleConfig, LOCALE_CODE_RE, setLocaleConfig } from '../services/content/i18n-service.js';
 import { getSiteDir } from '../config/paths.js';
 
 const UpdateSettingsSchema = z.object({
@@ -141,6 +142,45 @@ export function settingsRouter(): Router {
       success: true,
       data,
       meta: { timestamp: nowIso, version: '1.0.0' },
+    });
+  });
+
+  /**
+   * GET /api/v1/settings/locales
+   */
+  router.get('/locales', (_req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    res.status(200).json({
+      success: true,
+      data: getLocaleConfig(db),
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
+  /**
+   * PUT /api/v1/settings/locales
+   */
+  router.put('/locales', requirePermission('settings:manage'), (req: Request, res: Response) => {
+    const schema = z.object({
+      defaultLocale: z.string().regex(LOCALE_CODE_RE),
+      supportedLocales: z.array(z.string().regex(LOCALE_CODE_RE)).min(1),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Invalid locale configuration.', httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+    const { db } = getDatabase(getDbPath());
+    const updated = setLocaleConfig(db, parsed.data.defaultLocale, parsed.data.supportedLocales);
+    publicRouteCache.invalidateAll();
+    res.status(200).json({
+      success: true,
+      data: updated,
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
     });
   });
 

@@ -16,10 +16,32 @@ import {
 import { pluginEngine } from '../../server/services/plugins/plugin-engine';
 import { sanitizePluginHtml, stripAllTags } from '../../server/services/content/html-sanitizer';
 import { resolveTemplateHierarchy } from '../../server/services/themes/template-hierarchy';
+import { getDatabase } from '../../server/db/client';
+import { getSiteDir } from '../../server/config/paths';
+import { join } from 'node:path';
+import {
+  buildHreflangLinks,
+  getLocaleConfig,
+  getPostTranslations,
+} from '../../server/services/content/i18n-service';
 
 const settings = getPublicSiteSettings();
 const rawSlug = Astro.params.slug ?? '';
-const segments = rawSlug.split('/').filter(Boolean);
+const rawSegments = rawSlug.split('/').filter(Boolean);
+const dbPath = process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db');
+const { db } = getDatabase(dbPath);
+const localeConfig = getLocaleConfig(db);
+
+let activeLocale = localeConfig.defaultLocale;
+let segments = rawSegments;
+if (
+  rawSegments.length >= 1 &&
+  localeConfig.supportedLocales.includes(rawSegments[0]!) &&
+  rawSegments[0] !== localeConfig.defaultLocale
+) {
+  activeLocale = rawSegments[0]!;
+  segments = rawSegments.slice(1);
+}
 
 let singlePost: PublicPostDTO | null = null;
 let archiveInfo: { slug: string; pluralName: string; description: string | null } | null = null;
@@ -61,6 +83,18 @@ if (segments.length === 1 && segments[0] === 'search') {
 
 if (!singlePost && !archiveInfo && !isSearch) {
   Astro.response.status = 404;
+}
+
+if (singlePost) {
+  const translations = getPostTranslations(db, singlePost.id);
+  const hreflangs = buildHreflangLinks(translations, Astro.url.origin, localeConfig.defaultLocale);
+  if (hreflangs.length > 1) {
+    Astro.response.headers.set(
+      'Link',
+      hreflangs.map((h) => `<${h.href}>; rel="alternate"; hreflang="${h.locale}"`).join(', ')
+    );
+  }
+  Astro.response.headers.set('Content-Language', activeLocale);
 }
 
 const activeThemeSlug = (settings as { activeTheme?: string }).activeTheme ?? 'default';
