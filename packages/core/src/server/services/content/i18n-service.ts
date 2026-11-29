@@ -7,6 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import type { MayoDB } from '../../db/client.js';
+import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import { posts, siteSettings } from '../../db/schema.js';
 
 export const LOCALE_CODE_RE = /^[a-z]{2}(?:-[A-Za-z]{2,4})?$/;
@@ -30,8 +31,8 @@ export interface HreflangLink {
   href: string;
 }
 
-export function getLocaleConfig(db: MayoDB): LocaleConfig {
-  const rows = db.select().from(siteSettings).all();
+export async function getLocaleConfig(db: MayoDB): Promise<LocaleConfig> {
+  const rows = await execAll(db.select().from(siteSettings));
   const map = new Map(rows.map((r) => [r.key, r.value]));
 
   const defaultLocale = map.get('default_locale') || 'en';
@@ -53,7 +54,11 @@ export function getLocaleConfig(db: MayoDB): LocaleConfig {
   return { defaultLocale, supportedLocales };
 }
 
-export function setLocaleConfig(db: MayoDB, defaultLocale: string, supportedLocales: string[]): LocaleConfig {
+export async function setLocaleConfig(
+  db: MayoDB,
+  defaultLocale: string,
+  supportedLocales: string[]
+): Promise<LocaleConfig> {
   if (!LOCALE_CODE_RE.test(defaultLocale)) {
     throw new Error(`Invalid default locale '${defaultLocale}'.`);
   }
@@ -61,22 +66,22 @@ export function setLocaleConfig(db: MayoDB, defaultLocale: string, supportedLoca
     new Set([defaultLocale, ...supportedLocales.filter((l) => LOCALE_CODE_RE.test(l))])
   );
 
-  const upsert = (key: string, value: string) => {
-    const existing = db.select().from(siteSettings).where(eq(siteSettings.key, key)).get();
+  const upsert = async (key: string, value: string) => {
+    const existing = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, key)));
     if (existing) {
-      db.update(siteSettings).set({ value, isPublic: true }).where(eq(siteSettings.key, key)).run();
+      await execRun(db.update(siteSettings).set({ value, isPublic: true }).where(eq(siteSettings.key, key)));
     } else {
-      db.insert(siteSettings).values({ key, value, isPublic: true }).run();
+      await execRun(db.insert(siteSettings).values({ key, value, isPublic: true }));
     }
   };
 
-  upsert('default_locale', defaultLocale);
-  upsert('supported_locales', JSON.stringify(cleanList));
+  await upsert('default_locale', defaultLocale);
+  await upsert('supported_locales', JSON.stringify(cleanList));
   return { defaultLocale, supportedLocales: cleanList };
 }
 
-export function getPostTranslations(db: MayoDB, postId: string): TranslationItem[] {
-  const post = db.select().from(posts).where(eq(posts.id, postId)).get();
+export async function getPostTranslations(db: MayoDB, postId: string): Promise<TranslationItem[]> {
+  const post = await execGet(db.select().from(posts).where(eq(posts.id, postId)));
   if (!post || !post.translationGroupId) {
     return post
       ? [
@@ -92,27 +97,28 @@ export function getPostTranslations(db: MayoDB, postId: string): TranslationItem
       : [];
   }
 
-  return db
-    .select({
-      id: posts.id,
-      locale: posts.locale,
-      slug: posts.slug,
-      title: posts.title,
-      postTypeSlug: posts.postTypeSlug,
-      status: posts.status,
-    })
-    .from(posts)
-    .where(eq(posts.translationGroupId, post.translationGroupId))
-    .all();
+  return execAll(
+    db
+      .select({
+        id: posts.id,
+        locale: posts.locale,
+        slug: posts.slug,
+        title: posts.title,
+        postTypeSlug: posts.postTypeSlug,
+        status: posts.status,
+      })
+      .from(posts)
+      .where(eq(posts.translationGroupId, post.translationGroupId))
+  );
 }
 
-export function linkPostTranslation(
+export async function linkPostTranslation(
   db: MayoDB,
   sourcePostId: string,
   targetPostId: string
-): { translationGroupId: string; translations: TranslationItem[] } {
-  const source = db.select().from(posts).where(eq(posts.id, sourcePostId)).get();
-  const target = db.select().from(posts).where(eq(posts.id, targetPostId)).get();
+): Promise<{ translationGroupId: string; translations: TranslationItem[] }> {
+  const source = await execGet(db.select().from(posts).where(eq(posts.id, sourcePostId)));
+  const target = await execGet(db.select().from(posts).where(eq(posts.id, targetPostId)));
   if (!source || !target) {
     throw new Error('Source or target post not found.');
   }
@@ -121,12 +127,12 @@ export function linkPostTranslation(
   }
 
   const groupId = source.translationGroupId ?? target.translationGroupId ?? randomUUID();
-  db.update(posts).set({ translationGroupId: groupId }).where(eq(posts.id, source.id)).run();
-  db.update(posts).set({ translationGroupId: groupId }).where(eq(posts.id, target.id)).run();
+  await execRun(db.update(posts).set({ translationGroupId: groupId }).where(eq(posts.id, source.id)));
+  await execRun(db.update(posts).set({ translationGroupId: groupId }).where(eq(posts.id, target.id)));
 
   return {
     translationGroupId: groupId,
-    translations: getPostTranslations(db, source.id),
+    translations: await getPostTranslations(db, source.id),
   };
 }
 

@@ -7,6 +7,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { and, desc, eq } from 'drizzle-orm';
 import type { MayoDB } from '../../db/client.js';
+import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import { applicationPasswords, users } from '../../db/schema.js';
 import { getPermissionsForRole, type AuthenticatedUser } from './auth-service.js';
 
@@ -25,52 +26,55 @@ function sha256(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
 
-export function createApplicationPassword(
+export async function createApplicationPassword(
   db: MayoDB,
   userId: string,
   name: string
-): { id: string; name: string; token: string; createdAt: string } {
+): Promise<{ id: string; name: string; token: string; createdAt: string }> {
   const id = randomUUID();
   const token = generateToken24();
   const nowIso = new Date().toISOString();
 
-  db.insert(applicationPasswords)
-    .values({
+  await execRun(
+    db.insert(applicationPasswords).values({
       id,
       userId,
       name: name.trim(),
       tokenHash: sha256(token),
       createdAt: nowIso,
     })
-    .run();
+  );
 
   return { id, name: name.trim(), token, createdAt: nowIso };
 }
 
-export function listApplicationPasswords(db: MayoDB, userId: string) {
-  return db
-    .select({
-      id: applicationPasswords.id,
-      name: applicationPasswords.name,
-      lastUsedAt: applicationPasswords.lastUsedAt,
-      createdAt: applicationPasswords.createdAt,
-    })
-    .from(applicationPasswords)
-    .where(eq(applicationPasswords.userId, userId))
-    .orderBy(desc(applicationPasswords.createdAt))
-    .all();
+export async function listApplicationPasswords(db: MayoDB, userId: string) {
+  return execAll(
+    db
+      .select({
+        id: applicationPasswords.id,
+        name: applicationPasswords.name,
+        lastUsedAt: applicationPasswords.lastUsedAt,
+        createdAt: applicationPasswords.createdAt,
+      })
+      .from(applicationPasswords)
+      .where(eq(applicationPasswords.userId, userId))
+      .orderBy(desc(applicationPasswords.createdAt))
+  );
 }
 
-export function revokeApplicationPassword(db: MayoDB, userId: string, id: string): void {
-  db.delete(applicationPasswords)
-    .where(and(eq(applicationPasswords.id, id), eq(applicationPasswords.userId, userId)))
-    .run();
+export async function revokeApplicationPassword(db: MayoDB, userId: string, id: string): Promise<void> {
+  await execRun(
+    db
+      .delete(applicationPasswords)
+      .where(and(eq(applicationPasswords.id, id), eq(applicationPasswords.userId, userId)))
+  );
 }
 
-export function verifyBasicAuthAppPassword(
+export async function verifyBasicAuthAppPassword(
   db: MayoDB,
   authHeader: string | undefined
-): AuthenticatedUser | null {
+): Promise<AuthenticatedUser | null> {
   if (!authHeader || !authHeader.startsWith('Basic ')) return null;
   let decoded = '';
   try {
@@ -85,27 +89,30 @@ export function verifyBasicAuthAppPassword(
   const token = decoded.slice(colonIdx + 1).trim();
   if (!username || !token) return null;
 
-  const user = db.select().from(users).where(eq(users.username, username)).get();
+  const user = await execGet(db.select().from(users).where(eq(users.username, username)));
   if (!user || user.status !== 'active') return null;
 
   const tokenHash = sha256(token);
-  const match = db
-    .select({ id: applicationPasswords.id })
-    .from(applicationPasswords)
-    .where(
-      and(
-        eq(applicationPasswords.userId, user.id),
-        eq(applicationPasswords.tokenHash, tokenHash)
+  const match = await execGet(
+    db
+      .select({ id: applicationPasswords.id })
+      .from(applicationPasswords)
+      .where(
+        and(
+          eq(applicationPasswords.userId, user.id),
+          eq(applicationPasswords.tokenHash, tokenHash)
+        )
       )
-    )
-    .get();
+  );
 
   if (!match) return null;
 
-  db.update(applicationPasswords)
-    .set({ lastUsedAt: new Date().toISOString() })
-    .where(eq(applicationPasswords.id, match.id))
-    .run();
+  await execRun(
+    db
+      .update(applicationPasswords)
+      .set({ lastUsedAt: new Date().toISOString() })
+      .where(eq(applicationPasswords.id, match.id))
+  );
 
   return {
     id: user.id,
@@ -114,6 +121,6 @@ export function verifyBasicAuthAppPassword(
     displayName: user.displayName,
     avatarUrl: user.avatarUrl ?? null,
     roleId: user.roleId,
-    permissions: getPermissionsForRole(db, user.roleId),
+    permissions: await getPermissionsForRole(db, user.roleId),
   };
 }

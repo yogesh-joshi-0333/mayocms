@@ -928,9 +928,9 @@ export function contentDynamicRouter(): Router {
   /**
    * GET /api/v1/content/:postType/:id/translations
    */
-  router.get('/:postType/:id/translations', optionalAuth(), (req: Request, res: Response) => {
+  router.get('/:postType/:id/translations', optionalAuth(), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    const translations = getPostTranslations(db, String(req.params.id ?? ''));
+    const translations = await getPostTranslations(db, String(req.params.id ?? ''));
     res.status(200).json({
       success: true,
       data: { items: translations },
@@ -941,7 +941,7 @@ export function contentDynamicRouter(): Router {
   /**
    * POST /api/v1/content/:postType/:id/translations/link
    */
-  router.post('/:postType/:id/translations/link', requirePermission('posts:write'), (req: Request, res: Response) => {
+  router.post('/:postType/:id/translations/link', requirePermission('posts:write'), async (req: Request, res: Response) => {
     const targetId =
       req.body && typeof req.body === 'object' && typeof (req.body as { targetPostId?: unknown }).targetPostId === 'string'
         ? (req.body as { targetPostId: string }).targetPostId
@@ -956,7 +956,7 @@ export function contentDynamicRouter(): Router {
     }
     try {
       const { db } = getDatabase(getDbPath());
-      const result = linkPostTranslation(db, String(req.params.id ?? ''), targetId);
+      const result = await linkPostTranslation(db, String(req.params.id ?? ''), targetId);
       publicRouteCache.invalidateAll();
       res.status(200).json({
         success: true,
