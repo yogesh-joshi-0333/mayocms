@@ -259,3 +259,26 @@ Shared log for every agent (human or AI) working on Mayo.
 
 ### Open / pending
 - Final feature in `docs/planning/implementation/v1-roadmap.md`: **Feature 9: PostgreSQL Adapter for Larger Installations** (requires owner approval to add `pg` / `@types/pg` dependencies).
+
+---
+
+## 2026-11-29 — Antigravity, branch `feat/postgres-adapter` (Feature 9)
+
+### What was done
+- Implemented **Feature 9: PostgreSQL Adapter for Larger Installations** (with owner approval for `pg` & `@types/pg`):
+  - `packages/core/package.json` & `package-lock.json`: added `pg` and `@types/pg`.
+  - `packages/core/src/server/config/env.ts`: added `DATABASE_CLIENT` (`sqlite` | `postgres`) and `DATABASE_URL`.
+  - `packages/core/src/server/db/pg-schema.ts`: Drizzle `pgTable` schema mirroring all 26 Mayo tables.
+  - `packages/core/src/server/db/postgres-client.ts` & `client.ts`: `createPostgresDatabase()` (`pg.Pool` + `drizzle-orm/node-postgres`), `validatePostgresUrl()`, `healthCheck()`, `searchPostsTsvector()` (`plainto_tsquery` + `ts_rank`), and `detectDatabaseDialect()`.
+  - `packages/core/tests/unit/postgres-adapter.test.ts`: unit tests for dialect detection, URL validation, 26-table schema parity, `healthCheck`, and parameterized `tsvector` search.
+
+### Verification
+- `npm run build`: passed.
+- `npm run typecheck`: passed (0 errors, 0 warnings, 0 hints).
+- `npm run test:coverage`: passed (**36 test files**).
+
+### Open / pending
+- **ESLint 9 setup** (`eslint.config.js` + `typescript-eslint` + `eslint-plugin-astro` — awaiting owner approval to add devDependencies).
+- **`npm audit`** major upgrades (Astro 5→7, `@astrojs/node`→11, Vitest→5, Zod→4).
+- **Product decision:** `Header.astro` uses `settings.brandName` (admin dashboard identity) vs `siteTitle`.
+- **Packaging:** Test `create-mayo` + `mayocms` locally with `npm pack` before release.
