@@ -13,6 +13,7 @@ import { desc, eq, like, or, sql, type SQL } from 'drizzle-orm';
 import sharp from 'sharp';
 import type { MayoDB } from '../../db/client.js';
 import { mediaAssets } from '../../db/schema.js';
+import { getStorageProvider, type StorageProvider } from './storage-provider.js';
 
 export type AllowedMimeType =
   | 'image/jpeg'
@@ -137,6 +138,7 @@ export async function processAndStoreMedia(
     altText?: string;
     uploadedBy: string;
     uploadsDir: string;
+    storage?: StorageProvider;
   }
 ): Promise<MediaAssetDTO> {
   const detectedMime = detectMimeFromMagicBytes(params.buffer);
@@ -152,16 +154,15 @@ export async function processAndStoreMedia(
   const year = String(now.getUTCFullYear());
   const month = String(now.getUTCMonth() + 1).padStart(2, '0');
   const relDir = `${year}/${month}`;
-  const targetDir = join(params.uploadsDir, relDir);
-  mkdirSync(targetDir, { recursive: true });
+  const storage = params.storage ?? getStorageProvider(params.uploadsDir);
 
   const id = randomUUID();
   const nowIso = now.toISOString();
-  const writtenPaths: string[] = [];
-  const cleanupWrittenFiles = () => {
-    for (const filePath of writtenPaths) {
+  const uploadedKeys: string[] = [];
+  const cleanupUploaded = async () => {
+    for (const key of uploadedKeys) {
       try {
-        if (existsSync(filePath)) rmSync(filePath, { force: true });
+        await storage.deleteObject(key);
       } catch {
         // Best-effort cleanup
       }
@@ -171,9 +172,8 @@ export async function processAndStoreMedia(
   try {
     if (detectedMime === 'application/pdf') {
       const fileName = `${relDir}/${id}.pdf`;
-      const absPdfPath = join(params.uploadsDir, fileName);
-      writeFileSync(absPdfPath, params.buffer);
-      writtenPaths.push(absPdfPath);
+      await storage.putObject(fileName, params.buffer, 'application/pdf');
+      uploadedKeys.push(fileName);
 
       db.insert(mediaAssets)
         .values({
@@ -200,45 +200,45 @@ export async function processAndStoreMedia(
     const thumbFileName = `${relDir}/${id}-thumb.webp`;
     const medFileName = `${relDir}/${id}-med.webp`;
     const largeFileName = `${relDir}/${id}-large.webp`;
-    const absMainPath = join(params.uploadsDir, mainFileName);
-    const absThumbPath = join(params.uploadsDir, thumbFileName);
-    const absMedPath = join(params.uploadsDir, medFileName);
-    const absLargePath = join(params.uploadsDir, largeFileName);
 
     const sharpOpts = { limitInputPixels: 40_000_000 }; // ~40 MP limit against pixel bombs
 
-    const mainInfo = await sharp(params.buffer, sharpOpts)
+    const mainOut = await sharp(params.buffer, sharpOpts)
       .rotate()
       .resize({ width: 1920, withoutEnlargement: true })
       .webp({ quality: 85 })
-      .toFile(absMainPath);
-    writtenPaths.push(absMainPath);
+      .toBuffer({ resolveWithObject: true });
+    await storage.putObject(mainFileName, mainOut.data, 'image/webp');
+    uploadedKeys.push(mainFileName);
 
-    await sharp(params.buffer, sharpOpts)
+    const thumbBuf = await sharp(params.buffer, sharpOpts)
       .rotate()
       .resize({ width: 300, height: 300, fit: 'cover' })
       .webp({ quality: 80 })
-      .toFile(absThumbPath);
-    writtenPaths.push(absThumbPath);
+      .toBuffer();
+    const thumbUrl = await storage.putObject(thumbFileName, thumbBuf, 'image/webp');
+    uploadedKeys.push(thumbFileName);
 
-    await sharp(params.buffer, sharpOpts)
+    const medBuf = await sharp(params.buffer, sharpOpts)
       .rotate()
       .resize({ width: 800, withoutEnlargement: true })
       .webp({ quality: 82 })
-      .toFile(absMedPath);
-    writtenPaths.push(absMedPath);
+      .toBuffer();
+    const medUrl = await storage.putObject(medFileName, medBuf, 'image/webp');
+    uploadedKeys.push(medFileName);
 
-    await sharp(params.buffer, sharpOpts)
+    const largeBuf = await sharp(params.buffer, sharpOpts)
       .rotate()
       .resize({ width: 1400, withoutEnlargement: true })
       .webp({ quality: 84 })
-      .toFile(absLargePath);
-    writtenPaths.push(absLargePath);
+      .toBuffer();
+    const largeUrl = await storage.putObject(largeFileName, largeBuf, 'image/webp');
+    uploadedKeys.push(largeFileName);
 
     const variants: MediaAssetVariants = {
-      thumbnail: `/uploads/${thumbFileName}`,
-      medium: `/uploads/${medFileName}`,
-      large: `/uploads/${largeFileName}`,
+      thumbnail: thumbUrl,
+      medium: medUrl,
+      large: largeUrl,
     };
 
     db.insert(mediaAssets)
@@ -247,9 +247,9 @@ export async function processAndStoreMedia(
         fileName: mainFileName,
         originalName: params.originalName,
         mimeType: 'image/webp',
-        fileSize: mainInfo.size,
-        width: mainInfo.width,
-        height: mainInfo.height,
+        fileSize: mainOut.info.size,
+        width: mainOut.info.width,
+        height: mainOut.info.height,
         altText: params.altText ?? null,
         variantsJson: JSON.stringify(variants),
         uploadedBy: params.uploadedBy,
@@ -260,7 +260,7 @@ export async function processAndStoreMedia(
     const row = db.select().from(mediaAssets).where(eq(mediaAssets.id, id)).get()!;
     return toMediaDTO(row);
   } catch (err) {
-    cleanupWrittenFiles();
+    await cleanupUploaded();
     throw err;
   }
 }
