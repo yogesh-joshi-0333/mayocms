@@ -450,6 +450,34 @@ export const wpIdSequences = sqliteTable('wp_id_sequences', {
   lastId: integer('last_id').notNull().default(0),
 });
 
+export const backgroundJobs = sqliteTable(
+  'background_jobs',
+  {
+    id: text('id').primaryKey(),
+    type: text('type').notNull(),
+    payloadJson: text('payload_json').notNull(),
+    status: text('status', { enum: ['pending', 'running', 'completed', 'failed', 'dead'] })
+      .notNull()
+      .default('pending'),
+    attempts: integer('attempts').notNull().default(0),
+    maxAttempts: integer('max_attempts').notNull().default(3),
+    runAt: text('run_at').notNull(),
+    lockedAt: text('locked_at'),
+    completedAt: text('completed_at'),
+    lastError: text('last_error'),
+    createdAt: text('created_at')
+      .notNull()
+      .default(sql`CURRENT_TIMESTAMP`),
+    updatedAt: text('updated_at')
+      .notNull()
+      .default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [
+    index('idx_background_jobs_status_run_at').on(table.status, table.runAt),
+    index('idx_background_jobs_type').on(table.type),
+  ]
+);
+
 // Type exports for consumers
 export type Role = typeof roles.$inferSelect;
 export type NewRole = typeof roles.$inferInsert;

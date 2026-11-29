@@ -33,12 +33,14 @@ import { publicRouteCache } from './services/cache/route-cache.js';
 import { getDatabase } from './db/client.js';
 import { getPublishedPosts, getPublicSiteSettings } from './services/content/public-content-service.js';
 import { handleCustomThemeRequest } from './services/themes/theme-service.js';
+import { registerBuiltinJobHandlers } from './services/jobs/builtin-jobs.js';
 
 export interface AppConfig {
   logger: Logger;
 }
 
 export async function createApp(config: AppConfig): Promise<Express> {
+  registerBuiltinJobHandlers();
   const app = express();
   const env = getEnvConfig();
 

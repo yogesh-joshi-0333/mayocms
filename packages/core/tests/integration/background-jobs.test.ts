@@ -1,0 +1,204 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createServer, type Server } from 'node:http';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pino from 'pino';
+import sharp from 'sharp';
+import { eq } from 'drizzle-orm';
+import { createApp } from '../../src/server/app.js';
+import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
+import { mediaAssets, posts } from '../../src/server/db/schema.js';
+import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
+import { publicRouteCache } from '../../src/server/services/cache/route-cache.js';
+import {
+  drainJobQueue,
+  enqueueJob,
+  listJobs,
+  processNextJob,
+  registerJobHandler,
+} from '../../src/server/services/jobs/job-queue.js';
+
+function extractCookie(setCookieHeader: string | null): string {
+  if (!setCookieHeader) return '';
+  return setCookieHeader.split(';')[0] ?? '';
+}
+
+describe('Feature 2: Background Job Infrastructure', () => {
+  let server: Server;
+  let baseUrl: string;
+  let tempBaseDir: string;
+  let dbPath: string;
+  let adminCookie: string;
+  let prevBaseDir: string | undefined;
+  let prevDbPath: string | undefined;
+
+  beforeAll(async () => {
+    prevBaseDir = process.env.MAYO_SITE_DIR;
+    prevDbPath = process.env.DATABASE_PATH;
+
+    tempBaseDir = mkdtempSync(join(tmpdir(), 'mayo-jobs-'));
+    dbPath = join(tempBaseDir, 'data', 'mayo.db');
+    process.env.MAYO_SITE_DIR = tempBaseDir;
+    process.env.DATABASE_PATH = dbPath;
+    resetLoginRateLimits();
+    publicRouteCache.invalidateAll();
+
+    const app = await createApp({ logger: pino({ level: 'silent' }) });
+    server = createServer(app);
+    await new Promise<void>((resolve) => {
+      server.listen(0, '127.0.0.1', () => resolve());
+    });
+    const addr = server.address();
+    if (!addr || typeof addr === 'string') {
+      throw new Error('Failed to bind ephemeral port');
+    }
+    baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    await fetch(`${baseUrl}/api/v1/setup/install`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        siteTitle: 'Jobs Test Site',
+        adminUsername: 'admin',
+        adminEmail: 'admin@jobs.test',
+        adminPassword: 'Password123!',
+      }),
+    });
+
+    const loginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'admin@jobs.test', password: 'Password123!' }),
+    });
+    adminCookie = extractCookie(loginRes.headers.get('set-cookie'));
+  });
+
+  afterAll(async () => {
+    closeDatabase();
+    resetLoginRateLimits();
+    publicRouteCache.invalidateAll();
+    await new Promise<void>((resolve, reject) => {
+      server.close((err) => (err ? reject(err) : resolve()));
+    });
+
+    if (prevBaseDir === undefined) delete process.env.MAYO_SITE_DIR;
+    else process.env.MAYO_SITE_DIR = prevBaseDir;
+
+    if (prevDbPath === undefined) delete process.env.DATABASE_PATH;
+    else process.env.DATABASE_PATH = prevDbPath;
+
+    rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+
+  it('requires settings:manage auth for /api/v1/tools/jobs endpoints', async () => {
+    expect((await fetch(`${baseUrl}/api/v1/tools/jobs`)).status).toBe(401);
+    expect((await fetch(`${baseUrl}/api/v1/tools/jobs/process`, { method: 'POST' })).status).toBe(401);
+  });
+
+  it('processes scheduled post publishing jobs and async media variant jobs', async () => {
+    const { db } = getDatabase(dbPath);
+    const pastIso = new Date(Date.now() - 60_000).toISOString();
+
+    const createPostRes = await fetch(`${baseUrl}/api/v1/content/post`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({
+        title: 'Job Scheduled Post',
+        slug: 'job-scheduled-post',
+        status: 'scheduled',
+        publishedAt: pastIso,
+      }),
+    });
+    expect(createPostRes.status).toBe(201);
+    const createdPost = (await createPostRes.json()) as { data: { post: { id: string } } };
+
+    // Create a dummy PNG and media_assets row for async variant generation
+    const uploadsDir = join(tempBaseDir, 'uploads');
+    mkdirSync(uploadsDir, { recursive: true });
+    const pngBuf = await sharp({
+      create: { width: 120, height: 120, channels: 3, background: { r: 30, g: 120, b: 220 } },
+    })
+      .png()
+      .toBuffer();
+    const relName = 'test-async.webp';
+    await sharp(pngBuf).webp().toFile(join(uploadsDir, relName));
+
+    const meRes = await fetch(`${baseUrl}/api/v1/auth/me`, { headers: { Cookie: adminCookie } });
+    const meBody = (await meRes.json()) as { data: { user: { id: string } } };
+
+    const mediaId = 'media-job-1';
+    db.insert(mediaAssets)
+      .values({
+        id: mediaId,
+        fileName: relName,
+        originalName: 'test-async.png',
+        mimeType: 'image/webp',
+        fileSize: pngBuf.length,
+        width: 120,
+        height: 120,
+        variantsJson: JSON.stringify({}),
+        uploadedBy: meBody.data.user.id,
+        createdAt: new Date().toISOString(),
+      })
+      .run();
+
+    enqueueJob(db, { type: 'post:publish-due', payload: {} });
+    enqueueJob(db, { type: 'media:generate-variants', payload: { mediaId, uploadsDir } });
+
+    const procRes = await fetch(`${baseUrl}/api/v1/tools/jobs/process`, {
+      method: 'POST',
+      headers: { Cookie: adminCookie },
+    });
+    expect(procRes.status).toBe(200);
+    const procBody = (await procRes.json()) as { data: { processed: number } };
+    expect(procBody.data.processed).toBe(2);
+
+    const postRow = db.select().from(posts).where(eq(posts.id, createdPost.data.post.id)).get();
+    expect(postRow?.status).toBe('published');
+
+    const mediaRow = db.select().from(mediaAssets).where(eq(mediaAssets.id, mediaId)).get();
+    const variants = JSON.parse(mediaRow!.variantsJson) as { thumbnail?: string; medium?: string; large?: string };
+    expect(variants.thumbnail).toBe('/uploads/test-async-thumb.webp');
+    expect(existsSync(join(uploadsDir, 'test-async-thumb.webp'))).toBe(true);
+    expect(existsSync(join(uploadsDir, 'test-async-med.webp'))).toBe(true);
+    expect(existsSync(join(uploadsDir, 'test-async-large.webp'))).toBe(true);
+  });
+
+  it('transitions failing jobs through failed -> dead and supports manual retry via API', async () => {
+    const { db } = getDatabase(dbPath);
+    let shouldFail = true;
+    registerJobHandler('test:flaky', () => {
+      if (shouldFail) throw new Error('Simulated transient failure');
+    });
+
+    const job = enqueueJob(db, { type: 'test:flaky', payload: { n: 1 }, maxAttempts: 2 });
+
+    // Attempt 1 -> failed
+    const first = await processNextJob(db);
+    expect(first?.id).toBe(job.id);
+    expect(first?.status).toBe('failed');
+    expect(first?.attempts).toBe(1);
+    expect(first?.lastError).toContain('Simulated transient failure');
+
+    // Force runAt to now so Attempt 2 runs immediately -> dead
+    const futureNow = new Date(Date.now() + 120_000).toISOString();
+    const second = await processNextJob(db, futureNow);
+    expect(second?.status).toBe('dead');
+    expect(second?.attempts).toBe(2);
+
+    // Retry via API -> pending, then succeed
+    shouldFail = false;
+    const retryRes = await fetch(`${baseUrl}/api/v1/tools/jobs/${job.id}/retry`, {
+      method: 'POST',
+      headers: { Cookie: adminCookie },
+    });
+    expect(retryRes.status).toBe(200);
+
+    const drained = await drainJobQueue(db);
+    expect(drained).toBe(1);
+
+    const jobsList = listJobs(db, { type: 'test:flaky' });
+    expect(jobsList[0]?.status).toBe('completed');
+  });
+});
