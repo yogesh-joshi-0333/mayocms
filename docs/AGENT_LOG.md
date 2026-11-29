@@ -124,3 +124,24 @@ Shared log for every agent (human or AI) working on Mayo.
 
 ### Open / pending
 - Next feature in `docs/planning/implementation/v1-roadmap.md`: **Feature 2: Background Job Infrastructure (Image Processing & Scheduled Tasks)**.
+
+---
+
+## 2026-11-29 — Antigravity, branch `feat/background-jobs` (Feature 2)
+
+### What was done
+- Implemented **Feature 2: Background Job Infrastructure (Image Processing & Scheduled Tasks)**:
+  - `packages/core/src/server/db/schema.ts` & `migrations/0008_rare_doctor_doom.sql` (+ `migrations.lock.json`): added `background_jobs` table (`pending`, `running`, `completed`, `failed`, `dead`, exponential backoff, `run_at` index).
+  - `packages/core/src/server/services/jobs/job-queue.ts`: atomic transactional job claim, `enqueueJob`, `listJobs`, `retryJob`, `processNextJob`, `drainJobQueue`, and `startJobWorker()`.
+  - `packages/core/src/server/services/jobs/builtin-jobs.ts`: built-in `post:publish-due` and `media:generate-variants` handlers.
+  - `packages/core/src/server/routes/tools.ts`: `GET /api/v1/tools/jobs`, `POST /api/v1/tools/jobs/process`, `POST /api/v1/tools/jobs/:id/retry` (guarded by `settings:manage`).
+  - `packages/core/src/server/app.ts` & `server.ts`: registered built-in handlers and wired `startJobWorker()` + graceful shutdown.
+  - `packages/core/tests/integration/background-jobs.test.ts`: integration tests for RBAC, scheduled post + async media variant jobs, exponential retry -> dead -> manual retry.
+
+### Verification
+- `npm run build`: passed.
+- `npm run typecheck`: passed (0 errors, 0 warnings, 0 hints).
+- `npm run test:coverage`: passed (**29 test files**; `services/jobs` 86.71% statements, `builtin-jobs.ts` 92.98%, `job-queue.ts` 84.92%).
+
+### Open / pending
+- Next feature in `docs/planning/implementation/v1-roadmap.md`: **Feature 3: Webhooks and Event-Driven Integrations**.

@@ -57,6 +57,13 @@
       "when": 1795782358927,
       "tag": "0007_shiny_dormammu",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1795943506911,
+      "tag": "0008_rare_doctor_doom",
+      "breakpoints": true
     }
   ]
 }
