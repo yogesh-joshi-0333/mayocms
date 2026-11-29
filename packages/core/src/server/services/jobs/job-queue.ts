@@ -7,7 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { and, desc, eq, inArray, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, lte } from 'drizzle-orm';
 import { getDatabase, type MayoDB } from '../../db/client.js';
 import { backgroundJobs } from '../../db/schema.js';
 import { getSiteDir } from '../../config/paths.js';

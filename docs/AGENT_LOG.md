@@ -97,10 +97,24 @@ Shared log for every agent (human or AI) working on Mayo.
 - `npm run lint`: still fails (exit code 2) due to missing ESLint 9 flat config (`eslint.config.*`) and TS/Astro ESLint plugins.
 
 ### Open / pending
-- **ESLint 9 setup** (`eslint.config.js` + `typescript-eslint` + `eslint-plugin-astro` — awaiting owner approval to add devDependencies).
 - **`npm audit`** major upgrades (Astro 5→7, `@astrojs/node`→11, Vitest→5, Zod→4).
 - **Product decision:** `Header.astro` uses `settings.brandName` (admin dashboard identity) vs `siteTitle`.
 - **Packaging:** Test `create-mayo` + `mayocms` locally with `npm pack` before release.
+
+---
+
+## 2026-11-29 — Antigravity, branch `chore/eslint9-config`
+
+### What was done
+- Fixed `npm run lint` (ESLint 9):
+  - Added `typescript-eslint` and `eslint-plugin-astro` to `packages/core/package.json` and updated `"lint": "eslint ."`.
+  - Created `packages/core/eslint.config.mjs` (ESLint 9 flat config for `.ts`, `.tsx`, `.astro`).
+  - Fixed `astro/no-unused-define-vars-in-style` in `packages/core/themes/default/layouts/ThemeLayout.astro` and removed unused imports in `job-queue.ts`, `storage-provider.ts`, `media-service.ts`, and `background-jobs.test.ts`.
+
+### Verification
+- `npm run lint`: passed (**0 errors**, 4 warnings).
+- `npm run typecheck`: passed (0 errors, 0 warnings, 0 hints).
+- `npm test`: passed (**36 test files, 103 tests passed**).
 - **Root untracked files:** `mayocms.zip` is still untracked in the repo root.
 
 ---
@@ -278,7 +292,21 @@ Shared log for every agent (human or AI) working on Mayo.
 - `npm run test:coverage`: passed (**36 test files**).
 
 ### Open / pending
-- **ESLint 9 setup** (`eslint.config.js` + `typescript-eslint` + `eslint-plugin-astro` — awaiting owner approval to add devDependencies).
 - **`npm audit`** major upgrades (Astro 5→7, `@astrojs/node`→11, Vitest→5, Zod→4).
 - **Product decision:** `Header.astro` uses `settings.brandName` (admin dashboard identity) vs `siteTitle`.
 - **Packaging:** Test `create-mayo` + `mayocms` locally with `npm pack` before release.
+
+---
+
+## 2026-11-29 — Antigravity, branch `chore/eslint9-config`
+
+### What was done
+- Fixed `npm run lint` (ESLint 9):
+  - Added `typescript-eslint` and `eslint-plugin-astro` to `packages/core/package.json` and updated `"lint": "eslint ."`.
+  - Created `packages/core/eslint.config.mjs` (ESLint 9 flat config for `.ts`, `.tsx`, `.astro`).
+  - Fixed `astro/no-unused-define-vars-in-style` in `packages/core/themes/default/layouts/ThemeLayout.astro` and removed unused imports in `job-queue.ts`, `storage-provider.ts`, `media-service.ts`, and `background-jobs.test.ts`.
+
+### Verification
+- `npm run lint`: passed (**0 errors**, 4 warnings).
+- `npm run typecheck`: passed (0 errors, 0 warnings, 0 hints).
+- `npm test`: passed (**36 test files, 103 tests passed**).
