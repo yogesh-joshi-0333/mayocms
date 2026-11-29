@@ -10,6 +10,7 @@ import { authRouter } from './auth.js';
 import { commentsRouter } from './comments.js';
 import { contentDynamicRouter } from './content-dynamic.js';
 import { mcpRouter } from './mcp.js';
+import { marketplaceRouter } from './marketplace.js';
 import { mediaRouter } from './media.js';
 import { menusRouter } from './menus.js';
 import { dynamicPluginApiDispatcher, pluginsRouter } from './plugins.js';
@@ -68,6 +69,7 @@ export function apiRouter(): Router {
   // Themes, Plugins & Form Builder endpoints (Phase 6 & 7)
   router.use('/themes', themesRouter());
   router.use('/plugins', pluginsRouter());
+  router.use('/marketplace', marketplaceRouter());
   router.use('/forms', createFormsRouter());
   router.use(dynamicPluginApiDispatcher());
 
