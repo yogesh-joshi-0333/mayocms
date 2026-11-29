@@ -32,6 +32,12 @@ import {
   resolveBackupFilePath,
   restoreDatabaseBackup,
 } from '../services/db/backup-service.js';
+import {
+  drainJobQueue,
+  listJobs,
+  retryJob,
+  type JobStatus,
+} from '../services/jobs/job-queue.js';
 import { getSiteDir } from '../config/paths.js';
 
 const importUpload = multer({
@@ -324,6 +330,63 @@ export function toolsRouter(): Router {
       }
     }
   );
+
+  /**
+   * GET /api/v1/tools/jobs
+   */
+  router.get('/jobs', requirePermission('settings:manage'), (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const status = typeof req.query.status === 'string' ? (req.query.status as JobStatus) : undefined;
+    const type = typeof req.query.type === 'string' ? req.query.type : undefined;
+    const items = listJobs(db, { status, type });
+    res.status(200).json({
+      success: true,
+      data: { items },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
+  /**
+   * POST /api/v1/tools/jobs/process
+   */
+  router.post(
+    '/jobs/process',
+    requirePermission('settings:manage'),
+    async (_req: Request, res: Response, next: NextFunction) => {
+      try {
+        const { db } = getDatabase(getDbPath());
+        const processed = await drainJobQueue(db);
+        res.status(200).json({
+          success: true,
+          data: { processed },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  /**
+   * POST /api/v1/tools/jobs/:id/retry
+   */
+  router.post('/jobs/:id/retry', requirePermission('settings:manage'), (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const job = retryJob(db, String(req.params.id ?? ''));
+    if (!job) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'JOB_NOT_FOUND', message: 'Background job not found.', httpStatus: 404 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+    res.status(200).json({
+      success: true,
+      data: { job },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
 
   return router;
 }

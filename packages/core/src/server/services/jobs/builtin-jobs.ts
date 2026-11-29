@@ -1,0 +1,72 @@
+/**
+ * @module services/jobs/builtin-jobs.ts
+ * @description Built-in background job handlers for scheduled post publishing
+ * and asynchronous media image variant generation.
+ */
+
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
+import sharp from 'sharp';
+import { mediaAssets } from '../../db/schema.js';
+import { getEnvConfig } from '../../config/env.js';
+import { publishDueScheduledPosts } from '../content/scheduler.js';
+import { registerJobHandler } from './job-queue.js';
+
+export function registerBuiltinJobHandlers(): void {
+  registerJobHandler('post:publish-due', async (_payload, db) => {
+    await publishDueScheduledPosts(db);
+  });
+
+  registerJobHandler('media:generate-variants', async (payload, db) => {
+    const data = payload as { mediaId?: string; uploadsDir?: string } | null;
+    if (!data?.mediaId) {
+      throw new Error('media:generate-variants requires mediaId');
+    }
+
+    const row = db.select().from(mediaAssets).where(eq(mediaAssets.id, data.mediaId)).get();
+    if (!row) return;
+
+    const uploadsDir = data.uploadsDir ?? getEnvConfig().UPLOADS_DIR;
+    const sourcePath = join(uploadsDir, row.fileName);
+    if (!existsSync(sourcePath)) {
+      throw new Error(`Source media file not found: ${row.fileName}`);
+    }
+
+    const buf = readFileSync(sourcePath);
+    const baseNoExt = row.fileName.replace(/\.[^.]+$/, '');
+    const thumbFileName = `${baseNoExt}-thumb.webp`;
+    const medFileName = `${baseNoExt}-med.webp`;
+    const largeFileName = `${baseNoExt}-large.webp`;
+    const sharpOpts = { limitInputPixels: 40_000_000 };
+
+    await sharp(buf, sharpOpts)
+      .rotate()
+      .resize({ width: 300, height: 300, fit: 'cover' })
+      .webp({ quality: 80 })
+      .toFile(join(uploadsDir, thumbFileName));
+
+    await sharp(buf, sharpOpts)
+      .rotate()
+      .resize({ width: 800, withoutEnlargement: true })
+      .webp({ quality: 82 })
+      .toFile(join(uploadsDir, medFileName));
+
+    await sharp(buf, sharpOpts)
+      .rotate()
+      .resize({ width: 1400, withoutEnlargement: true })
+      .webp({ quality: 84 })
+      .toFile(join(uploadsDir, largeFileName));
+
+    db.update(mediaAssets)
+      .set({
+        variantsJson: JSON.stringify({
+          thumbnail: `/uploads/${thumbFileName}`,
+          medium: `/uploads/${medFileName}`,
+          large: `/uploads/${largeFileName}`,
+        }),
+      })
+      .where(eq(mediaAssets.id, row.id))
+      .run();
+  });
+}
