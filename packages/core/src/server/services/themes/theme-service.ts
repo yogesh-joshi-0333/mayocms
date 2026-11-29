@@ -317,8 +317,8 @@ export async function handleCustomThemeRequest(
   }
 
   // HTML Template theme pack (index.html, post.html, archive.html)
-  const site = getPublicSiteSettings();
-  const nav = getPublicNavigation();
+  const site = await getPublicSiteSettings();
+  const nav = await getPublicNavigation();
   const navHtml = nav
     .map((n) => `<a href="${escapeHtml(n.href)}">${escapeHtml(n.label)}</a>`)
     .join(' ');
@@ -329,7 +329,7 @@ export async function handleCustomThemeRequest(
   let contentHtml = '';
 
   if (segments.length === 0) {
-    const recent = getPublishedPosts(undefined, 12);
+    const recent = await getPublishedPosts(undefined, 12);
     contentHtml = recent
       .map(
         (p) =>
@@ -338,19 +338,19 @@ export async function handleCustomThemeRequest(
       .join('');
   } else if (segments.length === 1) {
     const seg = segments[0]!;
-    const post = getPublishedPostBySlug('page', seg) ?? getPublishedPostBySlug('post', seg);
+    const post = (await getPublishedPostBySlug('page', seg)) ?? (await getPublishedPostBySlug('post', seg));
     if (post) {
       templateFile = existsSync(join(theme.directory, 'post.html')) ? 'post.html' : 'index.html';
       pageTitle = post.title;
       contentHtml = `<article><h1>${escapeHtml(post.title)}</h1><p>${escapeHtml(post.excerpt ?? '')}</p></article>`;
     } else {
-      const archive = getArchivePostType(seg);
+      const archive = await getArchivePostType(seg);
       if (archive) {
         templateFile = existsSync(join(theme.directory, 'archive.html'))
           ? 'archive.html'
           : 'index.html';
         pageTitle = archive.pluralName;
-        const items = getPublishedPosts(archive.slug, 50);
+        const items = await getPublishedPosts(archive.slug, 50);
         contentHtml = items
           .map(
             (p) =>
@@ -363,7 +363,7 @@ export async function handleCustomThemeRequest(
       }
     }
   } else if (segments.length === 2) {
-    const post = getPublishedPostBySlug(segments[0]!, segments[1]!);
+    const post = await getPublishedPostBySlug(segments[0]!, segments[1]!);
     if (!post) {
       res.status(404).send('<h1>404 Not Found</h1>');
       return;

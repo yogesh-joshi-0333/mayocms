@@ -12,6 +12,7 @@ import { Router, type Request, type Response } from 'express';
 import { and, desc, eq, like, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDatabase } from '../db/client.js';
+import { execAll, execGet, execRun, execTransaction } from '../db/async-adapter.js';
 import { postCustomFields, posts, postTerms, terms, users, type CustomFieldDefinitionRow } from '../db/schema.js';
 import { optionalAuth, requirePermission } from '../middleware/auth.js';
 import {
@@ -77,10 +78,10 @@ function slugifyTitle(title: string): string {
   return base || `item-${Date.now()}`;
 }
 
-function hydrateCustomFieldsForPosts(
+async function hydrateCustomFieldsForPosts(
   postIds: string[],
   definitions: Array<{ id: string; fieldKey: string; fieldType: CustomFieldDefinitionRow['fieldType'] }>
-): Map<string, Record<string, unknown>> {
+): Promise<Map<string, Record<string, unknown>>> {
   const result = new Map<string, Record<string, unknown>>();
   for (const id of postIds) {
     result.set(id, {});
@@ -93,11 +94,12 @@ function hydrateCustomFieldsForPosts(
   const { db } = getDatabase(getDbPath());
 
   for (const postId of postIds) {
-    const rows = db
-      .select()
-      .from(postCustomFields)
-      .where(eq(postCustomFields.postId, postId))
-      .all();
+    const rows = await execAll(
+      db
+        .select()
+        .from(postCustomFields)
+        .where(eq(postCustomFields.postId, postId))
+    );
 
     const map: Record<string, unknown> = {};
     for (const row of rows) {
@@ -126,11 +128,11 @@ export function contentDynamicRouter(): Router {
    * GET /api/v1/content/:postType
    * Lists posts for a registered post type with pagination, status, and search filters.
    */
-  router.get('/:postType', optionalAuth(), (req: Request, res: Response) => {
+  router.get('/:postType', optionalAuth(), async (req: Request, res: Response) => {
     const postTypeSlug = String(req.params.postType);
     const { db } = getDatabase(getDbPath());
 
-    const cpt = getPostTypeBySlug(db, postTypeSlug);
+    const cpt = await getPostTypeBySlug(db, postTypeSlug);
     if (!cpt) {
       res.status(404).json({
         success: false,
@@ -188,41 +190,43 @@ export function contentDynamicRouter(): Router {
 
     const whereClause = and(...conditions);
 
-    const countRow = db
-      .select({ count: sql<number>`count(*)` })
-      .from(posts)
-      .where(whereClause)
-      .get();
+    const countRow = await execGet(
+      db
+        .select({ count: sql<number>`count(*)` })
+        .from(posts)
+        .where(whereClause)
+    );
     const total = Number(countRow?.count ?? 0);
     const totalPages = Math.max(1, Math.ceil(total / limit));
     const offset = (page - 1) * limit;
 
-    const rows = db
-      .select({
-        id: posts.id,
-        postTypeSlug: posts.postTypeSlug,
-        title: posts.title,
-        slug: posts.slug,
-        excerpt: posts.excerpt,
-        contentBlocks: posts.contentBlocks,
-        parentId: posts.parentId,
-        isSticky: posts.isSticky,
-        status: posts.status,
-        publishedAt: posts.publishedAt,
-        createdAt: posts.createdAt,
-        updatedAt: posts.updatedAt,
-        authorId: users.id,
-        authorName: users.displayName,
-      })
-      .from(posts)
-      .innerJoin(users, eq(posts.authorId, users.id))
-      .where(whereClause)
-      .orderBy(desc(posts.createdAt))
-      .limit(limit)
-      .offset(offset)
-      .all();
+    const rows = await execAll(
+      db
+        .select({
+          id: posts.id,
+          postTypeSlug: posts.postTypeSlug,
+          title: posts.title,
+          slug: posts.slug,
+          excerpt: posts.excerpt,
+          contentBlocks: posts.contentBlocks,
+          parentId: posts.parentId,
+          isSticky: posts.isSticky,
+          status: posts.status,
+          publishedAt: posts.publishedAt,
+          createdAt: posts.createdAt,
+          updatedAt: posts.updatedAt,
+          authorId: users.id,
+          authorName: users.displayName,
+        })
+        .from(posts)
+        .innerJoin(users, eq(posts.authorId, users.id))
+        .where(whereClause)
+        .orderBy(desc(posts.createdAt))
+        .limit(limit)
+        .offset(offset)
+    );
 
-    const customFieldMap = hydrateCustomFieldsForPosts(
+    const customFieldMap = await hydrateCustomFieldsForPosts(
       rows.map((r) => r.id),
       cpt.fields
     );
@@ -258,11 +262,11 @@ export function contentDynamicRouter(): Router {
    * POST /api/v1/content/:postType
    * Creates a new post entry and validates all attached Custom Fields.
    */
-  router.post('/:postType', requirePermission('posts:create'), (req: Request, res: Response) => {
+  router.post('/:postType', requirePermission('posts:create'), async (req: Request, res: Response) => {
     const postTypeSlug = String(req.params.postType);
     const { db } = getDatabase(getDbPath());
 
-    const cpt = getPostTypeBySlug(db, postTypeSlug);
+    const cpt = await getPostTypeBySlug(db, postTypeSlug);
     if (!cpt) {
       res.status(404).json({
         success: false,
@@ -308,11 +312,12 @@ export function contentDynamicRouter(): Router {
     }
 
     let slug = input.slug || slugifyTitle(input.title);
-    const duplicate = db
-      .select({ id: posts.id })
-      .from(posts)
-      .where(and(eq(posts.postTypeSlug, postTypeSlug), eq(posts.slug, slug)))
-      .get();
+    const duplicate = await execGet(
+      db
+        .select({ id: posts.id })
+        .from(posts)
+        .where(and(eq(posts.postTypeSlug, postTypeSlug), eq(posts.slug, slug)))
+    );
 
     if (duplicate) {
       if (input.slug) {
@@ -358,9 +363,9 @@ export function contentDynamicRouter(): Router {
           ? input.publishedAt ?? nowIso
           : null;
 
-    db.transaction((tx) => {
-      tx.insert(posts)
-        .values({
+    await execTransaction(db, async (tx) => {
+      await execRun(
+        tx.insert(posts).values({
           id: postId,
           postTypeSlug,
           title: input.title,
@@ -380,26 +385,26 @@ export function contentDynamicRouter(): Router {
           createdAt: nowIso,
           updatedAt: nowIso,
         })
-        .run();
+      );
 
       for (const entry of fieldValidation.entries) {
-        tx.insert(postCustomFields)
-          .values({
+        await execRun(
+          tx.insert(postCustomFields).values({
             postId,
             fieldDefinitionId: entry.fieldDefinitionId,
             fieldValue: entry.serializedValue,
           })
-          .run();
+        );
       }
 
       if (input.termIds && input.termIds.length > 0) {
         for (const termId of input.termIds) {
-          tx.insert(postTerms).values({ postId, termId }).onConflictDoNothing().run();
+          await execRun(tx.insert(postTerms).values({ postId, termId }).onConflictDoNothing());
         }
       }
     });
 
-    const hydrated = hydrateCustomFieldsForPosts([postId], cpt.fields).get(postId) ?? {};
+    const hydrated = (await hydrateCustomFieldsForPosts([postId], cpt.fields)).get(postId) ?? {};
     syncPostToFts(getDatabase(getDbPath()).sqlite, {
       id: postId,
       postTypeSlug,
@@ -445,7 +450,7 @@ export function contentDynamicRouter(): Router {
     const idOrSlug = String(req.params.id);
     const { db } = getDatabase(getDbPath());
 
-    const cpt = getPostTypeBySlug(db, postTypeSlug);
+    const cpt = await getPostTypeBySlug(db, postTypeSlug);
     if (!cpt) {
       res.status(404).json({
         success: false,
@@ -455,27 +460,28 @@ export function contentDynamicRouter(): Router {
       return;
     }
 
-    const row = db
-      .select({
-        id: posts.id,
-        postTypeSlug: posts.postTypeSlug,
-        title: posts.title,
-        slug: posts.slug,
-        excerpt: posts.excerpt,
-        contentBlocks: posts.contentBlocks,
-        parentId: posts.parentId,
-        isSticky: posts.isSticky,
-        status: posts.status,
-        publishedAt: posts.publishedAt,
-        createdAt: posts.createdAt,
-        updatedAt: posts.updatedAt,
-        authorId: users.id,
-        authorName: users.displayName,
-      })
-      .from(posts)
-      .innerJoin(users, eq(posts.authorId, users.id))
-      .where(and(eq(posts.postTypeSlug, postTypeSlug), or(eq(posts.id, idOrSlug), eq(posts.slug, idOrSlug))))
-      .get();
+    const row = await execGet(
+      db
+        .select({
+          id: posts.id,
+          postTypeSlug: posts.postTypeSlug,
+          title: posts.title,
+          slug: posts.slug,
+          excerpt: posts.excerpt,
+          contentBlocks: posts.contentBlocks,
+          parentId: posts.parentId,
+          isSticky: posts.isSticky,
+          status: posts.status,
+          publishedAt: posts.publishedAt,
+          createdAt: posts.createdAt,
+          updatedAt: posts.updatedAt,
+          authorId: users.id,
+          authorName: users.displayName,
+        })
+        .from(posts)
+        .innerJoin(users, eq(posts.authorId, users.id))
+        .where(and(eq(posts.postTypeSlug, postTypeSlug), or(eq(posts.id, idOrSlug), eq(posts.slug, idOrSlug))))
+    );
 
     if (!row) {
       res.status(404).json({
@@ -501,14 +507,15 @@ export function contentDynamicRouter(): Router {
       }
     }
 
-    const customFields = hydrateCustomFieldsForPosts([row.id], cpt.fields).get(row.id) ?? {};
+    const customFields = (await hydrateCustomFieldsForPosts([row.id], cpt.fields)).get(row.id) ?? {};
 
-    const postTermsRows = db
-      .select({ id: terms.id, name: terms.name, slug: terms.slug, taxonomySlug: terms.taxonomySlug })
-      .from(postTerms)
-      .innerJoin(terms, eq(postTerms.termId, terms.id))
-      .where(eq(postTerms.postId, row.id))
-      .all();
+    const postTermsRows = await execAll(
+      db
+        .select({ id: terms.id, name: terms.name, slug: terms.slug, taxonomySlug: terms.taxonomySlug })
+        .from(postTerms)
+        .innerJoin(terms, eq(postTerms.termId, terms.id))
+        .where(eq(postTerms.postId, row.id))
+    );
 
     let finalTitle = row.title;
     let finalExcerpt = row.excerpt;
@@ -564,12 +571,12 @@ export function contentDynamicRouter(): Router {
   /**
    * PATCH /api/v1/content/:postType/:id
    */
-  router.patch('/:postType/:id', requirePermission('posts:update'), (req: Request, res: Response) => {
+  router.patch('/:postType/:id', requirePermission('posts:update'), async (req: Request, res: Response) => {
     const postTypeSlug = String(req.params.postType);
     const id = String(req.params.id);
     const { db } = getDatabase(getDbPath());
 
-    const cpt = getPostTypeBySlug(db, postTypeSlug);
+    const cpt = await getPostTypeBySlug(db, postTypeSlug);
     if (!cpt) {
       res.status(404).json({
         success: false,
@@ -579,11 +586,12 @@ export function contentDynamicRouter(): Router {
       return;
     }
 
-    const existing = db
-      .select()
-      .from(posts)
-      .where(and(eq(posts.id, id), eq(posts.postTypeSlug, postTypeSlug)))
-      .get();
+    const existing = await execGet(
+      db
+        .select()
+        .from(posts)
+        .where(and(eq(posts.id, id), eq(posts.postTypeSlug, postTypeSlug)))
+    );
 
     if (!existing) {
       res.status(404).json({
@@ -686,10 +694,10 @@ export function contentDynamicRouter(): Router {
       }
     }
 
-    db.transaction((tx) => {
+    await execTransaction(db, async (tx) => {
       // Archive snapshot if editing an already-published post (TASK-402)
       if (existing.status === 'published') {
-        archivePostRevision(tx as unknown as typeof db, {
+        await archivePostRevision(tx as unknown as typeof db, {
           postId: id,
           authorId: req.userSession!.user.id,
           title: existing.title,
@@ -697,28 +705,28 @@ export function contentDynamicRouter(): Router {
         });
       }
 
-      tx.update(posts).set(updateValues).where(eq(posts.id, id)).run();
+      await execRun(tx.update(posts).set(updateValues).where(eq(posts.id, id)));
       if (validatedEntries && validatedEntries.valid) {
-        tx.delete(postCustomFields).where(eq(postCustomFields.postId, id)).run();
+        await execRun(tx.delete(postCustomFields).where(eq(postCustomFields.postId, id)));
         for (const entry of validatedEntries.entries) {
-          tx.insert(postCustomFields)
-            .values({
+          await execRun(
+            tx.insert(postCustomFields).values({
               postId: id,
               fieldDefinitionId: entry.fieldDefinitionId,
               fieldValue: entry.serializedValue,
             })
-            .run();
+          );
         }
       }
       if (input.termIds !== undefined) {
-        tx.delete(postTerms).where(eq(postTerms.postId, id)).run();
+        await execRun(tx.delete(postTerms).where(eq(postTerms.postId, id)));
         for (const termId of input.termIds) {
-          tx.insert(postTerms).values({ postId: id, termId }).onConflictDoNothing().run();
+          await execRun(tx.insert(postTerms).values({ postId: id, termId }).onConflictDoNothing());
         }
       }
     });
 
-    const customFields = hydrateCustomFieldsForPosts([id], cpt.fields).get(id) ?? {};
+    const customFields = (await hydrateCustomFieldsForPosts([id], cpt.fields)).get(id) ?? {};
     syncPostToFts(getDatabase(getDbPath()).sqlite, {
       id,
       postTypeSlug,
@@ -763,16 +771,17 @@ export function contentDynamicRouter(): Router {
    * GET /api/v1/content/:postType/:id/revisions
    * Lists archived revisions for a post.
    */
-  router.get('/:postType/:id/revisions', requirePermission('posts:update'), (req: Request, res: Response) => {
+  router.get('/:postType/:id/revisions', requirePermission('posts:update'), async (req: Request, res: Response) => {
     const postTypeSlug = String(req.params.postType);
     const id = String(req.params.id);
     const { db } = getDatabase(getDbPath());
 
-    const existing = db
-      .select({ id: posts.id, authorId: posts.authorId })
-      .from(posts)
-      .where(and(eq(posts.id, id), eq(posts.postTypeSlug, postTypeSlug)))
-      .get();
+    const existing = await execGet(
+      db
+        .select({ id: posts.id, authorId: posts.authorId })
+        .from(posts)
+        .where(and(eq(posts.id, id), eq(posts.postTypeSlug, postTypeSlug)))
+    );
 
     if (!existing) {
       res.status(404).json({
@@ -792,7 +801,7 @@ export function contentDynamicRouter(): Router {
       return;
     }
 
-    const items = listPostRevisions(db, id);
+    const items = await listPostRevisions(db, id);
     res.status(200).json({
       success: true,
       data: { items },
@@ -807,17 +816,18 @@ export function contentDynamicRouter(): Router {
   router.post(
     '/:postType/:id/revisions/:revisionId/restore',
     requirePermission('posts:update'),
-    (req: Request, res: Response) => {
+    async (req: Request, res: Response) => {
       const postTypeSlug = String(req.params.postType);
       const id = String(req.params.id);
       const revisionId = String(req.params.revisionId);
       const { db } = getDatabase(getDbPath());
 
-      const existing = db
-        .select()
-        .from(posts)
-        .where(and(eq(posts.id, id), eq(posts.postTypeSlug, postTypeSlug)))
-        .get();
+      const existing = await execGet(
+        db
+          .select()
+          .from(posts)
+          .where(and(eq(posts.id, id), eq(posts.postTypeSlug, postTypeSlug)))
+      );
 
       if (!existing) {
         res.status(404).json({
@@ -837,7 +847,7 @@ export function contentDynamicRouter(): Router {
         return;
       }
 
-      const revision = getPostRevision(db, id, revisionId);
+      const revision = await getPostRevision(db, id, revisionId);
       if (!revision) {
         res.status(404).json({
           success: false,
@@ -848,21 +858,23 @@ export function contentDynamicRouter(): Router {
       }
 
       const nowIso = new Date().toISOString();
-      db.transaction((tx) => {
-        archivePostRevision(tx as unknown as typeof db, {
+      await execTransaction(db, async (tx) => {
+        await archivePostRevision(tx as unknown as typeof db, {
           postId: id,
           authorId: req.userSession!.user.id,
           title: existing.title,
           contentBlocksJson: existing.contentBlocks,
         });
-        tx.update(posts)
-          .set({
-            title: revision.title,
-            contentBlocks: revision.contentBlocks,
-            updatedAt: nowIso,
-          })
-          .where(eq(posts.id, id))
-          .run();
+        await execRun(
+          tx
+            .update(posts)
+            .set({
+              title: revision.title,
+              contentBlocks: revision.contentBlocks,
+              updatedAt: nowIso,
+            })
+            .where(eq(posts.id, id))
+        );
       });
 
       res.status(200).json({
@@ -880,16 +892,17 @@ export function contentDynamicRouter(): Router {
   /**
    * DELETE /api/v1/content/:postType/:id
    */
-  router.delete('/:postType/:id', requirePermission('posts:delete'), (req: Request, res: Response) => {
+  router.delete('/:postType/:id', requirePermission('posts:delete'), async (req: Request, res: Response) => {
     const postTypeSlug = String(req.params.postType);
     const id = String(req.params.id);
     const { db } = getDatabase(getDbPath());
 
-    const existing = db
-      .select({ id: posts.id, authorId: posts.authorId })
-      .from(posts)
-      .where(and(eq(posts.id, id), eq(posts.postTypeSlug, postTypeSlug)))
-      .get();
+    const existing = await execGet(
+      db
+        .select({ id: posts.id, authorId: posts.authorId })
+        .from(posts)
+        .where(and(eq(posts.id, id), eq(posts.postTypeSlug, postTypeSlug)))
+    );
 
     if (!existing) {
       res.status(404).json({
@@ -913,7 +926,7 @@ export function contentDynamicRouter(): Router {
       return;
     }
 
-    db.delete(posts).where(eq(posts.id, id)).run();
+    await execRun(db.delete(posts).where(eq(posts.id, id)));
     deletePostFromFts(getDatabase(getDbPath()).sqlite, id);
     publicRouteCache.invalidateAll();
     void pluginEngine.hooks.emit('deleted_post', { postId: id, postTypeSlug });

@@ -14,7 +14,7 @@ interface Props {
 
 const { post, settings } = Astro.props;
 const customFieldEntries = Object.entries(post.customFields ?? {});
-const approvedComments = getApprovedCommentsForPost(post.id);
+const approvedComments = await getApprovedCommentsForPost(post.id);
 ---
 
 <ThemeLayout

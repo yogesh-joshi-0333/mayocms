@@ -402,3 +402,24 @@ Shared log for every agent (human or AI) working on Mayo.
 
 ### Open / pending
 - Continue Phase 2 async migration for remaining services/routes (`schema-service.ts`, `content-dynamic.ts` CRUD, `public-content-service.ts`, `wp-v2.ts`, `plugin-loader.ts`, `tools.ts`, `users.ts`, `comments.ts`, `menus.ts`, `taxonomies.ts`), then proceed to Phase 3 (PostgreSQL migrations & setup wizard engine selection).
+
+---
+
+## 2026-11-29 — Antigravity, branch `feat/phase2-async-batch2` (Phase 2 Batch 2)
+
+### What was done
+- Migrated schema, revision, content, public SSR content, and WordPress v2 compatibility services/routes to `async`/`await` via `packages/core/src/server/db/async-adapter.ts` (`execGet`, `execAll`, `execRun`, `execTransaction`):
+  - `packages/core/src/server/services/schema/schema-service.ts` (`listPostTypes`, `getPostTypeBySlug`, `registerPostType`, `deletePostType`, `addCustomField`, `deleteCustomField`) and `packages/core/src/server/routes/schema.ts`
+  - `packages/core/src/server/services/content/revision-service.ts` (`archivePostRevision`, `listPostRevisions`, `getPostRevision`)
+  - `packages/core/src/server/routes/content-dynamic.ts` (`hydrateCustomFieldsForPosts`, CRUD, revision listing/restore, and `execTransaction` blocks)
+  - `packages/core/src/server/services/content/public-content-service.ts` (`getPublicSiteSettings`, `getPublicNavigation`, `getApprovedCommentsForPost`, `getPublishedPostsByTerm`, `searchPublishedPosts`, `hydratePostCustomFields`, `getPublishedPosts`, `getPublishedPostBySlug`, `getArchivePostType`) and callers (`src/client/pages/index.astro`, `src/client/pages/[...slug].astro`, `themes/default/layouts/ThemeLayout.astro`, `themes/default/templates/SinglePostTemplate.astro`, `src/server/app.ts`, `src/server/services/themes/theme-service.ts`, `tests/integration/roles-and-statuses.test.ts`)
+  - `packages/core/src/server/routes/wp-v2.ts` (all 63 sync DB calls across discovery, users, settings, taxonomies, media, posts, and pages)
+
+### Verification
+- `npm run lint`: passed (**0 errors**, 4 warnings).
+- `npm run build`: passed.
+- `npm run typecheck`: passed (0 errors, 0 warnings, 0 hints).
+- `npm test`: passed (**37 test files, 105 tests passed**).
+
+### Open / pending
+- Continue Phase 2 async migration for remaining services/routes (`plugin-loader.ts`, `tools.ts`, `webhook-service.ts`, `users.ts`, `wxr-importer.ts`, `seeder.ts`, `job-queue.ts`, `media-service.ts`, `passkey-service.ts`, `app.ts`, `taxonomies.ts`, `cli.ts`, `mcp.ts`, `search-service.ts`, `menus.ts`, `comments.ts`, `auth.ts`, `settings.ts`, `plugin-engine.ts`, etc.), then proceed to Phase 3 (PostgreSQL migrations & setup wizard engine selection).
