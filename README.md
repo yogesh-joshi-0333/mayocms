@@ -4,13 +4,22 @@ An open-source, WordPress-style CMS built with Express 5, Astro 5 SSR, React, an
 
 ## Quick Start
 
+> Mayo is in pre-release and not yet published to npm. Run it from a clone:
+
 ```bash
-npm create mayo@latest my-site
-cd my-site
+git clone https://github.com/yogesh-joshi-0333/mayocms.git
+cd mayocms
+npm install
+npm run build
 npm start
 ```
 
 Then open `http://localhost:4444/setup` to complete the visual setup wizard.
+Site data (SQLite database, uploads) is stored in `packages/core/data/` and `packages/core/uploads/`, which git ignores.
+
+Works on Windows, macOS and Linux (CI runs on all three).
+
+After the first release, new sites will be created with `npm create mayo@latest my-site`.
 
 ## Features
 

@@ -33,8 +33,8 @@ function isNodeVersionSupported(versionString: string): boolean {
   const major = Number.parseInt(majorStr, 10);
   const minor = Number.parseInt(minorStr, 10);
 
-  if (major > 20) return true;
-  if (major === 20 && minor >= 18) return true;
+  if (major > 26) return true;
+  if (major === 26 && minor >= 13) return true; // keep in sync with package.json "engines"
   return false;
 }
 

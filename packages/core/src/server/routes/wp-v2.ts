@@ -21,6 +21,7 @@ import {
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import { sanitizePluginHtml, stripAllTags } from '../services/content/html-sanitizer.js';
 import { deletePostFromFts, syncPostToFts } from '../services/content/search-service.js';
+import { escapeHtml, renderInlineHtml, type TipTapNode } from '../services/content/tiptap-html.js';
 import { MediaError, processAndStoreMedia } from '../services/media/media-service.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
 import { getSiteDir } from '../config/paths.js';
@@ -69,36 +70,23 @@ function toWpStatus(internalStatus: string): string {
   return internalStatus;
 }
 
-interface InlineNode {
-  type?: string;
-  text?: string;
-  attrs?: Record<string, unknown>;
-  content?: InlineNode[];
-}
-
-function renderSimpleInline(nodes?: InlineNode[]): string {
-  if (!Array.isArray(nodes)) return '';
-  return nodes
-    .map((n) =>
-      typeof n.text === 'string' ? n.text : Array.isArray(n.content) ? renderSimpleInline(n.content) : ''
-    )
-    .join('');
-}
-
 function blocksToHtml(contentBlocksJson: string): string {
   try {
-    const blocks = JSON.parse(contentBlocksJson) as InlineNode[];
+    const blocks = JSON.parse(contentBlocksJson) as TipTapNode[];
     if (!Array.isArray(blocks)) return '';
     return blocks
       .map((b) => {
         if (b.type === 'heading') {
           const lvl = Math.min(Math.max(Number(b.attrs?.level ?? 2), 1), 6);
-          return `<h${lvl}>${renderSimpleInline(b.content)}</h${lvl}>`;
+          return `<h${lvl}>${renderInlineHtml(b.content)}</h${lvl}>`;
         }
         if (b.type === 'paragraph') {
-          return `<p>${renderSimpleInline(b.content)}</p>`;
+          return `<p>${renderInlineHtml(b.content)}</p>`;
         }
-        return renderSimpleInline(b.content);
+        if (b.type === 'blockquote') {
+          return `<blockquote>${renderInlineHtml(b.content)}</blockquote>`;
+        }
+        return renderInlineHtml([b]);
       })
       .join('\n');
   } catch {
@@ -158,7 +146,7 @@ async function formatWpPost(
 
   let renderedTitle = row.title;
   let renderedContent = blocksToHtml(row.contentBlocks);
-  let renderedExcerpt = row.excerpt ? `<p>${row.excerpt}</p>` : '';
+  let renderedExcerpt = row.excerpt ? `<p>${escapeHtml(row.excerpt)}</p>` : '';
 
   if (row.status === 'published') {
     renderedTitle = stripAllTags(

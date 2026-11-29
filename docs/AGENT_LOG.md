@@ -1,0 +1,68 @@
+# Agent Work Log
+
+Shared log for every agent (human or AI) working on Mayo.
+**Rule: before you stop, append a dated entry below: what you did, how you verified it, and what is still open.** Newest entry at the bottom. Read the whole file before starting.
+
+## Project goals (from the owner)
+
+- Mayo must work on **Windows, macOS and Linux** with no platform-specific setup. CI (`.github/workflows/ci.yml`) runs on all three; it must stay green.
+- **Not publishing to npm yet.** Pre-release; people run it from a git clone (see README Quick Start).
+- Later: a small **theme and plugin marketplace on the Mayo website** (revenue source). Not started.
+- The owner has a **ChatGPT security audit** to hand over. Ask for it; it is not in the repo.
+
+## Environment notes
+
+- Node **26.13.x** is required (`engines`). On the owner's Windows machine: nvm-windows, Node 26.13.1.
+- npm 11.20 blocks install scripts unless listed in root `package.json` → `allowScripts` (esbuild, argon2, sharp, better-sqlite3).
+- After any build problem, **`rm -rf packages/core/dist` then `npm run build`**. Stale chunks once caused `Cannot write private member #consumed` (two copies of AstroCookies).
+- Integration tests use the **built** `dist` (Astro SSR). Run `npm run build` before `npm test`.
+- Adding npm dependencies was blocked by the session's permission classifier; ask the owner first.
+
+---
+
+## 2026-11-27 → 2026-11-29 — Claude (Opus 5.5), branch `fix/windows-node26-test-suite`
+
+### Committed
+- `5551305` Windows + Node 26 test-suite fixes:
+  - stale `package-lock.json` (still described the pre-monorepo `astro-press`; `npm ci` and CI failed everywhere)
+  - `allowScripts`
+  - Zip-Slip check used hardcoded `/` (all theme and plugin uploads failed on Windows)
+  - DB singleton moved to `globalThis` (the Astro SSR bundle opened a second, never-closed connection)
+  - `.gitattributes` forcing LF (migration hash lock)
+  - plugin init errors now reported (`PLUGIN_INIT_FAILED`, includes codes like `ERR_ACCESS_DENIED`)
+  - `rmSync` retries in tests
+- `a4cde69` Comment and contact forms:
+  - CSP `script-src 'self'` blocked their inline scripts; forms silently did a GET and leaked the email into the URL. Scripts are now bundled into `/_astro/*.js`, with `assetsInlineLimit: 0`.
+  - Removed helmet's `upgrade-insecure-requests` (it forced HTTPS on plain-HTTP installs).
+  - Regression test in `ssr-and-plugins.test.ts`.
+
+### Committed in the final wrap-up commit (verified only partly, see below)
+- **Path containment:** `media-service.ts` and `theme-service.ts` checked `startsWith(root)` without a separator (sibling-folder traversal, e.g. `/theme-assets/../assets-x/`). Now `root + sep`. *No dedicated test yet.*
+- **Plugins never restarted after a server restart:** only the toggle route called `activatePluginRuntime`. Added `activateInstalledPlugins()` (`routes/plugins.ts`), called from `createApp`; it covers custom plugins only, because form-builder is mounted statically.
+- **Security:** re-uploading a plugin now sets `isActive: false` and stops the running worker, so new code and new permissions need fresh admin consent. Test in `theme-plugin-zip.test.ts`; I confirmed it fails without the fix.
+- **WP REST `content.rendered`** dropped bold and headings and **did not HTML-escape text**. `tiptap-html.ts` moved to `src/server/services/content/`, and the theme file re-exports it. The WP API uses it; the sanitizer allowlist gained `h1–h6`, `blockquote`, `pre` and `s`; the draft excerpt is escaped. Test in `wp-v2-api.test.ts`.
+- Setup health check: Node minimum 20.18 → **26.13** (server check and UI text).
+- Favicon: `/favicon.svg` route plus `<link rel=icon>` in the admin, setup and theme heads; `/favicon.ico` returns 204.
+- README Quick Start: clone route instead of the unpublished `npm create mayo`.
+- **Flaky tests under CPU load:**
+  - plugin init timeout 1500ms → **5000ms** (`security-scanner.ts`); a cold `node --permission` start exceeded 1.5s on a loaded 4-core machine, and would on 1-CPU VPS hosts too
+  - added `packages/core/vitest.config.ts` (testTimeout 30s, hookTimeout 60s)
+  - CLI boot wait in `site-dir.test.ts` 6s → about 20s
+
+### Verification status
+- Typecheck: passes. Targeted test files pass.
+- **NOT DONE:** a full-suite run after the last batch (timeouts, vitest config, plugin boot activation). The previous full runs on a machine at 100% CPU showed load-related flakes. **First job for the next agent:** `rm -rf packages/core/dist && npm run build && npm test` several times, ideally with the machine idle, then push the branch and confirm CI is green on all 3 OSes.
+
+### Open / pending (priority order)
+1. Verify the full suite (above); push `fix/windows-node26-test-suite`; check CI on ubuntu/macos/windows; merge into `main`.
+2. Get the owner's **ChatGPT security audit** and work through it.
+3. **Lint is broken:** ESLint 9 with no config, no TS or Astro parser, and the `--ext` flag removed in v9. Needs the `typescript-eslint` dev dependency plus `eslint.config.js` (and `eslint-plugin-astro` for `.astro` files). Ask the owner before adding dependencies.
+4. **`npm audit`** reports 16 issues (3 critical, 4 high). Every fix is a major upgrade: Astro 5→7, `@astrojs/node`→11, Vitest→5, Zod→4. Checked so far:
+   - Astro's `define:vars` XSS does not apply (only used on a `<style>` tag with a hex-validated colour)
+   - Server Islands are not used
+   - Plan the upgrade as its own task.
+5. Add a test for the path-containment fix (theme-assets traversal).
+6. **Product decision for the owner:** the public site header shows the *admin* brand name (Header.astro uses `settings.brandName`), while setup says branding is "admin dashboard identity". Should it show the site title?
+7. A clone-based site lives inside the framework source (`packages/core/data`, `themes/default`), so updates will conflict with site customizations. Before release, decide on the separate-site-folder model (`create-mayo` + `mayocms` package) and test it locally with `npm pack`, without publishing.
+8. Marketplace (themes and plugins on the Mayo site): not started; design needed.
+9. Known flaky test history: `security-hardening › cleanly removes hooks/filters…` (`pid` undefined) and `create-mayo` scaffold, both only under heavy CPU load. Root cause not proven; re-check after the timeout changes.

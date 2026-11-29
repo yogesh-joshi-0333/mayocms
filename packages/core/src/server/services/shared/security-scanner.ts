@@ -235,9 +235,9 @@ export async function activatePluginInWorkerSandbox(
         if (!settled) {
           settled = true;
           if (!child.killed) child.kill('SIGKILL');
-          rejectReady(new Error(`Plugin '${pluginSlug}' initialization timed out (1500ms limit).`));
+          rejectReady(new Error(`Plugin '${pluginSlug}' initialization timed out (5000ms limit).`));
         }
-      }, 1500);
+      }, 5000); // generous: a cold node --permission start can take >1.5s on a loaded or 1-CPU host
 
       const callChild = (payload: Record<string, unknown>): Promise<unknown> =>
         new Promise((resolveRpc, rejectRpc) => {

@@ -8,7 +8,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { desc, eq, like, or, sql, type SQL } from 'drizzle-orm';
 import sharp from 'sharp';
 import type { MayoDB } from '../../db/client.js';
@@ -307,7 +307,7 @@ export function deleteMediaAsset(
   const safeUnlink = (relOrUrl: string) => {
     const rel = relOrUrl.replace(/^\/uploads\//, '');
     const fullPath = resolve(resolvedRoot, rel);
-    if (fullPath.startsWith(resolvedRoot) && existsSync(fullPath)) {
+    if (fullPath.startsWith(resolvedRoot + sep) && existsSync(fullPath)) {
       rmSync(fullPath, { force: true });
     }
   };

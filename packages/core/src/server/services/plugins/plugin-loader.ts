@@ -237,9 +237,11 @@ export function installPluginFromZip(
     })
     .onConflictDoUpdate({
       target: plugins.slug,
+      // New code may request new permissions: require fresh admin consent on re-upload.
       set: {
         name: parsedManifest!.name,
         version: parsedManifest!.version,
+        isActive: false,
       },
     })
     .run();
