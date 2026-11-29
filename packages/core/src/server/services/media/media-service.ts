@@ -7,8 +7,8 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+import { existsSync, rmSync } from 'node:fs';
+import { resolve, sep } from 'node:path';
 import { desc, eq, like, or, sql, type SQL } from 'drizzle-orm';
 import sharp from 'sharp';
 import type { MayoDB } from '../../db/client.js';
