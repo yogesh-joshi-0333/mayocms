@@ -9,6 +9,8 @@ export default defineConfig({
   srcDir: './src/client',
   outDir: './dist/client',
   vite: {
+    // Never inline scripts: the server CSP is script-src 'self', which blocks inline <script>.
+    build: { assetsInlineLimit: 0 },
     ssr: {
       noExternal: [],
     },

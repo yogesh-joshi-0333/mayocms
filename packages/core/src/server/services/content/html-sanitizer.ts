@@ -16,6 +16,16 @@ const ALLOWED_TAGS = new Set([
   'li',
   'br',
   'span',
+  // Attribute-free block tags emitted by the TipTap renderer (attributes are always dropped below).
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'blockquote',
+  'pre',
+  's',
 ]);
 
 export function sanitizeAllowedHref(raw: string): string | null {

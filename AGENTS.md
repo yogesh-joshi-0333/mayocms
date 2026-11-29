@@ -1,0 +1,58 @@
+# Mayo — Read This First
+
+You are working on **Mayo**, an open-source CMS: **"WordPress, rebuilt in modern JavaScript."**
+Same idea as WordPress (install with a wizard, write posts and pages, switch themes, add plugins), but with zero PHP, one Node.js process, an SQLite database that needs no setup, and a security-first plugin system.
+
+Read this file, then [docs/AGENT_LOG.md](docs/AGENT_LOG.md) (current status, open work, and the log you must append to), then start.
+
+## Who it is for
+
+1. **Site owners and agencies**: install, run the 5-step `/setup` wizard, and manage content in a white-label admin (their own brand name, colour and logo).
+2. **Developers**: build themes (Astro or simple HTML templates) and plugins (hooks and filters like WordPress), use the REST API, and import WordPress sites.
+3. **The business:** Mayo itself is free and MIT-licensed. **Revenue will come from a theme and plugin marketplace on the Mayo website** (mayo.devyogesh.com), where users pick and buy themes and plugins. The marketplace is not built yet. Keep theme and plugin packaging clean and installable from a ZIP, because the marketplace depends on it.
+
+## Current stage and the owner's priorities
+
+- **Pre-release (v0.1.0).** Not published to npm on purpose. People run it from a git clone.
+- **#1 priority: it must work on Windows, macOS and Linux with no special steps.** CI runs on all three (`.github/workflows/ci.yml`). Never use OS-specific paths, shell commands or hardcoded `/` in filesystem paths; use `node:path` (`join`, `resolve`, `sep`).
+- **Security matters a lot** (an external security audit is under way). Never weaken the CSP, the plugin sandbox, permission consent, input validation or sanitization to make something work.
+- Correctness and stability before new features.
+
+## How it works (architecture)
+
+One Node.js process (`packages/core/src/server/server.ts`) runs:
+
+| Part | Where | Notes |
+|---|---|---|
+| Express 5 HTTP server | `src/server/app.ts` | helmet CSP (`script-src 'self'`, so **no inline scripts**), CORS, install guard |
+| Setup wizard `/setup` | `src/admin/setup/*`, `routes/setup.ts` | runs once, then writes `data/installed.lock` |
+| Admin SPA `/admin` | `src/admin/*` (React, Tailwind, TipTap editor) | built by `vite.config.admin.ts` |
+| REST API `/api/v1/*` | `src/server/routes/*` | own API, zod validation |
+| WordPress-compatible API `/wp-json/wp/v2/*` | `routes/wp-v2.ts` | lets WP tools and clients talk to Mayo |
+| Public site (SSR) | Astro 5 in `src/client/pages`, default theme `themes/default` | built to `dist/client`; custom uploaded themes go through `theme-service.ts` |
+| Database | SQLite (better-sqlite3) + Drizzle ORM, `src/server/db` | migrations are **immutable** (hash-locked in `migrations.lock.json`); add new ones, never edit old ones |
+| Plugins | `src/server/services/plugins`, `services/shared/security-scanner.ts`, `plugin-runner.cjs` | third-party plugins run in a **separate Node process with `--permission`** (no fs writes, no network) inside a `vm` sandbox; they can only use granted permissions (`hooks:*`, `rest:register`, `http:fetch:<host>`, …) that an admin approved; built-in plugins (form-builder) run in-process |
+| Themes | `src/server/services/themes` | ZIP upload, security-scanned, hot-swapped |
+| Other | auth (Argon2id, sessions, passkeys, app passwords, RBAC with 6 roles), media (sharp → WebP), FTS5 search, WXR importer, MCP endpoint, route cache, CLI (`src/server/cli.ts`) | |
+
+Repo layout: npm workspaces.
+- `packages/core`: the CMS (package name `mayocms`).
+- `packages/create-mayo`: a site scaffolder for after the npm release.
+- `docs/planning`: the original design docs.
+
+Site data (DB and uploads) goes in `MAYO_SITE_DIR` (default: the current directory, so `packages/core/data` and `packages/core/uploads` when you use `npm start`).
+
+## Working rules
+
+- Node **26.13+** (`engines`). Commands from the repo root: `npm install`, `npm run build`, `npm test`, `npm run typecheck`.
+- **Build before testing.** Integration tests use the built `dist` (Astro SSR). If you see weird SSR errors, run `rm -rf packages/core/dist` and rebuild.
+- Every bug fix or feature gets a test, and the test must fail without the fix.
+- Keep changes small and follow existing patterns. **Ask the owner before adding npm dependencies.**
+- Work on a branch, not `main`. Commit only verified work.
+- **Before you stop: append a dated entry to [docs/AGENT_LOG.md](docs/AGENT_LOG.md)** saying what you did, how you verified it, and what is still open. The next agent depends on it.
+
+## Other docs
+
+- [docs/AGENT_LOG.md](docs/AGENT_LOG.md): **current** status, open-task list, handoff log.
+- [docs/planning/](docs/planning/README.md): original vision, requirements, architecture, rules and the historical build log (`docs/planning/AGENT-LOG.md`). Written before the code, so partly outdated. Example: RULES.md says Node 20.18; the real minimum is 26.13. **Where the docs and the code disagree, the code and this file win.**
+- [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).

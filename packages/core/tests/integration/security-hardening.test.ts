@@ -84,7 +84,7 @@ describe('Phase 11: Strict Security & Anti-Hacking Verification Suite', () => {
     else process.env.MAYO_SITE_DIR = prevBaseDir;
     if (prevDbPath === undefined) delete process.env.DATABASE_PATH;
     else process.env.DATABASE_PATH = prevDbPath;
-    rmSync(tempBaseDir, { recursive: true, force: true });
+    rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('stores SHA-256 hashed session tokens in SQLite instead of plaintext tokens', async () => {
@@ -469,4 +469,99 @@ describe('Phase 11: Strict Security & Anti-Hacking Verification Suite', () => {
       expect(body.error?.message ?? '').toContain('ERR_ACCESS_DENIED');
     }
   );
+
+  it('enforces CSRF Origin, Referer, and Sec-Fetch-Site checks on cookie-authenticated mutations', async () => {
+    const endpoint = `${baseUrl}/api/v1/settings`;
+    const payload = JSON.stringify({
+      siteTitle: 'CSRF Probe',
+      brandName: 'CSRF Probe',
+      primaryColor: '#3b82f6',
+    });
+
+    // 1. Null Origin -> 403
+    const nullOrigin = await fetch(endpoint, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: superAdminCookie, Origin: 'null' },
+      body: payload,
+    });
+    expect(nullOrigin.status).toBe(403);
+
+    // 2. Malformed Origin -> 403
+    const badOrigin = await fetch(endpoint, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: superAdminCookie, Origin: 'not-a-url' },
+      body: payload,
+    });
+    expect(badOrigin.status).toBe(403);
+
+    // 3. Cross-origin Origin -> 403
+    const crossOrigin = await fetch(endpoint, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: superAdminCookie, Origin: 'https://evil.example' },
+      body: payload,
+    });
+    expect(crossOrigin.status).toBe(403);
+
+    // 4. Cross-origin Referer (when Origin omitted) -> 403
+    const crossReferer = await fetch(endpoint, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: superAdminCookie,
+        Referer: 'https://evil.example/attack.html',
+      },
+      body: payload,
+    });
+    expect(crossReferer.status).toBe(403);
+
+    // 5. Sec-Fetch-Site: cross-site -> 403
+    const crossFetchSite = await fetch(endpoint, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: superAdminCookie,
+        'Sec-Fetch-Site': 'cross-site',
+      },
+      body: payload,
+    });
+    expect(crossFetchSite.status).toBe(403);
+
+    // 6. Same-origin Origin -> 200
+    const sameOrigin = await fetch(endpoint, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: superAdminCookie, Origin: baseUrl },
+      body: payload,
+    });
+    expect(sameOrigin.status).toBe(200);
+  });
+
+  it('prevents astro-ssr theme entry path traversal outside the theme directory', async () => {
+    const ssrZip = makeZipBuffer({
+      'evil-entry-theme/theme.json': JSON.stringify({
+        slug: 'evil-entry-theme',
+        name: 'Evil Entry Theme',
+        version: '1.0.0',
+        type: 'astro-ssr',
+        entry: '../../outside-theme.mjs',
+      }),
+      'evil-entry-theme/server/entry.mjs': 'export const handler = (_req, res) => res.status(200).send("SAFE");',
+    });
+
+    const fd = new FormData();
+    fd.append('file', new Blob([new Uint8Array(ssrZip)], { type: 'application/zip' }), 'evil-entry-theme.zip');
+    expect(
+      (await fetch(`${baseUrl}/api/v1/themes/upload`, { method: 'POST', headers: { Cookie: superAdminCookie }, body: fd })).status
+    ).toBe(201);
+    expect(
+      (await fetch(`${baseUrl}/api/v1/themes/evil-entry-theme/activate`, { method: 'POST', headers: { Cookie: superAdminCookie } })).status
+    ).toBe(200);
+
+    // Falls through to default Astro SSR rather than importing outside-theme.mjs
+    const res = await fetch(`${baseUrl}/`);
+    expect(res.status).toBe(200);
+    expect(await res.text()).not.toContain('SAFE');
+
+    await fetch(`${baseUrl}/api/v1/themes/default/activate`, { method: 'POST', headers: { Cookie: superAdminCookie } });
+    await fetch(`${baseUrl}/api/v1/themes/evil-entry-theme`, { method: 'DELETE', headers: { Cookie: superAdminCookie } });
+  });
 });

@@ -77,7 +77,7 @@ describe('Phase 8: Full WordPress Parity Suite', () => {
     if (prevDbPath === undefined) delete process.env.DATABASE_PATH;
     else process.env.DATABASE_PATH = prevDbPath;
 
-    rmSync(tempBaseDir, { recursive: true, force: true });
+    rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('supports Categories, Tags, Comments moderation, Menus, Search, Sitemap, and Tools Export', async () => {

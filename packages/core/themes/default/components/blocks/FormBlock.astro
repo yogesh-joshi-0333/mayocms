@@ -76,14 +76,14 @@ const form = formSlug ? getFormByIdOrSlug(db, formSlug) : null;
   )
 }
 
-<script is:inline>
-  document.querySelectorAll('form[data-ap-form]').forEach((formEl) => {
+<script>
+  document.querySelectorAll<HTMLFormElement>('form[data-ap-form]').forEach((formEl) => {
     if (formEl.dataset.bound === '1') return;
     formEl.dataset.bound = '1';
     formEl.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const slug = formEl.getAttribute('data-ap-form');
-      const statusEl = formEl.querySelector('[data-ap-form-status]');
+      const slug = formEl.getAttribute('data-ap-form') ?? '';
+      const statusEl = formEl.querySelector<HTMLElement>('[data-ap-form-status]');
       const payload = Object.fromEntries(new FormData(formEl).entries());
 
       try {

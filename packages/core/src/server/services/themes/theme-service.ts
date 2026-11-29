@@ -6,7 +6,7 @@
  */
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { NextFunction, Request, Response } from 'express';
 import { eq } from 'drizzle-orm';
@@ -291,16 +291,19 @@ export async function handleCustomThemeRequest(
     const rel = req.path.replace(/^\/theme-assets\//, '');
     const assetsRoot = resolve(theme.directory, theme.assetsDir ?? 'assets');
     const filePath = resolve(assetsRoot, rel);
-    if (filePath.startsWith(assetsRoot) && existsSync(filePath)) {
+    if (filePath.startsWith(assetsRoot + sep) && existsSync(filePath)) {
       res.sendFile(filePath);
       return;
     }
+    res.status(404).end();
+    return;
   }
 
-  // Compiled Astro SSR theme pack
+  // Compiled Astro SSR theme pack (trusted super-admin-installed code; enforce entry path containment)
   if (theme.type === 'astro-ssr') {
-    const entryPath = join(theme.directory, theme.entry ?? 'server/entry.mjs');
-    if (existsSync(entryPath)) {
+    const themeRoot = resolve(theme.directory);
+    const entryPath = resolve(themeRoot, theme.entry ?? 'server/entry.mjs');
+    if (entryPath.startsWith(themeRoot + sep) && existsSync(entryPath)) {
       const mod = (await import(pathToFileURL(entryPath).href)) as {
         handler?: (rq: Request, rs: Response, nx: NextFunction) => void;
       };

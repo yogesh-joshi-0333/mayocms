@@ -9,8 +9,8 @@ import { join } from 'node:path';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { getDatabase } from '../db/client.js';
 import {
+  getSessionCookieName,
   resolveSession,
-  SESSION_COOKIE_NAME,
   type UserSession,
 } from '../services/auth/auth-service.js';
 import { verifyBasicAuthAppPassword } from '../services/auth/app-passwords.js';
@@ -31,7 +31,7 @@ function getDbPath(): string {
 
 function extractSessionCookie(req: Request): string | undefined {
   const cookies = req.cookies as Record<string, string | undefined> | undefined;
-  return cookies?.[SESSION_COOKIE_NAME];
+  return cookies?.[getSessionCookieName()];
 }
 
 /**
@@ -112,7 +112,7 @@ export function requireAuth(): RequestHandler {
     const { db } = getDatabase(getDbPath());
     const session = resolveSession(db, token);
     if (!session) {
-      res.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
+      res.clearCookie(getSessionCookieName(), { path: '/' });
       res.status(401).json({
         success: false,
         error: {

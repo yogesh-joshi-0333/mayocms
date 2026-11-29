@@ -75,7 +75,7 @@ describe('Phase 4: Media Pipeline & Post Revisions API', () => {
     if (prevDbPath === undefined) delete process.env.DATABASE_PATH;
     else process.env.DATABASE_PATH = prevDbPath;
 
-    rmSync(tempBaseDir, { recursive: true, force: true });
+    rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('rejects spoofed non-image files via magic-byte inspection', async () => {

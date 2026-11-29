@@ -28,7 +28,7 @@ describe('TASK 6: WordPress Template Hierarchy Resolution', () => {
   });
 
   afterAll(() => {
-    rmSync(tempDir, { recursive: true, force: true });
+    rmSync(tempDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('orders template candidates per WordPress hierarchy', () => {

@@ -17,7 +17,7 @@ Mayo is an open-source, 100% white-label, modern web application and content pla
 * **1-Time Visual Setup Wizard (`/setup`)**: Seamless 5-minute visual installation with zero manual database or environment file editing.
 * **100% White-Label**: Fully customizable dashboard branding, logos, accent colors, and unbranded client experiences.
 * **Unmatched Performance**: Built-in Astro SSR and Islands architecture delivering 95–100 Google Lighthouse scores out of the box with zero JavaScript shipped by default for static content.
-* **Zero Database Configuration Required**: Out-of-the-box local SQLite/LibSQL database engine, with optional PostgreSQL/MySQL production adapters.
+* **Zero Database Configuration Required**: Out-of-the-box local SQLite database engine (`better-sqlite3`). *(Note: v0.1.0 is SQLite-only; a PostgreSQL adapter is planned for future larger-scale deployments.)*
 * **Extensible Plugin & Hook System**: WordPress-equivalent action and filter architecture (`hooks.on()`, `filters.apply()`) enabling modular forms, e-commerce, memberships, booking, and custom schemas.
 
 ---
