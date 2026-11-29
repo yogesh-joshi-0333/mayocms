@@ -196,7 +196,12 @@ export async function runCli(
       textarea: 'string',
       date: 'string',
       image: 'string',
+      media: 'string',
       select: 'string',
+      multiselect: 'string[]',
+      relation: 'string | string[]',
+      repeater: 'Array<Record<string, unknown>>',
+      json: 'unknown',
       number: 'number',
       boolean: 'boolean',
     };

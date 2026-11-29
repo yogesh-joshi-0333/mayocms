@@ -183,3 +183,21 @@ Shared log for every agent (human or AI) working on Mayo.
 
 ### Open / pending
 - Next feature in `docs/planning/implementation/v1-roadmap.md`: **Feature 5: Advanced Custom-Field Types and Relationships**.
+
+---
+
+## 2026-11-29 — Antigravity, branch `feat/advanced-acf` (Feature 5)
+
+### What was done
+- Implemented **Feature 5: Advanced Custom-Field Types and Relationships**:
+  - `packages/core/src/server/db/schema.ts`, `routes/schema.ts`, `services/schema/schema-service.ts`, `routes/content-dynamic.ts`, `cli.ts`: added `multiselect`, `relation`, `media`, `repeater`, and `json` field types + TypeScript typegen mappings.
+  - `packages/core/src/server/services/schema/field-validator.ts`: validation, serialization, and JSON deserialization for all new field types (including option checks, repeater object array cap, and required relation checks).
+  - `packages/core/tests/unit/advanced-acf.test.ts`: unit tests for round-tripping and invalid payload rejection.
+
+### Verification
+- `npm run build`: passed.
+- `npm run typecheck`: passed (0 errors, 0 warnings, 0 hints).
+- `npm run test:coverage`: passed (**32 test files**; `field-validator.ts` 71.04% statements / 100% functions).
+
+### Open / pending
+- Next feature in `docs/planning/implementation/v1-roadmap.md`: **Feature 6: Object Storage Support (S3-Compatible)**.
