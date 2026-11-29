@@ -10,9 +10,18 @@ import { eq, lt, or } from 'drizzle-orm';
 import type { MayoDB } from '../../db/client.js';
 import { rolePermissions, sessions, users } from '../../db/schema.js';
 import { verifyDummyPassword, verifyPassword } from './password.js';
+import { getEnvConfig } from '../../config/env.js';
+
+export function getSessionCookieName(): string {
+  return getEnvConfig().SESSION_COOKIE_NAME;
+}
+
+export function getSessionTtlMs(): number {
+  return getEnvConfig().SESSION_TTL_DAYS * 24 * 60 * 60 * 1000;
+}
 
 export const SESSION_COOKIE_NAME = 'mayo_session';
-export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days (default fallback)
 
 export interface AuthenticatedUser {
   id: string;
@@ -101,7 +110,7 @@ export async function loginWithCredentials(
   const sessionId = generateSessionToken();
   const sessionIdHash = hashSessionToken(sessionId);
   const now = new Date();
-  const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
+  const expiresAt = new Date(now.getTime() + getSessionTtlMs());
 
   db.insert(sessions)
     .values({

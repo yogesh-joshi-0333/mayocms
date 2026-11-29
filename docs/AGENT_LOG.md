@@ -66,3 +66,40 @@ Shared log for every agent (human or AI) working on Mayo.
 7. A clone-based site lives inside the framework source (`packages/core/data`, `themes/default`), so updates will conflict with site customizations. Before release, decide on the separate-site-folder model (`create-mayo` + `mayocms` package) and test it locally with `npm pack`, without publishing.
 8. Marketplace (themes and plugins on the Mayo site): not started; design needed.
 9. Known flaky test history: `security-hardening › cleanly removes hooks/filters…` (`pid` undefined) and `create-mayo` scaffold, both only under heavy CPU load. Root cause not proven; re-check after the timeout changes.
+
+---
+
+## 2026-11-29 — Antigravity, branch `fix/windows-node26-test-suite`
+
+### What was done
+- Ran a clean `packages/core/dist` removal and full `npm run build` + `npm test` (26 files / 73 tests passed).
+- Surveyed the full codebase (`packages/core/src`, `packages/core/themes/default`, `packages/core/tests`, `packages/create-mayo`, `scripts/`).
+- Fixed `/theme-assets/` fall-through in `packages/core/src/server/services/themes/theme-service.ts` so missing or traversal-blocked `/theme-assets/*` paths return `404` instead of falling through to the custom theme's HTML template renderer.
+- Added a dedicated integration test in `packages/core/tests/integration/theme-plugin-zip.test.ts` verifying that valid `/theme-assets/style.css` serves `200` while raw unnormalized sibling-folder traversal (`/theme-assets/../assets-secret/secret.txt`) returns `404` and does not leak `assets-secret/`.
+- **Gate 1 Security & Integrity Fixes (from `MAYO_CMS_TECHNICAL_AUDIT (1).md`):**
+  - **F-01 (Astro SSR entry containment):** Enforced `themeRoot + sep` containment on `theme.entry` in `theme-service.ts` before dynamic `import()`.
+  - **F-02 & F-03 (Safe staged ZIP extraction & pre-decompression limits):** Rewrote `extractPackageZip()` in `packages/core/src/server/services/shared/zip-utils.ts` to check per-entry/total ZIP header sizes & compression ratios before `getData()`, validate all paths & duplicates before touching disk, extract into a `.mayo-stage-*` sibling dir, and atomically swap into `targetDir` with backup/rollback.
+  - **F-04 (CSRF guard):** Hardened the cookie-authenticated mutation guard in `packages/core/src/server/app.ts` to reject `Origin: null`, malformed `Origin`/`Referer`, cross-origin `Origin`/`Referer`, and `Sec-Fetch-Site` values other than `same-origin`/`none`.
+  - **F-05 (Bounded dual-key login rate limiter):** Updated `packages/core/src/server/routes/auth.ts` to use `getEnvConfig().LOGIN_RATE_LIMIT_MAX`, prune expired keys, cap the map at 10,000 entries, and throttle by both client IP and normalized account identifier.
+- Added Gate 1 regression tests in `theme-plugin-zip.test.ts` (malformed update preserves existing theme) and `security-hardening.test.ts` (CSRF matrix + `astro-ssr` entry traversal).
+- **Gate 2 Runtime & Docs Fixes (from `MAYO_CMS_TECHNICAL_AUDIT (1).md`):**
+  - **F-06 (SQLite-only docs):** Clarified in `docs/planning/README.md` that v0.1.0 is SQLite-only and PostgreSQL is future roadmap work.
+  - **F-07 (Env config wiring):** Exported `getSessionCookieName()` and `getSessionTtlMs()` from `auth-service.ts` backed by `getEnvConfig()`, and wired them across `app.ts`, `middleware/auth.ts`, `routes/auth.ts`, and `passkey-service.ts`; added `tests/unit/env-auth-config.test.ts`.
+  - **F-08 (Media failure cleanup & pixel limit):** Added `limitInputPixels: 40_000_000` and best-effort cleanup of written PDF/WebP files on Sharp or DB failure in `media-service.ts`.
+  - **F-10 (Scanner UI label):** Changed `ThemesView.tsx` badge from `Security Scan Passed` to `Static Scan Passed`.
+  - **F-11 (Scheduler error handling):** Added `.catch()` error logging to `publishDueScheduledPosts(db)` in `scheduler.ts`.
+
+### Verification
+- `npm run build`: passed.
+- `npm run typecheck`: passed (`astro check` on 20 files: 0 errors, 0 warnings, 0 hints; `tsc --noEmit` on `tsconfig.server.json` and `tsconfig.admin.json` passed).
+- `npm test`: passed (**27 test files, 78 tests passed**).
+- `npm run lint`: still fails (exit code 2) due to missing ESLint 9 flat config (`eslint.config.*`) and TS/Astro ESLint plugins.
+
+### Open / pending
+- Verify CI on `fix/windows-node26-test-suite` (Ubuntu/macOS/Windows) and merge into `main`.
+- **ESLint 9 setup** (`eslint.config.js` + `typescript-eslint` + `eslint-plugin-astro` — awaiting owner approval to add devDependencies).
+- **ESLint 9 setup** (`eslint.config.js` + `typescript-eslint` + `eslint-plugin-astro` — awaiting owner approval to add devDependencies).
+- **`npm audit`** major upgrades (Astro 5→7, `@astrojs/node`→11, Vitest→5, Zod→4).
+- **Product decision:** `Header.astro` uses `settings.brandName` (admin dashboard identity) vs `siteTitle`.
+- **Packaging:** Test `create-mayo` + `mayocms` locally with `npm pack` before release.
+- **Root untracked files:** `mayocms.zip` and empty `PostgreSQL adapter for larger installati.md` are still untracked in the repo root.

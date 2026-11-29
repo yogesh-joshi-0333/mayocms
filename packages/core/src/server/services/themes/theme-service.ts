@@ -295,12 +295,15 @@ export async function handleCustomThemeRequest(
       res.sendFile(filePath);
       return;
     }
+    res.status(404).end();
+    return;
   }
 
-  // Compiled Astro SSR theme pack
+  // Compiled Astro SSR theme pack (trusted super-admin-installed code; enforce entry path containment)
   if (theme.type === 'astro-ssr') {
-    const entryPath = join(theme.directory, theme.entry ?? 'server/entry.mjs');
-    if (existsSync(entryPath)) {
+    const themeRoot = resolve(theme.directory);
+    const entryPath = resolve(themeRoot, theme.entry ?? 'server/entry.mjs');
+    if (entryPath.startsWith(themeRoot + sep) && existsSync(entryPath)) {
       const mod = (await import(pathToFileURL(entryPath).href)) as {
         handler?: (rq: Request, rs: Response, nx: NextFunction) => void;
       };

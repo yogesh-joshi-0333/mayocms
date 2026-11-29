@@ -27,6 +27,7 @@ import { activateInstalledPlugins } from './routes/plugins.js';
 import { wpJsonRouter } from './routes/wp-v2.js';
 import { pluginEngine } from './services/plugins/plugin-engine.js';
 import { getEnvConfig } from './config/env.js';
+import { getSessionCookieName } from './services/auth/auth-service.js';
 import { getSiteDir, PACKAGE_DIR } from './config/paths.js';
 import { publicRouteCache } from './services/cache/route-cache.js';
 import { getDatabase } from './db/client.js';
@@ -95,30 +96,75 @@ export async function createApp(config: AppConfig): Promise<Express> {
       return;
     }
     const cookies = req.cookies as Record<string, string | undefined> | undefined;
-    if (!cookies?.mayo_session || req.headers.authorization?.startsWith('Basic ')) {
+    if (!cookies?.[getSessionCookieName()] || req.headers.authorization?.startsWith('Basic ')) {
       next();
       return;
     }
-    const origin = req.get('origin');
     const host = req.get('host');
-    if (origin && host) {
+    const origin = req.get('origin');
+    const referer = req.get('referer');
+    const secFetchSite = req.get('sec-fetch-site');
+
+    if (secFetchSite && secFetchSite !== 'same-origin' && secFetchSite !== 'none') {
+      res.status(403).json({
+        success: false,
+        error: { code: 'CSRF_ORIGIN_MISMATCH', message: 'Cross-site mutation blocked.', httpStatus: 403 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    const validateOriginUrl = (raw: string, headerName: string): boolean => {
+      if (raw === 'null') {
+        res.status(403).json({
+          success: false,
+          error: { code: 'CSRF_INVALID_ORIGIN', message: `Null ${headerName} header blocked.`, httpStatus: 403 },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return false;
+      }
       try {
-        if (new URL(origin).host !== host) {
+        const parsed = new URL(raw);
+        if (!['http:', 'https:'].includes(parsed.protocol)) {
+          res.status(403).json({
+            success: false,
+            error: { code: 'CSRF_INVALID_ORIGIN', message: `Invalid ${headerName} scheme.`, httpStatus: 403 },
+            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          });
+          return false;
+        }
+        const allowedHosts = new Set<string>();
+        if (host) allowedHosts.add(host);
+        for (const allowed of corsOrigins) {
+          try {
+            allowedHosts.add(new URL(allowed).host);
+          } catch {
+            // ignore malformed CORS_ORIGIN entry
+          }
+        }
+        if (allowedHosts.size > 0 && !allowedHosts.has(parsed.host)) {
           res.status(403).json({
             success: false,
             error: { code: 'CSRF_ORIGIN_MISMATCH', message: 'Cross-origin mutation blocked.', httpStatus: 403 },
             meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
           });
-          return;
+          return false;
         }
+        return true;
       } catch {
         res.status(403).json({
           success: false,
-          error: { code: 'CSRF_INVALID_ORIGIN', message: 'Invalid Origin header.', httpStatus: 403 },
+          error: { code: 'CSRF_INVALID_ORIGIN', message: `Invalid ${headerName} header.`, httpStatus: 403 },
           meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
         });
-        return;
+        return false;
       }
+    };
+
+    if (origin !== undefined) {
+      if (!validateOriginUrl(origin, 'Origin')) return;
+    } else if (referer !== undefined) {
+      if (!validateOriginUrl(referer, 'Referer')) return;
     }
     next();
   });
