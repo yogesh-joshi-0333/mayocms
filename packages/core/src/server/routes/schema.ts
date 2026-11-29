@@ -48,7 +48,7 @@ const CreateFieldSchema = z.object({
     .max(60)
     .regex(/^[a-zA-Z][a-zA-Z0-9_]*$/, 'Field key must start with a letter (camelCase or snake_case)'),
   fieldLabel: z.string().trim().min(1).max(80),
-  fieldType: z.enum(['text', 'textarea', 'number', 'boolean', 'date', 'image', 'select']),
+  fieldType: z.enum(['text', 'textarea', 'number', 'boolean', 'date', 'image', 'select', 'multiselect', 'relation', 'media', 'repeater', 'json']),
   isRequired: z.boolean().optional(),
   options: z.array(z.string().trim().min(1)).optional(),
   defaultValue: z.string().optional(),

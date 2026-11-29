@@ -146,7 +146,7 @@ export const customFieldDefinitions = sqliteTable(
     fieldKey: text('field_key').notNull(),
     fieldLabel: text('field_label').notNull(),
     fieldType: text('field_type', {
-      enum: ['text', 'textarea', 'number', 'boolean', 'date', 'image', 'select'],
+      enum: ['text', 'textarea', 'number', 'boolean', 'date', 'image', 'select', 'multiselect', 'relation', 'media', 'repeater', 'json'],
     }).notNull(),
     isRequired: integer('is_required', { mode: 'boolean' }).notNull().default(false),
     optionsJson: text('options_json'),
