@@ -201,3 +201,22 @@ Shared log for every agent (human or AI) working on Mayo.
 
 ### Open / pending
 - Next feature in `docs/planning/implementation/v1-roadmap.md`: **Feature 6: Object Storage Support (S3-Compatible)**.
+
+---
+
+## 2026-11-29 — Antigravity, branch `feat/object-storage` (Feature 6)
+
+### What was done
+- Implemented **Feature 6: Object Storage Support (S3-Compatible)**:
+  - `packages/core/src/server/config/env.ts`: added `STORAGE_PROVIDER` (`local` | `s3`), `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PUBLIC_URL`.
+  - `packages/core/src/server/services/media/storage-provider.ts`: added `StorageProvider` interface, `LocalStorageProvider` (with path-containment guard), and zero-dependency `S3StorageProvider` using AWS Signature Version 4 (`node:crypto`).
+  - `packages/core/src/server/services/media/media-service.ts`: wired `getStorageProvider()` for PDF, WebP, and variant uploads + rollback cleanup.
+  - `packages/core/tests/unit/object-storage.test.ts`: unit tests for local path containment, S3 SigV4 `PUT`/`DELETE` signing, and env selection.
+
+### Verification
+- `npm run build`: passed.
+- `npm run typecheck`: passed (0 errors, 0 warnings, 0 hints).
+- `npm run test:coverage`: passed (**33 test files**; `storage-provider.ts` 95.71% statements / 100% functions).
+
+### Open / pending
+- Next feature in `docs/planning/implementation/v1-roadmap.md`: **Feature 7: Plugin Marketplace and Update Mechanism**.
