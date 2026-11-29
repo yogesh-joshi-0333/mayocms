@@ -28,6 +28,11 @@ import { publicRouteCache } from '../services/cache/route-cache.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
 import { deletePostFromFts, syncPostToFts } from '../services/content/search-service.js';
 import { sanitizePluginHtml, stripAllTags } from '../services/content/html-sanitizer.js';
+import {
+  getPostTranslations,
+  linkPostTranslation,
+  LOCALE_CODE_RE,
+} from '../services/content/i18n-service.js';
 import { getSiteDir } from '../config/paths.js';
 
 const CreatePostSchema = z.object({
@@ -50,6 +55,8 @@ const CreatePostSchema = z.object({
     .default('draft'),
   seoTitle: z.string().trim().max(160).optional(),
   seoDescription: z.string().trim().max(320).optional(),
+  locale: z.string().regex(LOCALE_CODE_RE, 'Invalid locale code').optional().default('en'),
+  translationGroupId: z.string().optional().nullable(),
   customFields: z.record(z.unknown()).optional(),
   termIds: z.array(z.string()).optional(),
 });
@@ -164,6 +171,10 @@ export function contentDynamicRouter(): Router {
     }
 
     const conditions: SQL[] = [eq(posts.postTypeSlug, postTypeSlug)];
+    const requestedLocale = typeof req.query.locale === 'string' ? req.query.locale.trim() : '';
+    if (requestedLocale) {
+      conditions.push(eq(posts.locale, requestedLocale));
+    }
     if (requestedStatus !== 'all') {
       conditions.push(
         eq(posts.status, requestedStatus as 'draft' | 'published' | 'scheduled' | 'archived' | 'trash')
@@ -364,6 +375,8 @@ export function contentDynamicRouter(): Router {
           publishedAt,
           seoTitle: input.seoTitle ?? null,
           seoDescription: input.seoDescription ?? null,
+          locale: input.locale ?? 'en',
+          translationGroupId: input.translationGroupId ?? null,
           createdAt: nowIso,
           updatedAt: nowIso,
         })
@@ -646,6 +659,8 @@ export function contentDynamicRouter(): Router {
     if (input.publishedAt !== undefined) updateValues.publishedAt = input.publishedAt;
     if (input.seoTitle !== undefined) updateValues.seoTitle = input.seoTitle;
     if (input.seoDescription !== undefined) updateValues.seoDescription = input.seoDescription;
+    if (input.locale !== undefined) updateValues.locale = input.locale;
+    if (input.translationGroupId !== undefined) updateValues.translationGroupId = input.translationGroupId;
     if (input.status !== undefined) {
       const canPublish =
         req.userSession!.user.roleId === 'super-admin' ||
@@ -908,6 +923,57 @@ export function contentDynamicRouter(): Router {
       data: { deletedId: id },
       meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
     });
+  });
+
+  /**
+   * GET /api/v1/content/:postType/:id/translations
+   */
+  router.get('/:postType/:id/translations', optionalAuth(), (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const translations = getPostTranslations(db, String(req.params.id ?? ''));
+    res.status(200).json({
+      success: true,
+      data: { items: translations },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
+  /**
+   * POST /api/v1/content/:postType/:id/translations/link
+   */
+  router.post('/:postType/:id/translations/link', requirePermission('posts:write'), (req: Request, res: Response) => {
+    const targetId =
+      req.body && typeof req.body === 'object' && typeof (req.body as { targetPostId?: unknown }).targetPostId === 'string'
+        ? (req.body as { targetPostId: string }).targetPostId
+        : '';
+    if (!targetId) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'targetPostId is required.', httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+    try {
+      const { db } = getDatabase(getDbPath());
+      const result = linkPostTranslation(db, String(req.params.id ?? ''), targetId);
+      publicRouteCache.invalidateAll();
+      res.status(200).json({
+        success: true,
+        data: result,
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+    } catch (err) {
+      res.status(400).json({
+        success: false,
+        error: {
+          code: 'TRANSLATION_LINK_ERROR',
+          message: err instanceof Error ? err.message : 'Unable to link translation.',
+          httpStatus: 400,
+        },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+    }
   });
 
   return router;

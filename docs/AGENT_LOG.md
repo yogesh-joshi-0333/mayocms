@@ -239,3 +239,23 @@ Shared log for every agent (human or AI) working on Mayo.
 
 ### Open / pending
 - Next feature in `docs/planning/implementation/v1-roadmap.md`: **Feature 8: Multilingual Content Management**.
+
+---
+
+## 2026-11-29 — Antigravity, branch `feat/multilingual` (Feature 8)
+
+### What was done
+- Implemented **Feature 8: Multilingual Content Management**:
+  - `packages/core/src/server/db/schema.ts` & `migrations/0010_needy_millenium_guard.sql` (+ `migrations.lock.json`): added `locale` and `translation_group_id` columns + indexes on `posts`.
+  - `packages/core/src/server/services/content/i18n-service.ts`: `getLocaleConfig`, `setLocaleConfig`, `getPostTranslations`, `linkPostTranslation`, and `buildHreflangLinks`.
+  - `packages/core/src/server/routes/settings.ts` & `content-dynamic.ts`: added `GET/PUT /api/v1/settings/locales`, `?locale=` filtering on `GET /api/v1/content/:postType`, and `GET/POST /api/v1/content/:postType/:id/translations*`.
+  - `packages/core/src/client/pages/[...slug].astro`: added localized SSR prefix routing (e.g. `/fr/post/...`), `Content-Language`, and `Link` `hreflang` headers.
+  - `packages/core/tests/integration/multilingual.test.ts`: end-to-end integration test covering locale config, translation linking, filtering, and SSR `/fr/` rendering.
+
+### Verification
+- `npm run build`: passed.
+- `npm run typecheck`: passed (0 errors, 0 warnings, 0 hints).
+- `npm run test:coverage`: passed (**35 test files**).
+
+### Open / pending
+- Final feature in `docs/planning/implementation/v1-roadmap.md`: **Feature 9: PostgreSQL Adapter for Larger Installations** (requires owner approval to add `pg` / `@types/pg` dependencies).
