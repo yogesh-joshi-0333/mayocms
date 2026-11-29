@@ -478,6 +478,47 @@ export const backgroundJobs = sqliteTable(
   ]
 );
 
+export const webhooks = sqliteTable('webhooks', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  url: text('url').notNull(),
+  eventsJson: text('events_json').notNull(),
+  secret: text('secret').notNull(),
+  isActive: integer('is_active', { mode: 'boolean' }).notNull().default(true),
+  createdAt: text('created_at')
+    .notNull()
+    .default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: text('updated_at')
+    .notNull()
+    .default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const webhookDeliveries = sqliteTable(
+  'webhook_deliveries',
+  {
+    id: text('id').primaryKey(),
+    webhookId: text('webhook_id')
+      .notNull()
+      .references(() => webhooks.id, { onDelete: 'cascade' }),
+    event: text('event').notNull(),
+    payloadJson: text('payload_json').notNull(),
+    status: text('status', { enum: ['pending', 'success', 'failed'] })
+      .notNull()
+      .default('pending'),
+    responseStatus: integer('response_status'),
+    responseBody: text('response_body'),
+    attempts: integer('attempts').notNull().default(0),
+    createdAt: text('created_at')
+      .notNull()
+      .default(sql`CURRENT_TIMESTAMP`),
+    deliveredAt: text('delivered_at'),
+  },
+  (table) => [
+    index('idx_webhook_deliveries_webhook').on(table.webhookId),
+    index('idx_webhook_deliveries_status').on(table.status),
+  ]
+);
+
 // Type exports for consumers
 export type Role = typeof roles.$inferSelect;
 export type NewRole = typeof roles.$inferInsert;

@@ -11,11 +11,20 @@ import sharp from 'sharp';
 import { mediaAssets } from '../../db/schema.js';
 import { getEnvConfig } from '../../config/env.js';
 import { publishDueScheduledPosts } from '../content/scheduler.js';
+import { deliverWebhookJob } from '../webhooks/webhook-service.js';
 import { registerJobHandler } from './job-queue.js';
 
 export function registerBuiltinJobHandlers(): void {
   registerJobHandler('post:publish-due', async (_payload, db) => {
     await publishDueScheduledPosts(db);
+  });
+
+  registerJobHandler('webhook:deliver', async (payload, db) => {
+    const data = payload as { deliveryId?: string } | null;
+    if (!data?.deliveryId) {
+      throw new Error('webhook:deliver requires deliveryId');
+    }
+    await deliverWebhookJob(db, data.deliveryId);
   });
 
   registerJobHandler('media:generate-variants', async (payload, db) => {

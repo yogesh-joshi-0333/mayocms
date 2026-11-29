@@ -34,6 +34,7 @@ import { getDatabase } from './db/client.js';
 import { getPublishedPosts, getPublicSiteSettings } from './services/content/public-content-service.js';
 import { handleCustomThemeRequest } from './services/themes/theme-service.js';
 import { registerBuiltinJobHandlers } from './services/jobs/builtin-jobs.js';
+import { registerWebhookEventBridge } from './services/webhooks/webhook-service.js';
 
 export interface AppConfig {
   logger: Logger;
@@ -41,6 +42,11 @@ export interface AppConfig {
 
 export async function createApp(config: AppConfig): Promise<Express> {
   registerBuiltinJobHandlers();
+  registerWebhookEventBridge(() => {
+    const baseDir = getSiteDir();
+    const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
+    return getDatabase(dbPath).db;
+  });
   const app = express();
   const env = getEnvConfig();
 

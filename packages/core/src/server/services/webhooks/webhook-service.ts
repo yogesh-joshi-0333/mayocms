@@ -1,0 +1,389 @@
+/**
+ * @module services/webhooks/webhook-service.ts
+ * @description Event-driven webhook subscriptions, HMAC-SHA256 payload signing,
+ * SSRF-safe URL validation, delivery logging, and background job dispatch.
+ */
+
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { lookup as dnsLookup } from 'node:dns/promises';
+import net from 'node:net';
+import { desc, eq } from 'drizzle-orm';
+import type { MayoDB } from '../../db/client.js';
+import { webhookDeliveries, webhooks } from '../../db/schema.js';
+import { enqueueJob } from '../jobs/job-queue.js';
+import { pluginEngine } from '../plugins/plugin-engine.js';
+import { isPrivateOrReservedIp } from '../plugins/plugin-http.js';
+
+export const SUPPORTED_WEBHOOK_EVENTS = [
+  'save_post',
+  'transition_post_status',
+  'deleted_post',
+  'wp_login',
+  'user_register',
+  'add_attachment',
+  'activated_plugin',
+  'deactivated_plugin',
+  'webhook:test',
+  '*',
+] as const;
+
+export interface WebhookDTO {
+  id: string;
+  name: string;
+  url: string;
+  events: string[];
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WebhookDeliveryDTO {
+  id: string;
+  webhookId: string;
+  event: string;
+  status: 'pending' | 'success' | 'failed';
+  responseStatus: number | null;
+  responseBody: string | null;
+  attempts: number;
+  createdAt: string;
+  deliveredAt: string | null;
+}
+
+export class WebhookError extends Error {
+  public readonly code: string;
+  public readonly httpStatus: number;
+
+  constructor(code: string, message: string, httpStatus: number = 400) {
+    super(message);
+    this.name = 'WebhookError';
+    this.code = code;
+    this.httpStatus = httpStatus;
+  }
+}
+
+export function signWebhookPayload(secret: string, timestamp: string, body: string): string {
+  return `sha256=${createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex')}`;
+}
+
+export async function validateWebhookUrl(
+  rawUrl: string,
+  options: {
+    allowPrivate?: boolean;
+    lookup?: (hostname: string) => Promise<Array<{ address: string }>>;
+  } = {}
+): Promise<URL> {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new WebhookError('INVALID_WEBHOOK_URL', 'Webhook URL is not a valid URL.');
+  }
+  if (!['http:', 'https:'].includes(parsed.protocol)) {
+    throw new WebhookError('INVALID_WEBHOOK_URL', 'Webhook URL must use http or https.');
+  }
+
+  if (options.allowPrivate) {
+    return parsed;
+  }
+
+  const host = parsed.hostname.replace(/^\[|\]$/g, '');
+  if (net.isIP(host)) {
+    if (isPrivateOrReservedIp(host)) {
+      throw new WebhookError('SSRF_BLOCKED', 'Webhook URL cannot target private or loopback IPs.');
+    }
+    return parsed;
+  }
+
+  if (host === 'localhost' || host.endsWith('.local')) {
+    throw new WebhookError('SSRF_BLOCKED', 'Webhook URL cannot target localhost.');
+  }
+
+  const lookupFn = options.lookup ?? ((h: string) => dnsLookup(h, { all: true }));
+  try {
+    const records = await lookupFn(host);
+    if (records.length === 0 || records.some((r) => isPrivateOrReservedIp(r.address))) {
+      throw new WebhookError('SSRF_BLOCKED', 'Webhook hostname resolves to a private or reserved IP.');
+    }
+  } catch (err) {
+    if (err instanceof WebhookError) throw err;
+    // Allow creation if DNS is offline in isolated environments; delivery will re-verify.
+  }
+
+  return parsed;
+}
+
+function toWebhookDTO(row: typeof webhooks.$inferSelect): WebhookDTO {
+  let events: string[] = [];
+  try {
+    events = JSON.parse(row.eventsJson) as string[];
+  } catch {
+    events = [];
+  }
+  return {
+    id: row.id,
+    name: row.name,
+    url: row.url,
+    events,
+    isActive: row.isActive,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function toDeliveryDTO(row: typeof webhookDeliveries.$inferSelect): WebhookDeliveryDTO {
+  return {
+    id: row.id,
+    webhookId: row.webhookId,
+    event: row.event,
+    status: row.status,
+    responseStatus: row.responseStatus,
+    responseBody: row.responseBody,
+    attempts: row.attempts,
+    createdAt: row.createdAt,
+    deliveredAt: row.deliveredAt,
+  };
+}
+
+export async function createWebhook(
+  db: MayoDB,
+  input: {
+    name: string;
+    url: string;
+    events: string[];
+    secret?: string;
+    isActive?: boolean;
+  },
+  urlOptions?: { allowPrivate?: boolean }
+): Promise<{ webhook: WebhookDTO; secret: string }> {
+  await validateWebhookUrl(input.url, urlOptions);
+
+  const nowIso = new Date().toISOString();
+  const id = randomUUID();
+  const secret = input.secret?.trim() || randomBytes(24).toString('hex');
+
+  db.insert(webhooks)
+    .values({
+      id,
+      name: input.name.trim(),
+      url: input.url.trim(),
+      eventsJson: JSON.stringify(input.events),
+      secret,
+      isActive: input.isActive ?? true,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    })
+    .run();
+
+  const row = db.select().from(webhooks).where(eq(webhooks.id, id)).get()!;
+  return { webhook: toWebhookDTO(row), secret };
+}
+
+export function listWebhooks(db: MayoDB): WebhookDTO[] {
+  return db.select().from(webhooks).orderBy(desc(webhooks.createdAt)).all().map(toWebhookDTO);
+}
+
+export async function updateWebhook(
+  db: MayoDB,
+  id: string,
+  input: {
+    name?: string;
+    url?: string;
+    events?: string[];
+    isActive?: boolean;
+  },
+  urlOptions?: { allowPrivate?: boolean }
+): Promise<WebhookDTO> {
+  const existing = db.select().from(webhooks).where(eq(webhooks.id, id)).get();
+  if (!existing) {
+    throw new WebhookError('WEBHOOK_NOT_FOUND', 'Webhook not found.', 404);
+  }
+  if (input.url !== undefined) {
+    await validateWebhookUrl(input.url, urlOptions);
+  }
+
+  db.update(webhooks)
+    .set({
+      name: input.name !== undefined ? input.name.trim() : existing.name,
+      url: input.url !== undefined ? input.url.trim() : existing.url,
+      eventsJson: input.events !== undefined ? JSON.stringify(input.events) : existing.eventsJson,
+      isActive: input.isActive !== undefined ? input.isActive : existing.isActive,
+      updatedAt: new Date().toISOString(),
+    })
+    .where(eq(webhooks.id, id))
+    .run();
+
+  const updated = db.select().from(webhooks).where(eq(webhooks.id, id)).get()!;
+  return toWebhookDTO(updated);
+}
+
+export function deleteWebhook(db: MayoDB, id: string): void {
+  const existing = db.select().from(webhooks).where(eq(webhooks.id, id)).get();
+  if (!existing) {
+    throw new WebhookError('WEBHOOK_NOT_FOUND', 'Webhook not found.', 404);
+  }
+  db.delete(webhooks).where(eq(webhooks.id, id)).run();
+}
+
+export function listWebhookDeliveries(db: MayoDB, webhookId: string): WebhookDeliveryDTO[] {
+  return db
+    .select()
+    .from(webhookDeliveries)
+    .where(eq(webhookDeliveries.webhookId, webhookId))
+    .orderBy(desc(webhookDeliveries.createdAt))
+    .limit(50)
+    .all()
+    .map(toDeliveryDTO);
+}
+
+export function dispatchWebhookEvent(
+  db: MayoDB,
+  event: string,
+  payload: unknown
+): string[] {
+  const activeHooks = db.select().from(webhooks).where(eq(webhooks.isActive, true)).all();
+  const deliveryIds: string[] = [];
+  const nowIso = new Date().toISOString();
+
+  for (const hook of activeHooks) {
+    let events: string[] = [];
+    try {
+      events = JSON.parse(hook.eventsJson) as string[];
+    } catch {
+      continue;
+    }
+    if (!events.includes(event) && !events.includes('*') && event !== 'webhook:test') {
+      continue;
+    }
+
+    const deliveryId = randomUUID();
+    db.insert(webhookDeliveries)
+      .values({
+        id: deliveryId,
+        webhookId: hook.id,
+        event,
+        payloadJson: JSON.stringify({ event, timestamp: nowIso, data: payload }),
+        status: 'pending',
+        attempts: 0,
+        createdAt: nowIso,
+      })
+      .run();
+
+    enqueueJob(db, {
+      type: 'webhook:deliver',
+      payload: { deliveryId },
+      maxAttempts: 3,
+    });
+    deliveryIds.push(deliveryId);
+  }
+
+  return deliveryIds;
+}
+
+export async function deliverWebhookJob(
+  db: MayoDB,
+  deliveryId: string,
+  options: { fetchFn?: typeof fetch; allowPrivate?: boolean } = {}
+): Promise<WebhookDeliveryDTO> {
+  const delivery = db
+    .select()
+    .from(webhookDeliveries)
+    .where(eq(webhookDeliveries.id, deliveryId))
+    .get();
+  if (!delivery) {
+    throw new WebhookError('DELIVERY_NOT_FOUND', `Webhook delivery '${deliveryId}' not found.`, 404);
+  }
+
+  const hook = db.select().from(webhooks).where(eq(webhooks.id, delivery.webhookId)).get();
+  if (!hook) {
+    throw new WebhookError('WEBHOOK_NOT_FOUND', 'Parent webhook not found.', 404);
+  }
+
+  await validateWebhookUrl(hook.url, { allowPrivate: options.allowPrivate });
+
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const signature = signWebhookPayload(hook.secret, timestamp, delivery.payloadJson);
+  const fetchImpl = options.fetchFn ?? fetch;
+  const attempts = delivery.attempts + 1;
+
+  try {
+    const res = await fetchImpl(hook.url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': 'Mayo-Webhooks/1.0',
+        'X-Mayo-Event': delivery.event,
+        'X-Mayo-Delivery': delivery.id,
+        'X-Mayo-Timestamp': timestamp,
+        'X-Mayo-Signature-256': signature,
+      },
+      body: delivery.payloadJson,
+      signal: AbortSignal.timeout(10_000),
+    });
+
+    const respText = (await res.text()).slice(0, 1000);
+    const nowIso = new Date().toISOString();
+    const ok = res.status >= 200 && res.status < 300;
+
+    db.update(webhookDeliveries)
+      .set({
+        status: ok ? 'success' : 'failed',
+        responseStatus: res.status,
+        responseBody: respText,
+        attempts,
+        deliveredAt: ok ? nowIso : null,
+      })
+      .where(eq(webhookDeliveries.id, delivery.id))
+      .run();
+
+    if (!ok) {
+      throw new Error(`Webhook endpoint returned HTTP ${res.status}`);
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    db.update(webhookDeliveries)
+      .set({
+        status: 'failed',
+        responseBody: msg.slice(0, 1000),
+        attempts,
+      })
+      .where(eq(webhookDeliveries.id, delivery.id))
+      .run();
+    throw err;
+  }
+
+  const updated = db
+    .select()
+    .from(webhookDeliveries)
+    .where(eq(webhookDeliveries.id, delivery.id))
+    .get()!;
+  return toDeliveryDTO(updated);
+}
+
+let bridgeRegistered = false;
+
+export function registerWebhookEventBridge(getDb: () => MayoDB): void {
+  if (bridgeRegistered) return;
+  bridgeRegistered = true;
+
+  const bridgedEvents = [
+    'save_post',
+    'transition_post_status',
+    'deleted_post',
+    'wp_login',
+    'user_register',
+    'add_attachment',
+    'activated_plugin',
+    'deactivated_plugin',
+  ];
+
+  for (const eventName of bridgedEvents) {
+    pluginEngine.hooks.on(eventName, (payload) => {
+      try {
+        const db = getDb();
+        dispatchWebhookEvent(db, eventName, payload);
+      } catch {
+        // Ignore if DB is not initialized yet
+      }
+    });
+  }
+}
