@@ -1,5 +1,5 @@
-import { useState, type ChangeEvent, type FormEvent } from 'react';
-import { Bot, Download, Loader2, Search, Upload, Wrench } from 'lucide-react';
+import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { Bot, Database, Download, Loader2, RotateCcw, Search, Trash2, Upload, Wrench } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
 
 interface ToolsViewProps {
@@ -29,6 +29,80 @@ export function ToolsView({ settings }: ToolsViewProps) {
     Array<{ id: string; postTypeSlug: string; slug: string; title: string; snippet: string }>
   >([]);
   const [searching, setSearching] = useState(false);
+
+  // Database Backup & Restore state
+  const [backups, setBackups] = useState<Array<{ fileName: string; sizeBytes: number; createdAt: string }>>([]);
+  const [backupsLoading, setBackupsLoading] = useState(false);
+  const [backupMessage, setBackupMessage] = useState<string | null>(null);
+  const [backupError, setBackupError] = useState<string | null>(null);
+
+  const loadBackups = async () => {
+    try {
+      const res = await fetch('/api/v1/tools/backups');
+      const json = (await res.json()) as {
+        success: boolean;
+        data?: { items: Array<{ fileName: string; sizeBytes: number; createdAt: string }> };
+      };
+      if (res.ok && json.success && json.data) {
+        setBackups(json.data.items);
+      }
+    } catch {
+      // Ignore initial load error
+    }
+  };
+
+  useEffect(() => {
+    void loadBackups();
+  }, []);
+
+  const handleCreateBackup = async () => {
+    setBackupsLoading(true);
+    setBackupError(null);
+    setBackupMessage(null);
+    try {
+      const res = await fetch('/api/v1/tools/backups', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const json = (await res.json()) as { success: boolean; data?: { backup: { fileName: string } }; error?: { message: string } };
+      if (!res.ok || !json.success || !json.data) throw new Error(json.error?.message ?? 'Backup failed.');
+      setBackupMessage(`Created backup: ${json.data.backup.fileName}`);
+      await loadBackups();
+    } catch (err) {
+      setBackupError(err instanceof Error ? err.message : 'Backup failed.');
+    } finally {
+      setBackupsLoading(false);
+    }
+  };
+
+  const handleRestoreBackup = async (fileName: string) => {
+    if (!window.confirm(`Restore database from ${fileName}? A safety pre-restore backup will be created first.`)) return;
+    setBackupsLoading(true);
+    setBackupError(null);
+    setBackupMessage(null);
+    try {
+      const res = await fetch(`/api/v1/tools/backups/${encodeURIComponent(fileName)}/restore`, { method: 'POST' });
+      const json = (await res.json()) as { success: boolean; error?: { message: string } };
+      if (!res.ok || !json.success) throw new Error(json.error?.message ?? 'Restore failed.');
+      setBackupMessage(`Database restored from ${fileName}.`);
+      await loadBackups();
+    } catch (err) {
+      setBackupError(err instanceof Error ? err.message : 'Restore failed.');
+    } finally {
+      setBackupsLoading(false);
+    }
+  };
+
+  const handleDeleteBackup = async (fileName: string) => {
+    setBackupsLoading(true);
+    setBackupError(null);
+    try {
+      const res = await fetch(`/api/v1/tools/backups/${encodeURIComponent(fileName)}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('Delete failed.');
+      await loadBackups();
+    } catch (err) {
+      setBackupError(err instanceof Error ? err.message : 'Delete failed.');
+    } finally {
+      setBackupsLoading(false);
+    }
+  };
 
   const handleFileImport = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -86,6 +160,81 @@ export function ToolsView({ settings }: ToolsViewProps) {
         >
           <Download className="w-4 h-4" /> Download Export File
         </a>
+      </div>
+
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 space-y-4">
+        <div className="flex items-center justify-between gap-4 flex-wrap">
+          <div>
+            <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
+              <Database className="w-4 h-4 text-blue-400" /> Database Backups &amp; Restore
+            </h2>
+            <p className="text-sm text-slate-400 mt-1">
+              Create online SQLite backups with integrity verification, download snapshots, or restore safely.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={backupsLoading}
+            onClick={() => void handleCreateBackup()}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-50"
+          >
+            {backupsLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Database className="w-4 h-4" />}
+            Create Backup Now
+          </button>
+        </div>
+
+        {backupMessage && (
+          <div className="p-3 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">
+            {backupMessage}
+          </div>
+        )}
+        {backupError && (
+          <div className="p-3 rounded-lg border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
+            {backupError}
+          </div>
+        )}
+
+        {backups.length === 0 ? (
+          <p className="text-xs text-slate-500">No backups recorded yet.</p>
+        ) : (
+          <div className="divide-y divide-slate-800 rounded-xl border border-slate-800 overflow-hidden">
+            {backups.map((b) => (
+              <div key={b.fileName} className="flex items-center justify-between gap-3 px-4 py-3 bg-slate-950/60 text-xs">
+                <div>
+                  <p className="font-mono text-slate-200">{b.fileName}</p>
+                  <p className="text-slate-500">
+                    {(b.sizeBytes / 1024).toFixed(1)} KB · {new Date(b.createdAt).toLocaleString()}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <a
+                    href={`/api/v1/tools/backups/${encodeURIComponent(b.fileName)}/download`}
+                    className="px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 inline-flex items-center gap-1"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Download
+                  </a>
+                  <button
+                    type="button"
+                    disabled={backupsLoading}
+                    onClick={() => void handleRestoreBackup(b.fileName)}
+                    className="px-2.5 py-1.5 rounded bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 inline-flex items-center gap-1"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" /> Restore
+                  </button>
+                  <button
+                    type="button"
+                    disabled={backupsLoading}
+                    onClick={() => void handleDeleteBackup(b.fileName)}
+                    className="px-2 py-1.5 rounded bg-red-600/20 hover:bg-red-600/30 text-red-300"
+                    title="Delete backup"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 space-y-4">
