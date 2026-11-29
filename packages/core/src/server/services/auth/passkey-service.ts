@@ -7,7 +7,7 @@ import { createHash, createPublicKey, randomBytes, randomUUID, verify } from 'no
 import { and, desc, eq } from 'drizzle-orm';
 import type { MayoDB } from '../../db/client.js';
 import { passkeys, roles, rolePermissions, sessions, users } from '../../db/schema.js';
-import { AuthError, hashSessionToken, SESSION_TTL_MS, type UserSession } from './auth-service.js';
+import { AuthError, getSessionTtlMs, hashSessionToken, type UserSession } from './auth-service.js';
 
 interface ChallengeEntry {
   challenge: string;
@@ -154,7 +154,7 @@ export function verifyPasskeyLogin(
 
   const sessionId = randomBytes(32).toString('hex');
   const sessionIdHash = hashSessionToken(sessionId);
-  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
+  const expiresAt = new Date(Date.now() + getSessionTtlMs());
   db.insert(sessions)
     .values({
       id: sessionIdHash,

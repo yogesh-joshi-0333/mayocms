@@ -3,8 +3,8 @@
  * @description Secure pure-JS ZIP extraction with magic-byte validation and Zip-Slip protection.
  */
 
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, normalize, resolve } from 'node:path';
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, normalize, resolve, sep } from 'node:path';
 import AdmZip from 'adm-zip';
 
 export class ZipSecurityError extends Error {
@@ -54,15 +54,18 @@ export function extractPackageZip(
   }
 
   const MAX_ZIP_ENTRIES = 500;
-  const MAX_ZIP_UNCOMPRESSED_BYTES = 50 * 1024 * 1024; // 50 MB
+  const MAX_ENTRY_UNCOMPRESSED_BYTES = 25 * 1024 * 1024; // 25 MB per file
+  const MAX_ZIP_UNCOMPRESSED_BYTES = 50 * 1024 * 1024; // 50 MB total
+  const MAX_COMPRESSION_RATIO = 100;
   if (entries.length > MAX_ZIP_ENTRIES) {
     throw new ZipSecurityError(
       'ZIP_TOO_MANY_ENTRIES',
       `Archive contains too many files (${entries.length} > ${MAX_ZIP_ENTRIES}).`
     );
   }
-  let totalUnpackedBytes = 0;
-  const entryBuffers = new Map<string, Buffer>();
+
+  // Pre-decompression metadata & symlink checks before allocating entry buffers
+  let declaredTotalBytes = 0;
   for (const e of entries) {
     // Reject Unix symlink entries (POSIX S_IFLNK = 0o120000 in upper 16 bits of external attr)
     const unixMode = (e.header.attr >>> 16) & 0o170000;
@@ -72,15 +75,31 @@ export function extractPackageZip(
         `Symlink entries are not permitted in uploaded archives ('${e.entryName}').`
       );
     }
-    const buf = e.getData();
-    totalUnpackedBytes += buf.length;
-    if (totalUnpackedBytes > MAX_ZIP_UNCOMPRESSED_BYTES) {
+
+    const declaredSize = e.header.size >>> 0;
+    const compressedSize = e.header.compressedSize >>> 0;
+    if (declaredSize > MAX_ENTRY_UNCOMPRESSED_BYTES) {
+      throw new ZipSecurityError(
+        'ZIP_BOMB_DETECTED',
+        `Archive entry '${e.entryName}' exceeds the 25 MB per-file safety limit.`
+      );
+    }
+    if (
+      declaredSize > 1024 * 1024 &&
+      (compressedSize === 0 || declaredSize / compressedSize > MAX_COMPRESSION_RATIO)
+    ) {
+      throw new ZipSecurityError(
+        'ZIP_BOMB_DETECTED',
+        `Suspicious compression ratio detected in archive entry '${e.entryName}'.`
+      );
+    }
+    declaredTotalBytes += declaredSize;
+    if (declaredTotalBytes > MAX_ZIP_UNCOMPRESSED_BYTES) {
       throw new ZipSecurityError(
         'ZIP_BOMB_DETECTED',
         'Archive uncompressed size exceeds the 50 MB safety limit.'
       );
     }
-    entryBuffers.set(e.entryName, buf);
   }
 
   // Locate manifest at root or inside a single top-level directory
@@ -105,44 +124,112 @@ export function extractPackageZip(
     );
   }
 
-  const manifestRaw = manifestEntry.getData().toString('utf8');
+  const manifestBuf = manifestEntry.getData();
+  if (manifestBuf.length > MAX_ENTRY_UNCOMPRESSED_BYTES) {
+    throw new ZipSecurityError('ZIP_BOMB_DETECTED', 'Manifest exceeds the 25 MB per-file safety limit.');
+  }
+  const manifestRaw = manifestBuf.toString('utf8');
   const targetDir = resolve(resolveTargetDir(manifestRaw));
 
-  if (existsSync(targetDir)) {
-    rmSync(targetDir, { recursive: true, force: true });
+  // Validate all archive paths & duplicates BEFORE touching any existing destination
+  const validatedEntries: Array<{ entry: AdmZip.IZipEntry; safeRel: string }> = [];
+  const seenPaths = new Set<string>();
+  for (const entry of entries) {
+    let relPath = entry.entryName;
+    if (prefixToStrip && relPath.startsWith(prefixToStrip)) {
+      relPath = relPath.slice(prefixToStrip.length);
+    }
+    if (!relPath || relPath.startsWith('__MACOSX')) continue;
+
+    if (
+      relPath.startsWith('/') ||
+      relPath.startsWith('\\') ||
+      /^[a-zA-Z]:/.test(relPath) ||
+      relPath.split(/[/\\]/).includes('..')
+    ) {
+      throw new ZipSecurityError(
+        'ZIP_SLIP_DETECTED',
+        `Unsafe archive path detected: '${entry.entryName}'.`
+      );
+    }
+    const safeRel = normalize(relPath);
+    const destPath = resolve(targetDir, safeRel);
+    if (!destPath.startsWith(targetDir + sep) && destPath !== targetDir) {
+      throw new ZipSecurityError(
+        'ZIP_SLIP_DETECTED',
+        `Unsafe path detected in archive: ${entry.entryName}`
+      );
+    }
+    const dedupKey = safeRel.toLowerCase();
+    if (seenPaths.has(dedupKey)) {
+      throw new ZipSecurityError(
+        'ZIP_DUPLICATE_ENTRY',
+        `Duplicate archive entry detected: '${safeRel}'.`
+      );
+    }
+    seenPaths.add(dedupKey);
+    validatedEntries.push({ entry, safeRel });
   }
-  mkdirSync(targetDir, { recursive: true });
+
+  // Decompress and verify actual unpacked byte counts (do not trust ZIP header sizes alone)
+  let totalUnpackedBytes = 0;
+  const entryBuffers = new Map<string, Buffer>();
+  for (const { entry } of validatedEntries) {
+    const buf = entry.getData();
+    if (buf.length > MAX_ENTRY_UNCOMPRESSED_BYTES) {
+      throw new ZipSecurityError(
+        'ZIP_BOMB_DETECTED',
+        `Archive entry '${entry.entryName}' exceeds the 25 MB per-file safety limit.`
+      );
+    }
+    totalUnpackedBytes += buf.length;
+    if (totalUnpackedBytes > MAX_ZIP_UNCOMPRESSED_BYTES) {
+      throw new ZipSecurityError(
+        'ZIP_BOMB_DETECTED',
+        'Archive uncompressed size exceeds the 50 MB safety limit.'
+      );
+    }
+    entryBuffers.set(entry.entryName, buf);
+  }
+
+  // Stage extraction into a temporary sibling directory, then atomically swap into targetDir
+  const parentDir = dirname(targetDir);
+  mkdirSync(parentDir, { recursive: true });
+  const stagingDir = mkdtempSync(join(parentDir, '.mayo-stage-'));
+  let backupDir: string | null = null;
 
   try {
-    for (const entry of entries) {
-      let relPath = entry.entryName;
-      if (prefixToStrip && relPath.startsWith(prefixToStrip)) {
-        relPath = relPath.slice(prefixToStrip.length);
-      }
-      if (!relPath || relPath.startsWith('__MACOSX')) continue;
-
-      if (relPath.startsWith('/') || relPath.startsWith('\\') || relPath.split(/[/\\]/).includes('..')) {
-        throw new ZipSecurityError(
-          'ZIP_SLIP_DETECTED',
-          `Unsafe archive path detected: '${entry.entryName}'.`
-        );
-      }
-      const safeRel = normalize(relPath);
-      const destPath = resolve(targetDir, safeRel);
-
-      // Strict Zip-Slip check
-      if (!destPath.startsWith(`${targetDir}/`) && destPath !== targetDir) {
+    for (const { entry, safeRel } of validatedEntries) {
+      const destPath = resolve(stagingDir, safeRel);
+      if (!destPath.startsWith(stagingDir + sep) && destPath !== stagingDir) {
         throw new ZipSecurityError(
           'ZIP_SLIP_DETECTED',
           `Unsafe path detected in archive: ${entry.entryName}`
         );
       }
-
       mkdirSync(dirname(destPath), { recursive: true });
-      writeFileSync(destPath, entryBuffers.get(entry.entryName) ?? entry.getData());
+      writeFileSync(destPath, entryBuffers.get(entry.entryName)!);
+    }
+
+    if (existsSync(targetDir)) {
+      backupDir = join(parentDir, `.mayo-backup-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+      renameSync(targetDir, backupDir);
+    }
+
+    try {
+      renameSync(stagingDir, targetDir);
+    } catch (swapErr) {
+      if (backupDir && existsSync(backupDir) && !existsSync(targetDir)) {
+        renameSync(backupDir, targetDir);
+      }
+      throw swapErr;
+    }
+
+    if (backupDir && existsSync(backupDir)) {
+      rmSync(backupDir, { recursive: true, force: true });
     }
   } catch (err) {
-    rmSync(targetDir, { recursive: true, force: true });
+    rmSync(stagingDir, { recursive: true, force: true });
     throw err;
   }
 

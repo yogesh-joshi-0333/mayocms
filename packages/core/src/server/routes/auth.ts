@@ -12,10 +12,10 @@ import { getDatabase } from '../db/client.js';
 import { requireAuth } from '../middleware/auth.js';
 import {
   AuthError,
+  getSessionCookieName,
+  getSessionTtlMs,
   loginWithCredentials,
   revokeSession,
-  SESSION_COOKIE_NAME,
-  SESSION_TTL_MS,
 } from '../services/auth/auth-service.js';
 import {
   createApplicationPassword,
@@ -30,6 +30,7 @@ import {
   verifyPasskeyLogin,
 } from '../services/auth/passkey-service.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
+import { getEnvConfig } from '../config/env.js';
 import { getSiteDir } from '../config/paths.js';
 
 const LoginInputSchema = z.object({
@@ -43,6 +44,7 @@ interface RateEntry {
 }
 
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const MAX_RATE_ENTRIES = 10_000;
 const loginAttempts = new Map<string, RateEntry>();
 
 function getDbPath(): string {
@@ -50,15 +52,26 @@ function getDbPath(): string {
   return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
 }
 
-function checkLoginRateLimit(ip: string): boolean {
-  const maxAttempts = Number.parseInt(process.env.LOGIN_RATE_LIMIT_MAX ?? '5', 10);
-  if (maxAttempts <= 0) return true;
+function pruneExpiredRateEntries(now: number): void {
+  for (const [key, entry] of loginAttempts.entries()) {
+    if (entry.resetAt <= now) {
+      loginAttempts.delete(key);
+    }
+  }
+  while (loginAttempts.size >= MAX_RATE_ENTRIES) {
+    const oldestKey = loginAttempts.keys().next().value;
+    if (oldestKey === undefined) break;
+    loginAttempts.delete(oldestKey);
+  }
+}
 
-  const now = Date.now();
-  const entry = loginAttempts.get(ip);
-
+function consumeRateLimitKey(key: string, maxAttempts: number, now: number): boolean {
+  const entry = loginAttempts.get(key);
   if (!entry || entry.resetAt <= now) {
-    loginAttempts.set(ip, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
+    if (loginAttempts.size >= MAX_RATE_ENTRIES) {
+      pruneExpiredRateEntries(now);
+    }
+    loginAttempts.set(key, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
     return true;
   }
 
@@ -67,6 +80,23 @@ function checkLoginRateLimit(ip: string): boolean {
   }
 
   entry.count += 1;
+  return true;
+}
+
+function checkLoginRateLimit(ip: string, identifier?: string): boolean {
+  const maxAttempts = getEnvConfig().LOGIN_RATE_LIMIT_MAX;
+  if (maxAttempts <= 0) return true;
+
+  const now = Date.now();
+  if (!consumeRateLimitKey(`ip:${ip}`, maxAttempts, now)) {
+    return false;
+  }
+  if (identifier) {
+    const normalized = identifier.trim().toLowerCase();
+    if (normalized && !consumeRateLimitKey(`acct:${normalized}`, maxAttempts, now)) {
+      return false;
+    }
+  }
   return true;
 }
 
@@ -82,7 +112,11 @@ export function authRouter(): Router {
    */
   router.post('/login', async (req: Request, res: Response, next: NextFunction) => {
     const clientIp = req.ip ?? req.socket.remoteAddress ?? 'unknown';
-    if (!checkLoginRateLimit(clientIp)) {
+    const rawIdentifier =
+      req.body && typeof req.body === 'object' && typeof (req.body as { email?: unknown }).email === 'string'
+        ? (req.body as { email: string }).email
+        : undefined;
+    if (!checkLoginRateLimit(clientIp, rawIdentifier)) {
       res.status(429).json({
         success: false,
         error: {
@@ -119,19 +153,20 @@ export function authRouter(): Router {
         userAgent: req.get('user-agent'),
       });
 
-      // Reset rate limit counter on successful login
-      loginAttempts.delete(clientIp);
+      // Reset rate limit counters on successful login
+      loginAttempts.delete(`ip:${clientIp}`);
+      loginAttempts.delete(`acct:${parsed.data.email.trim().toLowerCase()}`);
       void pluginEngine.hooks.emit('wp_login', {
         userId: session.user.id,
         username: session.user.username,
         ipAddress: clientIp,
       });
 
-      res.cookie(SESSION_COOKIE_NAME, session.sessionId, {
+      res.cookie(getSessionCookieName(), session.sessionId, {
         httpOnly: true,
         sameSite: 'lax',
         secure: process.env.NODE_ENV === 'production',
-        maxAge: SESSION_TTL_MS,
+        maxAge: getSessionTtlMs(),
         path: '/',
       });
 
@@ -194,7 +229,8 @@ export function authRouter(): Router {
    */
   router.post('/logout', (req: Request, res: Response) => {
     const cookies = req.cookies as Record<string, string | undefined> | undefined;
-    const token = cookies?.[SESSION_COOKIE_NAME];
+    const cookieName = getSessionCookieName();
+    const token = cookies?.[cookieName];
 
     if (token) {
       const { db } = getDatabase(getDbPath());
@@ -202,7 +238,7 @@ export function authRouter(): Router {
       void pluginEngine.hooks.emit('wp_logout', { sessionId: token });
     }
 
-    res.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
+    res.clearCookie(cookieName, { path: '/' });
     res.status(200).json({
       success: true,
       data: { message: 'Logged out successfully.' },
@@ -394,11 +430,11 @@ export function authRouter(): Router {
         userAgent: req.get('user-agent'),
       });
 
-      res.cookie(SESSION_COOKIE_NAME, session.sessionId, {
+      res.cookie(getSessionCookieName(), session.sessionId, {
         httpOnly: true,
         sameSite: 'lax',
         secure: process.env.NODE_ENV === 'production',
-        maxAge: SESSION_TTL_MS,
+        maxAge: getSessionTtlMs(),
         path: '/',
       });
 

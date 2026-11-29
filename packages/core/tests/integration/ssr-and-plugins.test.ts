@@ -79,7 +79,7 @@ describe('Phase 5 & Phase 6: Astro SSR Rendering, Route Cache, Plugins & Form Bu
     if (prevDbPath === undefined) delete process.env.DATABASE_PATH;
     else process.env.DATABASE_PATH = prevDbPath;
 
-    rmSync(tempBaseDir, { recursive: true, force: true });
+    rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('discovers form-builder plugin, creates form, embeds in published post, renders Astro SSR with cache & handles submissions', async () => {
@@ -156,6 +156,10 @@ describe('Phase 5 & Phase 6: Astro SSR Rendering, Route Cache, Plugins & Form Bu
     const html = await ssrRes1.text();
     expect(html).toContain('Launch Announcement');
     expect(html).toContain('Big Launch');
+    // CSP is script-src 'self': inline executable scripts are silently blocked (forms stop working).
+    expect(html).not.toMatch(/<script(?![^>]*(\bsrc=|application\/ld\+json))[^>]*>/);
+    expect(html).toMatch(/<script[^>]*src="\/_astro\/[^"]+\.js"/);
+    expect(ssrRes1.headers.get('content-security-policy')).not.toContain('upgrade-insecure-requests');
     expect(html).toContain('Why It Matters');
     expect(html).toContain('Blazing fast HTML delivery.');
     expect(html).toContain('data-ap-form="lead-capture"');

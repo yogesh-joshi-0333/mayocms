@@ -66,7 +66,40 @@ describe('TASK 7: WordPress-Compatible REST API (/wp-json/wp/v2)', () => {
     else process.env.MAYO_SITE_DIR = prevBaseDir;
     if (prevDbPath === undefined) delete process.env.DATABASE_PATH;
     else process.env.DATABASE_PATH = prevDbPath;
-    rmSync(tempBaseDir, { recursive: true, force: true });
+    rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+
+  it('renders content.rendered with headings and marks, escaping raw text', async () => {
+    const createRes = await fetch(`${baseUrl}/api/v1/content/post`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({
+        title: 'Formatting Check',
+        slug: 'formatting-check',
+        status: 'published',
+        contentBlocks: [
+          { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Brew Guide' }] },
+          {
+            type: 'paragraph',
+            content: [
+              { type: 'text', text: 'Use ' },
+              { type: 'text', text: 'fresh', marks: [{ type: 'bold' }] },
+              { type: 'text', text: ' beans <script>alert(1)</script>' },
+            ],
+          },
+        ],
+      }),
+    });
+    expect(createRes.status).toBe(201);
+
+    const list = (await (await fetch(`${baseUrl}/wp-json/wp/v2/posts?slug=formatting-check`)).json()) as Array<{
+      content: { rendered: string };
+    }>;
+    const html = list[0]!.content.rendered;
+    expect(html).toContain('<h2>Brew Guide</h2>');
+    expect(html).toContain('<strong>fresh</strong>');
+    expect(html).not.toContain('<script>');
+    expect(html).toContain('&lt;script&gt;');
   });
 
   it('exposes /wp-json discovery index and /wp/v2/types & statuses', async () => {

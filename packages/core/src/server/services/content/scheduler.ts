@@ -11,6 +11,9 @@ import { posts } from '../../db/schema.js';
 import { publicRouteCache } from '../cache/route-cache.js';
 import { pluginEngine } from '../plugins/plugin-engine.js';
 import { getSiteDir } from '../../config/paths.js';
+import { createLogger } from '../../logger.js';
+
+const schedulerLogger = createLogger();
 
 export async function publishDueScheduledPosts(
   db: MayoDB,
@@ -48,7 +51,9 @@ export function startPostScheduler(intervalMs: number = 60_000): () => void {
       const baseDir = getSiteDir();
       const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
       const { db } = getDatabase(dbPath);
-      void publishDueScheduledPosts(db);
+      void publishDueScheduledPosts(db).catch((err: unknown) => {
+        schedulerLogger.error({ err }, 'Scheduled post publisher failed');
+      });
     } catch {
       // Ignore if DB is not yet initialized (pre-setup)
     }

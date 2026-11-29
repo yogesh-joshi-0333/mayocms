@@ -5,6 +5,7 @@
  * Related: TASK-602
  */
 
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
@@ -75,6 +76,22 @@ export function dynamicPluginApiDispatcher(): Router {
   return dispatcher;
 }
 
+/**
+ * Plugin worker processes do not survive a server restart: start every custom plugin
+ * that is still marked active. Built-ins (form-builder) are mounted statically in api.ts.
+ */
+export async function activateInstalledPlugins(onError: (slug: string, err: unknown) => void): Promise<void> {
+  if (!existsSync(join(getBaseDir(), 'data', 'installed.lock'))) return;
+  const { db } = getDatabase(getDbPath());
+  for (const plugin of syncPluginsWithDatabase(db, getBaseDir())) {
+    if (!plugin.isActive || plugin.isBuiltin) continue;
+    // Manifest permissions are the consented ones: re-uploading a plugin deactivates it (see installPluginFromZip).
+    await activatePluginRuntime(db, plugin, (prefix, subRouter) => {
+      mountedPluginRouters.set(prefix, subRouter);
+    }).catch((err: unknown) => onError(plugin.manifest.slug, err));
+  }
+}
+
 export function pluginsRouter(): Router {
   const router = Router();
   const upload = multer({
@@ -119,7 +136,7 @@ export function pluginsRouter(): Router {
     '/upload',
     requirePermission('plugins:manage'),
     upload.single('file'),
-    (req: Request, res: Response, next: NextFunction) => {
+    async (req: Request, res: Response, next: NextFunction) => {
       if (!req.file) {
         res.status(400).json({
           success: false,
@@ -136,6 +153,10 @@ export function pluginsRouter(): Router {
       try {
         const { db } = getDatabase(getDbPath());
         const installed = installPluginFromZip(db, req.file.buffer, getBaseDir());
+        // A replaced plugin must not keep running its old code with the old consent.
+        await deactivatePluginRuntime(installed.manifest.slug, (prefix) => {
+          mountedPluginRouters.delete(prefix);
+        });
         res.status(201).json({
           success: true,
           data: {

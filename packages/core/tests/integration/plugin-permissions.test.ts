@@ -74,7 +74,7 @@ describe('TASK 3: Plugin Permissions Catalogue, Consent & Enforcement', () => {
     else process.env.MAYO_SITE_DIR = prevBaseDir;
     if (prevDbPath === undefined) delete process.env.DATABASE_PATH;
     else process.env.DATABASE_PATH = prevDbPath;
-    rmSync(tempBaseDir, { recursive: true, force: true });
+    rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('rejects manifests with unknown or wildcard permissions (hooks:*, http:fetch:*)', async () => {

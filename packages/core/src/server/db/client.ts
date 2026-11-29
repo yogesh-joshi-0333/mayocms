@@ -24,7 +24,10 @@ function getDefaultDbPath(): string {
   return join(getSiteDir(), 'data', 'mayo.db');
 }
 
-let singletonConnection: DatabaseConnection | null = null;
+// Stored on globalThis because the Astro SSR bundle carries its own copy of this module;
+// a module-level variable would give it a second connection that closeDatabase() never closes.
+const SINGLETON_KEY = Symbol.for('mayo.db.singleton');
+const store = globalThis as typeof globalThis & { [SINGLETON_KEY]?: DatabaseConnection | null };
 
 /**
  * Applies production-tuned SQLite PRAGMAs (WAL mode, busy timeout, foreign keys).
@@ -73,18 +76,13 @@ export function createDatabase(dbPath: string = process.env.DATABASE_PATH ?? get
  * Returns the shared singleton database connection for the server runtime.
  */
 export function getDatabase(dbPath?: string): DatabaseConnection {
-  if (!singletonConnection) {
-    singletonConnection = createDatabase(dbPath);
-  }
-  return singletonConnection;
+  return (store[SINGLETON_KEY] ??= createDatabase(dbPath));
 }
 
 /**
  * Closes and resets the singleton database connection (primarily for graceful shutdown & tests).
  */
 export function closeDatabase(): void {
-  if (singletonConnection) {
-    singletonConnection.close();
-    singletonConnection = null;
-  }
+  store[SINGLETON_KEY]?.close();
+  store[SINGLETON_KEY] = null;
 }

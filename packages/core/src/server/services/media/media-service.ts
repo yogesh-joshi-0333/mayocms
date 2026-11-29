@@ -8,7 +8,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { desc, eq, like, or, sql, type SQL } from 'drizzle-orm';
 import sharp from 'sharp';
 import type { MayoDB } from '../../db/client.js';
@@ -157,22 +157,101 @@ export async function processAndStoreMedia(
 
   const id = randomUUID();
   const nowIso = now.toISOString();
+  const writtenPaths: string[] = [];
+  const cleanupWrittenFiles = () => {
+    for (const filePath of writtenPaths) {
+      try {
+        if (existsSync(filePath)) rmSync(filePath, { force: true });
+      } catch {
+        // Best-effort cleanup
+      }
+    }
+  };
 
-  if (detectedMime === 'application/pdf') {
-    const fileName = `${relDir}/${id}.pdf`;
-    writeFileSync(join(params.uploadsDir, fileName), params.buffer);
+  try {
+    if (detectedMime === 'application/pdf') {
+      const fileName = `${relDir}/${id}.pdf`;
+      const absPdfPath = join(params.uploadsDir, fileName);
+      writeFileSync(absPdfPath, params.buffer);
+      writtenPaths.push(absPdfPath);
+
+      db.insert(mediaAssets)
+        .values({
+          id,
+          fileName,
+          originalName: params.originalName,
+          mimeType: 'application/pdf',
+          fileSize: params.buffer.length,
+          width: null,
+          height: null,
+          altText: params.altText ?? null,
+          variantsJson: JSON.stringify({}),
+          uploadedBy: params.uploadedBy,
+          createdAt: nowIso,
+        })
+        .run();
+
+      const row = db.select().from(mediaAssets).where(eq(mediaAssets.id, id)).get()!;
+      return toMediaDTO(row);
+    }
+
+    // Image pipeline via Sharp -> WebP + 3 responsive variants
+    const mainFileName = `${relDir}/${id}.webp`;
+    const thumbFileName = `${relDir}/${id}-thumb.webp`;
+    const medFileName = `${relDir}/${id}-med.webp`;
+    const largeFileName = `${relDir}/${id}-large.webp`;
+    const absMainPath = join(params.uploadsDir, mainFileName);
+    const absThumbPath = join(params.uploadsDir, thumbFileName);
+    const absMedPath = join(params.uploadsDir, medFileName);
+    const absLargePath = join(params.uploadsDir, largeFileName);
+
+    const sharpOpts = { limitInputPixels: 40_000_000 }; // ~40 MP limit against pixel bombs
+
+    const mainInfo = await sharp(params.buffer, sharpOpts)
+      .rotate()
+      .resize({ width: 1920, withoutEnlargement: true })
+      .webp({ quality: 85 })
+      .toFile(absMainPath);
+    writtenPaths.push(absMainPath);
+
+    await sharp(params.buffer, sharpOpts)
+      .rotate()
+      .resize({ width: 300, height: 300, fit: 'cover' })
+      .webp({ quality: 80 })
+      .toFile(absThumbPath);
+    writtenPaths.push(absThumbPath);
+
+    await sharp(params.buffer, sharpOpts)
+      .rotate()
+      .resize({ width: 800, withoutEnlargement: true })
+      .webp({ quality: 82 })
+      .toFile(absMedPath);
+    writtenPaths.push(absMedPath);
+
+    await sharp(params.buffer, sharpOpts)
+      .rotate()
+      .resize({ width: 1400, withoutEnlargement: true })
+      .webp({ quality: 84 })
+      .toFile(absLargePath);
+    writtenPaths.push(absLargePath);
+
+    const variants: MediaAssetVariants = {
+      thumbnail: `/uploads/${thumbFileName}`,
+      medium: `/uploads/${medFileName}`,
+      large: `/uploads/${largeFileName}`,
+    };
 
     db.insert(mediaAssets)
       .values({
         id,
-        fileName,
+        fileName: mainFileName,
         originalName: params.originalName,
-        mimeType: 'application/pdf',
-        fileSize: params.buffer.length,
-        width: null,
-        height: null,
+        mimeType: 'image/webp',
+        fileSize: mainInfo.size,
+        width: mainInfo.width,
+        height: mainInfo.height,
         altText: params.altText ?? null,
-        variantsJson: JSON.stringify({}),
+        variantsJson: JSON.stringify(variants),
         uploadedBy: params.uploadedBy,
         createdAt: nowIso,
       })
@@ -180,62 +259,10 @@ export async function processAndStoreMedia(
 
     const row = db.select().from(mediaAssets).where(eq(mediaAssets.id, id)).get()!;
     return toMediaDTO(row);
+  } catch (err) {
+    cleanupWrittenFiles();
+    throw err;
   }
-
-  // Image pipeline via Sharp -> WebP + 3 responsive variants
-  const mainFileName = `${relDir}/${id}.webp`;
-  const thumbFileName = `${relDir}/${id}-thumb.webp`;
-  const medFileName = `${relDir}/${id}-med.webp`;
-  const largeFileName = `${relDir}/${id}-large.webp`;
-
-  const mainInfo = await sharp(params.buffer)
-    .rotate()
-    .resize({ width: 1920, withoutEnlargement: true })
-    .webp({ quality: 85 })
-    .toFile(join(params.uploadsDir, mainFileName));
-
-  await sharp(params.buffer)
-    .rotate()
-    .resize({ width: 300, height: 300, fit: 'cover' })
-    .webp({ quality: 80 })
-    .toFile(join(params.uploadsDir, thumbFileName));
-
-  await sharp(params.buffer)
-    .rotate()
-    .resize({ width: 800, withoutEnlargement: true })
-    .webp({ quality: 82 })
-    .toFile(join(params.uploadsDir, medFileName));
-
-  await sharp(params.buffer)
-    .rotate()
-    .resize({ width: 1400, withoutEnlargement: true })
-    .webp({ quality: 84 })
-    .toFile(join(params.uploadsDir, largeFileName));
-
-  const variants: MediaAssetVariants = {
-    thumbnail: `/uploads/${thumbFileName}`,
-    medium: `/uploads/${medFileName}`,
-    large: `/uploads/${largeFileName}`,
-  };
-
-  db.insert(mediaAssets)
-    .values({
-      id,
-      fileName: mainFileName,
-      originalName: params.originalName,
-      mimeType: 'image/webp',
-      fileSize: mainInfo.size,
-      width: mainInfo.width,
-      height: mainInfo.height,
-      altText: params.altText ?? null,
-      variantsJson: JSON.stringify(variants),
-      uploadedBy: params.uploadedBy,
-      createdAt: nowIso,
-    })
-    .run();
-
-  const row = db.select().from(mediaAssets).where(eq(mediaAssets.id, id)).get()!;
-  return toMediaDTO(row);
 }
 
 export function listMediaAssets(
@@ -307,7 +334,7 @@ export function deleteMediaAsset(
   const safeUnlink = (relOrUrl: string) => {
     const rel = relOrUrl.replace(/^\/uploads\//, '');
     const fullPath = resolve(resolvedRoot, rel);
-    if (fullPath.startsWith(resolvedRoot) && existsSync(fullPath)) {
+    if (fullPath.startsWith(resolvedRoot + sep) && existsSync(fullPath)) {
       rmSync(fullPath, { force: true });
     }
   };

@@ -90,6 +90,16 @@ const ctx = Object.freeze({
   }),
 });
 
+const describeError = (err) => (err && err.code ? err.code + ': ' : '') + (err && err.message ? err.message : String(err));
+
+// Errors emitted asynchronously during init (e.g. ERR_ACCESS_DENIED from a blocked net.connect)
+// would otherwise kill the process with no reason sent to the host.
+const reportInitCrash = (err) => {
+  process.send({ type: 'init_error', error: describeError(err) });
+  process.exit(1);
+};
+process.on('uncaughtException', reportInitCrash);
+
 (async () => {
   try {
     const fs = require('node:fs');
@@ -128,12 +138,9 @@ const ctx = Object.freeze({
       await mod.register(ctx);
     }
     process.send({ type: 'ready' });
+    process.off('uncaughtException', reportInitCrash);
   } catch (err) {
-    process.send({
-      type: 'init_error',
-      error: err && err.message ? err.message : String(err),
-    });
-    process.exit(1);
+    reportInitCrash(err);
   }
 })();
 
