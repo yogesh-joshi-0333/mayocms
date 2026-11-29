@@ -8,6 +8,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { eq, lt, or } from 'drizzle-orm';
 import type { MayoDB } from '../../db/client.js';
+import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import { rolePermissions, sessions, users } from '../../db/schema.js';
 import { verifyDummyPassword, verifyPassword } from './password.js';
 import { getEnvConfig } from '../../config/env.js';
@@ -59,12 +60,13 @@ function generateSessionToken(): string {
   return randomBytes(32).toString('base64url');
 }
 
-export function getPermissionsForRole(db: MayoDB, roleId: string): string[] {
-  const rows = db
-    .select({ permissionId: rolePermissions.permissionId })
-    .from(rolePermissions)
-    .where(eq(rolePermissions.roleId, roleId))
-    .all();
+export async function getPermissionsForRole(db: MayoDB, roleId: string): Promise<string[]> {
+  const rows = await execAll(
+    db
+      .select({ permissionId: rolePermissions.permissionId })
+      .from(rolePermissions)
+      .where(eq(rolePermissions.roleId, roleId))
+  );
 
   return rows.map((r) => r.permissionId);
 }
@@ -83,11 +85,12 @@ export async function loginWithCredentials(
 ): Promise<UserSession> {
   const normalized = params.identifier.trim().toLowerCase();
 
-  const user = db
-    .select()
-    .from(users)
-    .where(or(eq(users.email, normalized), eq(users.username, params.identifier.trim())))
-    .get();
+  const user = await execGet(
+    db
+      .select()
+      .from(users)
+      .where(or(eq(users.email, normalized), eq(users.username, params.identifier.trim())))
+  );
 
   if (!user) {
     await verifyDummyPassword(params.password);
@@ -112,8 +115,8 @@ export async function loginWithCredentials(
   const now = new Date();
   const expiresAt = new Date(now.getTime() + getSessionTtlMs());
 
-  db.insert(sessions)
-    .values({
+  await execRun(
+    db.insert(sessions).values({
       id: sessionIdHash,
       userId: user.id,
       ipAddress: params.ipAddress ?? null,
@@ -121,9 +124,9 @@ export async function loginWithCredentials(
       expiresAt: expiresAt.toISOString(),
       createdAt: now.toISOString(),
     })
-    .run();
+  );
 
-  const perms = getPermissionsForRole(db, user.roleId);
+  const perms = await getPermissionsForRole(db, user.roleId);
 
   return {
     sessionId,
@@ -143,28 +146,29 @@ export async function loginWithCredentials(
 /**
  * Resolves and validates an active session token. Returns null if missing, expired, or inactive.
  */
-export function resolveSession(db: MayoDB, sessionId: string | undefined): UserSession | null {
+export async function resolveSession(db: MayoDB, sessionId: string | undefined): Promise<UserSession | null> {
   if (!sessionId || sessionId.length < 16) {
     return null;
   }
 
   const sessionIdHash = hashSessionToken(sessionId);
-  const row = db
-    .select({
-      sessionId: sessions.id,
-      expiresAt: sessions.expiresAt,
-      userId: users.id,
-      username: users.username,
-      email: users.email,
-      displayName: users.displayName,
-      avatarUrl: users.avatarUrl,
-      roleId: users.roleId,
-      status: users.status,
-    })
-    .from(sessions)
-    .innerJoin(users, eq(sessions.userId, users.id))
-    .where(eq(sessions.id, sessionIdHash))
-    .get();
+  const row = await execGet(
+    db
+      .select({
+        sessionId: sessions.id,
+        expiresAt: sessions.expiresAt,
+        userId: users.id,
+        username: users.username,
+        email: users.email,
+        displayName: users.displayName,
+        avatarUrl: users.avatarUrl,
+        roleId: users.roleId,
+        status: users.status,
+      })
+      .from(sessions)
+      .innerJoin(users, eq(sessions.userId, users.id))
+      .where(eq(sessions.id, sessionIdHash))
+  );
 
   if (!row) {
     return null;
@@ -173,7 +177,7 @@ export function resolveSession(db: MayoDB, sessionId: string | undefined): UserS
   const expiresAt = new Date(row.expiresAt);
   if (Number.isNaN(expiresAt.getTime()) || expiresAt.getTime() <= Date.now()) {
     // Clean up expired session lazily
-    db.delete(sessions).where(eq(sessions.id, sessionId)).run();
+    await execRun(db.delete(sessions).where(eq(sessions.id, sessionId)));
     return null;
   }
 
@@ -181,7 +185,7 @@ export function resolveSession(db: MayoDB, sessionId: string | undefined): UserS
     return null;
   }
 
-  const perms = getPermissionsForRole(db, row.roleId);
+  const perms = await getPermissionsForRole(db, row.roleId);
 
   return {
     sessionId: row.sessionId,
@@ -201,13 +205,13 @@ export function resolveSession(db: MayoDB, sessionId: string | undefined): UserS
 /**
  * Revokes a session from the database.
  */
-export function revokeSession(db: MayoDB, sessionId: string): void {
-  db.delete(sessions).where(eq(sessions.id, hashSessionToken(sessionId))).run();
+export async function revokeSession(db: MayoDB, sessionId: string): Promise<void> {
+  await execRun(db.delete(sessions).where(eq(sessions.id, hashSessionToken(sessionId))));
 }
 
 /**
  * Removes all expired sessions from the database.
  */
-export function cleanupExpiredSessions(db: MayoDB): void {
-  db.delete(sessions).where(lt(sessions.expiresAt, new Date().toISOString())).run();
+export async function cleanupExpiredSessions(db: MayoDB): Promise<void> {
+  await execRun(db.delete(sessions).where(lt(sessions.expiresAt, new Date().toISOString())));
 }

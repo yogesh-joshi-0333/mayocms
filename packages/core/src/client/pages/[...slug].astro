@@ -30,7 +30,7 @@ const rawSlug = Astro.params.slug ?? '';
 const rawSegments = rawSlug.split('/').filter(Boolean);
 const dbPath = process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db');
 const { db } = getDatabase(dbPath);
-const localeConfig = getLocaleConfig(db);
+const localeConfig = await getLocaleConfig(db);
 
 let activeLocale = localeConfig.defaultLocale;
 let segments = rawSegments;
@@ -86,7 +86,7 @@ if (!singlePost && !archiveInfo && !isSearch) {
 }
 
 if (singlePost) {
-  const translations = getPostTranslations(db, singlePost.id);
+  const translations = await getPostTranslations(db, singlePost.id);
   const hreflangs = buildHreflangLinks(translations, Astro.url.origin, localeConfig.defaultLocale);
   if (hreflangs.length > 1) {
     Astro.response.headers.set(

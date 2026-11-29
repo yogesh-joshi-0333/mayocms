@@ -227,14 +227,14 @@ export function authRouter(): Router {
   /**
    * POST /api/v1/auth/logout
    */
-  router.post('/logout', (req: Request, res: Response) => {
+  router.post('/logout', async (req: Request, res: Response) => {
     const cookies = req.cookies as Record<string, string | undefined> | undefined;
     const cookieName = getSessionCookieName();
     const token = cookies?.[cookieName];
 
     if (token) {
       const { db } = getDatabase(getDbPath());
-      revokeSession(db, token);
+      await revokeSession(db, token);
       void pluginEngine.hooks.emit('wp_logout', { sessionId: token });
     }
 
@@ -249,9 +249,9 @@ export function authRouter(): Router {
   /**
    * GET /api/v1/auth/app-passwords
    */
-  router.get('/app-passwords', requireAuth(), (req: Request, res: Response) => {
+  router.get('/app-passwords', requireAuth(), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    const items = listApplicationPasswords(db, req.userSession!.user.id);
+    const items = await listApplicationPasswords(db, req.userSession!.user.id);
     res.status(200).json({
       success: true,
       data: items,
@@ -262,7 +262,7 @@ export function authRouter(): Router {
   /**
    * POST /api/v1/auth/app-passwords
    */
-  router.post('/app-passwords', requireAuth(), (req: Request, res: Response) => {
+  router.post('/app-passwords', requireAuth(), async (req: Request, res: Response) => {
     const schema = z.object({ name: z.string().trim().min(1).max(100) });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
@@ -279,7 +279,7 @@ export function authRouter(): Router {
     }
 
     const { db } = getDatabase(getDbPath());
-    const created = createApplicationPassword(db, req.userSession!.user.id, parsed.data.name);
+    const created = await createApplicationPassword(db, req.userSession!.user.id, parsed.data.name);
     res.status(201).json({
       success: true,
       data: created,
@@ -290,9 +290,9 @@ export function authRouter(): Router {
   /**
    * DELETE /api/v1/auth/app-passwords/:id
    */
-  router.delete('/app-passwords/:id', requireAuth(), (req: Request, res: Response) => {
+  router.delete('/app-passwords/:id', requireAuth(), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    revokeApplicationPassword(db, req.userSession!.user.id, String(req.params.id));
+    await revokeApplicationPassword(db, req.userSession!.user.id, String(req.params.id));
     res.status(200).json({
       success: true,
       data: { revoked: true },
