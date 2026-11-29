@@ -165,3 +165,21 @@ Shared log for every agent (human or AI) working on Mayo.
 
 ### Open / pending
 - Next feature in `docs/planning/implementation/v1-roadmap.md`: **Feature 4: Gutenberg / WXR Migration Compatibility Improvements**.
+
+---
+
+## 2026-11-29 — Antigravity, branch `feat/gutenberg-wxr` (Feature 4)
+
+### What was done
+- Implemented **Feature 4: Gutenberg / WXR Migration Compatibility Improvements**:
+  - `packages/core/src/server/services/importer/gutenberg-parser.ts`: converts WordPress Gutenberg block markup (`<!-- wp:heading -->`, `wp:paragraph`, `wp:image`, `wp:quote`, `wp:code`, `wp:list`, `wp:separator`) and classic HTML with inline formatting (`strong`, `em`, `code`, `s`, `a href`) into structured TipTap JSON nodes while rejecting unsafe `javascript:` links.
+  - `packages/core/src/server/services/importer/wxr-importer.ts`: wired `parseGutenbergToTipTap()` into WXR post/page import.
+  - `packages/core/tests/unit/gutenberg-parser.test.ts`: unit & WXR integration tests.
+
+### Verification
+- `npm run build`: passed.
+- `npm run typecheck`: passed (0 errors, 0 warnings, 0 hints).
+- `npm run test:coverage`: passed (**31 test files**; `gutenberg-parser.ts` 78.49% statements / 100% functions).
+
+### Open / pending
+- Next feature in `docs/planning/implementation/v1-roadmap.md`: **Feature 5: Advanced Custom-Field Types and Relationships**.

@@ -9,6 +9,7 @@ import { and, eq } from 'drizzle-orm';
 import type { MayoDB } from '../../db/client.js';
 import { customPostTypes, posts, postTerms, terms } from '../../db/schema.js';
 import { publicRouteCache } from '../cache/route-cache.js';
+import { parseGutenbergToTipTap } from './gutenberg-parser.js';
 
 export interface ImportReport {
   importedTerms: number;
@@ -153,9 +154,7 @@ export function importWxrXml(
       const rawHtml = extractTag(itemXml, 'content:encoded');
       const plainText = stripHtmlTags(rawHtml);
       const excerpt = extractTag(itemXml, 'excerpt:encoded') || plainText.slice(0, 160);
-      const contentBlocks = plainText
-        ? [{ type: 'paragraph', content: [{ type: 'text', text: plainText }] }]
-        : [];
+      const contentBlocks = parseGutenbergToTipTap(rawHtml);
 
       const postId = randomUUID();
       db.insert(posts)
