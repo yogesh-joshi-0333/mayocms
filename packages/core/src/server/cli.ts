@@ -18,6 +18,12 @@ import { runMigrations } from './db/migrate.js';
 import { customFieldDefinitions, customPostTypes, users } from './db/schema.js';
 import { startServer } from './server.js';
 import { hashPassword } from './services/auth/password.js';
+import {
+  createDatabaseBackup,
+  getBackupsDir,
+  listDatabaseBackups,
+  restoreDatabaseBackup,
+} from './services/db/backup-service.js';
 import { getSiteDir } from './config/paths.js';
 
 function validateSlug(slug: string): string {
@@ -228,6 +234,34 @@ export async function runCli(
     const outFile = join(outDir, 'mayo-content.d.ts');
     writeFileSync(outFile, lines.join('\n'), 'utf8');
     return `Generated TypeScript definitions for ${cpts.length} post types at ${outFile}`;
+  }
+
+  if (command === 'backup:create') {
+    const { sqlite } = getDatabase(dbPath);
+    const backup = await createDatabaseBackup({
+      sqlite,
+      backupsDir: getBackupsDir(baseDir),
+    });
+    return `Created backup ${backup.fileName} (${backup.sizeBytes} bytes)`;
+  }
+
+  if (command === 'backup:list') {
+    const items = listDatabaseBackups(getBackupsDir(baseDir));
+    if (items.length === 0) return 'No backups found.';
+    return items.map((b) => `${b.fileName}\t${b.sizeBytes} bytes\t${b.createdAt}`).join('\n');
+  }
+
+  if (command === 'backup:restore') {
+    const [fileName] = args;
+    if (!fileName) {
+      throw new Error('Usage: mayo backup:restore <fileName>');
+    }
+    const result = await restoreDatabaseBackup({
+      fileName,
+      dbPath,
+      backupsDir: getBackupsDir(baseDir),
+    });
+    return `Restored database from ${result.restoredFrom}`;
   }
 
   throw new Error(`Unknown command '${command}'. Run --help for usage.`);

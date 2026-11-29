@@ -1,0 +1,233 @@
+/**
+ * @module services/db/backup-service.ts
+ * @description Online SQLite backup, integrity verification, retention pruning,
+ * and rollback-safe restoration using better-sqlite3's native backup API.
+ */
+
+import { randomBytes } from 'node:crypto';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { join, resolve, sep } from 'node:path';
+import Database from 'better-sqlite3';
+import { closeDatabase, getDatabase } from '../../db/client.js';
+import { getSiteDir } from '../../config/paths.js';
+import { createLogger } from '../../logger.js';
+import { publicRouteCache } from '../cache/route-cache.js';
+
+const backupLogger = createLogger();
+const SAFE_BACKUP_FILENAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*\.db$/;
+
+export interface BackupInfo {
+  fileName: string;
+  sizeBytes: number;
+  createdAt: string;
+}
+
+export class BackupError extends Error {
+  public readonly code: string;
+  public readonly httpStatus: number;
+
+  constructor(code: string, message: string, httpStatus: number = 400) {
+    super(message);
+    this.name = 'BackupError';
+    this.code = code;
+    this.httpStatus = httpStatus;
+  }
+}
+
+export function getBackupsDir(baseDir: string = getSiteDir()): string {
+  return join(baseDir, 'data', 'backups');
+}
+
+export function resolveBackupFilePath(fileName: string, backupsDir: string): string {
+  if (!SAFE_BACKUP_FILENAME_RE.test(fileName) || fileName.includes('..')) {
+    throw new BackupError('INVALID_BACKUP_NAME', 'Invalid backup filename.', 400);
+  }
+  const resolvedRoot = resolve(backupsDir);
+  const fullPath = resolve(resolvedRoot, fileName);
+  if (!fullPath.startsWith(resolvedRoot + sep)) {
+    throw new BackupError('INVALID_BACKUP_NAME', 'Backup path escapes backup directory.', 400);
+  }
+  return fullPath;
+}
+
+export function verifySqliteBackupIntegrity(backupPath: string): void {
+  if (!existsSync(backupPath)) {
+    throw new BackupError('BACKUP_NOT_FOUND', 'Backup file not found.', 404);
+  }
+  let probe: Database.Database | null = null;
+  try {
+    probe = new Database(backupPath, { readonly: true, fileMustExist: true });
+    const integrity = probe.pragma('integrity_check', { simple: true }) as string;
+    if (integrity !== 'ok') {
+      throw new BackupError('BACKUP_CORRUPT', `Backup failed integrity_check: ${integrity}`, 400);
+    }
+    const tables = probe
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('users', 'posts', 'site_settings')")
+      .all() as Array<{ name: string }>;
+    if (tables.length < 3) {
+      throw new BackupError('BACKUP_INVALID_SCHEMA', 'Backup does not contain a valid Mayo database schema.', 400);
+    }
+  } catch (err) {
+    if (err instanceof BackupError) throw err;
+    throw new BackupError(
+      'BACKUP_CORRUPT',
+      err instanceof Error ? err.message : 'Unable to open backup as SQLite database.',
+      400
+    );
+  } finally {
+    if (probe?.open) {
+      probe.close();
+    }
+  }
+}
+
+export function listDatabaseBackups(backupsDir: string = getBackupsDir()): BackupInfo[] {
+  if (!existsSync(backupsDir)) return [];
+
+  const entries = readdirSync(backupsDir, { withFileTypes: true });
+  const items: BackupInfo[] = [];
+
+  for (const entry of entries) {
+    if (!entry.isFile() || !SAFE_BACKUP_FILENAME_RE.test(entry.name)) continue;
+    const stats = statSync(join(backupsDir, entry.name));
+    items.push({
+      fileName: entry.name,
+      sizeBytes: stats.size,
+      createdAt: stats.mtime.toISOString(),
+    });
+  }
+
+  items.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.fileName.localeCompare(a.fileName));
+  return items;
+}
+
+export function pruneOldBackups(backupsDir: string, maxRetained: number): number {
+  if (maxRetained <= 0) return 0;
+  const items = listDatabaseBackups(backupsDir);
+  if (items.length <= maxRetained) return 0;
+
+  let deleted = 0;
+  for (const old of items.slice(maxRetained)) {
+    try {
+      rmSync(resolveBackupFilePath(old.fileName, backupsDir), { force: true });
+      deleted += 1;
+    } catch {
+      // Best-effort pruning
+    }
+  }
+  return deleted;
+}
+
+export async function createDatabaseBackup(options: {
+  sqlite: Database.Database;
+  backupsDir?: string;
+  prefix?: string;
+  maxRetained?: number;
+}): Promise<BackupInfo> {
+  const backupsDir = options.backupsDir ?? getBackupsDir();
+  mkdirSync(backupsDir, { recursive: true });
+
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const suffix = randomBytes(3).toString('hex');
+  const prefix = options.prefix ?? 'mayo-backup';
+  const fileName = `${prefix}-${stamp}-${suffix}.db`;
+  const destPath = resolveBackupFilePath(fileName, backupsDir);
+
+  await options.sqlite.backup(destPath);
+  verifySqliteBackupIntegrity(destPath);
+
+  if (options.maxRetained && options.maxRetained > 0) {
+    pruneOldBackups(backupsDir, options.maxRetained);
+  }
+
+  const stats = statSync(destPath);
+  return {
+    fileName,
+    sizeBytes: stats.size,
+    createdAt: stats.mtime.toISOString(),
+  };
+}
+
+export async function restoreDatabaseBackup(options: {
+  fileName: string;
+  dbPath: string;
+  backupsDir?: string;
+}): Promise<{ restoredFrom: string; safetyBackup: BackupInfo | null }> {
+  const backupsDir = options.backupsDir ?? getBackupsDir();
+  const sourcePath = resolveBackupFilePath(options.fileName, backupsDir);
+  verifySqliteBackupIntegrity(sourcePath);
+
+  let safetyBackup: BackupInfo | null = null;
+  if (existsSync(options.dbPath)) {
+    const { sqlite } = getDatabase(options.dbPath);
+    safetyBackup = await createDatabaseBackup({
+      sqlite,
+      backupsDir,
+      prefix: 'pre-restore',
+    });
+  }
+
+  closeDatabase();
+
+  try {
+    mkdirSync(resolve(options.dbPath, '..'), { recursive: true });
+    for (const sidecar of [`${options.dbPath}-wal`, `${options.dbPath}-shm`]) {
+      if (existsSync(sidecar)) {
+        rmSync(sidecar, { force: true });
+      }
+    }
+    copyFileSync(sourcePath, options.dbPath);
+    getDatabase(options.dbPath);
+    publicRouteCache.invalidateAll();
+  } catch (err) {
+    if (safetyBackup) {
+      try {
+        const safetyPath = resolveBackupFilePath(safetyBackup.fileName, backupsDir);
+        copyFileSync(safetyPath, options.dbPath);
+        getDatabase(options.dbPath);
+      } catch {
+        // Best-effort rollback
+      }
+    }
+    throw err;
+  }
+
+  return {
+    restoredFrom: options.fileName,
+    safetyBackup,
+  };
+}
+
+export function deleteDatabaseBackup(fileName: string, backupsDir: string = getBackupsDir()): void {
+  const fullPath = resolveBackupFilePath(fileName, backupsDir);
+  if (!existsSync(fullPath)) {
+    throw new BackupError('BACKUP_NOT_FOUND', 'Backup file not found.', 404);
+  }
+  rmSync(fullPath, { force: true });
+}
+
+export function startBackupScheduler(
+  intervalMs: number = 24 * 60 * 60 * 1000,
+  maxRetained: number = 10
+): () => void {
+  const timer = setInterval(() => {
+    try {
+      const baseDir = getSiteDir();
+      if (!existsSync(join(baseDir, 'data', 'installed.lock'))) return;
+      const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
+      const { sqlite } = getDatabase(dbPath);
+      void createDatabaseBackup({
+        sqlite,
+        backupsDir: getBackupsDir(baseDir),
+        maxRetained,
+      }).catch((err: unknown) => {
+        backupLogger.error({ err }, 'Automated database backup failed');
+      });
+    } catch {
+      // Ignore if DB is not yet initialized
+    }
+  }, intervalMs);
+
+  timer.unref();
+  return () => clearInterval(timer);
+}

@@ -13,6 +13,7 @@ import { getDatabase } from './db/client.js';
 import { runMigrations } from './db/migrate.js';
 import { createLogger } from './logger.js';
 import { startPostScheduler } from './services/content/scheduler.js';
+import { startBackupScheduler } from './services/db/backup-service.js';
 
 export async function startServer(): Promise<Server> {
   const env = loadEnvConfig();
@@ -28,6 +29,7 @@ export async function startServer(): Promise<Server> {
 
     const server = createServer(app);
     const stopScheduler = startPostScheduler();
+    const stopBackupScheduler = startBackupScheduler();
 
     await new Promise<void>((resolve) => {
       server.listen(PORT, HOST, () => {
@@ -44,6 +46,7 @@ export async function startServer(): Promise<Server> {
     const shutdown = (signal: string) => {
       logger.info(`Received ${signal}. Shutting down gracefully...`);
       stopScheduler();
+      stopBackupScheduler();
       server.close(() => {
         logger.info('Server closed. Goodbye.');
         process.exit(0);
