@@ -88,6 +88,7 @@ Shared log for every agent (human or AI) working on Mayo.
   - **F-08 (Media failure cleanup & pixel limit):** Added `limitInputPixels: 40_000_000` and best-effort cleanup of written PDF/WebP files on Sharp or DB failure in `media-service.ts`.
   - **F-10 (Scanner UI label):** Changed `ThemesView.tsx` badge from `Security Scan Passed` to `Static Scan Passed`.
   - **F-11 (Scheduler error handling):** Added `.catch()` error logging to `publishDueScheduledPosts(db)` in `scheduler.ts`.
+- **v1.x Roadmap:** Added `docs/planning/implementation/v1-roadmap.md` covering the 9-feature phased implementation plan; removed the empty `PostgreSQL adapter for larger installati.md` placeholder from the root.
 
 ### Verification
 - `npm run build`: passed.
@@ -96,7 +97,6 @@ Shared log for every agent (human or AI) working on Mayo.
 - `npm run lint`: still fails (exit code 2) due to missing ESLint 9 flat config (`eslint.config.*`) and TS/Astro ESLint plugins.
 
 ### Open / pending
-- Verify CI on `fix/windows-node26-test-suite` (Ubuntu/macOS/Windows) and merge into `main`.
 - **ESLint 9 setup** (`eslint.config.js` + `typescript-eslint` + `eslint-plugin-astro` — awaiting owner approval to add devDependencies).
 - **ESLint 9 setup** (`eslint.config.js` + `typescript-eslint` + `eslint-plugin-astro` — awaiting owner approval to add devDependencies).
 - **`npm audit`** major upgrades (Astro 5→7, `@astrojs/node`→11, Vitest→5, Zod→4).
