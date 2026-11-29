@@ -54,5 +54,6 @@ Site data (DB and uploads) goes in `MAYO_SITE_DIR` (default: the current directo
 ## Other docs
 
 - [docs/AGENT_LOG.md](docs/AGENT_LOG.md): **current** status, open-task list, handoff log.
+- [docs/planning/implementation/ai-native-framework-plan.md](docs/planning/implementation/ai-native-framework-plan.md): **product direction**: AI-native CMS/framework (MVC conventions, multi-DB, admin model/route builder, AI tools + master prompt). Read before starting any new feature.
 - [docs/planning/](docs/planning/README.md): original vision, requirements, architecture, rules and the historical build log (`docs/planning/AGENT-LOG.md`). Written before the code, so partly outdated. Example: RULES.md says Node 20.18; the real minimum is 26.13. **Where the docs and the code disagree, the code and this file win.**
 - [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
