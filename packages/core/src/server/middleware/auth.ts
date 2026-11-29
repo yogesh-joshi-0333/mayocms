@@ -39,29 +39,31 @@ function extractSessionCookie(req: Request): string | undefined {
  */
 export function optionalAuth(): RequestHandler {
   return (req: Request, _res: Response, next: NextFunction): void => {
-    const token = extractSessionCookie(req);
-    if (token) {
-      const { db } = getDatabase(getDbPath());
-      const session = resolveSession(db, token);
-      if (session) {
-        req.userSession = session;
-        next();
-        return;
+    void (async () => {
+      const token = extractSessionCookie(req);
+      if (token) {
+        const { db } = getDatabase(getDbPath());
+        const session = await resolveSession(db, token);
+        if (session) {
+          req.userSession = session;
+          next();
+          return;
+        }
       }
-    }
 
-    if (req.headers.authorization?.startsWith('Basic ')) {
-      const { db } = getDatabase(getDbPath());
-      const basicUser = verifyBasicAuthAppPassword(db, req.headers.authorization);
-      if (basicUser) {
-        req.userSession = {
-          sessionId: 'app-password',
-          user: basicUser,
-          expiresAt: new Date(Date.now() + 3600_000),
-        };
+      if (req.headers.authorization?.startsWith('Basic ')) {
+        const { db } = getDatabase(getDbPath());
+        const basicUser = await verifyBasicAuthAppPassword(db, req.headers.authorization);
+        if (basicUser) {
+          req.userSession = {
+            sessionId: 'app-password',
+            user: basicUser,
+            expiresAt: new Date(Date.now() + 3600_000),
+          };
+        }
       }
-    }
-    next();
+      next();
+    })().catch(next);
   };
 }
 
@@ -70,63 +72,65 @@ export function optionalAuth(): RequestHandler {
  */
 export function requireAuth(): RequestHandler {
   return (req: Request, res: Response, next: NextFunction): void => {
-    const authHeader = req.headers.authorization;
-    if (authHeader?.startsWith('Basic ')) {
-      const { db } = getDatabase(getDbPath());
-      const basicUser = verifyBasicAuthAppPassword(db, authHeader);
-      if (basicUser) {
-        req.userSession = {
-          sessionId: 'app-password',
-          user: basicUser,
-          expiresAt: new Date(Date.now() + 3600_000),
-        };
-        next();
+    void (async () => {
+      const authHeader = req.headers.authorization;
+      if (authHeader?.startsWith('Basic ')) {
+        const { db } = getDatabase(getDbPath());
+        const basicUser = await verifyBasicAuthAppPassword(db, authHeader);
+        if (basicUser) {
+          req.userSession = {
+            sessionId: 'app-password',
+            user: basicUser,
+            expiresAt: new Date(Date.now() + 3600_000),
+          };
+          next();
+          return;
+        }
+        res.status(401).json({
+          success: false,
+          error: {
+            code: 'AUTH_UNAUTHORIZED',
+            message: 'Invalid application password credentials.',
+            httpStatus: 401,
+          },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
         return;
       }
-      res.status(401).json({
-        success: false,
-        error: {
-          code: 'AUTH_UNAUTHORIZED',
-          message: 'Invalid application password credentials.',
-          httpStatus: 401,
-        },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
-      });
-      return;
-    }
 
-    const token = extractSessionCookie(req);
-    if (!token) {
-      res.status(401).json({
-        success: false,
-        error: {
-          code: 'AUTH_UNAUTHORIZED',
-          message: 'Authentication required. Please sign in.',
-          httpStatus: 401,
-        },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
-      });
-      return;
-    }
+      const token = extractSessionCookie(req);
+      if (!token) {
+        res.status(401).json({
+          success: false,
+          error: {
+            code: 'AUTH_UNAUTHORIZED',
+            message: 'Authentication required. Please sign in.',
+            httpStatus: 401,
+          },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
 
-    const { db } = getDatabase(getDbPath());
-    const session = resolveSession(db, token);
-    if (!session) {
-      res.clearCookie(getSessionCookieName(), { path: '/' });
-      res.status(401).json({
-        success: false,
-        error: {
-          code: 'AUTH_SESSION_EXPIRED',
-          message: 'Your session has expired or is invalid. Please sign in again.',
-          httpStatus: 401,
-        },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
-      });
-      return;
-    }
+      const { db } = getDatabase(getDbPath());
+      const session = await resolveSession(db, token);
+      if (!session) {
+        res.clearCookie(getSessionCookieName(), { path: '/' });
+        res.status(401).json({
+          success: false,
+          error: {
+            code: 'AUTH_SESSION_EXPIRED',
+            message: 'Your session has expired or is invalid. Please sign in again.',
+            httpStatus: 401,
+          },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
 
-    req.userSession = session;
-    next();
+      req.userSession = session;
+      next();
+    })().catch(next);
   };
 }
 

@@ -346,9 +346,9 @@ export function wpJsonRouter(): Router {
   });
 
   // Application Passwords under /wp/v2/users/me/application-passwords
-  v2.get('/users/me/application-passwords', requireAuth(), (req: Request, res: Response) => {
+  v2.get('/users/me/application-passwords', requireAuth(), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    const items = listApplicationPasswords(db, req.userSession!.user.id);
+    const items = await listApplicationPasswords(db, req.userSession!.user.id);
     res.status(200).json(
       items.map((ap) => ({
         uuid: ap.id,
@@ -359,14 +359,14 @@ export function wpJsonRouter(): Router {
     );
   });
 
-  v2.post('/users/me/application-passwords', requireAuth(), (req: Request, res: Response) => {
+  v2.post('/users/me/application-passwords', requireAuth(), async (req: Request, res: Response) => {
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
     if (!name) {
       wpError(res, 400, 'rest_missing_callback_param', 'Missing parameter(s): name');
       return;
     }
     const { db } = getDatabase(getDbPath());
-    const created = createApplicationPassword(db, req.userSession!.user.id, name);
+    const created = await createApplicationPassword(db, req.userSession!.user.id, name);
     res.status(201).json({
       uuid: created.id,
       name: created.name,
@@ -375,9 +375,9 @@ export function wpJsonRouter(): Router {
     });
   });
 
-  v2.delete('/users/me/application-passwords/:uuid', requireAuth(), (req: Request, res: Response) => {
+  v2.delete('/users/me/application-passwords/:uuid', requireAuth(), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    revokeApplicationPassword(db, req.userSession!.user.id, String(req.params.uuid));
+    await revokeApplicationPassword(db, req.userSession!.user.id, String(req.params.uuid));
     res.status(200).json({ deleted: true });
   });
 

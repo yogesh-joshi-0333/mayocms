@@ -148,11 +148,11 @@ export function settingsRouter(): Router {
   /**
    * GET /api/v1/settings/locales
    */
-  router.get('/locales', (_req: Request, res: Response) => {
+  router.get('/locales', async (_req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     res.status(200).json({
       success: true,
-      data: getLocaleConfig(db),
+      data: await getLocaleConfig(db),
       meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
     });
   });
@@ -160,7 +160,7 @@ export function settingsRouter(): Router {
   /**
    * PUT /api/v1/settings/locales
    */
-  router.put('/locales', requirePermission('settings:manage'), (req: Request, res: Response) => {
+  router.put('/locales', requirePermission('settings:manage'), async (req: Request, res: Response) => {
     const schema = z.object({
       defaultLocale: z.string().regex(LOCALE_CODE_RE),
       supportedLocales: z.array(z.string().regex(LOCALE_CODE_RE)).min(1),
@@ -175,7 +175,7 @@ export function settingsRouter(): Router {
       return;
     }
     const { db } = getDatabase(getDbPath());
-    const updated = setLocaleConfig(db, parsed.data.defaultLocale, parsed.data.supportedLocales);
+    const updated = await setLocaleConfig(db, parsed.data.defaultLocale, parsed.data.supportedLocales);
     publicRouteCache.invalidateAll();
     res.status(200).json({
       success: true,
