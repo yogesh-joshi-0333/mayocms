@@ -1,0 +1,366 @@
+/**
+ * @module db/pg-schema.ts
+ * @description PostgreSQL Drizzle ORM schema mirroring Mayo's SQLite schema
+ * for larger multi-instance deployments (`DATABASE_CLIENT=postgres`).
+ */
+
+import { sql } from 'drizzle-orm';
+import {
+  boolean,
+  index,
+  integer,
+  pgTable,
+  primaryKey,
+  text,
+  uniqueIndex,
+} from 'drizzle-orm/pg-core';
+
+export const pgRoles = pgTable('roles', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull().unique(),
+  description: text('description').notNull(),
+  isSystem: boolean('is_system').notNull().default(false),
+  createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const pgPermissions = pgTable('permissions', {
+  id: text('id').primaryKey(),
+  description: text('description').notNull(),
+});
+
+export const pgRolePermissions = pgTable(
+  'role_permissions',
+  {
+    roleId: text('role_id')
+      .notNull()
+      .references(() => pgRoles.id, { onDelete: 'cascade' }),
+    permissionId: text('permission_id')
+      .notNull()
+      .references(() => pgPermissions.id, { onDelete: 'cascade' }),
+  },
+  (table) => [primaryKey({ columns: [table.roleId, table.permissionId] })]
+);
+
+export const pgUsers = pgTable(
+  'users',
+  {
+    id: text('id').primaryKey(),
+    wpId: integer('wp_id'),
+    username: text('username').notNull().unique(),
+    email: text('email').notNull().unique(),
+    passwordHash: text('password_hash').notNull(),
+    displayName: text('display_name').notNull(),
+    avatarUrl: text('avatar_url'),
+    roleId: text('role_id')
+      .notNull()
+      .references(() => pgRoles.id, { onDelete: 'restrict' }),
+    isActive: boolean('is_active').notNull().default(true),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+    updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [
+    index('idx_pg_users_email').on(table.email),
+    index('idx_pg_users_username').on(table.username),
+    index('idx_pg_users_role').on(table.roleId),
+  ]
+);
+
+export const pgSessions = pgTable(
+  'sessions',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => pgUsers.id, { onDelete: 'cascade' }),
+    expiresAt: text('expires_at').notNull(),
+    ipAddress: text('ip_address'),
+    userAgent: text('user_agent'),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [
+    index('idx_pg_sessions_user').on(table.userId),
+    index('idx_pg_sessions_expires').on(table.expiresAt),
+  ]
+);
+
+export const pgSiteSettings = pgTable('site_settings', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
+  isPublic: boolean('is_public').notNull().default(false),
+  updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const pgCustomPostTypes = pgTable('custom_post_types', {
+  id: text('id').primaryKey(),
+  slug: text('slug').notNull().unique(),
+  singularName: text('singular_name').notNull(),
+  pluralName: text('plural_name').notNull(),
+  description: text('description'),
+  icon: text('icon').notNull().default('file-text'),
+  isPublic: boolean('is_public').notNull().default(true),
+  hasArchive: boolean('has_archive').notNull().default(true),
+  isSystem: boolean('is_system').notNull().default(false),
+  createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const pgCustomFieldDefinitions = pgTable(
+  'custom_field_definitions',
+  {
+    id: text('id').primaryKey(),
+    postTypeId: text('post_type_id')
+      .notNull()
+      .references(() => pgCustomPostTypes.id, { onDelete: 'cascade' }),
+    fieldKey: text('field_key').notNull(),
+    fieldLabel: text('field_label').notNull(),
+    fieldType: text('field_type').notNull(),
+    isRequired: boolean('is_required').notNull().default(false),
+    optionsJson: text('options_json'),
+    defaultValue: text('default_value'),
+    sortOrder: integer('sort_order').notNull().default(0),
+  },
+  (table) => [
+    index('idx_pg_cfd_post_type').on(table.postTypeId),
+    uniqueIndex('uq_pg_cfd_post_type_key').on(table.postTypeId, table.fieldKey),
+  ]
+);
+
+export const pgMediaAssets = pgTable('media_assets', {
+  id: text('id').primaryKey(),
+  fileName: text('file_name').notNull(),
+  originalName: text('original_name').notNull(),
+  mimeType: text('mime_type').notNull(),
+  fileSize: integer('file_size').notNull(),
+  width: integer('width'),
+  height: integer('height'),
+  altText: text('alt_text'),
+  variantsJson: text('variants_json').notNull(),
+  uploadedBy: text('uploaded_by')
+    .notNull()
+    .references(() => pgUsers.id, { onDelete: 'restrict' }),
+  createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const pgPosts = pgTable(
+  'posts',
+  {
+    id: text('id').primaryKey(),
+    wpId: integer('wp_id'),
+    postTypeSlug: text('post_type_slug')
+      .notNull()
+      .references(() => pgCustomPostTypes.slug, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    slug: text('slug').notNull(),
+    excerpt: text('excerpt'),
+    contentBlocks: text('content_blocks').notNull(),
+    featuredImageId: text('featured_image_id').references(() => pgMediaAssets.id, {
+      onDelete: 'set null',
+    }),
+    authorId: text('author_id')
+      .notNull()
+      .references(() => pgUsers.id, { onDelete: 'restrict' }),
+    status: text('status').notNull().default('draft'),
+    isSticky: boolean('is_sticky').notNull().default(false),
+    publishedAt: text('published_at'),
+    seoTitle: text('seo_title'),
+    seoDescription: text('seo_description'),
+    parentId: text('parent_id'),
+    locale: text('locale').notNull().default('en'),
+    translationGroupId: text('translation_group_id'),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+    updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [
+    uniqueIndex('uq_pg_posts_type_slug').on(table.postTypeSlug, table.slug),
+    index('idx_pg_posts_status').on(table.status),
+    index('idx_pg_posts_locale').on(table.locale),
+  ]
+);
+
+export const pgPostCustomFields = pgTable(
+  'post_custom_fields',
+  {
+    id: text('id').primaryKey(),
+    postId: text('post_id')
+      .notNull()
+      .references(() => pgPosts.id, { onDelete: 'cascade' }),
+    fieldDefinitionId: text('field_definition_id')
+      .notNull()
+      .references(() => pgCustomFieldDefinitions.id, { onDelete: 'cascade' }),
+    fieldValue: text('field_value'),
+  },
+  (table) => [uniqueIndex('uq_pg_pcf_post_field').on(table.postId, table.fieldDefinitionId)]
+);
+
+export const pgPostRevisions = pgTable('post_revisions', {
+  id: text('id').primaryKey(),
+  postId: text('post_id')
+    .notNull()
+    .references(() => pgPosts.id, { onDelete: 'cascade' }),
+  title: text('title').notNull(),
+  contentBlocks: text('content_blocks').notNull(),
+  editedBy: text('edited_by')
+    .notNull()
+    .references(() => pgUsers.id, { onDelete: 'restrict' }),
+  createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const pgTaxonomies = pgTable('taxonomies', {
+  id: text('id').primaryKey(),
+  slug: text('slug').notNull().unique(),
+  name: text('name').notNull(),
+  hierarchical: boolean('hierarchical').notNull().default(false),
+  createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const pgTerms = pgTable(
+  'terms',
+  {
+    id: text('id').primaryKey(),
+    wpId: integer('wp_id'),
+    taxonomySlug: text('taxonomy_slug')
+      .notNull()
+      .references(() => pgTaxonomies.slug, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    slug: text('slug').notNull(),
+    description: text('description'),
+    parentId: text('parent_id'),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [uniqueIndex('uq_pg_terms_tax_slug').on(table.taxonomySlug, table.slug)]
+);
+
+export const pgPostTerms = pgTable(
+  'post_terms',
+  {
+    postId: text('post_id')
+      .notNull()
+      .references(() => pgPosts.id, { onDelete: 'cascade' }),
+    termId: text('term_id')
+      .notNull()
+      .references(() => pgTerms.id, { onDelete: 'cascade' }),
+  },
+  (table) => [primaryKey({ columns: [table.postId, table.termId] })]
+);
+
+export const pgComments = pgTable('comments', {
+  id: text('id').primaryKey(),
+  postId: text('post_id')
+    .notNull()
+    .references(() => pgPosts.id, { onDelete: 'cascade' }),
+  authorName: text('author_name').notNull(),
+  authorEmail: text('author_email').notNull(),
+  userId: text('user_id').references(() => pgUsers.id, { onDelete: 'set null' }),
+  content: text('content').notNull(),
+  status: text('status').notNull().default('pending'),
+  parentId: text('parent_id'),
+  ipAddress: text('ip_address'),
+  createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const pgMenus = pgTable('menus', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  location: text('location').notNull().unique(),
+  itemsJson: text('items_json').notNull(),
+  createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const pgPlugins = pgTable('plugins', {
+  slug: text('slug').primaryKey(),
+  name: text('name').notNull(),
+  version: text('version').notNull(),
+  isActive: boolean('is_active').notNull().default(false),
+  configJson: text('config_json').notNull(),
+  installedAt: text('installed_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const pgForms = pgTable('forms', {
+  id: text('id').primaryKey(),
+  slug: text('slug').notNull().unique(),
+  title: text('title').notNull(),
+  fieldsJson: text('fields_json').notNull(),
+  submitLabel: text('submit_label').notNull().default('Submit'),
+  successMessage: text('success_message').notNull().default('Thank you for your submission.'),
+  createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const pgFormSubmissions = pgTable('form_submissions', {
+  id: text('id').primaryKey(),
+  formId: text('form_id')
+    .notNull()
+    .references(() => pgForms.id, { onDelete: 'cascade' }),
+  dataJson: text('data_json').notNull(),
+  ipAddress: text('ip_address'),
+  createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const pgApplicationPasswords = pgTable('application_passwords', {
+  id: text('id').primaryKey(),
+  userId: text('user_id')
+    .notNull()
+    .references(() => pgUsers.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  passwordHash: text('password_hash').notNull(),
+  lastUsedAt: text('last_used_at'),
+  createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const pgPasskeys = pgTable('passkeys', {
+  id: text('id').primaryKey(),
+  userId: text('user_id')
+    .notNull()
+    .references(() => pgUsers.id, { onDelete: 'cascade' }),
+  credentialId: text('credential_id').notNull().unique(),
+  publicKeySpki: text('public_key_spki').notNull(),
+  algorithm: integer('algorithm').notNull().default(-7),
+  counter: integer('counter').notNull().default(0),
+  name: text('name').notNull(),
+  createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const pgWpIdSequences = pgTable('wp_id_sequences', {
+  entity: text('entity').primaryKey(),
+  lastId: integer('last_id').notNull().default(0),
+});
+
+export const pgBackgroundJobs = pgTable('background_jobs', {
+  id: text('id').primaryKey(),
+  type: text('type').notNull(),
+  payloadJson: text('payload_json').notNull(),
+  status: text('status').notNull().default('pending'),
+  attempts: integer('attempts').notNull().default(0),
+  maxAttempts: integer('max_attempts').notNull().default(3),
+  runAt: text('run_at').notNull(),
+  lockedAt: text('locked_at'),
+  completedAt: text('completed_at'),
+  lastError: text('last_error'),
+  createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const pgWebhooks = pgTable('webhooks', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  url: text('url').notNull(),
+  eventsJson: text('events_json').notNull(),
+  secret: text('secret').notNull(),
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const pgWebhookDeliveries = pgTable('webhook_deliveries', {
+  id: text('id').primaryKey(),
+  webhookId: text('webhook_id')
+    .notNull()
+    .references(() => pgWebhooks.id, { onDelete: 'cascade' }),
+  event: text('event').notNull(),
+  payloadJson: text('payload_json').notNull(),
+  status: text('status').notNull().default('pending'),
+  responseStatus: integer('response_status'),
+  responseBody: text('response_body'),
+  attempts: integer('attempts').notNull().default(0),
+  createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  deliveredAt: text('delivered_at'),
+});

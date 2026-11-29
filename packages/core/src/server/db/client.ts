@@ -79,6 +79,22 @@ export function getDatabase(dbPath?: string): DatabaseConnection {
   return (store[SINGLETON_KEY] ??= createDatabase(dbPath));
 }
 
+export type DatabaseDialect = 'sqlite' | 'postgres';
+
+/**
+ * Resolves active database dialect from environment configuration.
+ * SQLite remains the zero-config default unless DATABASE_CLIENT=postgres or a postgres:// DATABASE_URL is set.
+ */
+export function detectDatabaseDialect(
+  env: { DATABASE_CLIENT?: string; DATABASE_URL?: string } = process.env
+): DatabaseDialect {
+  if (env.DATABASE_CLIENT === 'postgres') return 'postgres';
+  if (env.DATABASE_URL && /^postgres(ql)?:\/\//i.test(env.DATABASE_URL)) {
+    return 'postgres';
+  }
+  return 'sqlite';
+}
+
 /**
  * Closes and resets the singleton database connection (primarily for graceful shutdown & tests).
  */
