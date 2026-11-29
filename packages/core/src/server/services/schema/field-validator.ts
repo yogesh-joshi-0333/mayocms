@@ -146,6 +146,121 @@ export function validateCustomFields(
         });
         break;
       }
+
+      case 'multiselect': {
+        if (!Array.isArray(raw) || raw.some((v) => typeof v !== 'string')) {
+          issues.push({
+            fieldKey: def.fieldKey,
+            message: `Field '${def.fieldLabel}' must be an array of strings.`,
+          });
+          break;
+        }
+        const allowed = parseSelectOptions(def.optionsJson);
+        if (allowed.length > 0 && raw.some((v) => !allowed.includes(v))) {
+          issues.push({
+            fieldKey: def.fieldKey,
+            message: `Field '${def.fieldLabel}' contains invalid option(s). Allowed: ${allowed.join(', ')}.`,
+          });
+          break;
+        }
+        if (def.isRequired && raw.length === 0) {
+          issues.push({
+            fieldKey: def.fieldKey,
+            message: `Field '${def.fieldLabel}' requires at least one selection.`,
+          });
+          break;
+        }
+        entries.push({
+          fieldDefinitionId: def.id,
+          fieldKey: def.fieldKey,
+          serializedValue: JSON.stringify(raw),
+        });
+        break;
+      }
+
+      case 'media': {
+        if (typeof raw !== 'string' || !raw.trim()) {
+          issues.push({
+            fieldKey: def.fieldKey,
+            message: `Field '${def.fieldLabel}' must be a media asset ID string.`,
+          });
+          break;
+        }
+        entries.push({
+          fieldDefinitionId: def.id,
+          fieldKey: def.fieldKey,
+          serializedValue: raw.trim(),
+        });
+        break;
+      }
+
+      case 'relation': {
+        const isSingle = typeof raw === 'string' && raw.trim().length > 0;
+        const isMulti = Array.isArray(raw) && raw.every((v) => typeof v === 'string' && v.trim().length > 0);
+        if (!isSingle && !isMulti) {
+          issues.push({
+            fieldKey: def.fieldKey,
+            message: `Field '${def.fieldLabel}' must be a post ID or array of post IDs.`,
+          });
+          break;
+        }
+        if (def.isRequired && isMulti && raw.length === 0) {
+          issues.push({
+            fieldKey: def.fieldKey,
+            message: `Field '${def.fieldLabel}' requires at least one related post.`,
+          });
+          break;
+        }
+        entries.push({
+          fieldDefinitionId: def.id,
+          fieldKey: def.fieldKey,
+          serializedValue: isMulti ? JSON.stringify(raw) : JSON.stringify(String(raw).trim()),
+        });
+        break;
+      }
+
+      case 'repeater': {
+        if (
+          !Array.isArray(raw) ||
+          raw.length > 200 ||
+          raw.some((item) => !item || typeof item !== 'object' || Array.isArray(item))
+        ) {
+          issues.push({
+            fieldKey: def.fieldKey,
+            message: `Field '${def.fieldLabel}' must be an array of objects (max 200 items).`,
+          });
+          break;
+        }
+        if (def.isRequired && raw.length === 0) {
+          issues.push({
+            fieldKey: def.fieldKey,
+            message: `Field '${def.fieldLabel}' requires at least one repeater item.`,
+          });
+          break;
+        }
+        entries.push({
+          fieldDefinitionId: def.id,
+          fieldKey: def.fieldKey,
+          serializedValue: JSON.stringify(raw),
+        });
+        break;
+      }
+
+      case 'json': {
+        if (typeof raw !== 'object' || raw === null) {
+          issues.push({
+            fieldKey: def.fieldKey,
+            message: `Field '${def.fieldLabel}' must be a JSON object or array.`,
+          });
+          break;
+        }
+        entries.push({
+          fieldDefinitionId: def.id,
+          fieldKey: def.fieldKey,
+          serializedValue: JSON.stringify(raw),
+        });
+        break;
+      }
     }
   }
 
@@ -171,6 +286,16 @@ export function deserializeFieldValue(
     }
     case 'boolean':
       return rawValue === 'true';
+    case 'multiselect':
+    case 'relation':
+    case 'repeater':
+    case 'json': {
+      try {
+        return JSON.parse(rawValue) as unknown;
+      } catch {
+        return rawValue;
+      }
+    }
     default:
       return rawValue;
   }

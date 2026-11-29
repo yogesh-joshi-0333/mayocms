@@ -12,7 +12,7 @@ import { Router, type Request, type Response } from 'express';
 import { and, desc, eq, like, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDatabase } from '../db/client.js';
-import { postCustomFields, posts, postTerms, terms, users } from '../db/schema.js';
+import { postCustomFields, posts, postTerms, terms, users, type CustomFieldDefinitionRow } from '../db/schema.js';
 import { optionalAuth, requirePermission } from '../middleware/auth.js';
 import {
   deserializeFieldValue,
@@ -72,7 +72,7 @@ function slugifyTitle(title: string): string {
 
 function hydrateCustomFieldsForPosts(
   postIds: string[],
-  definitions: Array<{ id: string; fieldKey: string; fieldType: 'text' | 'textarea' | 'number' | 'boolean' | 'date' | 'image' | 'select' }>
+  definitions: Array<{ id: string; fieldKey: string; fieldType: CustomFieldDefinitionRow['fieldType'] }>
 ): Map<string, Record<string, unknown>> {
   const result = new Map<string, Record<string, unknown>>();
   for (const id of postIds) {

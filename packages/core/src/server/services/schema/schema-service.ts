@@ -200,7 +200,10 @@ export function addCustomField(
 
   const id = randomUUID();
   const optionsJson =
-    input.fieldType === 'select' && input.options ? JSON.stringify(input.options) : null;
+    (input.fieldType === 'select' || input.fieldType === 'multiselect' || input.fieldType === 'relation') &&
+    input.options
+      ? JSON.stringify(input.options)
+      : null;
 
   db.insert(customFieldDefinitions)
     .values({
