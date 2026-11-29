@@ -145,3 +145,23 @@ Shared log for every agent (human or AI) working on Mayo.
 
 ### Open / pending
 - Next feature in `docs/planning/implementation/v1-roadmap.md`: **Feature 3: Webhooks and Event-Driven Integrations**.
+
+---
+
+## 2026-11-29 — Antigravity, branch `feat/webhooks` (Feature 3)
+
+### What was done
+- Implemented **Feature 3: Webhooks and Event-Driven Integrations**:
+  - `packages/core/src/server/db/schema.ts` & `migrations/0009_hard_the_executioner.sql` (+ `migrations.lock.json`): added `webhooks` and `webhook_deliveries` tables.
+  - `packages/core/src/server/services/webhooks/webhook-service.ts`: SSRF-safe URL validation (blocking private/loopback/link-local IPs), HMAC-SHA256 signing (`X-Mayo-Signature-256`), `dispatchWebhookEvent`, `deliverWebhookJob`, and `registerWebhookEventBridge()` bridging `pluginEngine.hooks` to `background_jobs`.
+  - `packages/core/src/server/services/jobs/builtin-jobs.ts`: registered `'webhook:deliver'` job handler.
+  - `packages/core/src/server/routes/webhooks.ts` & `api.ts`: mounted `/api/v1/webhooks` CRUD, delivery log, and test-dispatch endpoints (`settings:manage`).
+  - `packages/core/tests/integration/webhooks.test.ts`: integration tests for RBAC, SSRF blocking, CRUD, `save_post` event bridge, HMAC-SHA256 signature verification, and failure/retry logging.
+
+### Verification
+- `npm run build`: passed.
+- `npm run typecheck`: passed (0 errors, 0 warnings, 0 hints).
+- `npm run test:coverage`: passed (**30 test files**; `webhook-service.ts` 91.8% statements / 100% functions; `routes/webhooks.ts` 67.51% statements / 100% functions).
+
+### Open / pending
+- Next feature in `docs/planning/implementation/v1-roadmap.md`: **Feature 4: Gutenberg / WXR Migration Compatibility Improvements**.

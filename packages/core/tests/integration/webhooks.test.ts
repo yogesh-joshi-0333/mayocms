@@ -1,0 +1,200 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createServer, type Server } from 'node:http';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pino from 'pino';
+import { createApp } from '../../src/server/app.js';
+import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
+import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
+import { publicRouteCache } from '../../src/server/services/cache/route-cache.js';
+import {
+  createWebhook,
+  deliverWebhookJob,
+  dispatchWebhookEvent,
+  listWebhookDeliveries,
+  signWebhookPayload,
+} from '../../src/server/services/webhooks/webhook-service.js';
+
+function extractCookie(setCookieHeader: string | null): string {
+  if (!setCookieHeader) return '';
+  return setCookieHeader.split(';')[0] ?? '';
+}
+
+describe('Feature 3: Webhooks and Event-Driven Integrations', () => {
+  let server: Server;
+  let baseUrl: string;
+  let tempBaseDir: string;
+  let dbPath: string;
+  let adminCookie: string;
+  let prevBaseDir: string | undefined;
+  let prevDbPath: string | undefined;
+
+  beforeAll(async () => {
+    prevBaseDir = process.env.MAYO_SITE_DIR;
+    prevDbPath = process.env.DATABASE_PATH;
+
+    tempBaseDir = mkdtempSync(join(tmpdir(), 'mayo-webhooks-'));
+    dbPath = join(tempBaseDir, 'data', 'mayo.db');
+    process.env.MAYO_SITE_DIR = tempBaseDir;
+    process.env.DATABASE_PATH = dbPath;
+    resetLoginRateLimits();
+    publicRouteCache.invalidateAll();
+
+    const app = await createApp({ logger: pino({ level: 'silent' }) });
+    server = createServer(app);
+    await new Promise<void>((resolve) => {
+      server.listen(0, '127.0.0.1', () => resolve());
+    });
+    const addr = server.address();
+    if (!addr || typeof addr === 'string') {
+      throw new Error('Failed to bind ephemeral port');
+    }
+    baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    await fetch(`${baseUrl}/api/v1/setup/install`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        siteTitle: 'Webhooks Test Site',
+        adminUsername: 'admin',
+        adminEmail: 'admin@webhooks.test',
+        adminPassword: 'Password123!',
+      }),
+    });
+
+    const loginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'admin@webhooks.test', password: 'Password123!' }),
+    });
+    adminCookie = extractCookie(loginRes.headers.get('set-cookie'));
+  });
+
+  afterAll(async () => {
+    closeDatabase();
+    resetLoginRateLimits();
+    publicRouteCache.invalidateAll();
+    await new Promise<void>((resolve, reject) => {
+      server.close((err) => (err ? reject(err) : resolve()));
+    });
+
+    if (prevBaseDir === undefined) delete process.env.MAYO_SITE_DIR;
+    else process.env.MAYO_SITE_DIR = prevBaseDir;
+
+    if (prevDbPath === undefined) delete process.env.DATABASE_PATH;
+    else process.env.DATABASE_PATH = prevDbPath;
+
+    rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+
+  it('requires settings:manage auth and blocks SSRF private/loopback webhook URLs', async () => {
+    expect((await fetch(`${baseUrl}/api/v1/webhooks`)).status).toBe(401);
+
+    for (const ssrfUrl of [
+      'http://127.0.0.1:8080/hook',
+      'http://169.254.169.254/latest/meta-data',
+      'http://localhost:3000/hook',
+    ]) {
+      const res = await fetch(`${baseUrl}/api/v1/webhooks`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({ name: 'SSRF', url: ssrfUrl, events: ['save_post'] }),
+      });
+      expect(res.status).toBe(400);
+      const body = (await res.json()) as { error: { code: string } };
+      expect(body.error.code).toBe('SSRF_BLOCKED');
+    }
+  });
+
+  it('supports webhook CRUD via /api/v1/webhooks', async () => {
+    const createRes = await fetch(`${baseUrl}/api/v1/webhooks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({
+        name: 'Deploy Hook',
+        url: 'https://example.com/mayo-webhook',
+        events: ['save_post', 'deleted_post'],
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      data: { webhook: { id: string; name: string; events: string[] }; secret: string };
+    };
+    expect(created.data.secret.length).toBeGreaterThanOrEqual(16);
+
+    const listRes = await fetch(`${baseUrl}/api/v1/webhooks`, { headers: { Cookie: adminCookie } });
+    expect(listRes.status).toBe(200);
+    const listBody = (await listRes.json()) as { data: { items: Array<{ id: string }> } };
+    expect(listBody.data.items.some((w) => w.id === created.data.webhook.id)).toBe(true);
+
+    const updateRes = await fetch(`${baseUrl}/api/v1/webhooks/${created.data.webhook.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ isActive: false, name: 'Deploy Hook Paused' }),
+    });
+    expect(updateRes.status).toBe(200);
+
+    const delRes = await fetch(`${baseUrl}/api/v1/webhooks/${created.data.webhook.id}`, {
+      method: 'DELETE',
+      headers: { Cookie: adminCookie },
+    });
+    expect(delRes.status).toBe(200);
+  });
+
+  it('signs payloads with HMAC-SHA256, bridges save_post events, and logs delivery success/failure', async () => {
+    const { db } = getDatabase(dbPath);
+    const { webhook, secret } = await createWebhook(db, {
+      name: 'Post Sync',
+      url: 'https://example.com/hook',
+      events: ['save_post'],
+    });
+
+    // Creating a post triggers pluginEngine.hooks.emit('save_post', ...) -> event bridge queues delivery
+    const postRes = await fetch(`${baseUrl}/api/v1/content/post`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ title: 'Webhook Post', slug: 'webhook-post', status: 'published' }),
+    });
+    expect(postRes.status).toBe(201);
+
+    const deliveries = listWebhookDeliveries(db, webhook.id);
+    expect(deliveries.length).toBeGreaterThanOrEqual(1);
+    const deliveryId = deliveries[0]!.id;
+
+    let capturedSig = '';
+    let capturedTs = '';
+    let capturedBody = '';
+    const okDelivery = await deliverWebhookJob(db, deliveryId, {
+      allowPrivate: true,
+      fetchFn: async (_url, init) => {
+        const hdrs = (init?.headers ?? {}) as Record<string, string>;
+        capturedSig = hdrs['X-Mayo-Signature-256'] ?? '';
+        capturedTs = hdrs['X-Mayo-Timestamp'] ?? '';
+        capturedBody = String(init?.body ?? '');
+        return new Response('ok', { status: 200 });
+      },
+    });
+    expect(okDelivery.status).toBe('success');
+    expect(okDelivery.responseStatus).toBe(200);
+    expect(capturedSig).toBe(signWebhookPayload(secret, capturedTs, capturedBody));
+
+    // Verify failed HTTP 500 marks delivery failed and throws for retry
+    const [failId] = dispatchWebhookEvent(db, 'save_post', { test: true });
+    await expect(
+      deliverWebhookJob(db, failId!, {
+        allowPrivate: true,
+        fetchFn: async () => new Response('Server Error', { status: 500 }),
+      })
+    ).rejects.toThrow('HTTP 500');
+
+    const dlListRes = await fetch(`${baseUrl}/api/v1/webhooks/${webhook.id}/deliveries`, {
+      headers: { Cookie: adminCookie },
+    });
+    expect(dlListRes.status).toBe(200);
+    const dlListBody = (await dlListRes.json()) as {
+      data: { items: Array<{ id: string; status: string }> };
+    };
+    expect(dlListBody.data.items.find((d) => d.id === failId)?.status).toBe('failed');
+  });
+});
