@@ -21,6 +21,7 @@ import { taxonomiesRouter } from './taxonomies.js';
 import { themesRouter } from './themes.js';
 import { toolsRouter } from './tools.js';
 import { usersRouter } from './users.js';
+import { webhooksRouter } from './webhooks.js';
 import { createFormsRouter } from '../../plugins/form-builder/index.js';
 
 export function apiRouter(): Router {
@@ -57,6 +58,7 @@ export function apiRouter(): Router {
   router.use('/comments', commentsRouter());
   router.use('/menus', menusRouter());
   router.use('/tools', toolsRouter());
+  router.use('/webhooks', webhooksRouter());
   router.use('/search', searchRouter());
   router.use('/mcp', mcpRouter());
 
