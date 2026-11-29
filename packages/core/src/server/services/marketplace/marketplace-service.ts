@@ -152,9 +152,25 @@ export async function installOrUpdateFromMarketplace(
     throw new MarketplaceError('PACKAGE_NOT_FOUND', `${kind} '${slug}' not found in marketplace.`, 404);
   }
 
+  const registryUrl = options.registryUrl ?? getEnvConfig().MARKETPLACE_URL;
+  const registryParsed = new URL(registryUrl);
+  const isLocalTestRegistry =
+    registryParsed.hostname === '127.0.0.1' || registryParsed.hostname === 'localhost';
+  if (!isLocalTestRegistry) {
+    const dlParsed = new URL(item.downloadUrl);
+    if (dlParsed.protocol !== 'https:' || dlParsed.hostname === 'localhost' || dlParsed.hostname === '127.0.0.1') {
+      throw new MarketplaceError(
+        'UNSAFE_DOWNLOAD_URL',
+        'Marketplace package downloadUrl must use HTTPS and a public host.',
+        400
+      );
+    }
+  }
+
   const fetchImpl = options.fetchFn ?? fetch;
   const res = await fetchImpl(item.downloadUrl, {
     headers: { 'User-Agent': 'Mayo-Marketplace/1.0' },
+    redirect: 'error',
     signal: AbortSignal.timeout(30_000),
   });
   if (!res.ok) {
