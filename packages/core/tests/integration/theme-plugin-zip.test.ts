@@ -9,6 +9,7 @@ import { createApp } from '../../src/server/app.js';
 import { closeDatabase } from '../../src/server/db/client.js';
 import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
 import { publicRouteCache } from '../../src/server/services/cache/route-cache.js';
+import { deactivatePluginRuntime } from '../../src/server/services/plugins/plugin-loader.js';
 
 function extractCookie(setCookieHeader: string | null): string {
   if (!setCookieHeader) return '';
@@ -193,5 +194,24 @@ describe('Phase 7: WordPress-Style Theme & Plugin ZIP Upload + Hot-Swap', () => 
     expect(pingRes.status).toBe(200);
     const pingBody = (await pingRes.json()) as { data: { pong: boolean } };
     expect(pingBody.data.pong).toBe(true);
+
+    // Restart: the worker process is gone but the DB still marks the plugin active.
+    await deactivatePluginRuntime('hello-world');
+    expect((await fetch(`${baseUrl}/api/v1/hello-world/ping`)).status).not.toBe(200);
+    await createApp({ logger: pino({ level: 'silent' }) });
+    expect((await fetch(`${baseUrl}/api/v1/hello-world/ping`)).status).toBe(200);
+
+    // Re-upload replaces the code: plugin stops and needs fresh consent.
+    const reupload = new FormData();
+    reupload.append('file', new Blob([new Uint8Array(zip.toBuffer())], { type: 'application/zip' }), 'hello-world.zip');
+    const reuploadRes = await fetch(`${baseUrl}/api/v1/plugins/upload`, {
+      method: 'POST',
+      headers: { Cookie: adminCookie },
+      body: reupload,
+    });
+    expect(reuploadRes.status).toBe(201);
+    const reuploadBody = (await reuploadRes.json()) as { data: { plugin: { isActive: boolean } } };
+    expect(reuploadBody.data.plugin.isActive).toBe(false);
+    expect((await fetch(`${baseUrl}/api/v1/hello-world/ping`)).status).toBe(404);
   });
 });

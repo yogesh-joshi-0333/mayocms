@@ -42,7 +42,7 @@
     "typecheck": "astro check && tsc --noEmit --project tsconfig.server.json && tsc --noEmit --project tsconfig.admin.json",
     "lint": "eslint . --ext .ts,.tsx,.astro",
     "test": "vitest run",
-    "test:coverage": "vitest run --coverage --coverage.reporter=text --coverage.include='src/server/**' --coverage.include='themes/default/components/blocks/tiptap-html.ts'",
+    "test:coverage": "vitest run --coverage --coverage.reporter=text --coverage.include='src/server/**'",
     "test:watch": "vitest watch"
   },
   "dependencies": {

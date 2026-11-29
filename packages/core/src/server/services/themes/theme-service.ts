@@ -6,7 +6,7 @@
  */
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { NextFunction, Request, Response } from 'express';
 import { eq } from 'drizzle-orm';
@@ -291,7 +291,7 @@ export async function handleCustomThemeRequest(
     const rel = req.path.replace(/^\/theme-assets\//, '');
     const assetsRoot = resolve(theme.directory, theme.assetsDir ?? 'assets');
     const filePath = resolve(assetsRoot, rel);
-    if (filePath.startsWith(assetsRoot) && existsSync(filePath)) {
+    if (filePath.startsWith(assetsRoot + sep) && existsSync(filePath)) {
       res.sendFile(filePath);
       return;
     }

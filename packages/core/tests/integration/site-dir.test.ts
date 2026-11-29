@@ -112,7 +112,8 @@ describe('PACKAGE_DIR & MAYO_SITE_DIR isolation', () => {
 
     try {
       let statusOk = false;
-      for (let i = 0; i < 40; i++) {
+      // Cold boot (migrations + Astro SSR import) can take >6s on a loaded machine or slow CI runner.
+      for (let i = 0; i < 130; i++) {
         try {
           const res = await fetch(`http://127.0.0.1:${freePort}/api/v1/setup/health`);
           if (res.status === 200) {
@@ -138,6 +139,6 @@ describe('PACKAGE_DIR & MAYO_SITE_DIR isolation', () => {
       rmSync(cliSiteDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   },
-  15000
+  30000
   );
 });

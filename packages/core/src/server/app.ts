@@ -23,6 +23,7 @@ import type { Logger } from 'pino';
 import { installGuard } from './middleware/install-guard.js';
 import { globalErrorHandler } from './middleware/error-handler.js';
 import { apiRouter } from './routes/api.js';
+import { activateInstalledPlugins } from './routes/plugins.js';
 import { wpJsonRouter } from './routes/wp-v2.js';
 import { pluginEngine } from './services/plugins/plugin-engine.js';
 import { getEnvConfig } from './config/env.js';
@@ -126,6 +127,20 @@ export async function createApp(config: AppConfig): Promise<Express> {
   app.use(express.json({ limit: '2mb' }));
   app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 
+  // Default site icon (before the install guard so the setup wizard gets it too).
+  // Browsers ask for /favicon.ico even without a <link>; 204 avoids a console 404.
+  app.get('/favicon.svg', (_req: Request, res: Response) => {
+    res
+      .type('image/svg+xml')
+      .set('Cache-Control', 'public, max-age=86400')
+      .send(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#3b82f6"/><text x="16" y="22" font-family="system-ui,sans-serif" font-size="17" font-weight="700" text-anchor="middle" fill="#fff">M</text></svg>'
+      );
+  });
+  app.get('/favicon.ico', (_req: Request, res: Response) => {
+    res.status(204).end();
+  });
+
   // ---------------------------------------------------------------------------
   // Installation Guard — Redirect to /setup if not installed
   // ---------------------------------------------------------------------------
@@ -162,6 +177,9 @@ export async function createApp(config: AppConfig): Promise<Express> {
   // ---------------------------------------------------------------------------
   app.use('/api/v1', apiRouter());
   app.use('/wp-json', wpJsonRouter());
+  await activateInstalledPlugins((slug, err) =>
+    config.logger.error({ err, slug }, `Plugin '${slug}' failed to start; it stays marked active.`)
+  );
   void pluginEngine.hooks.emit('init', { version: '0.1.0' });
   void pluginEngine.hooks.emit('rest_api_init', { namespaces: ['mayo/v1', 'wp/v2'] });
 
