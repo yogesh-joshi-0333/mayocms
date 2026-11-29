@@ -139,6 +139,28 @@ Shared log for every agent (human or AI) working on Mayo.
 ### Open / pending (from `ai-native-framework-plan.md`)
 - Migrate remaining services/routes incrementally to `async-adapter.ts` (`execGet`/`execAll`/`execRun`), then add real PostgreSQL migrations & setup wizard engine selection (Phases 2–3).
 - `npm audit` major upgrades, public header branding decision (`siteTitle` vs `brandName`), and `npm pack` verification of `create-mayo` + `mayocms`.
+
+---
+
+## 2026-11-29 — Antigravity, branch `feat/phase2-async-data-layer` (Phase 2 Batch 1)
+
+### What was done
+- Added `execTransaction()` to `packages/core/src/server/db/async-adapter.ts` (supporting async callbacks on both SQLite `better-sqlite3` and PostgreSQL `node-postgres`, with rollback tests in `tests/unit/async-adapter.test.ts`).
+- Migrated core auth & i18n services/middleware/routes to `async`/`await` via `async-adapter.ts`:
+  - `packages/core/src/server/services/auth/auth-service.ts` (`getPermissionsForRole`, `loginWithCredentials`, `resolveSession`, `revokeSession`, `cleanupExpiredSessions`)
+  - `packages/core/src/server/services/auth/app-passwords.ts` (`createApplicationPassword`, `listApplicationPasswords`, `revokeApplicationPassword`, `verifyBasicAuthAppPassword`)
+  - `packages/core/src/server/middleware/auth.ts` (`optionalAuth`, `requireAuth`)
+  - `packages/core/src/server/services/content/i18n-service.ts` (`getLocaleConfig`, `setLocaleConfig`, `getPostTranslations`, `linkPostTranslation`)
+  - Updated callers in `routes/auth.ts`, `routes/settings.ts`, `routes/content-dynamic.ts`, `routes/wp-v2.ts`, and `src/client/pages/[...slug].astro`.
+
+### Verification
+- `npm run lint`: passed (**0 errors**, 4 warnings).
+- `npm run build`: passed.
+- `npm run typecheck`: passed (0 errors, 0 warnings, 0 hints).
+- `npm test`: passed (**37 test files, 105 tests passed**).
+
+### Open / pending
+- Continue Phase 2 async migration for remaining services/routes (`schema-service.ts`, `content-dynamic.ts` CRUD, `public-content-service.ts`, `wp-v2.ts`, `plugin-loader.ts`, `tools.ts`, `users.ts`, `comments.ts`, `menus.ts`, `taxonomies.ts`), then proceed to Phase 3 (PostgreSQL migrations & setup wizard engine selection).
 - **Root untracked files:** `mayocms.zip` is still untracked in the repo root.
 
 ---
@@ -358,3 +380,25 @@ Shared log for every agent (human or AI) working on Mayo.
 ### Open / pending (from `ai-native-framework-plan.md`)
 - Migrate remaining services/routes incrementally to `async-adapter.ts` (`execGet`/`execAll`/`execRun`), then add real PostgreSQL migrations & setup wizard engine selection (Phases 2–3).
 - `npm audit` major upgrades, public header branding decision (`siteTitle` vs `brandName`), and `npm pack` verification of `create-mayo` + `mayocms`.
+
+---
+
+## 2026-11-29 — Antigravity, branch `feat/phase2-async-data-layer` (Phase 2 Batch 1)
+
+### What was done
+- Added `execTransaction()` to `packages/core/src/server/db/async-adapter.ts` (supporting async callbacks on both SQLite `better-sqlite3` and PostgreSQL `node-postgres`, with rollback tests in `tests/unit/async-adapter.test.ts`).
+- Migrated core auth & i18n services/middleware/routes to `async`/`await` via `async-adapter.ts`:
+  - `packages/core/src/server/services/auth/auth-service.ts` (`getPermissionsForRole`, `loginWithCredentials`, `resolveSession`, `revokeSession`, `cleanupExpiredSessions`)
+  - `packages/core/src/server/services/auth/app-passwords.ts` (`createApplicationPassword`, `listApplicationPasswords`, `revokeApplicationPassword`, `verifyBasicAuthAppPassword`)
+  - `packages/core/src/server/middleware/auth.ts` (`optionalAuth`, `requireAuth`)
+  - `packages/core/src/server/services/content/i18n-service.ts` (`getLocaleConfig`, `setLocaleConfig`, `getPostTranslations`, `linkPostTranslation`)
+  - Updated callers in `routes/auth.ts`, `routes/settings.ts`, `routes/content-dynamic.ts`, `routes/wp-v2.ts`, and `src/client/pages/[...slug].astro`.
+
+### Verification
+- `npm run lint`: passed (**0 errors**, 4 warnings).
+- `npm run build`: passed.
+- `npm run typecheck`: passed (0 errors, 0 warnings, 0 hints).
+- `npm test`: passed (**37 test files, 105 tests passed**).
+
+### Open / pending
+- Continue Phase 2 async migration for remaining services/routes (`schema-service.ts`, `content-dynamic.ts` CRUD, `public-content-service.ts`, `wp-v2.ts`, `plugin-loader.ts`, `tools.ts`, `users.ts`, `comments.ts`, `menus.ts`, `taxonomies.ts`), then proceed to Phase 3 (PostgreSQL migrations & setup wizard engine selection).
