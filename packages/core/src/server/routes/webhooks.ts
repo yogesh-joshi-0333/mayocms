@@ -169,10 +169,16 @@ export function webhooksRouter(): Router {
 
   router.post('/:id/test', requirePermission('settings:manage'), (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    const deliveryIds = dispatchWebhookEvent(db, 'webhook:test', {
-      webhookId: String(req.params.id ?? ''),
-      message: 'Test webhook delivery from Mayo CMS',
-    });
+    const webhookId = String(req.params.id ?? '');
+    const deliveryIds = dispatchWebhookEvent(
+      db,
+      'webhook:test',
+      {
+        webhookId,
+        message: 'Test webhook delivery from Mayo CMS',
+      },
+      webhookId
+    );
     res.status(202).json({
       success: true,
       data: { queuedDeliveries: deliveryIds },
