@@ -238,9 +238,12 @@ export function listWebhookDeliveries(db: MayoDB, webhookId: string): WebhookDel
 export function dispatchWebhookEvent(
   db: MayoDB,
   event: string,
-  payload: unknown
+  payload: unknown,
+  targetWebhookId?: string
 ): string[] {
-  const activeHooks = db.select().from(webhooks).where(eq(webhooks.isActive, true)).all();
+  const activeHooks = targetWebhookId
+    ? db.select().from(webhooks).where(eq(webhooks.id, targetWebhookId)).all()
+    : db.select().from(webhooks).where(eq(webhooks.isActive, true)).all();
   const deliveryIds: string[] = [];
   const nowIso = new Date().toISOString();
 
@@ -251,7 +254,7 @@ export function dispatchWebhookEvent(
     } catch {
       continue;
     }
-    if (!events.includes(event) && !events.includes('*') && event !== 'webhook:test') {
+    if (!events.includes(event) && !events.includes('*') && !(targetWebhookId && event === 'webhook:test')) {
       continue;
     }
 
@@ -317,6 +320,7 @@ export async function deliverWebhookJob(
         'X-Mayo-Signature-256': signature,
       },
       body: delivery.payloadJson,
+      redirect: 'error',
       signal: AbortSignal.timeout(10_000),
     });
 
