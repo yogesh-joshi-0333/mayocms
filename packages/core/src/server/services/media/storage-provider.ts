@@ -1,0 +1,183 @@
+/**
+ * @module services/media/storage-provider.ts
+ * @description Pluggable media storage abstraction supporting local disk
+ * and S3-compatible object storage (AWS S3, Cloudflare R2, MinIO) via AWS SigV4.
+ */
+
+import { createHash, createHmac } from 'node:crypto';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve, sep } from 'node:path';
+import { getEnvConfig } from '../../config/env.js';
+
+export interface StorageProvider {
+  putObject(key: string, body: Buffer, contentType: string): Promise<string>;
+  deleteObject(key: string): Promise<void>;
+  getPublicUrl(key: string): string;
+}
+
+export class LocalStorageProvider implements StorageProvider {
+  private readonly rootDir: string;
+
+  constructor(uploadsDir: string) {
+    this.rootDir = resolve(uploadsDir);
+  }
+
+  private resolveKeyPath(key: string): string {
+    const cleanKey = key.replace(/^\/+/, '');
+    const fullPath = resolve(this.rootDir, cleanKey);
+    if (!fullPath.startsWith(this.rootDir + sep)) {
+      throw new Error(`Invalid storage key '${key}': escapes uploads root.`);
+    }
+    return fullPath;
+  }
+
+  async putObject(key: string, body: Buffer, _contentType: string): Promise<string> {
+    const dest = this.resolveKeyPath(key);
+    mkdirSync(dirname(dest), { recursive: true });
+    writeFileSync(dest, body);
+    return this.getPublicUrl(key);
+  }
+
+  async deleteObject(key: string): Promise<void> {
+    const target = this.resolveKeyPath(key);
+    if (existsSync(target)) {
+      rmSync(target, { force: true });
+    }
+  }
+
+  getPublicUrl(key: string): string {
+    return `/uploads/${key.replace(/^\/+/, '')}`;
+  }
+}
+
+export interface S3StorageConfig {
+  endpoint: string;
+  region: string;
+  bucket: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  publicUrl?: string;
+}
+
+function sha256Hex(data: Buffer | string): string {
+  return createHash('sha256').update(data).digest('hex');
+}
+
+function hmacSha256(key: Buffer | string, data: string): Buffer {
+  return createHmac('sha256', key).update(data).digest();
+}
+
+export class S3StorageProvider implements StorageProvider {
+  private readonly config: S3StorageConfig;
+  private readonly fetchFn: typeof fetch;
+
+  constructor(config: S3StorageConfig, fetchFn: typeof fetch = fetch) {
+    if (!config.endpoint || !config.bucket || !config.accessKeyId || !config.secretAccessKey) {
+      throw new Error('S3 storage requires S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, and S3_SECRET_ACCESS_KEY.');
+    }
+    this.config = config;
+    this.fetchFn = fetchFn;
+  }
+
+  private buildObjectUrl(key: string): URL {
+    const base = this.config.endpoint.replace(/\/+$/, '');
+    const cleanKey = key.replace(/^\/+/, '');
+    return new URL(`${base}/${this.config.bucket}/${cleanKey}`);
+  }
+
+  private signHeaders(
+    method: 'PUT' | 'DELETE',
+    url: URL,
+    payloadHash: string,
+    extraHeaders: Record<string, string> = {}
+  ): Record<string, string> {
+    const now = new Date();
+    const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '');
+    const dateStamp = amzDate.slice(0, 8);
+    const service = 's3';
+
+    const headers: Record<string, string> = {
+      host: url.host,
+      'x-amz-content-sha256': payloadHash,
+      'x-amz-date': amzDate,
+      ...extraHeaders,
+    };
+
+    const sortedKeys = Object.keys(headers)
+      .map((k) => k.toLowerCase())
+      .sort();
+    const canonicalHeaders = sortedKeys.map((k) => `${k}:${headers[k] ?? ''}\n`).join('');
+    const signedHeaders = sortedKeys.join(';');
+
+    const canonicalRequest = [
+      method,
+      url.pathname,
+      url.search ? url.search.slice(1) : '',
+      canonicalHeaders,
+      signedHeaders,
+      payloadHash,
+    ].join('\n');
+
+    const scope = `${dateStamp}/${this.config.region}/${service}/aws4_request`;
+    const stringToSign = ['AWS4-HMAC-SHA256', amzDate, scope, sha256Hex(canonicalRequest)].join('\n');
+
+    const kDate = hmacSha256(`AWS4${this.config.secretAccessKey}`, dateStamp);
+    const kRegion = hmacSha256(kDate, this.config.region);
+    const kService = hmacSha256(kRegion, service);
+    const kSigning = hmacSha256(kService, 'aws4_request');
+    const signature = hmacSha256(kSigning, stringToSign).toString('hex');
+
+    return {
+      ...headers,
+      Authorization: `AWS4-HMAC-SHA256 Credential=${this.config.accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`,
+    };
+  }
+
+  async putObject(key: string, body: Buffer, contentType: string): Promise<string> {
+    const url = this.buildObjectUrl(key);
+    const payloadHash = sha256Hex(body);
+    const headers = this.signHeaders('PUT', url, payloadHash, { 'content-type': contentType });
+    const res = await this.fetchFn(url.toString(), {
+      method: 'PUT',
+      headers,
+      body: new Uint8Array(body),
+    });
+    if (!res.ok) {
+      throw new Error(`S3 PUT failed (${res.status}): ${await res.text()}`);
+    }
+    return this.getPublicUrl(key);
+  }
+
+  async deleteObject(key: string): Promise<void> {
+    const url = this.buildObjectUrl(key);
+    const payloadHash = sha256Hex('');
+    const headers = this.signHeaders('DELETE', url, payloadHash);
+    const res = await this.fetchFn(url.toString(), { method: 'DELETE', headers });
+    if (!res.ok && res.status !== 404) {
+      throw new Error(`S3 DELETE failed (${res.status}): ${await res.text()}`);
+    }
+  }
+
+  getPublicUrl(key: string): string {
+    const cleanKey = key.replace(/^\/+/, '');
+    if (this.config.publicUrl) {
+      return `${this.config.publicUrl.replace(/\/+$/, '')}/${cleanKey}`;
+    }
+    return this.buildObjectUrl(cleanKey).toString();
+  }
+}
+
+export function getStorageProvider(uploadsDir: string): StorageProvider {
+  const env = getEnvConfig();
+  if (env.STORAGE_PROVIDER === 's3') {
+    return new S3StorageProvider({
+      endpoint: env.S3_ENDPOINT,
+      region: env.S3_REGION,
+      bucket: env.S3_BUCKET,
+      accessKeyId: env.S3_ACCESS_KEY_ID,
+      secretAccessKey: env.S3_SECRET_ACCESS_KEY,
+      publicUrl: env.S3_PUBLIC_URL || undefined,
+    });
+  }
+  return new LocalStorageProvider(uploadsDir);
+}
