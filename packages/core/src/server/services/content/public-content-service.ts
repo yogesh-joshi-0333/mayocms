@@ -9,6 +9,7 @@
 import { join } from 'node:path';
 import { and, asc, desc, eq, inArray, like, or } from 'drizzle-orm';
 import { getDatabase } from '../../db/client.js';
+import { execAll, execGet } from '../../db/async-adapter.js';
 import { searchPublishedFts } from './search-service.js';
 import {
   comments,
@@ -58,13 +59,14 @@ function getDbPath(): string {
   return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
 }
 
-export function getPublicSiteSettings(): PublicSiteSettings {
+export async function getPublicSiteSettings(): Promise<PublicSiteSettings> {
   const { db } = getDatabase(getDbPath());
-  const rows = db
-    .select()
-    .from(siteSettings)
-    .where(eq(siteSettings.isPublic, true))
-    .all();
+  const rows = await execAll(
+    db
+      .select()
+      .from(siteSettings)
+      .where(eq(siteSettings.isPublic, true))
+  );
 
   const map: Record<string, string> = {};
   for (const row of rows) {
@@ -80,10 +82,10 @@ export function getPublicSiteSettings(): PublicSiteSettings {
   };
 }
 
-export function getPublicNavigation(location: 'header' | 'footer' = 'header'): PublicNavLink[] {
+export async function getPublicNavigation(location: 'header' | 'footer' = 'header'): Promise<PublicNavLink[]> {
   const { db } = getDatabase(getDbPath());
 
-  const menuRow = db.select().from(menus).where(eq(menus.location, location)).get();
+  const menuRow = await execGet(db.select().from(menus).where(eq(menus.location, location)));
   if (menuRow) {
     try {
       const parsed = JSON.parse(menuRow.itemsJson) as Array<{ label: string; url: string }>;
@@ -97,12 +99,13 @@ export function getPublicNavigation(location: 'header' | 'footer' = 'header'): P
 
   if (location === 'footer') return [];
 
-  const types = db
-    .select()
-    .from(customPostTypes)
-    .where(eq(customPostTypes.hasArchive, true))
-    .orderBy(asc(customPostTypes.menuPosition))
-    .all();
+  const types = await execAll(
+    db
+      .select()
+      .from(customPostTypes)
+      .where(eq(customPostTypes.hasArchive, true))
+      .orderBy(asc(customPostTypes.menuPosition))
+  );
 
   const links: PublicNavLink[] = [{ label: 'Home', href: '/' }];
   for (const t of types) {
@@ -118,83 +121,38 @@ export interface PublicCommentDTO {
   createdAt: string;
 }
 
-export function getApprovedCommentsForPost(postId: string): PublicCommentDTO[] {
+export async function getApprovedCommentsForPost(postId: string): Promise<PublicCommentDTO[]> {
   const { db } = getDatabase(getDbPath());
-  return db
-    .select({
-      id: comments.id,
-      authorName: comments.authorName,
-      content: comments.content,
-      createdAt: comments.createdAt,
-    })
-    .from(comments)
-    .where(and(eq(comments.postId, postId), eq(comments.status, 'approved')))
-    .orderBy(asc(comments.createdAt))
-    .all();
+  return execAll(
+    db
+      .select({
+        id: comments.id,
+        authorName: comments.authorName,
+        content: comments.content,
+        createdAt: comments.createdAt,
+      })
+      .from(comments)
+      .where(and(eq(comments.postId, postId), eq(comments.status, 'approved')))
+      .orderBy(asc(comments.createdAt))
+  );
 }
 
-export function getPublishedPostsByTerm(
+export async function getPublishedPostsByTerm(
   taxonomySlug: string,
   termSlug: string
-): { term: { name: string; slug: string; description: string | null } | null; items: PublicPostDTO[] } {
+): Promise<{ term: { name: string; slug: string; description: string | null } | null; items: PublicPostDTO[] }> {
   const { db } = getDatabase(getDbPath());
-  const termRow = db
-    .select()
-    .from(terms)
-    .where(and(eq(terms.taxonomySlug, taxonomySlug), eq(terms.slug, termSlug)))
-    .get();
+  const termRow = await execGet(
+    db
+      .select()
+      .from(terms)
+      .where(and(eq(terms.taxonomySlug, taxonomySlug), eq(terms.slug, termSlug)))
+  );
 
   if (!termRow) return { term: null, items: [] };
 
-  const rows = db
-    .select({
-      id: posts.id,
-      postTypeSlug: posts.postTypeSlug,
-      title: posts.title,
-      slug: posts.slug,
-      excerpt: posts.excerpt,
-      contentBlocks: posts.contentBlocks,
-      publishedAt: posts.publishedAt,
-      updatedAt: posts.updatedAt,
-      seoTitle: posts.seoTitle,
-      seoDescription: posts.seoDescription,
-      authorName: users.displayName,
-    })
-    .from(postTerms)
-    .innerJoin(posts, eq(postTerms.postId, posts.id))
-    .innerJoin(users, eq(posts.authorId, users.id))
-    .where(and(eq(postTerms.termId, termRow.id), eq(posts.status, 'published')))
-    .orderBy(desc(posts.publishedAt))
-    .all();
-
-  return {
-    term: { name: termRow.name, slug: termRow.slug, description: termRow.description },
-    items: rows.map((r) => ({
-      id: r.id,
-      postTypeSlug: r.postTypeSlug,
-      title: r.title,
-      slug: r.slug,
-      excerpt: r.excerpt,
-      contentBlocks: JSON.parse(r.contentBlocks) as Array<Record<string, unknown>>,
-      authorName: r.authorName,
-      publishedAt: r.publishedAt,
-      updatedAt: r.updatedAt,
-      seoTitle: r.seoTitle,
-      seoDescription: r.seoDescription,
-      customFields: hydratePostCustomFields(r.id, r.postTypeSlug),
-    })),
-  };
-}
-
-export function searchPublishedPosts(query: string): PublicPostDTO[] {
-  const q = query.trim();
-  if (!q) return [];
-  const { db, sqlite } = getDatabase(getDbPath());
-
-  const ftsHits = searchPublishedFts(sqlite, q, 30);
-  if (ftsHits.length > 0) {
-    const hitIds = ftsHits.map((h) => h.id);
-    const rows = db
+  const rows = await execAll(
+    db
       .select({
         id: posts.id,
         postTypeSlug: posts.postTypeSlug,
@@ -208,10 +166,63 @@ export function searchPublishedPosts(query: string): PublicPostDTO[] {
         seoDescription: posts.seoDescription,
         authorName: users.displayName,
       })
-      .from(posts)
+      .from(postTerms)
+      .innerJoin(posts, eq(postTerms.postId, posts.id))
       .innerJoin(users, eq(posts.authorId, users.id))
-      .where(and(eq(posts.status, 'published'), inArray(posts.id, hitIds)))
-      .all();
+      .where(and(eq(postTerms.termId, termRow.id), eq(posts.status, 'published')))
+      .orderBy(desc(posts.publishedAt))
+  );
+
+  const items = await Promise.all(
+    rows.map(async (r) => ({
+      id: r.id,
+      postTypeSlug: r.postTypeSlug,
+      title: r.title,
+      slug: r.slug,
+      excerpt: r.excerpt,
+      contentBlocks: JSON.parse(r.contentBlocks) as Array<Record<string, unknown>>,
+      authorName: r.authorName,
+      publishedAt: r.publishedAt,
+      updatedAt: r.updatedAt,
+      seoTitle: r.seoTitle,
+      seoDescription: r.seoDescription,
+      customFields: await hydratePostCustomFields(r.id, r.postTypeSlug),
+    }))
+  );
+
+  return {
+    term: { name: termRow.name, slug: termRow.slug, description: termRow.description },
+    items,
+  };
+}
+
+export async function searchPublishedPosts(query: string): Promise<PublicPostDTO[]> {
+  const q = query.trim();
+  if (!q) return [];
+  const { db, sqlite } = getDatabase(getDbPath());
+
+  const ftsHits = searchPublishedFts(sqlite, q, 30);
+  if (ftsHits.length > 0) {
+    const hitIds = ftsHits.map((h) => h.id);
+    const rows = await execAll(
+      db
+        .select({
+          id: posts.id,
+          postTypeSlug: posts.postTypeSlug,
+          title: posts.title,
+          slug: posts.slug,
+          excerpt: posts.excerpt,
+          contentBlocks: posts.contentBlocks,
+          publishedAt: posts.publishedAt,
+          updatedAt: posts.updatedAt,
+          seoTitle: posts.seoTitle,
+          seoDescription: posts.seoDescription,
+          authorName: users.displayName,
+        })
+        .from(posts)
+        .innerJoin(users, eq(posts.authorId, users.id))
+        .where(and(eq(posts.status, 'published'), inArray(posts.id, hitIds)))
+    );
 
     const byId = new Map(rows.map((r) => [r.id, r]));
     return hitIds
@@ -235,70 +246,76 @@ export function searchPublishedPosts(query: string): PublicPostDTO[] {
 
   const pattern = `%${q}%`;
 
-  const rows = db
-    .select({
-      id: posts.id,
-      postTypeSlug: posts.postTypeSlug,
-      title: posts.title,
-      slug: posts.slug,
-      excerpt: posts.excerpt,
-      contentBlocks: posts.contentBlocks,
-      publishedAt: posts.publishedAt,
-      updatedAt: posts.updatedAt,
-      seoTitle: posts.seoTitle,
-      seoDescription: posts.seoDescription,
-      authorName: users.displayName,
-    })
-    .from(posts)
-    .innerJoin(users, eq(posts.authorId, users.id))
-    .where(
-      and(
-        eq(posts.status, 'published'),
-        or(like(posts.title, pattern), like(posts.excerpt, pattern), like(posts.contentBlocks, pattern))
+  const rows = await execAll(
+    db
+      .select({
+        id: posts.id,
+        postTypeSlug: posts.postTypeSlug,
+        title: posts.title,
+        slug: posts.slug,
+        excerpt: posts.excerpt,
+        contentBlocks: posts.contentBlocks,
+        publishedAt: posts.publishedAt,
+        updatedAt: posts.updatedAt,
+        seoTitle: posts.seoTitle,
+        seoDescription: posts.seoDescription,
+        authorName: users.displayName,
+      })
+      .from(posts)
+      .innerJoin(users, eq(posts.authorId, users.id))
+      .where(
+        and(
+          eq(posts.status, 'published'),
+          or(like(posts.title, pattern), like(posts.excerpt, pattern), like(posts.contentBlocks, pattern))
+        )
       )
-    )
-    .orderBy(desc(posts.publishedAt))
-    .limit(30)
-    .all();
+      .orderBy(desc(posts.publishedAt))
+      .limit(30)
+  );
 
-  return rows.map((r) => ({
-    id: r.id,
-    postTypeSlug: r.postTypeSlug,
-    title: r.title,
-    slug: r.slug,
-    excerpt: r.excerpt,
-    contentBlocks: JSON.parse(r.contentBlocks) as Array<Record<string, unknown>>,
-    authorName: r.authorName,
-    publishedAt: r.publishedAt,
-    updatedAt: r.updatedAt,
-    seoTitle: r.seoTitle,
-    seoDescription: r.seoDescription,
-    customFields: hydratePostCustomFields(r.id, r.postTypeSlug),
-  }));
+  return Promise.all(
+    rows.map(async (r) => ({
+      id: r.id,
+      postTypeSlug: r.postTypeSlug,
+      title: r.title,
+      slug: r.slug,
+      excerpt: r.excerpt,
+      contentBlocks: JSON.parse(r.contentBlocks) as Array<Record<string, unknown>>,
+      authorName: r.authorName,
+      publishedAt: r.publishedAt,
+      updatedAt: r.updatedAt,
+      seoTitle: r.seoTitle,
+      seoDescription: r.seoDescription,
+      customFields: await hydratePostCustomFields(r.id, r.postTypeSlug),
+    }))
+  );
 }
 
-function hydratePostCustomFields(postId: string, postTypeSlug: string): Record<string, unknown> {
+async function hydratePostCustomFields(postId: string, postTypeSlug: string): Promise<Record<string, unknown>> {
   const { db } = getDatabase(getDbPath());
-  const cpt = db
-    .select()
-    .from(customPostTypes)
-    .where(eq(customPostTypes.slug, postTypeSlug))
-    .get();
+  const cpt = await execGet(
+    db
+      .select()
+      .from(customPostTypes)
+      .where(eq(customPostTypes.slug, postTypeSlug))
+  );
   if (!cpt) return {};
 
-  const defs = db
-    .select()
-    .from(customFieldDefinitions)
-    .where(eq(customFieldDefinitions.postTypeId, cpt.id))
-    .all();
+  const defs = await execAll(
+    db
+      .select()
+      .from(customFieldDefinitions)
+      .where(eq(customFieldDefinitions.postTypeId, cpt.id))
+  );
   if (defs.length === 0) return {};
 
   const defMap = new Map(defs.map((d) => [d.id, d]));
-  const values = db
-    .select()
-    .from(postCustomFields)
-    .where(eq(postCustomFields.postId, postId))
-    .all();
+  const values = await execAll(
+    db
+      .select()
+      .from(postCustomFields)
+      .where(eq(postCustomFields.postId, postId))
+  );
 
   const out: Record<string, unknown> = {};
   for (const v of values) {
@@ -310,81 +327,85 @@ function hydratePostCustomFields(postId: string, postTypeSlug: string): Record<s
   return out;
 }
 
-export function getPublishedPosts(
+export async function getPublishedPosts(
   postTypeSlug?: string,
   limit: number = 20
-): PublicPostDTO[] {
+): Promise<PublicPostDTO[]> {
   const { db } = getDatabase(getDbPath());
   const condition = postTypeSlug
     ? and(eq(posts.status, 'published'), eq(posts.postTypeSlug, postTypeSlug))
     : eq(posts.status, 'published');
 
-  const rows = db
-    .select({
-      id: posts.id,
-      postTypeSlug: posts.postTypeSlug,
-      title: posts.title,
-      slug: posts.slug,
-      excerpt: posts.excerpt,
-      contentBlocks: posts.contentBlocks,
-      publishedAt: posts.publishedAt,
-      updatedAt: posts.updatedAt,
-      seoTitle: posts.seoTitle,
-      seoDescription: posts.seoDescription,
-      authorName: users.displayName,
-    })
-    .from(posts)
-    .innerJoin(users, eq(posts.authorId, users.id))
-    .where(condition)
-    .orderBy(desc(posts.isSticky), desc(posts.publishedAt), desc(posts.createdAt))
-    .limit(limit)
-    .all();
+  const rows = await execAll(
+    db
+      .select({
+        id: posts.id,
+        postTypeSlug: posts.postTypeSlug,
+        title: posts.title,
+        slug: posts.slug,
+        excerpt: posts.excerpt,
+        contentBlocks: posts.contentBlocks,
+        publishedAt: posts.publishedAt,
+        updatedAt: posts.updatedAt,
+        seoTitle: posts.seoTitle,
+        seoDescription: posts.seoDescription,
+        authorName: users.displayName,
+      })
+      .from(posts)
+      .innerJoin(users, eq(posts.authorId, users.id))
+      .where(condition)
+      .orderBy(desc(posts.isSticky), desc(posts.publishedAt), desc(posts.createdAt))
+      .limit(limit)
+  );
 
-  return rows.map((r) => ({
-    id: r.id,
-    postTypeSlug: r.postTypeSlug,
-    title: r.title,
-    slug: r.slug,
-    excerpt: r.excerpt,
-    contentBlocks: JSON.parse(r.contentBlocks) as Array<Record<string, unknown>>,
-    authorName: r.authorName,
-    publishedAt: r.publishedAt,
-    updatedAt: r.updatedAt,
-    seoTitle: r.seoTitle,
-    seoDescription: r.seoDescription,
-    customFields: hydratePostCustomFields(r.id, r.postTypeSlug),
-  }));
+  return Promise.all(
+    rows.map(async (r) => ({
+      id: r.id,
+      postTypeSlug: r.postTypeSlug,
+      title: r.title,
+      slug: r.slug,
+      excerpt: r.excerpt,
+      contentBlocks: JSON.parse(r.contentBlocks) as Array<Record<string, unknown>>,
+      authorName: r.authorName,
+      publishedAt: r.publishedAt,
+      updatedAt: r.updatedAt,
+      seoTitle: r.seoTitle,
+      seoDescription: r.seoDescription,
+      customFields: await hydratePostCustomFields(r.id, r.postTypeSlug),
+    }))
+  );
 }
 
-export function getPublishedPostBySlug(
+export async function getPublishedPostBySlug(
   postTypeSlug: string,
   slug: string
-): PublicPostDTO | null {
+): Promise<PublicPostDTO | null> {
   const { db } = getDatabase(getDbPath());
-  const row = db
-    .select({
-      id: posts.id,
-      postTypeSlug: posts.postTypeSlug,
-      title: posts.title,
-      slug: posts.slug,
-      excerpt: posts.excerpt,
-      contentBlocks: posts.contentBlocks,
-      publishedAt: posts.publishedAt,
-      updatedAt: posts.updatedAt,
-      seoTitle: posts.seoTitle,
-      seoDescription: posts.seoDescription,
-      authorName: users.displayName,
-    })
-    .from(posts)
-    .innerJoin(users, eq(posts.authorId, users.id))
-    .where(
-      and(
-        eq(posts.postTypeSlug, postTypeSlug),
-        eq(posts.slug, slug),
-        eq(posts.status, 'published')
+  const row = await execGet(
+    db
+      .select({
+        id: posts.id,
+        postTypeSlug: posts.postTypeSlug,
+        title: posts.title,
+        slug: posts.slug,
+        excerpt: posts.excerpt,
+        contentBlocks: posts.contentBlocks,
+        publishedAt: posts.publishedAt,
+        updatedAt: posts.updatedAt,
+        seoTitle: posts.seoTitle,
+        seoDescription: posts.seoDescription,
+        authorName: users.displayName,
+      })
+      .from(posts)
+      .innerJoin(users, eq(posts.authorId, users.id))
+      .where(
+        and(
+          eq(posts.postTypeSlug, postTypeSlug),
+          eq(posts.slug, slug),
+          eq(posts.status, 'published')
+        )
       )
-    )
-    .get();
+  );
 
   if (!row) return null;
 
@@ -400,22 +421,23 @@ export function getPublishedPostBySlug(
     updatedAt: row.updatedAt,
     seoTitle: row.seoTitle,
     seoDescription: row.seoDescription,
-    customFields: hydratePostCustomFields(row.id, row.postTypeSlug),
+    customFields: await hydratePostCustomFields(row.id, row.postTypeSlug),
   };
 }
 
-export function getArchivePostType(slug: string): { slug: string; pluralName: string; description: string | null } | null {
+export async function getArchivePostType(slug: string): Promise<{ slug: string; pluralName: string; description: string | null } | null> {
   const { db } = getDatabase(getDbPath());
-  const cpt = db
-    .select({
-      slug: customPostTypes.slug,
-      pluralName: customPostTypes.pluralName,
-      description: customPostTypes.description,
-      hasArchive: customPostTypes.hasArchive,
-    })
-    .from(customPostTypes)
-    .where(eq(customPostTypes.slug, slug))
-    .get();
+  const cpt = await execGet(
+    db
+      .select({
+        slug: customPostTypes.slug,
+        pluralName: customPostTypes.pluralName,
+        description: customPostTypes.description,
+        hasArchive: customPostTypes.hasArchive,
+      })
+      .from(customPostTypes)
+      .where(eq(customPostTypes.slug, slug))
+  );
 
   if (!cpt || !cpt.hasArchive) return null;
   return { slug: cpt.slug, pluralName: cpt.pluralName, description: cpt.description };

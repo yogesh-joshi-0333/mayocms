@@ -197,7 +197,7 @@ describe('TASK 5: WordPress Statuses (pending, private, sticky) & Contributor Ro
       }),
     });
 
-    const listed = getPublishedPosts('post', 10);
+    const listed = await getPublishedPosts('post', 10);
     expect(listed[0]?.slug).toBe('sticky-featured');
   });
 });

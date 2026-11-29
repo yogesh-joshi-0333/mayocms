@@ -25,7 +25,7 @@ import {
   getPostTranslations,
 } from '../../server/services/content/i18n-service';
 
-const settings = getPublicSiteSettings();
+const settings = await getPublicSiteSettings();
 const rawSlug = Astro.params.slug ?? '';
 const rawSegments = rawSlug.split('/').filter(Boolean);
 const dbPath = process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db');
@@ -52,22 +52,22 @@ let searchQuery = '';
 if (segments.length === 1 && segments[0] === 'search') {
   isSearch = true;
   searchQuery = Astro.url.searchParams.get('q') ?? '';
-  archiveItems = searchPublishedPosts(searchQuery);
+  archiveItems = await searchPublishedPosts(searchQuery);
 } else if (segments.length === 1) {
   const seg = segments[0]!;
-  singlePost = getPublishedPostBySlug('page', seg);
+  singlePost = await getPublishedPostBySlug('page', seg);
   if (!singlePost) {
-    singlePost = getPublishedPostBySlug('post', seg);
+    singlePost = await getPublishedPostBySlug('post', seg);
   }
   if (!singlePost) {
-    archiveInfo = getArchivePostType(seg);
+    archiveInfo = await getArchivePostType(seg);
     if (archiveInfo) {
-      archiveItems = getPublishedPosts(archiveInfo.slug, 50);
+      archiveItems = await getPublishedPosts(archiveInfo.slug, 50);
     }
   }
 } else if (segments.length === 2 && (segments[0] === 'category' || segments[0] === 'tag')) {
   const taxSlug = segments[0] === 'category' ? 'category' : 'post_tag';
-  const res = getPublishedPostsByTerm(taxSlug, segments[1]!);
+  const res = await getPublishedPostsByTerm(taxSlug, segments[1]!);
   if (res.term) {
     archiveInfo = {
       slug: segments[0],
@@ -78,7 +78,7 @@ if (segments.length === 1 && segments[0] === 'search') {
   }
 } else if (segments.length === 2) {
   const [postTypeSlug, itemSlug] = segments;
-  singlePost = getPublishedPostBySlug(postTypeSlug!, itemSlug!);
+  singlePost = await getPublishedPostBySlug(postTypeSlug!, itemSlug!);
 }
 
 if (!singlePost && !archiveInfo && !isSearch) {
