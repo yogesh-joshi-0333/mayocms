@@ -26,6 +26,7 @@ const EnvSchema = z.object({
   S3_ACCESS_KEY_ID: z.string().trim().default(''),
   S3_SECRET_ACCESS_KEY: z.string().trim().default(''),
   S3_PUBLIC_URL: z.string().trim().default(''),
+  MARKETPLACE_URL: z.string().trim().default('https://mayo.devyogesh.com/api/marketplace/catalog.json'),
   MAX_UPLOAD_SIZE_MB: z.coerce.number().int().min(1).max(100).default(10),
   SESSION_COOKIE_NAME: z.string().trim().min(1).default('mayo_session'),
   SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(7),

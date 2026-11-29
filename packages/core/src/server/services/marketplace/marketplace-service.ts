@@ -1,0 +1,198 @@
+/**
+ * @module services/marketplace/marketplace-service.ts
+ * @description Plugin & Theme Marketplace catalog client, semver update checker,
+ * SHA-256 verified ZIP downloader, and atomic installer/updater.
+ */
+
+import { createHash } from 'node:crypto';
+import { z } from 'zod';
+import type { MayoDB } from '../../db/client.js';
+import { getEnvConfig } from '../../config/env.js';
+import {
+  deactivatePluginRuntime,
+  installPluginFromZip,
+  syncPluginsWithDatabase,
+} from '../plugins/plugin-loader.js';
+import { installThemeFromZip, listInstalledThemes } from '../themes/theme-service.js';
+
+export const MarketplaceItemSchema = z.object({
+  slug: z.string().regex(/^[a-z0-9-]+$/),
+  kind: z.enum(['plugin', 'theme']),
+  name: z.string().min(1).max(100),
+  version: z.string().min(1).max(30),
+  description: z.string().optional().default(''),
+  author: z.string().optional().default('Community'),
+  downloadUrl: z.string().url(),
+  sha256: z.string().regex(/^[a-fA-F0-9]{64}$/).optional(),
+  permissions: z.array(z.string()).optional().default([]),
+});
+
+export const MarketplaceCatalogSchema = z.object({
+  items: z.array(MarketplaceItemSchema),
+});
+
+export type MarketplaceItem = z.infer<typeof MarketplaceItemSchema>;
+
+export interface UpdateCheckResult {
+  slug: string;
+  kind: 'plugin' | 'theme';
+  name: string;
+  installedVersion: string;
+  latestVersion: string;
+  updateAvailable: boolean;
+  downloadUrl: string;
+  sha256?: string;
+}
+
+export class MarketplaceError extends Error {
+  public readonly code: string;
+  public readonly httpStatus: number;
+
+  constructor(code: string, message: string, httpStatus: number = 400) {
+    super(message);
+    this.name = 'MarketplaceError';
+    this.code = code;
+    this.httpStatus = httpStatus;
+  }
+}
+
+export function compareSemver(a: string, b: string): number {
+  const pa = a.replace(/^v/i, '').split('.').map((n) => Number.parseInt(n, 10) || 0);
+  const pb = b.replace(/^v/i, '').split('.').map((n) => Number.parseInt(n, 10) || 0);
+  const len = Math.max(pa.length, pb.length, 3);
+  for (let i = 0; i < len; i++) {
+    const va = pa[i] ?? 0;
+    const vb = pb[i] ?? 0;
+    if (va > vb) return 1;
+    if (va < vb) return -1;
+  }
+  return 0;
+}
+
+export async function fetchMarketplaceCatalog(
+  options: { registryUrl?: string; fetchFn?: typeof fetch } = {}
+): Promise<MarketplaceItem[]> {
+  const url = options.registryUrl ?? getEnvConfig().MARKETPLACE_URL;
+  const fetchImpl = options.fetchFn ?? fetch;
+
+  const res = await fetchImpl(url, {
+    headers: { Accept: 'application/json', 'User-Agent': 'Mayo-Marketplace/1.0' },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) {
+    throw new MarketplaceError(
+      'MARKETPLACE_UNAVAILABLE',
+      `Marketplace registry returned HTTP ${res.status}.`,
+      502
+    );
+  }
+
+  const raw = (await res.json()) as unknown;
+  const parsed = MarketplaceCatalogSchema.safeParse(raw);
+  if (!parsed.success) {
+    throw new MarketplaceError('INVALID_CATALOG', 'Invalid marketplace catalog response.', 502);
+  }
+  return parsed.data.items;
+}
+
+export async function checkInstalledUpdates(
+  db: MayoDB,
+  baseDir: string,
+  options: { registryUrl?: string; fetchFn?: typeof fetch } = {}
+): Promise<UpdateCheckResult[]> {
+  const catalog = await fetchMarketplaceCatalog(options);
+  const catalogMap = new Map(catalog.map((item) => [`${item.kind}:${item.slug}`, item]));
+
+  const results: UpdateCheckResult[] = [];
+  for (const plugin of syncPluginsWithDatabase(db, baseDir)) {
+    const remote = catalogMap.get(`plugin:${plugin.manifest.slug}`);
+    if (!remote) continue;
+    results.push({
+      slug: plugin.manifest.slug,
+      kind: 'plugin',
+      name: plugin.manifest.name,
+      installedVersion: plugin.manifest.version,
+      latestVersion: remote.version,
+      updateAvailable: compareSemver(remote.version, plugin.manifest.version) > 0,
+      downloadUrl: remote.downloadUrl,
+      sha256: remote.sha256,
+    });
+  }
+
+  for (const theme of listInstalledThemes(db, baseDir)) {
+    const remote = catalogMap.get(`theme:${theme.slug}`);
+    if (!remote) continue;
+    results.push({
+      slug: theme.slug,
+      kind: 'theme',
+      name: theme.name,
+      installedVersion: theme.version,
+      latestVersion: remote.version,
+      updateAvailable: compareSemver(remote.version, theme.version) > 0,
+      downloadUrl: remote.downloadUrl,
+      sha256: remote.sha256,
+    });
+  }
+
+  return results;
+}
+
+const MAX_PACKAGE_BYTES = 25 * 1024 * 1024;
+
+export async function installOrUpdateFromMarketplace(
+  db: MayoDB,
+  slug: string,
+  kind: 'plugin' | 'theme',
+  baseDir: string,
+  options: { registryUrl?: string; fetchFn?: typeof fetch } = {}
+): Promise<{ slug: string; kind: 'plugin' | 'theme'; version: string; requiresConsent: boolean }> {
+  const catalog = await fetchMarketplaceCatalog(options);
+  const item = catalog.find((entry) => entry.slug === slug && entry.kind === kind);
+  if (!item) {
+    throw new MarketplaceError('PACKAGE_NOT_FOUND', `${kind} '${slug}' not found in marketplace.`, 404);
+  }
+
+  const fetchImpl = options.fetchFn ?? fetch;
+  const res = await fetchImpl(item.downloadUrl, {
+    headers: { 'User-Agent': 'Mayo-Marketplace/1.0' },
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!res.ok) {
+    throw new MarketplaceError('DOWNLOAD_FAILED', `Failed to download package (HTTP ${res.status}).`, 502);
+  }
+
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length > MAX_PACKAGE_BYTES) {
+    throw new MarketplaceError('PACKAGE_TOO_LARGE', 'Downloaded package exceeds 25 MB limit.', 400);
+  }
+
+  if (item.sha256) {
+    const actualHash = createHash('sha256').update(buf).digest('hex');
+    if (actualHash !== item.sha256.toLowerCase()) {
+      throw new MarketplaceError(
+        'CHECKSUM_MISMATCH',
+        'Downloaded package failed SHA-256 integrity verification.',
+        400
+      );
+    }
+  }
+
+  if (kind === 'plugin') {
+    const installed = installPluginFromZip(db, buf, baseDir);
+    await deactivatePluginRuntime(installed.manifest.slug);
+    return {
+      slug: installed.manifest.slug,
+      kind: 'plugin',
+      version: installed.manifest.version,
+      requiresConsent: true,
+    };
+  }
+
+  const theme = installThemeFromZip(db, buf, baseDir);
+  return {
+    slug: theme.slug,
+    kind: 'theme',
+    version: theme.version,
+    requiresConsent: false,
+  };
+}
