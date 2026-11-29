@@ -17,8 +17,8 @@ interface Props {
   authorName?: string;
 }
 
-const settings = getPublicSiteSettings();
-const navLinks = getPublicNavigation();
+const settings = await getPublicSiteSettings();
+const navLinks = await getPublicNavigation();
 const currentPath = Astro.url.pathname;
 const wpHeadHtml = await pluginEngine.filters.apply('wp_head', '', { path: currentPath });
 const wpFooterHtml = await pluginEngine.filters.apply('wp_footer', '', { path: currentPath });
