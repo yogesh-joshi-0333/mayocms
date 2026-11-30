@@ -72,18 +72,18 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 bg-slate-950">
-      <div className="max-w-md w-full rounded-2xl border border-slate-800 bg-slate-900/90 p-8 shadow-2xl">
+    <div className="min-h-screen flex items-center justify-center p-4">
+      <div className="max-w-md w-full rounded-md glass-strong p-8 shadow-2xl">
         <div className="text-center mb-6">
           {settings.logoUrl ? (
             <img
               src={settings.logoUrl}
               alt={settings.brandName}
-              className="w-12 h-12 rounded-xl object-cover mx-auto mb-3 bg-slate-800"
+              className="w-12 h-12 rounded-md object-cover mx-auto mb-3 bg-slate-800"
             />
           ) : (
             <div
-              className="w-12 h-12 rounded-xl flex items-center justify-center text-white font-bold text-lg mx-auto mb-3"
+              className="w-12 h-12 rounded-md flex items-center justify-center text-white font-bold text-lg mx-auto mb-3"
               style={brandStyle(settings.primaryColor)}
             >
               <Lock className="w-5 h-5" />
@@ -94,7 +94,7 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
         </div>
 
         {error && (
-          <div className="mb-4 p-3 rounded-lg border border-red-500/40 bg-red-500/10 text-red-300 text-xs">
+          <div className="mb-4 p-3 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-xs">
             {error}
           </div>
         )}
@@ -116,7 +116,7 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
                 value={totpCode}
                 onChange={(e) => setTotpCode(e.target.value)}
                 placeholder="123456"
-                className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 placeholder-slate-500 text-sm font-mono tracking-widest focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full px-3.5 py-2.5 rounded bg-slate-950 border border-slate-700 text-slate-100 placeholder-slate-500 text-sm font-mono tracking-widest focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
               <p className="text-xs text-slate-400 mt-1.5">Enter the 6-digit code from your authenticator app.</p>
             </div>
@@ -134,7 +134,7 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
               onChange={(e) => setEmail(e.target.value)}
               placeholder="admin@example.com"
               autoComplete="username"
-              className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 placeholder-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full px-3.5 py-2.5 rounded bg-slate-950 border border-slate-700 text-slate-100 placeholder-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
 
@@ -153,7 +153,7 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
               autoComplete="current-password"
-              className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 placeholder-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full px-3.5 py-2.5 rounded bg-slate-950 border border-slate-700 text-slate-100 placeholder-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
           </>
@@ -162,7 +162,7 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
           <button
             type="submit"
             disabled={loading}
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold text-white disabled:opacity-50 transition"
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded text-sm font-semibold text-white disabled:opacity-50 transition"
             style={brandStyle(settings.primaryColor)}
           >
             {loading ? (
@@ -239,7 +239,7 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
                 setLoading(false);
               }
             }}
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-50 transition"
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded text-sm font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-50 transition"
           >
             <Fingerprint className="w-4 h-4 text-emerald-400" />
             <span>Sign in with Passkey</span>

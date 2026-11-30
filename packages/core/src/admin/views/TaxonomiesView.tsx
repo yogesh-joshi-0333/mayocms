@@ -105,7 +105,7 @@ export function TaxonomiesView({ taxonomySlug, settings }: TaxonomiesViewProps) 
       </div>
 
       {error && (
-        <div className="p-3.5 rounded-lg border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
+        <div className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
           {error}
         </div>
       )}
@@ -113,7 +113,7 @@ export function TaxonomiesView({ taxonomySlug, settings }: TaxonomiesViewProps) 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <form
           onSubmit={(e) => void handleCreate(e)}
-          className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 space-y-4 h-fit"
+          className="rounded-md glass p-5 space-y-4 h-fit"
         >
           <h2 className="text-base font-bold text-slate-100">
             Add New {isCategory ? 'Category' : 'Tag'}
@@ -126,7 +126,7 @@ export function TaxonomiesView({ taxonomySlug, settings }: TaxonomiesViewProps) 
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder={isCategory ? 'Tutorials' : 'astro'}
-              className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+              className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
             />
           </div>
           <div>
@@ -138,7 +138,7 @@ export function TaxonomiesView({ taxonomySlug, settings }: TaxonomiesViewProps) 
               value={slug}
               onChange={(e) => setSlug(e.target.value)}
               placeholder="auto-generated"
-              className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 font-mono text-sm"
+              className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 font-mono text-sm"
             />
           </div>
           <div>
@@ -147,13 +147,13 @@ export function TaxonomiesView({ taxonomySlug, settings }: TaxonomiesViewProps) 
               rows={2}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+              className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
             />
           </div>
           <button
             type="submit"
             disabled={saving}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold text-white disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded text-sm font-semibold text-white disabled:opacity-50"
             style={brandStyle(settings.primaryColor)}
           >
             <Plus className="w-4 h-4" />
@@ -161,14 +161,14 @@ export function TaxonomiesView({ taxonomySlug, settings }: TaxonomiesViewProps) 
           </button>
         </form>
 
-        <div className="lg:col-span-2 rounded-2xl border border-slate-800 bg-slate-900/70 overflow-x-auto h-fit">
+        <div className="lg:col-span-2 rounded-md glass overflow-x-auto h-fit">
           {loading ? (
             <div className="flex items-center justify-center py-12 text-slate-400">
               <Loader2 className="w-5 h-5 animate-spin mr-2" /> Loading...
             </div>
           ) : (
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-800 text-xs uppercase text-slate-400 bg-slate-900">
+              <thead className="border-b border-slate-800 text-xs text-slate-400 bg-slate-900">
                 <tr>
                   <th className="px-5 py-3">Name</th>
                   <th className="px-5 py-3">Slug</th>
@@ -186,7 +186,7 @@ export function TaxonomiesView({ taxonomySlug, settings }: TaxonomiesViewProps) 
                       <button
                         type="button"
                         onClick={() => void handleDelete(t.id)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10"
+                        className="p-1.5 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10"
                         aria-label={`Delete ${t.name}`}
                       >
                         <Trash2 className="w-4 h-4" />

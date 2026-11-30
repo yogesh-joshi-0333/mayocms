@@ -130,7 +130,7 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search media by filename or ALT text..."
-            className="w-full pl-10 pr-4 py-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 text-sm"
+            className="w-full pl-10 pr-4 py-2 rounded bg-slate-950 border border-slate-800 text-slate-100 text-sm"
           />
         </div>
 
@@ -146,7 +146,7 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
           type="button"
           disabled={uploading}
           onClick={() => fileInputRef.current?.click()}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white disabled:opacity-50"
+          className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded text-sm font-semibold text-white disabled:opacity-50"
           style={brandStyle(settings.primaryColor)}
         >
           {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
@@ -157,13 +157,13 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
       <div
         onDragOver={(e) => e.preventDefault()}
         onDrop={handleDrop}
-        className="border-2 border-dashed border-slate-800 hover:border-slate-700 rounded-xl p-4 text-center text-xs text-slate-400 bg-slate-900/40"
+        className="border-2 border-dashed border-slate-800 hover:border-slate-700 rounded-md p-4 text-center text-xs text-slate-400 bg-slate-900/40"
       >
         Drag and drop images (JPEG, PNG, WebP, GIF) or PDFs here — images are automatically converted to responsive WebP variants.
       </div>
 
       {error && (
-        <div className="p-3 rounded-lg border border-red-500/40 bg-red-500/10 text-red-300 text-xs">
+        <div className="p-3 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-xs">
           {error}
         </div>
       )}
@@ -176,7 +176,7 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
               <Loader2 className="w-6 h-6 animate-spin mr-2" /> Loading assets...
             </div>
           ) : items.length === 0 ? (
-            <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-10 text-center text-slate-400 text-sm">
+            <div className="rounded-md border border-slate-800 bg-slate-900/50 p-10 text-center text-slate-400 text-sm">
               <ImageIcon className="w-8 h-8 mx-auto mb-2 opacity-60" />
               No media assets found. Upload your first image above.
             </div>
@@ -193,7 +193,7 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
                       setSelected(asset);
                       setAltDraft(asset.altText ?? '');
                     }}
-                    className={`group relative aspect-square rounded-xl overflow-hidden border text-left transition bg-slate-900 ${
+                    className={`group relative aspect-square rounded-md overflow-hidden border text-left transition bg-slate-900 ${
                       isSelected
                         ? 'border-blue-500 ring-2 ring-blue-500/40'
                         : 'border-slate-800 hover:border-slate-600'
@@ -224,7 +224,7 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
         </div>
 
         {/* Inspector */}
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 h-fit space-y-4">
+        <div className="rounded-md glass p-4 h-fit space-y-4">
           {selected ? (
             <>
               <div className="flex items-center justify-between">
@@ -234,7 +234,7 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
                 <button
                   type="button"
                   onClick={() => void handleDelete(selected.id)}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10"
+                  className="p-1.5 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10"
                   aria-label="Delete asset"
                 >
                   <Trash2 className="w-4 h-4" />
@@ -245,7 +245,7 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
                 <img
                   src={selected.variants.medium ?? selected.url}
                   alt={selected.altText ?? selected.originalName}
-                  className="w-full rounded-lg border border-slate-800 max-h-48 object-contain bg-slate-950"
+                  className="w-full rounded border border-slate-800 max-h-48 object-contain bg-slate-950"
                 />
               )}
 
@@ -267,13 +267,13 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
                     value={altDraft}
                     onChange={(e) => setAltDraft(e.target.value)}
                     placeholder="Describe this image..."
-                    className="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-xs"
+                    className="flex-1 px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs"
                   />
                   <button
                     type="button"
                     disabled={savingAlt}
                     onClick={() => void handleSaveAlt()}
-                    className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200"
+                    className="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200"
                   >
                     {savingAlt ? '...' : 'Save'}
                   </button>
@@ -284,7 +284,7 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
                 <button
                   type="button"
                   onClick={() => onSelect(selected)}
-                  className="w-full py-2 rounded-lg text-sm font-semibold text-white"
+                  className="w-full py-2 rounded text-sm font-semibold text-white"
                   style={brandStyle(settings.primaryColor)}
                 >
                   Insert Selected Asset
@@ -314,13 +314,13 @@ export function MediaLibraryModal({ open, settings, onClose, onSelect }: MediaLi
 
   return (
     <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto">
-      <div className="max-w-5xl w-full rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl my-8">
+      <div className="max-w-5xl w-full rounded-md glass-strong p-6 shadow-2xl my-8">
         <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-800">
           <h2 className="text-lg font-bold text-slate-100">Media Library</h2>
           <button
             type="button"
             onClick={onClose}
-            className="text-slate-400 hover:text-white"
+            className="text-slate-400 hover:text-slate-50"
             aria-label="Close Media Library"
           >
             <X className="w-5 h-5" />

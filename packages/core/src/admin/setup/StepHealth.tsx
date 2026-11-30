@@ -20,12 +20,12 @@ export function StepHealth({ health, loading, error, onRetry }: StepHealthProps)
 
   if (error || !health) {
     return (
-      <div className="rounded-lg border border-red-500/40 bg-red-500/10 p-5 text-center">
+      <div className="rounded border border-red-500/40 bg-red-500/10 p-5 text-center">
         <p className="text-red-300 text-sm mb-3">{error ?? 'Unable to load system health report.'}</p>
         <button
           type="button"
           onClick={onRetry}
-          className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-sm font-medium transition"
+          className="px-4 py-2 rounded bg-red-600 hover:bg-red-500 text-white text-sm font-medium transition"
         >
           Retry Health Check
         </button>
@@ -65,7 +65,7 @@ export function StepHealth({ health, loading, error, onRetry }: StepHealthProps)
         {checks.map((item) => (
           <div
             key={item.label}
-            className="flex items-start justify-between p-4 rounded-xl border border-slate-800 bg-slate-900/70"
+            className="flex items-start justify-between p-4 rounded-md glass"
           >
             <div>
               <p className="text-sm font-medium text-slate-100">{item.label}</p>

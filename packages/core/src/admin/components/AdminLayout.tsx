@@ -102,7 +102,7 @@ export function AdminLayout({
     : BREADCRUMB_LABELS[currentPath] ?? 'Dashboard';
 
   return (
-    <div className="min-h-screen flex bg-slate-950 text-slate-100">
+    <div className="min-h-screen flex text-slate-100">
       {/* Mobile overlay */}
       {sidebarOpen && (
         <div
@@ -113,7 +113,7 @@ export function AdminLayout({
 
       {/* Sidebar */}
       <aside
-        className={`fixed lg:static inset-y-0 left-0 z-40 w-64 bg-slate-900 border-r border-slate-800 flex flex-col transition-transform duration-200 ${
+        className={`fixed lg:sticky lg:top-0 lg:h-screen inset-y-0 left-0 z-40 w-64 admin-dark bg-slate-900 flex flex-col transition-transform duration-200 ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         }`}
       >
@@ -127,11 +127,11 @@ export function AdminLayout({
               <img
                 src={settings.logoUrl}
                 alt={settings.brandName}
-                className="w-8 h-8 rounded-lg object-cover bg-slate-800"
+                className="w-8 h-8 rounded object-cover bg-slate-800"
               />
             ) : (
               <div
-                className="w-8 h-8 rounded-lg flex items-center justify-center text-white font-bold text-sm shrink-0"
+                className="w-8 h-8 rounded flex items-center justify-center text-white font-bold text-sm shrink-0"
                 style={brandStyle(settings.primaryColor)}
               >
                 {settings.brandName.slice(0, 2).toUpperCase()}
@@ -145,7 +145,7 @@ export function AdminLayout({
           <button
             type="button"
             onClick={() => setSidebarOpen(false)}
-            className="lg:hidden text-slate-400 hover:text-white"
+            className="lg:hidden text-slate-400 hover:text-slate-50"
             aria-label="Close sidebar"
           >
             <X className="w-5 h-5" />
@@ -160,10 +160,10 @@ export function AdminLayout({
                 onNavigate('/admin');
                 setSidebarOpen(false);
               }}
-              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition ${
+              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded text-sm font-medium transition-colors ${
                 currentPath === '/admin'
                   ? 'text-white'
-                  : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/60'
+                  : 'text-slate-400 hover:text-blue-300 hover:bg-slate-800'
               }`}
               style={
                 currentPath === '/admin'
@@ -178,7 +178,7 @@ export function AdminLayout({
 
           {postTypes.length > 0 && (
             <div className="space-y-1">
-              <p className="px-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <p className="px-3.5 text-xs font-medium text-slate-400">
                 Content
               </p>
               {postTypes.map((cpt) => {
@@ -192,10 +192,10 @@ export function AdminLayout({
                       onNavigate(path);
                       setSidebarOpen(false);
                     }}
-                    className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition ${
+                    className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded text-sm font-medium transition-colors ${
                       isActive
                         ? 'text-white'
-                        : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/60'
+                        : 'text-slate-400 hover:text-blue-300 hover:bg-slate-800'
                     }`}
                     style={
                       isActive
@@ -213,8 +213,8 @@ export function AdminLayout({
 
           {visibleSystemNav.length > 0 && (
             <div className="space-y-1">
-              <p className="px-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                System
+              <p className="px-3.5 text-xs font-medium text-slate-400">
+                Site
               </p>
               {visibleSystemNav.map((item) => {
                 const Icon = item.icon;
@@ -227,10 +227,10 @@ export function AdminLayout({
                       onNavigate(item.path);
                       setSidebarOpen(false);
                     }}
-                    className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition ${
+                    className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded text-sm font-medium transition-colors ${
                       isActive
                         ? 'text-white'
-                        : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/60'
+                        : 'text-slate-400 hover:text-blue-300 hover:bg-slate-800'
                     }`}
                     style={
                       isActive
@@ -252,7 +252,7 @@ export function AdminLayout({
             href="/"
             target="_blank"
             rel="noreferrer"
-            className="flex items-center justify-between px-3.5 py-2 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-100 hover:bg-slate-800/60 transition"
+            className="flex items-center justify-between px-3.5 py-2 rounded text-xs font-medium text-slate-400 hover:text-blue-300 hover:bg-slate-800 transition-colors"
           >
             <span>View Public Site</span>
             <ExternalLink className="w-3.5 h-3.5" />
@@ -263,12 +263,12 @@ export function AdminLayout({
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Navigation Bar */}
-        <header className="h-16 px-4 sm:px-6 border-b border-slate-800 bg-slate-900/60 flex items-center justify-between gap-4">
+        <header className="sticky top-0 z-20 h-16 px-4 sm:px-6 glass border-x-0 border-t-0 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
-              className="lg:hidden p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+              className="lg:hidden p-2 rounded text-slate-400 hover:text-slate-50 hover:bg-slate-800"
               aria-label="Open sidebar"
             >
               <Menu className="w-5 h-5" />
@@ -281,17 +281,17 @@ export function AdminLayout({
           </div>
 
           <div className="flex items-center gap-3">
-            <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-800/70 border border-slate-700/60">
+            <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded bg-slate-950 border border-slate-800">
               <Shield className="w-3.5 h-3.5 text-emerald-400" />
               <span className="text-xs font-medium text-slate-200">{user.displayName}</span>
-              <span className="text-[11px] px-1.5 py-0.5 rounded bg-slate-700 text-slate-300">
+              <span className="text-[11px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-200">
                 {user.role}
               </span>
             </div>
             <button
               type="button"
               onClick={() => void onLogout()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-700/70 transition"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-medium text-slate-300 hover:text-slate-50 hover:bg-slate-800 border border-slate-700/70 transition-colors"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span>Sign Out</span>

@@ -30,7 +30,7 @@ export function StepAdminUser({ formData, onChange, errors }: StepAdminUserProps
             onChange={(e) => onChange({ adminUsername: e.target.value })}
             placeholder="admin"
             autoComplete="username"
-            className="w-full px-3.5 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-full px-3.5 py-2.5 rounded bg-slate-900 border border-slate-700 text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
           {errors.adminUsername && (
             <p className="text-xs text-red-400 mt-1">{errors.adminUsername}</p>
@@ -48,7 +48,7 @@ export function StepAdminUser({ formData, onChange, errors }: StepAdminUserProps
             onChange={(e) => onChange({ adminEmail: e.target.value })}
             placeholder="admin@example.com"
             autoComplete="email"
-            className="w-full px-3.5 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-full px-3.5 py-2.5 rounded bg-slate-900 border border-slate-700 text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
           {errors.adminEmail && <p className="text-xs text-red-400 mt-1">{errors.adminEmail}</p>}
         </div>
@@ -65,7 +65,7 @@ export function StepAdminUser({ formData, onChange, errors }: StepAdminUserProps
               onChange={(e) => onChange({ adminPassword: e.target.value })}
               placeholder="Min 8 chars, A-z & 0-9"
               autoComplete="new-password"
-              className="w-full px-3.5 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full px-3.5 py-2.5 rounded bg-slate-900 border border-slate-700 text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
             {errors.adminPassword && (
               <p className="text-xs text-red-400 mt-1">{errors.adminPassword}</p>
@@ -83,7 +83,7 @@ export function StepAdminUser({ formData, onChange, errors }: StepAdminUserProps
               onChange={(e) => onChange({ confirmPassword: e.target.value })}
               placeholder="Repeat password"
               autoComplete="new-password"
-              className="w-full px-3.5 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full px-3.5 py-2.5 rounded bg-slate-900 border border-slate-700 text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
             {errors.confirmPassword && (
               <p className="text-xs text-red-400 mt-1">{errors.confirmPassword}</p>

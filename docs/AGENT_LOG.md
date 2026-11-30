@@ -573,3 +573,21 @@ The owner cloned the repo, ran `npm install` under Node 20 (nvm default on this 
 - `nvm exec 20 npm install --dry-run` → `EBADENGINE` with the required/actual versions.
 - Browser: dashboard, new post (editor present), settings, users render with no console errors.
 - Lint/typecheck 0 errors; `npm test` 55 files / 156 tests (create-mayo test asserts `.npmrc` + `engines`).
+
+---
+
+## 2026-11-30 — branch `feat/feedback-round-1` (owner's visual feedback)
+
+### What was done
+1. **Starter downloads**: Themes and Plugins screens have "Download starter" buttons (`GET /api/v1/{themes,plugins}/starter.zip?slug=`, admin only). The ZIPs are the same files `mayo scaffold:*` writes and upload back unchanged.
+2. **Menus**: items have a type (custom URL, page, post); page/post items pick from published content and their URL is resolved at render time (unpublished/deleted targets are hidden). One submenu level via a parent select or drag-and-drop; up/down buttons for keyboard users. Old `{id,label,url}` items keep working. Default theme renders submenus as hover/focus dropdowns; the HTML-template theme lists them inline. "New menu" button and a menu switcher.
+3. **Post types**: builder offers all 12 field types with plain-language help; field key filled from the label; slug and plural filled from the singular name; edit type settings (`PATCH /schema/post-types/:id`, slug fixed), edit fields (`PATCH /schema/fields/:id`, key/type fixed), reorder fields (`PUT /schema/post-types/:id/field-order`); delete confirms with the item count (`postCount` in the list). The post editor now renders every type properly (dropdown, checkboxes, long text, number, relation picker, media id, repeater rows, JSON with validation).
+4. **Admin look**: the owner first asked for glassmorphism, then for a professional WordPress-style colour scheme. Final: charcoal sidebar, light grey workspace, white panels with grey borders, smaller corner radii, no all-caps tracked labels. All `slate-*` and light accent utilities now read CSS tokens (`tailwind.config.js` + `src/admin/styles/index.css`), so the palette lives in one file; the sidebar re-declares the tokens for its dark scheme.
+
+### Verified by
+- New tests: `menu-tree.test.ts` (ordering rules), `menu-builder.test.ts` (validation, nesting, page/post resolution, SSR dropdown), `post-type-editing.test.ts` (patch/reorder/postCount, new options enforced), `starter-download.test.ts`.
+- axe WCAG 2.0/2.1/2.2 A/AA scan of 19 pages on the built app: **0** violations after the palette change (one badge fixed).
+- Lint 0 errors, typecheck 0 errors, `npm test` **59 files / 165 tests** ✅.
+
+### Open / next
+- Submenus are one level deep by design. Repeater columns are plain text (no typed sub-fields yet).

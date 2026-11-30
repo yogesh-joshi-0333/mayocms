@@ -138,7 +138,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
           type="button"
           disabled={uploading}
           onClick={() => fileInputRef.current?.click()}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold text-white disabled:opacity-50 shrink-0"
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded text-sm font-semibold text-white disabled:opacity-50 shrink-0"
           style={brandStyle(settings.primaryColor)}
         >
           {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
@@ -147,7 +147,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
         <a
           href="/api/v1/plugins/starter.zip?slug=my-plugin"
           download
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 shrink-0"
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded text-sm font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 shrink-0"
           title="A working starter plugin with comments and a README. Edit it, zip it, upload it."
         >
           <Download className="w-4 h-4" aria-hidden="true" />
@@ -156,7 +156,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
       </div>
 
       {error && (
-        <div className="p-3.5 rounded-lg border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
+        <div className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
           {error}
         </div>
       )}
@@ -170,7 +170,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
           {items.map((plugin) => (
             <div
               key={plugin.slug}
-              className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+              className="rounded-md glass p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
             >
               <div>
                 <div className="flex items-center gap-2">
@@ -215,7 +215,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
                 <button
                   type="button"
                   onClick={() => void handleToggle(plugin)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-white"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded text-xs font-semibold text-white"
                   style={{
                     backgroundColor: plugin.isActive
                       ? '#334155'
@@ -229,7 +229,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
                   <button
                     type="button"
                     onClick={() => void handleDelete(plugin.slug)}
-                    className="p-2 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10"
+                    className="p-2 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10"
                     aria-label={`Delete ${plugin.name}`}
                   >
                     <Trash2 className="w-4 h-4" />
@@ -243,7 +243,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
 
       {consentPlugin && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-          <div className="max-w-md w-full rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl space-y-4">
+          <div className="max-w-md w-full rounded-md glass-strong p-6 shadow-2xl space-y-4">
             <h2 className="text-lg font-bold text-slate-100">
               Approve Permissions for {consentPlugin.name}
             </h2>
@@ -252,7 +252,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
               capabilities:
             </p>
             {(consentPlugin.permissionDescriptions ?? []).length === 0 ? (
-              <p className="text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-lg p-3">
+              <p className="text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded p-3">
                 No special permissions requested.
               </p>
             ) : (
@@ -260,7 +260,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
                 {(consentPlugin.permissionDescriptions ?? []).map((item) => (
                   <li
                     key={item.permission}
-                    className="p-2.5 rounded-lg bg-slate-950 border border-slate-800"
+                    className="p-2.5 rounded bg-slate-950 border border-slate-800"
                   >
                     <p className="font-mono text-blue-300">{item.permission}</p>
                     <p className="text-slate-400 mt-0.5">{item.description}</p>
@@ -272,14 +272,14 @@ export function PluginsView({ settings }: PluginsViewProps) {
               <button
                 type="button"
                 onClick={() => setConsentPlugin(null)}
-                className="px-4 py-2 rounded-lg text-xs text-slate-300 hover:bg-slate-800"
+                className="px-4 py-2 rounded text-xs text-slate-300 hover:bg-slate-800"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={() => void handleToggle(consentPlugin, consentPlugin.permissions ?? [])}
-                className="px-4 py-2 rounded-lg text-xs font-semibold text-white"
+                className="px-4 py-2 rounded text-xs font-semibold text-white"
                 style={brandStyle(settings.primaryColor)}
               >
                 Approve &amp; Activate

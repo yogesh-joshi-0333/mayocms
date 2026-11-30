@@ -31,8 +31,8 @@ interface MenusViewProps {
   settings: SiteBrandingSettings;
 }
 
-const field = 'w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm';
-const iconBtn = 'p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 disabled:opacity-30 disabled:hover:bg-transparent';
+const field = 'w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm';
+const iconBtn = 'p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800 disabled:opacity-30 disabled:hover:bg-transparent';
 
 async function loadPublished(type: 'page' | 'post'): Promise<ContentOption[]> {
   const res = await fetch(`/api/v1/content/${type}?limit=100`);
@@ -167,14 +167,14 @@ export function MenusView({ settings }: MenusViewProps) {
               ))}
             </select>
           )}
-          <button type="button" onClick={() => void handleCreateMenu()} className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white whitespace-nowrap">
+          <button type="button" onClick={() => void handleCreateMenu()} className="inline-flex items-center gap-1 px-3 py-2 rounded bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-100 whitespace-nowrap">
             <Plus className="w-3.5 h-3.5" aria-hidden="true" /> New menu
           </button>
         </div>
       </div>
 
       {notice && (
-        <div role="status" className={`p-3.5 rounded-lg border text-sm ${notice.ok ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300' : 'border-red-500/40 bg-red-500/10 text-red-300'}`}>
+        <div role="status" className={`p-3.5 rounded border text-sm ${notice.ok ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300' : 'border-red-500/40 bg-red-500/10 text-red-300'}`}>
           {notice.text}
         </div>
       )}
@@ -182,7 +182,7 @@ export function MenusView({ settings }: MenusViewProps) {
       {loading ? (
         <Loader2 className="w-6 h-6 animate-spin text-slate-400" />
       ) : activeMenu ? (
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 space-y-5">
+        <div className="rounded-md glass p-6 space-y-5">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label htmlFor="menus-menu-name" className="block text-xs font-medium text-slate-300 mb-1">Menu Name</label>
@@ -199,7 +199,7 @@ export function MenusView({ settings }: MenusViewProps) {
           </div>
 
           <div className="space-y-2 border-t border-slate-800 pt-4">
-            <h2 className="text-xs font-semibold uppercase text-slate-400">Menu Items</h2>
+            <h2 className="text-xs font-semibold text-slate-400">Menu Items</h2>
             {items.length === 0 && <p className="text-sm text-slate-400">No items yet. Add one below.</p>}
             <ul className="space-y-2">
               {items.map((item) => {
@@ -221,7 +221,7 @@ export function MenusView({ settings }: MenusViewProps) {
                       if (dragId) setItems(dropBefore(items, dragId, item.id));
                       setDragId(null);
                     }}
-                    className={`flex flex-wrap items-center gap-2 p-3 rounded-xl border bg-slate-950/60 ${item.parentId ? 'ml-8 border-slate-800/70' : 'border-slate-800'} ${dragId === item.id ? 'opacity-50' : ''}`}
+                    className={`flex flex-wrap items-center gap-2 p-3 rounded-md border bg-slate-950/60 ${item.parentId ? 'ml-8 border-slate-800/70' : 'border-slate-800'} ${dragId === item.id ? 'opacity-50' : ''}`}
                   >
                     <GripVertical className="w-4 h-4 text-slate-500 cursor-grab shrink-0" aria-hidden="true" />
                     <div className="flex-1 min-w-[10rem]">
@@ -240,7 +240,7 @@ export function MenusView({ settings }: MenusViewProps) {
                       disabled={hasChildren}
                       title={hasChildren ? 'This item has submenu items, so it stays top-level.' : undefined}
                       onChange={(e) => setItems(setParent(items, item.id, e.target.value || null))}
-                      className="px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-200 text-xs disabled:opacity-50"
+                      className="px-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-200 text-xs disabled:opacity-50"
                     >
                       <option value="">Top level</option>
                       {topLevel
@@ -260,7 +260,7 @@ export function MenusView({ settings }: MenusViewProps) {
                       aria-label={`Remove "${item.label}" from the menu`}
                       // Removing a parent lifts its submenu items to the top level instead of deleting them.
                       onClick={() => setItems(treeOrder(items.filter((i) => i.id !== item.id).map((i) => (i.parentId === item.id ? { ...i, parentId: null } : i))))}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10"
+                      className="p-1.5 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10"
                     >
                       <Trash2 className="w-4 h-4" aria-hidden="true" />
                     </button>
@@ -270,7 +270,7 @@ export function MenusView({ settings }: MenusViewProps) {
             </ul>
 
             <fieldset className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-3">
-              <legend className="text-xs font-semibold uppercase text-slate-400 mb-2">Add item</legend>
+              <legend className="text-xs font-semibold text-slate-400 mb-2">Add item</legend>
               <select
                 aria-label="Link type"
                 value={newType}
@@ -295,14 +295,14 @@ export function MenusView({ settings }: MenusViewProps) {
                 </select>
               )}
               <input type="text" value={newLabel} onChange={(e) => setNewLabel(e.target.value)} placeholder="Label (e.g., Portfolio)" aria-label="Link label" className={`sm:col-span-4 ${field}`} />
-              <button type="button" disabled={!canAdd} onClick={handleAddLink} className="sm:col-span-2 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white disabled:opacity-50">
+              <button type="button" disabled={!canAdd} onClick={handleAddLink} className="sm:col-span-2 inline-flex items-center justify-center gap-1 px-3 py-2 rounded bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-100 disabled:opacity-50">
                 <Plus className="w-3.5 h-3.5" aria-hidden="true" /> Add
               </button>
             </fieldset>
           </div>
 
           <div className="flex justify-end pt-2">
-            <button type="button" disabled={saving} onClick={() => void handleSave()} className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold text-white disabled:opacity-50" style={brandStyle(settings.primaryColor)}>
+            <button type="button" disabled={saving} onClick={() => void handleSave()} className="inline-flex items-center gap-2 px-5 py-2.5 rounded text-sm font-semibold text-white disabled:opacity-50" style={brandStyle(settings.primaryColor)}>
               <Save className="w-4 h-4" aria-hidden="true" /> {saving ? 'Saving...' : 'Save Menu'}
             </button>
           </div>

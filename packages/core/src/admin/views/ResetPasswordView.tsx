@@ -47,14 +47,14 @@ export function ResetPasswordView({ settings }: ResetPasswordViewProps) {
   };
 
   const inputClass =
-    'w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 placeholder-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500';
+    'w-full px-3.5 py-2.5 rounded bg-slate-950 border border-slate-700 text-slate-100 placeholder-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500';
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 bg-slate-950">
-      <div className="max-w-md w-full rounded-2xl border border-slate-800 bg-slate-900/90 p-8 shadow-2xl">
+    <div className="min-h-screen flex items-center justify-center p-4">
+      <div className="max-w-md w-full rounded-md glass-strong p-8 shadow-2xl">
         <div className="text-center mb-6">
           <div
-            className="w-12 h-12 rounded-xl flex items-center justify-center text-white mx-auto mb-3"
+            className="w-12 h-12 rounded-md flex items-center justify-center text-white mx-auto mb-3"
             style={brandStyle(accent)}
           >
             <KeyRound className="w-5 h-5" aria-hidden="true" />
@@ -62,19 +62,19 @@ export function ResetPasswordView({ settings }: ResetPasswordViewProps) {
           <h1 className="text-xl font-bold text-slate-100">{token ? 'Choose a new password' : 'Reset your password'}</h1>
           <p className="text-xs text-slate-400 mt-1">
             {token
-              ? 'At least 8 characters, with an uppercase letter, a lowercase letter and a number.'
+              ? 'At least 8 characters, with an letter, a lowercase letter and a number.'
               : "Enter your email or username and we'll email you a reset link."}
           </p>
         </div>
 
         {error && (
-          <div role="alert" className="mb-4 p-3 rounded-lg border border-red-500/40 bg-red-500/10 text-red-300 text-xs">
+          <div role="alert" className="mb-4 p-3 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-xs">
             {error}
           </div>
         )}
 
         {done ? (
-          <div role="status" className="p-3 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">
+          <div role="status" className="p-3 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">
             {done}
           </div>
         ) : (
@@ -129,7 +129,7 @@ export function ResetPasswordView({ settings }: ResetPasswordViewProps) {
             <button
               type="submit"
               disabled={loading}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold text-white disabled:opacity-50 transition"
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded text-sm font-semibold text-white disabled:opacity-50 transition"
               style={brandStyle(accent)}
             >
               {loading && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}

@@ -2,6 +2,125 @@
 @tailwind components;
 @tailwind utilities;
 
-body {
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+/*
+ * Admin colour system: a calm, WordPress-style scheme. Charcoal sidebar, light grey workspace,
+ * white panels with grey borders, one blue accent. Every colour is a token; slate-* and the
+ * light accent shades used by the views resolve through these variables (see tailwind.config.js).
+ */
+@layer base {
+  :root {
+    color-scheme: light;
+    --ink-50: 16 21 23;
+    --ink-100: 29 35 39;
+    --ink-200: 44 51 56;
+    --ink-300: 60 67 74;
+    --ink-400: 80 87 94;
+    --ink-500: 100 105 112;
+    --ink-600: 140 143 148;
+    --ink-700: 140 143 148;
+    --ink-800: 220 220 222;
+    --ink-900: 255 255 255;
+    --ink-950: 255 255 255;
+    --blue-200: 10 75 120;
+    --blue-300: 19 94 150;
+    --blue-400: 34 113 177;
+    --emerald-200: 0 92 18;
+    --emerald-300: 0 112 23;
+    --emerald-400: 0 112 23;
+    --red-200: 138 36 36;
+    --red-300: 179 45 46;
+    --red-400: 179 45 46;
+    --amber-200: 92 61 0;
+    --amber-300: 110 74 0;
+    --amber-400: 110 74 0;
+    --purple-200: 75 37 128;
+    --purple-300: 91 47 145;
+    --purple-400: 91 47 145;
+    --sky-200: 10 75 120;
+    --sky-300: 19 94 150;
+    --sky-400: 19 94 150;
+    --page: #f0f0f1;
+    --panel-border: #c3c4c7;
+    --panel-shadow: 0 1px 1px rgb(0 0 0 / 0.04);
+    --focus-ring: #2271b1;
+    --font-ui: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen-Sans, Ubuntu, Cantarell, 'Helvetica Neue', sans-serif;
+  }
+
+  /* Sidebar and other dark chrome: the same class names, dark values. */
+  .admin-dark {
+    color-scheme: dark;
+    --ink-50: 248 250 252;
+    --ink-100: 240 240 241;
+    --ink-200: 220 220 222;
+    --ink-300: 195 196 199;
+    --ink-400: 167 170 173;
+    --ink-500: 140 143 148;
+    --ink-600: 100 105 112;
+    --ink-700: 60 67 74;
+    --ink-800: 44 51 56;
+    --ink-900: 29 35 39;
+    --ink-950: 16 21 23;
+    --blue-200: 191 219 254;
+    --blue-300: 147 197 253;
+    --blue-400: 96 165 250;
+    --emerald-200: 167 243 208;
+    --emerald-300: 110 231 183;
+    --emerald-400: 52 211 153;
+    --red-200: 254 202 202;
+    --red-300: 252 165 165;
+    --red-400: 248 113 113;
+    --amber-200: 253 230 138;
+    --amber-300: 252 211 77;
+    --amber-400: 251 191 36;
+    --purple-200: 233 213 255;
+    --purple-300: 216 180 254;
+    --purple-400: 192 132 252;
+    --sky-200: 186 230 253;
+    --sky-300: 125 211 252;
+    --sky-400: 56 189 248;
+    --panel-border: #2c3338;
+    --focus-ring: #72aee6;
+  }
+
+  html,
+  body {
+    overflow-x: clip;
+  }
+
+  body {
+    font-family: var(--font-ui);
+    background-color: var(--page);
+    color: rgb(var(--ink-100));
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer components {
+  /* Panel: cards and sections. */
+  .glass {
+    background-color: rgb(var(--ink-900));
+    border: 1px solid var(--panel-border);
+    box-shadow: var(--panel-shadow);
+  }
+
+  /* Dialogs and the sign-in box. */
+  .glass-strong {
+    background-color: rgb(var(--ink-900));
+    border: 1px solid var(--panel-border);
+    box-shadow: 0 12px 40px -12px rgb(0 0 0 / 0.35);
+  }
 }

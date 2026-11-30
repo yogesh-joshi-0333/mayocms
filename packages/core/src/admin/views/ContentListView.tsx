@@ -105,7 +105,7 @@ export function ContentListView({
         <button
           type="button"
           onClick={onCreateNew}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold text-white shrink-0"
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded text-sm font-semibold text-white shrink-0"
           style={brandStyle(settings.primaryColor)}
         >
           <Plus className="w-4 h-4" /> New {postType.singularName}
@@ -121,14 +121,14 @@ export function ContentListView({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={`Search ${postType.pluralName.toLowerCase()}...`}
-            className="w-full pl-10 pr-4 py-2 rounded-lg bg-slate-900 border border-slate-800 text-slate-100 text-sm"
+            className="w-full pl-10 pr-4 py-2 rounded bg-slate-900 border border-slate-800 text-slate-100 text-sm"
           />
         </div>
         <select
           aria-label="Filter by status"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          className="px-3.5 py-2 rounded-lg bg-slate-900 border border-slate-800 text-slate-200 text-sm"
+          className="px-3.5 py-2 rounded bg-slate-900 border border-slate-800 text-slate-200 text-sm"
         >
           <option value="all">All Statuses</option>
           <option value="published">Published</option>
@@ -139,7 +139,7 @@ export function ContentListView({
       </div>
 
       {error && (
-        <div className="p-3.5 rounded-lg border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
+        <div className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
           {error}
         </div>
       )}
@@ -149,16 +149,16 @@ export function ContentListView({
           <Loader2 className="w-6 h-6 animate-spin mr-2" /> Loading {postType.pluralName.toLowerCase()}...
         </div>
       ) : items.length === 0 ? (
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-10 text-center">
+        <div className="rounded-md border border-slate-800 bg-slate-900/60 p-10 text-center">
           <p className="text-slate-300 font-medium">No {postType.pluralName.toLowerCase()} yet.</p>
           <p className="text-xs text-slate-400 mt-1">
             Click &ldquo;New {postType.singularName}&rdquo; to create your first entry.
           </p>
         </div>
       ) : (
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/70 overflow-x-auto">
+        <div className="rounded-md glass overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-800 text-xs uppercase text-slate-400 bg-slate-900">
+            <thead className="border-b border-slate-800 text-xs text-slate-400 bg-slate-900">
               <tr>
                 <th className="px-5 py-3.5">Title</th>
                 <th className="px-5 py-3.5">Status</th>
@@ -196,7 +196,7 @@ export function ContentListView({
                           href={getPublicUrl(item)}
                           target="_blank"
                           rel="noreferrer"
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-400 hover:bg-emerald-500/10"
+                          className="p-1.5 rounded text-slate-400 hover:text-emerald-400 hover:bg-emerald-500/10"
                           title={`View ${item.title}`}
                           aria-label={`View ${item.title}`}
                         >
@@ -207,7 +207,7 @@ export function ContentListView({
                         <button
                           type="button"
                           onClick={() => void handleRestore(item)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-400 hover:bg-emerald-500/10"
+                          className="p-1.5 rounded text-slate-400 hover:text-emerald-400 hover:bg-emerald-500/10"
                           title={`Restore ${item.title}`}
                           aria-label={`Restore ${item.title}`}
                         >
@@ -217,7 +217,7 @@ export function ContentListView({
                       <button
                         type="button"
                         onClick={() => onEditItem(item.id)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-blue-400 hover:bg-blue-500/10"
+                        className="p-1.5 rounded text-slate-400 hover:text-blue-400 hover:bg-blue-500/10"
                         title={`Edit ${item.title}`}
                         aria-label={`Edit ${item.title}`}
                       >
@@ -226,7 +226,7 @@ export function ContentListView({
                       <button
                         type="button"
                         onClick={() => void handleTrashOrDelete(item)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10"
+                        className="p-1.5 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10"
                         title={
                           item.status === 'trash'
                             ? `Delete permanently`

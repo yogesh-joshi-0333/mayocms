@@ -159,7 +159,7 @@ export function FormsView({ settings }: FormsViewProps) {
         <button
           type="button"
           onClick={() => setShowCreate(true)}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold text-white shrink-0"
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded text-sm font-semibold text-white shrink-0"
           style={brandStyle(settings.primaryColor)}
         >
           <Plus className="w-4 h-4" /> New Form
@@ -167,7 +167,7 @@ export function FormsView({ settings }: FormsViewProps) {
       </div>
 
       {error && (
-        <div className="p-3.5 rounded-lg border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
+        <div className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
           {error}
         </div>
       )}
@@ -177,7 +177,7 @@ export function FormsView({ settings }: FormsViewProps) {
           <Loader2 className="w-6 h-6 animate-spin mr-2" /> Loading forms...
         </div>
       ) : forms.length === 0 ? (
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-10 text-center">
+        <div className="rounded-md border border-slate-800 bg-slate-900/60 p-10 text-center">
           <p className="text-slate-300 font-medium">No forms created yet.</p>
           <p className="text-xs text-slate-400 mt-1">
             Click &ldquo;New Form&rdquo; to build a contact or lead capture form.
@@ -188,7 +188,7 @@ export function FormsView({ settings }: FormsViewProps) {
           {forms.map((form) => (
             <div
               key={form.id}
-              className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 flex flex-col justify-between gap-4"
+              className="rounded-md glass p-5 flex flex-col justify-between gap-4"
             >
               <div>
                 <div className="flex items-start justify-between">
@@ -201,7 +201,7 @@ export function FormsView({ settings }: FormsViewProps) {
                   <button
                     type="button"
                     onClick={() => void handleDelete(form.id)}
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10"
+                    className="p-1.5 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10"
                     aria-label={`Delete ${form.name}`}
                   >
                     <Trash2 className="w-4 h-4" />
@@ -225,7 +225,7 @@ export function FormsView({ settings }: FormsViewProps) {
 
       {/* Submissions Panel */}
       {activeForm && (
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 space-y-4">
+        <div className="rounded-md glass p-6 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-bold text-slate-100">
               Submissions — {activeForm.name}
@@ -233,7 +233,7 @@ export function FormsView({ settings }: FormsViewProps) {
             <button
               type="button"
               onClick={() => setActiveForm(null)}
-              className="text-slate-400 hover:text-white"
+              className="text-slate-400 hover:text-slate-50"
             >
               <X className="w-5 h-5" />
             </button>
@@ -248,7 +248,7 @@ export function FormsView({ settings }: FormsViewProps) {
               {submissions.map((sub) => (
                 <div
                   key={sub.id}
-                  className="p-4 rounded-xl border border-slate-800 bg-slate-950/60 space-y-1 text-xs"
+                  className="p-4 rounded-md border border-slate-800 bg-slate-950/60 space-y-1 text-xs"
                 >
                   <p className="text-slate-400 mb-2">
                     {new Date(sub.createdAt).toLocaleString()}
@@ -268,13 +268,13 @@ export function FormsView({ settings }: FormsViewProps) {
       {/* Create Form Modal */}
       {showCreate && (
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="max-w-lg w-full rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl my-8">
+          <div className="max-w-lg w-full rounded-md glass-strong p-6 shadow-2xl my-8">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-lg font-bold text-slate-100">Create Form</h2>
               <button
                 type="button"
                 onClick={() => setShowCreate(false)}
-                className="text-slate-400 hover:text-white"
+                className="text-slate-400 hover:text-slate-50"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -290,7 +290,7 @@ export function FormsView({ settings }: FormsViewProps) {
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="Contact Us"
-                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+                    className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
                   />
                 </div>
                 <div>
@@ -302,7 +302,7 @@ export function FormsView({ settings }: FormsViewProps) {
                     value={slug}
                     onChange={(e) => setSlug(e.target.value)}
                     placeholder="contact-us"
-                    className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 font-mono text-sm"
+                    className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 font-mono text-sm"
                   />
                 </div>
               </div>
@@ -316,7 +316,7 @@ export function FormsView({ settings }: FormsViewProps) {
                   value={notifyEmail}
                   onChange={(e) => setNotifyEmail(e.target.value)}
                   placeholder="leads@example.com"
-                  className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+                  className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
                 />
               </div>
 
@@ -328,13 +328,13 @@ export function FormsView({ settings }: FormsViewProps) {
                   type="text"
                   value={successMessage}
                   onChange={(e) => setSuccessMessage(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+                  className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
                 />
               </div>
 
               <div className="space-y-2 border-t border-slate-800 pt-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold uppercase text-slate-400">Fields</span>
+                  <span className="text-xs font-semibold text-slate-400">Fields</span>
                   <button
                     type="button"
                     onClick={handleAddField}
@@ -413,14 +413,14 @@ export function FormsView({ settings }: FormsViewProps) {
                 <button
                   type="button"
                   onClick={() => setShowCreate(false)}
-                  className="px-4 py-2 rounded-lg text-sm text-slate-300 hover:bg-slate-800"
+                  className="px-4 py-2 rounded text-sm text-slate-300 hover:bg-slate-800"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-4 py-2 rounded-lg text-sm font-semibold text-white disabled:opacity-50"
+                  className="px-4 py-2 rounded text-sm font-semibold text-white disabled:opacity-50"
                   style={brandStyle(settings.primaryColor)}
                 >
                   {saving ? 'Creating...' : 'Create Form'}

@@ -30,7 +30,7 @@ export function StepSiteInfo({ formData, onChange, errors }: StepSiteInfoProps) 
             onChange={(e) => onChange({ siteTitle: e.target.value })}
             placeholder="e.g., Acme Digital Studio"
             maxLength={100}
-            className="w-full px-3.5 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-full px-3.5 py-2.5 rounded bg-slate-900 border border-slate-700 text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
           {errors.siteTitle && <p className="text-xs text-red-400 mt-1">{errors.siteTitle}</p>}
         </div>
@@ -46,7 +46,7 @@ export function StepSiteInfo({ formData, onChange, errors }: StepSiteInfoProps) 
             onChange={(e) => onChange({ tagline: e.target.value })}
             placeholder="e.g., Fast, modern publishing built with JavaScript"
             maxLength={200}
-            className="w-full px-3.5 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-full px-3.5 py-2.5 rounded bg-slate-900 border border-slate-700 text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
         </div>
       </div>

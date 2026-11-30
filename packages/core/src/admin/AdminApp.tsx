@@ -130,7 +130,7 @@ export function AdminApp() {
 
   if (booting) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-950 text-slate-400">
+      <div className="min-h-screen flex items-center justify-center text-slate-400">
         <Loader2 className="w-7 h-7 animate-spin text-blue-500" />
       </div>
     );

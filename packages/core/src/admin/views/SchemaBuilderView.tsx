@@ -27,9 +27,9 @@ const FIELD_TYPES: Array<{ value: CustomFieldType; label: string; help: string }
 const typeLabel = (t: string) => FIELD_TYPES.find((f) => f.value === t)?.label ?? t;
 const NEEDS_LIST: CustomFieldType[] = ['select', 'multiselect', 'repeater'];
 
-const input = 'w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm';
+const input = 'w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm';
 const labelCls = 'block text-xs font-medium text-slate-300 mb-1';
-const iconBtn = 'p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 disabled:opacity-30 disabled:hover:bg-transparent';
+const iconBtn = 'p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800 disabled:opacity-30 disabled:hover:bg-transparent';
 
 /** "Client Name" → "clientName" */
 export function toFieldKey(label: string): string {
@@ -203,22 +203,22 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
             A post type is a kind of content (Products, Team Members, Events). Fields are the extra details each item has.
           </p>
         </div>
-        <button type="button" onClick={() => setShowNewTypeModal(true)} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold text-white shrink-0" style={brandStyle(settings.primaryColor)}>
+        <button type="button" onClick={() => setShowNewTypeModal(true)} className="inline-flex items-center gap-2 px-4 py-2.5 rounded text-sm font-semibold text-white shrink-0" style={brandStyle(settings.primaryColor)}>
           <Plus className="w-4 h-4" aria-hidden="true" /> New Post Type
         </button>
       </div>
 
-      {error && <div role="alert" className="p-3.5 rounded-lg border border-red-500/40 bg-red-500/10 text-red-300 text-sm">{error}</div>}
-      {notice && <div role="status" className="p-3.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">{notice}</div>}
+      {error && <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">{error}</div>}
+      {notice && <div role="status" className="p-3.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">{notice}</div>}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <nav aria-label="Post types" className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4 space-y-2 h-fit">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400 px-2 pb-1">Registered Post Types</h2>
+        <nav aria-label="Post types" className="rounded-md glass p-4 space-y-2 h-fit">
+          <h2 className="text-xs font-semibold text-slate-400 px-2 pb-1">Registered Post Types</h2>
           {postTypes.map((cpt) => {
             const isSelected = activeType?.id === cpt.id;
             const isBuiltin = cpt.slug === 'post' || cpt.slug === 'page';
             return (
-              <div key={cpt.id} className={`flex items-center gap-2 p-1 rounded-xl border transition ${isSelected ? 'border-blue-500/60 bg-blue-500/10' : 'border-slate-800/80 bg-slate-950/40 hover:border-slate-700'}`}>
+              <div key={cpt.id} className={`flex items-center gap-2 p-1 rounded-md border transition ${isSelected ? 'border-blue-500/60 bg-blue-500/10' : 'border-slate-800/80 bg-slate-950/40 hover:border-slate-700'}`}>
                 <button type="button" aria-current={isSelected ? 'true' : undefined} onClick={() => setSelectedSlug(cpt.slug)} className="flex-1 min-w-0 text-left p-2">
                   <span className="block text-sm font-semibold text-slate-100 truncate">
                     {cpt.pluralName} {isBuiltin && <span className="text-[11px] font-normal text-slate-400">(built-in)</span>}
@@ -228,7 +228,7 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
                   </span>
                 </button>
                 {!isBuiltin && (
-                  <button type="button" onClick={() => handleDeletePostType(cpt)} className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10" aria-label={`Delete ${cpt.pluralName}`}>
+                  <button type="button" onClick={() => handleDeletePostType(cpt)} className="p-1.5 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10" aria-label={`Delete ${cpt.pluralName}`}>
                     <Trash2 className="w-4 h-4" aria-hidden="true" />
                   </button>
                 )}
@@ -240,7 +240,7 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
         <div className="lg:col-span-2 space-y-6">
           {activeType && typeDraft && (
             <>
-              <section aria-labelledby="type-settings" className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 space-y-4">
+              <section aria-labelledby="type-settings" className="rounded-md glass p-6 space-y-4">
                 <div>
                   <h2 id="type-settings" className="text-lg font-bold text-slate-100">{activeType.pluralName}: settings</h2>
                   <p className="text-xs text-slate-400 mt-0.5">
@@ -271,20 +271,20 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
                   ))}
                 </fieldset>
                 <div className="flex justify-end">
-                  <button type="button" onClick={handleSaveType} className="px-4 py-2 rounded-lg text-sm font-semibold text-white" style={brandStyle(settings.primaryColor)}>
+                  <button type="button" onClick={handleSaveType} className="px-4 py-2 rounded text-sm font-semibold text-white" style={brandStyle(settings.primaryColor)}>
                     Save settings
                   </button>
                 </div>
               </section>
 
-              <section aria-labelledby="type-fields" className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
+              <section aria-labelledby="type-fields" className="rounded-md glass p-6">
                 <h2 id="type-fields" className="text-lg font-bold text-slate-100 border-b border-slate-800 pb-4 mb-4">Custom fields</h2>
                 {activeType.fields.length === 0 ? (
                   <p className="text-sm text-slate-400 py-2">No custom fields yet. Add one below.</p>
                 ) : (
                   <ul className="space-y-2">
                     {activeType.fields.map((field, index) => (
-                      <li key={field.id} className="p-3.5 rounded-xl border border-slate-800 bg-slate-950/60">
+                      <li key={field.id} className="p-3.5 rounded-md border border-slate-800 bg-slate-950/60">
                         {editField?.id === field.id ? (
                           <div className="space-y-3">
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
@@ -299,10 +299,10 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
                             {listInput(field.fieldType, editField.list, (v) => setEditField({ ...editField, list: v }), `edit-list-${field.id}`)}
                             <p className="text-xs text-slate-400">The key <code>{field.fieldKey}</code> and type stay fixed so saved values keep working.</p>
                             <div className="flex justify-end gap-2">
-                              <button type="button" onClick={() => setEditField(null)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs text-slate-300 hover:bg-slate-800">
+                              <button type="button" onClick={() => setEditField(null)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded text-xs text-slate-300 hover:bg-slate-800">
                                 <X className="w-3.5 h-3.5" aria-hidden="true" /> Cancel
                               </button>
-                              <button type="button" onClick={() => saveField(field)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold text-white" style={brandStyle(settings.primaryColor)}>
+                              <button type="button" onClick={() => saveField(field)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded text-xs font-semibold text-white" style={brandStyle(settings.primaryColor)}>
                                 <Check className="w-3.5 h-3.5" aria-hidden="true" /> Save field
                               </button>
                             </div>
@@ -329,7 +329,7 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
                             <button type="button" aria-label={`Edit field ${field.fieldLabel}`} onClick={() => setEditField({ id: field.id, label: field.fieldLabel, required: field.isRequired, list: fieldOptions(field).join(', ') })} className={iconBtn}>
                               <Pencil className="w-4 h-4" aria-hidden="true" />
                             </button>
-                            <button type="button" onClick={() => deleteField(field)} className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10" aria-label={`Delete field ${field.fieldLabel}`}>
+                            <button type="button" onClick={() => deleteField(field)} className="p-1.5 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10" aria-label={`Delete field ${field.fieldLabel}`}>
                               <Trash2 className="w-4 h-4" aria-hidden="true" />
                             </button>
                           </div>
@@ -340,7 +340,7 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
                 )}
               </section>
 
-              <form onSubmit={(e) => void handleAddField(e)} className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 space-y-4">
+              <form onSubmit={(e) => void handleAddField(e)} className="rounded-md glass p-6 space-y-4">
                 <h3 className="text-base font-semibold text-slate-100">Add a field to {activeType.pluralName}</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
@@ -392,7 +392,7 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
                 <p id="schema-builder-field-type-help" className="text-xs text-slate-400 -mt-2">{FIELD_TYPES.find((f) => f.value === fieldType)?.help}</p>
                 {listInput(fieldType, fieldType === 'relation' ? relationTarget : listText, fieldType === 'relation' ? setRelationTarget : setListText, 'schema-builder-field-list')}
                 <div className="flex justify-end">
-                  <button type="submit" disabled={addingField} className="px-4 py-2 rounded-lg text-sm font-semibold text-white disabled:opacity-50" style={brandStyle(settings.primaryColor)}>
+                  <button type="submit" disabled={addingField} className="px-4 py-2 rounded text-sm font-semibold text-white disabled:opacity-50" style={brandStyle(settings.primaryColor)}>
                     {addingField ? 'Adding...' : 'Add Field'}
                   </button>
                 </div>
@@ -404,10 +404,10 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
 
       {showNewTypeModal && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-          <div role="dialog" aria-modal="true" aria-labelledby="new-type-title" className="max-w-md w-full rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
+          <div role="dialog" aria-modal="true" aria-labelledby="new-type-title" className="max-w-md w-full rounded-md glass-strong p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-4">
               <h2 id="new-type-title" className="text-lg font-bold text-slate-100">New post type</h2>
-              <button type="button" aria-label="Close" onClick={() => setShowNewTypeModal(false)} className="text-slate-400 hover:text-white">
+              <button type="button" aria-label="Close" onClick={() => setShowNewTypeModal(false)} className="text-slate-400 hover:text-slate-50">
                 <X className="w-5 h-5" aria-hidden="true" />
               </button>
             </div>
@@ -470,10 +470,10 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
                 <input id="schema-builder-description" type="text" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Things we sell" className={input} />
               </div>
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setShowNewTypeModal(false)} className="px-4 py-2 rounded-lg text-sm text-slate-300 hover:bg-slate-800">
+                <button type="button" onClick={() => setShowNewTypeModal(false)} className="px-4 py-2 rounded text-sm text-slate-300 hover:bg-slate-800">
                   Cancel
                 </button>
-                <button type="submit" disabled={creatingType} className="px-4 py-2 rounded-lg text-sm font-semibold text-white disabled:opacity-50" style={brandStyle(settings.primaryColor)}>
+                <button type="submit" disabled={creatingType} className="px-4 py-2 rounded text-sm font-semibold text-white disabled:opacity-50" style={brandStyle(settings.primaryColor)}>
                   {creatingType ? 'Creating...' : 'Create Post Type'}
                 </button>
               </div>

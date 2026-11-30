@@ -107,7 +107,7 @@ export function SetupWizard() {
         !/[0-9]/.test(formData.adminPassword)
       ) {
         nextErrors.adminPassword =
-          'Password must be 8+ chars with lowercase, uppercase, and a number.';
+          'Password must be 8+ chars with lowercase,, and a number.';
       }
       if (formData.adminPassword !== formData.confirmPassword) {
         nextErrors.confirmPassword = 'Passwords do not match.';
@@ -182,7 +182,7 @@ export function SetupWizard() {
   if (health?.isInstalled && !installedRedirect) {
     return (
       <div className="min-h-screen flex items-center justify-center p-4">
-        <div className="max-w-md w-full rounded-2xl border border-slate-800 bg-slate-900 p-8 text-center shadow-2xl">
+        <div className="max-w-md w-full rounded-md glass-strong p-8 text-center shadow-2xl">
           <CheckCircle2 className="w-12 h-12 text-emerald-400 mx-auto mb-4" />
           <h1 className="text-xl font-bold text-slate-100">Already Installed</h1>
           <p className="text-sm text-slate-400 mt-2 mb-6">
@@ -190,7 +190,7 @@ export function SetupWizard() {
           </p>
           <a
             href="/admin"
-            className="inline-flex items-center justify-center px-5 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium transition"
+            className="inline-flex items-center justify-center px-5 py-2.5 rounded bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium transition"
           >
             Go to Admin Dashboard
           </a>
@@ -202,7 +202,7 @@ export function SetupWizard() {
   if (installedRedirect) {
     return (
       <div className="min-h-screen flex items-center justify-center p-4">
-        <div className="max-w-md w-full rounded-2xl border border-emerald-500/30 bg-slate-900 p-8 text-center shadow-2xl">
+        <div className="max-w-md w-full rounded-md glass-strong border-emerald-500/30 p-8 text-center shadow-2xl">
           <CheckCircle2 className="w-14 h-14 text-emerald-400 mx-auto mb-4" />
           <h1 className="text-2xl font-bold text-slate-100">Installation Complete!</h1>
           <p className="text-sm text-slate-400 mt-2 mb-6">
@@ -210,7 +210,7 @@ export function SetupWizard() {
           </p>
           <a
             href={installedRedirect}
-            className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold transition"
+            className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold transition"
           >
             Continue to Login <ArrowRight className="w-4 h-4" />
           </a>
@@ -221,11 +221,11 @@ export function SetupWizard() {
 
   return (
     <div className="min-h-screen flex items-center justify-center p-4 sm:p-6">
-      <div className="max-w-2xl w-full rounded-2xl border border-slate-800 bg-slate-900/90 shadow-2xl overflow-hidden">
+      <div className="max-w-2xl w-full rounded-md glass-strong shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="px-6 py-5 border-b border-slate-800 flex items-center justify-between bg-slate-900">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-blue-600/20 border border-blue-500/30 flex items-center justify-center text-blue-400">
+            <div className="w-9 h-9 rounded bg-blue-600/20 border border-blue-500/30 flex items-center justify-center text-blue-400">
               <Rocket className="w-5 h-5" />
             </div>
             <div>
@@ -270,7 +270,7 @@ export function SetupWizard() {
         {/* Body */}
         <div className="p-6 sm:p-8">
           {submitError && (
-            <div className="mb-5 p-3.5 rounded-lg border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
+            <div className="mb-5 p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
               {submitError}
             </div>
           )}
@@ -301,7 +301,7 @@ export function SetupWizard() {
             type="button"
             onClick={handleBack}
             disabled={step === 1 || submitting}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none transition"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded text-sm font-medium text-slate-300 hover:text-slate-50 hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none transition"
           >
             <ArrowLeft className="w-4 h-4" /> Back
           </button>
@@ -311,7 +311,7 @@ export function SetupWizard() {
               type="button"
               onClick={handleNext}
               disabled={healthLoading}
-              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg text-sm font-semibold bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50 transition"
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded text-sm font-semibold bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50 transition"
             >
               Continue <ArrowRight className="w-4 h-4" />
             </button>
@@ -320,7 +320,7 @@ export function SetupWizard() {
               type="button"
               onClick={() => void handleInstall()}
               disabled={submitting}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold bg-emerald-700 hover:bg-emerald-800 text-white disabled:opacity-50 transition"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded text-sm font-semibold bg-emerald-700 hover:bg-emerald-800 text-white disabled:opacity-50 transition"
             >
               {submitting ? (
                 <>

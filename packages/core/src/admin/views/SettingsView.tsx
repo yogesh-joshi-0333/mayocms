@@ -82,7 +82,7 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
             key={id}
             type="button"
             onClick={() => setTab(id)}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition ${
+            className={`px-3.5 py-1.5 rounded text-xs font-semibold transition ${
               tab === id
                 ? 'text-white'
                 : 'bg-slate-900 text-slate-300 border border-slate-800 hover:bg-slate-800'
@@ -95,13 +95,13 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
       </div>
 
       {error && (
-        <div className="p-3.5 rounded-lg border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
+        <div className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
           {error}
         </div>
       )}
 
       {savedNotice && (
-        <div className="p-3.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm flex items-center gap-2">
+        <div className="p-3.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>Settings saved and applied.</span>
         </div>
@@ -109,7 +109,7 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
 
       <form
         onSubmit={(e) => void handleSubmit(e)}
-        className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 space-y-5"
+        className="rounded-md glass p-6 space-y-5"
       >
         {tab === 'general' && (
           <>
@@ -120,7 +120,7 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
                 required
                 value={form.siteTitle}
                 onChange={(e) => setForm({ ...form, siteTitle: e.target.value })}
-                className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+                className="w-full px-3.5 py-2.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
               />
             </div>
             <div>
@@ -129,7 +129,7 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
                 type="text"
                 value={form.siteTagline}
                 onChange={(e) => setForm({ ...form, siteTagline: e.target.value })}
-                className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+                className="w-full px-3.5 py-2.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
               />
             </div>
             <div>
@@ -141,7 +141,7 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
                 required
                 value={form.brandName}
                 onChange={(e) => setForm({ ...form, brandName: e.target.value })}
-                className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+                className="w-full px-3.5 py-2.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
               />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -164,7 +164,7 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
                     aria-label="Brand colour (hex code)"
                     value={form.primaryColor}
                     onChange={(e) => setForm({ ...form, primaryColor: e.target.value })}
-                    className="flex-1 px-3.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 font-mono text-sm"
+                    className="flex-1 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 font-mono text-sm"
                   />
                 </div>
               </div>
@@ -176,7 +176,7 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
                   type="text"
                   value={form.logoUrl}
                   onChange={(e) => setForm({ ...form, logoUrl: e.target.value })}
-                  className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+                  className="w-full px-3.5 py-2.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
                 />
               </div>
             </div>
@@ -195,7 +195,7 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
                 max={100}
                 value={form.postsPerPage ?? 10}
                 onChange={(e) => setForm({ ...form, postsPerPage: Number(e.target.value) })}
-                className="w-32 px-3.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+                className="w-32 px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
               />
             </div>
             <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
@@ -239,7 +239,7 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
               <select id="settings-permalink-structure"
                 value={form.permalinkStructure ?? '/:postType/:slug'}
                 onChange={(e) => setForm({ ...form, permalinkStructure: e.target.value })}
-                className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 font-mono text-sm"
+                className="w-full px-3.5 py-2.5 rounded bg-slate-950 border border-slate-700 text-slate-100 font-mono text-sm"
               >
                 <option value="/:postType/:slug">Post Type & Name (/:postType/:slug)</option>
                 <option value="/:slug">Post Name (/:slug)</option>
@@ -252,7 +252,7 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
                   type="text"
                   value={form.timezone ?? 'UTC'}
                   onChange={(e) => setForm({ ...form, timezone: e.target.value })}
-                  className="w-full px-3.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+                  className="w-full px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
                 />
               </div>
               <div>
@@ -263,7 +263,7 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
                   type="text"
                   value={form.dateFormat ?? 'YYYY-MM-DD'}
                   onChange={(e) => setForm({ ...form, dateFormat: e.target.value })}
-                  className="w-full px-3.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+                  className="w-full px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
                 />
               </div>
             </div>
@@ -274,7 +274,7 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
           <button
             type="submit"
             disabled={saving}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold text-white disabled:opacity-50"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded text-sm font-semibold text-white disabled:opacity-50"
             style={brandStyle(form.primaryColor)}
           >
             {saving ? (

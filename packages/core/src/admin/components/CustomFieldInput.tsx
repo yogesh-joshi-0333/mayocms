@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { CustomFieldDefinition } from '../types';
 
-const input = 'w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-xs';
+const input = 'w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs';
 
 export function fieldOptions(field: Pick<CustomFieldDefinition, 'optionsJson'>): string[] {
   try {
@@ -37,7 +37,7 @@ function RelationInput({ field, value, onChange }: Pick<Props, 'field' | 'value'
   const selected = Array.isArray(value) ? (value as string[]) : typeof value === 'string' && value ? [value] : [];
   if (posts.length === 0) return <p className="text-xs text-slate-400">No published {target} items to link yet.</p>;
   return (
-    <div className="max-h-40 overflow-y-auto space-y-1 rounded-lg border border-slate-700 bg-slate-950 p-2">
+    <div className="max-h-40 overflow-y-auto space-y-1 rounded border border-slate-700 bg-slate-950 p-2">
       {posts.map((p) => (
         <label key={p.id} className="flex items-center gap-2 text-xs text-slate-200">
           <input
@@ -63,12 +63,12 @@ function RepeaterInput({ field, value, onChange }: Pick<Props, 'field' | 'value'
           {columns.map((col) => (
             <input key={col} type="text" aria-label={`${field.fieldLabel} row ${r + 1} ${col}`} placeholder={col} value={row[col] ?? ''} onChange={(e) => setCell(r, col, e.target.value)} className={input} />
           ))}
-          <button type="button" aria-label={`Remove row ${r + 1}`} onClick={() => onChange(rows.filter((_, i) => i !== r))} className="p-1.5 rounded-lg text-slate-400 hover:text-red-400">
+          <button type="button" aria-label={`Remove row ${r + 1}`} onClick={() => onChange(rows.filter((_, i) => i !== r))} className="p-1.5 rounded text-slate-400 hover:text-red-400">
             <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
       ))}
-      <button type="button" onClick={() => onChange([...rows, Object.fromEntries(columns.map((c) => [c, '']))])} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">
+      <button type="button" onClick={() => onChange([...rows, Object.fromEntries(columns.map((c) => [c, '']))])} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">
         <Plus className="w-3 h-3" aria-hidden="true" /> Add row
       </button>
     </div>
@@ -141,7 +141,7 @@ export function CustomFieldInput({ field, value, onChange, onBrowseMedia }: Prop
       return (
         <div className="flex gap-2">
           <input id={id} type="text" value={str} onChange={(e) => onChange(e.target.value)} placeholder={field.fieldType === 'image' ? '/uploads/...' : 'Media asset ID'} className={`flex-1 ${input}`} />
-          <button type="button" onClick={onBrowseMedia} className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">
+          <button type="button" onClick={onBrowseMedia} className="px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">
             Browse
           </button>
         </div>
