@@ -1,7 +1,7 @@
 {
   "name": "mayocms",
   "version": "0.1.0",
-  "description": "Mayo \u2014 an open-source WordPress-style CMS powered by Express 5, Astro SSR, React, and SQLite",
+  "description": "Mayo — an open-source WordPress-style CMS powered by Express 5, Astro SSR, React, and SQLite",
   "homepage": "https://mayo.devyogesh.com",
   "repository": {
     "type": "git",
@@ -92,7 +92,7 @@
     "@types/pg": "^8.11.10",
     "@types/react": "^18.3.32",
     "@types/react-dom": "^18.3.7",
-    "@vitejs/plugin-react": "^4.7.0",
+    "@vitejs/plugin-react": "^6.3.0",
     "@vitest/coverage-v8": "^5.1.2",
     "autoprefixer": "^10.7.0",
     "drizzle-kit": "^0.31.11",
