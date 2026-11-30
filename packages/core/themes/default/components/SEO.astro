@@ -1,7 +1,10 @@
 ---
 /**
- * SEO.astro — Automated OpenGraph, Twitter Cards & Schema.org JSON-LD (TASK-504)
+ * SEO.astro — OpenGraph, Twitter Cards and Schema.org JSON-LD.
+ * Tag generation lives in seo-meta.ts so Astro themes get the same tags.
  */
+import { buildSeoHeadHtml } from '../../../src/server/services/content/seo-meta';
+
 interface Props {
   title: string;
   description?: string;
@@ -12,48 +15,7 @@ interface Props {
   authorName?: string;
 }
 
-const {
-  title,
-  description = '',
-  siteTitle,
-  url,
-  type = 'website',
-  publishedAt,
-  authorName,
-} = Astro.props;
-
-const fullTitle = title === siteTitle ? siteTitle : `${title} | ${siteTitle}`;
-
-const jsonLd =
-  type === 'article'
-    ? {
-        '@context': 'https://schema.org',
-        '@type': 'Article',
-        headline: title,
-        description,
-        datePublished: publishedAt ?? undefined,
-        author: authorName ? { '@type': 'Person', name: authorName } : undefined,
-        publisher: { '@type': 'Organization', name: siteTitle },
-      }
-    : {
-        '@context': 'https://schema.org',
-        '@type': 'WebSite',
-        name: siteTitle,
-        description,
-        url,
-      };
+const html = buildSeoHeadHtml(Astro.props);
 ---
 
-<title>{fullTitle}</title>
-{description && <meta name="description" content={description} />}
-<meta property="og:type" content={type} />
-<meta property="og:title" content={fullTitle} />
-{description && <meta property="og:description" content={description} />}
-<meta property="og:url" content={url} />
-<meta property="og:site_name" content={siteTitle} />
-
-<meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:title" content={fullTitle} />
-{description && <meta name="twitter:description" content={description} />}
-
-<script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
+<Fragment set:html={html} />

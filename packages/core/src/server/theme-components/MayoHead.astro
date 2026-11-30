@@ -1,0 +1,23 @@
+---
+import { renderHeadTags } from 'mayocms/theme';
+
+interface Props {
+  title?: string;
+  description?: string;
+  url?: string;
+  type?: 'website' | 'article';
+  publishedAt?: string | null;
+  authorName?: string;
+}
+
+const html = await renderHeadTags({
+  title: Astro.props.title,
+  description: Astro.props.description,
+  url: Astro.props.url ?? Astro.url.href,
+  type: Astro.props.type,
+  publishedAt: Astro.props.publishedAt,
+  authorName: Astro.props.authorName,
+});
+---
+
+<Fragment set:html={html} />

@@ -1,0 +1,7 @@
+---
+import { renderFooterTags } from 'mayocms/theme';
+
+const html = await renderFooterTags();
+---
+
+{html && <Fragment set:html={html} />}

@@ -372,7 +372,8 @@ async function hydratePostCustomFields(postId: string, postTypeSlug: string): Pr
 
 export async function getPublishedPosts(
   postTypeSlug?: string,
-  limit: number = 20
+  limit: number = 20,
+  offset: number = 0
 ): Promise<PublicPostDTO[]> {
   const { db } = getDatabase(getDbPath());
   const condition = postTypeSlug
@@ -399,6 +400,7 @@ export async function getPublishedPosts(
       .where(condition)
       .orderBy(desc(posts.isSticky), desc(posts.publishedAt), desc(posts.createdAt))
       .limit(limit)
+      .offset(Math.max(0, offset))
   );
 
   return Promise.all(

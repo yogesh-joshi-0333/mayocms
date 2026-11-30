@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -159,6 +159,17 @@ async function main() {
     if (adminRes.status !== 200) {
       throw new Error(`GET /admin failed: ${adminRes.status}`);
     }
+
+    const resolveCheck = join(siteDir, 'theme-resolve-check.mjs');
+    writeFileSync(
+      resolveCheck,
+      "import * as theme from 'mayocms/theme';\nif (typeof theme.getSite !== 'function') process.exit(1);\nconsole.log('THEME_RESOLVE_OK');\n"
+    );
+    const resolved = run(process.execPath, [resolveCheck], siteDir);
+    if (!resolved.includes('THEME_RESOLVE_OK')) {
+      throw new Error(`mayocms/theme did not resolve in the create-mayo site.\n${resolved}`);
+    }
+    rmSync(resolveCheck, { force: true });
 
     const elapsedSec = ((Date.now() - startTime) / 1000).toFixed(2);
     console.log(`E2E_INSTALL_OK: GET /admin returned 200 in ${elapsedSec}s`);
