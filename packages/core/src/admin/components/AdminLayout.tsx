@@ -263,7 +263,7 @@ export function AdminLayout({
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Navigation Bar */}
-        <header className="sticky top-0 z-20 h-16 px-4 sm:px-6 glass border-x-0 border-t-0 flex items-center justify-between gap-4">
+        <header className="sticky top-0 z-20 h-16 px-4 sm:px-6 bg-white border-b border-slate-800 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <button
               type="button"

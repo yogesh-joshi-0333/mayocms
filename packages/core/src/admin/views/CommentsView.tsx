@@ -84,7 +84,7 @@ export function CommentsView() {
           <Loader2 className="w-6 h-6 animate-spin mr-2" /> Loading comments...
         </div>
       ) : items.length === 0 ? (
-        <div className="rounded-md border border-slate-800 bg-slate-900/60 p-10 text-center text-slate-400 text-sm">
+        <div className="rounded-md glass p-10 text-center text-slate-400 text-sm">
           No comments in this view.
         </div>
       ) : (

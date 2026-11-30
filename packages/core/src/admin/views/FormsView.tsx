@@ -177,7 +177,7 @@ export function FormsView({ settings }: FormsViewProps) {
           <Loader2 className="w-6 h-6 animate-spin mr-2" /> Loading forms...
         </div>
       ) : forms.length === 0 ? (
-        <div className="rounded-md border border-slate-800 bg-slate-900/60 p-10 text-center">
+        <div className="rounded-md glass p-10 text-center">
           <p className="text-slate-300 font-medium">No forms created yet.</p>
           <p className="text-xs text-slate-400 mt-1">
             Click &ldquo;New Form&rdquo; to build a contact or lead capture form.

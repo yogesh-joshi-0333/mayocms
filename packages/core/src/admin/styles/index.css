@@ -10,11 +10,11 @@
 @layer base {
   :root {
     color-scheme: light;
-    --ink-50: 16 21 23;
-    --ink-100: 29 35 39;
-    --ink-200: 44 51 56;
-    --ink-300: 60 67 74;
-    --ink-400: 80 87 94;
+    --ink-50: 0 0 0;
+    --ink-100: 10 12 14;
+    --ink-200: 29 35 39;
+    --ink-300: 44 51 56;
+    --ink-400: 60 67 74;
     --ink-500: 100 105 112;
     --ink-600: 140 143 148;
     --ink-700: 140 143 148;
@@ -22,14 +22,14 @@
     --ink-900: 255 255 255;
     --ink-950: 255 255 255;
     --blue-200: 10 75 120;
-    --blue-300: 19 94 150;
-    --blue-400: 34 113 177;
+    --blue-300: 10 75 120;
+    --blue-400: 19 94 150;
     --emerald-200: 0 92 18;
-    --emerald-300: 0 112 23;
-    --emerald-400: 0 112 23;
+    --emerald-300: 0 92 18;
+    --emerald-400: 0 92 18;
     --red-200: 138 36 36;
-    --red-300: 179 45 46;
-    --red-400: 179 45 46;
+    --red-300: 138 36 36;
+    --red-400: 138 36 36;
     --amber-200: 92 61 0;
     --amber-300: 110 74 0;
     --amber-400: 110 74 0;
@@ -39,14 +39,15 @@
     --sky-200: 10 75 120;
     --sky-300: 19 94 150;
     --sky-400: 19 94 150;
-    --page: #f0f0f1;
+    --page: #ffffff;
     --panel-border: #c3c4c7;
     --panel-shadow: 0 1px 1px rgb(0 0 0 / 0.04);
     --focus-ring: #2271b1;
-    --blob-1: rgb(114 174 230 / 0.75);
-    --blob-2: rgb(34 113 177 / 0.42);
-    --blob-3: rgb(155 125 224 / 0.42);
-    --blob-4: rgb(104 222 124 / 0.32);
+    --liquid-base: #f4f7fc;
+    --liquid-1: rgb(114 174 230 / 0.7);
+    --liquid-2: rgb(155 125 224 / 0.5);
+    --liquid-3: rgb(104 222 124 / 0.4);
+    --liquid-4: rgb(255 186 120 / 0.38);
     --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
     --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
     --font-ui: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen-Sans, Ubuntu, Cantarell, 'Helvetica Neue', sans-serif;
@@ -103,36 +104,6 @@
     isolation: isolate;
   }
 
-  /* Liquid backdrop: soft colour fields drifting behind the glass. Transform-only, off the main thread. */
-  body::before,
-  body::after {
-    content: '';
-    position: fixed;
-    inset: -20%;
-    z-index: -1;
-    pointer-events: none;
-    will-change: transform;
-  }
-  body::before {
-    background:
-      radial-gradient(32rem 32rem at 40% 30%, var(--blob-1), transparent 70%),
-      radial-gradient(28rem 28rem at 78% 72%, var(--blob-2), transparent 70%);
-    animation: liquid-drift-a 38s var(--ease-in-out) infinite alternate;
-  }
-  body::after {
-    background:
-      radial-gradient(30rem 30rem at 62% 45%, var(--blob-3), transparent 70%),
-      radial-gradient(26rem 26rem at 30% 80%, var(--blob-4), transparent 70%);
-    animation: liquid-drift-b 46s var(--ease-in-out) infinite alternate;
-  }
-
-  @keyframes liquid-drift-a {
-    to { transform: translate3d(6%, 5%, 0) rotate(8deg) scale(1.08); }
-  }
-  @keyframes liquid-drift-b {
-    to { transform: translate3d(-7%, 4%, 0) rotate(-10deg) scale(1.05); }
-  }
-
   /* Press feedback on every button. */
   button {
     transition: transform 120ms var(--ease-out), background-color 150ms ease, color 150ms ease, border-color 150ms ease;
@@ -147,10 +118,6 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    body::before,
-    body::after {
-      animation: none;
-    }
     *,
     *::before,
     *::after {
@@ -162,18 +129,39 @@
 }
 
 @layer components {
-  /* Liquid glass panel: frosted white over the colour fields, bright top edge, soft depth. */
-  .glass {
+  /* Liquid card: soft colour fields that slowly flow inside the card, black text on top. */
+  .glass,
+  .glass-strong {
     position: relative;
     isolation: isolate;
-    background-color: rgb(255 255 255 / 0.66);
-    border: 1px solid rgb(255 255 255 / 0.75);
+    background-color: var(--liquid-base);
+    background-image:
+      radial-gradient(60% 80% at 0% 0%, var(--liquid-1), transparent 70%),
+      radial-gradient(55% 75% at 100% 10%, var(--liquid-2), transparent 70%),
+      radial-gradient(60% 80% at 90% 100%, var(--liquid-3), transparent 70%),
+      radial-gradient(50% 70% at 10% 95%, var(--liquid-4), transparent 70%);
+    background-size: 160% 160%;
+    background-position: 0% 0%;
+    border: 1px solid rgb(255 255 255 / 0.9);
     box-shadow:
-      0 0 0 1px rgb(29 35 39 / 0.07),
+      0 0 0 1px rgb(29 35 39 / 0.08),
       inset 0 1px 0 rgb(255 255 255 / 0.95),
-      0 10px 30px -14px rgb(29 35 39 / 0.22);
-    backdrop-filter: blur(22px) saturate(170%);
-    -webkit-backdrop-filter: blur(22px) saturate(170%);
+      0 10px 28px -16px rgb(29 35 39 / 0.28);
+    animation: liquid-flow 26s var(--ease-in-out) infinite alternate;
+  }
+  /* Neighbouring cards start at different points of the flow so they don't move in lockstep. */
+  .glass:nth-child(2n) { animation-delay: -9s; }
+  .glass:nth-child(3n) { animation-delay: -17s; }
+
+  @keyframes liquid-flow {
+    to { background-position: 100% 100%; }
+  }
+
+  .glass-strong {
+    box-shadow:
+      0 0 0 1px rgb(29 35 39 / 0.1),
+      inset 0 1px 0 rgb(255 255 255 / 1),
+      0 24px 60px -18px rgb(29 35 39 / 0.35);
   }
 
   /* Specular sheen that follows the pointer (position set by admin/liquid.ts). */
@@ -184,7 +172,7 @@
     z-index: -1;
     border-radius: inherit;
     pointer-events: none;
-    background: radial-gradient(420px circle at var(--mx, 50%) var(--my, -20%), rgb(255 255 255 / 0.7), transparent 45%);
+    background: radial-gradient(420px circle at var(--mx, 50%) var(--my, -20%), rgb(255 255 255 / 0.65), transparent 45%);
     opacity: 0;
     transition: opacity 200ms ease;
   }
@@ -194,16 +182,11 @@
     }
   }
 
-  /* Dialogs and sign-in: denser glass so long forms stay easy to read. */
-  .glass-strong {
-    background-color: rgb(255 255 255 / 0.86);
-    border: 1px solid rgb(255 255 255 / 0.8);
-    box-shadow:
-      0 0 0 1px rgb(29 35 39 / 0.08),
-      inset 0 1px 0 rgb(255 255 255 / 1),
-      0 24px 60px -18px rgb(29 35 39 / 0.4);
-    backdrop-filter: blur(28px) saturate(170%);
-    -webkit-backdrop-filter: blur(28px) saturate(170%);
+  @media (prefers-reduced-motion: reduce) {
+    .glass,
+    .glass-strong {
+      animation: none;
+    }
   }
 
   /* Charcoal glass sidebar. */
@@ -215,10 +198,6 @@
   }
 
   @supports not (backdrop-filter: blur(1px)) {
-    .glass,
-    .glass-strong {
-      background-color: #ffffff;
-    }
     .glass-dark {
       background-color: #1d2327;
     }

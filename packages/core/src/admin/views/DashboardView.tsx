@@ -78,7 +78,7 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
         <button
           type="button"
           onClick={() => onNavigate('/admin/content/post')}
-          className="text-left rounded-md border border-slate-800 hover:border-slate-700 bg-slate-900/60 p-5"
+          className="text-left rounded-md glass p-5"
         >
           <div className="flex items-center gap-2 text-slate-400 text-xs font-medium">
             <FileText className="w-4 h-4 text-blue-400" /> Posts
@@ -90,7 +90,7 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
         <button
           type="button"
           onClick={() => onNavigate('/admin/content/page')}
-          className="text-left rounded-md border border-slate-800 hover:border-slate-700 bg-slate-900/60 p-5"
+          className="text-left rounded-md glass p-5"
         >
           <div className="flex items-center gap-2 text-slate-400 text-xs font-medium">
             <FileText className="w-4 h-4 text-purple-400" /> Pages
@@ -102,7 +102,7 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
         <button
           type="button"
           onClick={() => onNavigate('/admin/comments')}
-          className="text-left rounded-md border border-slate-800 hover:border-slate-700 bg-slate-900/60 p-5"
+          className="text-left rounded-md glass p-5"
         >
           <div className="flex items-center gap-2 text-slate-400 text-xs font-medium">
             <MessageSquare className="w-4 h-4 text-amber-400" /> Comments
@@ -113,7 +113,7 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
           </p>
         </button>
 
-        <div className="rounded-md border border-slate-800 bg-slate-900/60 p-5">
+        <div className="rounded-md glass p-5">
           <div className="flex items-center gap-2 text-slate-400 text-xs font-medium">
             <Users className="w-4 h-4 text-emerald-400" /> Users & Media
           </div>

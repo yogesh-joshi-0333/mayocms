@@ -149,7 +149,7 @@ export function ContentListView({
           <Loader2 className="w-6 h-6 animate-spin mr-2" /> Loading {postType.pluralName.toLowerCase()}...
         </div>
       ) : items.length === 0 ? (
-        <div className="rounded-md border border-slate-800 bg-slate-900/60 p-10 text-center">
+        <div className="rounded-md glass p-10 text-center">
           <p className="text-slate-300 font-medium">No {postType.pluralName.toLowerCase()} yet.</p>
           <p className="text-xs text-slate-400 mt-1">
             Click &ldquo;New {postType.singularName}&rdquo; to create your first entry.
