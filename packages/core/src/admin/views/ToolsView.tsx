@@ -1,4 +1,4 @@
-import { brandStyle } from '../../shared/contrast';
+import { brandStyle } from '../ui';
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Bot, Database, Download, Loader2, RotateCcw, Search, Trash2, Upload, Wrench } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
@@ -147,7 +147,7 @@ export function ToolsView({ settings }: ToolsViewProps) {
         </p>
       </div>
 
-      <div className="rounded-md glass p-6 space-y-4">
+      <div className="rounded-3xl glass p-6 space-y-4">
         <h2 className="text-base font-bold text-slate-100">Export Site Content (JSON)</h2>
         <p className="text-sm text-slate-400">
           Download a portable JSON backup containing all published & draft posts, custom fields,
@@ -163,7 +163,7 @@ export function ToolsView({ settings }: ToolsViewProps) {
         </a>
       </div>
 
-      <div className="rounded-md glass p-6 space-y-4">
+      <div className="rounded-3xl glass p-6 space-y-4">
         <div className="flex items-center justify-between gap-4 flex-wrap">
           <div>
             <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
@@ -238,7 +238,7 @@ export function ToolsView({ settings }: ToolsViewProps) {
         )}
       </div>
 
-      <div className="rounded-md glass p-6 space-y-4">
+      <div className="rounded-3xl glass p-6 space-y-4">
         <h2 className="text-base font-bold text-slate-100">Import Content (WordPress WXR / JSON)</h2>
         <p className="text-sm text-slate-400">
           Upload a WordPress eXtended RSS (<code>.xml</code>) export or an Mayo{' '}
@@ -280,7 +280,7 @@ export function ToolsView({ settings }: ToolsViewProps) {
       </div>
 
       {/* Built-in MCP Server for AI Agents */}
-      <div className="rounded-md glass p-6 space-y-4">
+      <div className="rounded-3xl glass p-6 space-y-4">
         <div className="flex items-center justify-between gap-4">
           <div>
             <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
@@ -336,7 +336,7 @@ Auth:     Authorization: Basic base64("username:app_password_token")`}
       </div>
 
       {/* SQLite FTS5 Full-Text Search Inspector */}
-      <div className="rounded-md glass p-6 space-y-4">
+      <div className="rounded-3xl glass p-6 space-y-4">
         <div>
           <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
             <Search className="w-4 h-4 text-sky-400" /> Full-Text Search (SQLite FTS5)

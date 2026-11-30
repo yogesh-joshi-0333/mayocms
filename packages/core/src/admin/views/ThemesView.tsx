@@ -1,4 +1,4 @@
-import { brandStyle } from '../../shared/contrast';
+import { brandStyle } from '../ui';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { CheckCircle2, Loader2, Paintbrush, ShieldAlert, ShieldCheck, Trash2, Upload, Download } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';

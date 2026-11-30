@@ -1,4 +1,4 @@
-import { brandStyle } from '../../shared/contrast';
+import { brandStyle } from '../ui';
 import { useState, type FormEvent } from 'react';
 import { ArrowLeft, KeyRound, Loader2 } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
@@ -51,7 +51,7 @@ export function ResetPasswordView({ settings }: ResetPasswordViewProps) {
 
   return (
     <div className="min-h-screen flex items-center justify-center p-4">
-      <div className="max-w-md w-full rounded-md glass-strong p-8 shadow-2xl">
+      <div className="max-w-md w-full rounded-3xl glass-strong p-8 shadow-2xl">
         <div className="text-center mb-6">
           <div
             className="w-12 h-12 rounded-md flex items-center justify-center text-white mx-auto mb-3"

@@ -1,4 +1,4 @@
-import { brandStyle } from '../../shared/contrast';
+import { brandStyle } from '../ui';
 import { useCallback, useEffect, useState } from 'react';
 import { Edit3, Eye, FileText, Loader2, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
 import type { ContentPostItem, CustomPostType, SiteBrandingSettings } from '../types';
@@ -149,14 +149,14 @@ export function ContentListView({
           <Loader2 className="w-6 h-6 animate-spin mr-2" /> Loading {postType.pluralName.toLowerCase()}...
         </div>
       ) : items.length === 0 ? (
-        <div className="rounded-md glass p-10 text-center">
+        <div className="rounded-3xl glass p-10 text-center">
           <p className="text-slate-300 font-medium">No {postType.pluralName.toLowerCase()} yet.</p>
           <p className="text-xs text-slate-400 mt-1">
             Click &ldquo;New {postType.singularName}&rdquo; to create your first entry.
           </p>
         </div>
       ) : (
-        <div className="rounded-md glass overflow-x-auto">
+        <div className="rounded-3xl glass overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-800 text-xs text-slate-400 bg-slate-900">
               <tr>

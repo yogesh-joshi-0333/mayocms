@@ -1,4 +1,4 @@
-import { brandStyle } from '../../shared/contrast';
+import { brandStyle } from '../ui';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Loader2, Plug, Power, ShieldAlert, ShieldCheck, Trash2, Upload, Download } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
@@ -170,7 +170,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
           {items.map((plugin) => (
             <div
               key={plugin.slug}
-              className="rounded-md glass p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+              className="rounded-3xl glass p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
             >
               <div>
                 <div className="flex items-center gap-2">
@@ -243,7 +243,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
 
       {consentPlugin && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-          <div className="max-w-md w-full rounded-md glass-strong p-6 shadow-2xl space-y-4">
+          <div className="max-w-md w-full rounded-3xl glass-strong p-6 shadow-2xl space-y-4">
             <h2 className="text-lg font-bold text-slate-100">
               Approve Permissions for {consentPlugin.name}
             </h2>

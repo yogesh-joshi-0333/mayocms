@@ -182,7 +182,7 @@ export function SetupWizard() {
   if (health?.isInstalled && !installedRedirect) {
     return (
       <div className="min-h-screen flex items-center justify-center p-4">
-        <div className="max-w-md w-full rounded-md glass-strong p-8 text-center shadow-2xl">
+        <div className="max-w-md w-full rounded-3xl glass-strong p-8 text-center shadow-2xl">
           <CheckCircle2 className="w-12 h-12 text-emerald-400 mx-auto mb-4" />
           <h1 className="text-xl font-bold text-slate-100">Already Installed</h1>
           <p className="text-sm text-slate-400 mt-2 mb-6">
@@ -202,7 +202,7 @@ export function SetupWizard() {
   if (installedRedirect) {
     return (
       <div className="min-h-screen flex items-center justify-center p-4">
-        <div className="max-w-md w-full rounded-md glass-strong border-emerald-500/30 p-8 text-center shadow-2xl">
+        <div className="max-w-md w-full rounded-3xl glass-strong border-emerald-500/30 p-8 text-center shadow-2xl">
           <CheckCircle2 className="w-14 h-14 text-emerald-400 mx-auto mb-4" />
           <h1 className="text-2xl font-bold text-slate-100">Installation Complete!</h1>
           <p className="text-sm text-slate-400 mt-2 mb-6">
@@ -221,7 +221,7 @@ export function SetupWizard() {
 
   return (
     <div className="min-h-screen flex items-center justify-center p-4 sm:p-6">
-      <div className="max-w-2xl w-full rounded-md glass-strong shadow-2xl overflow-hidden">
+      <div className="max-w-2xl w-full rounded-3xl glass-strong shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="px-6 py-5 border-b border-slate-800 flex items-center justify-between bg-slate-900">
           <div className="flex items-center gap-3">

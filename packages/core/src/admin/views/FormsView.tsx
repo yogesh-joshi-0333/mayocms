@@ -1,4 +1,4 @@
-import { brandStyle } from '../../shared/contrast';
+import { brandStyle } from '../ui';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ClipboardList, Inbox, Loader2, Plus, Trash2, X } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
@@ -177,7 +177,7 @@ export function FormsView({ settings }: FormsViewProps) {
           <Loader2 className="w-6 h-6 animate-spin mr-2" /> Loading forms...
         </div>
       ) : forms.length === 0 ? (
-        <div className="rounded-md glass p-10 text-center">
+        <div className="rounded-3xl glass p-10 text-center">
           <p className="text-slate-300 font-medium">No forms created yet.</p>
           <p className="text-xs text-slate-400 mt-1">
             Click &ldquo;New Form&rdquo; to build a contact or lead capture form.
@@ -188,7 +188,7 @@ export function FormsView({ settings }: FormsViewProps) {
           {forms.map((form) => (
             <div
               key={form.id}
-              className="rounded-md glass p-5 flex flex-col justify-between gap-4"
+              className="rounded-3xl glass p-5 flex flex-col justify-between gap-4"
             >
               <div>
                 <div className="flex items-start justify-between">
@@ -225,7 +225,7 @@ export function FormsView({ settings }: FormsViewProps) {
 
       {/* Submissions Panel */}
       {activeForm && (
-        <div className="rounded-md glass p-6 space-y-4">
+        <div className="rounded-3xl glass p-6 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-bold text-slate-100">
               Submissions — {activeForm.name}
@@ -268,7 +268,7 @@ export function FormsView({ settings }: FormsViewProps) {
       {/* Create Form Modal */}
       {showCreate && (
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="max-w-lg w-full rounded-md glass-strong p-6 shadow-2xl my-8">
+          <div className="max-w-lg w-full rounded-3xl glass-strong p-6 shadow-2xl my-8">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-lg font-bold text-slate-100">Create Form</h2>
               <button

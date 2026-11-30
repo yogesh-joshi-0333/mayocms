@@ -1,4 +1,4 @@
-import { brandStyle } from '../../shared/contrast';
+import { brandStyle } from '../ui';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { Check, Image as ImageIcon, Loader2, Search, Trash2, Upload, X } from 'lucide-react';
 import type { MediaAsset, SiteBrandingSettings } from '../types';
@@ -224,7 +224,7 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
         </div>
 
         {/* Inspector */}
-        <div className="rounded-md glass p-4 h-fit space-y-4">
+        <div className="rounded-3xl glass p-4 h-fit space-y-4">
           {selected ? (
             <>
               <div className="flex items-center justify-between">
@@ -314,7 +314,7 @@ export function MediaLibraryModal({ open, settings, onClose, onSelect }: MediaLi
 
   return (
     <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto">
-      <div className="max-w-5xl w-full rounded-md glass-strong p-6 shadow-2xl my-8">
+      <div className="max-w-5xl w-full rounded-3xl glass-strong p-6 shadow-2xl my-8">
         <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-800">
           <h2 className="text-lg font-bold text-slate-100">Media Library</h2>
           <button

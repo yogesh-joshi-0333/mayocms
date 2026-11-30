@@ -1,4 +1,4 @@
-import { brandStyle } from '../../shared/contrast';
+import { brandStyle } from '../ui';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Fingerprint, KeyRound, Loader2, Plus, Trash2, Users, X } from 'lucide-react';
 import { TwoFactorCard } from '../components/TwoFactorCard';
@@ -218,7 +218,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
           <Loader2 className="w-6 h-6 animate-spin mr-2" /> Loading users...
         </div>
       ) : (
-        <div className="rounded-md glass overflow-x-auto">
+        <div className="rounded-3xl glass overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-800 text-xs text-slate-400 bg-slate-900">
               <tr>
@@ -278,7 +278,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
 
       {showModal && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-          <div className="max-w-md w-full rounded-md glass-strong p-6 shadow-2xl">
+          <div className="max-w-md w-full rounded-3xl glass-strong p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-lg font-bold text-slate-100">Create New User</h2>
               <button
@@ -378,7 +378,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
       )}
 
       {/* Application Passwords (Basic Auth REST API Tokens) */}
-      <div className="rounded-md glass p-6 space-y-4">
+      <div className="rounded-3xl glass p-6 space-y-4">
         <div className="flex items-center justify-between gap-4">
           <div>
             <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
@@ -476,7 +476,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
       <TwoFactorCard />
 
       {/* Passkeys (WebAuthn) */}
-      <div className="rounded-md glass p-6 space-y-4">
+      <div className="rounded-3xl glass p-6 space-y-4">
         <div>
           <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
             <Fingerprint className="w-4 h-4 text-emerald-400" /> Passkeys (WebAuthn)

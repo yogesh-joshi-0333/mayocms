@@ -76,7 +76,7 @@ export function StepBranding({ formData, onChange, errors }: StepBrandingProps) 
           </div>
         </div>
 
-        <div className="p-4 rounded-md glass flex items-center justify-between">
+        <div className="p-4 rounded-3xl glass flex items-center justify-between">
           <div>
             <p className="text-xs text-slate-400">Preview</p>
             <p className="text-sm font-semibold text-slate-100 mt-0.5">

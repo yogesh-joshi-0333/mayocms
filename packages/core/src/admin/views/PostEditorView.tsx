@@ -1,4 +1,4 @@
-import { brandStyle } from '../../shared/contrast';
+import { brandStyle } from '../ui';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ArrowLeft, Eye, History, Loader2, RotateCcw, Save } from 'lucide-react';
 import { TipTapEditor } from '../editor/TipTapEditor';
@@ -377,7 +377,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-5">
-          <div className="rounded-md glass p-5 space-y-4">
+          <div className="rounded-3xl glass p-5 space-y-4">
             <div>
               <label htmlFor="post-editor-title" className="block text-xs font-medium text-slate-300 mb-1">Title</label>
               <input id="post-editor-title"
@@ -406,7 +406,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
 
         {/* Sidebar Meta + Custom Fields + Revisions */}
         <div className="space-y-5">
-          <div className="rounded-md glass p-5 space-y-4">
+          <div className="rounded-3xl glass p-5 space-y-4">
             <h2 className="text-sm font-semibold text-slate-100">Publishing Details</h2>
             <div>
               <label htmlFor="post-editor-url-slug" className="block text-xs font-medium text-slate-300 mb-1">URL Slug</label>
@@ -498,7 +498,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
           </div>
 
           {(categories.length > 0 || tags.length > 0) && postType.slug === 'post' && (
-            <div className="rounded-md glass p-5 space-y-3">
+            <div className="rounded-3xl glass p-5 space-y-3">
               <h2 className="text-sm font-semibold text-slate-100">Categories & Tags</h2>
               {categories.length > 0 && (
                 <div className="space-y-1.5">
@@ -555,7 +555,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
           )}
 
           {postType.fields.length > 0 && (
-            <div className="rounded-md glass p-5 space-y-3">
+            <div className="rounded-3xl glass p-5 space-y-3">
               <h2 className="text-sm font-semibold text-slate-100">Custom Fields</h2>
               {postType.fields.map((field) => {
                 const grouped = ['multiselect', 'relation', 'repeater'].includes(field.fieldType);
@@ -578,7 +578,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
           )}
 
           {isEditing && (
-            <div className="rounded-md glass p-5 space-y-3">
+            <div className="rounded-3xl glass p-5 space-y-3">
               <h2 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
                 <History className="w-4 h-4 text-blue-400" /> Revision History ({revisions.length})
               </h2>

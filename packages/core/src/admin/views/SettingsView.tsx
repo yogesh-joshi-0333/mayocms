@@ -1,4 +1,4 @@
-import { brandStyle } from '../../shared/contrast';
+import { brandStyle } from '../ui';
 import { useState, type FormEvent } from 'react';
 import { CheckCircle2, Loader2, Palette, Save } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
@@ -109,7 +109,7 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
 
       <form
         onSubmit={(e) => void handleSubmit(e)}
-        className="rounded-md glass p-6 space-y-5"
+        className="rounded-3xl glass p-6 space-y-5"
       >
         {tab === 'general' && (
           <>

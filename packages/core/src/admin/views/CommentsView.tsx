@@ -84,7 +84,7 @@ export function CommentsView() {
           <Loader2 className="w-6 h-6 animate-spin mr-2" /> Loading comments...
         </div>
       ) : items.length === 0 ? (
-        <div className="rounded-md glass p-10 text-center text-slate-400 text-sm">
+        <div className="rounded-3xl glass p-10 text-center text-slate-400 text-sm">
           No comments in this view.
         </div>
       ) : (
@@ -92,7 +92,7 @@ export function CommentsView() {
           {items.map((c) => (
             <div
               key={c.id}
-              className="rounded-md glass p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4"
+              className="rounded-3xl glass p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4"
             >
               <div className="space-y-1">
                 <div className="flex items-center gap-2 flex-wrap">

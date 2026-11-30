@@ -1,4 +1,4 @@
-import { brandStyle } from '../../shared/contrast';
+import { brandStyle } from '../ui';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { FolderTree, Loader2, Plus, Tag, Trash2 } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
@@ -113,7 +113,7 @@ export function TaxonomiesView({ taxonomySlug, settings }: TaxonomiesViewProps) 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <form
           onSubmit={(e) => void handleCreate(e)}
-          className="rounded-md glass p-5 space-y-4 h-fit"
+          className="rounded-3xl glass p-5 space-y-4 h-fit"
         >
           <h2 className="text-base font-bold text-slate-100">
             Add New {isCategory ? 'Category' : 'Tag'}
@@ -161,7 +161,7 @@ export function TaxonomiesView({ taxonomySlug, settings }: TaxonomiesViewProps) 
           </button>
         </form>
 
-        <div className="lg:col-span-2 rounded-md glass overflow-x-auto h-fit">
+        <div className="lg:col-span-2 rounded-3xl glass overflow-x-auto h-fit">
           {loading ? (
             <div className="flex items-center justify-center py-12 text-slate-400">
               <Loader2 className="w-5 h-5 animate-spin mr-2" /> Loading...

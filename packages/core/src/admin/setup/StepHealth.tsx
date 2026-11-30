@@ -65,7 +65,7 @@ export function StepHealth({ health, loading, error, onRetry }: StepHealthProps)
         {checks.map((item) => (
           <div
             key={item.label}
-            className="flex items-start justify-between p-4 rounded-md glass"
+            className="flex items-start justify-between p-4 rounded-3xl glass"
           >
             <div>
               <p className="text-sm font-medium text-slate-100">{item.label}</p>

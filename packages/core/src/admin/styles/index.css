@@ -3,70 +3,63 @@
 @tailwind utilities;
 
 /*
- * Admin colour system: a calm, WordPress-style scheme. Charcoal sidebar, light grey workspace,
- * white panels with grey borders, one blue accent. Every colour is a token; slate-* and the
- * light accent shades used by the views resolve through these variables (see tailwind.config.js).
+ * Admin look: monochrome liquid glass. Light grey page, frosted white cards,
+ * a graphite glass sidebar, black primary actions. Every colour is a token; slate-* and the light
+ * accent shades used by the views resolve through these variables (see tailwind.config.js).
  */
 @layer base {
   :root {
     color-scheme: light;
     --ink-50: 0 0 0;
-    --ink-100: 10 12 14;
-    --ink-200: 29 35 39;
-    --ink-300: 44 51 56;
-    --ink-400: 60 67 74;
-    --ink-500: 100 105 112;
-    --ink-600: 140 143 148;
-    --ink-700: 140 143 148;
-    --ink-800: 220 220 222;
+    --ink-100: 10 10 11;
+    --ink-200: 24 24 27;
+    --ink-300: 39 39 42;
+    --ink-400: 63 63 70;
+    --ink-500: 82 82 91;
+    --ink-600: 142 142 150;
+    --ink-700: 142 142 150;
+    --ink-800: 231 231 234;
     --ink-900: 255 255 255;
     --ink-950: 255 255 255;
-    --blue-200: 10 75 120;
-    --blue-300: 10 75 120;
-    --blue-400: 19 94 150;
-    --emerald-200: 0 92 18;
-    --emerald-300: 0 92 18;
-    --emerald-400: 0 92 18;
-    --red-200: 138 36 36;
-    --red-300: 138 36 36;
-    --red-400: 138 36 36;
-    --amber-200: 92 61 0;
-    --amber-300: 110 74 0;
-    --amber-400: 110 74 0;
-    --purple-200: 75 37 128;
-    --purple-300: 91 47 145;
-    --purple-400: 91 47 145;
-    --sky-200: 10 75 120;
-    --sky-300: 19 94 150;
-    --sky-400: 19 94 150;
-    --page: #ffffff;
-    --panel-border: #c3c4c7;
-    --panel-shadow: 0 1px 1px rgb(0 0 0 / 0.04);
-    --focus-ring: #2271b1;
-    --liquid-base: #f4f7fc;
-    --liquid-1: rgb(114 174 230 / 0.7);
-    --liquid-2: rgb(155 125 224 / 0.5);
-    --liquid-3: rgb(104 222 124 / 0.4);
-    --liquid-4: rgb(255 186 120 / 0.38);
+    --blue-200: 24 24 27;
+    --blue-300: 24 24 27;
+    --blue-400: 24 24 27;
+    --emerald-200: 20 83 45;
+    --emerald-300: 22 101 52;
+    --emerald-400: 22 101 52;
+    --red-200: 127 29 29;
+    --red-300: 153 27 27;
+    --red-400: 153 27 27;
+    --amber-200: 113 63 18;
+    --amber-300: 113 63 18;
+    --amber-400: 113 63 18;
+    --purple-200: 24 24 27;
+    --purple-300: 24 24 27;
+    --purple-400: 24 24 27;
+    --sky-200: 24 24 27;
+    --sky-300: 24 24 27;
+    --sky-400: 24 24 27;
+    --page-top: #f7f7f8;
+    --page-bottom: #e9e9ec;
+    --focus-ring: #18181b;
     --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-    --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
-    --font-ui: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen-Sans, Ubuntu, Cantarell, 'Helvetica Neue', sans-serif;
+    --font-ui: Inter, 'Segoe UI', Roboto, -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
   }
 
   /* Sidebar and other dark chrome: the same class names, dark values. */
   .admin-dark {
     color-scheme: dark;
-    --ink-50: 248 250 252;
-    --ink-100: 240 240 241;
-    --ink-200: 220 220 222;
-    --ink-300: 195 196 199;
-    --ink-400: 167 170 173;
-    --ink-500: 140 143 148;
-    --ink-600: 100 105 112;
-    --ink-700: 60 67 74;
-    --ink-800: 44 51 56;
-    --ink-900: 29 35 39;
-    --ink-950: 16 21 23;
+    --ink-50: 255 255 255;
+    --ink-100: 250 250 250;
+    --ink-200: 244 244 245;
+    --ink-300: 228 228 231;
+    --ink-400: 196 196 204;
+    --ink-500: 161 161 170;
+    --ink-600: 113 113 122;
+    --ink-700: 82 82 91;
+    --ink-800: 63 63 70;
+    --ink-900: 39 39 42;
+    --ink-950: 24 24 27;
     --blue-200: 191 219 254;
     --blue-300: 147 197 253;
     --blue-400: 96 165 250;
@@ -85,8 +78,7 @@
     --sky-200: 186 230 253;
     --sky-300: 125 211 252;
     --sky-400: 56 189 248;
-    --panel-border: #2c3338;
-    --focus-ring: #72aee6;
+    --focus-ring: #ffffff;
   }
 
   html,
@@ -95,26 +87,52 @@
   }
 
   html {
-    background-color: var(--page);
+    background: linear-gradient(180deg, var(--page-top), var(--page-bottom)) fixed;
   }
 
   body {
     font-family: var(--font-ui);
     color: rgb(var(--ink-100));
-    isolation: isolate;
   }
 
-  /* Press feedback on every button. */
-  button {
-    transition: transform 120ms var(--ease-out), background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.015em;
   }
-  button:active:not(:disabled) {
-    transform: scale(0.97);
+  h1 {
+    font-weight: 800;
+  }
+
+  input:not([type='checkbox']):not([type='radio']):not([type='color']),
+  select,
+  textarea {
+    box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.06);
+  }
+  input.bg-transparent {
+    box-shadow: none;
   }
 
   :focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
+  }
+
+  /* Press feedback on every button. */
+  button {
+    transition: transform 120ms var(--ease-out), background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+  }
+  button:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  /* Secondary buttons become white glass pills. */
+  button.bg-slate-800 {
+    background-color: #ffffff;
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.07), 0 6px 14px -8px rgb(0 0 0 / 0.3), inset 0 1px 0 #ffffff;
+  }
+  button.bg-slate-800:hover {
+    background-color: #f4f4f5;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -129,39 +147,25 @@
 }
 
 @layer components {
-  /* Liquid card: soft colour fields that slowly flow inside the card, black text on top. */
+  /* Frosted white card. */
   .glass,
   .glass-strong {
     position: relative;
     isolation: isolate;
-    background-color: var(--liquid-base);
-    background-image:
-      radial-gradient(60% 80% at 0% 0%, var(--liquid-1), transparent 70%),
-      radial-gradient(55% 75% at 100% 10%, var(--liquid-2), transparent 70%),
-      radial-gradient(60% 80% at 90% 100%, var(--liquid-3), transparent 70%),
-      radial-gradient(50% 70% at 10% 95%, var(--liquid-4), transparent 70%);
-    background-size: 160% 160%;
-    background-position: 0% 0%;
-    border: 1px solid rgb(255 255 255 / 0.9);
+    background: linear-gradient(150deg, rgb(255 255 255 / 0.94), rgb(242 242 244 / 0.78));
+    border: 1px solid rgb(255 255 255 / 0.95);
     box-shadow:
-      0 0 0 1px rgb(29 35 39 / 0.08),
-      inset 0 1px 0 rgb(255 255 255 / 0.95),
-      0 10px 28px -16px rgb(29 35 39 / 0.28);
-    animation: liquid-flow 26s var(--ease-in-out) infinite alternate;
+      0 0 0 1px rgb(0 0 0 / 0.045),
+      0 14px 34px -18px rgb(0 0 0 / 0.28),
+      inset 0 1px 0 #ffffff;
+    backdrop-filter: blur(18px) saturate(140%);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
   }
-  /* Neighbouring cards start at different points of the flow so they don't move in lockstep. */
-  .glass:nth-child(2n) { animation-delay: -9s; }
-  .glass:nth-child(3n) { animation-delay: -17s; }
-
-  @keyframes liquid-flow {
-    to { background-position: 100% 100%; }
-  }
-
   .glass-strong {
     box-shadow:
-      0 0 0 1px rgb(29 35 39 / 0.1),
-      inset 0 1px 0 rgb(255 255 255 / 1),
-      0 24px 60px -18px rgb(29 35 39 / 0.35);
+      0 0 0 1px rgb(0 0 0 / 0.06),
+      0 28px 60px -20px rgb(0 0 0 / 0.38),
+      inset 0 1px 0 #ffffff;
   }
 
   /* Specular sheen that follows the pointer (position set by admin/liquid.ts). */
@@ -172,7 +176,7 @@
     z-index: -1;
     border-radius: inherit;
     pointer-events: none;
-    background: radial-gradient(420px circle at var(--mx, 50%) var(--my, -20%), rgb(255 255 255 / 0.65), transparent 45%);
+    background: radial-gradient(420px circle at var(--mx, 50%) var(--my, -20%), rgb(255 255 255 / 0.9), transparent 45%);
     opacity: 0;
     transition: opacity 200ms ease;
   }
@@ -182,24 +186,23 @@
     }
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .glass,
-    .glass-strong {
-      animation: none;
-    }
+  /* Graphite glass sidebar. */
+  .glass-dark {
+    background: linear-gradient(165deg, #4a4a4f 0%, #222225 42%, #2d2d31 100%);
+    box-shadow: inset -1px 0 0 rgb(255 255 255 / 0.08), 10px 0 34px -20px rgb(0 0 0 / 0.6);
   }
 
-  /* Charcoal glass sidebar. */
-  .glass-dark {
-    background-color: rgb(29 35 39 / 0.88);
-    box-shadow: inset -1px 0 0 rgb(255 255 255 / 0.06), 8px 0 30px -18px rgb(0 0 0 / 0.5);
-    backdrop-filter: blur(24px) saturate(160%);
-    -webkit-backdrop-filter: blur(24px) saturate(160%);
+  /* Active sidebar item: a lighter glass pill. */
+  .nav-active {
+    color: #ffffff;
+    background-color: rgb(255 255 255 / 0.16);
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 0.14), inset 0 1px 0 rgb(255 255 255 / 0.25), 0 6px 16px -8px rgb(0 0 0 / 0.6);
   }
 
   @supports not (backdrop-filter: blur(1px)) {
-    .glass-dark {
-      background-color: #1d2327;
+    .glass,
+    .glass-strong {
+      background-color: #ffffff;
     }
   }
 
@@ -216,15 +219,6 @@
     from {
       opacity: 0;
       transform: translateY(6px);
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .page-enter > * > * {
-      animation-name: page-fade;
-    }
-    @keyframes page-fade {
-      from { opacity: 0; }
     }
   }
 }

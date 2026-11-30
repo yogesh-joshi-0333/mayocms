@@ -1,4 +1,4 @@
-import { brandStyle } from '../../shared/contrast';
+import { brandStyle } from '../ui';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowDown, ArrowUp, Check, Layers, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { fieldOptions } from '../components/CustomFieldInput';
@@ -212,13 +212,13 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
       {notice && <div role="status" className="p-3.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">{notice}</div>}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <nav aria-label="Post types" className="rounded-md glass p-4 space-y-2 h-fit">
+        <nav aria-label="Post types" className="rounded-3xl glass p-4 space-y-2 h-fit">
           <h2 className="text-xs font-semibold text-slate-400 px-2 pb-1">Registered Post Types</h2>
           {postTypes.map((cpt) => {
             const isSelected = activeType?.id === cpt.id;
             const isBuiltin = cpt.slug === 'post' || cpt.slug === 'page';
             return (
-              <div key={cpt.id} className={`flex items-center gap-2 p-1 rounded-md border transition ${isSelected ? 'border-blue-500/60 bg-blue-500/10' : 'border-slate-800/80 bg-slate-950/40 hover:border-slate-700'}`}>
+              <div key={cpt.id} className={`flex items-center gap-2 p-1 rounded-md border transition ${isSelected ? 'border-slate-600 bg-white shadow-sm' : 'border-slate-800/80 bg-slate-950/40 hover:border-slate-700'}`}>
                 <button type="button" aria-current={isSelected ? 'true' : undefined} onClick={() => setSelectedSlug(cpt.slug)} className="flex-1 min-w-0 text-left p-2">
                   <span className="block text-sm font-semibold text-slate-100 truncate">
                     {cpt.pluralName} {isBuiltin && <span className="text-[11px] font-normal text-slate-400">(built-in)</span>}
@@ -240,7 +240,7 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
         <div className="lg:col-span-2 space-y-6">
           {activeType && typeDraft && (
             <>
-              <section aria-labelledby="type-settings" className="rounded-md glass p-6 space-y-4">
+              <section aria-labelledby="type-settings" className="rounded-3xl glass p-6 space-y-4">
                 <div>
                   <h2 id="type-settings" className="text-lg font-bold text-slate-100">{activeType.pluralName}: settings</h2>
                   <p className="text-xs text-slate-400 mt-0.5">
@@ -277,7 +277,7 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
                 </div>
               </section>
 
-              <section aria-labelledby="type-fields" className="rounded-md glass p-6">
+              <section aria-labelledby="type-fields" className="rounded-3xl glass p-6">
                 <h2 id="type-fields" className="text-lg font-bold text-slate-100 border-b border-slate-800 pb-4 mb-4">Custom fields</h2>
                 {activeType.fields.length === 0 ? (
                   <p className="text-sm text-slate-400 py-2">No custom fields yet. Add one below.</p>
@@ -340,7 +340,7 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
                 )}
               </section>
 
-              <form onSubmit={(e) => void handleAddField(e)} className="rounded-md glass p-6 space-y-4">
+              <form onSubmit={(e) => void handleAddField(e)} className="rounded-3xl glass p-6 space-y-4">
                 <h3 className="text-base font-semibold text-slate-100">Add a field to {activeType.pluralName}</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
@@ -404,7 +404,7 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
 
       {showNewTypeModal && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-          <div role="dialog" aria-modal="true" aria-labelledby="new-type-title" className="max-w-md w-full rounded-md glass-strong p-6 shadow-2xl">
+          <div role="dialog" aria-modal="true" aria-labelledby="new-type-title" className="max-w-md w-full rounded-3xl glass-strong p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-4">
               <h2 id="new-type-title" className="text-lg font-bold text-slate-100">New post type</h2>
               <button type="button" aria-label="Close" onClick={() => setShowNewTypeModal(false)} className="text-slate-400 hover:text-slate-50">

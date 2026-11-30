@@ -1,4 +1,4 @@
-import { brandStyle } from '../../shared/contrast';
+import { brandStyle } from '../ui';
 import { useState, type FormEvent } from 'react';
 import { ArrowRight, Fingerprint, Loader2, Lock } from 'lucide-react';
 import type { AdminUser, SiteBrandingSettings } from '../types';
@@ -73,7 +73,7 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
 
   return (
     <div className="min-h-screen flex items-center justify-center p-4">
-      <div className="max-w-md w-full rounded-md glass-strong p-8 shadow-2xl">
+      <div className="max-w-md w-full rounded-3xl glass-strong p-8 shadow-2xl">
         <div className="text-center mb-6">
           {settings.logoUrl ? (
             <img

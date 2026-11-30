@@ -1,4 +1,4 @@
-import { brandStyle } from '../../shared/contrast';
+import { brandStyle } from '../ui';
 import { dropBefore, moveItem, setParent, treeOrder } from '../../shared/menu-tree';
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, GripVertical, Loader2, Menu as MenuIcon, Plus, Save, Trash2 } from 'lucide-react';
@@ -182,7 +182,7 @@ export function MenusView({ settings }: MenusViewProps) {
       {loading ? (
         <Loader2 className="w-6 h-6 animate-spin text-slate-400" />
       ) : activeMenu ? (
-        <div className="rounded-md glass p-6 space-y-5">
+        <div className="rounded-3xl glass p-6 space-y-5">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label htmlFor="menus-menu-name" className="block text-xs font-medium text-slate-300 mb-1">Menu Name</label>

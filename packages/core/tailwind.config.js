@@ -12,6 +12,8 @@ export default {
   content: ['./src/admin/**/*.{html,ts,tsx}'],
   theme: {
     extend: {
+      // Soft, rounded glass: `rounded` = controls and pills, `rounded-md` = rows, `rounded-3xl` = cards.
+      borderRadius: { DEFAULT: '0.75rem', md: '1rem' },
       colors: {
         slate: Object.fromEntries(shades.map((s) => [s, tokenColor('ink', s)])),
         ...Object.fromEntries(
