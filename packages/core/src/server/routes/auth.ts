@@ -18,6 +18,7 @@ import {
   getSessionCookieName,
   getSessionTtlMs,
   loginWithCredentials,
+  resolveSession,
   revokeSession,
 } from '../services/auth/auth-service.js';
 import {
@@ -295,8 +296,10 @@ export function authRouter(): Router {
 
     if (token) {
       const { db } = getDatabase(getDbPath());
+      // Never hand session tokens to plugins; expose who logged out instead.
+      const session = await resolveSession(db, token);
       await revokeSession(db, token);
-      void pluginEngine.hooks.emit('wp_logout', { sessionId: token });
+      void pluginEngine.hooks.emit('wp_logout', { userId: session?.user.id ?? null });
     }
 
     res.clearCookie(cookieName, { path: '/' });
