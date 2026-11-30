@@ -5,6 +5,7 @@
  * Commands:
  *   - migrate
  *   - user:reset-password <username> <newPassword>
+ *   - user:reset-2fa <username>
  *   - scaffold:theme <slug>
  *   - scaffold:plugin <slug>
  */
@@ -19,6 +20,7 @@ import { runMigrations } from './db/migrate.js';
 import { customFieldDefinitions, customPostTypes, users } from './db/schema.js';
 import { startServer } from './server.js';
 import { hashPassword } from './services/auth/password.js';
+import { disableTotp } from './services/auth/totp-service.js';
 import {
   createDatabaseBackup,
   getBackupsDir,
@@ -52,6 +54,7 @@ export async function runCli(
       '  migrate                                       Run pending SQLite migrations',
       '  user:create <login> <email> [--role=<role>]   Create user with generated password',
       '  user:reset-password <username> <newPassword>  Reset a user password',
+      '  user:reset-2fa <username>                     Turn off two-factor login (lost phone)',
       '  scaffold:theme <slug>                         Create a new theme starter',
       '  scaffold:plugin <slug>                        Create a new plugin starter',
       '  generate:types                                Generate TS types for custom post types',
@@ -113,6 +116,16 @@ export async function runCli(
       .set({ passwordHash, updatedAt: new Date().toISOString() })
       .where(eq(users.id, user.id)));
     return `Password reset for user '${username}'.`;
+  }
+
+  if (command === 'user:reset-2fa') {
+    const [username] = args;
+    if (!username) throw new Error('Usage: user:reset-2fa <username>');
+    const { db } = getDatabase(dbPath);
+    const user = await execGet(db.select().from(users).where(eq(users.username, username)));
+    if (!user) throw new Error(`User '${username}' not found.`);
+    await disableTotp(db, user.id);
+    return `Two-factor authentication turned off for user '${username}'. They can sign in with their password and set it up again.`;
   }
 
   if (command === 'scaffold:theme') {

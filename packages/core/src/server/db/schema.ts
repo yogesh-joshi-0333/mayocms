@@ -563,3 +563,19 @@ export const passwordResetTokens = sqliteTable(
   },
   (table) => [index('idx_password_reset_user').on(table.userId)]
 );
+
+// -----------------------------------------------------------------------------
+// Two-factor authentication (TOTP, RFC 6238); see services/auth/totp-service.ts
+// -----------------------------------------------------------------------------
+
+export const userTotp = sqliteTable('user_totp', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  secret: text('secret').notNull(), // base32; pending until enabled
+  enabled: integer('enabled', { mode: 'boolean' }).notNull().default(false),
+  lastUsedStep: integer('last_used_step').notNull().default(0), // replay protection
+  createdAt: text('created_at')
+    .notNull()
+    .default(sql`CURRENT_TIMESTAMP`),
+});

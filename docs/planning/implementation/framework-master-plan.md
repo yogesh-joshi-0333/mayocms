@@ -50,7 +50,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | C16 | **Draft preview** on the real theme (signed, short-lived preview links) | P1 | ✅ |
 | C17 | Live theme customiser preview (colours, logo, menus) | P2 | ❌ |
 | C18 | Media editing (crop, focal point), bulk actions | P2 | ❌ |
-| C19 | Two-factor auth (TOTP) in addition to passkeys | P1 | ❌ |
+| C19 | Two-factor auth (TOTP) in addition to passkeys | P1 | ✅ |
 | C20 | User self-registration toggle, profile page | P2 | ❌ |
 | C21 | Redirects manager (301/302) | P2 | ❌ |
 | C22 | Scheduled publishing | — | ✅ |

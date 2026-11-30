@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Fingerprint, KeyRound, Loader2, Plus, Trash2, Users, X } from 'lucide-react';
+import { TwoFactorCard } from '../components/TwoFactorCard';
 import type { AdminUser, ManagedUser, RoleOption, SiteBrandingSettings } from '../types';
 
 interface AppPasswordItem {
@@ -470,6 +471,8 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
           </div>
         )}
       </div>
+
+      <TwoFactorCard />
 
       {/* Passkeys (WebAuthn) */}
       <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 space-y-4">

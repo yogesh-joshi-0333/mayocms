@@ -464,3 +464,24 @@ Shared log for every agent (human or AI) working on Mayo.
 ### Open / next
 - PostgreSQL end-to-end (F11) is now unblocked (B9 done); 3 raw SQLite calls (FTS5 search, backup probe) need dialect versions then.
 - Small items: C19 TOTP, `@vitejs/plugin-react` 6 (Vite deprecation warnings).
+
+---
+
+## 2026-11-30 — branch `feat/c19-totp` (master plan C19)
+
+### What was done
+- **Two-factor login (TOTP, RFC 6238)** with no new dependencies: `services/auth/totp-service.ts` (base32, HOTP/TOTP, ±1 step drift, replay protection via `last_used_step`, bounded in-memory login tickets: 5 min, single use, 5 attempts).
+- New table `user_totp` (migration `0012`, hash-locked; pg-schema parity).
+- `auth-service.ts`: `loginWithCredentials` split into `verifyCredentials` + `createUserSession`; password login returns `{ mfaRequired, mfaTicket }` (no cookie) when 2FA is on.
+- Routes: `POST /auth/login/totp`, `GET /auth/totp`, `POST /auth/totp/setup|enable|disable` (disable needs the current password; all rate limited). CLI `user:reset-2fa <username>`.
+- Admin: code step on the login screen; "Two-factor login" card on the Users screen (setup key + otpauth link, confirm code, turn off).
+
+### Verified by
+- RFC 6238 SHA-1 test vectors pass (unit test).
+- Integration: enrol only after a valid code; login needs a code; no cookie before it; wrong code, replay and single-use ticket rejected; ticket burnt after 5 wrong codes; disable needs the password; CLI reset.
+- Browser: password → code step → valid code → `/admin`; Users screen shows "Two-factor login is on".
+- Node 26: lint 0 errors, typecheck 0 errors, `npm test` **47 files / 132 tests** ✅.
+
+### Open / next
+- No QR code image (would need a library); users type the setup key or open the otpauth link. Recovery codes not added (CLI reset instead).
+- TOTP secrets are stored unencrypted (noted as a shortcut in the service).

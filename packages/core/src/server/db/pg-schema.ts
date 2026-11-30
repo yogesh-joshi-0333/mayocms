@@ -379,3 +379,13 @@ export const pgPasswordResetTokens = pgTable(
   },
   (table) => [index('idx_password_reset_user').on(table.userId)]
 );
+
+export const pgUserTotp = pgTable('user_totp', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => pgUsers.id, { onDelete: 'cascade' }),
+  secret: text('secret').notNull(),
+  enabled: boolean('enabled').notNull().default(false),
+  lastUsedStep: integer('last_used_step').notNull().default(0),
+  createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});

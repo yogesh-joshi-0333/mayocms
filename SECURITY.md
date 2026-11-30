@@ -27,6 +27,7 @@ Node.js's built-in Permission Model is explicitly documented by Node.js as a def
 
 - Passwords are hashed with Argon2id; session tokens are stored as SHA-256 hashes.
 - Passkey (WebAuthn) login verifies the challenge, `origin` (from `PASSKEY_ORIGINS` or `SITE_URL`, never the request `Host`), the relying-party id hash, the user-present flag, the signature and a strictly increasing sign counter. Pending challenges are capped in memory.
+- Optional two-factor login (TOTP authenticator apps, RFC 6238): enabled only after a valid code, codes can't be replayed, the second step uses a 5-minute single-use ticket with at most 5 attempts, and turning it off needs the current password. Passkey and application-password sign-ins skip it. Lost phone: `npm run cli -- user:reset-2fa <username>`.
 - Cookie-authenticated writes are protected by an Origin/Referer/`Sec-Fetch-Site` CSRF guard.
 
 ## Rate Limits and Reverse Proxies
