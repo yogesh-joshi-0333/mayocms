@@ -14,6 +14,7 @@ import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { getDatabase } from './db/client.js';
+import { execAll, execGet, execRun } from './db/async-adapter.js';
 import { runMigrations } from './db/migrate.js';
 import { customFieldDefinitions, customPostTypes, users } from './db/schema.js';
 import { startServer } from './server.js';
@@ -82,7 +83,7 @@ export async function runCli(
     const passwordHash = await hashPassword(generatedPassword);
     const { db } = getDatabase(dbPath);
     const nowIso = new Date().toISOString();
-    db.insert(users)
+    await execRun(db.insert(users)
       .values({
         id: randomUUID(),
         username: login.trim(),
@@ -93,8 +94,7 @@ export async function runCli(
         status: 'active',
         createdAt: nowIso,
         updatedAt: nowIso,
-      })
-      .run();
+      }));
     return `Created user '${login.trim()}' (${roleId}). Generated password: ${generatedPassword}`;
   }
 
@@ -104,15 +104,14 @@ export async function runCli(
       throw new Error('Usage: user:reset-password <username> <newPassword (min 8 chars)>');
     }
     const { db } = getDatabase(dbPath);
-    const user = db.select().from(users).where(eq(users.username, username)).get();
+    const user = await execGet(db.select().from(users).where(eq(users.username, username)));
     if (!user) {
       throw new Error(`User '${username}' not found.`);
     }
     const passwordHash = await hashPassword(newPassword);
-    db.update(users)
+    await execRun(db.update(users)
       .set({ passwordHash, updatedAt: new Date().toISOString() })
-      .where(eq(users.id, user.id))
-      .run();
+      .where(eq(users.id, user.id)));
     return `Password reset for user '${username}'.`;
   }
 
@@ -182,8 +181,8 @@ export async function runCli(
 
   if (command === 'generate:types') {
     const { db } = getDatabase(dbPath);
-    const cpts = db.select().from(customPostTypes).all();
-    const fields = db.select().from(customFieldDefinitions).all();
+    const cpts = await execAll(db.select().from(customPostTypes));
+    const fields = await execAll(db.select().from(customFieldDefinitions));
     const fieldMap = new Map<string, typeof fields>();
     for (const f of fields) {
       const list = fieldMap.get(f.postTypeId) ?? [];

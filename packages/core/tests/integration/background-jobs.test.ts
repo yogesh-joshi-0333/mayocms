@@ -143,8 +143,8 @@ describe('Feature 2: Background Job Infrastructure', () => {
       })
       .run();
 
-    enqueueJob(db, { type: 'post:publish-due', payload: {} });
-    enqueueJob(db, { type: 'media:generate-variants', payload: { mediaId, uploadsDir } });
+    await enqueueJob(db, { type: 'post:publish-due', payload: {} });
+    await enqueueJob(db, { type: 'media:generate-variants', payload: { mediaId, uploadsDir } });
 
     const procRes = await fetch(`${baseUrl}/api/v1/tools/jobs/process`, {
       method: 'POST',
@@ -172,7 +172,7 @@ describe('Feature 2: Background Job Infrastructure', () => {
       if (shouldFail) throw new Error('Simulated transient failure');
     });
 
-    const job = enqueueJob(db, { type: 'test:flaky', payload: { n: 1 }, maxAttempts: 2 });
+    const job = await enqueueJob(db, { type: 'test:flaky', payload: { n: 1 }, maxAttempts: 2 });
 
     // Attempt 1 -> failed
     const first = await processNextJob(db);
@@ -198,7 +198,7 @@ describe('Feature 2: Background Job Infrastructure', () => {
     const drained = await drainJobQueue(db);
     expect(drained).toBe(1);
 
-    const jobsList = listJobs(db, { type: 'test:flaky' });
+    const jobsList = await listJobs(db, { type: 'test:flaky' });
     expect(jobsList[0]?.status).toBe('completed');
   });
 });

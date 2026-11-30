@@ -65,9 +65,9 @@ function handleFormError(err: unknown, res: Response, next: NextFunction): void 
 export function createFormsRouter(): Router {
   const router = Router();
 
-  router.get('/', requirePermission('posts:read'), (_req: Request, res: Response) => {
+  router.get('/', requirePermission('posts:read'), async (_req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    const items = listForms(db);
+    const items = await listForms(db);
     res.status(200).json({
       success: true,
       data: { items },
@@ -75,9 +75,9 @@ export function createFormsRouter(): Router {
     });
   });
 
-  router.get('/:idOrSlug', (req: Request, res: Response) => {
+  router.get('/:idOrSlug', async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    const form = getFormByIdOrSlug(db, String(req.params.idOrSlug));
+    const form = await getFormByIdOrSlug(db, String(req.params.idOrSlug));
     if (!form) {
       res.status(404).json({
         success: false,
@@ -96,7 +96,7 @@ export function createFormsRouter(): Router {
   router.post(
     '/',
     requirePermission('posts:create'),
-    (req: Request, res: Response, next: NextFunction) => {
+    async (req: Request, res: Response, next: NextFunction) => {
       const parsed = CreateFormSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({
@@ -117,7 +117,7 @@ export function createFormsRouter(): Router {
 
       try {
         const { db } = getDatabase(getDbPath());
-        const form = createForm(db, parsed.data);
+        const form = await createForm(db, parsed.data);
         res.status(201).json({
           success: true,
           data: { form },
@@ -129,11 +129,11 @@ export function createFormsRouter(): Router {
     }
   );
 
-  router.delete('/:id', requirePermission('posts:delete'), (req: Request, res: Response, next: NextFunction) => {
+  router.delete('/:id', requirePermission('posts:delete'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { db } = getDatabase(getDbPath());
       const id = String(req.params.id);
-      deleteForm(db, id);
+      await deleteForm(db, id);
       res.status(200).json({
         success: true,
         data: { deletedId: id },
@@ -144,9 +144,9 @@ export function createFormsRouter(): Router {
     }
   });
 
-  router.get('/:id/submissions', requirePermission('posts:read'), (req: Request, res: Response) => {
+  router.get('/:id/submissions', requirePermission('posts:read'), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    const items = listFormSubmissions(db, String(req.params.id));
+    const items = await listFormSubmissions(db, String(req.params.id));
     res.status(200).json({
       success: true,
       data: { items },

@@ -63,7 +63,7 @@ describe('Feature 4: Gutenberg / WXR Migration Compatibility', () => {
     expect(classic.map((n) => n.type)).toEqual(['heading', 'paragraph', 'bulletList']);
   });
 
-  it('preserves structured Gutenberg blocks when importing WXR XML', () => {
+  it('preserves structured Gutenberg blocks when importing WXR XML', async () => {
     const { db, close } = createDatabase(':memory:');
     try {
       runMigrations(db);
@@ -106,7 +106,7 @@ describe('Feature 4: Gutenberg / WXR Migration Compatibility', () => {
   </channel>
 </rss>`;
 
-      const report = importWxrXml(db, wxr, 'u1');
+      const report = await importWxrXml(db, wxr, 'u1');
       expect(report.importedPosts).toBe(1);
 
       const post = db.select().from(posts).where(eq(posts.slug, 'gutenberg-post')).get();
