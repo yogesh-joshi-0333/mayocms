@@ -24,6 +24,7 @@ import {
 } from '../services/auth/app-passwords.js';
 import {
   createPasskeyChallenge,
+  getPasskeyRelyingParty,
   deletePasskey,
   listUserPasskeys,
   registerPasskeyCredential,
@@ -320,7 +321,7 @@ export function authRouter(): Router {
       success: true,
       data: {
         challenge,
-        rp: { name: 'Mayo', id: req.hostname },
+        rp: { name: 'Mayo', id: getPasskeyRelyingParty().rpId },
         user: {
           id: Buffer.from(u.id).toString('base64url'),
           name: u.username,
@@ -400,7 +401,7 @@ export function authRouter(): Router {
     const challenge = createPasskeyChallenge();
     res.status(200).json({
       success: true,
-      data: { challenge, rpId: req.hostname, timeout: 60000 },
+      data: { challenge, rpId: getPasskeyRelyingParty().rpId, timeout: 60000 },
       meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
     });
   });

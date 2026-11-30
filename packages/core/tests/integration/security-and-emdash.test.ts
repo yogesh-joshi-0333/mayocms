@@ -272,33 +272,62 @@ describe('Phase 10: Plugin/Theme Security Sandbox + EmDash Features (MCP, FTS5, 
     });
     expect(regVerifyRes.status).toBe(201);
 
-    // Login via Passkey
-    const loginOptRes = await fetch(`${baseUrl}/api/v1/auth/passkeys/login/options`, {
-      method: 'POST',
-    });
-    const loginOpt = (await loginOptRes.json()) as { data: { challenge: string } };
+    // Login via Passkey (real WebAuthn authenticatorData: rpIdHash | flags | signCount)
+    process.env.PASSKEY_ORIGINS = baseUrl;
+    const rpId = new URL(baseUrl).hostname;
+    const authData = (opts: { rpId?: string; flags?: number; counter: number }) => {
+      const buf = Buffer.alloc(37);
+      createHash('sha256').update(opts.rpId ?? rpId).digest().copy(buf, 0);
+      buf[32] = opts.flags ?? 0x05; // UP + UV
+      buf.writeUInt32BE(opts.counter, 33);
+      return buf;
+    };
+    const attemptLogin = async (opts: { origin?: string; rpId?: string; flags?: number; counter: number }) => {
+      const optRes = await fetch(`${baseUrl}/api/v1/auth/passkeys/login/options`, { method: 'POST' });
+      const opt = (await optRes.json()) as { data: { challenge: string; rpId: string } };
+      expect(opt.data.rpId).toBe(rpId);
+      const clientDataBuf = Buffer.from(
+        JSON.stringify({ type: 'webauthn.get', challenge: opt.data.challenge, origin: opts.origin ?? baseUrl })
+      );
+      const authenticatorDataBuf = authData(opts);
+      const clientDataHash = createHash('sha256').update(clientDataBuf).digest();
+      const signature = sign('sha256', Buffer.concat([authenticatorDataBuf, clientDataHash]), privateKey);
+      return fetch(`${baseUrl}/api/v1/auth/passkeys/login/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          credentialId,
+          clientDataJSON: clientDataBuf.toString('base64url'),
+          authenticatorData: authenticatorDataBuf.toString('base64url'),
+          signature: signature.toString('base64url'),
+        }),
+      });
+    };
 
-    const clientDataBuf = Buffer.from(
-      JSON.stringify({ type: 'webauthn.get', challenge: loginOpt.data.challenge, origin: baseUrl })
-    );
-    const authenticatorDataBuf = Buffer.alloc(37, 1);
-    const clientDataHash = createHash('sha256').update(clientDataBuf).digest();
-    const signedData = Buffer.concat([authenticatorDataBuf, clientDataHash]);
-    const signature = sign('sha256', signedData, privateKey);
+    try {
+      // Rejections: phishing origin, wrong relying party, no user presence
+      const badOrigin = await attemptLogin({ origin: 'https://evil.example', counter: 1 });
+      expect(badOrigin.status).toBe(401);
+      expect(((await badOrigin.json()) as { error: { code: string } }).error.code).toBe('INVALID_ORIGIN');
+      const badRp = await attemptLogin({ rpId: 'evil.example', counter: 1 });
+      expect(((await badRp.json()) as { error: { code: string } }).error.code).toBe('INVALID_RP_ID');
+      const noUp = await attemptLogin({ flags: 0x04, counter: 1 });
+      expect(((await noUp.json()) as { error: { code: string } }).error.code).toBe('USER_NOT_PRESENT');
 
-    const loginVerifyRes = await fetch(`${baseUrl}/api/v1/auth/passkeys/login/verify`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        credentialId,
-        clientDataJSON: clientDataBuf.toString('base64url'),
-        authenticatorData: authenticatorDataBuf.toString('base64url'),
-        signature: signature.toString('base64url'),
-      }),
-    });
-    expect(loginVerifyRes.status).toBe(200);
-    const passkeyCookie = extractCookie(loginVerifyRes.headers.get('set-cookie'));
-    expect(passkeyCookie).toContain('mayo_session=');
+      // Success
+      const loginVerifyRes = await attemptLogin({ counter: 5 });
+      expect(loginVerifyRes.status).toBe(200);
+      const passkeyCookie = extractCookie(loginVerifyRes.headers.get('set-cookie'));
+      expect(passkeyCookie).toContain('mayo_session=');
+
+      // Replayed / cloned authenticator: counter must strictly increase
+      const replay = await attemptLogin({ counter: 5 });
+      expect(((await replay.json()) as { error: { code: string } }).error.code).toBe('PASSKEY_COUNTER');
+      const next = await attemptLogin({ counter: 6 });
+      expect(next.status).toBe(200);
+    } finally {
+      delete process.env.PASSKEY_ORIGINS;
+    }
   });
 
   it('generates TypeScript definitions via CLI generate:types', async () => {
