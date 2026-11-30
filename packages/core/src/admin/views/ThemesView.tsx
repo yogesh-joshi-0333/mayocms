@@ -85,6 +85,16 @@ export function ThemesView({ settings }: ThemesViewProps) {
   };
 
   const handleActivate = async (slug: string) => {
+    const theme = items.find((t) => t.slug === slug);
+    if (
+      theme?.type === 'astro-ssr' &&
+      !window.confirm(
+        `"${theme.name}" runs its own server code inside Mayo, outside the plugin sandbox. ` +
+          'It can read and change all site data. Only activate themes from sources you trust. Activate it?'
+      )
+    ) {
+      return;
+    }
     setError(null);
     const res = await fetch(`/api/v1/themes/${slug}/activate`, { method: 'POST' });
     const json = (await res.json()) as { success: boolean; error?: { message: string } };
@@ -176,7 +186,15 @@ export function ThemesView({ settings }: ThemesViewProps) {
                 <p className="text-[11px] text-slate-500 mt-2 font-mono">
                   slug: {theme.slug} • type: {theme.type} • folder: themes/{theme.slug}/ • by {theme.author}
                 </p>
-                <div className="mt-2">
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {theme.type === 'astro-ssr' && (
+                    <span
+                      className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded bg-red-500/15 text-red-300 border border-red-500/30"
+                      title="This theme runs server code in the main Mayo process, without the plugin sandbox."
+                    >
+                      <ShieldAlert className="w-3 h-3" aria-hidden="true" /> Runs server code (not sandboxed)
+                    </span>
+                  )}
                   {theme.security?.status === 'warning' ? (
                     <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
                       <ShieldAlert className="w-3 h-3" /> Security Warning ({theme.security.findings.length})

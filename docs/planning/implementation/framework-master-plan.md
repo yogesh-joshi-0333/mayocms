@@ -22,7 +22,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | B8 | Docs honesty: PostgreSQL = foundation only; single instance only | P0 | ✅ |
 | B9 | Finish Phase 2 async data layer (167 sync DB calls in 22 files) | P1 | ✅ (167 → 3 intentional raw `better-sqlite3` calls) |
 | B10 | Multi-instance safety: shared rate limits, cache, challenges, job/backup leader election | P2 | ❌ |
-| B11 | Document that `astro-ssr` themes run unsandboxed; warn on upload | P1 | 🟡 (documented; upload warning in UI still to do) |
+| B11 | Document that `astro-ssr` themes run unsandboxed; warn on upload | P1 | ✅ (SECURITY.md + admin: 'Runs server code (not sandboxed)' badge and confirm before activating) |
 | B12 | Marketplace package signing (ed25519 publisher + registry keys) | P2 | ❌ |
 | B13 | Clear setup error when native modules were built for another Node version (`ERR_DLOPEN_FAILED` → "run `npm rebuild`") | P1 | ✅ |
 | B15 | `wp_logout` hook leaked the session token to plugins (now `{ userId }`) | P0 | ✅ |
@@ -116,6 +116,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 |---|---|---|---|
 | W1 | PR-only merges to `main`, CI required, one review; branch protection | P0 | ❌ (branch protection needs GitHub Pro for private repos, or a public repo) |
 | W2 | CI: add `lint` and `npm audit --omit=dev --audit-level=critical` | P0 | ✅ |
+| W10 | CI lint blocks missing `await`s (type-aware `no-floating-promises`, `no-misused-promises`, `await-thenable` on server code) | P1 | ✅ |
 | W3 | CI: coverage gate; PostgreSQL service job (with F11) | P1 | ❌ |
 | W4 | `AGENT_LOG.md`: remove duplicated sections; add "Verified by" line | P0 | ✅ |
 | W5 | No AI `Co-Authored-By` trailers (agent config) + decide on rewriting history | P0 | 🧭 |
