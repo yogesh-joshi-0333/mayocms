@@ -4,7 +4,7 @@ An open-source, WordPress-style CMS built with Express 5, Astro 7 SSR, React, an
 
 ## Quick Start
 
-> Mayo is in pre-release and not yet published to npm. Run it from a clone:
+> Mayo is in pre-release and not yet published to npm. Run it from a clone with **Node.js 26** (check with `node -v`; with nvm: `nvm use 26`):
 
 ```bash
 git clone https://github.com/yogesh-joshi-0333/mayocms.git

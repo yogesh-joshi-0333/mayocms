@@ -8,8 +8,11 @@
     "node": ">=26.13.0 <27"
   },
   "scripts": {
+    "predev": "node scripts/check-node.cjs",
     "dev": "npm --workspace=packages/core run dev",
+    "prebuild": "node scripts/check-node.cjs",
     "build": "npm --workspace=packages/core run build",
+    "prestart": "node scripts/check-node.cjs",
     "start": "npm --workspace=packages/core run start",
     "cli": "npm --workspace=packages/core run cli",
     "typecheck": "npm --workspace=packages/core run typecheck",
