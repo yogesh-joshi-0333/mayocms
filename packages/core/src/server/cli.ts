@@ -19,6 +19,7 @@ import { execAll, execGet, execRun } from './db/async-adapter.js';
 import { runMigrations } from './db/migrate.js';
 import { customFieldDefinitions, customPostTypes, users } from './db/schema.js';
 import { startServer } from './server.js';
+import { parsePort } from './listen.js';
 import { hashPassword } from './services/auth/password.js';
 import { disableTotp } from './services/auth/totp-service.js';
 import {
@@ -75,6 +76,7 @@ export async function runCli(
       'mayo CLI',
       'Commands:',
       '  start                                         Run pending migrations and start server',
+      '  start [--port <n>]                            Start the server (asks for another port if it is busy)',
       '  migrate                                       Run pending SQLite migrations',
       '  user:create <login> <email> [--role=<role>]   Create user with generated password',
       '  user:reset-password <username> <newPassword>  Reset a user password',
@@ -86,6 +88,14 @@ export async function runCli(
   }
 
   if (command === 'start') {
+    // mayo start --port 5000  (or --port=5000): overrides PORT for this run.
+    const portIdx = args.findIndex((a) => a === '--port' || a.startsWith('--port='));
+    if (portIdx >= 0) {
+      const raw = args[portIdx]!.includes('=') ? args[portIdx]!.split('=')[1] : args[portIdx + 1];
+      const port = parsePort(raw ?? '');
+      if (port === null) throw new Error(`Invalid port "${raw ?? ''}". Use a number from 1 to 65535, e.g. mayo start --port 5000`);
+      process.env.PORT = String(port);
+    }
     if (options.baseDir) process.env.MAYO_SITE_DIR = options.baseDir;
     if (options.dbPath) process.env.DATABASE_PATH = options.dbPath;
     await startServer();

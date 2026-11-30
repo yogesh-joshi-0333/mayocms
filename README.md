@@ -15,6 +15,8 @@ npm start
 ```
 
 Then open `http://localhost:4444/setup` to complete the visual setup wizard.
+To use another port: `npm start -- --port 5000` (or set `PORT` in `.env`). If the port is busy, Mayo asks you for another one when started from a terminal.
+
 Site data (SQLite database, uploads, uploaded themes and plugins) is stored in `site/` at the repo root, which git ignores. Set `MAYO_SITE_DIR` to use another folder. (Older versions used `packages/core/data` and `packages/core/uploads`; Mayo prints a warning if it finds data there, and you can move those folders into `site/`.)
 
 Works on Windows, macOS and Linux (CI runs on all three).

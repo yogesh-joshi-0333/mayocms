@@ -1,0 +1,75 @@
+/**
+ * @module services/system/system-info.ts
+ * @description Installed Mayo version, health details and the "is there a newer Mayo?" check.
+ */
+
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { count, eq, sql } from 'drizzle-orm';
+import { PACKAGE_DIR } from '../../config/paths.js';
+import type { MayoDB } from '../../db/client.js';
+import { backgroundJobs } from '../../db/schema.js';
+import { execGet } from '../../db/async-adapter.js';
+import { compareSemver } from '../marketplace/marketplace-service.js';
+
+let cachedVersion: string | null = null;
+
+/** Version of the installed mayocms package. */
+export function getMayoVersion(): string {
+  cachedVersion ??= (JSON.parse(readFileSync(join(PACKAGE_DIR, 'package.json'), 'utf8')) as { version: string }).version;
+  return cachedVersion;
+}
+
+export interface HealthReport {
+  status: 'healthy' | 'unhealthy';
+  version: string;
+  nodeVersion: string;
+  uptimeSeconds: number;
+  database: 'ok' | 'error';
+  jobs: { pending: number; failed: number; dead: number } | null;
+}
+
+export async function getHealthReport(db: MayoDB): Promise<HealthReport> {
+  let database: HealthReport['database'] = 'ok';
+  let jobs: HealthReport['jobs'] = null;
+  try {
+    const countStatus = async (status: 'pending' | 'failed' | 'dead') =>
+      Number((await execGet(db.select({ c: count() }).from(backgroundJobs).where(eq(backgroundJobs.status, status))))?.c ?? 0);
+    jobs = { pending: await countStatus('pending'), failed: await countStatus('failed'), dead: await countStatus('dead') };
+  } catch {
+    database = 'error';
+  }
+  return {
+    status: database === 'ok' ? 'healthy' : 'unhealthy',
+    version: getMayoVersion(),
+    nodeVersion: process.version,
+    uptimeSeconds: Math.round(process.uptime()),
+    database,
+    jobs,
+  };
+}
+
+export interface UpdateCheck {
+  current: string;
+  latest: string | null;
+  updateAvailable: boolean;
+  /** Set when the registry could not be reached or Mayo isn't published yet. */
+  note?: string;
+}
+
+const REGISTRY_URL = 'https://registry.npmjs.org/mayocms/latest';
+
+/** Asks the npm registry for the latest mayocms version (5 s timeout). Never throws. */
+export async function checkForUpdate(registryUrl: string = REGISTRY_URL): Promise<UpdateCheck> {
+  const current = getMayoVersion();
+  try {
+    const res = await fetch(registryUrl, { signal: AbortSignal.timeout(5000), redirect: 'error' });
+    if (res.status === 404) return { current, latest: null, updateAvailable: false, note: 'mayocms is not published on npm yet.' };
+    if (!res.ok) return { current, latest: null, updateAvailable: false, note: `Registry answered ${res.status}.` };
+    const latest = String(((await res.json()) as { version?: unknown }).version ?? '');
+    if (!latest) return { current, latest: null, updateAvailable: false, note: 'Registry response had no version.' };
+    return { current, latest, updateAvailable: compareSemver(latest, current) > 0 };
+  } catch {
+    return { current, latest: null, updateAvailable: false, note: 'Could not reach the npm registry.' };
+  }
+}

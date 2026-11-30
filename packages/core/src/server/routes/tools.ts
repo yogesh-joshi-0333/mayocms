@@ -40,6 +40,7 @@ import {
   type JobStatus,
 } from '../services/jobs/job-queue.js';
 import { getSiteDir } from '../config/paths.js';
+import { checkForUpdate } from '../services/system/system-info.js';
 
 const importUpload = multer({
   storage: multer.memoryStorage(),
@@ -189,6 +190,15 @@ export function toolsRouter(): Router {
   /**
    * GET /api/v1/tools/backups
    */
+  /** GET /api/v1/tools/update-check — is a newer mayocms on npm? */
+  router.get('/update-check', requirePermission('settings:manage'), async (_req: Request, res: Response) => {
+    res.status(200).json({
+      success: true,
+      data: await checkForUpdate(),
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
   router.get('/backups', requirePermission('settings:manage'), (_req: Request, res: Response) => {
     const items = listDatabaseBackups(getBackupsDir(getBaseDir()));
     res.status(200).json({

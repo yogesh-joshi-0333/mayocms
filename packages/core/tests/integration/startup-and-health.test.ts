@@ -1,0 +1,143 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pino from 'pino';
+import { listenWithPortPrompt, parsePort } from '../../src/server/listen.js';
+import { formatStartupError } from '../../src/server/startup-errors.js';
+import { ConfigError } from '../../src/server/config/env.js';
+import { runCli } from '../../src/server/cli.js';
+import { checkForUpdate, getMayoVersion } from '../../src/server/services/system/system-info.js';
+import { createApp } from '../../src/server/app.js';
+import { closeDatabase } from '../../src/server/db/client.js';
+import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
+
+const listenFree = async (s: Server) =>
+  new Promise<number>((r) => s.listen(0, '127.0.0.1', () => r((s.address() as AddressInfo).port)));
+
+describe('item 13 + port option: choosing a port', () => {
+  it('parses only valid ports', () => {
+    expect(parsePort('5000')).toBe(5000);
+    expect(parsePort(' 65535 ')).toBe(65535);
+    for (const bad of ['0', '65536', 'abc', '50.5', '', '-1']) expect(parsePort(bad)).toBeNull();
+  });
+
+  it('asks for another port when the port is busy, re-asking on invalid input', async () => {
+    const blocker = createServer();
+    const busy = await listenFree(blocker);
+    const probe = createServer();
+    const free = await listenFree(probe);
+    await new Promise<void>((r) => probe.close(() => r()));
+
+    const answers = ['not-a-port', String(free)];
+    const asked: string[] = [];
+    const server = createServer();
+    try {
+      const used = await listenWithPortPrompt(server, busy, '127.0.0.1', async (q) => {
+        asked.push(q);
+        return answers.shift() ?? '';
+      });
+      expect(used).toBe(free);
+      expect(asked[0]).toContain(`Port ${busy} is already in use`);
+      expect(asked).toHaveLength(2);
+    } finally {
+      server.close();
+      blocker.close();
+    }
+  });
+
+  it('without a terminal, or when the user presses Enter, it fails with the original error', async () => {
+    const blocker = createServer();
+    const busy = await listenFree(blocker);
+    try {
+      await expect(listenWithPortPrompt(createServer(), busy, '127.0.0.1', null)).rejects.toMatchObject({ code: 'EADDRINUSE' });
+      await expect(listenWithPortPrompt(createServer(), busy, '127.0.0.1', async () => '')).rejects.toMatchObject({
+        code: 'EADDRINUSE',
+      });
+    } finally {
+      blocker.close();
+    }
+  });
+
+  it('mayo start --port rejects invalid values before starting', async () => {
+    await expect(runCli(['start', '--port', 'abc'])).rejects.toThrow(/Invalid port "abc"/);
+    await expect(runCli(['start', '--port=70000'])).rejects.toThrow(/Invalid port "70000"/);
+  });
+
+  it('startup errors are readable instructions, not stack traces', () => {
+    const cfg = formatStartupError(new ConfigError(['PORT: Invalid input (got "abc")']), { siteDir: '/srv/site' });
+    expect(cfg).toContain('some settings are invalid');
+    expect(cfg).toContain('PORT: Invalid input (got "abc")');
+    expect(cfg).toContain('--port 5000');
+    const busy = formatStartupError(Object.assign(new Error('x'), { code: 'EADDRINUSE' }), { siteDir: '/srv/site', port: 4444 });
+    expect(busy).toContain('port 4444 is already in use');
+  });
+});
+
+describe('item 13: health and update check', () => {
+  let tempBaseDir: string;
+  let server: Server;
+  let baseUrl: string;
+  const prev = { site: process.env.MAYO_SITE_DIR, db: process.env.DATABASE_PATH };
+
+  beforeAll(async () => {
+    tempBaseDir = mkdtempSync(join(tmpdir(), 'mayo-health-'));
+    process.env.MAYO_SITE_DIR = tempBaseDir;
+    process.env.DATABASE_PATH = join(tempBaseDir, 'data', 'mayo.db');
+    resetRateLimiters();
+    const app = await createApp({ logger: pino({ level: 'silent' }) });
+    server = app.listen(0);
+    await new Promise<void>((r) => server.once('listening', () => r()));
+    baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const install = await fetch(`${baseUrl}/api/v1/setup/install`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        siteTitle: 'Health',
+        tagline: 't',
+        adminUsername: 'admin',
+        adminEmail: 'admin@example.com',
+        adminPassword: 'SuperSecret123!',
+        databaseType: 'sqlite',
+        branding: { brandName: 'Mayo', primaryColor: '#3b82f6' },
+      }),
+    });
+    expect(install.status).toBe(200);
+  });
+
+  afterAll(() => {
+    server?.close();
+    closeDatabase();
+    process.env.MAYO_SITE_DIR = prev.site;
+    process.env.DATABASE_PATH = prev.db;
+    rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+
+  it('reports version, database and job status', async () => {
+    const res = await fetch(`${baseUrl}/api/v1/health`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { data: Record<string, unknown> };
+    expect(body.data).toMatchObject({ status: 'healthy', version: getMayoVersion(), database: 'ok' });
+    expect(body.data.jobs).toMatchObject({ pending: expect.any(Number), failed: expect.any(Number), dead: expect.any(Number) });
+  });
+
+  it('update check: newer version, not published yet, and admin-only route', async () => {
+    const registry = createServer((req, res) => {
+      if (req.url === '/newer') return void res.end(JSON.stringify({ version: '99.0.0' }));
+      res.statusCode = 404;
+      res.end('{}');
+    });
+    const port = await listenFree(registry);
+    try {
+      expect(await checkForUpdate(`http://127.0.0.1:${port}/newer`)).toMatchObject({ latest: '99.0.0', updateAvailable: true });
+      const missing = await checkForUpdate(`http://127.0.0.1:${port}/missing`);
+      expect(missing).toMatchObject({ latest: null, updateAvailable: false });
+      expect(missing.note).toContain('not published');
+    } finally {
+      registry.close();
+    }
+    expect((await fetch(`${baseUrl}/api/v1/tools/update-check`)).status).toBe(401);
+  });
+});

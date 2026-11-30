@@ -78,9 +78,9 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | F14 | Background jobs, webhooks (HMAC), backups | — | ✅ |
 | F15 | Plugin local dev loop (watch + auto re-activate in sandbox) | P1 | ❌ |
 | F16 | Theme/plugin SDK packages (`@mayo/plugin-sdk` types, starter repos) | P1 | ✅ (working starters via `scaffold:theme` / `scaffold:plugin` + typed API `mayocms/plugin`, both tested in CI; separate GitHub starter repos not needed — the scaffold commands are the starters) |
-| F17 | Config validation on boot with friendly errors | P1 | 🟡 |
-| F18 | Health/metrics endpoint (DB, jobs, queue depth, version) | P1 | 🟡 |
-| F19 | Upgrade path: "update Mayo" check + migration on start + changelog link | P1 | 🟡 |
+| F17 | Config validation on boot with friendly errors | P1 | ✅ (readable startup errors for invalid settings, busy/forbidden port, native-module mismatch; `--port` flag and interactive port prompt) |
+| F18 | Health/metrics endpoint (DB, jobs, queue depth, version) | P1 | ✅ (`/api/v1/health`: version, DB, job counts, 503 when unhealthy) |
+| F19 | Upgrade path: "update Mayo" check + migration on start + changelog link | P1 | 🟡 (`GET /api/v1/tools/update-check` vs npm; migrations run on start; admin banner still to do) |
 
 ## D. AI-native layer (from the AI-native plan)
 
