@@ -4,23 +4,14 @@ import PageTemplate from '../../../themes/default/templates/PageTemplate.astro';
 import ArchiveTemplate from '../../../themes/default/templates/ArchiveTemplate.astro';
 import SearchTemplate from '../../../themes/default/templates/SearchTemplate.astro';
 import NotFoundTemplate from '../../../themes/default/templates/NotFoundTemplate.astro';
-import {
-  getArchivePostType,
-  getPublicSiteSettings,
-  getPostForPreview,
-  getPublishedPostBySlug,
-  getPublishedPosts,
-  getPublishedPostsByTerm,
-  searchPublishedPosts,
-  type PublicPostDTO,
-} from '../../server/services/content/public-content-service';
+import { getPublicSiteSettings, type PublicPostDTO } from '../../server/services/content/public-content-service';
 import { pluginEngine } from '../../server/services/plugins/plugin-engine';
 import { sanitizePluginHtml, stripAllTags } from '../../server/services/content/html-sanitizer';
 import { resolveTemplateHierarchy } from '../../server/services/themes/template-hierarchy';
+import { resolveRoute } from '../../server/services/themes/route-resolver';
 import { getDatabase } from '../../server/db/client';
 import { getSiteDir } from '../../server/config/paths';
 import { join } from 'node:path';
-import { verifyPreviewToken } from '../../server/services/content/preview-service';
 import {
   buildHreflangLinks,
   getLocaleConfig,
@@ -28,73 +19,32 @@ import {
 } from '../../server/services/content/i18n-service';
 
 const settings = await getPublicSiteSettings();
-const rawSlug = Astro.params.slug ?? '';
-const rawSegments = rawSlug.split('/').filter(Boolean);
-const dbPath = process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db');
-const { db } = getDatabase(dbPath);
-const localeConfig = await getLocaleConfig(db);
+const route = await resolveRoute(Astro.url);
+// `/` is index.astro. This catch-all only sees other paths, including a bare locale prefix,
+// which historically rendered 404 rather than the home template.
+const catchAllIndex = route.kind === 'index';
+const status = catchAllIndex ? 404 : route.status;
 
-let activeLocale = localeConfig.defaultLocale;
-let segments = rawSegments;
-if (
-  rawSegments.length >= 1 &&
-  localeConfig.supportedLocales.includes(rawSegments[0]!) &&
-  rawSegments[0] !== localeConfig.defaultLocale
-) {
-  activeLocale = rawSegments[0]!;
-  segments = rawSegments.slice(1);
-}
-
-let singlePost: PublicPostDTO | null = null;
-let archiveInfo: { slug: string; pluralName: string; description: string | null } | null = null;
-let archiveItems: PublicPostDTO[] = [];
-let isSearch = false;
-let searchQuery = '';
-
-if (segments.length === 1 && segments[0] === '__preview') {
-  // Signed draft preview (see preview-service.ts): never cached, never indexed.
+if (route.preview) {
   Astro.response.headers.set('Cache-Control', 'no-store');
   Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
-  const previewId = await verifyPreviewToken(db, Astro.url.searchParams.get('token') ?? '');
-  singlePost = previewId ? await getPostForPreview(previewId) : null;
-  if (singlePost) Astro.response.headers.set('X-Mayo-Preview', '1');
-} else if (segments.length === 1 && segments[0] === 'search') {
-  isSearch = true;
-  searchQuery = Astro.url.searchParams.get('q') ?? '';
-  archiveItems = await searchPublishedPosts(searchQuery);
-} else if (segments.length === 1) {
-  const seg = segments[0]!;
-  singlePost = await getPublishedPostBySlug('page', seg);
-  if (!singlePost) {
-    singlePost = await getPublishedPostBySlug('post', seg);
-  }
-  if (!singlePost) {
-    archiveInfo = await getArchivePostType(seg);
-    if (archiveInfo) {
-      archiveItems = await getPublishedPosts(archiveInfo.slug, 50);
-    }
-  }
-} else if (segments.length === 2 && (segments[0] === 'category' || segments[0] === 'tag')) {
-  const taxSlug = segments[0] === 'category' ? 'category' : 'post_tag';
-  const res = await getPublishedPostsByTerm(taxSlug, segments[1]!);
-  if (res.term) {
-    archiveInfo = {
-      slug: segments[0],
-      pluralName: `${segments[0] === 'category' ? 'Category' : 'Tag'}: ${res.term.name}`,
-      description: res.term.description,
-    };
-    archiveItems = res.items;
-  }
-} else if (segments.length === 2) {
-  const [postTypeSlug, itemSlug] = segments;
-  singlePost = await getPublishedPostBySlug(postTypeSlug!, itemSlug!);
+  if (route.post) Astro.response.headers.set('X-Mayo-Preview', '1');
 }
 
-if (!singlePost && !archiveInfo && !isSearch) {
+if (status === 404) {
   Astro.response.status = 404;
 }
 
+let singlePost: PublicPostDTO | null = route.post ?? null;
+const archiveInfo = route.archive ?? null;
+const archiveItems = route.posts ?? [];
+const isSearch = route.kind === 'search';
+const searchQuery = route.query ?? '';
+
 if (singlePost) {
+  const dbPath = process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db');
+  const { db } = getDatabase(dbPath);
+  const localeConfig = await getLocaleConfig(db);
   const translations = await getPostTranslations(db, singlePost.id);
   const hreflangs = buildHreflangLinks(translations, Astro.url.origin, localeConfig.defaultLocale);
   if (hreflangs.length > 1) {
@@ -103,24 +53,12 @@ if (singlePost) {
       hreflangs.map((h) => `<${h.href}>; rel="alternate"; hreflang="${h.locale}"`).join(', ')
     );
   }
-  Astro.response.headers.set('Content-Language', activeLocale);
+  Astro.response.headers.set('Content-Language', route.locale);
 }
 
 const activeThemeSlug = (settings as { activeTheme?: string }).activeTheme ?? 'default';
-const resolvedTemplate = isSearch
-  ? resolveTemplateHierarchy('search', undefined, activeThemeSlug)
-  : singlePost && singlePost.postTypeSlug === 'page'
-    ? resolveTemplateHierarchy('page', singlePost.slug, activeThemeSlug)
-    : singlePost
-      ? resolveTemplateHierarchy('single', singlePost.postTypeSlug, activeThemeSlug)
-      : archiveInfo && segments[0] === 'category'
-        ? resolveTemplateHierarchy('category', segments[1], activeThemeSlug)
-        : archiveInfo && segments[0] === 'tag'
-          ? resolveTemplateHierarchy('tag', segments[1], activeThemeSlug)
-          : archiveInfo
-            ? resolveTemplateHierarchy('archive', archiveInfo.slug, activeThemeSlug)
-            : resolveTemplateHierarchy('404', undefined, activeThemeSlug);
-
+const templateKind = catchAllIndex ? '404' : route.kind;
+const resolvedTemplate = resolveTemplateHierarchy(templateKind, route.slugOrType, activeThemeSlug);
 Astro.response.headers.set('X-Mayo-Template', resolvedTemplate.templateName);
 
 await pluginEngine.hooks.emit('pre_get_posts', { path: Astro.url.pathname, isSearch });
