@@ -384,3 +384,24 @@ Shared log for every agent (human or AI) working on Mayo.
 
 ### Open / pending
 - Continue Phase 2 async migration for remaining services/routes (`plugin-loader.ts`, `tools.ts`, `webhook-service.ts`, `users.ts`, `wxr-importer.ts`, `seeder.ts`, `job-queue.ts`, `media-service.ts`, `passkey-service.ts`, `app.ts`, `taxonomies.ts`, `cli.ts`, `mcp.ts`, `search-service.ts`, `menus.ts`, `comments.ts`, `auth.ts`, `settings.ts`, `plugin-engine.ts`, etc.), then proceed to Phase 3 (PostgreSQL migrations & setup wizard engine selection).
+
+---
+
+## 2026-11-30 — branch `chore/review-hardening` (review + master plan + Batches 1–3)
+
+### What was done
+- `docs/reviews/2026-11-30-framework-review.md` (full code/security/workflow/user/CEO review) and `docs/planning/implementation/framework-master-plan.md` (master checklist with status). Linked from `AGENTS.md`.
+- **Security:** WebAuthn origin/rpIdHash/user-presence/sign-counter checks + bounded challenge store (B1, B2); serialised SQLite transactions isolated from concurrent adapter calls (B4); `TRUST_PROXY` (B5); shared rate limiter on comments, forms, passkeys, setup, password reset, search (B6); page cache key allowlist (B7); `wp_logout` no longer leaks the session token to plugins (B15); actionable `NATIVE_MODULE_MISMATCH` error (B13).
+- **Features:** zero-dependency SMTP mailer (C14); password reset by email with `/admin/reset-password` and "Forgot password?" (C15, migration `0011`); signed draft preview links + editor Preview button (C16); `docs/extension-api.md` plugin/theme/REST contract (F6).
+- **Workflow:** lint + non-blocking `npm audit` in CI (W2); PR template (W9); AGENTS.md rules: PRs instead of merging to `main`, no AI co-author trailers; removed duplicated log sections (W4). README/SECURITY.md: SQLite-only, single instance, theme sandbox and proxy notes (B8, B11).
+- Docker image: written, then **dropped at the owner's request** (M5 skipped).
+
+### Verified by
+- Node 26.13.1 (nvm): `rm -rf packages/core/dist && npm run build` ✅, `npm run lint` 0 errors ✅, `npm run typecheck` 0 errors ✅, `npm test` **45 files / 125 tests passed** ✅.
+- Each fix has a test that fails without it (checked for B1/B2 and B4 by reverting the source).
+- Browser: built app on a temp site → setup → `/admin/login` "Forgot password?" → `/admin/reset-password` → success message; server log shows "SMTP is not configured" as intended.
+- Local env note: after switching Node versions run `npm rebuild` (native modules); the root `.env` is a stale astro-press file (not used by tests).
+
+### Open / next (see master plan)
+- **Needs owner:** B3 major upgrades (Astro 7, @astrojs/node 11, Zod 4; then make the CI audit blocking), W1/W6 GitHub branch protection + deleting merged branches, W5 history rewrite for 5 commits with AI co-author trailers, M10 trademark/employer IP, M11 header `siteTitle` vs `brandName`.
+- **Next engineering:** B9 finish async migration (167 sync calls), B11 UI warning for `astro-ssr` uploads, C19 TOTP, F7/F8 site-folder model + `create-mayo` via `npm pack`, F16 typed plugin SDK, then multi-DB, Model Builder, AI layer.
