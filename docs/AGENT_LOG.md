@@ -520,3 +520,17 @@ Shared log for every agent (human or AI) working on Mayo.
 
 ### Open / next
 - F16 remainder: typed SDK package for plugin `ctx` (JSDoc/TypeScript types) and starter repos on GitHub.
+
+---
+
+## 2026-11-30 — branch `feat/f16-typed-plugin-api` (F16 + F6 complete)
+
+### What was done
+- `src/server/plugin-api.ts`: public types for plugin authors (`MayoPlugin`, `MayoPluginContext`, hook payloads, filters, permissions, manifest, route request/response), matching `plugin-runner.cjs`.
+- `packages/core/package.json` `exports`: `mayocms/plugin` (types + empty runtime module) and `./package.json`. No code in the repo imported `mayocms` by package path, so the exports map breaks nothing.
+- `scaffold:plugin` starter now has `// @ts-check` and `/** @type {import('mayocms/plugin').MayoPlugin} */`.
+- Docs: extension-api §1.4 types; master plan F6 + F16 done.
+
+### Verified by
+- `plugin-types.test.ts`: the scaffolded starter type-checks with 0 errors; a broken plugin fails with errors for an unknown hook name, a wrong payload field and a filter returning a number.
+- Full suite, lint and typecheck (see PR).

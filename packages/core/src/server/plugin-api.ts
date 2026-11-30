@@ -1,0 +1,134 @@
+/**
+ * @module plugin-api.ts
+ * @description Public TypeScript types for Mayo plugin authors (`import type … from 'mayocms/plugin'`).
+ * They describe the sandboxed `ctx` built in services/shared/plugin-runner.cjs; keep both in sync
+ * (and docs/extension-api.md). Types only: nothing here runs in the plugin process.
+ *
+ * Usage in a CommonJS plugin:
+ *   // @ts-check
+ *   /** @type {import('mayocms/plugin').MayoPlugin} *\/
+ *   module.exports = { register(ctx) { … } };
+ */
+
+/** Payloads of the actions Mayo fires (see docs/extension-api.md §1.5). */
+export interface MayoActionPayloads {
+  init: { version: string };
+  rest_api_init: { namespaces: string[] };
+  save_post: { postId: string; postTypeSlug: string; title: string; status: string; isNew: boolean };
+  transition_post_status: { postId: string; postTypeSlug: string; oldStatus: string; newStatus: string };
+  deleted_post: { postId: string; postTypeSlug: string };
+  user_register: { userId: string; username: string; email: string; roleId: string };
+  wp_login: { userId: string; username: string; ipAddress: string };
+  wp_logout: { userId: string | null };
+  add_attachment: { mediaId: string; fileName: string; mimeType: string; uploadedBy: string };
+  switch_theme: { slug: string; name: string };
+  pre_get_posts: { path: string; isSearch: boolean };
+}
+
+/** Filters Mayo applies; each receives and returns a string (see docs/extension-api.md §1.6). */
+export type MayoFilterName = 'the_title' | 'the_content' | 'the_excerpt' | 'wp_head' | 'wp_footer';
+
+/** Permissions a plugin can declare in plugin.json (the admin approves them on activation). */
+export type MayoPermission =
+  | `hooks:${string}`
+  | 'posts:read'
+  | 'posts:read:all'
+  | 'posts:write'
+  | 'terms:read'
+  | 'terms:write'
+  | 'users:read'
+  | 'options:own'
+  | `options:read:${string}`
+  | 'storage'
+  | 'rest:register'
+  | `http:fetch:${string}`
+  | 'admin:page';
+
+/** plugin.json */
+export interface MayoPluginManifest {
+  slug: string;
+  name: string;
+  version: string;
+  description?: string;
+  author?: string;
+  /** Third-party plugins: a .cjs or .js file. */
+  entry?: string;
+  permissions?: MayoPermission[];
+}
+
+/** Request seen by a plugin route handler (plain data copied from the host). */
+export interface MayoRouteRequest {
+  method: string;
+  path: string;
+  query: Record<string, unknown>;
+  params: Record<string, string>;
+  body: unknown;
+}
+
+/** Response helper given to a plugin route handler. */
+export interface MayoRouteResponse {
+  status(code: number): MayoRouteResponse;
+  json(data: unknown): void;
+  send(data: unknown): void;
+}
+
+export type MayoRouteHandler = (req: MayoRouteRequest, res: MayoRouteResponse) => void | Promise<void>;
+
+export interface MayoRouter {
+  get(path: string, handler: MayoRouteHandler): void;
+  post(path: string, handler: MayoRouteHandler): void;
+  put(path: string, handler: MayoRouteHandler): void;
+  patch(path: string, handler: MayoRouteHandler): void;
+  delete(path: string, handler: MayoRouteHandler): void;
+}
+
+export interface MayoPostSummary {
+  id: string;
+  title: string;
+  slug: string;
+  status: string;
+}
+
+/** The `ctx` object passed to `register(ctx)`. Every method is checked against granted permissions. */
+export interface MayoPluginContext {
+  hooks: {
+    /** Needs `hooks:<action>`. */
+    on<A extends keyof MayoActionPayloads>(action: A, handler: (payload: MayoActionPayloads[A]) => void | Promise<void>): void;
+  };
+  filters: {
+    /** Needs `hooks:<name>`. Return the (possibly changed) value; HTML results are sanitised. */
+    on(name: MayoFilterName, handler: (value: string, context?: unknown) => string | Promise<string>): void;
+  };
+  /** Needs `rest:register`. */
+  createRouter(): MayoRouter;
+  /** Needs `rest:register`. Routes are always served under /api/v1/<plugin-slug>. */
+  mountApiRouter(prefix: string, router: MayoRouter): void;
+  posts: {
+    /** Needs `posts:read` (published only) or `posts:read:all`. Up to 50 posts. */
+    list(opts?: Record<string, unknown>): Promise<MayoPostSummary[]>;
+    get(idOrSlug: string): Promise<MayoPostSummary | null>;
+    /** Needs `posts:write`. Creates a draft. */
+    create(data: { title: string }): Promise<{ id: string; title: string; status: 'draft' }>;
+  };
+  options: {
+    /** Needs `options:own` (namespaced to this plugin). */
+    get(key: string): Promise<unknown>;
+    set(key: string, value: unknown): Promise<void>;
+    /** Needs `options:read:<key>`. */
+    readCore(key: string): Promise<unknown>;
+  };
+  storage: {
+    /** Needs `storage`. */
+    get(key: string): Promise<unknown>;
+    set(key: string, value: unknown): Promise<void>;
+  };
+  http: {
+    /** Needs `http:fetch:<host>`. HTTPS only; private/loopback addresses and cross-host redirects are blocked. */
+    fetch(url: string): Promise<{ status: number; body: string }>;
+  };
+}
+
+/** What a plugin's entry file exports. */
+export interface MayoPlugin {
+  register(ctx: MayoPluginContext): void | Promise<void>;
+}

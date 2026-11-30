@@ -32,3 +32,6 @@ installed.lock
 
 # Local development site (MAYO_SITE_DIR default when running from the repo)
 /site/
+
+# plugin type-check test scratch folders
+/packages/core/.typecheck-*/
