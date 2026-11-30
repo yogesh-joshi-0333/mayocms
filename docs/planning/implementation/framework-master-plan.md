@@ -1,0 +1,136 @@
+# Mayo: Framework Master Plan (Everything a Complete Framework Needs)
+
+**Created:** 2026-11-30 · **Source:** [full review](../../reviews/2026-11-30-framework-review.md) + [AI-native plan](./ai-native-framework-plan.md) + [v1 roadmap](./v1-roadmap.md)
+**Purpose:** the single checklist of every feature, function and fix Mayo needs to be a complete CMS **and** framework. Agents update the **Status** column in the same PR as the work.
+
+Status legend: ✅ done · 🟡 partial · ❌ missing · 🧭 needs an owner decision
+Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3** = later
+
+---
+
+## A. Bugs and security (from review §3)
+
+| ID | Item | Priority | Status |
+|---|---|---|---|
+| B1 | Passkey login: verify `origin`, `rpIdHash`, UP/UV flags, authenticator sign counter | P0 | ❌ |
+| B2 | Passkey challenge store: size cap, expiry sweep, rate limit on options/verify | P0 | ❌ |
+| B3 | `npm audit` production high/critical: astro, @astrojs/node, sharp (via astro), zod. Upgrade Astro 5→7, @astrojs/node 9→11, Zod 3→4 | P0 | ❌ (own branch, owner approval for majors) |
+| B4 | `execTransaction` safe under concurrency on SQLite (serialise transactions) | P0 | ❌ |
+| B5 | `TRUST_PROXY` env setting → `app.set('trust proxy')` for correct client IP and HTTPS behind nginx/Caddy | P0 | ❌ |
+| B6 | Shared rate limiter on every public mutating endpoint (comments, forms, passkeys, setup install, search) | P0 | ❌ |
+| B7 | Page cache key: path + allowlisted query params only (stop cache-busting evictions) | P1 | ❌ |
+| B8 | Docs honesty: PostgreSQL = foundation only; single instance only | P0 | ❌ |
+| B9 | Finish Phase 2 async data layer (167 sync DB calls in 22 files) | P1 | 🟡 |
+| B10 | Multi-instance safety: shared rate limits, cache, challenges, job/backup leader election | P2 | ❌ |
+| B11 | Document that `astro-ssr` themes run unsandboxed; warn on upload | P1 | ❌ |
+| B12 | Marketplace package signing (ed25519 publisher + registry keys) | P2 | ❌ |
+| B13 | Clear setup error when native modules were built for another Node version (`ERR_DLOPEN_FAILED` → "run `npm rebuild`") | P1 | ❌ |
+| B14 | Tests must not depend on the developer's local `.env` | P1 | 🟡 |
+
+## B. Core CMS features
+
+| ID | Feature | Priority | Status |
+|---|---|---|---|
+| C1 | Setup wizard (`/setup`, 5 steps, lockfile) | — | ✅ |
+| C2 | White-label admin (React, Tailwind) | — | ✅ |
+| C3 | Block editor (TipTap) with custom blocks | — | ✅ |
+| C4 | Custom post types + fields (text … repeater, relation, media, json) | — | ✅ |
+| C5 | Statuses draft / pending / scheduled / published / private / trash, sticky | — | ✅ |
+| C6 | Revisions + restore | — | ✅ |
+| C7 | Taxonomies (categories, tags) | — | ✅ |
+| C8 | Menus | — | ✅ |
+| C9 | Comments with honeypot + moderation | — | ✅ |
+| C10 | Media library (sharp → WebP variants), S3-compatible storage | — | ✅ |
+| C11 | Full-text search (SQLite FTS5) | — | ✅ |
+| C12 | Multilingual content, `/:locale/` routes, hreflang | — | ✅ |
+| C13 | Sitemap, robots, SEO meta | — | ✅ |
+| C14 | **Email sending (SMTP)**: password reset, user invite, comment/form notifications | P0 | ❌ |
+| C15 | **Password reset flow** (request → emailed one-time token → set new password) | P0 | ❌ |
+| C16 | **Draft preview** on the real theme (signed, short-lived preview links) | P1 | ❌ |
+| C17 | Live theme customiser preview (colours, logo, menus) | P2 | ❌ |
+| C18 | Media editing (crop, focal point), bulk actions | P2 | ❌ |
+| C19 | Two-factor auth (TOTP) in addition to passkeys | P1 | ❌ |
+| C20 | User self-registration toggle, profile page | P2 | ❌ |
+| C21 | Redirects manager (301/302) | P2 | ❌ |
+| C22 | Scheduled publishing | — | ✅ |
+| C23 | Import from WordPress (WXR + Gutenberg blocks) | — | ✅ |
+| C24 | Export (site → WXR/JSON) | P2 | ❌ |
+| C25 | Accessibility audit of admin + default theme (WCAG 2.2 AA) | P1 | ❌ |
+
+## C. Framework and developer features
+
+| ID | Feature | Priority | Status |
+|---|---|---|---|
+| F1 | Hooks and filters engine (actions, filters, priorities) | — | ✅ |
+| F2 | Sandboxed third-party plugins (child process, `--permission`, consent, re-consent) | — | ✅ |
+| F3 | Themes: Astro (built-in), HTML template packs, `astro-ssr` packs, template hierarchy | — | ✅ |
+| F4 | REST `/api/v1`, WordPress-compatible `/wp-json/wp/v2`, MCP endpoint | — | ✅ |
+| F5 | CLI: migrate, users, backups, scaffold theme/plugin, generate types | — | ✅ |
+| F6 | **Versioned, documented extension API** (`ctx`, hook names and payloads, theme contract, REST contract) + exported types | P0 | ❌ |
+| F7 | **Site-folder model** (`mayo new`, `mayo.config.ts`, framework as a dependency) | P0 | ❌ |
+| F8 | `create-mayo` scaffolder tested via `npm pack` (no publish) | P0 | 🟡 |
+| F9 | `make:model`, `make:controller`, `make:middleware`, `make:view`, `make:migration` generators | P1 | ❌ |
+| F10 | MVC conventions: `models/`, `controllers/`, `middleware/`, `views/`, `routes.ts` | P1 | ❌ |
+| F11 | Multi-database: PostgreSQL end-to-end (dialect migrations, `DATABASE_URL`, wizard choice, `db:switch`), then MySQL | P1 / P2 | 🟡 |
+| F12 | Model Builder: real per-model tables, relations, validation, auto CRUD/API/types/permissions | P1 | ❌ |
+| F13 | Declarative routes/views/rules screen (no-code routes, middleware rules, hot reload) | P2 | ❌ |
+| F14 | Background jobs, webhooks (HMAC), backups | — | ✅ |
+| F15 | Plugin local dev loop (watch + auto re-activate in sandbox) | P1 | ❌ |
+| F16 | Theme/plugin SDK packages (`@mayo/plugin-sdk` types, starter repos) | P1 | ❌ |
+| F17 | Config validation on boot with friendly errors | P1 | 🟡 |
+| F18 | Health/metrics endpoint (DB, jobs, queue depth, version) | P1 | 🟡 |
+| F19 | Upgrade path: "update Mayo" check + migration on start + changelog link | P1 | 🟡 |
+
+## D. AI-native layer (from the AI-native plan)
+
+| ID | Feature | Priority | Status |
+|---|---|---|---|
+| AI1 | Typed tool services shared by admin/CLI/REST/MCP | P2 | ❌ |
+| AI2 | MCP tools: read/analyse (site summary, SEO audit, accessibility, unused media) | P1 | 🟡 (6 basic tools) |
+| AI3 | Proposals inbox (diff, approve/reject, transaction + backup) | P2 | ❌ |
+| AI4 | AI policies per site/role + audit log + undo | P2 | ❌ |
+| AI5 | Prompt-injection defences (content is data), with tests | P2 | ❌ |
+| AI6 | Generated site context (`AGENTS.md`, `/api/v1/ai/context`, `mayo://context`) + system prompt | P2 | ❌ |
+| AI7 | Admin AI assistant + `mayo ai` CLI (bring your own key, encrypted server-side) | P3 | ❌ |
+
+## E. Marketplace and business
+
+| ID | Item | Priority | Status |
+|---|---|---|---|
+| M1 | Marketplace client: catalog, update check, SHA-256 verified install, re-consent | — | ✅ |
+| M2 | Package signing + verified publishers (B12) | P2 | ❌ |
+| M3 | Marketplace website on mayo.devyogesh.com (listings, checkout, licences) | P2 | ❌ |
+| M4 | First-party premium themes (fastest revenue) | P1 | ❌ |
+| M5 | Docker image + 1-click deploy (Railway/Render/Fly/DigitalOcean) | P0 | ❌ |
+| M6 | Demo site + screenshots + comparison table (vs WordPress, EmDash, Payload, Strapi, Ghost) | P0 | ❌ |
+| M7 | Docs site at mayo.devyogesh.com/docs (install, admin, themes, plugins, API, deploy) | P0 | ❌ |
+| M8 | Opt-in anonymous install telemetry | P2 | ❌ |
+| M9 | Managed hosting ("Mayo Cloud") | P3 | 🧭 |
+| M10 | Trademark check for "Mayo" + employer IP confirmation | P0 | 🧭 |
+| M11 | Header branding decision: `siteTitle` vs `brandName` on the public site | P1 | 🧭 |
+
+## F. Engineering workflow (from review §5)
+
+| ID | Item | Priority | Status |
+|---|---|---|---|
+| W1 | PR-only merges to `main`, CI required, one review; branch protection | P0 | ❌ (branch protection needs GitHub Pro for private repos, or a public repo) |
+| W2 | CI: add `lint` and `npm audit --omit=dev --audit-level=critical` | P0 | ❌ |
+| W3 | CI: coverage gate; PostgreSQL service job (with F11) | P1 | ❌ |
+| W4 | `AGENT_LOG.md`: remove duplicated sections; add "Verified by" line | P0 | ❌ |
+| W5 | No AI `Co-Authored-By` trailers (agent config) + decide on rewriting history | P0 | 🧭 |
+| W6 | Delete merged remote branches; enable auto-delete | P1 | 🧭 (remote deletion needs the owner's OK) |
+| W7 | Mark `docs/planning/` historical; live specs move to the docs site | P1 | 🟡 |
+| W8 | Release process: semver, CHANGELOG per PR, tags | P1 | ❌ |
+| W9 | PR template + review checklist (security, tests, docs, cross-platform) | P0 | ❌ |
+
+---
+
+## Execution order
+
+1. **Batch 1, security (now):** B1, B2, B4, B5, B6, B7, B13, B14, B8, B11.
+2. **Batch 2, workflow (now):** W2, W4, W9, W7.
+3. **Batch 3, functionality (now, no owner input needed):** C14, C15 (SMTP email with zero new deps, password reset), C16 (draft preview), F6 (extension API doc + types), M5 (Dockerfile), F18 (health endpoint).
+4. **Needs owner approval:** B3 (major dependency upgrades), W1/W6 (GitHub settings and branch deletion), W5 (history rewrite), M10, M11.
+5. **Then:** B9 → F7/F8 → F11 → F12 → AI layer → marketplace.
+
+Every item: test first (fails without the fix), full suite + typecheck + lint green, CI green on Windows/macOS/Linux, `AGENT_LOG.md` entry.
