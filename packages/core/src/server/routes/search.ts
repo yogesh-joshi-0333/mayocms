@@ -3,6 +3,8 @@
  * @description Public FTS5 Full-Text Search API (/api/v1/search?q=...).
  */
 
+import { createRateLimiter } from '../middleware/rate-limit.js';
+import { getEnvConfig } from '../config/env.js';
 import { join } from 'node:path';
 import { Router, type Request, type Response } from 'express';
 import { getDatabase } from '../db/client.js';
@@ -17,7 +19,7 @@ function getDbPath(): string {
 export function searchRouter(): Router {
   const router = Router();
 
-  router.get('/', (req: Request, res: Response) => {
+  router.get('/', createRateLimiter({ name: 'search', max: getEnvConfig().SEARCH_RATE_LIMIT_MAX, windowMs: 60_000 }), (req: Request, res: Response) => {
     const q = typeof req.query.q === 'string' ? req.query.q : '';
     const limit = Number.parseInt(String(req.query.limit ?? '20'), 10) || 20;
     const { sqlite } = getDatabase(getDbPath());
