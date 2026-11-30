@@ -1,0 +1,160 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { Loader2, ShieldCheck, Smartphone } from 'lucide-react';
+
+type Mode = 'loading' | 'off' | 'setup' | 'on';
+
+/** Turn two-factor login (authenticator app codes) on or off for the signed-in user. */
+export function TwoFactorCard() {
+  const [mode, setMode] = useState<Mode>('loading');
+  const [secret, setSecret] = useState('');
+  const [otpauthUrl, setOtpauthUrl] = useState('');
+  const [code, setCode] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    void fetch('/api/v1/auth/totp')
+      .then((r) => r.json() as Promise<{ data?: { enabled: boolean } }>)
+      .then((j) => setMode(j.data?.enabled ? 'on' : 'off'))
+      .catch(() => setMode('off'));
+  }, []);
+
+  const call = async (path: string, body: unknown) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const json = (await res.json()) as { data?: Record<string, string>; error?: { message: string } };
+      if (!res.ok) throw new Error(json.error?.message ?? 'Something went wrong.');
+      return json.data ?? {};
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const start = async () => {
+    try {
+      const data = await call('/api/v1/auth/totp/setup', {});
+      setSecret(data.secret ?? '');
+      setOtpauthUrl(data.otpauthUrl ?? '');
+      setMode('setup');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not start setup.');
+    }
+  };
+
+  const confirm = async (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      await call('/api/v1/auth/totp/enable', { code: code.trim() });
+      setCode('');
+      setSecret('');
+      setMode('on');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'That code is not valid.');
+    }
+  };
+
+  const turnOff = async (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      await call('/api/v1/auth/totp/disable', { password });
+      setPassword('');
+      setMode('off');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not turn it off.');
+    }
+  };
+
+  const input =
+    'px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500';
+  const button =
+    'inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium text-slate-100 bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-50';
+
+  return (
+    <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-3" aria-labelledby="twofa-title">
+      <h2 id="twofa-title" className="text-base font-bold text-slate-100 flex items-center gap-2">
+        <Smartphone className="w-4 h-4 text-blue-400" aria-hidden="true" /> Two-factor login
+      </h2>
+      <p className="text-xs text-slate-400">
+        Ask for a 6-digit code from an authenticator app (Google Authenticator, 1Password, Authy…) after your password.
+      </p>
+
+      {error && (
+        <p role="alert" className="text-xs text-red-300">
+          {error}
+        </p>
+      )}
+
+      {mode === 'loading' && <Loader2 className="w-4 h-4 animate-spin text-slate-400" aria-label="Loading" />}
+
+      {mode === 'off' && (
+        <button type="button" className={button} disabled={busy} onClick={() => void start()}>
+          Turn on two-factor login
+        </button>
+      )}
+
+      {mode === 'setup' && (
+        <form onSubmit={(e) => void confirm(e)} className="space-y-3">
+          <ol className="text-xs text-slate-300 list-decimal ml-4 space-y-1">
+            <li>In your authenticator app, add an account and choose "enter a setup key".</li>
+            <li>
+              Enter this key: <code className="font-mono text-emerald-300 break-all select-all">{secret}</code>{' '}
+              (time-based). Or open <a className="underline" href={otpauthUrl}>this link</a> on your phone.
+            </li>
+            <li>Type the 6-digit code the app shows.</li>
+          </ol>
+          <label htmlFor="twofa-code" className="block text-xs text-slate-300">
+            6-digit code
+          </label>
+          <div className="flex gap-2">
+            <input
+              id="twofa-code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              pattern="\d{6}"
+              maxLength={6}
+              required
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              className={`${input} w-32 font-mono`}
+            />
+            <button type="submit" className={button} disabled={busy}>
+              Confirm
+            </button>
+          </div>
+        </form>
+      )}
+
+      {mode === 'on' && (
+        <form onSubmit={(e) => void turnOff(e)} className="space-y-2">
+          <p className="text-sm text-emerald-300 flex items-center gap-1.5">
+            <ShieldCheck className="w-4 h-4" aria-hidden="true" /> Two-factor login is on.
+          </p>
+          <label htmlFor="twofa-password" className="block text-xs text-slate-300">
+            Current password (to turn it off)
+          </label>
+          <div className="flex gap-2">
+            <input
+              id="twofa-password"
+              type="password"
+              autoComplete="current-password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className={input}
+            />
+            <button type="submit" className={button} disabled={busy}>
+              Turn off
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}

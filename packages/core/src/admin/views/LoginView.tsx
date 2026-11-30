@@ -27,6 +27,9 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Set when the account has two-factor login on: the password was right, now ask for the code.
+  const [mfaTicket, setMfaTicket] = useState<string | null>(null);
+  const [totpCode, setTotpCode] = useState('');
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -34,23 +37,32 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
     setLoading(true);
 
     try {
-      const res = await fetch('/api/v1/auth/login', {
+      const res = await fetch(mfaTicket ? '/api/v1/auth/login/totp' : '/api/v1/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify(mfaTicket ? { mfaTicket, code: totpCode.trim() } : { email, password }),
       });
 
       const json = (await res.json()) as {
         success: boolean;
-        data?: { user: AdminUser };
-        error?: { message: string };
+        data?: { user?: AdminUser; mfaRequired?: boolean; mfaTicket?: string };
+        error?: { code?: string; message: string };
       };
 
       if (!res.ok || !json.success || !json.data) {
+        // An expired or burnt ticket means starting again from the password.
+        if (json.error?.code === 'MFA_TICKET_INVALID') {
+          setMfaTicket(null);
+          setTotpCode('');
+        }
         throw new Error(json.error?.message ?? 'Invalid credentials.');
       }
 
-      onLoginSuccess(json.data.user);
+      if (json.data.mfaRequired && json.data.mfaTicket) {
+        setMfaTicket(json.data.mfaTicket);
+        return;
+      }
+      if (json.data.user) onLoginSuccess(json.data.user);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to sign in.');
     } finally {
@@ -87,6 +99,28 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
         )}
 
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+          {mfaTicket ? (
+            <div>
+              <label htmlFor="login-totp" className="block text-sm font-medium text-slate-200 mb-1.5">
+                Authentication code
+              </label>
+              <input
+                id="login-totp"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="\d{6}"
+                maxLength={6}
+                required
+                autoFocus
+                value={totpCode}
+                onChange={(e) => setTotpCode(e.target.value)}
+                placeholder="123456"
+                className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 placeholder-slate-500 text-sm font-mono tracking-widest focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+              <p className="text-xs text-slate-400 mt-1.5">Enter the 6-digit code from your authenticator app.</p>
+            </div>
+          ) : (
+          <>
           <div>
             <label htmlFor="login-email" className="block text-sm font-medium text-slate-200 mb-1.5">
               Email or Username
@@ -121,6 +155,8 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
               className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 placeholder-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
+          </>
+          )}
 
           <button
             type="submit"

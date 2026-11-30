@@ -1,0 +1,188 @@
+/**
+ * @module services/auth/totp-service.ts
+ * @description Two-factor authentication with authenticator apps (TOTP, RFC 6238: HMAC-SHA1,
+ * 30-second steps, 6 digits). No dependencies.
+ *
+ * - Setup stores a pending secret; it only takes effect after the user proves one code.
+ * - Each accepted step is recorded, so a code can't be replayed.
+ * - Password login with TOTP enabled returns a short-lived login ticket instead of a session.
+ *
+ * shortcut: secrets are stored unencrypted in the database (like most self-hosted CMSs);
+ * add encryption-at-rest with an operator-supplied key when a secrets/key store exists.
+ */
+
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { eq } from 'drizzle-orm';
+import type { MayoDB } from '../../db/client.js';
+import { userTotp } from '../../db/schema.js';
+import { execGet, execRun, execTransaction } from '../../db/async-adapter.js';
+import { AuthError } from './auth-service.js';
+
+const STEP_SECONDS = 30;
+const DIGITS = 6;
+const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+export function base32Encode(buf: Buffer): string {
+  let bits = 0;
+  let value = 0;
+  let out = '';
+  for (const byte of buf) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      out += BASE32[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) out += BASE32[(value << (5 - bits)) & 31];
+  return out;
+}
+
+export function base32Decode(input: string): Buffer {
+  const clean = input.toUpperCase().replace(/[\s=-]/g, '');
+  let bits = 0;
+  let value = 0;
+  const out: number[] = [];
+  for (const ch of clean) {
+    const idx = BASE32.indexOf(ch);
+    if (idx < 0) throw new Error('Invalid base32 character.');
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      out.push((value >>> (bits - 8)) & 255);
+      bits -= 8;
+    }
+  }
+  return Buffer.from(out);
+}
+
+/** HOTP (RFC 4226) for a given counter. */
+export function hotp(key: Buffer, counter: number, digits: number = DIGITS): string {
+  const msg = Buffer.alloc(8);
+  msg.writeBigUInt64BE(BigInt(counter));
+  const mac = createHmac('sha1', key).update(msg).digest();
+  const offset = mac[mac.length - 1]! & 0x0f;
+  const code = (mac.readUInt32BE(offset) & 0x7fffffff) % 10 ** digits;
+  return code.toString().padStart(digits, '0');
+}
+
+export function currentStep(nowMs: number = Date.now()): number {
+  return Math.floor(nowMs / 1000 / STEP_SECONDS);
+}
+
+/** Returns the matching step (±1 step clock drift) or null. */
+export function matchTotp(secretB32: string, code: string, nowMs: number = Date.now()): number | null {
+  if (!/^\d{6}$/.test(code)) return null;
+  const key = base32Decode(secretB32);
+  const step = currentStep(nowMs);
+  for (const s of [step - 1, step, step + 1]) {
+    const expected = Buffer.from(hotp(key, s));
+    if (timingSafeEqual(expected, Buffer.from(code))) return s;
+  }
+  return null;
+}
+
+export async function isTotpEnabled(db: MayoDB, userId: string): Promise<boolean> {
+  const row = await execGet(db.select({ enabled: userTotp.enabled }).from(userTotp).where(eq(userTotp.userId, userId)));
+  return Boolean(row?.enabled);
+}
+
+/** Creates (or replaces) a pending secret. Refuses while 2FA is already enabled. */
+export async function beginTotpSetup(
+  db: MayoDB,
+  user: { id: string; username: string },
+  issuer: string
+): Promise<{ secret: string; otpauthUrl: string }> {
+  if (await isTotpEnabled(db, user.id)) {
+    throw new AuthError('TOTP_ALREADY_ENABLED', 'Two-factor authentication is already on. Turn it off first.', 409);
+  }
+  const secret = base32Encode(randomBytes(20));
+  await execRun(
+    db
+      .insert(userTotp)
+      .values({ userId: user.id, secret, enabled: false, lastUsedStep: 0 })
+      .onConflictDoUpdate({ target: userTotp.userId, set: { secret, enabled: false, lastUsedStep: 0 } })
+  );
+  const label = encodeURIComponent(`${issuer}:${user.username}`);
+  const otpauthUrl = `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;
+  return { secret, otpauthUrl };
+}
+
+/**
+ * Checks a code for a user and records the step so it can't be used again.
+ * `requireEnabled` = false is used while confirming setup.
+ */
+async function consumeCode(db: MayoDB, userId: string, code: string, requireEnabled: boolean, nowMs: number) {
+  return execTransaction(db, async (tx) => {
+    const row = await execGet(tx.select().from(userTotp).where(eq(userTotp.userId, userId)));
+    if (!row || (requireEnabled && !row.enabled)) return false;
+    const step = matchTotp(row.secret, code, nowMs);
+    if (step === null || step <= row.lastUsedStep) return false;
+    await execRun(
+      tx.update(userTotp).set({ lastUsedStep: step, enabled: true }).where(eq(userTotp.userId, userId))
+    );
+    return true;
+  });
+}
+
+export async function enableTotp(db: MayoDB, userId: string, code: string, nowMs: number = Date.now()): Promise<void> {
+  if (await isTotpEnabled(db, userId)) {
+    throw new AuthError('TOTP_ALREADY_ENABLED', 'Two-factor authentication is already on.', 409);
+  }
+  if (!(await consumeCode(db, userId, code, false, nowMs))) {
+    throw new AuthError('INVALID_TOTP_CODE', 'That code is not valid. Check the time on your phone and try again.', 400);
+  }
+}
+
+export async function verifyTotpForLogin(db: MayoDB, userId: string, code: string, nowMs: number = Date.now()): Promise<boolean> {
+  return consumeCode(db, userId, code, true, nowMs);
+}
+
+export async function disableTotp(db: MayoDB, userId: string): Promise<void> {
+  await execRun(db.delete(userTotp).where(eq(userTotp.userId, userId)));
+}
+
+// -----------------------------------------------------------------------------
+// Login tickets: issued after a correct password when 2FA is on. In memory, bounded.
+// -----------------------------------------------------------------------------
+
+const TICKET_TTL_MS = 5 * 60 * 1000;
+const MAX_TICKET_ATTEMPTS = 5;
+const MAX_TICKETS = 10_000;
+const tickets = new Map<string, { userId: string; expiresAt: number; attempts: number }>();
+
+export function issueLoginTicket(userId: string, nowMs: number = Date.now()): string {
+  if (tickets.size >= MAX_TICKETS) {
+    for (const [k, t] of tickets) if (t.expiresAt <= nowMs) tickets.delete(k);
+    if (tickets.size >= MAX_TICKETS) {
+      throw new AuthError('TOO_MANY_PENDING_LOGINS', 'Too many pending sign-ins. Try again shortly.', 429);
+    }
+  }
+  const ticket = randomBytes(32).toString('base64url');
+  tickets.set(ticket, { userId, expiresAt: nowMs + TICKET_TTL_MS, attempts: 0 });
+  return ticket;
+}
+
+/** Validates the code for a ticket. Consumes the ticket on success or after too many attempts. */
+export async function redeemLoginTicket(
+  db: MayoDB,
+  ticket: string,
+  code: string,
+  nowMs: number = Date.now()
+): Promise<string> {
+  const entry = tickets.get(ticket);
+  if (!entry || entry.expiresAt <= nowMs) {
+    tickets.delete(ticket);
+    throw new AuthError('MFA_TICKET_INVALID', 'Your sign-in expired. Enter your password again.', 401);
+  }
+  entry.attempts += 1;
+  if (await verifyTotpForLogin(db, entry.userId, code, nowMs)) {
+    tickets.delete(ticket);
+    return entry.userId;
+  }
+  if (entry.attempts >= MAX_TICKET_ATTEMPTS) {
+    tickets.delete(ticket);
+    throw new AuthError('MFA_TICKET_INVALID', 'Too many wrong codes. Enter your password again.', 401);
+  }
+  throw new AuthError('INVALID_TOTP_CODE', 'That code is not valid.', 401);
+}

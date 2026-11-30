@@ -27,7 +27,7 @@ After the first release, new sites will be created with `npm create mayo@latest 
 - **WordPress-Compatible REST API** (`/wp-json/wp/v2`) alongside a modern `/api/v1` API
 - **Dynamic Content & Taxonomies** with custom post types, custom fields, revisions, and FTS5 full-text search
 - **Block Editor (TipTap)** with autosave, media library, and WebP/image resizing via Sharp
-- **Role-Based Access Control** (super-admin, admin, editor, author, contributor, subscriber) + passkeys & application passwords
+- **Role-Based Access Control** (super-admin, admin, editor, author, contributor, subscriber) + passkeys, two-factor login (authenticator apps), password reset by email & application passwords
 - **Theme & Plugin System** with ZIP upload, runtime hot-swap, and isolated child-process plugin execution
 - **WordPress (WXR) Importer** and MCP endpoint support
 

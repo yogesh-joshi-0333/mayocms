@@ -7,7 +7,18 @@
 
 import { createRateLimiter } from '../middleware/rate-limit.js';
 import { confirmPasswordReset, requestPasswordReset } from '../services/auth/password-reset.js';
+import {
+  beginTotpSetup,
+  disableTotp,
+  enableTotp,
+  isTotpEnabled,
+  issueLoginTicket,
+  redeemLoginTicket,
+} from '../services/auth/totp-service.js';
 import { getPublicSiteSettings } from '../services/content/public-content-service.js';
+import { eq } from 'drizzle-orm';
+import { users } from '../db/schema.js';
+import { execGet } from '../db/async-adapter.js';
 import { join } from 'node:path';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
@@ -17,7 +28,8 @@ import {
   AuthError,
   getSessionCookieName,
   getSessionTtlMs,
-  loginWithCredentials,
+  createUserSession,
+  verifyCredentials,
   resolveSession,
   revokeSession,
 } from '../services/auth/auth-service.js';
@@ -109,6 +121,44 @@ export function resetLoginRateLimits(): void {
   loginAttempts.clear();
 }
 
+/** Creates the session, sets the cookie, fires wp_login and sends the user payload. */
+async function completeLogin(
+  req: Request,
+  res: Response,
+  user: Parameters<typeof createUserSession>[1],
+  clientIp: string
+): Promise<void> {
+  const { db } = getDatabase(getDbPath());
+  const session = await createUserSession(db, user, { ipAddress: clientIp, userAgent: req.get('user-agent') });
+  void pluginEngine.hooks.emit('wp_login', {
+    userId: session.user.id,
+    username: session.user.username,
+    ipAddress: clientIp,
+  });
+  res.cookie(getSessionCookieName(), session.sessionId, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    maxAge: getSessionTtlMs(),
+    path: '/',
+  });
+  res.status(200).json({
+    success: true,
+    data: {
+      user: {
+        id: session.user.id,
+        username: session.user.username,
+        email: session.user.email,
+        displayName: session.user.displayName,
+        avatarUrl: session.user.avatarUrl,
+        role: session.user.roleId,
+        permissions: session.user.permissions,
+      },
+    },
+    meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+  });
+}
+
 export function authRouter(): Router {
   const router = Router();
 
@@ -151,45 +201,26 @@ export function authRouter(): Router {
 
     try {
       const { db } = getDatabase(getDbPath());
-      const session = await loginWithCredentials(db, {
+      const user = await verifyCredentials(db, {
         identifier: parsed.data.email,
         password: parsed.data.password,
-        ipAddress: clientIp,
-        userAgent: req.get('user-agent'),
       });
 
-      // Reset rate limit counters on successful login
+      // Reset rate limit counters on a correct password
       loginAttempts.delete(`ip:${clientIp}`);
       loginAttempts.delete(`acct:${parsed.data.email.trim().toLowerCase()}`);
-      void pluginEngine.hooks.emit('wp_login', {
-        userId: session.user.id,
-        username: session.user.username,
-        ipAddress: clientIp,
-      });
 
-      res.cookie(getSessionCookieName(), session.sessionId, {
-        httpOnly: true,
-        sameSite: 'lax',
-        secure: process.env.NODE_ENV === 'production',
-        maxAge: getSessionTtlMs(),
-        path: '/',
-      });
+      // Two-factor: no session until the authenticator code is verified.
+      if (await isTotpEnabled(db, user.id)) {
+        res.status(200).json({
+          success: true,
+          data: { mfaRequired: true, mfaTicket: issueLoginTicket(user.id) },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
 
-      res.status(200).json({
-        success: true,
-        data: {
-          user: {
-            id: session.user.id,
-            username: session.user.username,
-            email: session.user.email,
-            displayName: session.user.displayName,
-            avatarUrl: session.user.avatarUrl,
-            role: session.user.roleId,
-            permissions: session.user.permissions,
-          },
-        },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
-      });
+      await completeLogin(req, res, user, clientIp);
     } catch (err) {
       if (err instanceof AuthError) {
         res.status(err.httpStatus).json({
@@ -232,6 +263,83 @@ export function authRouter(): Router {
   /**
    * POST /api/v1/auth/logout
    */
+  // ---------------------------------------------------------------------------
+  // Two-factor authentication (TOTP)
+  // ---------------------------------------------------------------------------
+  const totpLimiter = createRateLimiter({ name: 'totp', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 });
+  const fail = (res: Response, err: unknown, next: NextFunction) => {
+    if (err instanceof AuthError) {
+      res.status(err.httpStatus).json({
+        success: false,
+        error: { code: err.code, message: err.message, httpStatus: err.httpStatus },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+    next(err);
+  };
+  const ok = (res: Response, data: unknown) =>
+    res.status(200).json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+
+  /** Second login step: ticket from POST /login + 6-digit code → session. */
+  router.post('/login/totp', totpLimiter, async (req: Request, res: Response, next: NextFunction) => {
+    const parsed = z.object({ mfaTicket: z.string().min(20).max(200), code: z.string().trim() }).safeParse(req.body);
+    if (!parsed.success) {
+      fail(res, new AuthError('VALIDATION_ERROR', 'Enter the 6-digit code from your authenticator app.', 400), next);
+      return;
+    }
+    try {
+      const { db } = getDatabase(getDbPath());
+      const userId = await redeemLoginTicket(db, parsed.data.mfaTicket, parsed.data.code);
+      const user = await execGet(db.select().from(users).where(eq(users.id, userId)));
+      if (!user || user.status !== 'active') {
+        throw new AuthError('AUTH_ACCOUNT_DISABLED', 'Your account is currently suspended or pending activation.', 403);
+      }
+      await completeLogin(req, res, user, req.ip ?? req.socket.remoteAddress ?? 'unknown');
+    } catch (err) {
+      fail(res, err, next);
+    }
+  });
+
+  router.get('/totp', requireAuth(), async (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    ok(res, { enabled: await isTotpEnabled(db, req.userSession!.user.id) });
+  });
+
+  router.post('/totp/setup', requireAuth(), async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { db } = getDatabase(getDbPath());
+      const settings = await getPublicSiteSettings().catch(() => null);
+      ok(res, await beginTotpSetup(db, req.userSession!.user, settings?.siteTitle || 'Mayo'));
+    } catch (err) {
+      fail(res, err, next);
+    }
+  });
+
+  router.post('/totp/enable', requireAuth(), totpLimiter, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const code = z.object({ code: z.string().trim() }).parse(req.body).code;
+      const { db } = getDatabase(getDbPath());
+      await enableTotp(db, req.userSession!.user.id, code);
+      ok(res, { enabled: true });
+    } catch (err) {
+      fail(res, err instanceof z.ZodError ? new AuthError('VALIDATION_ERROR', 'Enter the 6-digit code.', 400) : err, next);
+    }
+  });
+
+  /** Turning 2FA off requires the current password. */
+  router.post('/totp/disable', requireAuth(), totpLimiter, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const password = z.object({ password: z.string().min(1).max(200) }).parse(req.body).password;
+      const { db } = getDatabase(getDbPath());
+      await verifyCredentials(db, { identifier: req.userSession!.user.username, password });
+      await disableTotp(db, req.userSession!.user.id);
+      ok(res, { enabled: false });
+    } catch (err) {
+      fail(res, err instanceof z.ZodError ? new AuthError('VALIDATION_ERROR', 'Enter your current password.', 400) : err, next);
+    }
+  });
+
   // ---------------------------------------------------------------------------
   // Password reset (email link). Responses never reveal whether an account exists.
   // ---------------------------------------------------------------------------

@@ -74,15 +74,11 @@ export async function getPermissionsForRole(db: MayoDB, roleId: string): Promise
 /**
  * Authenticates a user by email or username and creates a persistent DB session.
  */
-export async function loginWithCredentials(
+/** Checks email/username + password and account status. Returns the user row; creates no session. */
+export async function verifyCredentials(
   db: MayoDB,
-  params: {
-    identifier: string; // email or username
-    password: string;
-    ipAddress?: string;
-    userAgent?: string;
-  }
-): Promise<UserSession> {
+  params: { identifier: string; password: string } // identifier: email or username
+): Promise<typeof users.$inferSelect> {
   const normalized = params.identifier.trim().toLowerCase();
 
   const user = await execGet(
@@ -110,6 +106,15 @@ export async function loginWithCredentials(
     );
   }
 
+  return user;
+}
+
+/** Creates a session for an already-authenticated user. */
+export async function createUserSession(
+  db: MayoDB,
+  user: typeof users.$inferSelect,
+  params: { ipAddress?: string; userAgent?: string } = {}
+): Promise<UserSession> {
   const sessionId = generateSessionToken();
   const sessionIdHash = hashSessionToken(sessionId);
   const now = new Date();
