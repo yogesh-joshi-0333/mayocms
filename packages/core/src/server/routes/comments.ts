@@ -3,6 +3,8 @@
  * @description WordPress-equivalent Comments & Moderation API (/api/v1/comments).
  */
 
+import { createRateLimiter } from '../middleware/rate-limit.js';
+import { getEnvConfig } from '../config/env.js';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { Router, type Request, type Response } from 'express';
@@ -76,7 +78,7 @@ export function commentsRouter(): Router {
     });
   });
 
-  router.post('/', optionalAuth(), (req: Request, res: Response) => {
+  router.post('/', optionalAuth(), createRateLimiter({ name: 'comments', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }), (req: Request, res: Response) => {
     if (!getBoolSetting('comments_enabled', true)) {
       res.status(403).json({
         success: false,

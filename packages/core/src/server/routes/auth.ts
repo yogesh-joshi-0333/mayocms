@@ -5,6 +5,7 @@
  * Related: TASK-201, FR-AUTH-001, architecture/api-design.md
  */
 
+import { createRateLimiter } from '../middleware/rate-limit.js';
 import { join } from 'node:path';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
@@ -397,7 +398,8 @@ export function authRouter(): Router {
     });
   });
 
-  router.post('/passkeys/login/options', (req: Request, res: Response) => {
+  const passkeyLimiter = createRateLimiter({ name: 'passkeys', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 });
+  router.post('/passkeys/login/options', passkeyLimiter, (req: Request, res: Response) => {
     const challenge = createPasskeyChallenge();
     res.status(200).json({
       success: true,
@@ -406,7 +408,7 @@ export function authRouter(): Router {
     });
   });
 
-  router.post('/passkeys/login/verify', (req: Request, res: Response) => {
+  router.post('/passkeys/login/verify', passkeyLimiter, (req: Request, res: Response) => {
     const schema = z.object({
       credentialId: z.string().min(1),
       clientDataJSON: z.string().min(1),

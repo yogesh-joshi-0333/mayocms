@@ -14,6 +14,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { parseTrustProxy } from './middleware/rate-limit.js';
 import express, { type Express, type Request, type Response, type NextFunction } from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
@@ -48,6 +49,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
     return getDatabase(dbPath).db;
   });
   const app = express();
+  app.set('trust proxy', parseTrustProxy(getEnvConfig().TRUST_PROXY));
   const env = getEnvConfig();
 
   // ---------------------------------------------------------------------------

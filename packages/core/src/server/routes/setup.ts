@@ -6,6 +6,8 @@
  * Related: TASK-104, FR-INST-001, FR-INST-002, FR-INST-003, architecture/api-design.md
  */
 
+import { createRateLimiter } from '../middleware/rate-limit.js';
+import { getEnvConfig } from '../config/env.js';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { Router, type NextFunction, type Request, type Response } from 'express';
@@ -79,7 +81,7 @@ export function setupRouter(): Router {
    * POST /api/v1/setup/install
    * Runs migrations, seeds RBAC + Super Admin + settings, and writes data/installed.lock.
    */
-  router.post('/install', async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/install', createRateLimiter({ name: 'setup', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }), async (req: Request, res: Response, next: NextFunction) => {
     const baseDir = getBaseDir();
 
     if (isSystemInstalled(baseDir)) {
