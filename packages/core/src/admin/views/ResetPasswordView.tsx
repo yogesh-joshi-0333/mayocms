@@ -1,0 +1,149 @@
+import { useState, type FormEvent } from 'react';
+import { ArrowLeft, KeyRound, Loader2 } from 'lucide-react';
+import type { SiteBrandingSettings } from '../types';
+
+interface ResetPasswordViewProps {
+  settings: SiteBrandingSettings;
+}
+
+/**
+ * Two modes:
+ * - no ?token → ask for email/username and send a reset link
+ * - ?token=…  → choose a new password
+ */
+export function ResetPasswordView({ settings }: ResetPasswordViewProps) {
+  const token = new URLSearchParams(window.location.search).get('token') ?? '';
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const accent = settings.primaryColor || '#3b82f6';
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (token && password !== confirm) {
+      setError('The two passwords do not match.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await fetch(token ? '/api/v1/auth/password-reset/confirm' : '/api/v1/auth/password-reset/request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(token ? { token, newPassword: password } : { identifier }),
+      });
+      const json = (await res.json()) as { success: boolean; data?: { message: string }; error?: { message: string } };
+      if (!res.ok || !json.success) throw new Error(json.error?.message ?? 'Something went wrong. Please try again.');
+      setDone(json.data?.message ?? 'Done.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Something went wrong. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const inputClass =
+    'w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 placeholder-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500';
+
+  return (
+    <div className="min-h-screen flex items-center justify-center p-4 bg-slate-950">
+      <div className="max-w-md w-full rounded-2xl border border-slate-800 bg-slate-900/90 p-8 shadow-2xl">
+        <div className="text-center mb-6">
+          <div
+            className="w-12 h-12 rounded-xl flex items-center justify-center text-white mx-auto mb-3"
+            style={{ backgroundColor: accent }}
+          >
+            <KeyRound className="w-5 h-5" aria-hidden="true" />
+          </div>
+          <h1 className="text-xl font-bold text-slate-100">{token ? 'Choose a new password' : 'Reset your password'}</h1>
+          <p className="text-xs text-slate-400 mt-1">
+            {token
+              ? 'At least 8 characters, with an uppercase letter, a lowercase letter and a number.'
+              : "Enter your email or username and we'll email you a reset link."}
+          </p>
+        </div>
+
+        {error && (
+          <div role="alert" className="mb-4 p-3 rounded-lg border border-red-500/40 bg-red-500/10 text-red-300 text-xs">
+            {error}
+          </div>
+        )}
+
+        {done ? (
+          <div role="status" className="p-3 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">
+            {done}
+          </div>
+        ) : (
+          <form onSubmit={(e) => void submit(e)} className="space-y-4">
+            {token ? (
+              <>
+                <div>
+                  <label htmlFor="reset-password" className="block text-sm font-medium text-slate-200 mb-1.5">
+                    New password
+                  </label>
+                  <input
+                    id="reset-password"
+                    type="password"
+                    autoComplete="new-password"
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="reset-confirm" className="block text-sm font-medium text-slate-200 mb-1.5">
+                    Repeat new password
+                  </label>
+                  <input
+                    id="reset-confirm"
+                    type="password"
+                    autoComplete="new-password"
+                    required
+                    value={confirm}
+                    onChange={(e) => setConfirm(e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
+              </>
+            ) : (
+              <div>
+                <label htmlFor="reset-identifier" className="block text-sm font-medium text-slate-200 mb-1.5">
+                  Email or username
+                </label>
+                <input
+                  id="reset-identifier"
+                  type="text"
+                  autoComplete="username"
+                  required
+                  value={identifier}
+                  onChange={(e) => setIdentifier(e.target.value)}
+                  className={inputClass}
+                />
+              </div>
+            )}
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold text-white disabled:opacity-50 transition"
+              style={{ backgroundColor: accent }}
+            >
+              {loading && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
+              {token ? 'Change password' : 'Send reset link'}
+            </button>
+          </form>
+        )}
+
+        <a
+          href="/admin/login"
+          className="mt-5 inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-200"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" /> Back to sign in
+        </a>
+      </div>
+    </div>
+  );
+}

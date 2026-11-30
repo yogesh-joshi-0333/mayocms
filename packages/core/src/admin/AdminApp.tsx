@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { AdminLayout } from './components/AdminLayout';
 import { LoginView } from './views/LoginView';
+import { ResetPasswordView } from './views/ResetPasswordView';
 import { DashboardView } from './views/DashboardView';
 import { SettingsView } from './views/SettingsView';
 import { UsersView } from './views/UsersView';
@@ -17,6 +18,9 @@ import { CommentsView } from './views/CommentsView';
 import { MenusView } from './views/MenusView';
 import { ToolsView } from './views/ToolsView';
 import type { AdminUser, CustomPostType, SiteBrandingSettings } from './types';
+
+// Admin pages that work without signing in.
+const PUBLIC_ADMIN_PATHS = new Set(['/admin/login', '/admin/reset-password']);
 
 const DEFAULT_SETTINGS: SiteBrandingSettings = {
   siteTitle: 'mayo',
@@ -92,7 +96,7 @@ export function AdminApp() {
         }
       } else {
         setUser(null);
-        if (window.location.pathname !== '/admin/login') {
+        if (!PUBLIC_ADMIN_PATHS.has(window.location.pathname)) {
           navigate('/admin/login');
         }
       }
@@ -128,6 +132,10 @@ export function AdminApp() {
         <Loader2 className="w-7 h-7 animate-spin text-blue-500" />
       </div>
     );
+  }
+
+  if (currentPath === '/admin/reset-password') {
+    return <ResetPasswordView settings={settings} />;
   }
 
   if (!user || currentPath === '/admin/login') {
