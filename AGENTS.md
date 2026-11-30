@@ -48,7 +48,9 @@ Site data (DB and uploads) goes in `MAYO_SITE_DIR` (default: the current directo
 - **Build before testing.** Integration tests use the built `dist` (Astro SSR). If you see weird SSR errors, run `rm -rf packages/core/dist` and rebuild.
 - Every bug fix or feature gets a test, and the test must fail without the fix.
 - Keep changes small and follow existing patterns. **Ask the owner before adding npm dependencies.**
-- Work on a branch, not `main`. Commit only verified work.
+- Work on a branch, not `main`. Commit only verified work. **Open a pull request; don't merge into `main` yourself.** The owner (or a reviewing agent using `.github/pull_request_template.md`) merges after CI is green.
+- **Commits are authored by the owner only. Never add `Co-Authored-By` trailers or AI tool names to commits, PRs or docs.**
+- `npm run lint` is part of CI; keep it at 0 errors.
 - **Before you stop: append a dated entry to [docs/AGENT_LOG.md](docs/AGENT_LOG.md)** saying what you did, how you verified it, and what is still open. The next agent depends on it.
 
 ## Other docs

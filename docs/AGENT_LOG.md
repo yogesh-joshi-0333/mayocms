@@ -344,45 +344,6 @@ Shared log for every agent (human or AI) working on Mayo.
 
 ---
 
-## 2026-11-29 — Antigravity, branch `chore/eslint9-config`
-
-### What was done
-- Fixed `npm run lint` (ESLint 9):
-  - Added `typescript-eslint` and `eslint-plugin-astro` to `packages/core/package.json` and updated `"lint": "eslint ."`.
-  - Created `packages/core/eslint.config.mjs` (ESLint 9 flat config for `.ts`, `.tsx`, `.astro`).
-  - Fixed `astro/no-unused-define-vars-in-style` in `packages/core/themes/default/layouts/ThemeLayout.astro` and removed unused imports in `job-queue.ts`, `storage-provider.ts`, `media-service.ts`, and `background-jobs.test.ts`.
-
-### Verification
-- `npm run lint`: passed (**0 errors**, 4 warnings).
-- `npm run typecheck`: passed (0 errors, 0 warnings, 0 hints).
-- `npm test`: passed (**36 test files, 103 tests passed**).
-
----
-
-## 2026-11-29 — Antigravity, branch `feat/security-review-and-async-db`
-
-### What was done
-- Merged `docs/ai-native-plan` (`ed53b77`) into `main`, bringing in `docs/planning/implementation/ai-native-framework-plan.md`.
-- **Security review of new features:**
-  - `packages/core/src/server/services/webhooks/webhook-service.ts`: added `redirect: 'error'` on `deliverWebhookJob()` to block redirect-based SSRF, and added `targetWebhookId` scoping so `POST /api/v1/webhooks/:id/test` only dispatches to the targeted webhook.
-  - `packages/core/src/server/routes/webhooks.ts`: passed `webhookId` to `dispatchWebhookEvent()` on `/:id/test`.
-  - `packages/core/src/server/services/marketplace/marketplace-service.ts`: added `redirect: 'error'` and HTTPS/public-host validation on `downloadUrl` when `MARKETPLACE_URL` is non-local.
-- **Phase 2 (Async data layer audit — foundation):**
-  - Audited all synchronous Drizzle `.get()`/`.all()`/`.run()` calls across `packages/core/src/server/` (~300 calls across 35+ files, led by `wp-v2.ts` (63), `content-dynamic.ts` (29), `plugin-loader.ts` (22), `tools.ts` (18), `webhook-service.ts` (17)).
-  - Added `packages/core/src/server/db/async-adapter.ts` (`execGet`, `execAll`, `execRun`) + `packages/core/tests/unit/async-adapter.test.ts` bridging SQLite sync and PostgreSQL Promise queries.
-
-### Verification
-- `npm run lint`: passed (**0 errors**, 4 warnings).
-- `npm run build`: passed.
-- `npm run typecheck`: passed (0 errors, 0 warnings, 0 hints).
-- `npm test`: passed (**37 test files, 105 tests passed**).
-
-### Open / pending (from `ai-native-framework-plan.md`)
-- Migrate remaining services/routes incrementally to `async-adapter.ts` (`execGet`/`execAll`/`execRun`), then add real PostgreSQL migrations & setup wizard engine selection (Phases 2–3).
-- `npm audit` major upgrades, public header branding decision (`siteTitle` vs `brandName`), and `npm pack` verification of `create-mayo` + `mayocms`.
-
----
-
 ## 2026-11-29 — Antigravity, branch `feat/phase2-async-data-layer` (Phase 2 Batch 1)
 
 ### What was done
