@@ -138,6 +138,11 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
               </>
             )}
           </button>
+          <div className="text-right">
+            <a href="/admin/reset-password" className="text-xs text-slate-400 hover:text-slate-200">
+              Forgot password?
+            </a>
+          </div>
         </form>
 
         <div className="mt-4 pt-4 border-t border-slate-800">

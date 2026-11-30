@@ -1,0 +1,202 @@
+/**
+ * @module services/email/mailer.ts
+ * @description Zero-dependency SMTP mailer (node:net / node:tls) for password resets,
+ * invitations and notifications.
+ *
+ * - Port 465 → implicit TLS; otherwise STARTTLS when the server offers it.
+ * - Credentials are never sent over an unencrypted connection to a non-local host.
+ * - Bodies are base64-encoded (no dot-stuffing edge cases); headers reject CR/LF (no injection).
+ * - Without SMTP_HOST, sendMail() logs and returns { sent: false } so callers degrade gracefully.
+ */
+
+import net from 'node:net';
+import tls from 'node:tls';
+import { randomBytes } from 'node:crypto';
+import { getEnvConfig } from '../../config/env.js';
+import { createLogger } from '../../logger.js';
+
+const logger = createLogger().child({ module: 'mailer' });
+
+export interface MailMessage {
+  to: string;
+  subject: string;
+  text: string;
+}
+
+export interface MailResult {
+  sent: boolean;
+  reason?: 'not_configured' | 'error';
+  error?: string;
+}
+
+export interface SmtpConfig {
+  host: string;
+  port: number;
+  user: string;
+  pass: string;
+  from: string;
+  /** Allow AUTH over plain text to non-local hosts (never by default). */
+  allowInsecureAuth?: boolean;
+  timeoutMs?: number;
+}
+
+type Transport = (msg: MailMessage) => Promise<MailResult>;
+let transportOverride: Transport | null = null;
+
+/** Replace the transport (tests, or a future provider API). Pass null to restore SMTP. */
+export function setMailTransport(transport: Transport | null): void {
+  transportOverride = transport;
+}
+
+export function isEmailConfigured(): boolean {
+  return Boolean(transportOverride) || Boolean(getEnvConfig().SMTP_HOST);
+}
+
+const HEADER_UNSAFE = /[\r\n]/;
+const EMAIL_RE = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
+
+function encodeHeader(value: string): string {
+  // RFC 2047 encoded-word for non-ASCII subjects/names.
+  return /^[\x20-\x7e]*$/.test(value) ? value : `=?UTF-8?B?${Buffer.from(value, 'utf8').toString('base64')}?=`;
+}
+
+export function buildMimeMessage(from: string, msg: MailMessage, now: Date = new Date()): string {
+  for (const v of [from, msg.to, msg.subject]) {
+    if (HEADER_UNSAFE.test(v)) throw new Error('Email header contains a line break.');
+  }
+  if (!EMAIL_RE.test(msg.to)) throw new Error('Invalid recipient address.');
+  const domain = from.split('@')[1]?.replace(/[>\s]/g, '') || 'localhost';
+  const body = Buffer.from(msg.text.replace(/\r?\n/g, '\r\n'), 'utf8')
+    .toString('base64')
+    .replace(/.{1,76}/g, '$&\r\n');
+  return [
+    `From: ${from}`,
+    `To: ${msg.to}`,
+    `Subject: ${encodeHeader(msg.subject)}`,
+    `Date: ${now.toUTCString()}`,
+    `Message-ID: <${randomBytes(12).toString('hex')}@${domain}>`,
+    'MIME-Version: 1.0',
+    'Content-Type: text/plain; charset=utf-8',
+    'Content-Transfer-Encoding: base64',
+    '',
+    body,
+  ].join('\r\n');
+}
+
+function isLocalHost(host: string): boolean {
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1';
+}
+
+/** Minimal SMTP client: EHLO, optional STARTTLS, optional AUTH PLAIN, MAIL/RCPT/DATA, QUIT. */
+export async function smtpSend(config: SmtpConfig, msg: MailMessage): Promise<void> {
+  const timeoutMs = config.timeoutMs ?? 15_000;
+  const implicitTls = config.port === 465;
+  const fromAddress = (config.from.match(/<([^>]+)>/)?.[1] ?? config.from).trim();
+  const data = buildMimeMessage(config.from, msg);
+
+  let socket: net.Socket = implicitTls
+    ? tls.connect({ host: config.host, port: config.port, servername: config.host })
+    : net.connect({ host: config.host, port: config.port });
+  let encrypted = implicitTls;
+  let buffer = '';
+  let waiter: ((line: string) => void) | null = null;
+  let failure: Error | null = null;
+
+  const attach = (s: net.Socket) => {
+    s.setTimeout(timeoutMs, () => s.destroy(new Error('SMTP connection timed out.')));
+    s.on('data', (chunk: Buffer) => {
+      buffer += chunk.toString('utf8');
+      // A complete reply ends with a line "NNN text" (space, not dash, after the code).
+      const m = buffer.match(/(?:^|\r\n)(\d{3}) [^\r\n]*\r\n$/);
+      if (m && waiter) {
+        const reply = buffer;
+        buffer = '';
+        const w = waiter;
+        waiter = null;
+        w(reply);
+      }
+    });
+    s.on('error', (err) => {
+      failure = err;
+      if (waiter) {
+        const w = waiter;
+        waiter = null;
+        w('');
+      }
+    });
+  };
+  attach(socket);
+
+  const read = () =>
+    new Promise<string>((resolve) => {
+      waiter = resolve;
+    });
+  const expect = async (codes: number[]): Promise<string> => {
+    const reply = await read();
+    if (failure) throw failure;
+    const lastLine = reply.trimEnd().split('\r\n').pop() ?? '';
+    const code = Number(lastLine.slice(0, 3));
+    if (!codes.includes(code)) throw new Error(`SMTP error: ${lastLine.slice(0, 200)}`);
+    return reply;
+  };
+  const send = async (line: string, codes: number[]) => {
+    socket.write(`${line}\r\n`);
+    return expect(codes);
+  };
+
+  try {
+    await expect([220]);
+    const ehloName = 'mayo.localhost';
+    let caps = await send(`EHLO ${ehloName}`, [250]);
+
+    if (!encrypted && /STARTTLS/i.test(caps)) {
+      await send('STARTTLS', [220]);
+      const plain = socket;
+      socket = tls.connect({ socket: plain, servername: config.host });
+      await new Promise<void>((resolve, reject) => {
+        socket.once('secureConnect', () => resolve());
+        socket.once('error', reject);
+      });
+      plain.removeAllListeners('data');
+      attach(socket);
+      encrypted = true;
+      caps = await send(`EHLO ${ehloName}`, [250]);
+    }
+
+    if (config.user) {
+      if (!encrypted && !isLocalHost(config.host) && !config.allowInsecureAuth) {
+        throw new Error('Refusing to send SMTP credentials over an unencrypted connection.');
+      }
+      const token = Buffer.from(`\0${config.user}\0${config.pass}`, 'utf8').toString('base64');
+      await send(`AUTH PLAIN ${token}`, [235]);
+    }
+
+    await send(`MAIL FROM:<${fromAddress}>`, [250]);
+    await send(`RCPT TO:<${msg.to}>`, [250, 251]);
+    await send('DATA', [354]);
+    await send(`${data}\r\n.`, [250]);
+    socket.write('QUIT\r\n');
+  } finally {
+    socket.end();
+  }
+}
+
+/** Sends an email using the configured transport. Never throws; returns a result. */
+export async function sendMail(msg: MailMessage): Promise<MailResult> {
+  try {
+    if (transportOverride) return await transportOverride(msg);
+    const env = getEnvConfig();
+    if (!env.SMTP_HOST) {
+      logger.warn({ to: msg.to, subject: msg.subject }, 'Email not sent: SMTP is not configured (set SMTP_HOST).');
+      return { sent: false, reason: 'not_configured' };
+    }
+    await smtpSend(
+      { host: env.SMTP_HOST, port: env.SMTP_PORT, user: env.SMTP_USER, pass: env.SMTP_PASS, from: env.SMTP_FROM },
+      msg
+    );
+    return { sent: true };
+  } catch (err) {
+    logger.error({ err, to: msg.to }, 'Email delivery failed');
+    return { sent: false, reason: 'error', error: err instanceof Error ? err.message : String(err) };
+  }
+}

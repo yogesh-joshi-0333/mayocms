@@ -1,0 +1,122 @@
+/**
+ * @module services/auth/password-reset.ts
+ * @description Email-based password reset with one-time, hashed, expiring tokens.
+ *
+ * - request: always succeeds from the caller's view (no account enumeration); if the
+ *   account exists and is active, a 1-hour token is emailed and older tokens are revoked.
+ * - confirm: token must exist, be unused and unexpired; the password is replaced, the token
+ *   is consumed and every session of that user is revoked.
+ */
+
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { and, eq, isNull, or } from 'drizzle-orm';
+import { z } from 'zod';
+import type { MayoDB } from '../../db/client.js';
+import { passwordResetTokens, sessions, users } from '../../db/schema.js';
+import { execGet, execRun, execTransaction } from '../../db/async-adapter.js';
+import { AuthError } from './auth-service.js';
+import { hashPassword } from './password.js';
+import { sendMail } from '../email/mailer.js';
+
+export const RESET_TOKEN_TTL_MS = 60 * 60 * 1000;
+
+export const NewPasswordSchema = z
+  .string()
+  .min(8, 'Password must be at least 8 characters')
+  .max(100)
+  .regex(/[a-z]/, 'Password must contain a lowercase letter')
+  .regex(/[A-Z]/, 'Password must contain an uppercase letter')
+  .regex(/[0-9]/, 'Password must contain a number');
+
+function hashToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+export async function requestPasswordReset(
+  db: MayoDB,
+  identifier: string,
+  options: { siteUrl: string; siteName?: string; now?: Date }
+): Promise<{ emailed: boolean }> {
+  const ident = identifier.trim().toLowerCase();
+  if (!ident) return { emailed: false };
+
+  const user = await execGet(
+    db
+      .select({ id: users.id, email: users.email, displayName: users.displayName, status: users.status })
+      .from(users)
+      .where(or(eq(users.email, ident), eq(users.username, ident)))
+  );
+  if (!user || user.status !== 'active') return { emailed: false };
+
+  const now = options.now ?? new Date();
+  const token = randomBytes(32).toString('base64url');
+  await execTransaction(db, async (tx) => {
+    // Only the newest link works.
+    await execRun(
+      tx.delete(passwordResetTokens).where(and(eq(passwordResetTokens.userId, user.id), isNull(passwordResetTokens.usedAt)))
+    );
+    await execRun(
+      tx.insert(passwordResetTokens).values({
+        id: randomUUID(),
+        userId: user.id,
+        tokenHash: hashToken(token),
+        expiresAt: new Date(now.getTime() + RESET_TOKEN_TTL_MS).toISOString(),
+      })
+    );
+  });
+
+  const base = options.siteUrl.replace(/\/+$/, '');
+  const link = `${base}/admin/reset-password?token=${encodeURIComponent(token)}`;
+  const site = options.siteName ?? 'Mayo';
+  const result = await sendMail({
+    to: user.email,
+    subject: `Reset your ${site} password`,
+    text: [
+      `Hi ${user.displayName},`,
+      '',
+      `Someone asked to reset the password for your ${site} account.`,
+      'Open this link within 1 hour to choose a new password:',
+      '',
+      link,
+      '',
+      "If you didn't ask for this, ignore this email; your password won't change.",
+    ].join('\n'),
+  });
+  return { emailed: result.sent };
+}
+
+export async function confirmPasswordReset(
+  db: MayoDB,
+  token: string,
+  newPassword: string,
+  now: Date = new Date()
+): Promise<{ userId: string }> {
+  const parsed = NewPasswordSchema.safeParse(newPassword);
+  if (!parsed.success) {
+    throw new AuthError('WEAK_PASSWORD', parsed.error.issues[0]?.message ?? 'Password is too weak.', 400);
+  }
+
+  const row = await execGet(
+    db.select().from(passwordResetTokens).where(eq(passwordResetTokens.tokenHash, hashToken(token)))
+  );
+  if (!row || row.usedAt || new Date(row.expiresAt).getTime() <= now.getTime()) {
+    throw new AuthError('INVALID_RESET_TOKEN', 'This password reset link is invalid or has expired.', 400);
+  }
+
+  const passwordHash = await hashPassword(parsed.data);
+  await execTransaction(db, async (tx) => {
+    // Re-check inside the (serialised) transaction so a token can't be used twice in parallel.
+    const fresh = await execGet(tx.select().from(passwordResetTokens).where(eq(passwordResetTokens.id, row.id)));
+    if (!fresh || fresh.usedAt) {
+      throw new AuthError('INVALID_RESET_TOKEN', 'This password reset link is invalid or has expired.', 400);
+    }
+    await execRun(
+      tx.update(passwordResetTokens).set({ usedAt: now.toISOString() }).where(eq(passwordResetTokens.id, row.id))
+    );
+    await execRun(
+      tx.update(users).set({ passwordHash, updatedAt: now.toISOString() }).where(eq(users.id, row.userId))
+    );
+    await execRun(tx.delete(sessions).where(eq(sessions.userId, row.userId)));
+  });
+  return { userId: row.userId };
+}

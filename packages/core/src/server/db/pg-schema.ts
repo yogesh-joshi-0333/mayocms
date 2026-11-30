@@ -364,3 +364,18 @@ export const pgWebhookDeliveries = pgTable('webhook_deliveries', {
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
   deliveredAt: text('delivered_at'),
 });
+
+export const pgPasswordResetTokens = pgTable(
+  'password_reset_tokens',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => pgUsers.id, { onDelete: 'cascade' }),
+    tokenHash: text('token_hash').notNull().unique(),
+    expiresAt: text('expires_at').notNull(),
+    usedAt: text('used_at'),
+    createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [index('idx_password_reset_user').on(table.userId)]
+);

@@ -1,0 +1,121 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pino from 'pino';
+import { createApp } from '../../src/server/app.js';
+import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
+import { setMailTransport, type MailMessage } from '../../src/server/services/email/mailer.js';
+import { confirmPasswordReset, requestPasswordReset } from '../../src/server/services/auth/password-reset.js';
+import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
+
+const cookieOf = (h: string | null) => (h ?? '').split(';')[0] ?? '';
+
+describe('C15: password reset by email', () => {
+  let tempBaseDir: string;
+  let dbPath: string;
+  let server: Server;
+  let baseUrl: string;
+  const outbox: MailMessage[] = [];
+  const prev = { site: process.env.MAYO_SITE_DIR, db: process.env.DATABASE_PATH };
+
+  const post = (path: string, body: unknown, cookie?: string) =>
+    fetch(`${baseUrl}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) },
+      body: JSON.stringify(body),
+    });
+  const login = (password: string) => post('/api/v1/auth/login', { email: 'admin', password });
+  const tokenFrom = (mail: MailMessage) => decodeURIComponent(/token=([^\s]+)/.exec(mail.text)?.[1] ?? '');
+
+  beforeAll(async () => {
+    tempBaseDir = mkdtempSync(join(tmpdir(), 'mayo-reset-'));
+    dbPath = join(tempBaseDir, 'data', 'mayo.db');
+    process.env.MAYO_SITE_DIR = tempBaseDir;
+    process.env.DATABASE_PATH = dbPath;
+    resetRateLimiters();
+    setMailTransport(async (m) => {
+      outbox.push(m);
+      return { sent: true };
+    });
+    const app = await createApp({ logger: pino({ level: 'silent' }) });
+    server = app.listen(0);
+    await new Promise<void>((r) => server.once('listening', () => r()));
+    baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const install = await post('/api/v1/setup/install', {
+      siteTitle: 'Reset Site',
+      tagline: 't',
+      adminUsername: 'admin',
+      adminEmail: 'admin@example.com',
+      adminPassword: 'SuperSecret123!',
+      databaseType: 'sqlite',
+      branding: { brandName: 'Mayo', primaryColor: '#3b82f6' },
+    });
+    expect(install.status).toBe(200);
+  });
+
+  afterAll(() => {
+    setMailTransport(null);
+    server?.close();
+    closeDatabase();
+    process.env.MAYO_SITE_DIR = prev.site;
+    process.env.DATABASE_PATH = prev.db;
+    rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+
+  it('does not reveal whether an account exists', async () => {
+    const unknown = await post('/api/v1/auth/password-reset/request', { identifier: 'nobody@example.com' });
+    const known = await post('/api/v1/auth/password-reset/request', { identifier: 'admin@example.com' });
+    expect(unknown.status).toBe(200);
+    expect(known.status).toBe(200);
+    expect(await unknown.json()).toMatchObject({ success: true });
+    expect(outbox.filter((m) => m.to === 'nobody@example.com')).toHaveLength(0);
+    expect(outbox.at(-1)?.to).toBe('admin@example.com');
+    expect(outbox.at(-1)?.text).toContain('/admin/reset-password?token=');
+  });
+
+  it('changes the password, revokes sessions, and the link works only once', async () => {
+    const before = await login('SuperSecret123!');
+    expect(before.status).toBe(200);
+    const oldCookie = cookieOf(before.headers.get('set-cookie'));
+
+    outbox.length = 0;
+    await post('/api/v1/auth/password-reset/request', { identifier: 'admin' });
+    const token = tokenFrom(outbox[0]!);
+    expect(token.length).toBeGreaterThan(20);
+
+    const weak = await post('/api/v1/auth/password-reset/confirm', { token, newPassword: 'short' });
+    expect(weak.status).toBe(400);
+    expect(((await weak.json()) as { error: { code: string } }).error.code).toBe('WEAK_PASSWORD');
+
+    const ok = await post('/api/v1/auth/password-reset/confirm', { token, newPassword: 'BrandNew456!' });
+    expect(ok.status).toBe(200);
+
+    // Old session revoked, old password rejected, new password works.
+    const me = await fetch(`${baseUrl}/api/v1/auth/me`, { headers: { Cookie: oldCookie } });
+    expect(me.status).toBe(401);
+    expect((await login('SuperSecret123!')).status).toBe(401);
+    expect((await login('BrandNew456!')).status).toBe(200);
+
+    const reuse = await post('/api/v1/auth/password-reset/confirm', { token, newPassword: 'Another789!' });
+    expect(reuse.status).toBe(400);
+    expect(((await reuse.json()) as { error: { code: string } }).error.code).toBe('INVALID_RESET_TOKEN');
+  });
+
+  it('expires tokens after 1 hour and keeps only the newest link', async () => {
+    const { db } = getDatabase(dbPath);
+    outbox.length = 0;
+    await requestPasswordReset(db, 'admin', { siteUrl: baseUrl });
+    const first = tokenFrom(outbox[0]!);
+    await requestPasswordReset(db, 'admin', { siteUrl: baseUrl });
+    const second = tokenFrom(outbox[1]!);
+
+    await expect(confirmPasswordReset(db, first, 'Valid1234!')).rejects.toMatchObject({ code: 'INVALID_RESET_TOKEN' });
+    const later = new Date(Date.now() + 2 * 60 * 60 * 1000);
+    await expect(confirmPasswordReset(db, second, 'Valid1234!', later)).rejects.toMatchObject({
+      code: 'INVALID_RESET_TOKEN',
+    });
+  });
+});
