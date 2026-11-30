@@ -37,6 +37,49 @@ export interface PublicSiteSettings {
 export interface PublicNavLink {
   label: string;
   href: string;
+  /** Submenu links (one level). */
+  children?: PublicNavLink[];
+}
+
+interface StoredMenuItem {
+  id?: string;
+  label: string;
+  type?: 'custom' | 'page' | 'post';
+  url?: string;
+  refId?: string;
+  parentId?: string | null;
+}
+
+/** Turns stored menu items into nested links; page/post items link to published content only. */
+async function buildMenuLinks(db: ReturnType<typeof getDatabase>['db'], items: StoredMenuItem[]): Promise<PublicNavLink[]> {
+  const refIds = items.filter((i) => i.type === 'page' || i.type === 'post').map((i) => i.refId ?? '');
+  const refs = refIds.length
+    ? await execAll(
+        db
+          .select({ id: posts.id, slug: posts.slug, postTypeSlug: posts.postTypeSlug })
+          .from(posts)
+          .where(and(inArray(posts.id, refIds), eq(posts.status, 'published')))
+      )
+    : [];
+  const hrefById = new Map(refs.map((r) => [r.id, r.postTypeSlug === 'page' ? `/${r.slug}` : `/${r.postTypeSlug}/${r.slug}`]));
+
+  const linkFor = (i: StoredMenuItem): PublicNavLink | null => {
+    const href = i.type === 'page' || i.type === 'post' ? hrefById.get(i.refId ?? '') : i.url;
+    return href ? { label: i.label, href } : null;
+  };
+  const top: Array<{ id?: string; link: PublicNavLink }> = [];
+  for (const i of items) {
+    if (i.parentId) continue;
+    const link = linkFor(i);
+    if (link) top.push({ id: i.id, link });
+  }
+  for (const i of items) {
+    if (!i.parentId) continue;
+    const parent = top.find((t) => t.id === i.parentId);
+    const link = linkFor(i);
+    if (parent && link) (parent.link.children ??= []).push(link);
+  }
+  return top.map((t) => t.link);
 }
 
 export interface PublicPostDTO {
@@ -88,9 +131,9 @@ export async function getPublicNavigation(location: 'header' | 'footer' = 'heade
   const menuRow = await execGet(db.select().from(menus).where(eq(menus.location, location)));
   if (menuRow) {
     try {
-      const parsed = JSON.parse(menuRow.itemsJson) as Array<{ label: string; url: string }>;
+      const parsed = JSON.parse(menuRow.itemsJson) as StoredMenuItem[];
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed.map((i) => ({ label: i.label, href: i.url }));
+        return await buildMenuLinks(db, parsed);
       }
     } catch {
       // Fallback below

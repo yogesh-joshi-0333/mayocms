@@ -320,6 +320,7 @@ export async function handleCustomThemeRequest(
   const site = await getPublicSiteSettings();
   const nav = await getPublicNavigation();
   const navHtml = nav
+    .flatMap((n) => [n, ...(n.children ?? [])])
     .map((n) => `<a href="${escapeHtml(n.href)}">${escapeHtml(n.label)}</a>`)
     .join(' ');
 

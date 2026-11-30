@@ -1,12 +1,18 @@
 import { brandStyle } from '../../shared/contrast';
+import { dropBefore, moveItem, setParent, treeOrder } from '../../shared/menu-tree';
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2, Menu as MenuIcon, Plus, Save, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, GripVertical, Loader2, Menu as MenuIcon, Plus, Save, Trash2 } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
+
+type LinkType = 'custom' | 'page' | 'post';
 
 interface NavLinkItem {
   id: string;
   label: string;
+  type?: LinkType;
   url: string;
+  refId?: string;
+  parentId?: string | null;
 }
 
 interface MenuRecord {
@@ -16,8 +22,22 @@ interface MenuRecord {
   items: NavLinkItem[];
 }
 
+interface ContentOption {
+  id: string;
+  title: string;
+}
+
 interface MenusViewProps {
   settings: SiteBrandingSettings;
+}
+
+const field = 'w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm';
+const iconBtn = 'p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 disabled:opacity-30 disabled:hover:bg-transparent';
+
+async function loadPublished(type: 'page' | 'post'): Promise<ContentOption[]> {
+  const res = await fetch(`/api/v1/content/${type}?limit=100`);
+  const json = (await res.json().catch(() => null)) as { data?: { items: ContentOption[] } } | null;
+  return res.ok ? (json?.data?.items ?? []) : [];
 }
 
 export function MenusView({ settings }: MenusViewProps) {
@@ -25,10 +45,14 @@ export function MenusView({ settings }: MenusViewProps) {
   const [selectedId, setSelectedId] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [content, setContent] = useState<Record<'page' | 'post', ContentOption[]>>({ page: [], post: [] });
+  const [dragId, setDragId] = useState<string | null>(null);
 
+  const [newType, setNewType] = useState<LinkType>('custom');
   const [newLabel, setNewLabel] = useState('');
   const [newUrl, setNewUrl] = useState('');
+  const [newRef, setNewRef] = useState('');
 
   const loadMenus = useCallback(async () => {
     setLoading(true);
@@ -36,37 +60,70 @@ export function MenusView({ settings }: MenusViewProps) {
       const res = await fetch('/api/v1/menus');
       const json = (await res.json()) as { success: boolean; data?: { items: MenuRecord[] } };
       if (res.ok && json.success && json.data) {
-        setMenus(json.data.items);
-        if (!selectedId && json.data.items[0]) {
-          setSelectedId(json.data.items[0].id);
-        }
+        setMenus(json.data.items.map((m) => ({ ...m, items: treeOrder(m.items) })));
+        setSelectedId((cur) => cur || json.data!.items[0]?.id || '');
       }
     } finally {
       setLoading(false);
     }
-  }, [selectedId]);
+  }, []);
 
   useEffect(() => {
     void loadMenus();
+    void Promise.all([loadPublished('page'), loadPublished('post')]).then(([page, post]) => setContent({ page, post }));
   }, [loadMenus]);
 
   const activeMenu = menus.find((m) => m.id === selectedId) ?? menus[0] ?? null;
+  const items = activeMenu?.items ?? [];
 
   const updateActiveMenu = (patch: Partial<MenuRecord>) => {
     if (!activeMenu) return;
     setMenus((prev) => prev.map((m) => (m.id === activeMenu.id ? { ...m, ...patch } : m)));
   };
+  const setItems = (next: NavLinkItem[]) => updateActiveMenu({ items: next });
+  const patchItem = (id: string, patch: Partial<NavLinkItem>) =>
+    setItems(items.map((i) => (i.id === id ? { ...i, ...patch } : i)));
 
+  const targetText = (item: NavLinkItem) => {
+    if (item.type === 'page' || item.type === 'post') {
+      const found = content[item.type].find((c) => c.id === item.refId);
+      return `${item.type === 'page' ? 'Page' : 'Post'}: ${found?.title ?? 'not published / deleted'}`;
+    }
+    return item.url;
+  };
+
+  const canAdd = newLabel.trim() && (newType === 'custom' ? newUrl.trim() : newRef);
   const handleAddLink = () => {
-    if (!activeMenu || !newLabel.trim() || !newUrl.trim()) return;
-    updateActiveMenu({
-      items: [
-        ...activeMenu.items,
-        { id: `nav-${Date.now()}`, label: newLabel.trim(), url: newUrl.trim() },
-      ],
-    });
+    if (!activeMenu || !canAdd) return;
+    setItems([
+      ...items,
+      newType === 'custom'
+        ? { id: `nav-${Date.now()}`, label: newLabel.trim(), type: 'custom', url: newUrl.trim(), parentId: null }
+        : { id: `nav-${Date.now()}`, label: newLabel.trim(), type: newType, url: '', refId: newRef, parentId: null },
+    ]);
     setNewLabel('');
     setNewUrl('');
+    setNewRef('');
+  };
+
+  const pickContent = (id: string) => {
+    setNewRef(id);
+    // Pre-fill the label with the title; the user can still change it.
+    const title = newType !== 'custom' ? content[newType].find((c) => c.id === id)?.title : undefined;
+    if (title && !newLabel.trim()) setNewLabel(title);
+  };
+
+  const handleCreateMenu = async () => {
+    const res = await fetch('/api/v1/menus', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: `Menu ${menus.length + 1}`, location: 'none', items: [] }),
+    });
+    const json = (await res.json().catch(() => null)) as { data?: { id: string } } | null;
+    if (res.ok && json?.data) {
+      setSelectedId(json.data.id);
+      await loadMenus();
+    }
   };
 
   const handleSave = async () => {
@@ -77,34 +134,48 @@ export function MenusView({ settings }: MenusViewProps) {
       const res = await fetch(`/api/v1/menus/${activeMenu.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: activeMenu.name,
-          location: activeMenu.location,
-          items: activeMenu.items,
-        }),
+        body: JSON.stringify({ name: activeMenu.name, location: activeMenu.location, items }),
       });
-      if (res.ok) {
-        setNotice('Menu saved and live navigation updated.');
-      }
+      setNotice(
+        res.ok
+          ? { ok: true, text: 'Menu saved and live navigation updated.' }
+          : { ok: false, text: 'Could not save: check every item has a label and a URL or selected page/post.' }
+      );
     } finally {
       setSaving(false);
     }
   };
 
+  const topLevel = items.filter((i) => !i.parentId);
+
   return (
     <div className="space-y-6 max-w-4xl">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-100 flex items-center gap-2">
-          <MenuIcon className="w-6 h-6 text-blue-400" /> Navigation Menus
-        </h1>
-        <p className="text-sm text-slate-400 mt-1">
-          Manage Header & Footer navigation links rendered on your public Astro site.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-100 flex items-center gap-2">
+            <MenuIcon className="w-6 h-6 text-blue-400" aria-hidden="true" /> Navigation Menus
+          </h1>
+          <p className="text-sm text-slate-400 mt-1">
+            Build header and footer menus. Drag items (or use the arrows) to reorder; choose a parent to make a submenu.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {menus.length > 1 && (
+            <select aria-label="Menu to edit" value={activeMenu?.id ?? ''} onChange={(e) => setSelectedId(e.target.value)} className={field}>
+              {menus.map((m) => (
+                <option key={m.id} value={m.id}>{m.name}</option>
+              ))}
+            </select>
+          )}
+          <button type="button" onClick={() => void handleCreateMenu()} className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white whitespace-nowrap">
+            <Plus className="w-3.5 h-3.5" aria-hidden="true" /> New menu
+          </button>
+        </div>
       </div>
 
       {notice && (
-        <div className="p-3.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">
-          {notice}
+        <div role="status" className={`p-3.5 rounded-lg border text-sm ${notice.ok ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300' : 'border-red-500/40 bg-red-500/10 text-red-300'}`}>
+          {notice.text}
         </div>
       )}
 
@@ -115,24 +186,11 @@ export function MenusView({ settings }: MenusViewProps) {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label htmlFor="menus-menu-name" className="block text-xs font-medium text-slate-300 mb-1">Menu Name</label>
-              <input id="menus-menu-name"
-                type="text"
-                value={activeMenu.name}
-                onChange={(e) => updateActiveMenu({ name: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm"
-              />
+              <input id="menus-menu-name" type="text" value={activeMenu.name} onChange={(e) => updateActiveMenu({ name: e.target.value })} className={field} />
             </div>
             <div>
-              <label htmlFor="menus-display-location" className="block text-xs font-medium text-slate-300 mb-1">
-                Display Location
-              </label>
-              <select id="menus-display-location"
-                value={activeMenu.location}
-                onChange={(e) =>
-                  updateActiveMenu({ location: e.target.value as MenuRecord['location'] })
-                }
-                className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm"
-              >
+              <label htmlFor="menus-display-location" className="block text-xs font-medium text-slate-300 mb-1">Display Location</label>
+              <select id="menus-display-location" value={activeMenu.location} onChange={(e) => updateActiveMenu({ location: e.target.value as MenuRecord['location'] })} className={field}>
                 <option value="header">Primary Header</option>
                 <option value="footer">Footer</option>
                 <option value="none">Unassigned</option>
@@ -142,69 +200,116 @@ export function MenusView({ settings }: MenusViewProps) {
 
           <div className="space-y-2 border-t border-slate-800 pt-4">
             <h2 className="text-xs font-semibold uppercase text-slate-400">Menu Items</h2>
-            {activeMenu.items.map((item) => (
-              <div
-                key={item.id}
-                className="flex items-center justify-between p-3 rounded-xl border border-slate-800 bg-slate-950/60"
-              >
-                <div>
-                  <p className="text-sm font-medium text-slate-100">{item.label}</p>
-                  <p className="text-xs font-mono text-slate-400">{item.url}</p>
-                </div>
-                <button aria-label={`Remove "${item.label}" from the menu`}
-                  type="button"
-                  onClick={() =>
-                    updateActiveMenu({
-                      items: activeMenu.items.filter((i) => i.id !== item.id),
-                    })
-                  }
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10"
-                >
-                  <Trash2 className="w-4 h-4" aria-hidden="true" />
-                </button>
-              </div>
-            ))}
+            {items.length === 0 && <p className="text-sm text-slate-400">No items yet. Add one below.</p>}
+            <ul className="space-y-2">
+              {items.map((item) => {
+                const siblings = items.filter((i) => (i.parentId ?? null) === (item.parentId ?? null));
+                const pos = siblings.indexOf(item);
+                const hasChildren = items.some((i) => i.parentId === item.id);
+                return (
+                  <li
+                    key={item.id}
+                    draggable
+                    onDragStart={(e) => {
+                      setDragId(item.id);
+                      e.dataTransfer.effectAllowed = 'move';
+                    }}
+                    onDragEnd={() => setDragId(null)}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      if (dragId) setItems(dropBefore(items, dragId, item.id));
+                      setDragId(null);
+                    }}
+                    className={`flex flex-wrap items-center gap-2 p-3 rounded-xl border bg-slate-950/60 ${item.parentId ? 'ml-8 border-slate-800/70' : 'border-slate-800'} ${dragId === item.id ? 'opacity-50' : ''}`}
+                  >
+                    <GripVertical className="w-4 h-4 text-slate-500 cursor-grab shrink-0" aria-hidden="true" />
+                    <div className="flex-1 min-w-[10rem]">
+                      <input
+                        type="text"
+                        value={item.label}
+                        aria-label="Menu item label"
+                        onChange={(e) => patchItem(item.id, { label: e.target.value })}
+                        className="w-full bg-transparent text-sm font-medium text-slate-100 border-b border-transparent hover:border-slate-700 focus:border-slate-500 focus:outline-none"
+                      />
+                      <p className="text-xs font-mono text-slate-400 truncate">{targetText(item)}</p>
+                    </div>
+                    <select
+                      aria-label={`Parent of "${item.label}"`}
+                      value={item.parentId ?? ''}
+                      disabled={hasChildren}
+                      title={hasChildren ? 'This item has submenu items, so it stays top-level.' : undefined}
+                      onChange={(e) => setItems(setParent(items, item.id, e.target.value || null))}
+                      className="px-2 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-200 text-xs disabled:opacity-50"
+                    >
+                      <option value="">Top level</option>
+                      {topLevel
+                        .filter((t) => t.id !== item.id)
+                        .map((t) => (
+                          <option key={t.id} value={t.id}>Under: {t.label}</option>
+                        ))}
+                    </select>
+                    <button type="button" aria-label={`Move "${item.label}" up`} disabled={pos <= 0} onClick={() => setItems(moveItem(items, item.id, -1))} className={iconBtn}>
+                      <ArrowUp className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                    <button type="button" aria-label={`Move "${item.label}" down`} disabled={pos === siblings.length - 1} onClick={() => setItems(moveItem(items, item.id, 1))} className={iconBtn}>
+                      <ArrowDown className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Remove "${item.label}" from the menu`}
+                      // Removing a parent lifts its submenu items to the top level instead of deleting them.
+                      onClick={() => setItems(treeOrder(items.filter((i) => i.id !== item.id).map((i) => (i.parentId === item.id ? { ...i, parentId: null } : i))))}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10"
+                    >
+                      <Trash2 className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
 
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-2">
-              <input
-                type="text"
-                value={newLabel}
-                onChange={(e) => setNewLabel(e.target.value)}
-                placeholder="Link Label (e.g., Portfolio)"
-                aria-label="Link label"
-                className="sm:col-span-5 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm"
-              />
-              <input
-                type="text"
-                value={newUrl}
-                onChange={(e) => setNewUrl(e.target.value)}
-                placeholder="URL (e.g., /portfolio)"
-                aria-label="Link URL"
-                className="sm:col-span-5 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 font-mono text-sm"
-              />
-              <button
-                type="button"
-                onClick={handleAddLink}
-                className="sm:col-span-2 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white"
+            <fieldset className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-3">
+              <legend className="text-xs font-semibold uppercase text-slate-400 mb-2">Add item</legend>
+              <select
+                aria-label="Link type"
+                value={newType}
+                onChange={(e) => {
+                  setNewType(e.target.value as LinkType);
+                  setNewRef('');
+                }}
+                className={`sm:col-span-2 ${field}`}
               >
-                <Plus className="w-3.5 h-3.5" /> Add
+                <option value="custom">Custom URL</option>
+                <option value="page">Page</option>
+                <option value="post">Post</option>
+              </select>
+              {newType === 'custom' ? (
+                <input type="text" value={newUrl} onChange={(e) => setNewUrl(e.target.value)} placeholder="URL (e.g., /portfolio or https://…)" aria-label="Link URL" className={`sm:col-span-4 font-mono ${field}`} />
+              ) : (
+                <select aria-label={`Choose a ${newType}`} value={newRef} onChange={(e) => pickContent(e.target.value)} className={`sm:col-span-4 ${field}`}>
+                  <option value="">{content[newType].length ? `Choose a published ${newType}…` : `No published ${newType}s yet`}</option>
+                  {content[newType].map((c) => (
+                    <option key={c.id} value={c.id}>{c.title}</option>
+                  ))}
+                </select>
+              )}
+              <input type="text" value={newLabel} onChange={(e) => setNewLabel(e.target.value)} placeholder="Label (e.g., Portfolio)" aria-label="Link label" className={`sm:col-span-4 ${field}`} />
+              <button type="button" disabled={!canAdd} onClick={handleAddLink} className="sm:col-span-2 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white disabled:opacity-50">
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" /> Add
               </button>
-            </div>
+            </fieldset>
           </div>
 
           <div className="flex justify-end pt-2">
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => void handleSave()}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold text-white disabled:opacity-50"
-              style={brandStyle(settings.primaryColor)}
-            >
-              <Save className="w-4 h-4" /> {saving ? 'Saving...' : 'Save Menu'}
+            <button type="button" disabled={saving} onClick={() => void handleSave()} className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold text-white disabled:opacity-50" style={brandStyle(settings.primaryColor)}>
+              <Save className="w-4 h-4" aria-hidden="true" /> {saving ? 'Saving...' : 'Save Menu'}
             </button>
           </div>
         </div>
-      ) : null}
+      ) : (
+        <p className="text-sm text-slate-400">No menus yet. Use “New menu” to create one.</p>
+      )}
     </div>
   );
 }

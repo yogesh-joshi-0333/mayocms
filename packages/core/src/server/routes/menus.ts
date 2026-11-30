@@ -15,17 +15,36 @@ import { requirePermission } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import { getSiteDir } from '../config/paths.js';
 
-const MenuItemSchema = z.object({
-  id: z.string().min(1),
-  label: z.string().trim().min(1).max(80),
-  url: z.string().trim().min(1).max(300),
-});
+const MenuItemSchema = z
+  .object({
+    id: z.string().min(1).max(64),
+    label: z.string().trim().min(1).max(80),
+    /** custom = typed URL; page/post = link to that content, URL resolved when the site renders. */
+    type: z.enum(['custom', 'page', 'post']).default('custom'),
+    url: z.string().trim().max(300).default(''),
+    refId: z.string().max(64).optional(),
+    /** Id of the top-level item this one sits under (one submenu level). */
+    parentId: z.string().max(64).nullish(),
+  })
+  .refine((i) => (i.type === 'custom' ? i.url.length > 0 : Boolean(i.refId)), {
+    message: 'Custom links need a URL; page/post links need the selected item.',
+  });
 
-const UpsertMenuSchema = z.object({
-  name: z.string().trim().min(1).max(80),
-  location: z.enum(['header', 'footer', 'none']).default('none'),
-  items: z.array(MenuItemSchema).default([]),
-});
+const UpsertMenuSchema = z
+  .object({
+    name: z.string().trim().min(1).max(80),
+    location: z.enum(['header', 'footer', 'none']).default('none'),
+    items: z.array(MenuItemSchema).max(200).default([]),
+  })
+  .refine(
+    (m) => {
+      const byId = new Map(m.items.map((i) => [i.id, i]));
+      if (byId.size !== m.items.length) return false;
+      // A parent must exist and be top-level itself (submenus are one level deep).
+      return m.items.every((i) => !i.parentId || (i.parentId !== i.id && byId.get(i.parentId)?.parentId == null && byId.has(i.parentId)));
+    },
+    { message: 'Menu items need unique ids, and a submenu item must sit under a top-level item.' }
+  );
 
 function getDbPath(): string {
   const baseDir = getSiteDir();
@@ -43,7 +62,7 @@ export function menusRouter(): Router {
       name: m.name,
       slug: m.slug,
       location: m.location,
-      items: JSON.parse(m.itemsJson) as Array<{ id: string; label: string; url: string }>,
+      items: JSON.parse(m.itemsJson) as Array<z.infer<typeof MenuItemSchema>>,
       updatedAt: m.updatedAt,
     }));
 
