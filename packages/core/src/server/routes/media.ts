@@ -65,13 +65,13 @@ export function mediaRouter(): Router {
   /**
    * GET /api/v1/media
    */
-  router.get('/', requirePermission('posts:read'), (req: Request, res: Response) => {
+  router.get('/', requirePermission('posts:read'), async (req: Request, res: Response) => {
     const page = Number.parseInt(String(req.query.page ?? '1'), 10) || 1;
     const limit = Number.parseInt(String(req.query.limit ?? '24'), 10) || 24;
     const search = typeof req.query.search === 'string' ? req.query.search : '';
 
     const { db } = getDatabase(getDbPath());
-    const result = listMediaAssets(db, { search, page, limit });
+    const result = await listMediaAssets(db, { search, page, limit });
 
     res.status(200).json({
       success: true,
@@ -138,7 +138,7 @@ export function mediaRouter(): Router {
   router.patch(
     '/:id',
     requirePermission('media:upload'),
-    (req: Request, res: Response, next: NextFunction) => {
+    async (req: Request, res: Response, next: NextFunction) => {
       const parsed = UpdateAltSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({
@@ -155,7 +155,7 @@ export function mediaRouter(): Router {
 
       try {
         const { db } = getDatabase(getDbPath());
-        const asset = updateMediaAltText(db, String(req.params.id), parsed.data.altText);
+        const asset = await updateMediaAltText(db, String(req.params.id), parsed.data.altText);
         res.status(200).json({
           success: true,
           data: { asset },
@@ -173,11 +173,11 @@ export function mediaRouter(): Router {
   router.delete(
     '/:id',
     requirePermission('media:delete'),
-    (req: Request, res: Response, next: NextFunction) => {
+    async (req: Request, res: Response, next: NextFunction) => {
       try {
         const { db } = getDatabase(getDbPath());
         const id = String(req.params.id);
-        deleteMediaAsset(db, id, getUploadsDir());
+        await deleteMediaAsset(db, id, getUploadsDir());
         res.status(200).json({
           success: true,
           data: { deletedId: id },

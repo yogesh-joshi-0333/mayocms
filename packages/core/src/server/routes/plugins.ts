@@ -11,6 +11,7 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import multer from 'multer';
 import { eq } from 'drizzle-orm';
 import { getDatabase } from '../db/client.js';
+import { execRun } from '../db/async-adapter.js';
 import { plugins } from '../db/schema.js';
 import { requirePermission } from '../middleware/auth.js';
 import {
@@ -83,7 +84,7 @@ export function dynamicPluginApiDispatcher(): Router {
 export async function activateInstalledPlugins(onError: (slug: string, err: unknown) => void): Promise<void> {
   if (!existsSync(join(getBaseDir(), 'data', 'installed.lock'))) return;
   const { db } = getDatabase(getDbPath());
-  for (const plugin of syncPluginsWithDatabase(db, getBaseDir())) {
+  for (const plugin of await syncPluginsWithDatabase(db, getBaseDir())) {
     if (!plugin.isActive || plugin.isBuiltin) continue;
     // Manifest permissions are the consented ones: re-uploading a plugin deactivates it (see installPluginFromZip).
     await activatePluginRuntime(db, plugin, (prefix, subRouter) => {
@@ -102,9 +103,9 @@ export function pluginsRouter(): Router {
   /**
    * GET /api/v1/plugins
    */
-  router.get('/', requirePermission('plugins:manage'), (_req: Request, res: Response) => {
+  router.get('/', requirePermission('plugins:manage'), async (_req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    const items = syncPluginsWithDatabase(db, getBaseDir()).map((p) => ({
+    const items = (await syncPluginsWithDatabase(db, getBaseDir())).map((p) => ({
       slug: p.manifest.slug,
       name: p.manifest.name,
       version: p.manifest.version,
@@ -152,7 +153,7 @@ export function pluginsRouter(): Router {
 
       try {
         const { db } = getDatabase(getDbPath());
-        const installed = installPluginFromZip(db, req.file.buffer, getBaseDir());
+        const installed = await installPluginFromZip(db, req.file.buffer, getBaseDir());
         // A replaced plugin must not keep running its old code with the old consent.
         await deactivatePluginRuntime(installed.manifest.slug, (prefix) => {
           mountedPluginRouters.delete(prefix);
@@ -187,7 +188,7 @@ export function pluginsRouter(): Router {
       try {
         const slug = String(req.params.slug);
         const { db } = getDatabase(getDbPath());
-        const discovered = syncPluginsWithDatabase(db, getBaseDir());
+        const discovered = await syncPluginsWithDatabase(db, getBaseDir());
         const target = discovered.find((p) => p.manifest.slug === slug);
 
         if (!target) {
@@ -237,7 +238,7 @@ export function pluginsRouter(): Router {
           }
         }
 
-        db.update(plugins).set({ isActive: nextState }).where(eq(plugins.slug, slug)).run();
+        await execRun(db.update(plugins).set({ isActive: nextState }).where(eq(plugins.slug, slug)));
 
         void pluginEngine.hooks.emit(nextState ? 'activated_plugin' : 'deactivated_plugin', {
           slug,
@@ -268,7 +269,7 @@ export function pluginsRouter(): Router {
         await deactivatePluginRuntime(slug, (prefix) => {
           mountedPluginRouters.delete(prefix);
         });
-        deleteCustomPlugin(db, slug, getBaseDir());
+        await deleteCustomPlugin(db, slug, getBaseDir());
         res.status(200).json({
           success: true,
           data: { deletedSlug: slug },

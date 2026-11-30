@@ -10,6 +10,7 @@ import { Router, type Request, type Response } from 'express';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDatabase } from '../db/client.js';
+import { execAll, execRun, execTransaction } from '../db/async-adapter.js';
 import { siteSettings } from '../db/schema.js';
 import { optionalAuth, requirePermission } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
@@ -38,11 +39,11 @@ function getDbPath(): string {
   return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
 }
 
-function readSettingsMap(onlyPublic: boolean): Record<string, string> {
+async function readSettingsMap(onlyPublic: boolean): Promise<Record<string, string>> {
   const { db } = getDatabase(getDbPath());
   const rows = onlyPublic
-    ? db.select().from(siteSettings).where(eq(siteSettings.isPublic, true)).all()
-    : db.select().from(siteSettings).all();
+    ? await execAll(db.select().from(siteSettings).where(eq(siteSettings.isPublic, true)))
+    : await execAll(db.select().from(siteSettings));
 
   const map: Record<string, string> = {};
   for (const row of rows) {
@@ -58,12 +59,12 @@ export function settingsRouter(): Router {
    * GET /api/v1/settings
    * Returns public white-label branding settings (or all settings for authorized admins).
    */
-  router.get('/', optionalAuth(), (req: Request, res: Response) => {
+  router.get('/', optionalAuth(), async (req: Request, res: Response) => {
     const canManage =
       req.userSession?.user.roleId === 'super-admin' ||
       req.userSession?.user.permissions.includes('settings:manage');
 
-    const map = readSettingsMap(!canManage);
+    const map = await readSettingsMap(!canManage);
 
     res.status(200).json({
       success: true,
@@ -89,7 +90,7 @@ export function settingsRouter(): Router {
    * PUT /api/v1/settings
    * Updates white-label branding and global site configuration.
    */
-  router.put('/', requirePermission('settings:manage'), (req: Request, res: Response) => {
+  router.put('/', requirePermission('settings:manage'), async (req: Request, res: Response) => {
     const parsed = UpdateSettingsSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({
@@ -124,15 +125,14 @@ export function settingsRouter(): Router {
     if (data.timezone !== undefined) pairs.push(['timezone', data.timezone, true]);
     if (data.dateFormat !== undefined) pairs.push(['date_format', data.dateFormat, true]);
 
-    db.transaction((tx) => {
+    await execTransaction(db, async (tx) => {
       for (const [key, value, isPublic] of pairs) {
-        tx.insert(siteSettings)
+        await execRun(tx.insert(siteSettings)
           .values({ key, value, isPublic, updatedAt: nowIso })
           .onConflictDoUpdate({
             target: siteSettings.key,
             set: { value, isPublic, updatedAt: nowIso },
-          })
-          .run();
+          }));
       }
     });
 

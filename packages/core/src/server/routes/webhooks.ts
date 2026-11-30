@@ -42,12 +42,12 @@ function getDbPath(): string {
 export function webhooksRouter(): Router {
   const router = Router();
 
-  router.get('/', requirePermission('settings:manage'), (_req: Request, res: Response) => {
+  router.get('/', requirePermission('settings:manage'), async (_req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     res.status(200).json({
       success: true,
       data: {
-        items: listWebhooks(db),
+        items: await listWebhooks(db),
         supportedEvents: SUPPORTED_WEBHOOK_EVENTS,
       },
       meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
@@ -134,10 +134,10 @@ export function webhooksRouter(): Router {
   router.delete(
     '/:id',
     requirePermission('settings:manage'),
-    (req: Request, res: Response, next: NextFunction) => {
+    async (req: Request, res: Response, next: NextFunction) => {
       try {
         const { db } = getDatabase(getDbPath());
-        deleteWebhook(db, String(req.params.id ?? ''));
+        await deleteWebhook(db, String(req.params.id ?? ''));
         res.status(200).json({
           success: true,
           data: { deleted: true },
@@ -157,9 +157,9 @@ export function webhooksRouter(): Router {
     }
   );
 
-  router.get('/:id/deliveries', requirePermission('settings:manage'), (req: Request, res: Response) => {
+  router.get('/:id/deliveries', requirePermission('settings:manage'), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    const items = listWebhookDeliveries(db, String(req.params.id ?? ''));
+    const items = await listWebhookDeliveries(db, String(req.params.id ?? ''));
     res.status(200).json({
       success: true,
       data: { items },
@@ -167,10 +167,10 @@ export function webhooksRouter(): Router {
     });
   });
 
-  router.post('/:id/test', requirePermission('settings:manage'), (req: Request, res: Response) => {
+  router.post('/:id/test', requirePermission('settings:manage'), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const webhookId = String(req.params.id ?? '');
-    const deliveryIds = dispatchWebhookEvent(
+    const deliveryIds = await dispatchWebhookEvent(
       db,
       'webhook:test',
       {

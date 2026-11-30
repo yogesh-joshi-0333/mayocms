@@ -11,6 +11,7 @@ import { Router, type Request, type Response } from 'express';
 import { eq, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDatabase } from '../db/client.js';
+import { execAll, execGet, execRun } from '../db/async-adapter.js';
 import { roles, users } from '../db/schema.js';
 import { requirePermission } from '../middleware/auth.js';
 import { hashPassword } from '../services/auth/password.js';
@@ -63,9 +64,9 @@ export function usersRouter(): Router {
    * GET /api/v1/users/roles
    * Lists all available RBAC roles.
    */
-  router.get('/roles', requirePermission('users:manage'), (_req: Request, res: Response) => {
+  router.get('/roles', requirePermission('users:manage'), async (_req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    const allRoles = db.select().from(roles).all();
+    const allRoles = await execAll(db.select().from(roles));
 
     res.status(200).json({
       success: true,
@@ -78,9 +79,9 @@ export function usersRouter(): Router {
    * GET /api/v1/users
    * Lists all users (excluding password hashes).
    */
-  router.get('/', requirePermission('users:manage'), (_req: Request, res: Response) => {
+  router.get('/', requirePermission('users:manage'), async (_req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    const items = db
+    const items = await execAll(db
       .select({
         id: users.id,
         username: users.username,
@@ -92,8 +93,7 @@ export function usersRouter(): Router {
         createdAt: users.createdAt,
         updatedAt: users.updatedAt,
       })
-      .from(users)
-      .all();
+      .from(users));
 
     res.status(200).json({
       success: true,
@@ -126,7 +126,7 @@ export function usersRouter(): Router {
     const input = parsed.data;
     const normalizedEmail = input.email.toLowerCase();
 
-    const roleExists = db.select().from(roles).where(eq(roles.id, input.roleId)).get();
+    const roleExists = await execGet(db.select().from(roles).where(eq(roles.id, input.roleId)));
     if (!roleExists) {
       res.status(400).json({
         success: false,
@@ -140,11 +140,10 @@ export function usersRouter(): Router {
       return;
     }
 
-    const duplicate = db
+    const duplicate = await execGet(db
       .select({ id: users.id })
       .from(users)
-      .where(or(eq(users.email, normalizedEmail), eq(users.username, input.username)))
-      .get();
+      .where(or(eq(users.email, normalizedEmail), eq(users.username, input.username))));
 
     if (duplicate) {
       res.status(409).json({
@@ -163,7 +162,7 @@ export function usersRouter(): Router {
     const nowIso = new Date().toISOString();
     const passwordHash = await hashPassword(input.password);
 
-    db.insert(users)
+    await execRun(db.insert(users)
       .values({
         id,
         username: input.username,
@@ -174,8 +173,7 @@ export function usersRouter(): Router {
         status: input.status,
         createdAt: nowIso,
         updatedAt: nowIso,
-      })
-      .run();
+      }));
 
     void pluginEngine.hooks.emit('user_register', {
       userId: id,
@@ -223,7 +221,7 @@ export function usersRouter(): Router {
     }
 
     const { db } = getDatabase(getDbPath());
-    const existing = db.select().from(users).where(eq(users.id, userId)).get();
+    const existing = await execGet(db.select().from(users).where(eq(users.id, userId)));
     if (!existing) {
       res.status(404).json({
         success: false,
@@ -244,7 +242,7 @@ export function usersRouter(): Router {
     if (parsed.data.displayName !== undefined) updateValues.displayName = parsed.data.displayName;
     if (parsed.data.status !== undefined) updateValues.status = parsed.data.status;
     if (parsed.data.roleId !== undefined) {
-      const roleExists = db.select().from(roles).where(eq(roles.id, parsed.data.roleId)).get();
+      const roleExists = await execGet(db.select().from(roles).where(eq(roles.id, parsed.data.roleId)));
       if (!roleExists) {
         res.status(400).json({
           success: false,
@@ -263,9 +261,9 @@ export function usersRouter(): Router {
       updateValues.passwordHash = await hashPassword(parsed.data.password);
     }
 
-    db.update(users).set(updateValues).where(eq(users.id, userId)).run();
+    await execRun(db.update(users).set(updateValues).where(eq(users.id, userId)));
 
-    const updated = db
+    const updated = await execGet(db
       .select({
         id: users.id,
         username: users.username,
@@ -276,8 +274,7 @@ export function usersRouter(): Router {
         updatedAt: users.updatedAt,
       })
       .from(users)
-      .where(eq(users.id, userId))
-      .get();
+      .where(eq(users.id, userId)));
 
     res.status(200).json({
       success: true,
@@ -290,7 +287,7 @@ export function usersRouter(): Router {
    * DELETE /api/v1/users/:id
    * Deletes a user (cannot delete self).
    */
-  router.delete('/:id', requirePermission('users:manage'), (req: Request, res: Response) => {
+  router.delete('/:id', requirePermission('users:manage'), async (req: Request, res: Response) => {
     const userId = String(req.params.id);
     if (req.userSession?.user.id === userId) {
       res.status(400).json({
@@ -306,7 +303,7 @@ export function usersRouter(): Router {
     }
 
     const { db } = getDatabase(getDbPath());
-    const existing = db.select({ id: users.id }).from(users).where(eq(users.id, userId)).get();
+    const existing = await execGet(db.select({ id: users.id }).from(users).where(eq(users.id, userId)));
     if (!existing) {
       res.status(404).json({
         success: false,
@@ -320,7 +317,7 @@ export function usersRouter(): Router {
       return;
     }
 
-    db.delete(users).where(eq(users.id, userId)).run();
+    await execRun(db.delete(users).where(eq(users.id, userId)));
     res.status(200).json({
       success: true,
       data: { deletedId: userId },

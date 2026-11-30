@@ -9,6 +9,7 @@ import { Router, type Request, type Response } from 'express';
 import { and, asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDatabase } from '../db/client.js';
+import { execAll, execGet, execRun } from '../db/async-adapter.js';
 import { taxonomies, terms } from '../db/schema.js';
 import { requirePermission } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
@@ -42,9 +43,9 @@ function slugify(name: string): string {
 export function taxonomiesRouter(): Router {
   const router = Router();
 
-  router.get('/', (_req: Request, res: Response) => {
+  router.get('/', async (_req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    const items = db.select().from(taxonomies).all();
+    const items = await execAll(db.select().from(taxonomies));
     res.status(200).json({
       success: true,
       data: { items },
@@ -52,15 +53,14 @@ export function taxonomiesRouter(): Router {
     });
   });
 
-  router.get('/:taxonomy/terms', (req: Request, res: Response) => {
+  router.get('/:taxonomy/terms', async (req: Request, res: Response) => {
     const taxSlug = String(req.params.taxonomy);
     const { db } = getDatabase(getDbPath());
-    const items = db
+    const items = await execAll(db
       .select()
       .from(terms)
       .where(eq(terms.taxonomySlug, taxSlug))
-      .orderBy(asc(terms.name))
-      .all();
+      .orderBy(asc(terms.name)));
 
     res.status(200).json({
       success: true,
@@ -69,11 +69,11 @@ export function taxonomiesRouter(): Router {
     });
   });
 
-  router.post('/:taxonomy/terms', requirePermission('posts:create'), (req: Request, res: Response) => {
+  router.post('/:taxonomy/terms', requirePermission('posts:create'), async (req: Request, res: Response) => {
     const taxSlug = String(req.params.taxonomy);
     const { db } = getDatabase(getDbPath());
 
-    const tax = db.select().from(taxonomies).where(eq(taxonomies.slug, taxSlug)).get();
+    const tax = await execGet(db.select().from(taxonomies).where(eq(taxonomies.slug, taxSlug)));
     if (!tax) {
       res.status(404).json({
         success: false,
@@ -94,11 +94,10 @@ export function taxonomiesRouter(): Router {
     }
 
     const slug = parsed.data.slug || slugify(parsed.data.name);
-    const dup = db
+    const dup = await execGet(db
       .select({ id: terms.id })
       .from(terms)
-      .where(and(eq(terms.taxonomySlug, taxSlug), eq(terms.slug, slug)))
-      .get();
+      .where(and(eq(terms.taxonomySlug, taxSlug), eq(terms.slug, slug))));
 
     if (dup) {
       res.status(409).json({
@@ -111,7 +110,7 @@ export function taxonomiesRouter(): Router {
 
     const id = randomUUID();
     const nowIso = new Date().toISOString();
-    db.insert(terms)
+    await execRun(db.insert(terms)
       .values({
         id,
         taxonomySlug: taxSlug,
@@ -120,11 +119,10 @@ export function taxonomiesRouter(): Router {
         description: parsed.data.description ?? null,
         parentId: tax.hierarchical ? parsed.data.parentId ?? null : null,
         createdAt: nowIso,
-      })
-      .run();
+      }));
 
     publicRouteCache.invalidateAll();
-    const term = db.select().from(terms).where(eq(terms.id, id)).get();
+    const term = await execGet(db.select().from(terms).where(eq(terms.id, id)));
     res.status(201).json({
       success: true,
       data: { term },
@@ -132,10 +130,10 @@ export function taxonomiesRouter(): Router {
     });
   });
 
-  router.delete('/terms/:termId', requirePermission('posts:delete'), (req: Request, res: Response) => {
+  router.delete('/terms/:termId', requirePermission('posts:delete'), async (req: Request, res: Response) => {
     const termId = String(req.params.termId);
     const { db } = getDatabase(getDbPath());
-    db.delete(terms).where(eq(terms.id, termId)).run();
+    await execRun(db.delete(terms).where(eq(terms.id, termId)));
     publicRouteCache.invalidateAll();
     res.status(200).json({
       success: true,

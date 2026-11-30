@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { Router, type Request, type Response } from 'express';
 import { and, desc, eq, or } from 'drizzle-orm';
 import { getDatabase } from '../db/client.js';
+import { execAll, execGet, execRun } from '../db/async-adapter.js';
 import { mediaAssets, posts, siteSettings } from '../db/schema.js';
 import { requireAuth } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
@@ -113,7 +114,7 @@ export function mcpRouter(): Router {
     });
   });
 
-  router.post('/', requireAuth(), (req: Request, res: Response) => {
+  router.post('/', requireAuth(), async (req: Request, res: Response) => {
     const body = req.body as {
       jsonrpc?: string;
       id?: string | number | null;
@@ -180,7 +181,7 @@ export function mcpRouter(): Router {
                   eq(posts.authorId, req.userSession!.user.id)
                 )
               : and(eq(posts.postTypeSlug, postType), eq(posts.status, status));
-          payload = db
+          payload = await execAll(db
             .select({
               id: posts.id,
               postTypeSlug: posts.postTypeSlug,
@@ -193,12 +194,11 @@ export function mcpRouter(): Router {
             .from(posts)
             .where(whereClause)
             .orderBy(desc(posts.updatedAt))
-            .limit(limit)
-            .all();
+            .limit(limit));
         } else if (toolName === 'get_post') {
           const postType = typeof args.postType === 'string' ? args.postType : 'post';
           const idOrSlug = String(args.idOrSlug ?? '');
-          const row = db
+          const row = await execGet(db
             .select()
             .from(posts)
             .where(
@@ -206,8 +206,7 @@ export function mcpRouter(): Router {
                 eq(posts.postTypeSlug, postType),
                 or(eq(posts.id, idOrSlug), eq(posts.slug, idOrSlug))
               )
-            )
-            .get();
+            ));
           const canManageAll = ['super-admin', 'admin', 'editor'].includes(
             req.userSession?.user.roleId ?? ''
           );
@@ -250,7 +249,7 @@ export function mcpRouter(): Router {
                   },
                 ]
               : [];
-          db.insert(posts)
+          await execRun(db.insert(posts)
             .values({
               id,
               postTypeSlug: postType,
@@ -263,8 +262,7 @@ export function mcpRouter(): Router {
               publishedAt: status === 'published' ? nowIso : null,
               createdAt: nowIso,
               updatedAt: nowIso,
-            })
-            .run();
+            }));
           publicRouteCache.invalidateAll();
           payload = { id, postTypeSlug: postType, title, slug: slugBase, status };
         } else if (toolName === 'update_post') {
@@ -272,13 +270,13 @@ export function mcpRouter(): Router {
             throw new Error('Forbidden: missing posts:update permission');
           }
           const id = String(args.id ?? '');
-          const existing = db.select().from(posts).where(eq(posts.id, id)).get();
+          const existing = await execGet(db.select().from(posts).where(eq(posts.id, id)));
           if (!existing) throw new Error(`Post '${id}' not found`);
           const nowIso = new Date().toISOString();
           const nextStatus = (
             typeof args.status === 'string' ? args.status : existing.status
           ) as 'draft' | 'published' | 'scheduled' | 'archived' | 'trash';
-          db.update(posts)
+          await execRun(db.update(posts)
             .set({
               title: typeof args.title === 'string' ? args.title : existing.title,
               excerpt: typeof args.excerpt === 'string' ? args.excerpt : existing.excerpt,
@@ -287,15 +285,14 @@ export function mcpRouter(): Router {
                 nextStatus === 'published' && !existing.publishedAt ? nowIso : existing.publishedAt,
               updatedAt: nowIso,
             })
-            .where(eq(posts.id, id))
-            .run();
+            .where(eq(posts.id, id)));
           publicRouteCache.invalidateAll();
           payload = { updated: true, id, status: nextStatus };
         } else if (toolName === 'list_media') {
           const limit = Math.min(Math.max(Number(args.limit ?? 20), 1), 100);
-          payload = db.select().from(mediaAssets).limit(limit).all();
+          payload = await execAll(db.select().from(mediaAssets).limit(limit));
         } else if (toolName === 'get_site_settings') {
-          const rows = db.select().from(siteSettings).where(eq(siteSettings.isPublic, true)).all();
+          const rows = await execAll(db.select().from(siteSettings).where(eq(siteSettings.isPublic, true)));
           payload = Object.fromEntries(rows.map((r) => [r.key, r.value]));
         } else {
           res.status(400).json({

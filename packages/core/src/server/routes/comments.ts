@@ -11,6 +11,7 @@ import { Router, type Request, type Response } from 'express';
 import { desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDatabase } from '../db/client.js';
+import { execAll, execGet, execRun } from '../db/async-adapter.js';
 import { comments, posts, siteSettings } from '../db/schema.js';
 import { optionalAuth, requirePermission } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
@@ -34,9 +35,9 @@ function getDbPath(): string {
   return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
 }
 
-function getBoolSetting(key: string, fallback: boolean): boolean {
+async function getBoolSetting(key: string, fallback: boolean): Promise<boolean> {
   const { db } = getDatabase(getDbPath());
-  const row = db.select().from(siteSettings).where(eq(siteSettings.key, key)).get();
+  const row = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, key)));
   if (!row) return fallback;
   return row.value === 'true';
 }
@@ -44,11 +45,11 @@ function getBoolSetting(key: string, fallback: boolean): boolean {
 export function commentsRouter(): Router {
   const router = Router();
 
-  router.get('/', requirePermission('posts:update'), (req: Request, res: Response) => {
+  router.get('/', requirePermission('posts:update'), async (req: Request, res: Response) => {
     const status = String(req.query.status ?? 'all');
     const { db } = getDatabase(getDbPath());
 
-    const rows = db
+    const rows = await execAll(db
       .select({
         id: comments.id,
         postId: comments.postId,
@@ -68,8 +69,7 @@ export function commentsRouter(): Router {
           ? eq(comments.status, status as 'approved' | 'pending' | 'spam' | 'trash')
           : undefined
       )
-      .orderBy(desc(comments.createdAt))
-      .all();
+      .orderBy(desc(comments.createdAt)));
 
     res.status(200).json({
       success: true,
@@ -78,8 +78,8 @@ export function commentsRouter(): Router {
     });
   });
 
-  router.post('/', optionalAuth(), createRateLimiter({ name: 'comments', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }), (req: Request, res: Response) => {
-    if (!getBoolSetting('comments_enabled', true)) {
+  router.post('/', optionalAuth(), createRateLimiter({ name: 'comments', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }), async (req: Request, res: Response) => {
+    if (!(await getBoolSetting('comments_enabled', true))) {
       res.status(403).json({
         success: false,
         error: { code: 'COMMENTS_DISABLED', message: 'Comments are currently closed.', httpStatus: 403 },
@@ -109,7 +109,7 @@ export function commentsRouter(): Router {
     }
 
     const { db } = getDatabase(getDbPath());
-    const post = db.select({ id: posts.id }).from(posts).where(eq(posts.id, parsed.data.postId)).get();
+    const post = await execGet(db.select({ id: posts.id }).from(posts).where(eq(posts.id, parsed.data.postId)));
     if (!post) {
       res.status(404).json({
         success: false,
@@ -119,7 +119,7 @@ export function commentsRouter(): Router {
       return;
     }
 
-    const requiresModeration = getBoolSetting('comment_moderation', true);
+    const requiresModeration = await getBoolSetting('comment_moderation', true);
     const isPrivileged =
       req.userSession?.user.roleId === 'super-admin' ||
       req.userSession?.user.roleId === 'admin' ||
@@ -129,7 +129,7 @@ export function commentsRouter(): Router {
     const id = randomUUID();
     const nowIso = new Date().toISOString();
 
-    db.insert(comments)
+    await execRun(db.insert(comments)
       .values({
         id,
         postId: parsed.data.postId,
@@ -141,8 +141,7 @@ export function commentsRouter(): Router {
         parentId: parsed.data.parentId ?? null,
         ipAddress: req.ip ?? req.socket.remoteAddress ?? null,
         createdAt: nowIso,
-      })
-      .run();
+      }));
 
     if (status === 'approved') {
       publicRouteCache.invalidateAll();
@@ -162,7 +161,7 @@ export function commentsRouter(): Router {
     });
   });
 
-  router.patch('/:id', requirePermission('posts:update'), (req: Request, res: Response) => {
+  router.patch('/:id', requirePermission('posts:update'), async (req: Request, res: Response) => {
     const id = String(req.params.id);
     const parsed = ModerateCommentSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -175,7 +174,7 @@ export function commentsRouter(): Router {
     }
 
     const { db } = getDatabase(getDbPath());
-    db.update(comments).set({ status: parsed.data.status }).where(eq(comments.id, id)).run();
+    await execRun(db.update(comments).set({ status: parsed.data.status }).where(eq(comments.id, id)));
     publicRouteCache.invalidateAll();
 
     res.status(200).json({
@@ -185,10 +184,10 @@ export function commentsRouter(): Router {
     });
   });
 
-  router.delete('/:id', requirePermission('posts:delete'), (req: Request, res: Response) => {
+  router.delete('/:id', requirePermission('posts:delete'), async (req: Request, res: Response) => {
     const id = String(req.params.id);
     const { db } = getDatabase(getDbPath());
-    db.delete(comments).where(eq(comments.id, id)).run();
+    await execRun(db.delete(comments).where(eq(comments.id, id)));
     publicRouteCache.invalidateAll();
 
     res.status(200).json({
