@@ -50,6 +50,14 @@ npm run cli -- --help                     # all commands
 - **Not on npm yet:** run from a clone as shown above.
 - Behind a reverse proxy, set `TRUST_PROXY` (see `packages/core/.env.example` and `SECURITY.md`).
 
+## Troubleshooting
+
+| You see | Fix |
+|---|---|
+| `npm error engine Unsupported engine … Required: {"node":">=26.13.0 <27"}` | You're on an older Node.js. Install Node 26 (with nvm: `nvm install 26 && nvm use 26`; the repo's `.nvmrc` says 26), then `npm install` again. |
+| `A native module was built for a different Node.js version` | You switched Node versions after installing. Run `npm rebuild` with Node 26, then `npm start`. |
+| `port 4444 is already in use` | `npm start -- --port 5000`, or set `PORT` in `.env`. |
+
 ## Requirements
 
 - **Node.js 26 LTS** (`>=26.13.0 <27`)

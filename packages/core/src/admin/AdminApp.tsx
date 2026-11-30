@@ -1,23 +1,25 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { AdminLayout } from './components/AdminLayout';
 import { LoginView } from './views/LoginView';
 import { ResetPasswordView } from './views/ResetPasswordView';
-import { DashboardView } from './views/DashboardView';
-import { SettingsView } from './views/SettingsView';
-import { UsersView } from './views/UsersView';
-import { SchemaBuilderView } from './views/SchemaBuilderView';
-import { ContentListView } from './views/ContentListView';
-import { MediaLibraryView } from './views/MediaLibraryView';
-import { PostEditorView } from './views/PostEditorView';
-import { FormsView } from './views/FormsView';
-import { PluginsView } from './views/PluginsView';
-import { ThemesView } from './views/ThemesView';
-import { TaxonomiesView } from './views/TaxonomiesView';
-import { CommentsView } from './views/CommentsView';
-import { MenusView } from './views/MenusView';
-import { ToolsView } from './views/ToolsView';
 import type { AdminUser, CustomPostType, SiteBrandingSettings } from './types';
+
+// Signed-in screens load on demand, so the editor and other heavy views don't slow the first load.
+const DashboardView = lazy(() => import('./views/DashboardView').then((m) => ({ default: m.DashboardView })));
+const SettingsView = lazy(() => import('./views/SettingsView').then((m) => ({ default: m.SettingsView })));
+const UsersView = lazy(() => import('./views/UsersView').then((m) => ({ default: m.UsersView })));
+const SchemaBuilderView = lazy(() => import('./views/SchemaBuilderView').then((m) => ({ default: m.SchemaBuilderView })));
+const ContentListView = lazy(() => import('./views/ContentListView').then((m) => ({ default: m.ContentListView })));
+const MediaLibraryView = lazy(() => import('./views/MediaLibraryView').then((m) => ({ default: m.MediaLibraryView })));
+const PostEditorView = lazy(() => import('./views/PostEditorView').then((m) => ({ default: m.PostEditorView })));
+const FormsView = lazy(() => import('./views/FormsView').then((m) => ({ default: m.FormsView })));
+const PluginsView = lazy(() => import('./views/PluginsView').then((m) => ({ default: m.PluginsView })));
+const ThemesView = lazy(() => import('./views/ThemesView').then((m) => ({ default: m.ThemesView })));
+const TaxonomiesView = lazy(() => import('./views/TaxonomiesView').then((m) => ({ default: m.TaxonomiesView })));
+const CommentsView = lazy(() => import('./views/CommentsView').then((m) => ({ default: m.CommentsView })));
+const MenusView = lazy(() => import('./views/MenusView').then((m) => ({ default: m.MenusView })));
+const ToolsView = lazy(() => import('./views/ToolsView').then((m) => ({ default: m.ToolsView })));
 
 // Admin pages that work without signing in.
 const PUBLIC_ADMIN_PATHS = new Set(['/admin/login', '/admin/reset-password']);
@@ -159,6 +161,13 @@ export function AdminApp() {
       onNavigate={navigate}
       onLogout={handleLogout}
     >
+      <Suspense
+        fallback={
+          <div className="flex justify-center py-16">
+            <Loader2 className="w-6 h-6 animate-spin text-slate-400" aria-label="Loading" />
+          </div>
+        }
+      >
       {currentPath === '/admin/settings' ? (
         <SettingsView settings={settings} onSettingsUpdated={handleSettingsUpdated} />
       ) : currentPath === '/admin/users' ? (
@@ -206,6 +215,7 @@ export function AdminApp() {
       ) : (
         <DashboardView user={user} settings={settings} onNavigate={navigate} />
       )}
+      </Suspense>
     </AdminLayout>
   );
 }
