@@ -67,7 +67,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | F3 | Themes: Astro (built-in), HTML template packs, `astro-ssr` packs, template hierarchy | — | ✅ |
 | F4 | REST `/api/v1`, WordPress-compatible `/wp-json/wp/v2`, MCP endpoint | — | ✅ |
 | F5 | CLI: migrate, users, backups, scaffold theme/plugin, generate types | — | ✅ |
-| F6 | **Versioned, documented extension API** (`ctx`, hook names and payloads, theme contract, REST contract) + exported types | P0 | 🟡 (docs/extension-api.md done; typed SDK package = F16) |
+| F6 | **Versioned, documented extension API** (`ctx`, hook names and payloads, theme contract, REST contract) + exported types | P0 | ✅ (docs/extension-api.md + `mayocms/plugin` types) |
 | F7 | **Site-folder model** (`mayo new`, `mayo.config.ts`, framework as a dependency) | P0 | 🟡 (site data separated from the framework, incl. repo dev → `site/`; still open: `mayo.config.ts`, `make:*`/MVC folders = F9/F10) |
 | F8 | `create-mayo` scaffolder tested via `npm pack` (no publish) | P0 | ✅ (CI `install` job: npm pack → create-mayo → install → setup → admin on 3 OSes) |
 | F9 | `make:model`, `make:controller`, `make:middleware`, `make:view`, `make:migration` generators | P1 | ❌ |
@@ -77,7 +77,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | F13 | Declarative routes/views/rules screen (no-code routes, middleware rules, hot reload) | P2 | ❌ |
 | F14 | Background jobs, webhooks (HMAC), backups | — | ✅ |
 | F15 | Plugin local dev loop (watch + auto re-activate in sandbox) | P1 | ❌ |
-| F16 | Theme/plugin SDK packages (`@mayo/plugin-sdk` types, starter repos) | P1 | 🟡 (working `scaffold:theme` / `scaffold:plugin` starters with READMEs, tested end to end; typed SDK package still open) |
+| F16 | Theme/plugin SDK packages (`@mayo/plugin-sdk` types, starter repos) | P1 | ✅ (working starters via `scaffold:theme` / `scaffold:plugin` + typed API `mayocms/plugin`, both tested in CI; separate GitHub starter repos not needed — the scaffold commands are the starters) |
 | F17 | Config validation on boot with friendly errors | P1 | 🟡 |
 | F18 | Health/metrics endpoint (DB, jobs, queue depth, version) | P1 | 🟡 |
 | F19 | Upgrade path: "update Mayo" check + migration on start + changelog link | P1 | 🟡 |

@@ -50,6 +50,9 @@ my-plugin/
 
 ### 1.4 Runtime and `ctx`
 
+**Types:** `mayocms/plugin` exports `MayoPlugin`, `MayoPluginContext`, `MayoActionPayloads`, `MayoFilterName`, `MayoPermission` and `MayoPluginManifest`. Add `// @ts-check` and `/** @type {import('mayocms/plugin').MayoPlugin} */` above `module.exports` (the `scaffold:plugin` starter already does) to get autocomplete and errors for wrong hook names, payload fields and filter return types. CI type-checks the starter against these types.
+
+
 Third-party plugins run in a **separate Node process** started with `--permission` (read-only access to the plugin and runner folders; no file writes, no child processes, no workers, no native addons, **no network**). Calls to `ctx` are sent to the host, which checks the granted permissions.
 
 ```js
