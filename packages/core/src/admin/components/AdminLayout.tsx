@@ -1,3 +1,4 @@
+import { brandStyle } from '../../shared/contrast';
 import { useState, type ReactNode } from 'react';
 import {
   LayoutDashboard,
@@ -131,7 +132,7 @@ export function AdminLayout({
             ) : (
               <div
                 className="w-8 h-8 rounded-lg flex items-center justify-center text-white font-bold text-sm shrink-0"
-                style={{ backgroundColor: settings.primaryColor || '#3b82f6' }}
+                style={brandStyle(settings.primaryColor)}
               >
                 {settings.brandName.slice(0, 2).toUpperCase()}
               </div>
@@ -166,7 +167,7 @@ export function AdminLayout({
               }`}
               style={
                 currentPath === '/admin'
-                  ? { backgroundColor: settings.primaryColor || '#3b82f6' }
+                  ? brandStyle(settings.primaryColor)
                   : undefined
               }
             >
@@ -177,7 +178,7 @@ export function AdminLayout({
 
           {postTypes.length > 0 && (
             <div className="space-y-1">
-              <p className="px-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <p className="px-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                 Content
               </p>
               {postTypes.map((cpt) => {
@@ -198,7 +199,7 @@ export function AdminLayout({
                     }`}
                     style={
                       isActive
-                        ? { backgroundColor: settings.primaryColor || '#3b82f6' }
+                        ? brandStyle(settings.primaryColor)
                         : undefined
                     }
                   >
@@ -212,7 +213,7 @@ export function AdminLayout({
 
           {visibleSystemNav.length > 0 && (
             <div className="space-y-1">
-              <p className="px-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <p className="px-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                 System
               </p>
               {visibleSystemNav.map((item) => {
@@ -233,7 +234,7 @@ export function AdminLayout({
                     }`}
                     style={
                       isActive
-                        ? { backgroundColor: settings.primaryColor || '#3b82f6' }
+                        ? brandStyle(settings.primaryColor)
                         : undefined
                     }
                   >

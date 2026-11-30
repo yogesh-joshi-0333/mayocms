@@ -55,6 +55,9 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
     },
     editorProps: {
       attributes: {
+        'aria-label': 'Content editor',
+        'aria-multiline': 'true',
+        role: 'textbox',
         class:
           'prose prose-invert max-w-none min-h-[280px] p-4 focus:outline-none text-slate-100 text-sm leading-relaxed',
       },

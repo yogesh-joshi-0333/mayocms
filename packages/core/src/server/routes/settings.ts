@@ -72,7 +72,7 @@ export function settingsRouter(): Router {
         siteTitle: map.site_title ?? 'mayo',
         siteTagline: map.site_tagline ?? '',
         brandName: map.brand_name ?? map.site_title ?? 'mayo',
-        primaryColor: map.primary_color ?? '#3b82f6',
+        primaryColor: map.primary_color ?? '#2563eb',
         logoUrl: map.logo_url ?? '',
         postsPerPage: Number.parseInt(map.posts_per_page ?? '10', 10) || 10,
         blogPublic: (map.blog_public ?? 'true') === 'true',

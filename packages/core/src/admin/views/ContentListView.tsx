@@ -1,3 +1,4 @@
+import { brandStyle } from '../../shared/contrast';
 import { useCallback, useEffect, useState } from 'react';
 import { Edit3, Eye, FileText, Loader2, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
 import type { ContentPostItem, CustomPostType, SiteBrandingSettings } from '../types';
@@ -105,7 +106,7 @@ export function ContentListView({
           type="button"
           onClick={onCreateNew}
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold text-white shrink-0"
-          style={{ backgroundColor: settings.primaryColor || '#3b82f6' }}
+          style={brandStyle(settings.primaryColor)}
         >
           <Plus className="w-4 h-4" /> New {postType.singularName}
         </button>

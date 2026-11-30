@@ -53,7 +53,7 @@ export function StepDatabase({ formData, onChange }: StepDatabaseProps) {
               Coming in v1.1
             </span>
           </div>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-slate-400 mt-1">
             External multi-instance database adapter via Drizzle ORM.
           </p>
         </div>

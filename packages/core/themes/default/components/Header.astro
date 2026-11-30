@@ -1,4 +1,5 @@
 ---
+import { readableTextColor } from '../../../src/shared/contrast';
 import Navigation from './Navigation.astro';
 import type {
   PublicNavLink,
@@ -21,7 +22,7 @@ const { settings, navLinks, currentPath } = Astro.props;
         settings.logoUrl ? (
           <img src={settings.logoUrl} alt={settings.brandName} class="ap-brand-logo" />
         ) : (
-          <span class="ap-brand-badge" style={`background-color: ${settings.primaryColor}`}>
+          <span class="ap-brand-badge" style={`background-color: ${settings.primaryColor}; color: ${readableTextColor(settings.primaryColor)}`}>
             {settings.brandName.slice(0, 2).toUpperCase()}
           </span>
         )

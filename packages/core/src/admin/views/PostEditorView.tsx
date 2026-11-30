@@ -1,3 +1,4 @@
+import { brandStyle } from '../../shared/contrast';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ArrowLeft, Eye, History, Loader2, RotateCcw, Save } from 'lucide-react';
 import { TipTapEditor } from '../editor/TipTapEditor';
@@ -353,7 +354,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
             type="submit"
             disabled={saving}
             className="inline-flex items-center gap-2 px-5 py-2 rounded-lg text-sm font-semibold text-white disabled:opacity-50"
-            style={{ backgroundColor: settings.primaryColor || '#3b82f6' }}
+            style={brandStyle(settings.primaryColor)}
           >
             {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
             <span>{saving ? 'Saving...' : 'Save'}</span>
@@ -377,8 +378,8 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
         <div className="lg:col-span-2 space-y-5">
           <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 space-y-4">
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">Title</label>
-              <input
+              <label htmlFor="post-editor-title" className="block text-xs font-medium text-slate-300 mb-1">Title</label>
+              <input id="post-editor-title"
                 type="text"
                 required
                 value={title}
@@ -407,8 +408,8 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
           <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 space-y-4">
             <h2 className="text-sm font-semibold text-slate-100">Publishing Details</h2>
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">URL Slug</label>
-              <input
+              <label htmlFor="post-editor-url-slug" className="block text-xs font-medium text-slate-300 mb-1">URL Slug</label>
+              <input id="post-editor-url-slug"
                 type="text"
                 value={slug}
                 onChange={(e) => setSlug(e.target.value)}
@@ -429,10 +430,10 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
             )}
             {status === 'scheduled' && (
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">
+                <label htmlFor="post-editor-publish-at-utc-local" className="block text-xs font-medium text-slate-300 mb-1">
                   Publish At (UTC/Local)
                 </label>
-                <input
+                <input id="post-editor-publish-at-utc-local"
                   type="datetime-local"
                   value={publishedAt}
                   onChange={(e) => setPublishedAt(e.target.value)}
@@ -442,10 +443,10 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
             )}
             {postType.slug === 'page' && (
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">
+                <label htmlFor="post-editor-parent-page" className="block text-xs font-medium text-slate-300 mb-1">
                   Parent Page
                 </label>
-                <select
+                <select id="post-editor-parent-page"
                   aria-label="Parent page"
                   value={parentId}
                   onChange={(e) => setParentId(e.target.value)}
@@ -462,8 +463,8 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
             )}
             {postType.supportsExcerpt && (
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Excerpt</label>
-                <textarea
+                <label htmlFor="post-editor-excerpt" className="block text-xs font-medium text-slate-300 mb-1">Excerpt</label>
+                <textarea id="post-editor-excerpt"
                   rows={2}
                   value={excerpt}
                   onChange={(e) => setExcerpt(e.target.value)}
@@ -472,8 +473,8 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
               </div>
             )}
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">SEO Title</label>
-              <input
+              <label htmlFor="post-editor-seo-title" className="block text-xs font-medium text-slate-300 mb-1">SEO Title</label>
+              <input id="post-editor-seo-title"
                 type="text"
                 value={seoTitle}
                 onChange={(e) => setSeoTitle(e.target.value)}
@@ -482,10 +483,10 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">
+              <label htmlFor="post-editor-seo-meta-description" className="block text-xs font-medium text-slate-300 mb-1">
                 SEO Meta Description
               </label>
-              <textarea
+              <textarea id="post-editor-seo-meta-description"
                 rows={2}
                 value={seoDescription}
                 onChange={(e) => setSeoDescription(e.target.value)}

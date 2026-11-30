@@ -1,3 +1,4 @@
+import { brandStyle } from '../../shared/contrast';
 import { useState, type FormEvent } from 'react';
 import { CheckCircle2, Loader2, Palette, Save } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
@@ -86,7 +87,7 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
                 ? 'text-white'
                 : 'bg-slate-900 text-slate-300 border border-slate-800 hover:bg-slate-800'
             }`}
-            style={tab === id ? { backgroundColor: form.primaryColor || '#3b82f6' } : undefined}
+            style={tab === id ? brandStyle(form.primaryColor) : undefined}
           >
             {label}
           </button>
@@ -113,8 +114,8 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
         {tab === 'general' && (
           <>
             <div>
-              <label className="block text-sm font-medium text-slate-200 mb-1.5">Site Title</label>
-              <input
+              <label htmlFor="settings-site-title" className="block text-sm font-medium text-slate-200 mb-1.5">Site Title</label>
+              <input id="settings-site-title"
                 type="text"
                 required
                 value={form.siteTitle}
@@ -123,8 +124,8 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-slate-200 mb-1.5">Tagline</label>
-              <input
+              <label htmlFor="settings-tagline" className="block text-sm font-medium text-slate-200 mb-1.5">Tagline</label>
+              <input id="settings-tagline"
                 type="text"
                 value={form.siteTagline}
                 onChange={(e) => setForm({ ...form, siteTagline: e.target.value })}
@@ -132,10 +133,10 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-slate-200 mb-1.5">
+              <label htmlFor="settings-white-label-brand-name" className="block text-sm font-medium text-slate-200 mb-1.5">
                 White-Label Brand Name
               </label>
-              <input
+              <input id="settings-white-label-brand-name"
                 type="text"
                 required
                 value={form.brandName}
@@ -150,6 +151,7 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
                 </label>
                 <div className="flex items-center gap-2">
                   <input
+                    aria-label="Pick brand colour"
                     type="color"
                     value={/^#[0-9a-fA-F]{6}$/.test(form.primaryColor) ? form.primaryColor : '#3b82f6'}
                     onChange={(e) => setForm({ ...form, primaryColor: e.target.value })}
@@ -159,6 +161,7 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
                     type="text"
                     required
                     pattern="^#[0-9a-fA-F]{6}$"
+                    aria-label="Brand colour (hex code)"
                     value={form.primaryColor}
                     onChange={(e) => setForm({ ...form, primaryColor: e.target.value })}
                     className="flex-1 px-3.5 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 font-mono text-sm"
@@ -166,10 +169,10 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
                 </div>
               </div>
               <div>
-                <label className="block text-sm font-medium text-slate-200 mb-1.5">
+                <label htmlFor="settings-logo-url-optional" className="block text-sm font-medium text-slate-200 mb-1.5">
                   Logo URL (Optional)
                 </label>
-                <input
+                <input id="settings-logo-url-optional"
                   type="text"
                   value={form.logoUrl}
                   onChange={(e) => setForm({ ...form, logoUrl: e.target.value })}
@@ -183,10 +186,10 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
         {tab === 'reading' && (
           <>
             <div>
-              <label className="block text-sm font-medium text-slate-200 mb-1.5">
+              <label htmlFor="settings-blog-pages-show-at-most" className="block text-sm font-medium text-slate-200 mb-1.5">
                 Blog pages show at most
               </label>
-              <input
+              <input id="settings-blog-pages-show-at-most"
                 type="number"
                 min={1}
                 max={100}
@@ -230,10 +233,10 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
         {tab === 'permalinks' && (
           <>
             <div>
-              <label className="block text-sm font-medium text-slate-200 mb-1.5">
+              <label htmlFor="settings-permalink-structure" className="block text-sm font-medium text-slate-200 mb-1.5">
                 Permalink Structure
               </label>
-              <select
+              <select id="settings-permalink-structure"
                 value={form.permalinkStructure ?? '/:postType/:slug'}
                 onChange={(e) => setForm({ ...form, permalinkStructure: e.target.value })}
                 className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 font-mono text-sm"
@@ -244,8 +247,8 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-slate-200 mb-1.5">Timezone</label>
-                <input
+                <label htmlFor="settings-timezone" className="block text-sm font-medium text-slate-200 mb-1.5">Timezone</label>
+                <input id="settings-timezone"
                   type="text"
                   value={form.timezone ?? 'UTC'}
                   onChange={(e) => setForm({ ...form, timezone: e.target.value })}
@@ -253,10 +256,10 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-slate-200 mb-1.5">
+                <label htmlFor="settings-date-format" className="block text-sm font-medium text-slate-200 mb-1.5">
                   Date Format
                 </label>
-                <input
+                <input id="settings-date-format"
                   type="text"
                   value={form.dateFormat ?? 'YYYY-MM-DD'}
                   onChange={(e) => setForm({ ...form, dateFormat: e.target.value })}
@@ -272,7 +275,7 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
             type="submit"
             disabled={saving}
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold text-white disabled:opacity-50"
-            style={{ backgroundColor: form.primaryColor || '#3b82f6' }}
+            style={brandStyle(form.primaryColor)}
           >
             {saving ? (
               <>

@@ -534,3 +534,24 @@ Shared log for every agent (human or AI) working on Mayo.
 ### Verified by
 - `plugin-types.test.ts`: the scaffolded starter type-checks with 0 errors; a broken plugin fails with errors for an unknown hook name, a wrong payload field and a filter returning a number.
 - Full suite, lint and typecheck (see PR).
+
+---
+
+## 2026-11-30 — branch `feat/batch-9-19` (items 9, 11, 12, 13, 14, 18, 19 + port option)
+
+### What was done
+- **19:** `@vitejs/plugin-react` 6 for Vite 8: build deprecation warnings gone, duplicate Vite 6 removed.
+- **9:** coverage gate (`vitest.config.ts` thresholds 70/57/70/72 on `src/server/**/*.ts`, baseline 74.7/61.5/75.6/76.2) + CI `coverage` job; `test:coverage` works on Windows.
+- **18:** `scripts/release.mjs` (`npm run release -- <version>`), changelog `[Unreleased]` format, release steps in CONTRIBUTING.
+- **13 + port:** readable startup errors (`ConfigError`, busy/forbidden port, native mismatch); `mayo start --port <n>` / `npm start -- --port <n>`; interactive port prompt when busy; listen errors no longer crash; `/api/v1/health` with version/DB/jobs; `GET /api/v1/tools/update-check`.
+- **12:** plugin live reload in development; permission changes deactivate instead of auto-granting.
+- **11:** `make:model <slug> --fields "price:number!,size:select(s|m|l)"`, `make:theme`, `make:plugin`.
+- **14:** accessibility: `src/shared/contrast.ts` (`readableTextColor`, `ensureContrast`, `brandStyle`) used by admin and theme; 37 admin labels linked to fields; icon buttons/editor named; small grey text slate-500 → 400; light-colour white-text buttons → 700 shade; default brand colour `#2563eb` (existing sites keep theirs and get readable text automatically).
+
+### Verified by
+- axe-core WCAG 2.0/2.1/2.2 A/AA scan of 18 pages on the built app: 24 → **0** violations.
+- Coverage gate proven (99% threshold fails with exit 1); release script run in a throwaway clone (versions, changelog, commit, tag); port flag/prompt checked by hand and in tests.
+- Lint 0 errors, typecheck 0 errors, `npm test` **55 files / 156 tests** ✅.
+
+### Open / next
+- Item 11: `make:controller/middleware/view` wait for MVC conventions (F10). Item 13: admin banner for the update check. Item 14: automated scan only — do a manual keyboard + screen-reader pass.

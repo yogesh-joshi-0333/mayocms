@@ -1,3 +1,4 @@
+import { brandStyle } from '../../shared/contrast';
 import { useState, type FormEvent } from 'react';
 import { ArrowLeft, KeyRound, Loader2 } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
@@ -54,7 +55,7 @@ export function ResetPasswordView({ settings }: ResetPasswordViewProps) {
         <div className="text-center mb-6">
           <div
             className="w-12 h-12 rounded-xl flex items-center justify-center text-white mx-auto mb-3"
-            style={{ backgroundColor: accent }}
+            style={brandStyle(accent)}
           >
             <KeyRound className="w-5 h-5" aria-hidden="true" />
           </div>
@@ -129,7 +130,7 @@ export function ResetPasswordView({ settings }: ResetPasswordViewProps) {
               type="submit"
               disabled={loading}
               className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold text-white disabled:opacity-50 transition"
-              style={{ backgroundColor: accent }}
+              style={brandStyle(accent)}
             >
               {loading && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
               {token ? 'Change password' : 'Send reset link'}

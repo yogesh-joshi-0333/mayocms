@@ -1,3 +1,4 @@
+import { brandStyle } from '../../shared/contrast';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ClipboardList, Inbox, Loader2, Plus, Trash2, X } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
@@ -159,7 +160,7 @@ export function FormsView({ settings }: FormsViewProps) {
           type="button"
           onClick={() => setShowCreate(true)}
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold text-white shrink-0"
-          style={{ backgroundColor: settings.primaryColor || '#3b82f6' }}
+          style={brandStyle(settings.primaryColor)}
         >
           <Plus className="w-4 h-4" /> New Form
         </button>
@@ -282,8 +283,8 @@ export function FormsView({ settings }: FormsViewProps) {
             <form onSubmit={(e) => void handleCreateForm(e)} className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1">Form Name</label>
-                  <input
+                  <label htmlFor="forms-form-name" className="block text-xs font-medium text-slate-300 mb-1">Form Name</label>
+                  <input id="forms-form-name"
                     type="text"
                     required
                     value={name}
@@ -293,10 +294,10 @@ export function FormsView({ settings }: FormsViewProps) {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1">
+                  <label htmlFor="forms-slug-optional" className="block text-xs font-medium text-slate-300 mb-1">
                     Slug (optional)
                   </label>
-                  <input
+                  <input id="forms-slug-optional"
                     type="text"
                     value={slug}
                     onChange={(e) => setSlug(e.target.value)}
@@ -307,10 +308,10 @@ export function FormsView({ settings }: FormsViewProps) {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">
+                <label htmlFor="forms-notification-email-optional" className="block text-xs font-medium text-slate-300 mb-1">
                   Notification Email (optional)
                 </label>
-                <input
+                <input id="forms-notification-email-optional"
                   type="email"
                   value={notifyEmail}
                   onChange={(e) => setNotifyEmail(e.target.value)}
@@ -320,10 +321,10 @@ export function FormsView({ settings }: FormsViewProps) {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">
+                <label htmlFor="forms-success-message" className="block text-xs font-medium text-slate-300 mb-1">
                   Success Message
                 </label>
-                <input
+                <input id="forms-success-message"
                   type="text"
                   value={successMessage}
                   onChange={(e) => setSuccessMessage(e.target.value)}
@@ -420,7 +421,7 @@ export function FormsView({ settings }: FormsViewProps) {
                   type="submit"
                   disabled={saving}
                   className="px-4 py-2 rounded-lg text-sm font-semibold text-white disabled:opacity-50"
-                  style={{ backgroundColor: settings.primaryColor || '#3b82f6' }}
+                  style={brandStyle(settings.primaryColor)}
                 >
                   {saving ? 'Creating...' : 'Create Form'}
                 </button>

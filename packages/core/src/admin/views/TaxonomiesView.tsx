@@ -1,3 +1,4 @@
+import { brandStyle } from '../../shared/contrast';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { FolderTree, Loader2, Plus, Tag, Trash2 } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
@@ -118,8 +119,8 @@ export function TaxonomiesView({ taxonomySlug, settings }: TaxonomiesViewProps) 
             Add New {isCategory ? 'Category' : 'Tag'}
           </h2>
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1">Name</label>
-            <input
+            <label htmlFor="taxonomies-name" className="block text-xs font-medium text-slate-300 mb-1">Name</label>
+            <input id="taxonomies-name"
               type="text"
               required
               value={name}
@@ -129,10 +130,10 @@ export function TaxonomiesView({ taxonomySlug, settings }: TaxonomiesViewProps) 
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1">
+            <label htmlFor="taxonomies-slug-optional" className="block text-xs font-medium text-slate-300 mb-1">
               Slug (optional)
             </label>
-            <input
+            <input id="taxonomies-slug-optional"
               type="text"
               value={slug}
               onChange={(e) => setSlug(e.target.value)}
@@ -141,8 +142,8 @@ export function TaxonomiesView({ taxonomySlug, settings }: TaxonomiesViewProps) 
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1">Description</label>
-            <textarea
+            <label htmlFor="taxonomies-description" className="block text-xs font-medium text-slate-300 mb-1">Description</label>
+            <textarea id="taxonomies-description"
               rows={2}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
@@ -153,7 +154,7 @@ export function TaxonomiesView({ taxonomySlug, settings }: TaxonomiesViewProps) 
             type="submit"
             disabled={saving}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold text-white disabled:opacity-50"
-            style={{ backgroundColor: settings.primaryColor || '#3b82f6' }}
+            style={brandStyle(settings.primaryColor)}
           >
             <Plus className="w-4 h-4" />
             <span>{saving ? 'Adding...' : `Add ${isCategory ? 'Category' : 'Tag'}`}</span>

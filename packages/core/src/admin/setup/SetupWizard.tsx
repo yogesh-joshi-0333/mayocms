@@ -24,7 +24,7 @@ const INITIAL_FORM: SetupFormData = {
   adminPassword: '',
   confirmPassword: '',
   brandName: '',
-  primaryColor: '#3b82f6',
+  primaryColor: '#2563eb',
   logoUrl: '',
 };
 
@@ -249,14 +249,14 @@ export function SetupWizard() {
                         ? 'bg-blue-600 text-white ring-4 ring-blue-500/20'
                         : isCompleted
                         ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
-                        : 'bg-slate-800 text-slate-500'
+                        : 'bg-slate-800 text-slate-400'
                     }`}
                   >
                     {isCompleted ? <CheckCircle2 className="w-4 h-4" /> : item.id}
                   </div>
                   <span
                     className={`text-[11px] font-medium ${
-                      isActive ? 'text-blue-400' : isCompleted ? 'text-emerald-400' : 'text-slate-500'
+                      isActive ? 'text-blue-400' : isCompleted ? 'text-emerald-400' : 'text-slate-400'
                     }`}
                   >
                     {item.label}
@@ -320,7 +320,7 @@ export function SetupWizard() {
               type="button"
               onClick={() => void handleInstall()}
               disabled={submitting}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-50 transition"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold bg-emerald-700 hover:bg-emerald-800 text-white disabled:opacity-50 transition"
             >
               {submitting ? (
                 <>

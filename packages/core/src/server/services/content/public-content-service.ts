@@ -77,7 +77,7 @@ export async function getPublicSiteSettings(): Promise<PublicSiteSettings> {
     siteTitle: map.site_title ?? 'mayo',
     siteTagline: map.site_tagline ?? '',
     brandName: map.brand_name ?? map.site_title ?? 'mayo',
-    primaryColor: map.primary_color ?? '#3b82f6',
+    primaryColor: map.primary_color ?? '#2563eb',
     logoUrl: map.logo_url ?? '',
   };
 }

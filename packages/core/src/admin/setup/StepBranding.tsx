@@ -52,7 +52,7 @@ export function StepBranding({ formData, onChange, errors }: StepBrandingProps) 
                 type="text"
                 value={formData.primaryColor}
                 onChange={(e) => onChange({ primaryColor: e.target.value })}
-                placeholder="#3b82f6"
+                placeholder="#2563eb"
                 className="flex-1 px-3.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 font-mono text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>

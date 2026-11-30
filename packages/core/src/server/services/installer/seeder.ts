@@ -170,7 +170,7 @@ export async function seedInitialDatabase(
       },
       {
         key: 'primary_color',
-        value: options.branding?.primaryColor ?? '#3b82f6',
+        value: options.branding?.primaryColor ?? '#2563eb',
         isPublic: true,
       },
       {

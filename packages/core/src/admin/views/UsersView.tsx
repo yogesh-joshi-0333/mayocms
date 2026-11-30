@@ -1,3 +1,4 @@
+import { brandStyle } from '../../shared/contrast';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Fingerprint, KeyRound, Loader2, Plus, Trash2, Users, X } from 'lucide-react';
 import { TwoFactorCard } from '../components/TwoFactorCard';
@@ -200,7 +201,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
           type="button"
           onClick={() => setShowModal(true)}
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold text-white transition shrink-0"
-          style={{ backgroundColor: settings.primaryColor || '#3b82f6' }}
+          style={brandStyle(settings.primaryColor)}
         >
           <Plus className="w-4 h-4" /> Add User
         </button>
@@ -292,8 +293,8 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
 
             <form onSubmit={(e) => void handleCreateUser(e)} className="space-y-4">
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Username</label>
-                <input
+                <label htmlFor="users-username" className="block text-xs font-medium text-slate-300 mb-1">Username</label>
+                <input id="users-username"
                   type="text"
                   required
                   value={username}
@@ -304,8 +305,8 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Display Name</label>
-                <input
+                <label htmlFor="users-display-name" className="block text-xs font-medium text-slate-300 mb-1">Display Name</label>
+                <input id="users-display-name"
                   type="text"
                   required
                   value={displayName}
@@ -316,8 +317,8 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Email</label>
-                <input
+                <label htmlFor="users-email" className="block text-xs font-medium text-slate-300 mb-1">Email</label>
+                <input id="users-email"
                   type="email"
                   required
                   value={email}
@@ -328,8 +329,8 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Password</label>
-                <input
+                <label htmlFor="users-password" className="block text-xs font-medium text-slate-300 mb-1">Password</label>
+                <input id="users-password"
                   type="password"
                   required
                   value={password}
@@ -340,8 +341,8 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Role</label>
-                <select
+                <label htmlFor="users-role" className="block text-xs font-medium text-slate-300 mb-1">Role</label>
+                <select id="users-role"
                   value={roleId}
                   onChange={(e) => setRoleId(e.target.value)}
                   className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm"
@@ -366,7 +367,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                   type="submit"
                   disabled={creating}
                   className="px-4 py-2 rounded-lg text-sm font-semibold text-white disabled:opacity-50"
-                  style={{ backgroundColor: settings.primaryColor || '#3b82f6' }}
+                  style={brandStyle(settings.primaryColor)}
                 >
                   {creating ? 'Creating...' : 'Create User'}
                 </button>
@@ -428,7 +429,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
             type="submit"
             disabled={creatingAppPass || !appPassName.trim()}
             className="px-4 py-2 rounded-lg text-sm font-semibold text-white disabled:opacity-50"
-            style={{ backgroundColor: settings.primaryColor || '#3b82f6' }}
+            style={brandStyle(settings.primaryColor)}
           >
             {creatingAppPass ? 'Generating...' : 'Generate Token'}
           </button>
@@ -449,7 +450,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
               <div key={ap.id} className="py-2.5 flex items-center justify-between gap-3 text-sm">
                 <div>
                   <p className="font-medium text-slate-200">{ap.name}</p>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-400">
                     Created {new Date(ap.createdAt).toLocaleDateString()}
                     {ap.lastUsedAt
                       ? ` · Last used ${new Date(ap.lastUsedAt).toLocaleDateString()}`
@@ -557,7 +558,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
           <button
             type="submit"
             disabled={creatingPasskey || !passkeyName.trim()}
-            className="px-4 py-2 rounded-lg text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50"
+            className="px-4 py-2 rounded-lg text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50"
           >
             {creatingPasskey ? 'Registering...' : 'Register Passkey'}
           </button>
@@ -569,7 +570,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
               <div key={pk.id} className="py-2.5 flex items-center justify-between gap-3 text-sm">
                 <div>
                   <p className="font-medium text-slate-200">{pk.name}</p>
-                  <p className="text-xs text-slate-500 font-mono">
+                  <p className="text-xs text-slate-400 font-mono">
                     ID: {pk.credentialId.slice(0, 18)}... · Added{' '}
                     {new Date(pk.createdAt).toLocaleDateString()}
                   </p>
