@@ -116,9 +116,12 @@ async function main() {
     dependencies: {
       mayocms: `^${version}`,
     },
+    engines: { node: '>=26.13.0 <27' },
   };
 
   writeFileSync(join(targetDir, 'package.json'), `${JSON.stringify(sitePkg, null, 2)}\n`, 'utf8');
+  // Refuse installs on an unsupported Node.js, so native modules are never built for the wrong version.
+  writeFileSync(join(targetDir, '.npmrc'), 'engine-strict=true\n', 'utf8');
   writeFileSync(
     join(targetDir, '.env'),
     `MAYO_SITE_DIR=.\nPORT=${port}\nSITE_URL=${siteUrl}\nMAYO_SECRET=${secret}\n`,

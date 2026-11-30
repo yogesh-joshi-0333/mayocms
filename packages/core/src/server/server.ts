@@ -95,7 +95,8 @@ export async function startServer(): Promise<Server> {
     return server;
   } catch (error) {
     process.stderr.write(`${formatStartupError(error, { siteDir: getSiteDir(), port: PORT })}\n`);
-    logger.debug({ err: error }, 'Startup failure details');
+    // Full error only when asked for (LOG_LEVEL=debug); users get the one-line instruction above.
+    if (process.env.LOG_LEVEL === 'debug' || process.env.LOG_LEVEL === 'trace') logger.debug({ err: error }, 'Startup failure details');
     process.exit(1);
   }
 }

@@ -555,3 +555,21 @@ Shared log for every agent (human or AI) working on Mayo.
 
 ### Open / next
 - Item 11: `make:controller/middleware/view` wait for MVC conventions (F10). Item 13: admin banner for the update check. Item 14: automated scan only — do a manual keyboard + screen-reader pass.
+
+---
+
+## 2026-11-30 — branch `fix/node-version-guard` (owner's first real-user test)
+
+### What happened
+The owner cloned the repo, ran `npm install` under Node 20 (nvm default on this machine) and `npm start` under Node 26 → `ERR_DLOPEN_FAILED`. The friendly "run npm rebuild" message worked, but npm should have refused the install, and a debug stack trace followed the message. The build also warned about a 570 KB admin chunk.
+
+### What was done
+- Root `.npmrc` `engine-strict=true`: `npm install` on Node < 26.13 now fails up front with "Required node >=26.13.0" (checked with Node 20). `create-mayo` sites get the same `.npmrc` and an `engines` field.
+- Startup failure details only print with `LOG_LEVEL=debug`/`trace`; users see the one-line instruction.
+- Admin screens lazy-loaded (`React.lazy` + `Suspense`): main admin bundle 570 KB → 31 KB; the editor (437 KB) loads only when opened; no more chunk-size warning.
+- README: troubleshooting table (engine error, native module mismatch, busy port).
+
+### Verified by
+- `nvm exec 20 npm install --dry-run` → `EBADENGINE` with the required/actual versions.
+- Browser: dashboard, new post (editor present), settings, users render with no console errors.
+- Lint/typecheck 0 errors; `npm test` 55 files / 156 tests (create-mayo test asserts `.npmrc` + `engines`).
