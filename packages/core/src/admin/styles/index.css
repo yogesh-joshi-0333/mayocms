@@ -43,6 +43,12 @@
     --panel-border: #c3c4c7;
     --panel-shadow: 0 1px 1px rgb(0 0 0 / 0.04);
     --focus-ring: #2271b1;
+    --blob-1: rgb(114 174 230 / 0.75);
+    --blob-2: rgb(34 113 177 / 0.42);
+    --blob-3: rgb(155 125 224 / 0.42);
+    --blob-4: rgb(104 222 124 / 0.32);
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
     --font-ui: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen-Sans, Ubuntu, Cantarell, 'Helvetica Neue', sans-serif;
   }
 
@@ -87,10 +93,52 @@
     overflow-x: clip;
   }
 
+  html {
+    background-color: var(--page);
+  }
+
   body {
     font-family: var(--font-ui);
-    background-color: var(--page);
     color: rgb(var(--ink-100));
+    isolation: isolate;
+  }
+
+  /* Liquid backdrop: soft colour fields drifting behind the glass. Transform-only, off the main thread. */
+  body::before,
+  body::after {
+    content: '';
+    position: fixed;
+    inset: -20%;
+    z-index: -1;
+    pointer-events: none;
+    will-change: transform;
+  }
+  body::before {
+    background:
+      radial-gradient(32rem 32rem at 40% 30%, var(--blob-1), transparent 70%),
+      radial-gradient(28rem 28rem at 78% 72%, var(--blob-2), transparent 70%);
+    animation: liquid-drift-a 38s var(--ease-in-out) infinite alternate;
+  }
+  body::after {
+    background:
+      radial-gradient(30rem 30rem at 62% 45%, var(--blob-3), transparent 70%),
+      radial-gradient(26rem 26rem at 30% 80%, var(--blob-4), transparent 70%);
+    animation: liquid-drift-b 46s var(--ease-in-out) infinite alternate;
+  }
+
+  @keyframes liquid-drift-a {
+    to { transform: translate3d(6%, 5%, 0) rotate(8deg) scale(1.08); }
+  }
+  @keyframes liquid-drift-b {
+    to { transform: translate3d(-7%, 4%, 0) rotate(-10deg) scale(1.05); }
+  }
+
+  /* Press feedback on every button. */
+  button {
+    transition: transform 120ms var(--ease-out), background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+  }
+  button:active:not(:disabled) {
+    transform: scale(0.97);
   }
 
   :focus-visible {
@@ -99,6 +147,10 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    body::before,
+    body::after {
+      animation: none;
+    }
     *,
     *::before,
     *::after {
@@ -110,17 +162,90 @@
 }
 
 @layer components {
-  /* Panel: cards and sections. */
+  /* Liquid glass panel: frosted white over the colour fields, bright top edge, soft depth. */
   .glass {
-    background-color: rgb(var(--ink-900));
-    border: 1px solid var(--panel-border);
-    box-shadow: var(--panel-shadow);
+    position: relative;
+    isolation: isolate;
+    background-color: rgb(255 255 255 / 0.66);
+    border: 1px solid rgb(255 255 255 / 0.75);
+    box-shadow:
+      0 0 0 1px rgb(29 35 39 / 0.07),
+      inset 0 1px 0 rgb(255 255 255 / 0.95),
+      0 10px 30px -14px rgb(29 35 39 / 0.22);
+    backdrop-filter: blur(22px) saturate(170%);
+    -webkit-backdrop-filter: blur(22px) saturate(170%);
   }
 
-  /* Dialogs and the sign-in box. */
+  /* Specular sheen that follows the pointer (position set by admin/liquid.ts). */
+  .glass::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    background: radial-gradient(420px circle at var(--mx, 50%) var(--my, -20%), rgb(255 255 255 / 0.7), transparent 45%);
+    opacity: 0;
+    transition: opacity 200ms ease;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .glass:hover::before {
+      opacity: 1;
+    }
+  }
+
+  /* Dialogs and sign-in: denser glass so long forms stay easy to read. */
   .glass-strong {
-    background-color: rgb(var(--ink-900));
-    border: 1px solid var(--panel-border);
-    box-shadow: 0 12px 40px -12px rgb(0 0 0 / 0.35);
+    background-color: rgb(255 255 255 / 0.86);
+    border: 1px solid rgb(255 255 255 / 0.8);
+    box-shadow:
+      0 0 0 1px rgb(29 35 39 / 0.08),
+      inset 0 1px 0 rgb(255 255 255 / 1),
+      0 24px 60px -18px rgb(29 35 39 / 0.4);
+    backdrop-filter: blur(28px) saturate(170%);
+    -webkit-backdrop-filter: blur(28px) saturate(170%);
+  }
+
+  /* Charcoal glass sidebar. */
+  .glass-dark {
+    background-color: rgb(29 35 39 / 0.88);
+    box-shadow: inset -1px 0 0 rgb(255 255 255 / 0.06), 8px 0 30px -18px rgb(0 0 0 / 0.5);
+    backdrop-filter: blur(24px) saturate(160%);
+    -webkit-backdrop-filter: blur(24px) saturate(160%);
+  }
+
+  @supports not (backdrop-filter: blur(1px)) {
+    .glass,
+    .glass-strong {
+      background-color: #ffffff;
+    }
+    .glass-dark {
+      background-color: #1d2327;
+    }
+  }
+
+  /* Screen change: the view's top-level blocks fade up in sequence. Visible by default without animation. */
+  .page-enter > * > * {
+    animation: page-rise 240ms var(--ease-out) both;
+  }
+  .page-enter > * > :nth-child(2) { animation-delay: 40ms; }
+  .page-enter > * > :nth-child(3) { animation-delay: 80ms; }
+  .page-enter > * > :nth-child(4) { animation-delay: 120ms; }
+  .page-enter > * > :nth-child(n + 5) { animation-delay: 160ms; }
+
+  @keyframes page-rise {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .page-enter > * > * {
+      animation-name: page-fade;
+    }
+    @keyframes page-fade {
+      from { opacity: 0; }
+    }
   }
 }

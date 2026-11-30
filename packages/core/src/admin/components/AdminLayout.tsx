@@ -113,7 +113,7 @@ export function AdminLayout({
 
       {/* Sidebar */}
       <aside
-        className={`fixed lg:sticky lg:top-0 lg:h-screen inset-y-0 left-0 z-40 w-64 admin-dark bg-slate-900 flex flex-col transition-transform duration-200 ${
+        className={`fixed lg:sticky lg:top-0 lg:h-screen inset-y-0 left-0 z-40 w-64 admin-dark glass-dark flex flex-col transition-transform duration-200 ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         }`}
       >
@@ -300,7 +300,12 @@ export function AdminLayout({
         </header>
 
         {/* Page Body */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto">{children}</main>
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto">
+          {/* Keyed by route so each screen plays its entrance once. */}
+          <div key={currentPath} className="page-enter">
+            {children}
+          </div>
+        </main>
       </div>
     </div>
   );
