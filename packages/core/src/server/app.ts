@@ -24,7 +24,7 @@ import type { Logger } from 'pino';
 import { installGuard } from './middleware/install-guard.js';
 import { globalErrorHandler } from './middleware/error-handler.js';
 import { apiRouter } from './routes/api.js';
-import { activateInstalledPlugins } from './routes/plugins.js';
+import { activateInstalledPlugins, startPluginDevWatcher } from './routes/plugins.js';
 import { wpJsonRouter } from './routes/wp-v2.js';
 import { pluginEngine } from './services/plugins/plugin-engine.js';
 import { getEnvConfig } from './config/env.js';
@@ -248,6 +248,8 @@ export async function createApp(config: AppConfig): Promise<Express> {
   await activateInstalledPlugins((slug, err) =>
     config.logger.error({ err, slug }, `Plugin '${slug}' failed to start; it stays marked active.`)
   );
+  // Live reload while building plugins (never in production; see startPluginDevWatcher).
+  if (env.NODE_ENV === 'development') startPluginDevWatcher(config.logger);
   void pluginEngine.hooks.emit('init', { version: '0.1.0' });
   void pluginEngine.hooks.emit('rest_api_init', { namespaces: ['mayo/v1', 'wp/v2'] });
 

@@ -76,7 +76,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | F12 | Model Builder: real per-model tables, relations, validation, auto CRUD/API/types/permissions | P1 | ❌ |
 | F13 | Declarative routes/views/rules screen (no-code routes, middleware rules, hot reload) | P2 | ❌ |
 | F14 | Background jobs, webhooks (HMAC), backups | — | ✅ |
-| F15 | Plugin local dev loop (watch + auto re-activate in sandbox) | P1 | ❌ |
+| F15 | Plugin local dev loop (watch + auto re-activate in sandbox) | P1 | ✅ (dev-only watcher: code change → restart; permission change → deactivate + re-approve) |
 | F16 | Theme/plugin SDK packages (`@mayo/plugin-sdk` types, starter repos) | P1 | ✅ (working starters via `scaffold:theme` / `scaffold:plugin` + typed API `mayocms/plugin`, both tested in CI; separate GitHub starter repos not needed — the scaffold commands are the starters) |
 | F17 | Config validation on boot with friendly errors | P1 | ✅ (readable startup errors for invalid settings, busy/forbidden port, native-module mismatch; `--port` flag and interactive port prompt) |
 | F18 | Health/metrics endpoint (DB, jobs, queue depth, version) | P1 | ✅ (`/api/v1/health`: version, DB, job counts, 503 when unhealthy) |

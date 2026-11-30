@@ -31,6 +31,13 @@ import {
 
 const activePluginWorkers = new Map<string, SandboxedPluginHandle>();
 const mountedPrefixesBySlug = new Map<string, Set<string>>();
+// Permissions each running plugin was started with (the approved set); used by the dev watcher.
+const runningPermissionsBySlug = new Map<string, string[]>();
+
+/** Approved permissions of a running third-party plugin, or undefined if it isn't running. */
+export function getRunningPluginPermissions(slug: string): string[] | undefined {
+  return runningPermissionsBySlug.get(slug);
+}
 import { pluginEngine, type PluginEngine } from './plugin-engine.js';
 
 export const PluginManifestSchema = z.object({
@@ -282,6 +289,7 @@ export async function deactivatePluginRuntime(
   unmountApiPrefix?: (prefix: string) => void
 ): Promise<void> {
   pluginEngine.removeAllForPlugin(slug);
+  runningPermissionsBySlug.delete(slug);
   const handle = activePluginWorkers.get(slug);
   if (handle) {
     await handle.terminate();
@@ -336,6 +344,7 @@ export async function activatePluginRuntime(
       );
     }
     const grantedSet = new Set(grantedPermissions);
+    runningPermissionsBySlug.set(plugin.manifest.slug, [...grantedPermissions]);
     const requirePerm = (perm: string) => {
       if (!grantedSet.has(perm)) {
         throw new Error(`Plugin "${plugin.manifest.slug}" lacks permission "${perm}".`);

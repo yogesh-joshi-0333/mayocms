@@ -5,7 +5,7 @@
  * Related: TASK-602
  */
 
-import { existsSync } from 'node:fs';
+import { existsSync, watch } from 'node:fs';
 import { join } from 'node:path';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
@@ -18,6 +18,8 @@ import {
   activatePluginRuntime,
   deactivatePluginRuntime,
   deleteCustomPlugin,
+  getCustomPluginsDir,
+  getRunningPluginPermissions,
   installPluginFromZip,
   PluginError,
   syncPluginsWithDatabase,
@@ -91,6 +93,54 @@ export async function activateInstalledPlugins(onError: (slug: string, err: unkn
       mountedPluginRouters.set(prefix, subRouter);
     }).catch((err: unknown) => onError(plugin.manifest.slug, err));
   }
+}
+
+/**
+ * Development only: when an active third-party plugin's files change, restart it with the new
+ * code. If its plugin.json permissions changed, deactivate it instead: new permissions always
+ * need the admin's approval. Returns a function that stops watching.
+ */
+export function startPluginDevWatcher(logger: {
+  info: (msg: string) => void;
+  warn: (msg: string) => void;
+  error: (obj: unknown, msg: string) => void;
+}): () => void {
+  const dir = getCustomPluginsDir(getBaseDir());
+  if (!existsSync(dir)) return () => {};
+  const timers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  const reload = async (slug: string) => {
+    const { db } = getDatabase(getDbPath());
+    const plugin = (await syncPluginsWithDatabase(db, getBaseDir())).find((p) => p.manifest.slug === slug);
+    const approved = getRunningPluginPermissions(slug);
+    if (!plugin || !plugin.isActive || plugin.isBuiltin || !approved) return;
+    const requested = plugin.manifest.permissions ?? [];
+    if (!permissionSetsMatch(requested, approved)) {
+      await deactivatePluginRuntime(slug, (prefix) => mountedPluginRouters.delete(prefix));
+      await execRun(db.update(plugins).set({ isActive: false }).where(eq(plugins.slug, slug)));
+      logger.warn(`Plugin '${slug}' changed its permissions, so it was deactivated. Approve the new permissions in Admin → Plugins.`);
+      return;
+    }
+    await activatePluginRuntime(db, plugin, (prefix, subRouter) => mountedPluginRouters.set(prefix, subRouter), approved);
+    logger.info(`Plugin '${slug}' reloaded after a file change.`);
+  };
+
+  const watcher = watch(dir, { recursive: true }, (_event, filename) => {
+    const slug = String(filename ?? '').split(/[\\/]/)[0];
+    if (!slug) return;
+    clearTimeout(timers.get(slug));
+    timers.set(
+      slug,
+      setTimeout(() => {
+        timers.delete(slug);
+        reload(slug).catch((err: unknown) => logger.error({ err }, `Plugin '${slug}' failed to reload.`));
+      }, 300)
+    );
+  });
+  return () => {
+    watcher.close();
+    for (const t of timers.values()) clearTimeout(t);
+  };
 }
 
 export function pluginsRouter(): Router {

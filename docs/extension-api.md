@@ -84,6 +84,8 @@ module.exports = {
 
 Limits: 5 s to start, 1 s per hook/filter/route call (the process is killed on timeout), 64 MB heap, crash backoff and auto-restart.
 
+**Live reload (development):** with `NODE_ENV=development` (the default), saving a file in an active plugin's folder restarts that plugin with the new code. If you change `permissions` in `plugin.json`, the plugin is deactivated instead and must be approved again in Admin → Plugins — new permissions are never granted automatically.
+
 ### 1.5 Hooks (actions)
 
 | Hook | Payload |
