@@ -24,9 +24,26 @@ function findPackageDir(): string {
 /** Directory of the installed core package (code, dist, built-in plugins, default theme). */
 export const PACKAGE_DIR: string = findPackageDir();
 
-/** Resolves the current site directory dynamically from MAYO_SITE_DIR (or MAYO_SITE_DIR) or cwd. */
+/**
+ * Pure site-folder rule (exported for tests):
+ * 1. MAYO_SITE_DIR wins.
+ * 2. Otherwise the current folder, except when that is the framework package itself inside the
+ *    git clone (running `npm start` from the repo): then `<repo>/site`, so site data, uploads and
+ *    uploaded themes never mix with framework source. Installed sites run from their own folder.
+ */
+export function resolveSiteDir(opts: { envSiteDir?: string; cwd: string; packageDir: string }): string {
+  if (opts.envSiteDir) return resolve(opts.envSiteDir);
+  const cwd = resolve(opts.cwd);
+  const repoRoot = resolve(opts.packageDir, '..', '..');
+  if (cwd === resolve(opts.packageDir) && existsSync(join(repoRoot, 'packages', 'core', 'package.json'))) {
+    return join(repoRoot, 'site');
+  }
+  return cwd;
+}
+
+/** Resolves the current site directory (see resolveSiteDir). */
 export function getSiteDir(): string {
-  return resolve(process.env.MAYO_SITE_DIR ?? process.cwd());
+  return resolveSiteDir({ envSiteDir: process.env.MAYO_SITE_DIR, cwd: process.cwd(), packageDir: PACKAGE_DIR });
 }
 
 /** Snapshot of SITE_DIR at module load time. Prefer getSiteDir() when env vars may be set dynamically. */
