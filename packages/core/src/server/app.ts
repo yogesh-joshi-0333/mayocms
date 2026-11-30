@@ -41,6 +41,18 @@ export interface AppConfig {
   logger: Logger;
 }
 
+/** Query params the public pages actually read; anything else bypasses the page cache. */
+const CACHEABLE_QUERY_PARAMS = new Set(['q', 'page']);
+
+export function buildPublicCacheKey(path: string, query: Record<string, unknown>): string | null {
+  const keys = Object.keys(query);
+  if (keys.some((k) => !CACHEABLE_QUERY_PARAMS.has(k))) return null;
+  const parts = keys
+    .sort()
+    .map((k) => `${encodeURIComponent(k)}=${encodeURIComponent(String(query[k]))}`);
+  return parts.length ? `${path}?${parts.join('&')}` : path;
+}
+
 export async function createApp(config: AppConfig): Promise<Express> {
   registerBuiltinJobHandlers();
   registerWebhookEventBridge(() => {
@@ -309,7 +321,13 @@ export async function createApp(config: AppConfig): Promise<Express> {
           return;
         }
 
-        const cacheKey = req.originalUrl;
+        // Only cache URLs whose query uses known params; otherwise `/?x=1`, `/?x=2`, …
+        // would each create an entry and evict real pages from the LRU.
+        const cacheKey = buildPublicCacheKey(req.path, req.query as Record<string, unknown>);
+        if (cacheKey === null) {
+          next();
+          return;
+        }
         const cached = publicRouteCache.get(cacheKey);
         if (cached) {
           res.setHeader('X-Cache', 'HIT');

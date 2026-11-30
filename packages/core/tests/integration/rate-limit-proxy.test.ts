@@ -110,6 +110,16 @@ describe('B6: public search endpoint is rate limited in the real app', () => {
     rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
 
+  it('B7: caches normal pages but bypasses the cache for unknown query params', async () => {
+    const first = await fetch(`${baseUrl}/`);
+    const second = await fetch(`${baseUrl}/`);
+    expect(first.headers.get('x-cache')).toBe('MISS');
+    expect(second.headers.get('x-cache')).toBe('HIT');
+    const junk = await fetch(`${baseUrl}/?x=${Date.now()}`);
+    expect(junk.status).toBe(200);
+    expect(junk.headers.get('x-cache')).toBeNull();
+  });
+
   it('returns 429 after SEARCH_RATE_LIMIT_MAX (60) requests per minute', async () => {
     let last = 0;
     for (let i = 0; i < 61; i++) {
