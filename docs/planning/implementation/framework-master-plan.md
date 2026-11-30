@@ -82,6 +82,11 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | F17 | Config validation on boot with friendly errors | P1 | ✅ (readable startup errors for invalid settings, busy/forbidden port, native-module mismatch; `--port` flag and interactive port prompt) |
 | F18 | Health/metrics endpoint (DB, jobs, queue depth, version) | P1 | ✅ (`/api/v1/health`: version, DB, job counts, 503 when unhealthy) |
 | F19 | Upgrade path: "update Mayo" check + migration on start + changelog link | P1 | 🟡 (`GET /api/v1/tools/update-check` vs npm; migrations run on start; admin banner still to do) |
+| F20 | **Astro theme starter**: a minimal Astro theme project using the theme contract (layouts, template hierarchy, menus, settings, SEO, i18n) that theme authors copy | P1 | ❌ |
+| F21 | `make:theme --astro` generator (today `make:theme` / `scaffold:theme` only create HTML template themes) | P1 | ❌ |
+| F22 | Astro theme build-and-pack: one command builds the theme and writes an uploadable `astro-ssr` ZIP that passes the scanner and the `entry` containment check | P1 | ❌ |
+| F23 | Astro theme dev loop: run a theme against a local Mayo site with live reload (like F15 for plugins) | P1 | ❌ |
+| F24 | Safe Astro themes for the marketplace: `astro-ssr` runs unsandboxed (B11), so sold themes need review/signing (B12) or a restricted mode (data only through a read-only theme API, no arbitrary server code) | P2 | 🧭 |
 
 ## D. AI-native layer (from the AI-native plan)
 
