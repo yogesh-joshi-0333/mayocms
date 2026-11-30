@@ -1,4 +1,5 @@
 ---
+import { ensureContrast, readableTextColor } from '../../../src/shared/contrast';
 import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
 import SEO from '../components/SEO.astro';
@@ -47,9 +48,12 @@ const {
       publishedAt={publishedAt}
       authorName={authorName}
     />
-    <style is:global define:vars={{ accent: settings.primaryColor }}>
+    <style is:global define:vars={{ accent: settings.primaryColor, accentText: ensureContrast(settings.primaryColor), onAccent: readableTextColor(settings.primaryColor) }}>
       :root {
         --mayo-accent: var(--accent);
+        /* Brand colour usable as text on white (WCAG AA) and readable text on the brand colour. */
+        --mayo-accent-text: var(--accentText);
+        --mayo-on-accent: var(--onAccent);
       }
     </style>
     {wpHeadHtml && <Fragment set:html={wpHeadHtml} />}

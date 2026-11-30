@@ -29,7 +29,7 @@ const { query, items, settings } = Astro.props;
       />
       <button
         type="submit"
-        style={`padding: 0.6rem 1.2rem; border: none; border-radius: 8px; color: #fff; font-weight: 600; cursor: pointer; background-color: ${settings.primaryColor};`}
+        style={`padding: 0.6rem 1.2rem; border: none; border-radius: 8px; color: var(--mayo-on-accent, #fff); font-weight: 600; cursor: pointer; background-color: ${settings.primaryColor};`}
       >
         Search
       </button>
@@ -51,7 +51,7 @@ const { query, items, settings } = Astro.props;
             class="ap-card"
             style="text-decoration: none; display: block;"
           >
-            <span style={`font-size: 0.72rem; font-weight: 700; text-transform: uppercase; color: ${settings.primaryColor};`}>
+            <span style={`font-size: 0.72rem; font-weight: 700; text-transform: uppercase; color: var(--mayo-accent-text, ${settings.primaryColor});`}>
               {item.postTypeSlug}
             </span>
             <h2 style="font-size: 1.15rem; font-weight: 700; color: #0f172a; margin-top: 0.25rem;">

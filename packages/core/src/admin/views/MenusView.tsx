@@ -1,3 +1,4 @@
+import { brandStyle } from '../../shared/contrast';
 import { useCallback, useEffect, useState } from 'react';
 import { Loader2, Menu as MenuIcon, Plus, Save, Trash2 } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
@@ -113,8 +114,8 @@ export function MenusView({ settings }: MenusViewProps) {
         <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 space-y-5">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">Menu Name</label>
-              <input
+              <label htmlFor="menus-menu-name" className="block text-xs font-medium text-slate-300 mb-1">Menu Name</label>
+              <input id="menus-menu-name"
                 type="text"
                 value={activeMenu.name}
                 onChange={(e) => updateActiveMenu({ name: e.target.value })}
@@ -122,10 +123,10 @@ export function MenusView({ settings }: MenusViewProps) {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">
+              <label htmlFor="menus-display-location" className="block text-xs font-medium text-slate-300 mb-1">
                 Display Location
               </label>
-              <select
+              <select id="menus-display-location"
                 value={activeMenu.location}
                 onChange={(e) =>
                   updateActiveMenu({ location: e.target.value as MenuRecord['location'] })
@@ -150,7 +151,7 @@ export function MenusView({ settings }: MenusViewProps) {
                   <p className="text-sm font-medium text-slate-100">{item.label}</p>
                   <p className="text-xs font-mono text-slate-400">{item.url}</p>
                 </div>
-                <button
+                <button aria-label={`Remove "${item.label}" from the menu`}
                   type="button"
                   onClick={() =>
                     updateActiveMenu({
@@ -159,7 +160,7 @@ export function MenusView({ settings }: MenusViewProps) {
                   }
                   className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10"
                 >
-                  <Trash2 className="w-4 h-4" />
+                  <Trash2 className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
             ))}
@@ -170,6 +171,7 @@ export function MenusView({ settings }: MenusViewProps) {
                 value={newLabel}
                 onChange={(e) => setNewLabel(e.target.value)}
                 placeholder="Link Label (e.g., Portfolio)"
+                aria-label="Link label"
                 className="sm:col-span-5 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm"
               />
               <input
@@ -177,6 +179,7 @@ export function MenusView({ settings }: MenusViewProps) {
                 value={newUrl}
                 onChange={(e) => setNewUrl(e.target.value)}
                 placeholder="URL (e.g., /portfolio)"
+                aria-label="Link URL"
                 className="sm:col-span-5 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 font-mono text-sm"
               />
               <button
@@ -195,7 +198,7 @@ export function MenusView({ settings }: MenusViewProps) {
               disabled={saving}
               onClick={() => void handleSave()}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold text-white disabled:opacity-50"
-              style={{ backgroundColor: settings.primaryColor || '#3b82f6' }}
+              style={brandStyle(settings.primaryColor)}
             >
               <Save className="w-4 h-4" /> {saving ? 'Saving...' : 'Save Menu'}
             </button>

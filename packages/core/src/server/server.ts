@@ -12,6 +12,8 @@ import { loadEnvConfig } from './config/env.js';
 import { getDatabase } from './db/client.js';
 import { runMigrations } from './db/migrate.js';
 import { createLogger } from './logger.js';
+import { formatStartupError } from './startup-errors.js';
+import { listenWithPortPrompt } from './listen.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { getSiteDir, PACKAGE_DIR } from './config/paths.js';
@@ -20,7 +22,13 @@ import { startBackupScheduler } from './services/db/backup-service.js';
 import { startJobWorker } from './services/jobs/job-queue.js';
 
 export async function startServer(): Promise<Server> {
-  const env = loadEnvConfig();
+  let env: ReturnType<typeof loadEnvConfig>;
+  try {
+    env = loadEnvConfig();
+  } catch (error) {
+    process.stderr.write(`${formatStartupError(error, { siteDir: getSiteDir() })}\n`);
+    process.exit(1);
+  }
   const PORT = env.PORT;
   const HOST = env.HOST;
   const logger = createLogger();
@@ -45,16 +53,13 @@ export async function startServer(): Promise<Server> {
     const stopBackupScheduler = startBackupScheduler();
     const stopJobWorker = startJobWorker();
 
-    await new Promise<void>((resolve) => {
-      server.listen(PORT, HOST, () => {
-        const addr = server.address();
-        const actualPort = addr && typeof addr === 'object' ? addr.port : PORT;
-        logger.info(`🚀 mayo server running at http://${HOST}:${actualPort}`);
-        logger.info(`   Site URL: ${env.SITE_URL}`);
-        logger.info(`   Environment: ${env.NODE_ENV}`);
-        resolve();
-      });
-    });
+    const actualPort = await listenWithPortPrompt(server, PORT, HOST);
+    logger.info(`🚀 mayo server running at http://${HOST}:${actualPort}`);
+    logger.info(`   Site URL: ${env.SITE_URL}`);
+    logger.info(`   Environment: ${env.NODE_ENV}`);
+    if (actualPort !== PORT) {
+      logger.warn(`Using port ${actualPort} for this run. To keep it, set PORT=${actualPort} in ${join(siteDir, '.env')} (and update SITE_URL).`);
+    }
 
     // Graceful shutdown
     const shutdown = (signal: string) => {
@@ -89,7 +94,8 @@ export async function startServer(): Promise<Server> {
 
     return server;
   } catch (error) {
-    logger.fatal({ err: error }, 'Failed to start mayo server');
+    process.stderr.write(`${formatStartupError(error, { siteDir: getSiteDir(), port: PORT })}\n`);
+    logger.debug({ err: error }, 'Startup failure details');
     process.exit(1);
   }
 }

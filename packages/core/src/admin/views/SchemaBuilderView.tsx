@@ -1,3 +1,4 @@
+import { brandStyle } from '../../shared/contrast';
 import { useState, type FormEvent } from 'react';
 import { Layers, Plus, Trash2, X } from 'lucide-react';
 import type { CustomFieldType, CustomPostType, SiteBrandingSettings } from '../types';
@@ -164,7 +165,7 @@ export function SchemaBuilderView({
           type="button"
           onClick={() => setShowNewTypeModal(true)}
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold text-white shrink-0"
-          style={{ backgroundColor: settings.primaryColor || '#3b82f6' }}
+          style={brandStyle(settings.primaryColor)}
         >
           <Plus className="w-4 h-4" /> New Post Type
         </button>
@@ -286,10 +287,10 @@ export function SchemaBuilderView({
                 <h3 className="text-base font-semibold text-slate-100">Add Custom Field</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-medium text-slate-300 mb-1">
+                    <label htmlFor="schema-builder-field-label" className="block text-xs font-medium text-slate-300 mb-1">
                       Field Label
                     </label>
-                    <input
+                    <input id="schema-builder-field-label"
                       type="text"
                       required
                       value={fieldLabel}
@@ -299,10 +300,10 @@ export function SchemaBuilderView({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-300 mb-1">
+                    <label htmlFor="schema-builder-field-key-api-key" className="block text-xs font-medium text-slate-300 mb-1">
                       Field Key (API key)
                     </label>
-                    <input
+                    <input id="schema-builder-field-key-api-key"
                       type="text"
                       required
                       value={fieldKey}
@@ -315,10 +316,10 @@ export function SchemaBuilderView({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
                   <div>
-                    <label className="block text-xs font-medium text-slate-300 mb-1">
+                    <label htmlFor="schema-builder-field-type" className="block text-xs font-medium text-slate-300 mb-1">
                       Field Type
                     </label>
-                    <select
+                    <select id="schema-builder-field-type"
                       value={fieldType}
                       onChange={(e) => setFieldType(e.target.value as CustomFieldType)}
                       className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm"
@@ -344,10 +345,10 @@ export function SchemaBuilderView({
 
                 {fieldType === 'select' && (
                   <div>
-                    <label className="block text-xs font-medium text-slate-300 mb-1">
+                    <label htmlFor="schema-builder-select-choices-comma-separated" className="block text-xs font-medium text-slate-300 mb-1">
                       Select Choices (comma-separated)
                     </label>
-                    <input
+                    <input id="schema-builder-select-choices-comma-separated"
                       type="text"
                       required
                       value={selectOptions}
@@ -363,7 +364,7 @@ export function SchemaBuilderView({
                     type="submit"
                     disabled={addingField}
                     className="px-4 py-2 rounded-lg text-sm font-semibold text-white disabled:opacity-50"
-                    style={{ backgroundColor: settings.primaryColor || '#3b82f6' }}
+                    style={brandStyle(settings.primaryColor)}
                   >
                     {addingField ? 'Adding...' : 'Add Field'}
                   </button>
@@ -391,10 +392,10 @@ export function SchemaBuilderView({
 
             <form onSubmit={(e) => void handleCreatePostType(e)} className="space-y-4">
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">
+                <label htmlFor="schema-builder-slug-lowercase-hyphens" className="block text-xs font-medium text-slate-300 mb-1">
                   Slug (lowercase, hyphens)
                 </label>
-                <input
+                <input id="schema-builder-slug-lowercase-hyphens"
                   type="text"
                   required
                   value={slug}
@@ -406,10 +407,10 @@ export function SchemaBuilderView({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1">
+                  <label htmlFor="schema-builder-singular-name" className="block text-xs font-medium text-slate-300 mb-1">
                     Singular Name
                   </label>
-                  <input
+                  <input id="schema-builder-singular-name"
                     type="text"
                     required
                     value={singularName}
@@ -419,10 +420,10 @@ export function SchemaBuilderView({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1">
+                  <label htmlFor="schema-builder-plural-name" className="block text-xs font-medium text-slate-300 mb-1">
                     Plural Name
                   </label>
-                  <input
+                  <input id="schema-builder-plural-name"
                     type="text"
                     required
                     value={pluralName}
@@ -434,8 +435,8 @@ export function SchemaBuilderView({
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">Description</label>
-                <input
+                <label htmlFor="schema-builder-description" className="block text-xs font-medium text-slate-300 mb-1">Description</label>
+                <input id="schema-builder-description"
                   type="text"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
@@ -456,7 +457,7 @@ export function SchemaBuilderView({
                   type="submit"
                   disabled={creatingType}
                   className="px-4 py-2 rounded-lg text-sm font-semibold text-white disabled:opacity-50"
-                  style={{ backgroundColor: settings.primaryColor || '#3b82f6' }}
+                  style={brandStyle(settings.primaryColor)}
                 >
                   {creatingType ? 'Creating...' : 'Create Post Type'}
                 </button>

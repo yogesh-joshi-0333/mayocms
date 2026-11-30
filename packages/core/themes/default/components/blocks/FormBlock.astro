@@ -63,7 +63,7 @@ const form = formSlug ? await getFormByIdOrSlug(db, formSlug) : null;
         <div>
           <button
             type="submit"
-            style={`padding: 0.65rem 1.25rem; border: none; border-radius: 8px; color: #fff; font-weight: 600; font-size: 0.9rem; cursor: pointer; background-color: ${accentColor};`}
+            style={`padding: 0.65rem 1.25rem; border: none; border-radius: 8px; color: var(--mayo-on-accent, #fff); font-weight: 600; font-size: 0.9rem; cursor: pointer; background-color: ${accentColor};`}
           >
             Submit
           </button>

@@ -52,6 +52,14 @@ const EnvSchema = z.object({
 
 export type EnvConfig = z.infer<typeof EnvSchema>;
 
+/** Invalid settings; `issues` has one readable line per bad variable. */
+export class ConfigError extends Error {
+  constructor(public readonly issues: string[]) {
+    super(`Invalid environment configuration: ${issues.join('; ')}`);
+    this.name = 'ConfigError';
+  }
+}
+
 let cachedConfig: EnvConfig | null = null;
 
 /**
@@ -70,10 +78,13 @@ export function loadEnvConfig(forceReload: boolean = false): EnvConfig {
 
   const parsed = EnvSchema.safeParse(process.env);
   if (!parsed.success) {
-    const issues = parsed.error.issues
-      .map((i) => `${i.path.join('.')}: ${i.message}`)
-      .join('; ');
-    throw new Error(`Invalid environment configuration: ${issues}`);
+    throw new ConfigError(
+      parsed.error.issues.map((i) => {
+        const key = i.path.join('.');
+        const raw = process.env[key];
+        return `${key}: ${i.message}${raw !== undefined ? ` (got "${raw}")` : ''}`;
+      })
+    );
   }
 
   const data = parsed.data;

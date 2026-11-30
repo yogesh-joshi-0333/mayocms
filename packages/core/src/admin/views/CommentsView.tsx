@@ -103,7 +103,7 @@ export function CommentsView() {
                   </span>
                 </div>
                 <p className="text-sm text-slate-200">{c.content}</p>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-400">
                   On: <span className="text-slate-300">{c.postTitle}</span> •{' '}
                   {new Date(c.createdAt).toLocaleString()}
                 </p>

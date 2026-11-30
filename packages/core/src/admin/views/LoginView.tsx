@@ -1,3 +1,4 @@
+import { brandStyle } from '../../shared/contrast';
 import { useState, type FormEvent } from 'react';
 import { ArrowRight, Fingerprint, Loader2, Lock } from 'lucide-react';
 import type { AdminUser, SiteBrandingSettings } from '../types';
@@ -83,7 +84,7 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
           ) : (
             <div
               className="w-12 h-12 rounded-xl flex items-center justify-center text-white font-bold text-lg mx-auto mb-3"
-              style={{ backgroundColor: settings.primaryColor || '#3b82f6' }}
+              style={brandStyle(settings.primaryColor)}
             >
               <Lock className="w-5 h-5" />
             </div>
@@ -162,7 +163,7 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
             type="submit"
             disabled={loading}
             className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold text-white disabled:opacity-50 transition"
-            style={{ backgroundColor: settings.primaryColor || '#3b82f6' }}
+            style={brandStyle(settings.primaryColor)}
           >
             {loading ? (
               <>

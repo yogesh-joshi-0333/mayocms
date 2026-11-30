@@ -26,7 +26,7 @@ const DEFAULT_SETTINGS: SiteBrandingSettings = {
   siteTitle: 'mayo',
   siteTagline: '',
   brandName: 'mayo',
-  primaryColor: '#3b82f6',
+  primaryColor: '#2563eb',
   logoUrl: '',
 };
 

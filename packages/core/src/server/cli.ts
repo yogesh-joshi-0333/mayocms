@@ -19,8 +19,10 @@ import { execAll, execGet, execRun } from './db/async-adapter.js';
 import { runMigrations } from './db/migrate.js';
 import { customFieldDefinitions, customPostTypes, users } from './db/schema.js';
 import { startServer } from './server.js';
+import { parsePort } from './listen.js';
 import { hashPassword } from './services/auth/password.js';
 import { disableTotp } from './services/auth/totp-service.js';
+import { addCustomField, registerPostType } from './services/schema/schema-service.js';
 import {
   createDatabaseBackup,
   getBackupsDir,
@@ -36,6 +38,35 @@ function validateSlug(slug: string): string {
   }
   return clean;
 }
+
+const FIELD_TYPES = ['text', 'textarea', 'number', 'boolean', 'date', 'image', 'select', 'multiselect', 'relation', 'media', 'repeater', 'json'] as const;
+
+export interface FieldSpec {
+  fieldKey: string;
+  fieldType: (typeof FIELD_TYPES)[number];
+  isRequired: boolean;
+  options?: string[];
+}
+
+/** Parses "price:number!,size:select(s|m|l)" → field specs. Throws a readable error on mistakes. */
+export function parseFieldSpecs(spec: string): FieldSpec[] {
+  if (!spec.trim()) return [];
+  return spec.split(',').map((raw) => {
+    const m = /^\s*([a-z][a-z0-9_]*)\s*:\s*([a-z]+)\s*(?:\(([^)]*)\))?\s*(!)?\s*$/.exec(raw);
+    if (!m) throw new Error(`Invalid field "${raw.trim()}". Use name:type, e.g. price:number or size:select(s|m|l).`);
+    const [, fieldKey, type, opts, required] = m;
+    if (!(FIELD_TYPES as readonly string[]).includes(type!)) {
+      throw new Error(`Unknown field type "${type}" in "${raw.trim()}". Types: ${FIELD_TYPES.join(', ')}.`);
+    }
+    const options = opts?.split('|').map((o) => o.trim()).filter(Boolean);
+    if ((type === 'select' || type === 'multiselect') && !options?.length) {
+      throw new Error(`Field "${fieldKey}" needs options, e.g. ${fieldKey}:${type}(a|b|c).`);
+    }
+    return { fieldKey: fieldKey!, fieldType: type as FieldSpec['fieldType'], isRequired: Boolean(required), ...(options?.length ? { options } : {}) };
+  });
+}
+
+const titleCase = (s: string) => s.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
 /** Minimal page skeleton for the HTML template theme scaffold. */
 function themePage(title: string, body: string): string {
@@ -75,10 +106,13 @@ export async function runCli(
       'mayo CLI',
       'Commands:',
       '  start                                         Run pending migrations and start server',
+      '  start [--port <n>]                            Start the server (asks for another port if it is busy)',
       '  migrate                                       Run pending SQLite migrations',
       '  user:create <login> <email> [--role=<role>]   Create user with generated password',
       '  user:reset-password <username> <newPassword>  Reset a user password',
       '  user:reset-2fa <username>                     Turn off two-factor login (lost phone)',
+      '  make:model <slug> [--fields "price:number!,size:select(s|m|l)"] [--plural Products]\n                                                Create a content type (model) with fields',
+      '  make:theme <slug> | make:plugin <slug>        Same as scaffold:theme / scaffold:plugin',
       '  scaffold:theme <slug>                         Create a new theme starter',
       '  scaffold:plugin <slug>                        Create a new plugin starter',
       '  generate:types                                Generate TS types for custom post types',
@@ -86,6 +120,14 @@ export async function runCli(
   }
 
   if (command === 'start') {
+    // mayo start --port 5000  (or --port=5000): overrides PORT for this run.
+    const portIdx = args.findIndex((a) => a === '--port' || a.startsWith('--port='));
+    if (portIdx >= 0) {
+      const raw = args[portIdx]!.includes('=') ? args[portIdx]!.split('=')[1] : args[portIdx + 1];
+      const port = parsePort(raw ?? '');
+      if (port === null) throw new Error(`Invalid port "${raw ?? ''}". Use a number from 1 to 65535, e.g. mayo start --port 5000`);
+      process.env.PORT = String(port);
+    }
     if (options.baseDir) process.env.MAYO_SITE_DIR = options.baseDir;
     if (options.dbPath) process.env.DATABASE_PATH = options.dbPath;
     await startServer();
@@ -150,6 +192,39 @@ export async function runCli(
     if (!user) throw new Error(`User '${username}' not found.`);
     await disableTotp(db, user.id);
     return `Two-factor authentication turned off for user '${username}'. They can sign in with their password and set it up again.`;
+  }
+
+  if (command === 'make:theme' || command === 'make:plugin') {
+    return runCli([command === 'make:theme' ? 'scaffold:theme' : 'scaffold:plugin', ...args], options);
+  }
+
+  if (command === 'make:model') {
+    const slug = validateSlug(args[0] ?? '');
+    const flag = (name: string) => {
+      const i = args.findIndex((a) => a === `--${name}` || a.startsWith(`--${name}=`));
+      if (i < 0) return undefined;
+      return args[i]!.includes('=') ? args[i]!.slice(args[i]!.indexOf('=') + 1) : args[i + 1];
+    };
+    const fields = parseFieldSpecs(flag('fields') ?? '');
+    if (!existsSync(join(baseDir, 'data', 'installed.lock'))) {
+      throw new Error('This site is not set up yet. Start Mayo and finish the setup wizard first.');
+    }
+    const { db } = getDatabase(dbPath);
+    const singular = titleCase(slug);
+    const cpt = await registerPostType(db, {
+      slug,
+      singularName: singular,
+      pluralName: flag('plural') ?? `${singular}s`,
+      hasArchive: true,
+    });
+    for (const [i, f] of fields.entries()) {
+      await addCustomField(db, cpt.id, { ...f, fieldLabel: titleCase(f.fieldKey), sortOrder: i });
+    }
+    return [
+      `Created model '${slug}' with ${fields.length} field(s)${fields.length ? `: ${fields.map((f) => `${f.fieldKey} (${f.fieldType}${f.isRequired ? ', required' : ''})`).join(', ')}` : ''}.`,
+      `Admin: /admin/content/${slug}   API: /api/v1/content/${slug}   Public archive: /${slug}`,
+      'Run "generate:types" to refresh TypeScript types.',
+    ].join('\n');
   }
 
   if (command === 'scaffold:theme') {

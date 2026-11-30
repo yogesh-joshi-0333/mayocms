@@ -1,3 +1,4 @@
+import { brandStyle } from '../../shared/contrast';
 import { useEffect, useState, type FormEvent } from 'react';
 import { FileText, MessageSquare, Palette, Send, ShieldCheck, Users } from 'lucide-react';
 import type { AdminUser, SiteBrandingSettings } from '../types';
@@ -150,7 +151,7 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
             type="submit"
             disabled={savingDraft}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white"
-            style={{ backgroundColor: settings.primaryColor || '#3b82f6' }}
+            style={brandStyle(settings.primaryColor)}
           >
             <Send className="w-3.5 h-3.5" /> {savingDraft ? 'Saving...' : 'Save Draft'}
           </button>

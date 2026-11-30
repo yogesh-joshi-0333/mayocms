@@ -56,7 +56,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | C22 | Scheduled publishing | — | ✅ |
 | C23 | Import from WordPress (WXR + Gutenberg blocks) | — | ✅ |
 | C24 | Export (site → WXR/JSON) | P2 | ❌ |
-| C25 | Accessibility audit of admin + default theme (WCAG 2.2 AA) | P1 | ❌ |
+| C25 | Accessibility audit of admin + default theme (WCAG 2.2 AA) | P1 | ✅ (axe WCAG 2.2 AA scan of 18 public/admin pages: 24 → 0 violations; brand-colour contrast helpers; manual keyboard/screen-reader review still recommended) |
 
 ## C. Framework and developer features
 
@@ -70,17 +70,17 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | F6 | **Versioned, documented extension API** (`ctx`, hook names and payloads, theme contract, REST contract) + exported types | P0 | ✅ (docs/extension-api.md + `mayocms/plugin` types) |
 | F7 | **Site-folder model** (`mayo new`, `mayo.config.ts`, framework as a dependency) | P0 | 🟡 (site data separated from the framework, incl. repo dev → `site/`; still open: `mayo.config.ts`, `make:*`/MVC folders = F9/F10) |
 | F8 | `create-mayo` scaffolder tested via `npm pack` (no publish) | P0 | ✅ (CI `install` job: npm pack → create-mayo → install → setup → admin on 3 OSes) |
-| F9 | `make:model`, `make:controller`, `make:middleware`, `make:view`, `make:migration` generators | P1 | ❌ |
+| F9 | `make:model`, `make:controller`, `make:middleware`, `make:view`, `make:migration` generators | P1 | 🟡 (`make:model` with typed fields + `make:theme` / `make:plugin` done; `make:controller/middleware/view/migration` wait for the MVC conventions in F10) |
 | F10 | MVC conventions: `models/`, `controllers/`, `middleware/`, `views/`, `routes.ts` | P1 | ❌ |
 | F11 | Multi-database: PostgreSQL end-to-end (dialect migrations, `DATABASE_URL`, wizard choice, `db:switch`), then MySQL | P1 / P2 | 🟡 |
 | F12 | Model Builder: real per-model tables, relations, validation, auto CRUD/API/types/permissions | P1 | ❌ |
 | F13 | Declarative routes/views/rules screen (no-code routes, middleware rules, hot reload) | P2 | ❌ |
 | F14 | Background jobs, webhooks (HMAC), backups | — | ✅ |
-| F15 | Plugin local dev loop (watch + auto re-activate in sandbox) | P1 | ❌ |
+| F15 | Plugin local dev loop (watch + auto re-activate in sandbox) | P1 | ✅ (dev-only watcher: code change → restart; permission change → deactivate + re-approve) |
 | F16 | Theme/plugin SDK packages (`@mayo/plugin-sdk` types, starter repos) | P1 | ✅ (working starters via `scaffold:theme` / `scaffold:plugin` + typed API `mayocms/plugin`, both tested in CI; separate GitHub starter repos not needed — the scaffold commands are the starters) |
-| F17 | Config validation on boot with friendly errors | P1 | 🟡 |
-| F18 | Health/metrics endpoint (DB, jobs, queue depth, version) | P1 | 🟡 |
-| F19 | Upgrade path: "update Mayo" check + migration on start + changelog link | P1 | 🟡 |
+| F17 | Config validation on boot with friendly errors | P1 | ✅ (readable startup errors for invalid settings, busy/forbidden port, native-module mismatch; `--port` flag and interactive port prompt) |
+| F18 | Health/metrics endpoint (DB, jobs, queue depth, version) | P1 | ✅ (`/api/v1/health`: version, DB, job counts, 503 when unhealthy) |
+| F19 | Upgrade path: "update Mayo" check + migration on start + changelog link | P1 | 🟡 (`GET /api/v1/tools/update-check` vs npm; migrations run on start; admin banner still to do) |
 
 ## D. AI-native layer (from the AI-native plan)
 

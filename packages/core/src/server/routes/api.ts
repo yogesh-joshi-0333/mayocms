@@ -6,6 +6,8 @@
  */
 
 import { Router, type Request, type Response } from 'express';
+import { getDatabase } from '../db/client.js';
+import { getHealthReport } from '../services/system/system-info.js';
 import { authRouter } from './auth.js';
 import { commentsRouter } from './comments.js';
 import { contentDynamicRouter } from './content-dynamic.js';
@@ -28,19 +30,14 @@ import { createFormsRouter } from '../../plugins/form-builder/index.js';
 export function apiRouter(): Router {
   const router = Router();
 
-  // Health check endpoint
-  router.get('/health', (_req: Request, res: Response) => {
-    res.json({
-      success: true,
-      data: {
-        status: 'healthy',
-        uptime: process.uptime(),
-        memoryUsage: process.memoryUsage().rss,
-      },
-      meta: {
-        timestamp: new Date().toISOString(),
-        version: '0.1.0',
-      },
+  // Health check: version, database and background-job status. 503 when the database fails.
+  router.get('/health', async (_req: Request, res: Response) => {
+    const { db } = getDatabase();
+    const report = await getHealthReport(db);
+    res.status(report.status === 'healthy' ? 200 : 503).json({
+      success: report.status === 'healthy',
+      data: report,
+      meta: { timestamp: new Date().toISOString(), version: report.version },
     });
   });
 

@@ -30,7 +30,7 @@ const { settings, recentPosts } = Astro.props;
       <div class="ap-card">
         <h2 style="font-size: 1.15rem; font-weight: 700; color: #0f172a;">Welcome!</h2>
         <p style="color: #475569; margin-top: 0.35rem; font-size: 0.95rem;">
-          No published posts yet. Visit <a href="/admin" style={`color: ${settings.primaryColor};`}>/admin</a> to publish your first post.
+          No published posts yet. Visit <a href="/admin" style={`color: var(--mayo-accent-text, ${settings.primaryColor});`}>/admin</a> to publish your first post.
         </p>
       </div>
     ) : (
@@ -42,7 +42,7 @@ const { settings, recentPosts } = Astro.props;
             style="text-decoration: none; display: block;"
           >
             <span
-              style={`font-size: 0.72rem; font-weight: 700; text-transform: uppercase; color: ${settings.primaryColor};`}
+              style={`font-size: 0.72rem; font-weight: 700; text-transform: uppercase; color: var(--mayo-accent-text, ${settings.primaryColor});`}
             >
               {item.postTypeSlug}
             </span>

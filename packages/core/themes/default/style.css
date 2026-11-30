@@ -27,7 +27,7 @@ body {
 .ap-brand-logo { width: 32px; height: 32px; border-radius: 8px; object-fit: cover; }
 .ap-nav { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
 .ap-nav-link { color: #475569; text-decoration: none; font-size: 0.9rem; font-weight: 500; }
-.ap-nav-link:hover, .ap-nav-link-active { color: var(--accent); }
+.ap-nav-link:hover, .ap-nav-link-active { color: var(--mayo-accent-text, var(--accent)); }
 main.ap-main { flex: 1; padding: 2.5rem 0; }
 .ap-card {
   background: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 1.5rem;
