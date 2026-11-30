@@ -23,6 +23,15 @@ Works on Windows, macOS and Linux (CI runs on all three).
 
 After the first release, new sites will be created with `npm create mayo@latest my-site`.
 
+### Command line
+
+```bash
+npm run cli -- make:model product --fields "price:number!,size:select(s|m|l)"   # content type + fields
+npm run cli -- make:theme my-theme        # working HTML template theme
+npm run cli -- make:plugin my-plugin      # sandboxed plugin starter (typed, with permissions)
+npm run cli -- --help                     # all commands
+```
+
 ## Features
 
 - **Visual Setup Wizard** (`/setup`) with Argon2id password hashing and automatic SQLite migrations

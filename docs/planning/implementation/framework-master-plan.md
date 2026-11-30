@@ -70,7 +70,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | F6 | **Versioned, documented extension API** (`ctx`, hook names and payloads, theme contract, REST contract) + exported types | P0 | ✅ (docs/extension-api.md + `mayocms/plugin` types) |
 | F7 | **Site-folder model** (`mayo new`, `mayo.config.ts`, framework as a dependency) | P0 | 🟡 (site data separated from the framework, incl. repo dev → `site/`; still open: `mayo.config.ts`, `make:*`/MVC folders = F9/F10) |
 | F8 | `create-mayo` scaffolder tested via `npm pack` (no publish) | P0 | ✅ (CI `install` job: npm pack → create-mayo → install → setup → admin on 3 OSes) |
-| F9 | `make:model`, `make:controller`, `make:middleware`, `make:view`, `make:migration` generators | P1 | ❌ |
+| F9 | `make:model`, `make:controller`, `make:middleware`, `make:view`, `make:migration` generators | P1 | 🟡 (`make:model` with typed fields + `make:theme` / `make:plugin` done; `make:controller/middleware/view/migration` wait for the MVC conventions in F10) |
 | F10 | MVC conventions: `models/`, `controllers/`, `middleware/`, `views/`, `routes.ts` | P1 | ❌ |
 | F11 | Multi-database: PostgreSQL end-to-end (dialect migrations, `DATABASE_URL`, wizard choice, `db:switch`), then MySQL | P1 / P2 | 🟡 |
 | F12 | Model Builder: real per-model tables, relations, validation, auto CRUD/API/types/permissions | P1 | ❌ |
