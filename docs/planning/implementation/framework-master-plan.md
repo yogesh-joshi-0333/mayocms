@@ -14,7 +14,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 |---|---|---|---|
 | B1 | Passkey login: verify `origin`, `rpIdHash`, UP/UV flags, authenticator sign counter | P0 | ✅ |
 | B2 | Passkey challenge store: size cap, expiry sweep, rate limit on options/verify | P0 | ✅ |
-| B3 | `npm audit` production high/critical: astro, @astrojs/node, sharp (via astro), zod. Upgrade Astro 5→7, @astrojs/node 9→11, Zod 3→4 | P0 | ❌ (own branch, owner approval for majors) |
+| B3 | `npm audit` production high/critical: astro, @astrojs/node, sharp (via astro), zod. Upgrade Astro 5→7, @astrojs/node 9→11, Zod 3→4 | P0 | ✅ (Astro 7.4, @astrojs/node 11.1, Zod 4.6, sharp 0.35.6, Vitest 5.1; prod audit 0; CI audit now blocking) |
 | B4 | `execTransaction` safe under concurrency on SQLite (serialise transactions) | P0 | ✅ |
 | B5 | `TRUST_PROXY` env setting → `app.set('trust proxy')` for correct client IP and HTTPS behind nginx/Caddy | P0 | ✅ |
 | B6 | Shared rate limiter on every public mutating endpoint (comments, forms, passkeys, setup install, search) | P0 | ✅ |

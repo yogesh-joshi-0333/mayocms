@@ -405,3 +405,23 @@ Shared log for every agent (human or AI) working on Mayo.
 ### Open / next (see master plan)
 - **Needs owner:** B3 major upgrades (Astro 7, @astrojs/node 11, Zod 4; then make the CI audit blocking), W1/W6 GitHub branch protection + deleting merged branches, W5 history rewrite for 5 commits with AI co-author trailers, M10 trademark/employer IP, M11 header `siteTitle` vs `brandName`.
 - **Next engineering:** B9 finish async migration (167 sync calls), B11 UI warning for `astro-ssr` uploads, C19 TOTP, F7/F8 site-folder model + `create-mayo` via `npm pack`, F16 typed plugin SDK, then multi-DB, Model Builder, AI layer.
+
+---
+
+## 2026-11-30 — branch `chore/security-upgrades` (master plan B3; history cleanup)
+
+### What was done
+- **History cleanup (owner-approved, before this branch):** removed the `Co-Authored-By: Claude …` lines from 5 commit messages on `main` (files, authors and dates unchanged; force-pushed with lease). GitHub contributors now show only the owner. Deleted the 16 merged remote branches and enabled auto-delete on merge.
+- **Security upgrades (B3):** astro 5.18 → 7.4.13, @astrojs/node 9.5 → 11.1.14, zod 3.25 → 4.6.7, sharp 0.35.5 → 0.35.6, @astrojs/check 0.9.12, vitest + @vitest/coverage-v8 3.2 → 5.1.2.
+- Zod 4 change: `z.record(value)` → `z.record(z.string(), value)` (2 places in `routes/content-dynamic.ts`). No other code changes were needed.
+- CI dependency audit is now **blocking** (`npm audit --omit=dev --audit-level=high`). README/AGENTS.md say Astro 7.
+
+### Verified by
+- `npm audit --omit=dev`: **0 vulnerabilities** (was 1 critical, 4 high). Full audit: 0 critical/high; 4 moderate remain inside `drizzle-kit` (dev-only migration generator).
+- Node 26.13.1: clean `npm run build` ✅, `npm run lint` 0 errors ✅, `npm run typecheck` 0 errors ✅, `npm test` **45 files / 125 tests** ✅.
+- Smoke test of the built app: setup, install, login, create post, home page, post page with content, `/_astro/*.js` bundle, `/admin` — all 200, no server errors.
+
+### Open / next
+- Build shows deprecation warnings from `@vitejs/plugin-react` 4 under the newer Vite (`esbuild`/`optimizeDeps.esbuildOptions` → `oxc`/`rolldownOptions`). Works today; upgrade the plugin to 6 in a follow-up.
+- Not security-related, left for later: React 19, Tailwind 4, TypeScript 7, ESLint 10, pino 10, better-sqlite3 13.
+- **Other machines with a clone of the repo** (the owner's Windows PC) must run `git fetch && git reset --hard origin/main` after the history rewrite.
