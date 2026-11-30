@@ -6,5 +6,12 @@ export default defineConfig({
   test: {
     testTimeout: 30_000,
     hookTimeout: 60_000,
+    coverage: {
+      include: ['src/server/**/*.ts'],
+      reporter: ['text-summary', 'text'],
+      // Ratchet: a few points below the 2026-11-30 baseline (73/60/73/74). Raise these as
+      // coverage grows; never lower them to make a PR pass.
+      thresholds: { statements: 70, branches: 57, functions: 70, lines: 72 },
+    },
   },
 });
