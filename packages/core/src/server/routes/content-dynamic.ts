@@ -14,7 +14,7 @@ import { z } from 'zod';
 import { getDatabase } from '../db/client.js';
 import { execAll, execGet, execRun, execTransaction } from '../db/async-adapter.js';
 import { postCustomFields, posts, postTerms, terms, users, type CustomFieldDefinitionRow } from '../db/schema.js';
-import { optionalAuth, requirePermission } from '../middleware/auth.js';
+import { optionalAuth, requireAuth, requirePermission } from '../middleware/auth.js';
 import {
   deserializeFieldValue,
   validateCustomFields,
@@ -35,6 +35,7 @@ import {
   LOCALE_CODE_RE,
 } from '../services/content/i18n-service.js';
 import { getSiteDir } from '../config/paths.js';
+import { createPreviewToken } from '../services/content/preview-service.js';
 
 const CreatePostSchema = z.object({
   title: z.string().trim().min(1, 'Title is required').max(250),
@@ -771,6 +772,42 @@ export function contentDynamicRouter(): Router {
    * GET /api/v1/content/:postType/:id/revisions
    * Lists archived revisions for a post.
    */
+  /**
+   * POST /api/v1/content/:postType/:id/preview-link
+   * Signed 1-hour link to view a draft on the real theme. Same access rule as editing.
+   */
+  router.post('/:postType/:id/preview-link', requireAuth(), async (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const row = await execGet(
+      db
+        .select({ id: posts.id, authorId: posts.authorId, status: posts.status })
+        .from(posts)
+        .where(and(eq(posts.id, String(req.params.id)), eq(posts.postTypeSlug, String(req.params.postType))))
+    );
+    if (!row || row.status === 'trash') {
+      res.status(404).json({
+        success: false,
+        error: { code: 'POST_NOT_FOUND', message: 'Content item not found.', httpStatus: 404 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+    if (!canMutatePost(req, row.authorId)) {
+      res.status(403).json({
+        success: false,
+        error: { code: 'AUTH_FORBIDDEN', message: 'You can only preview content you can edit.', httpStatus: 403 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+    const token = await createPreviewToken(db, row.id);
+    res.status(200).json({
+      success: true,
+      data: { url: `/__preview?token=${encodeURIComponent(token)}`, expiresInSeconds: 3600 },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
   router.get('/:postType/:id/revisions', requirePermission('posts:update'), async (req: Request, res: Response) => {
     const postTypeSlug = String(req.params.postType);
     const id = String(req.params.id);

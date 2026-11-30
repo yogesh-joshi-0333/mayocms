@@ -5,6 +5,9 @@
  * Related: TASK-201, FR-AUTH-001, architecture/api-design.md
  */
 
+import { createRateLimiter } from '../middleware/rate-limit.js';
+import { confirmPasswordReset, requestPasswordReset } from '../services/auth/password-reset.js';
+import { getPublicSiteSettings } from '../services/content/public-content-service.js';
 import { join } from 'node:path';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
@@ -15,6 +18,7 @@ import {
   getSessionCookieName,
   getSessionTtlMs,
   loginWithCredentials,
+  resolveSession,
   revokeSession,
 } from '../services/auth/auth-service.js';
 import {
@@ -24,6 +28,7 @@ import {
 } from '../services/auth/app-passwords.js';
 import {
   createPasskeyChallenge,
+  getPasskeyRelyingParty,
   deletePasskey,
   listUserPasskeys,
   registerPasskeyCredential,
@@ -227,6 +232,63 @@ export function authRouter(): Router {
   /**
    * POST /api/v1/auth/logout
    */
+  // ---------------------------------------------------------------------------
+  // Password reset (email link). Responses never reveal whether an account exists.
+  // ---------------------------------------------------------------------------
+  const resetLimiter = createRateLimiter({ name: 'password-reset', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 });
+
+  router.post('/password-reset/request', resetLimiter, async (req: Request, res: Response, next: NextFunction) => {
+    const parsed = z.object({ identifier: z.string().trim().min(1).max(254) }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Enter your email address or username.', httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+    try {
+      const { db } = getDatabase(getDbPath());
+      const settings = await getPublicSiteSettings().catch(() => null);
+      await requestPasswordReset(db, parsed.data.identifier, {
+        siteUrl: getEnvConfig().SITE_URL,
+        siteName: settings?.siteTitle || 'Mayo',
+      });
+      res.status(200).json({
+        success: true,
+        data: { message: 'If an account matches, we sent a password reset link. Check your email.' },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/password-reset/confirm', resetLimiter, async (req: Request, res: Response, next: NextFunction) => {
+    const parsed = z
+      .object({ token: z.string().trim().min(20).max(200), newPassword: z.string().min(1).max(200) })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'A reset token and a new password are required.', httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+    try {
+      const { db } = getDatabase(getDbPath());
+      await confirmPasswordReset(db, parsed.data.token, parsed.data.newPassword);
+      res.status(200).json({
+        success: true,
+        data: { message: 'Your password was changed. Sign in with your new password.' },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   router.post('/logout', async (req: Request, res: Response) => {
     const cookies = req.cookies as Record<string, string | undefined> | undefined;
     const cookieName = getSessionCookieName();
@@ -234,8 +296,10 @@ export function authRouter(): Router {
 
     if (token) {
       const { db } = getDatabase(getDbPath());
+      // Never hand session tokens to plugins; expose who logged out instead.
+      const session = await resolveSession(db, token);
       await revokeSession(db, token);
-      void pluginEngine.hooks.emit('wp_logout', { sessionId: token });
+      void pluginEngine.hooks.emit('wp_logout', { userId: session?.user.id ?? null });
     }
 
     res.clearCookie(cookieName, { path: '/' });
@@ -320,7 +384,7 @@ export function authRouter(): Router {
       success: true,
       data: {
         challenge,
-        rp: { name: 'Mayo', id: req.hostname },
+        rp: { name: 'Mayo', id: getPasskeyRelyingParty().rpId },
         user: {
           id: Buffer.from(u.id).toString('base64url'),
           name: u.username,
@@ -396,16 +460,17 @@ export function authRouter(): Router {
     });
   });
 
-  router.post('/passkeys/login/options', (req: Request, res: Response) => {
+  const passkeyLimiter = createRateLimiter({ name: 'passkeys', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 });
+  router.post('/passkeys/login/options', passkeyLimiter, (req: Request, res: Response) => {
     const challenge = createPasskeyChallenge();
     res.status(200).json({
       success: true,
-      data: { challenge, rpId: req.hostname, timeout: 60000 },
+      data: { challenge, rpId: getPasskeyRelyingParty().rpId, timeout: 60000 },
       meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
     });
   });
 
-  router.post('/passkeys/login/verify', (req: Request, res: Response) => {
+  router.post('/passkeys/login/verify', passkeyLimiter, (req: Request, res: Response) => {
     const schema = z.object({
       credentialId: z.string().min(1),
       clientDataJSON: z.string().min(1),

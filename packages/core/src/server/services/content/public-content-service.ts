@@ -7,7 +7,7 @@
  */
 
 import { join } from 'node:path';
-import { and, asc, desc, eq, inArray, like, or } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, like, ne, or, type SQL } from 'drizzle-orm';
 import { getDatabase } from '../../db/client.js';
 import { execAll, execGet } from '../../db/async-adapter.js';
 import { searchPublishedFts } from './search-service.js';
@@ -376,10 +376,7 @@ export async function getPublishedPosts(
   );
 }
 
-export async function getPublishedPostBySlug(
-  postTypeSlug: string,
-  slug: string
-): Promise<PublicPostDTO | null> {
+async function loadPostDTO(where: SQL | undefined): Promise<PublicPostDTO | null> {
   const { db } = getDatabase(getDbPath());
   const row = await execGet(
     db
@@ -398,13 +395,7 @@ export async function getPublishedPostBySlug(
       })
       .from(posts)
       .innerJoin(users, eq(posts.authorId, users.id))
-      .where(
-        and(
-          eq(posts.postTypeSlug, postTypeSlug),
-          eq(posts.slug, slug),
-          eq(posts.status, 'published')
-        )
-      )
+      .where(where)
   );
 
   if (!row) return null;
@@ -423,6 +414,18 @@ export async function getPublishedPostBySlug(
     seoDescription: row.seoDescription,
     customFields: await hydratePostCustomFields(row.id, row.postTypeSlug),
   };
+}
+
+export async function getPublishedPostBySlug(
+  postTypeSlug: string,
+  slug: string
+): Promise<PublicPostDTO | null> {
+  return loadPostDTO(and(eq(posts.postTypeSlug, postTypeSlug), eq(posts.slug, slug), eq(posts.status, 'published')));
+}
+
+/** Any non-trashed post by id, for signed draft previews (see preview-service.ts). */
+export async function getPostForPreview(postId: string): Promise<PublicPostDTO | null> {
+  return loadPostDTO(and(eq(posts.id, postId), ne(posts.status, 'trash')));
 }
 
 export async function getArchivePostType(slug: string): Promise<{ slug: string; pluralName: string; description: string | null } | null> {

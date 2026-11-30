@@ -48,12 +48,17 @@ Site data (DB and uploads) goes in `MAYO_SITE_DIR` (default: the current directo
 - **Build before testing.** Integration tests use the built `dist` (Astro SSR). If you see weird SSR errors, run `rm -rf packages/core/dist` and rebuild.
 - Every bug fix or feature gets a test, and the test must fail without the fix.
 - Keep changes small and follow existing patterns. **Ask the owner before adding npm dependencies.**
-- Work on a branch, not `main`. Commit only verified work.
+- Work on a branch, not `main`. Commit only verified work. **Open a pull request; don't merge into `main` yourself.** The owner (or a reviewing agent using `.github/pull_request_template.md`) merges after CI is green.
+- **Commits are authored by the owner only. Never add `Co-Authored-By` trailers or AI tool names to commits, PRs or docs.**
+- `npm run lint` is part of CI; keep it at 0 errors.
 - **Before you stop: append a dated entry to [docs/AGENT_LOG.md](docs/AGENT_LOG.md)** saying what you did, how you verified it, and what is still open. The next agent depends on it.
 
 ## Other docs
 
 - [docs/AGENT_LOG.md](docs/AGENT_LOG.md): **current** status, open-task list, handoff log.
+- [docs/planning/implementation/framework-master-plan.md](docs/planning/implementation/framework-master-plan.md): **the master checklist** of every feature, fix and workflow item, with status. Update its Status column in the same PR as your work.
+- [docs/extension-api.md](docs/extension-api.md): the plugin/theme/REST **contract** (manifest fields, permissions, `ctx`, hooks, filters, template hierarchy). Update it in the same PR when you change any of these.
+- [docs/reviews/2026-11-30-framework-review.md](docs/reviews/2026-11-30-framework-review.md): full code, security, user and business review that the master plan is based on.
 - [docs/planning/implementation/ai-native-framework-plan.md](docs/planning/implementation/ai-native-framework-plan.md): **product direction**: AI-native CMS/framework (MVC conventions, multi-DB, admin model/route builder, AI tools + master prompt). Read before starting any new feature.
 - [docs/planning/](docs/planning/README.md): original vision, requirements, architecture, rules and the historical build log (`docs/planning/AGENT-LOG.md`). Written before the code, so partly outdated. Example: RULES.md says Node 20.18; the real minimum is 26.13. **Where the docs and the code disagree, the code and this file win.**
 - [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).

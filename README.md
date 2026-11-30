@@ -31,6 +31,14 @@ After the first release, new sites will be created with `npm create mayo@latest 
 - **Theme & Plugin System** with ZIP upload, runtime hot-swap, and isolated child-process plugin execution
 - **WordPress (WXR) Importer** and MCP endpoint support
 
+## Current Limitations (pre-release)
+
+- **Database:** SQLite only. A PostgreSQL adapter foundation exists in the code, but it isn't wired in yet (no PostgreSQL migrations); don't use it in production.
+- **Single instance:** run one Mayo process per site; multi-instance deployments aren't supported yet.
+- **Email:** configure SMTP (`SMTP_*` in `.env`) for password-reset emails; without it, reset passwords with the CLI (`npm run cli -- user:reset-password`).
+- **Not on npm yet:** run from a clone as shown above.
+- Behind a reverse proxy, set `TRUST_PROXY` (see `packages/core/.env.example` and `SECURITY.md`).
+
 ## Requirements
 
 - **Node.js 26 LTS** (`>=26.13.0 <27`)

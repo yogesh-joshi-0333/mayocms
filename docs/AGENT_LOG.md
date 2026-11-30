@@ -344,45 +344,6 @@ Shared log for every agent (human or AI) working on Mayo.
 
 ---
 
-## 2026-11-29 — Antigravity, branch `chore/eslint9-config`
-
-### What was done
-- Fixed `npm run lint` (ESLint 9):
-  - Added `typescript-eslint` and `eslint-plugin-astro` to `packages/core/package.json` and updated `"lint": "eslint ."`.
-  - Created `packages/core/eslint.config.mjs` (ESLint 9 flat config for `.ts`, `.tsx`, `.astro`).
-  - Fixed `astro/no-unused-define-vars-in-style` in `packages/core/themes/default/layouts/ThemeLayout.astro` and removed unused imports in `job-queue.ts`, `storage-provider.ts`, `media-service.ts`, and `background-jobs.test.ts`.
-
-### Verification
-- `npm run lint`: passed (**0 errors**, 4 warnings).
-- `npm run typecheck`: passed (0 errors, 0 warnings, 0 hints).
-- `npm test`: passed (**36 test files, 103 tests passed**).
-
----
-
-## 2026-11-29 — Antigravity, branch `feat/security-review-and-async-db`
-
-### What was done
-- Merged `docs/ai-native-plan` (`ed53b77`) into `main`, bringing in `docs/planning/implementation/ai-native-framework-plan.md`.
-- **Security review of new features:**
-  - `packages/core/src/server/services/webhooks/webhook-service.ts`: added `redirect: 'error'` on `deliverWebhookJob()` to block redirect-based SSRF, and added `targetWebhookId` scoping so `POST /api/v1/webhooks/:id/test` only dispatches to the targeted webhook.
-  - `packages/core/src/server/routes/webhooks.ts`: passed `webhookId` to `dispatchWebhookEvent()` on `/:id/test`.
-  - `packages/core/src/server/services/marketplace/marketplace-service.ts`: added `redirect: 'error'` and HTTPS/public-host validation on `downloadUrl` when `MARKETPLACE_URL` is non-local.
-- **Phase 2 (Async data layer audit — foundation):**
-  - Audited all synchronous Drizzle `.get()`/`.all()`/`.run()` calls across `packages/core/src/server/` (~300 calls across 35+ files, led by `wp-v2.ts` (63), `content-dynamic.ts` (29), `plugin-loader.ts` (22), `tools.ts` (18), `webhook-service.ts` (17)).
-  - Added `packages/core/src/server/db/async-adapter.ts` (`execGet`, `execAll`, `execRun`) + `packages/core/tests/unit/async-adapter.test.ts` bridging SQLite sync and PostgreSQL Promise queries.
-
-### Verification
-- `npm run lint`: passed (**0 errors**, 4 warnings).
-- `npm run build`: passed.
-- `npm run typecheck`: passed (0 errors, 0 warnings, 0 hints).
-- `npm test`: passed (**37 test files, 105 tests passed**).
-
-### Open / pending (from `ai-native-framework-plan.md`)
-- Migrate remaining services/routes incrementally to `async-adapter.ts` (`execGet`/`execAll`/`execRun`), then add real PostgreSQL migrations & setup wizard engine selection (Phases 2–3).
-- `npm audit` major upgrades, public header branding decision (`siteTitle` vs `brandName`), and `npm pack` verification of `create-mayo` + `mayocms`.
-
----
-
 ## 2026-11-29 — Antigravity, branch `feat/phase2-async-data-layer` (Phase 2 Batch 1)
 
 ### What was done
@@ -423,3 +384,24 @@ Shared log for every agent (human or AI) working on Mayo.
 
 ### Open / pending
 - Continue Phase 2 async migration for remaining services/routes (`plugin-loader.ts`, `tools.ts`, `webhook-service.ts`, `users.ts`, `wxr-importer.ts`, `seeder.ts`, `job-queue.ts`, `media-service.ts`, `passkey-service.ts`, `app.ts`, `taxonomies.ts`, `cli.ts`, `mcp.ts`, `search-service.ts`, `menus.ts`, `comments.ts`, `auth.ts`, `settings.ts`, `plugin-engine.ts`, etc.), then proceed to Phase 3 (PostgreSQL migrations & setup wizard engine selection).
+
+---
+
+## 2026-11-30 — branch `chore/review-hardening` (review + master plan + Batches 1–3)
+
+### What was done
+- `docs/reviews/2026-11-30-framework-review.md` (full code/security/workflow/user/CEO review) and `docs/planning/implementation/framework-master-plan.md` (master checklist with status). Linked from `AGENTS.md`.
+- **Security:** WebAuthn origin/rpIdHash/user-presence/sign-counter checks + bounded challenge store (B1, B2); serialised SQLite transactions isolated from concurrent adapter calls (B4); `TRUST_PROXY` (B5); shared rate limiter on comments, forms, passkeys, setup, password reset, search (B6); page cache key allowlist (B7); `wp_logout` no longer leaks the session token to plugins (B15); actionable `NATIVE_MODULE_MISMATCH` error (B13).
+- **Features:** zero-dependency SMTP mailer (C14); password reset by email with `/admin/reset-password` and "Forgot password?" (C15, migration `0011`); signed draft preview links + editor Preview button (C16); `docs/extension-api.md` plugin/theme/REST contract (F6).
+- **Workflow:** lint + non-blocking `npm audit` in CI (W2); PR template (W9); AGENTS.md rules: PRs instead of merging to `main`, no AI co-author trailers; removed duplicated log sections (W4). README/SECURITY.md: SQLite-only, single instance, theme sandbox and proxy notes (B8, B11).
+- Docker image: written, then **dropped at the owner's request** (M5 skipped).
+
+### Verified by
+- Node 26.13.1 (nvm): `rm -rf packages/core/dist && npm run build` ✅, `npm run lint` 0 errors ✅, `npm run typecheck` 0 errors ✅, `npm test` **45 files / 125 tests passed** ✅.
+- Each fix has a test that fails without it (checked for B1/B2 and B4 by reverting the source).
+- Browser: built app on a temp site → setup → `/admin/login` "Forgot password?" → `/admin/reset-password` → success message; server log shows "SMTP is not configured" as intended.
+- Local env note: after switching Node versions run `npm rebuild` (native modules); the root `.env` is a stale astro-press file (not used by tests).
+
+### Open / next (see master plan)
+- **Needs owner:** B3 major upgrades (Astro 7, @astrojs/node 11, Zod 4; then make the CI audit blocking), W1/W6 GitHub branch protection + deleting merged branches, W5 history rewrite for 5 commits with AI co-author trailers, M10 trademark/employer IP, M11 header `siteTitle` vs `brandName`.
+- **Next engineering:** B9 finish async migration (167 sync calls), B11 UI warning for `astro-ssr` uploads, C19 TOTP, F7/F8 site-folder model + `create-mayo` via `npm pack`, F16 typed plugin SDK, then multi-DB, Model Builder, AI layer.
