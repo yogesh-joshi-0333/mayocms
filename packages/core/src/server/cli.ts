@@ -22,6 +22,7 @@ import { startServer } from './server.js';
 import { parsePort } from './listen.js';
 import { hashPassword } from './services/auth/password.js';
 import { disableTotp } from './services/auth/totp-service.js';
+import { starterPluginFiles, starterThemeFiles } from './services/starters/starter-files.js';
 import { addCustomField, registerPostType } from './services/schema/schema-service.js';
 import {
   createDatabaseBackup,
@@ -67,30 +68,6 @@ export function parseFieldSpecs(spec: string): FieldSpec[] {
 }
 
 const titleCase = (s: string) => s.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-
-/** Minimal page skeleton for the HTML template theme scaffold. */
-function themePage(title: string, body: string): string {
-  return `<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>${title}</title>
-    <link rel="stylesheet" href="/theme-assets/style.css" />
-  </head>
-  <body>
-    <header>
-      <strong>{{siteTitle}}</strong>
-      <nav>{{navigation}}</nav>
-    </header>
-    <main>
-      ${body}
-    </main>
-    <footer>Powered by Mayo</footer>
-  </body>
-</html>
-`;
-}
 
 export async function runCli(
   argv: string[],
@@ -234,14 +211,7 @@ export async function runCli(
       throw new Error(`Theme directory already exists: ${themeDir}`);
     }
     mkdirSync(join(themeDir, 'assets'), { recursive: true });
-    const files: Record<string, string> = {
-      'theme.json': `${JSON.stringify({ slug, name: slug, version: '1.0.0', description: `Custom Mayo theme: ${slug}`, author: 'Developer', type: 'template' }, null, 2)}\n`,
-      'index.html': themePage('{{siteTitle}}', '<p class="tagline">{{siteTagline}}</p>\n      {{content}}'),
-      'post.html': themePage('{{pageTitle}} · {{siteTitle}}', '{{content}}'),
-      'archive.html': themePage('{{pageTitle}} · {{siteTitle}}', '<h1>{{pageTitle}}</h1>\n      {{content}}'),
-      'assets/style.css': `:root { --accent: #2563eb; }\nbody { font-family: system-ui, sans-serif; margin: 0; color: #111827; }\nheader, main, footer { max-width: 760px; margin: 0 auto; padding: 1rem; }\nnav a { margin-right: 1rem; color: var(--accent); }\n`,
-      'README.md': `# ${slug}\n\nAn HTML template theme for Mayo.\n\n- \`index.html\` is required; \`post.html\` and \`archive.html\` are optional (fallback: \`index.html\`).\n- Placeholders: \`{{siteTitle}}\`, \`{{siteTagline}}\`, \`{{brandName}}\`, \`{{primaryColor}}\`, \`{{pageTitle}}\`, \`{{navigation}}\`, \`{{content}}\`.\n- Files in \`assets/\` are served at \`/theme-assets/\`.\n- Activate it in Admin → Themes, or zip this folder and upload it.\n\nReference: docs/extension-api.md (Themes).\n`,
-    };
+    const files = starterThemeFiles(slug);
     for (const [file, body] of Object.entries(files)) writeFileSync(join(themeDir, file), body);
     return `Scaffolded theme '${slug}' at ${themeDir}`;
   }
@@ -253,25 +223,7 @@ export async function runCli(
       throw new Error(`Plugin directory already exists: ${pluginDir}`);
     }
     mkdirSync(pluginDir, { recursive: true });
-    const manifest = {
-      slug,
-      name: slug,
-      version: '1.0.0',
-      description: `Custom Mayo plugin: ${slug}`,
-      author: 'Developer',
-      entry: 'index.cjs',
-      // Every capability must be declared; the admin approves this list on activation.
-      permissions: ['hooks:save_post', 'hooks:the_content', 'rest:register'],
-    };
-    writeFileSync(join(pluginDir, 'plugin.json'), `${JSON.stringify(manifest, null, 2)}\n`);
-    writeFileSync(
-      join(pluginDir, 'index.cjs'),
-      `// @ts-check\n/**\n * Mayo plugin: ${slug}\n * Runs in a sandboxed process; see docs/extension-api.md for ctx, hooks and permissions.\n * Editor autocomplete and type checks come from 'mayocms/plugin'.\n */\n/** @type {import('mayocms/plugin').MayoPlugin} */\nmodule.exports = {\n  register(ctx) {\n    // Action: react to events (permission: hooks:save_post)\n    ctx.hooks.on('save_post', async (payload) => {\n      console.log('[${slug}] post saved:', payload.postId);\n    });\n\n    // Filter: change content before it is shown (permission: hooks:the_content)\n    ctx.filters.on('the_content', async (html) => html);\n\n    // REST route: GET /api/v1/${slug}/hello (permission: rest:register)\n    const router = ctx.createRouter();\n    router.get('/hello', (_req, res) => res.json({ plugin: '${slug}', ok: true }));\n    ctx.mountApiRouter('/', router);\n  },\n};\n`
-    );
-    writeFileSync(
-      join(pluginDir, 'README.md'),
-      `# ${slug}\n\nA Mayo plugin.\n\n1. Edit \`index.cjs\`; declare every capability you use in \`plugin.json\` → \`permissions\`.\n2. Activate it in Admin → Plugins (you approve its permissions).\n3. Test: \`GET /api/v1/${slug}/hello\`.\n4. To share or sell it, zip this folder and upload it in Admin → Plugins.\n\nReference: docs/extension-api.md (Plugins).\n`
-    );
+    for (const [file, body] of Object.entries(starterPluginFiles(slug))) writeFileSync(join(pluginDir, file), body);
     return `Scaffolded plugin '${slug}' at ${pluginDir}`;
   }
 

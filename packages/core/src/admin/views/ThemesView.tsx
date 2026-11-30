@@ -1,6 +1,6 @@
 import { brandStyle } from '../../shared/contrast';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { CheckCircle2, Loader2, Paintbrush, ShieldAlert, ShieldCheck, Trash2, Upload } from 'lucide-react';
+import { CheckCircle2, Loader2, Paintbrush, ShieldAlert, ShieldCheck, Trash2, Upload, Download } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
 
 interface SecurityReport {
@@ -146,6 +146,15 @@ export function ThemesView({ settings }: ThemesViewProps) {
           {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
           <span>{uploading ? 'Installing Theme...' : 'Upload Theme (.zip)'}</span>
         </button>
+        <a
+          href="/api/v1/themes/starter.zip?slug=my-theme"
+          download
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 shrink-0"
+          title="A working starter theme with comments and a README. Edit it, zip it, upload it."
+        >
+          <Download className="w-4 h-4" aria-hidden="true" />
+          <span>Download starter theme</span>
+        </a>
       </div>
 
       {error && (
