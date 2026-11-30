@@ -22,7 +22,7 @@ import {
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import { sanitizePluginHtml, stripAllTags } from '../services/content/html-sanitizer.js';
 import { deletePostFromFts, syncPostToFts } from '../services/content/search-service.js';
-import { escapeHtml, renderInlineHtml, type TipTapNode } from '../services/content/tiptap-html.js';
+import { blocksToHtml, escapeHtml, renderInlineHtml, type TipTapNode } from '../services/content/tiptap-html.js';
 import { MediaError, processAndStoreMedia } from '../services/media/media-service.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
 import { getSiteDir } from '../config/paths.js';
@@ -71,29 +71,6 @@ function toWpStatus(internalStatus: string): string {
   return internalStatus;
 }
 
-function blocksToHtml(contentBlocksJson: string): string {
-  try {
-    const blocks = JSON.parse(contentBlocksJson) as TipTapNode[];
-    if (!Array.isArray(blocks)) return '';
-    return blocks
-      .map((b) => {
-        if (b.type === 'heading') {
-          const lvl = Math.min(Math.max(Number(b.attrs?.level ?? 2), 1), 6);
-          return `<h${lvl}>${renderInlineHtml(b.content)}</h${lvl}>`;
-        }
-        if (b.type === 'paragraph') {
-          return `<p>${renderInlineHtml(b.content)}</p>`;
-        }
-        if (b.type === 'blockquote') {
-          return `<blockquote>${renderInlineHtml(b.content)}</blockquote>`;
-        }
-        return renderInlineHtml([b]);
-      })
-      .join('\n');
-  } catch {
-    return '';
-  }
-}
 
 function htmlOrTextToBlocks(rawContent: string): Array<Record<string, unknown>> {
   const plain = rawContent.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();

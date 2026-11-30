@@ -87,3 +87,28 @@ export function renderInlineHtml(nodes?: TipTapNode[]): string {
     })
     .join('');
 }
+
+/** Renders a post's TipTap blocks (JSON string or parsed array) to safe HTML. Text is always escaped. */
+export function blocksToHtml(contentBlocks: string | TipTapNode[]): string {
+  try {
+    const blocks = (typeof contentBlocks === 'string' ? JSON.parse(contentBlocks) : contentBlocks) as TipTapNode[];
+    if (!Array.isArray(blocks)) return '';
+    return blocks
+      .map((b) => {
+        if (b.type === 'heading') {
+          const lvl = Math.min(Math.max(Number(b.attrs?.level ?? 2), 1), 6);
+          return `<h${lvl}>${renderInlineHtml(b.content)}</h${lvl}>`;
+        }
+        if (b.type === 'paragraph') {
+          return `<p>${renderInlineHtml(b.content)}</p>`;
+        }
+        if (b.type === 'blockquote') {
+          return `<blockquote>${renderInlineHtml(b.content)}</blockquote>`;
+        }
+        return renderInlineHtml([b]);
+      })
+      .join('\n');
+  } catch {
+    return '';
+  }
+}

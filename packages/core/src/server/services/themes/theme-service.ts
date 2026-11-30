@@ -25,6 +25,7 @@ import {
 } from '../content/public-content-service.js';
 import { extractPackageZip } from '../shared/zip-utils.js';
 import { scanPackageSecurity, type SecurityScanReport } from '../shared/security-scanner.js';
+import { blocksToHtml, type TipTapNode } from '../content/tiptap-html.js';
 
 export const ThemeManifestSchema = z.object({
   slug: z.string().regex(/^[a-z0-9-]+$/, 'Theme slug must be lowercase alphanumeric/hyphens'),
@@ -341,7 +342,7 @@ export async function handleCustomThemeRequest(
     if (post) {
       templateFile = existsSync(join(theme.directory, 'post.html')) ? 'post.html' : 'index.html';
       pageTitle = post.title;
-      contentHtml = `<article><h1>${escapeHtml(post.title)}</h1><p>${escapeHtml(post.excerpt ?? '')}</p></article>`;
+      contentHtml = `<article><h1>${escapeHtml(post.title)}</h1>${blocksToHtml(post.contentBlocks as TipTapNode[])}</article>`;
     } else {
       const archive = await getArchivePostType(seg);
       if (archive) {
@@ -369,7 +370,7 @@ export async function handleCustomThemeRequest(
     }
     templateFile = existsSync(join(theme.directory, 'post.html')) ? 'post.html' : 'index.html';
     pageTitle = post.title;
-    contentHtml = `<article><h1>${escapeHtml(post.title)}</h1><p>${escapeHtml(post.excerpt ?? '')}</p></article>`;
+    contentHtml = `<article><h1>${escapeHtml(post.title)}</h1>${blocksToHtml(post.contentBlocks as TipTapNode[])}</article>`;
   }
 
   const tplPath = join(theme.directory, templateFile);

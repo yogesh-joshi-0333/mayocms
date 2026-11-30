@@ -503,3 +503,20 @@ Shared log for every agent (human or AI) working on Mayo.
 ### Open / next
 - F7 remainder: `mayo.config.ts` (env vars cover config today) and MVC folders/generators (F9/F10).
 - Local dev data from older versions is in `packages/core/data` + `packages/core/uploads`; move into `site/` if you want to keep it.
+
+---
+
+## 2026-11-30 — branch `feat/f16-starter-kit` (master plan F16, partial)
+
+### What was done
+- `scaffold:plugin`: manifest now declares `permissions` (`hooks:save_post`, `hooks:the_content`, `rest:register`), entry uses the real `ctx` API (`hooks.on`, `filters.on`, `createRouter` + `mountApiRouter` → `GET /api/v1/<slug>/hello`), plus README. The old starter declared no permissions and used a non-existent `ctx.router`, so it failed in the sandbox.
+- `scaffold:theme`: now a working HTML template theme (`theme.json` `type: template`, `index.html`, `post.html`, `archive.html`, `assets/style.css`, README). The old starter wrote Astro layout files that template themes can't render.
+- **Bug fix:** HTML template themes showed only the title + excerpt on single posts; `{{content}}` now contains the full escaped body. The block renderer moved from `wp-v2.ts` to the shared `services/content/tiptap-html.ts` (`blocksToHtml`).
+- docs/extension-api.md: starters + template-theme contract.
+
+### Verified by
+- New `starter-kit.test.ts`: scaffold → plugin discovered → activated with consent → route 200; theme activated → home renders, post body renders, `<script>` escaped, `/theme-assets/style.css` 200.
+- Lint 0 errors, typecheck 0 errors, `npm test` **49 files / 137 tests** ✅ (updated one assertion that expected the old broken starter).
+
+### Open / next
+- F16 remainder: typed SDK package for plugin `ctx` (JSDoc/TypeScript types) and starter repos on GitHub.

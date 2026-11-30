@@ -110,6 +110,12 @@ Limits: 5 s to start, 1 s per hook/filter/route call (the process is killed on t
 
 ## 2. Themes
 
+Start from a working starter: `npm run cli -- scaffold:theme my-theme` (HTML template theme) or `npm run cli -- scaffold:plugin my-plugin` (sandboxed plugin with declared permissions and a sample route). Both are created in the site folder and tested in CI.
+
+### HTML template themes
+
+`index.html` (required), `post.html`, `archive.html`; placeholders `{{siteTitle}}`, `{{siteTagline}}`, `{{brandName}}`, `{{primaryColor}}`, `{{pageTitle}}`, `{{navigation}}`, `{{content}}` (full, escaped post body on single posts); `assets/` is served at `/theme-assets/`.
+
 ### 2.1 `theme.json`
 
 | Field | Type | Notes |
