@@ -68,8 +68,8 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | F4 | REST `/api/v1`, WordPress-compatible `/wp-json/wp/v2`, MCP endpoint | — | ✅ |
 | F5 | CLI: migrate, users, backups, scaffold theme/plugin, generate types | — | ✅ |
 | F6 | **Versioned, documented extension API** (`ctx`, hook names and payloads, theme contract, REST contract) + exported types | P0 | 🟡 (docs/extension-api.md done; typed SDK package = F16) |
-| F7 | **Site-folder model** (`mayo new`, `mayo.config.ts`, framework as a dependency) | P0 | ❌ |
-| F8 | `create-mayo` scaffolder tested via `npm pack` (no publish) | P0 | 🟡 |
+| F7 | **Site-folder model** (`mayo new`, `mayo.config.ts`, framework as a dependency) | P0 | 🟡 (site data separated from the framework, incl. repo dev → `site/`; still open: `mayo.config.ts`, `make:*`/MVC folders = F9/F10) |
+| F8 | `create-mayo` scaffolder tested via `npm pack` (no publish) | P0 | ✅ (CI `install` job: npm pack → create-mayo → install → setup → admin on 3 OSes) |
 | F9 | `make:model`, `make:controller`, `make:middleware`, `make:view`, `make:migration` generators | P1 | ❌ |
 | F10 | MVC conventions: `models/`, `controllers/`, `middleware/`, `views/`, `routes.ts` | P1 | ❌ |
 | F11 | Multi-database: PostgreSQL end-to-end (dialect migrations, `DATABASE_URL`, wizard choice, `db:switch`), then MySQL | P1 / P2 | 🟡 |
@@ -119,8 +119,8 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | W10 | CI lint blocks missing `await`s (type-aware `no-floating-promises`, `no-misused-promises`, `await-thenable` on server code) | P1 | ✅ |
 | W3 | CI: coverage gate; PostgreSQL service job (with F11) | P1 | ❌ |
 | W4 | `AGENT_LOG.md`: remove duplicated sections; add "Verified by" line | P0 | ✅ |
-| W5 | No AI `Co-Authored-By` trailers (agent config) + decide on rewriting history | P0 | 🧭 |
-| W6 | Delete merged remote branches; enable auto-delete | P1 | 🧭 (remote deletion needs the owner's OK) |
+| W5 | No AI `Co-Authored-By` trailers (agent config) + decide on rewriting history | P0 | ✅ (history rewritten; AGENTS.md rule) |
+| W6 | Delete merged remote branches; enable auto-delete | P1 | ✅ (merged branches deleted; auto-delete on) |
 | W7 | Mark `docs/planning/` historical; live specs move to the docs site | P1 | ✅ |
 | W8 | Release process: semver, CHANGELOG per PR, tags | P1 | ❌ |
 | W9 | PR template + review checklist (security, tests, docs, cross-platform) | P0 | ✅ |

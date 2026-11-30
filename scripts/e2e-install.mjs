@@ -86,11 +86,12 @@ async function main() {
 
     const siteDir = join(workDir, 'my-site');
     console.log('4/6 Installing mayocms from tarball into temp site...');
-    run('npm', ['install', '--no-audit', '--no-fund', '--prefer-offline', coreTgz], siteDir);
+    run('npm', ['install', '--no-audit', '--no-fund', coreTgz], siteDir);
 
     console.log(`5/6 Starting mayo server on ${siteUrl}...`);
-    const mayoBin = resolve(siteDir, 'node_modules', '.bin', 'mayo');
-    serverChild = spawn(mayoBin, ['start'], {
+    // Run the package's CLI with node directly: `.bin/mayo` is a shell shim (mayo.cmd on Windows).
+    const mayoCli = resolve(siteDir, 'node_modules', 'mayocms', 'dist', 'server', 'cli.js');
+    serverChild = spawn(process.execPath, [mayoCli, 'start'], {
       cwd: siteDir,
       env: {
         ...process.env,

@@ -12,6 +12,9 @@ import { loadEnvConfig } from './config/env.js';
 import { getDatabase } from './db/client.js';
 import { runMigrations } from './db/migrate.js';
 import { createLogger } from './logger.js';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { getSiteDir, PACKAGE_DIR } from './config/paths.js';
 import { startPostScheduler } from './services/content/scheduler.js';
 import { startBackupScheduler } from './services/db/backup-service.js';
 import { startJobWorker } from './services/jobs/job-queue.js';
@@ -21,6 +24,15 @@ export async function startServer(): Promise<Server> {
   const PORT = env.PORT;
   const HOST = env.HOST;
   const logger = createLogger();
+  const siteDir = getSiteDir();
+  logger.info(`   Site folder: ${siteDir}`);
+  // Older versions kept the dev site inside the framework package; don't lose track of it.
+  if (siteDir !== PACKAGE_DIR && existsSync(join(PACKAGE_DIR, 'data', 'mayo.db')) && !existsSync(join(siteDir, 'data', 'mayo.db'))) {
+    logger.warn(
+      `Found site data from an older Mayo version in ${join(PACKAGE_DIR, 'data')}. ` +
+        `To keep it, stop Mayo and move the "data" and "uploads" folders (and any uploaded themes/plugins) into ${siteDir}.`
+    );
+  }
 
   try {
     const { db } = getDatabase(env.DATABASE_PATH);

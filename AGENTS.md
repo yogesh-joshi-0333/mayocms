@@ -40,7 +40,7 @@ Repo layout: npm workspaces.
 - `packages/create-mayo`: a site scaffolder for after the npm release.
 - `docs/planning`: the original design docs.
 
-Site data (DB and uploads) goes in `MAYO_SITE_DIR` (default: the current directory, so `packages/core/data` and `packages/core/uploads` when you use `npm start`).
+Site data (database, uploads, uploaded themes and plugins, `.env`) lives in the **site folder**: `MAYO_SITE_DIR` if set; otherwise the folder Mayo runs from (an installed site created with `create-mayo`); when running from this repo it is `<repo>/site/` (git-ignored), never `packages/core`. Rule: `resolveSiteDir()` in `config/paths.ts`. CI's `install` job proves a real `create-mayo` + `mayocms` install works on all 3 OSes (`scripts/e2e-install.mjs`).
 
 ## Working rules
 

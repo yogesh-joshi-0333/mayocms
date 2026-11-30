@@ -29,3 +29,6 @@ pino-*.log
 
 # Lock files (installation state)
 installed.lock
+
+# Local development site (MAYO_SITE_DIR default when running from the repo)
+/site/

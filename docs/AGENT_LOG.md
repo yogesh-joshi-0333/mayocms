@@ -485,3 +485,21 @@ Shared log for every agent (human or AI) working on Mayo.
 ### Open / next
 - No QR code image (would need a library); users type the setup key or open the otpauth link. Recovery codes not added (CLI reset instead).
 - TOTP secrets are stored unencrypted (noted as a shortcut in the service).
+
+---
+
+## 2026-11-30 — branch `feat/f7-site-folder` (master plan F7, F8)
+
+### What was done
+- **F7:** `config/paths.ts` `resolveSiteDir()`: `MAYO_SITE_DIR` → else the folder Mayo runs from → but when that is the framework package inside the repo, `<repo>/site/` (git-ignored). Site data, uploads and uploaded themes no longer mix with framework source (`packages/core/themes` holds the default theme). Startup logs the site folder and warns if old data is still in `packages/core/data` (nothing is moved automatically).
+- **F8:** `scripts/e2e-install.mjs` fixed (removed `--prefer-offline`, which failed on a stale npm cache; start the CLI with `node` so it works on Windows) and added as a CI `install` job on ubuntu/macOS/Windows.
+- Master plan: F7 🟡, F8 ✅; W5/W6 marked done (history rewrite and branch cleanup earlier today).
+
+### Verified by
+- Unit test for the site-folder rule (env wins; repo dev → `site/`; installed site → its own folder).
+- `node scripts/e2e-install.mjs` on Node 26: `E2E_INSTALL_OK` (pack → create-mayo → install → start → setup → login → /admin 200).
+- Lint 0 errors, typecheck 0 errors, `npm test` **48 files / 135 tests** ✅.
+
+### Open / next
+- F7 remainder: `mayo.config.ts` (env vars cover config today) and MVC folders/generators (F9/F10).
+- Local dev data from older versions is in `packages/core/data` + `packages/core/uploads`; move into `site/` if you want to keep it.
