@@ -141,7 +141,7 @@ export function ThemesView({ settings }: ThemesViewProps) {
           disabled={uploading}
           onClick={() => fileInputRef.current?.click()}
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded text-sm font-semibold text-white disabled:opacity-50 shrink-0"
-          style={brandStyle(settings.primaryColor)}
+          style={brandStyle(settings.adminColor)}
         >
           {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
           <span>{uploading ? 'Installing Theme...' : 'Upload Theme (.zip)'}</span>
@@ -223,7 +223,7 @@ export function ThemesView({ settings }: ThemesViewProps) {
                     type="button"
                     onClick={() => void handleActivate(theme.slug)}
                     className="px-4 py-1.5 rounded text-xs font-semibold text-white"
-                    style={brandStyle(settings.primaryColor)}
+                    style={brandStyle(settings.adminColor)}
                   >
                     Activate Theme
                   </button>

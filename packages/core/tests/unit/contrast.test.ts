@@ -22,3 +22,17 @@ describe('item 14: brand colour contrast (WCAG 2.2 AA)', () => {
     expect(ensureContrast('#1e3a8a')).toBe('#1e3a8a'); // already fine: unchanged
   });
 });
+
+describe('admin accent colours', () => {
+  it('draws two-colour mixes as gradients with text readable on both ends', async () => {
+    const { accentStyle, contrastRatio } = await import('../../src/shared/contrast.js');
+    const { ADMIN_PRESETS } = await import('../../src/admin/ui.js');
+    expect(accentStyle('#6d28d9,#0e7490')).toMatchObject({ backgroundImage: 'linear-gradient(135deg, #6d28d9, #0e7490)', color: '#ffffff' });
+    expect(accentStyle('not-a-colour')).toEqual({ backgroundColor: '#111113', color: '#ffffff' });
+    for (const p of ADMIN_PRESETS) {
+      const s = accentStyle(p.value);
+      const ends = p.value.split(',');
+      for (const c of ends) expect(contrastRatio(c, s.color), `${p.label} ${c}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});

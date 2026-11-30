@@ -201,7 +201,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
           type="button"
           onClick={() => setShowModal(true)}
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded text-sm font-semibold text-white transition shrink-0"
-          style={brandStyle(settings.primaryColor)}
+          style={brandStyle(settings.adminColor)}
         >
           <Plus className="w-4 h-4" /> Add User
         </button>
@@ -367,7 +367,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                   type="submit"
                   disabled={creating}
                   className="px-4 py-2 rounded text-sm font-semibold text-white disabled:opacity-50"
-                  style={brandStyle(settings.primaryColor)}
+                  style={brandStyle(settings.adminColor)}
                 >
                   {creating ? 'Creating...' : 'Create User'}
                 </button>
@@ -429,7 +429,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
             type="submit"
             disabled={creatingAppPass || !appPassName.trim()}
             className="px-4 py-2 rounded text-sm font-semibold text-white disabled:opacity-50"
-            style={brandStyle(settings.primaryColor)}
+            style={brandStyle(settings.adminColor)}
           >
             {creatingAppPass ? 'Generating...' : 'Generate Token'}
           </button>

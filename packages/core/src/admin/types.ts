@@ -12,7 +12,10 @@ export interface SiteBrandingSettings {
   siteTitle: string;
   siteTagline: string;
   brandName: string;
+  /** Public site accent colour. */
   primaryColor: string;
+  /** Admin primary-button colour. */
+  adminColor?: string;
   logoUrl: string;
   postsPerPage?: number;
   blogPublic?: boolean;

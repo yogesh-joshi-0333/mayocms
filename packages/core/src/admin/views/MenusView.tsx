@@ -302,7 +302,7 @@ export function MenusView({ settings }: MenusViewProps) {
           </div>
 
           <div className="flex justify-end pt-2">
-            <button type="button" disabled={saving} onClick={() => void handleSave()} className="inline-flex items-center gap-2 px-5 py-2.5 rounded text-sm font-semibold text-white disabled:opacity-50" style={brandStyle(settings.primaryColor)}>
+            <button type="button" disabled={saving} onClick={() => void handleSave()} className="inline-flex items-center gap-2 px-5 py-2.5 rounded text-sm font-semibold text-white disabled:opacity-50" style={brandStyle(settings.adminColor)}>
               <Save className="w-4 h-4" aria-hidden="true" /> {saving ? 'Saving...' : 'Save Menu'}
             </button>
           </div>

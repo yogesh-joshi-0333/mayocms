@@ -20,7 +20,7 @@ export function ResetPasswordView({ settings }: ResetPasswordViewProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
-  const accent = settings.primaryColor || '#3b82f6';
+  const accent = settings.adminColor || '#111113';
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();

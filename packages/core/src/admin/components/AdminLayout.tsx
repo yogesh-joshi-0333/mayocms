@@ -1,4 +1,6 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ColorPalette } from './ColorPalette';
+import { ADMIN_PRESETS } from '../ui';
 import {
   LayoutDashboard,
   Home,
@@ -18,6 +20,7 @@ import {
   Wrench,
   LogOut,
   Menu,
+  Palette as PaletteIcon,
   X,
   ExternalLink,
   ChevronRight,
@@ -31,6 +34,8 @@ interface AdminLayoutProps {
   currentPath: string;
   onNavigate: (path: string) => void;
   onLogout: () => Promise<void>;
+  /** Live-changes and saves the admin colour (palette button, settings managers only). */
+  onAdminColorChange?: (value: string) => void;
   children: ReactNode;
 }
 
@@ -84,8 +89,23 @@ export function AdminLayout({
   currentPath,
   onNavigate,
   onLogout,
+  onAdminColorChange,
   children,
 }: AdminLayoutProps) {
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const paletteRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!paletteOpen) return;
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !paletteRef.current?.contains(e.target as Node)) setPaletteOpen(false);
+    };
+    document.addEventListener('keydown', close);
+    document.addEventListener('pointerdown', close);
+    return () => {
+      document.removeEventListener('keydown', close);
+      document.removeEventListener('pointerdown', close);
+    };
+  }, [paletteOpen]);
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const hasPermission = (perm?: string): boolean => {
@@ -271,6 +291,32 @@ export function AdminLayout({
             {children}
           </div>
         </main>
+
+        {onAdminColorChange && hasPermission('settings:manage') && (
+          <div ref={paletteRef} className="fixed bottom-6 right-6 z-30 flex flex-col items-end gap-3">
+            {paletteOpen && (
+              <div id="admin-palette" className="glass-strong rounded-3xl p-4">
+                <ColorPalette
+                  label="Admin colour"
+                  value={settings.adminColor ?? '#111113'}
+                  presets={ADMIN_PRESETS}
+                  allowMix
+                  onChange={onAdminColorChange}
+                />
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => setPaletteOpen((o) => !o)}
+              aria-label="Choose the admin colour"
+              aria-expanded={paletteOpen}
+              aria-controls="admin-palette"
+              className="w-12 h-12 rounded-full glass flex items-center justify-center text-slate-100"
+            >
+              <PaletteIcon className="w-5 h-5" aria-hidden="true" />
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

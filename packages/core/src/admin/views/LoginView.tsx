@@ -84,7 +84,7 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
           ) : (
             <div
               className="w-12 h-12 rounded-md flex items-center justify-center text-white font-bold text-lg mx-auto mb-3"
-              style={brandStyle(settings.primaryColor)}
+              style={brandStyle(settings.adminColor)}
             >
               <Lock className="w-5 h-5" />
             </div>
@@ -163,7 +163,7 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
             type="submit"
             disabled={loading}
             className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded text-sm font-semibold text-white disabled:opacity-50 transition"
-            style={brandStyle(settings.primaryColor)}
+            style={brandStyle(settings.adminColor)}
           >
             {loading ? (
               <>

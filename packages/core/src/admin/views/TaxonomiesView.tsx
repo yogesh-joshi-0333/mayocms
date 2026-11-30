@@ -154,7 +154,7 @@ export function TaxonomiesView({ taxonomySlug, settings }: TaxonomiesViewProps) 
             type="submit"
             disabled={saving}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded text-sm font-semibold text-white disabled:opacity-50"
-            style={brandStyle(settings.primaryColor)}
+            style={brandStyle(settings.adminColor)}
           >
             <Plus className="w-4 h-4" />
             <span>{saving ? 'Adding...' : `Add ${isCategory ? 'Category' : 'Tag'}`}</span>

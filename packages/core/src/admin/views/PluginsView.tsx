@@ -139,7 +139,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
           disabled={uploading}
           onClick={() => fileInputRef.current?.click()}
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded text-sm font-semibold text-white disabled:opacity-50 shrink-0"
-          style={brandStyle(settings.primaryColor)}
+          style={brandStyle(settings.adminColor)}
         >
           {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
           <span>{uploading ? 'Installing Plugin...' : 'Upload Plugin (.zip)'}</span>
@@ -216,11 +216,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
                   type="button"
                   onClick={() => void handleToggle(plugin)}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded text-xs font-semibold text-white"
-                  style={{
-                    backgroundColor: plugin.isActive
-                      ? '#334155'
-                      : settings.primaryColor || '#3b82f6',
-                  }}
+                  style={plugin.isActive ? { backgroundColor: '#3f3f46', color: '#ffffff' } : brandStyle(settings.adminColor)}
                 >
                   <Power className="w-3.5 h-3.5" />
                   <span>{plugin.isActive ? 'Deactivate' : 'Activate'}</span>
@@ -280,7 +276,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
                 type="button"
                 onClick={() => void handleToggle(consentPlugin, consentPlugin.permissions ?? [])}
                 className="px-4 py-2 rounded text-xs font-semibold text-white"
-                style={brandStyle(settings.primaryColor)}
+                style={brandStyle(settings.adminColor)}
               >
                 Approve &amp; Activate
               </button>

@@ -355,7 +355,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
             type="submit"
             disabled={saving}
             className="inline-flex items-center gap-2 px-5 py-2 rounded text-sm font-semibold text-white disabled:opacity-50"
-            style={brandStyle(settings.primaryColor)}
+            style={brandStyle(settings.adminColor)}
           >
             {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
             <span>{saving ? 'Saving...' : 'Save'}</span>

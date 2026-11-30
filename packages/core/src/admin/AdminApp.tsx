@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { AdminLayout } from './components/AdminLayout';
 import { LoginView } from './views/LoginView';
@@ -29,6 +29,7 @@ const DEFAULT_SETTINGS: SiteBrandingSettings = {
   siteTagline: '',
   brandName: 'mayo',
   primaryColor: '#2563eb',
+  adminColor: '#111113',
   logoUrl: '',
 };
 
@@ -123,6 +124,21 @@ export function AdminApp() {
     navigate('/admin/login');
   };
 
+  // Palette button: show the colour at once, save shortly after the user stops changing it.
+  const saveTimer = useRef<number | undefined>(undefined);
+  const handleAdminColorChange = (adminColor: string) => {
+    const next = { ...settings, adminColor };
+    setSettings(next);
+    window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => {
+      void fetch('/api/v1/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(next),
+      });
+    }, 600);
+  };
+
   const handleSettingsUpdated = (next: SiteBrandingSettings) => {
     setSettings(next);
     document.title = `${next.brandName} — Admin`;
@@ -160,6 +176,7 @@ export function AdminApp() {
       currentPath={contentSlug ? `/admin/content/${contentSlug}` : currentPath}
       onNavigate={navigate}
       onLogout={handleLogout}
+      onAdminColorChange={handleAdminColorChange}
     >
       <Suspense
         fallback={

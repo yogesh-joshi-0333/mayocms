@@ -151,7 +151,7 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
             type="submit"
             disabled={savingDraft}
             className="inline-flex items-center gap-2 px-4 py-2 rounded text-sm font-semibold text-white"
-            style={brandStyle(settings.primaryColor)}
+            style={brandStyle(settings.adminColor)}
           >
             <Send className="w-3.5 h-3.5" /> {savingDraft ? 'Saving...' : 'Save Draft'}
           </button>

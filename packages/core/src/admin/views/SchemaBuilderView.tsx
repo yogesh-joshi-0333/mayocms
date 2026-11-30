@@ -203,7 +203,7 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
             A post type is a kind of content (Products, Team Members, Events). Fields are the extra details each item has.
           </p>
         </div>
-        <button type="button" onClick={() => setShowNewTypeModal(true)} className="inline-flex items-center gap-2 px-4 py-2.5 rounded text-sm font-semibold text-white shrink-0" style={brandStyle(settings.primaryColor)}>
+        <button type="button" onClick={() => setShowNewTypeModal(true)} className="inline-flex items-center gap-2 px-4 py-2.5 rounded text-sm font-semibold text-white shrink-0" style={brandStyle(settings.adminColor)}>
           <Plus className="w-4 h-4" aria-hidden="true" /> New Post Type
         </button>
       </div>
@@ -271,7 +271,7 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
                   ))}
                 </fieldset>
                 <div className="flex justify-end">
-                  <button type="button" onClick={handleSaveType} className="px-4 py-2 rounded text-sm font-semibold text-white" style={brandStyle(settings.primaryColor)}>
+                  <button type="button" onClick={handleSaveType} className="px-4 py-2 rounded text-sm font-semibold text-white" style={brandStyle(settings.adminColor)}>
                     Save settings
                   </button>
                 </div>
@@ -302,7 +302,7 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
                               <button type="button" onClick={() => setEditField(null)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded text-xs text-slate-300 hover:bg-slate-800">
                                 <X className="w-3.5 h-3.5" aria-hidden="true" /> Cancel
                               </button>
-                              <button type="button" onClick={() => saveField(field)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded text-xs font-semibold text-white" style={brandStyle(settings.primaryColor)}>
+                              <button type="button" onClick={() => saveField(field)} className="inline-flex items-center gap-1 px-3 py-1.5 rounded text-xs font-semibold text-white" style={brandStyle(settings.adminColor)}>
                                 <Check className="w-3.5 h-3.5" aria-hidden="true" /> Save field
                               </button>
                             </div>
@@ -392,7 +392,7 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
                 <p id="schema-builder-field-type-help" className="text-xs text-slate-400 -mt-2">{FIELD_TYPES.find((f) => f.value === fieldType)?.help}</p>
                 {listInput(fieldType, fieldType === 'relation' ? relationTarget : listText, fieldType === 'relation' ? setRelationTarget : setListText, 'schema-builder-field-list')}
                 <div className="flex justify-end">
-                  <button type="submit" disabled={addingField} className="px-4 py-2 rounded text-sm font-semibold text-white disabled:opacity-50" style={brandStyle(settings.primaryColor)}>
+                  <button type="submit" disabled={addingField} className="px-4 py-2 rounded text-sm font-semibold text-white disabled:opacity-50" style={brandStyle(settings.adminColor)}>
                     {addingField ? 'Adding...' : 'Add Field'}
                   </button>
                 </div>
@@ -473,7 +473,7 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
                 <button type="button" onClick={() => setShowNewTypeModal(false)} className="px-4 py-2 rounded text-sm text-slate-300 hover:bg-slate-800">
                   Cancel
                 </button>
-                <button type="submit" disabled={creatingType} className="px-4 py-2 rounded text-sm font-semibold text-white disabled:opacity-50" style={brandStyle(settings.primaryColor)}>
+                <button type="submit" disabled={creatingType} className="px-4 py-2 rounded text-sm font-semibold text-white disabled:opacity-50" style={brandStyle(settings.adminColor)}>
                   {creatingType ? 'Creating...' : 'Create Post Type'}
                 </button>
               </div>

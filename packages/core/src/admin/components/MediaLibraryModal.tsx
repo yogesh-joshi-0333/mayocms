@@ -147,7 +147,7 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
           disabled={uploading}
           onClick={() => fileInputRef.current?.click()}
           className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded text-sm font-semibold text-white disabled:opacity-50"
-          style={brandStyle(settings.primaryColor)}
+          style={brandStyle(settings.adminColor)}
         >
           {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
           <span>{uploading ? 'Processing WebP...' : 'Upload Media'}</span>
@@ -285,7 +285,7 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
                   type="button"
                   onClick={() => onSelect(selected)}
                   className="w-full py-2 rounded text-sm font-semibold text-white"
-                  style={brandStyle(settings.primaryColor)}
+                  style={brandStyle(settings.adminColor)}
                 >
                   Insert Selected Asset
                 </button>

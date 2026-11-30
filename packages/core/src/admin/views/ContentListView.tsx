@@ -106,7 +106,7 @@ export function ContentListView({
           type="button"
           onClick={onCreateNew}
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded text-sm font-semibold text-white shrink-0"
-          style={brandStyle(settings.primaryColor)}
+          style={brandStyle(settings.adminColor)}
         >
           <Plus className="w-4 h-4" /> New {postType.singularName}
         </button>

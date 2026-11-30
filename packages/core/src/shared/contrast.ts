@@ -47,3 +47,24 @@ export function ensureContrast(color: string | null | undefined, background = '#
   }
   return hex();
 }
+
+/**
+ * Style for an accent that is one colour ("#7c3aed") or a two-colour mix ("#7c3aed,#0e7490",
+ * drawn as a gradient). Text is white or dark, whichever stays most readable across both colours.
+ */
+export function accentStyle(value: string | null | undefined): {
+  backgroundColor: string;
+  backgroundImage?: string;
+  color: string;
+} {
+  const valid = (c: string | undefined): c is string => !!c && /^#[0-9a-f]{6}$/i.test(c);
+  const [first, second] = String(value ?? '').split(',').map((c) => c.trim());
+  const a = valid(first) ? first : '#111113';
+  if (!valid(second)) return { backgroundColor: a, color: readableTextColor(a) };
+  const worst = (text: string) => Math.min(contrastRatio(a, text), contrastRatio(second, text));
+  return {
+    backgroundColor: a,
+    backgroundImage: `linear-gradient(135deg, ${a}, ${second})`,
+    color: worst(LIGHT) >= worst(DARK) ? LIGHT : DARK,
+  };
+}

@@ -160,7 +160,7 @@ export function FormsView({ settings }: FormsViewProps) {
           type="button"
           onClick={() => setShowCreate(true)}
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded text-sm font-semibold text-white shrink-0"
-          style={brandStyle(settings.primaryColor)}
+          style={brandStyle(settings.adminColor)}
         >
           <Plus className="w-4 h-4" /> New Form
         </button>
@@ -421,7 +421,7 @@ export function FormsView({ settings }: FormsViewProps) {
                   type="submit"
                   disabled={saving}
                   className="px-4 py-2 rounded text-sm font-semibold text-white disabled:opacity-50"
-                  style={brandStyle(settings.primaryColor)}
+                  style={brandStyle(settings.adminColor)}
                 >
                   {saving ? 'Creating...' : 'Create Form'}
                 </button>
