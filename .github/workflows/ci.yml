@@ -37,7 +37,5 @@ jobs:
           node-version: "26"
           cache: "npm"
       - run: npm ci
-      # Non-blocking until the Astro 7 / Zod 4 upgrade (master plan B3) lands; then remove
-      # continue-on-error so new high/critical advisories fail CI.
+      # Fails CI on any high/critical advisory in production dependencies (master plan B3).
       - run: npm audit --omit=dev --audit-level=high
-        continue-on-error: true

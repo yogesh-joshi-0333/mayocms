@@ -1,6 +1,6 @@
 # Mayo
 
-An open-source, WordPress-style CMS built with Express 5, Astro 5 SSR, React, and SQLite.
+An open-source, WordPress-style CMS built with Express 5, Astro 7 SSR, React, and SQLite.
 
 ## Quick Start
 

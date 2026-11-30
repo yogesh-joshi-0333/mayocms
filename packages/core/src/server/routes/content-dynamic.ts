@@ -46,7 +46,7 @@ const CreatePostSchema = z.object({
     .max(200)
     .optional(),
   excerpt: z.string().trim().max(500).optional(),
-  contentBlocks: z.array(z.record(z.unknown())).optional().default([]),
+  contentBlocks: z.array(z.record(z.string(), z.unknown())).optional().default([]),
   featuredImageId: z.string().optional().nullable(),
   parentId: z.string().optional().nullable(),
   publishedAt: z.string().optional().nullable(),
@@ -59,7 +59,7 @@ const CreatePostSchema = z.object({
   seoDescription: z.string().trim().max(320).optional(),
   locale: z.string().regex(LOCALE_CODE_RE, 'Invalid locale code').optional().default('en'),
   translationGroupId: z.string().optional().nullable(),
-  customFields: z.record(z.unknown()).optional(),
+  customFields: z.record(z.string(), z.unknown()).optional(),
   termIds: z.array(z.string()).optional(),
 });
 

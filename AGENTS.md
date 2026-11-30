@@ -29,7 +29,7 @@ One Node.js process (`packages/core/src/server/server.ts`) runs:
 | Admin SPA `/admin` | `src/admin/*` (React, Tailwind, TipTap editor) | built by `vite.config.admin.ts` |
 | REST API `/api/v1/*` | `src/server/routes/*` | own API, zod validation |
 | WordPress-compatible API `/wp-json/wp/v2/*` | `routes/wp-v2.ts` | lets WP tools and clients talk to Mayo |
-| Public site (SSR) | Astro 5 in `src/client/pages`, default theme `themes/default` | built to `dist/client`; custom uploaded themes go through `theme-service.ts` |
+| Public site (SSR) | Astro 7 in `src/client/pages`, default theme `themes/default` | built to `dist/client`; custom uploaded themes go through `theme-service.ts` |
 | Database | SQLite (better-sqlite3) + Drizzle ORM, `src/server/db` | migrations are **immutable** (hash-locked in `migrations.lock.json`); add new ones, never edit old ones |
 | Plugins | `src/server/services/plugins`, `services/shared/security-scanner.ts`, `plugin-runner.cjs` | third-party plugins run in a **separate Node process with `--permission`** (no fs writes, no network) inside a `vm` sandbox; they can only use granted permissions (`hooks:*`, `rest:register`, `http:fetch:<host>`, …) that an admin approved; built-in plugins (form-builder) run in-process |
 | Themes | `src/server/services/themes` | ZIP upload, security-scanned, hot-swapped |
