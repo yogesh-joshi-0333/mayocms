@@ -24,9 +24,9 @@ import {
 } from './services/content/public-content-service.js';
 import { pluginEngine } from './services/plugins/plugin-engine.js';
 import { resolveRoute, type ThemeRoute } from './services/themes/route-resolver.js';
-import type { TemplateRouteKind } from './services/themes/template-hierarchy.js';
+import { getTemplateCandidates, type TemplateRouteKind } from './services/themes/template-hierarchy.js';
 
-export { resolveRoute };
+export { resolveRoute, getTemplateCandidates };
 export type { ThemeRoute, TemplateRouteKind };
 
 export interface ThemeSite {
