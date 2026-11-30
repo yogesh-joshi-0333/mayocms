@@ -13,10 +13,13 @@ import { ZipSecurityError } from '../services/shared/zip-utils.js';
 import {
   activateTheme,
   deleteTheme,
+  getSetting,
   installThemeFromZip,
   listInstalledThemes,
   ThemeError,
 } from '../services/themes/theme-service.js';
+import { isThemeBuildRunning, themeBuildsRoot } from '../services/themes/astro-theme-builder.js';
+import { existsSync, readFileSync } from 'node:fs';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
 import { getSiteDir } from '../config/paths.js';
 
@@ -101,7 +104,7 @@ export function themesRouter(): Router {
         const theme = await installThemeFromZip(db, req.file.buffer, getBaseDir());
         const user = req.userSession!.user;
         if (
-          theme.type === 'astro-ssr' &&
+          (theme.type === 'astro' || theme.type === 'astro-ssr') &&
           user.roleId !== 'super-admin' &&
           !user.permissions.includes('plugins:manage')
         ) {
@@ -110,7 +113,7 @@ export function themesRouter(): Router {
             success: false,
             error: {
               code: 'AUTH_FORBIDDEN',
-              message: 'Uploading server-executable (astro-ssr) themes requires plugins:manage permission.',
+              message: 'Uploading server-executable (astro or astro-ssr) themes requires plugins:manage permission.',
               httpStatus: 403,
             },
             meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
@@ -141,7 +144,7 @@ export function themesRouter(): Router {
         const existing = (await listInstalledThemes(db, getBaseDir())).find((t) => t.slug === slug);
         const user = req.userSession!.user;
         if (
-          existing?.type === 'astro-ssr' &&
+          (existing?.type === 'astro' || existing?.type === 'astro-ssr') &&
           user.roleId !== 'super-admin' &&
           !user.permissions.includes('plugins:manage')
         ) {
@@ -149,7 +152,7 @@ export function themesRouter(): Router {
             success: false,
             error: {
               code: 'AUTH_FORBIDDEN',
-              message: 'Activating server-executable (astro-ssr) themes requires plugins:manage permission.',
+              message: 'Activating server-executable (astro or astro-ssr) themes requires plugins:manage permission.',
               httpStatus: 403,
             },
             meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
@@ -171,6 +174,54 @@ export function themesRouter(): Router {
       }
     }
   );
+
+  router.post('/:slug/rebuild', requirePermission('settings:manage'), async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { db } = getDatabase(getDbPath());
+      const slug = String(req.params.slug);
+      const existing = (await listInstalledThemes(db, getBaseDir())).find((t) => t.slug === slug);
+      const user = req.userSession!.user;
+      if (!existing || existing.type !== 'astro') {
+        throw new ThemeError('INVALID_THEME_PACKAGE', 'Only Astro source themes can be rebuilt.', 400);
+      }
+      if (user.roleId !== 'super-admin' && !user.permissions.includes('plugins:manage')) {
+        res.status(403).json({
+          success: false,
+          error: { code: 'AUTH_FORBIDDEN', message: 'Rebuilding an Astro theme requires plugins:manage permission.', httpStatus: 403 },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+      const theme = await activateTheme(db, slug, getBaseDir());
+      res.status(200).json({ success: true, data: { theme }, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+    } catch (err) {
+      handleThemeError(err, res, next);
+    }
+  });
+
+  router.get('/:slug/build', requirePermission('settings:manage'), async (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const slug = String(req.params.slug);
+    const active = await getSetting(db, 'active_theme');
+    const buildId = active === slug ? await getSetting(db, 'active_theme_build') : null;
+    let builtAt: string | null = null;
+    if (buildId) {
+      const metaPath = join(themeBuildsRoot(slug, getBaseDir()), buildId, 'build.json');
+      if (existsSync(metaPath)) {
+        try {
+          builtAt = String((JSON.parse(readFileSync(metaPath, 'utf8')) as { builtAt?: string }).builtAt ?? '');
+        } catch {
+          builtAt = null;
+        }
+      }
+    }
+    const lastError = (await getSetting(db, `theme_build_error:${slug}`)) || null;
+    res.status(200).json({
+      success: true,
+      data: { running: isThemeBuildRunning(), buildId, builtAt, lastError: lastError || null },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
 
   /**
    * DELETE /api/v1/themes/:slug

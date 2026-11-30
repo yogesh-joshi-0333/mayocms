@@ -5,14 +5,14 @@
  * in `site_settings`, and renders active custom themes (compiled Astro SSR or HTML templates).
  */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { NextFunction, Request, Response } from 'express';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { MayoDB } from '../../db/client.js';
-import { execGet, execRun } from '../../db/async-adapter.js';
+import { execGet, execRun, execTransaction } from '../../db/async-adapter.js';
 import { getSiteDir } from '../../config/paths.js';
 import { siteSettings } from '../../db/schema.js';
 import { publicRouteCache } from '../cache/route-cache.js';
@@ -26,6 +26,7 @@ import {
 import { extractPackageZip } from '../shared/zip-utils.js';
 import { scanPackageSecurity, type SecurityScanReport } from '../shared/security-scanner.js';
 import { blocksToHtml, type TipTapNode } from '../content/tiptap-html.js';
+import { buildAstroTheme, pruneThemeBuilds, themeBuildsRoot, ThemeBuildError } from './astro-theme-builder.js';
 
 export const ThemeManifestSchema = z.object({
   slug: z.string().regex(/^[a-z0-9-]+$/, 'Theme slug must be lowercase alphanumeric/hyphens'),
@@ -33,7 +34,7 @@ export const ThemeManifestSchema = z.object({
   version: z.string().min(1).max(30),
   description: z.string().optional().default(''),
   author: z.string().optional().default('Community'),
-  type: z.enum(['builtin', 'astro-ssr', 'template']).default('template'),
+  type: z.enum(['builtin', 'astro', 'astro-ssr', 'template']).default('template'),
   entry: z.string().optional().default('server/entry.mjs'),
   assetsDir: z.string().optional().default('assets'),
 });
@@ -46,7 +47,7 @@ export interface InstalledTheme {
   version: string;
   description: string;
   author: string;
-  type: 'builtin' | 'astro-ssr' | 'template';
+  type: 'builtin' | 'astro' | 'astro-ssr' | 'template';
   isActive: boolean;
   directory: string | null;
   entry?: string;
@@ -54,17 +55,8 @@ export interface InstalledTheme {
   security?: SecurityScanReport;
 }
 
-export class ThemeError extends Error {
-  public readonly code: string;
-  public readonly httpStatus: number;
-
-  constructor(code: string, message: string, httpStatus: number = 400) {
-    super(message);
-    this.name = 'ThemeError';
-    this.code = code;
-    this.httpStatus = httpStatus;
-  }
-}
+export { ThemeError } from './theme-error.js';
+import { ThemeError } from './theme-error.js';
 
 export function getThemesRootDir(baseDir: string = getSiteDir()): string {
   return join(baseDir, 'themes');
@@ -169,6 +161,20 @@ export async function installThemeFromZip(
     return join(root, parsed.data.slug);
   });
 
+  const installedManifest = parsedManifest as ThemeManifest | null;
+  if (installedManifest?.type === 'astro') {
+    const hasEntry =
+      existsSync(join(targetDir, 'pages', 'index.astro')) || existsSync(join(targetDir, 'templates', 'index.astro'));
+    if (!hasEntry) {
+      rmSync(targetDir, { recursive: true, force: true });
+      throw new ThemeError(
+        'INVALID_THEME_PACKAGE',
+        'An Astro theme needs templates/index.astro or pages/index.astro.',
+        400
+      );
+    }
+  }
+
   const security = scanPackageSecurity(targetDir, 'theme');
   if (security.status === 'blocked') {
     rmSync(targetDir, { recursive: true, force: true });
@@ -210,21 +216,56 @@ export async function activateTheme(
     );
   }
 
+  let buildId = '';
+  if (target.type === 'astro') {
+    if (!target.directory) {
+      throw new ThemeError('THEME_NOT_FOUND', `Theme '${slug}' has no files.`, 404);
+    }
+    try {
+      const built = await buildAstroTheme(target.directory, slug, { siteDir: baseDir });
+      buildId = built.buildId;
+      pruneThemeBuilds(slug, 2, baseDir);
+    } catch (err) {
+      if (err instanceof ThemeBuildError) {
+        await upsertSetting(db, `theme_build_error:${slug}`, `${err.message}\n${err.log}`.trim(), false);
+      }
+      throw err;
+    }
+  }
+
   const nowIso = new Date().toISOString();
-  await execRun(db.insert(siteSettings)
-    .values({
-      key: 'active_theme',
-      value: slug,
-      isPublic: true,
-      updatedAt: nowIso,
-    })
-    .onConflictDoUpdate({
-      target: siteSettings.key,
-      set: { value: slug, updatedAt: nowIso },
-    }));
+  await execTransaction(db, async (tx) => {
+    await upsertSetting(tx, 'active_theme', slug, true, nowIso);
+    if (buildId) await upsertSetting(tx, 'active_theme_build', buildId, false, nowIso);
+    await upsertSetting(tx, `theme_build_error:${slug}`, '', false, nowIso);
+  });
 
   publicRouteCache.invalidateAll();
+  themeHandlers.clear();
   return { ...target, isActive: true };
+}
+
+async function upsertSetting(
+  db: MayoDB,
+  key: string,
+  value: string,
+  isPublic: boolean,
+  nowIso: string = new Date().toISOString()
+): Promise<void> {
+  await execRun(
+    db
+      .insert(siteSettings)
+      .values({ key, value, isPublic, updatedAt: nowIso })
+      .onConflictDoUpdate({
+        target: siteSettings.key,
+        set: { value, updatedAt: nowIso },
+      })
+  );
+}
+
+export async function getSetting(db: MayoDB, key: string): Promise<string | null> {
+  const row = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, key)));
+  return row?.value ?? null;
 }
 
 export async function deleteTheme(
@@ -249,6 +290,19 @@ export async function deleteTheme(
   }
 
   rmSync(themeDir, { recursive: true, force: true });
+}
+
+const themeHandlers = new Map<string, (req: Request, res: Response, next: NextFunction) => void | Promise<void>>();
+
+async function loadThemeHandler(entryPath: string) {
+  const cached = themeHandlers.get(entryPath);
+  if (cached) return cached;
+  const mod = (await import(pathToFileURL(entryPath).href)) as {
+    handler?: (req: Request, res: Response, next: NextFunction) => void | Promise<void>;
+  };
+  if (typeof mod.handler !== 'function') return null;
+  themeHandlers.set(entryPath, mod.handler);
+  return mod.handler;
 }
 
 function escapeHtml(input: string): string {
@@ -296,6 +350,30 @@ export async function handleCustomThemeRequest(
       return;
     }
     res.status(404).end();
+    return;
+  }
+
+  if (theme.type === 'astro') {
+    const buildId = await getSetting(db, 'active_theme_build');
+    const buildDir = buildId ? join(themeBuildsRoot(theme.slug), buildId) : '';
+    const clientDir = buildDir ? join(buildDir, 'dist', 'client') : '';
+    if (clientDir && req.path !== '/' && !req.path.startsWith('/api/')) {
+      const rel = req.path.replace(/^\/+/, '');
+      const filePath = resolve(clientDir, rel);
+      if (rel && filePath.startsWith(resolve(clientDir) + sep) && existsSync(filePath) && statSync(filePath).isFile()) {
+        res.sendFile(filePath);
+        return;
+      }
+    }
+    const entryPath = buildDir ? join(buildDir, 'dist', 'server', 'entry.mjs') : '';
+    if (entryPath && existsSync(entryPath)) {
+      const handler = await loadThemeHandler(entryPath);
+      if (handler) {
+        await handler(req, res, next);
+        return;
+      }
+    }
+    next();
     return;
   }
 

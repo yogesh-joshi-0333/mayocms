@@ -19,7 +19,7 @@ import {
 import { basename, dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PACKAGE_DIR, getSiteDir } from '../../config/paths.js';
-import { ThemeError } from './theme-service.js';
+import { ThemeError } from './theme-error.js';
 import { routerPageSource } from './astro-router-template.js';
 
 export class ThemeBuildError extends ThemeError {

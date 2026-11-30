@@ -99,9 +99,12 @@ export function scanPackageSecurity(
 
     for (const rule of CRITICAL_RULES) {
       if (rule.pattern.test(content)) {
+        // Astro themes are trusted server code. Import rules are enforced when the theme is built
+        // (the build fails and the previous theme stays live). Plugins stay blocked at upload.
+        const themeImportRule = _kind === 'theme' && rule.rule === 'NO_FS_ACCESS';
         findings.push({
           file: rel,
-          severity: 'critical',
+          severity: themeImportRule ? 'warning' : 'critical',
           rule: rule.rule,
           message: rule.message,
         });
