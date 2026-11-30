@@ -48,7 +48,12 @@ export type CustomFieldType =
   | 'boolean'
   | 'date'
   | 'image'
-  | 'select';
+  | 'select'
+  | 'multiselect'
+  | 'relation'
+  | 'media'
+  | 'repeater'
+  | 'json';
 
 export interface CustomFieldDefinition {
   id: string;
@@ -76,6 +81,7 @@ export interface CustomPostType {
   supportsExcerpt: boolean;
   supportsCustomFields: boolean;
   fields: CustomFieldDefinition[];
+  postCount?: number;
 }
 
 export interface ContentPostItem {

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ArrowLeft, Eye, History, Loader2, RotateCcw, Save } from 'lucide-react';
 import { TipTapEditor } from '../editor/TipTapEditor';
 import { MediaLibraryModal } from '../components/MediaLibraryModal';
+import { CustomFieldInput } from '../components/CustomFieldInput';
 import type {
   ContentPostItem,
   CustomPostType,
@@ -556,66 +557,23 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
           {postType.fields.length > 0 && (
             <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 space-y-3">
               <h2 className="text-sm font-semibold text-slate-100">Custom Fields</h2>
-              {postType.fields.map((field) => (
-                <div key={field.id}>
-                  <label className="block text-xs font-medium text-slate-300 mb-1">
-                    {field.fieldLabel} {field.isRequired && <span className="text-red-400">*</span>}
-                  </label>
-                  {field.fieldType === 'boolean' ? (
-                    <input
-                      type="checkbox"
-                      checked={Boolean(customFields[field.fieldKey])}
-                      onChange={(e) =>
-                        setCustomFields((prev) => ({
-                          ...prev,
-                          [field.fieldKey]: e.target.checked,
-                        }))
-                      }
+              {postType.fields.map((field) => {
+                const grouped = ['multiselect', 'relation', 'repeater'].includes(field.fieldType);
+                const Label = grouped ? 'p' : 'label';
+                return (
+                  <div key={field.id}>
+                    <Label {...(grouped ? {} : { htmlFor: `cf-${field.fieldKey}` })} className="block text-xs font-medium text-slate-300 mb-1">
+                      {field.fieldLabel} {field.isRequired && <span className="text-red-400">*</span>}
+                    </Label>
+                    <CustomFieldInput
+                      field={field}
+                      value={customFields[field.fieldKey]}
+                      onChange={(v) => setCustomFields((prev) => ({ ...prev, [field.fieldKey]: v }))}
+                      onBrowseMedia={() => setImageFieldTarget(field.fieldKey)}
                     />
-                  ) : field.fieldType === 'image' ? (
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value={String(customFields[field.fieldKey] ?? '')}
-                        onChange={(e) =>
-                          setCustomFields((prev) => ({
-                            ...prev,
-                            [field.fieldKey]: e.target.value,
-                          }))
-                        }
-                        placeholder="/uploads/..."
-                        className="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-xs"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setImageFieldTarget(field.fieldKey)}
-                        className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200"
-                      >
-                        Browse
-                      </button>
-                    </div>
-                  ) : (
-                    <input
-                      type={
-                        field.fieldType === 'number'
-                          ? 'number'
-                          : field.fieldType === 'date'
-                          ? 'date'
-                          : 'text'
-                      }
-                      required={field.isRequired}
-                      value={String(customFields[field.fieldKey] ?? '')}
-                      onChange={(e) =>
-                        setCustomFields((prev) => ({
-                          ...prev,
-                          [field.fieldKey]: e.target.value,
-                        }))
-                      }
-                      className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-xs"
-                    />
-                  )}
-                </div>
-              ))}
+                  </div>
+                );
+              })}
             </div>
           )}
 
@@ -663,9 +621,11 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
         onClose={() => setImageFieldTarget(null)}
         onSelect={(asset) => {
           if (imageFieldTarget) {
+            // media fields store the asset id; image fields store a URL.
+            const isMedia = postType.fields.find((f) => f.fieldKey === imageFieldTarget)?.fieldType === 'media';
             setCustomFields((prev) => ({
               ...prev,
-              [imageFieldTarget]: asset.variants.large ?? asset.url,
+              [imageFieldTarget]: isMedia ? asset.id : (asset.variants.large ?? asset.url),
             }));
           }
         }}
