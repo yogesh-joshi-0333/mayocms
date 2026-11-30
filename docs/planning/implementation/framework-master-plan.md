@@ -3,7 +3,7 @@
 **Created:** 2026-11-30 · **Source:** [full review](../../reviews/2026-11-30-framework-review.md) + [AI-native plan](./ai-native-framework-plan.md) + [v1 roadmap](./v1-roadmap.md)
 **Purpose:** the single checklist of every feature, function and fix Mayo needs to be a complete CMS **and** framework. Agents update the **Status** column in the same PR as the work.
 
-Status legend: ✅ done · ⏭️ skipped · 🟡 partial · ❌ missing · 🧭 needs an owner decision
+Status legend: ✅ done · ⏭️ skipped · ⏸️ on hold · 🟡 partial · ❌ missing · 🧭 needs an owner decision
 Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3** = later
 
 ---
@@ -103,8 +103,8 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | M3 | Marketplace website on mayo.devyogesh.com (listings, checkout, licences) | P2 | ❌ |
 | M4 | First-party premium themes (fastest revenue) | P1 | ❌ |
 | M5 | Docker image + 1-click deploy (Railway/Render/Fly/DigitalOcean) | P0 | ⏭️ skipped by owner (2026-11-30) |
-| M6 | Demo site + screenshots + comparison table (vs WordPress, EmDash, Payload, Strapi, Ghost) | P0 | ❌ |
-| M7 | Docs site at mayo.devyogesh.com/docs (install, admin, themes, plugins, API, deploy) | P0 | ❌ |
+| M6 | Demo site + screenshots + comparison table (vs WordPress, EmDash, Payload, Strapi, Ghost) | P0 | ⏸️ on hold (owner will provide website access; then write docs + build demo there) |
+| M7 | Docs site at mayo.devyogesh.com/docs (install, admin, themes, plugins, API, deploy) | P0 | ⏸️ on hold (owner will provide website access; then write docs + build demo there) |
 | M8 | Opt-in anonymous install telemetry | P2 | ❌ |
 | M9 | Managed hosting ("Mayo Cloud") | P3 | 🧭 |
 | M10 | Trademark check for "Mayo" + employer IP confirmation | P0 | 🧭 |
