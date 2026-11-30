@@ -325,6 +325,30 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
             <option value="archived">Archived</option>
           </select>
 
+          {isEditing && (
+            <button
+              type="button"
+              onClick={() => {
+                // Open the tab synchronously (popup blockers), then point it at the signed link.
+                const tab = window.open('', '_blank');
+                void fetch(`/api/v1/content/${postType.slug}/${postId}/preview-link`, { method: 'POST' })
+                  .then(async (res) => {
+                    const json = (await res.json()) as { data?: { url: string }; error?: { message: string } };
+                    if (!res.ok || !json.data) throw new Error(json.error?.message ?? 'Could not create a preview link.');
+                    if (tab) tab.location.href = json.data.url;
+                  })
+                  .catch((err: unknown) => {
+                    tab?.close();
+                    setError(err instanceof Error ? err.message : 'Could not create a preview link.');
+                  });
+              }}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700"
+              title="Preview the saved version on your site (link valid for 1 hour)"
+            >
+              <Eye className="w-4 h-4" aria-hidden="true" /> Preview
+            </button>
+          )}
+
           <button
             type="submit"
             disabled={saving}

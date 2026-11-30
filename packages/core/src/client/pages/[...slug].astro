@@ -7,6 +7,7 @@ import NotFoundTemplate from '../../../themes/default/templates/NotFoundTemplate
 import {
   getArchivePostType,
   getPublicSiteSettings,
+  getPostForPreview,
   getPublishedPostBySlug,
   getPublishedPosts,
   getPublishedPostsByTerm,
@@ -19,6 +20,7 @@ import { resolveTemplateHierarchy } from '../../server/services/themes/template-
 import { getDatabase } from '../../server/db/client';
 import { getSiteDir } from '../../server/config/paths';
 import { join } from 'node:path';
+import { verifyPreviewToken } from '../../server/services/content/preview-service';
 import {
   buildHreflangLinks,
   getLocaleConfig,
@@ -49,7 +51,14 @@ let archiveItems: PublicPostDTO[] = [];
 let isSearch = false;
 let searchQuery = '';
 
-if (segments.length === 1 && segments[0] === 'search') {
+if (segments.length === 1 && segments[0] === '__preview') {
+  // Signed draft preview (see preview-service.ts): never cached, never indexed.
+  Astro.response.headers.set('Cache-Control', 'no-store');
+  Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+  const previewId = await verifyPreviewToken(db, Astro.url.searchParams.get('token') ?? '');
+  singlePost = previewId ? await getPostForPreview(previewId) : null;
+  if (singlePost) Astro.response.headers.set('X-Mayo-Preview', '1');
+} else if (segments.length === 1 && segments[0] === 'search') {
   isSearch = true;
   searchQuery = Astro.url.searchParams.get('q') ?? '';
   archiveItems = await searchPublishedPosts(searchQuery);
