@@ -276,7 +276,7 @@ describe('Phase 9: Inkastra Full Parity Suite', () => {
       join(tempBaseDir, 'plugins', 'seo-boost', 'index.cjs'),
       'utf8'
     );
-    expect(pluginEntry).toContain('wp_head');
+    expect(pluginEntry).toContain('mountApiRouter');
 
     const resetOut = await runCli(['user:reset-password', 'admin', 'NewPassword999!'], {
       baseDir: tempBaseDir,

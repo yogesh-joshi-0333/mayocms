@@ -77,7 +77,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | F13 | Declarative routes/views/rules screen (no-code routes, middleware rules, hot reload) | P2 | ❌ |
 | F14 | Background jobs, webhooks (HMAC), backups | — | ✅ |
 | F15 | Plugin local dev loop (watch + auto re-activate in sandbox) | P1 | ❌ |
-| F16 | Theme/plugin SDK packages (`@mayo/plugin-sdk` types, starter repos) | P1 | ❌ |
+| F16 | Theme/plugin SDK packages (`@mayo/plugin-sdk` types, starter repos) | P1 | 🟡 (working `scaffold:theme` / `scaffold:plugin` starters with READMEs, tested end to end; typed SDK package still open) |
 | F17 | Config validation on boot with friendly errors | P1 | 🟡 |
 | F18 | Health/metrics endpoint (DB, jobs, queue depth, version) | P1 | 🟡 |
 | F19 | Upgrade path: "update Mayo" check + migration on start + changelog link | P1 | 🟡 |
