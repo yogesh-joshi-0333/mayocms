@@ -20,7 +20,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | B6 | Shared rate limiter on every public mutating endpoint (comments, forms, passkeys, setup install, search) | P0 | ✅ |
 | B7 | Page cache key: path + allowlisted query params only (stop cache-busting evictions) | P1 | ✅ |
 | B8 | Docs honesty: PostgreSQL = foundation only; single instance only | P0 | ✅ |
-| B9 | Finish Phase 2 async data layer (167 sync DB calls in 22 files) | P1 | 🟡 |
+| B9 | Finish Phase 2 async data layer (167 sync DB calls in 22 files) | P1 | ✅ (167 → 3 intentional raw `better-sqlite3` calls) |
 | B10 | Multi-instance safety: shared rate limits, cache, challenges, job/backup leader election | P2 | ❌ |
 | B11 | Document that `astro-ssr` themes run unsandboxed; warn on upload | P1 | 🟡 (documented; upload warning in UI still to do) |
 | B12 | Marketplace package signing (ed25519 publisher + registry keys) | P2 | ❌ |

@@ -405,3 +405,26 @@ Shared log for every agent (human or AI) working on Mayo.
 ### Open / next (see master plan)
 - **Needs owner:** B3 major upgrades (Astro 7, @astrojs/node 11, Zod 4; then make the CI audit blocking), W1/W6 GitHub branch protection + deleting merged branches, W5 history rewrite for 5 commits with AI co-author trailers, M10 trademark/employer IP, M11 header `siteTitle` vs `brandName`.
 - **Next engineering:** B9 finish async migration (167 sync calls), B11 UI warning for `astro-ssr` uploads, C19 TOTP, F7/F8 site-folder model + `create-mayo` via `npm pack`, F16 typed plugin SDK, then multi-DB, Model Builder, AI layer.
+
+---
+
+## 2026-11-30 — branch `feat/b9-async-migration` (master plan B9)
+
+### What was done
+- Completed Phase 2 async data layer migration (`execGet`, `execAll`, `execRun`, `execTransaction` from `packages/core/src/server/db/async-adapter.ts`) across all remaining services, routes, plugins, and CLI:
+  - **Services:** `plugin-loader.ts`, `webhook-service.ts`, `wxr-importer.ts`, `seeder.ts` (converted `db.transaction` to `execTransaction` using `tx`), `job-queue.ts` (converted `db.transaction` to `execTransaction` using `tx`), `media-service.ts`, `passkey-service.ts`, `theme-service.ts`, `scheduler.ts`, `builtin-jobs.ts`, `marketplace-service.ts` (awaited async calls).
+  - **Routes:** `tools.ts`, `users.ts`, `taxonomies.ts`, `mcp.ts`, `menus.ts`, `comments.ts`, `settings.ts`, `plugins.ts`, `auth.ts`, `media.ts`, `themes.ts`, `webhooks.ts`.
+  - **Plugins & Themes & CLI:** `plugins/form-builder/form-service.ts`, `plugins/form-builder/index.ts`, `themes/default/components/blocks/FormBlock.astro`, `server/cli.ts`.
+  - **Tests:** Updated async callers in `tests/integration/webhooks.test.ts`, `tests/integration/background-jobs.test.ts`, and `tests/unit/gutenberg-parser.test.ts`.
+- Annotated the 3 remaining raw `better-sqlite3` calls (`backup-service.ts:66`, `search-service.ts:53,59`) with one-line comments explaining why they are intentional (raw SQLite integrity probe and FTS5 queries, not Drizzle).
+- Updated `docs/planning/implementation/framework-master-plan.md` B9 status to `✅`.
+
+### Grep count (`grep -rnE "\.(get|all|run)\(\)" packages/core/src --include=*.ts | grep -v async-adapter`)
+- **Before:** 167 sync calls across 22 files.
+- **After:** 3 intentional raw `better-sqlite3` calls (`backup-service.ts` ×1, `search-service.ts` ×2), 0 Drizzle sync calls.
+
+### Verified by
+- Node 26.13.1: `rm -rf packages/core/dist && npm run build` ✅
+- `npm run lint`: 0 errors (4 pre-existing warnings) ✅
+- `npm run typecheck`: `astro check` 0 errors, `tsc --noEmit` (server & admin) 0 errors ✅
+- `npm test`: **45 test files, 125 tests passed** ✅
