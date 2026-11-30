@@ -72,12 +72,12 @@ export function TwoFactorCard() {
   };
 
   const input =
-    'px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500';
+    'px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500';
   const button =
-    'inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium text-slate-100 bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-50';
+    'inline-flex items-center gap-2 px-4 py-2 rounded text-sm font-medium text-slate-100 bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-50';
 
   return (
-    <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-3" aria-labelledby="twofa-title">
+    <section className="rounded-3xl glass p-5 space-y-3" aria-labelledby="twofa-title">
       <h2 id="twofa-title" className="text-base font-bold text-slate-100 flex items-center gap-2">
         <Smartphone className="w-4 h-4 text-blue-400" aria-hidden="true" /> Two-factor login
       </h2>

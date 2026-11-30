@@ -1,8 +1,9 @@
-import { brandStyle } from '../../shared/contrast';
+import { brandStyle } from '../ui';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ArrowLeft, Eye, History, Loader2, RotateCcw, Save } from 'lucide-react';
 import { TipTapEditor } from '../editor/TipTapEditor';
 import { MediaLibraryModal } from '../components/MediaLibraryModal';
+import { CustomFieldInput } from '../components/CustomFieldInput';
 import type {
   ContentPostItem,
   CustomPostType,
@@ -277,7 +278,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
           <button
             type="button"
             onClick={onBack}
-            className="p-2 rounded-lg border border-slate-800 text-slate-300 hover:text-white hover:bg-slate-800"
+            className="p-2 rounded border border-slate-800 text-slate-300 hover:text-slate-50 hover:bg-slate-800"
             aria-label="Back to list"
           >
             <ArrowLeft className="w-4 h-4" />
@@ -296,7 +297,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
               href={postType.slug === 'page' ? `/${slug}` : `/${postType.slug}/${slug}`}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-700 text-xs font-medium text-slate-200 hover:bg-slate-800"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded border border-slate-700 text-xs font-medium text-slate-200 hover:bg-slate-800"
               title="View live page"
             >
               <Eye className="w-4 h-4 text-emerald-400" /> View
@@ -316,7 +317,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
                   | 'archived'
               )
             }
-            className="px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 text-sm"
+            className="px-3 py-2 rounded bg-slate-900 border border-slate-700 text-slate-100 text-sm"
           >
             <option value="draft">Draft</option>
             <option value="pending">Pending Review</option>
@@ -343,7 +344,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
                     setError(err instanceof Error ? err.message : 'Could not create a preview link.');
                   });
               }}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded text-sm font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700"
               title="Preview the saved version on your site (link valid for 1 hour)"
             >
               <Eye className="w-4 h-4" aria-hidden="true" /> Preview
@@ -353,8 +354,8 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
           <button
             type="submit"
             disabled={saving}
-            className="inline-flex items-center gap-2 px-5 py-2 rounded-lg text-sm font-semibold text-white disabled:opacity-50"
-            style={brandStyle(settings.primaryColor)}
+            className="inline-flex items-center gap-2 px-5 py-2 rounded text-sm font-semibold text-white disabled:opacity-50"
+            style={brandStyle(settings.adminColor)}
           >
             {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
             <span>{saving ? 'Saving...' : 'Save'}</span>
@@ -363,20 +364,20 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
       </div>
 
       {error && (
-        <div className="p-3.5 rounded-lg border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
+        <div className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
           {error}
         </div>
       )}
 
       {savedMessage && (
-        <div className="p-3.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">
+        <div className="p-3.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">
           {savedMessage}
         </div>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-5">
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 space-y-4">
+          <div className="rounded-3xl glass p-5 space-y-4">
             <div>
               <label htmlFor="post-editor-title" className="block text-xs font-medium text-slate-300 mb-1">Title</label>
               <input id="post-editor-title"
@@ -385,7 +386,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="Enter post title..."
-                className="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-base font-semibold"
+                className="w-full px-3.5 py-2.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-base font-semibold"
               />
             </div>
 
@@ -405,7 +406,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
 
         {/* Sidebar Meta + Custom Fields + Revisions */}
         <div className="space-y-5">
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 space-y-4">
+          <div className="rounded-3xl glass p-5 space-y-4">
             <h2 className="text-sm font-semibold text-slate-100">Publishing Details</h2>
             <div>
               <label htmlFor="post-editor-url-slug" className="block text-xs font-medium text-slate-300 mb-1">URL Slug</label>
@@ -414,7 +415,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
                 value={slug}
                 onChange={(e) => setSlug(e.target.value)}
                 placeholder="auto-generated-from-title"
-                className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 font-mono text-xs"
+                className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 font-mono text-xs"
               />
             </div>
             {postType.slug === 'post' && (
@@ -437,7 +438,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
                   type="datetime-local"
                   value={publishedAt}
                   onChange={(e) => setPublishedAt(e.target.value)}
-                  className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-xs"
+                  className="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs"
                 />
               </div>
             )}
@@ -450,7 +451,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
                   aria-label="Parent page"
                   value={parentId}
                   onChange={(e) => setParentId(e.target.value)}
-                  className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-xs"
+                  className="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs"
                 >
                   <option value="">(no parent)</option>
                   {parentPages.map((pg) => (
@@ -468,7 +469,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
                   rows={2}
                   value={excerpt}
                   onChange={(e) => setExcerpt(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-xs"
+                  className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs"
                 />
               </div>
             )}
@@ -479,7 +480,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
                 value={seoTitle}
                 onChange={(e) => setSeoTitle(e.target.value)}
                 placeholder="Optional custom <title>"
-                className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-xs"
+                className="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs"
               />
             </div>
             <div>
@@ -491,13 +492,13 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
                 value={seoDescription}
                 onChange={(e) => setSeoDescription(e.target.value)}
                 placeholder="Optional meta description"
-                className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-xs"
+                className="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs"
               />
             </div>
           </div>
 
           {(categories.length > 0 || tags.length > 0) && postType.slug === 'post' && (
-            <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 space-y-3">
+            <div className="rounded-3xl glass p-5 space-y-3">
               <h2 className="text-sm font-semibold text-slate-100">Categories & Tags</h2>
               {categories.length > 0 && (
                 <div className="space-y-1.5">
@@ -554,73 +555,30 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
           )}
 
           {postType.fields.length > 0 && (
-            <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 space-y-3">
+            <div className="rounded-3xl glass p-5 space-y-3">
               <h2 className="text-sm font-semibold text-slate-100">Custom Fields</h2>
-              {postType.fields.map((field) => (
-                <div key={field.id}>
-                  <label className="block text-xs font-medium text-slate-300 mb-1">
-                    {field.fieldLabel} {field.isRequired && <span className="text-red-400">*</span>}
-                  </label>
-                  {field.fieldType === 'boolean' ? (
-                    <input
-                      type="checkbox"
-                      checked={Boolean(customFields[field.fieldKey])}
-                      onChange={(e) =>
-                        setCustomFields((prev) => ({
-                          ...prev,
-                          [field.fieldKey]: e.target.checked,
-                        }))
-                      }
+              {postType.fields.map((field) => {
+                const grouped = ['multiselect', 'relation', 'repeater'].includes(field.fieldType);
+                const Label = grouped ? 'p' : 'label';
+                return (
+                  <div key={field.id}>
+                    <Label {...(grouped ? {} : { htmlFor: `cf-${field.fieldKey}` })} className="block text-xs font-medium text-slate-300 mb-1">
+                      {field.fieldLabel} {field.isRequired && <span className="text-red-400">*</span>}
+                    </Label>
+                    <CustomFieldInput
+                      field={field}
+                      value={customFields[field.fieldKey]}
+                      onChange={(v) => setCustomFields((prev) => ({ ...prev, [field.fieldKey]: v }))}
+                      onBrowseMedia={() => setImageFieldTarget(field.fieldKey)}
                     />
-                  ) : field.fieldType === 'image' ? (
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value={String(customFields[field.fieldKey] ?? '')}
-                        onChange={(e) =>
-                          setCustomFields((prev) => ({
-                            ...prev,
-                            [field.fieldKey]: e.target.value,
-                          }))
-                        }
-                        placeholder="/uploads/..."
-                        className="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-xs"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setImageFieldTarget(field.fieldKey)}
-                        className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200"
-                      >
-                        Browse
-                      </button>
-                    </div>
-                  ) : (
-                    <input
-                      type={
-                        field.fieldType === 'number'
-                          ? 'number'
-                          : field.fieldType === 'date'
-                          ? 'date'
-                          : 'text'
-                      }
-                      required={field.isRequired}
-                      value={String(customFields[field.fieldKey] ?? '')}
-                      onChange={(e) =>
-                        setCustomFields((prev) => ({
-                          ...prev,
-                          [field.fieldKey]: e.target.value,
-                        }))
-                      }
-                      className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-xs"
-                    />
-                  )}
-                </div>
-              ))}
+                  </div>
+                );
+              })}
             </div>
           )}
 
           {isEditing && (
-            <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 space-y-3">
+            <div className="rounded-3xl glass p-5 space-y-3">
               <h2 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
                 <History className="w-4 h-4 text-blue-400" /> Revision History ({revisions.length})
               </h2>
@@ -633,7 +591,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
                   {revisions.map((rev) => (
                     <div
                       key={rev.id}
-                      className="p-2.5 rounded-lg border border-slate-800 bg-slate-950/60 flex items-center justify-between gap-2"
+                      className="p-2.5 rounded border border-slate-800 bg-slate-950/60 flex items-center justify-between gap-2"
                     >
                       <div className="min-w-0">
                         <p className="text-xs font-medium text-slate-200 truncate">{rev.title}</p>
@@ -663,9 +621,11 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
         onClose={() => setImageFieldTarget(null)}
         onSelect={(asset) => {
           if (imageFieldTarget) {
+            // media fields store the asset id; image fields store a URL.
+            const isMedia = postType.fields.find((f) => f.fieldKey === imageFieldTarget)?.fieldType === 'media';
             setCustomFields((prev) => ({
               ...prev,
-              [imageFieldTarget]: asset.variants.large ?? asset.url,
+              [imageFieldTarget]: isMedia ? asset.id : (asset.variants.large ?? asset.url),
             }));
           }
         }}

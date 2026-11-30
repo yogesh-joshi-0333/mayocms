@@ -1,4 +1,4 @@
-import { brandStyle } from '../../shared/contrast';
+import { brandStyle } from '../ui';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Fingerprint, KeyRound, Loader2, Plus, Trash2, Users, X } from 'lucide-react';
 import { TwoFactorCard } from '../components/TwoFactorCard';
@@ -200,15 +200,15 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
         <button
           type="button"
           onClick={() => setShowModal(true)}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold text-white transition shrink-0"
-          style={brandStyle(settings.primaryColor)}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded text-sm font-semibold text-white transition shrink-0"
+          style={brandStyle(settings.adminColor)}
         >
           <Plus className="w-4 h-4" /> Add User
         </button>
       </div>
 
       {error && (
-        <div className="p-3.5 rounded-lg border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
+        <div className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
           {error}
         </div>
       )}
@@ -218,9 +218,9 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
           <Loader2 className="w-6 h-6 animate-spin mr-2" /> Loading users...
         </div>
       ) : (
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/70 overflow-x-auto">
+        <div className="rounded-3xl glass overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-800 text-xs uppercase text-slate-400 bg-slate-900">
+            <thead className="border-b border-slate-800 text-xs text-slate-400 bg-slate-900">
               <tr>
                 <th className="px-5 py-3.5">User</th>
                 <th className="px-5 py-3.5">Email</th>
@@ -243,7 +243,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                       value={u.roleId}
                       disabled={u.id === currentUser.id}
                       onChange={(e) => void handleRoleChange(u.id, e.target.value)}
-                      className="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-200 text-xs disabled:opacity-50"
+                      className="px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-200 text-xs disabled:opacity-50"
                     >
                       {roles.map((r) => (
                         <option key={r.id} value={r.id}>
@@ -262,7 +262,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                       <button
                         type="button"
                         onClick={() => void handleDelete(u.id)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition"
+                        className="p-1.5 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition"
                         aria-label={`Delete ${u.username}`}
                       >
                         <Trash2 className="w-4 h-4" />
@@ -278,13 +278,13 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
 
       {showModal && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-          <div className="max-w-md w-full rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
+          <div className="max-w-md w-full rounded-3xl glass-strong p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-lg font-bold text-slate-100">Create New User</h2>
               <button
                 type="button"
                 onClick={() => setShowModal(false)}
-                className="text-slate-400 hover:text-white"
+                className="text-slate-400 hover:text-slate-50"
                 aria-label="Close modal"
               >
                 <X className="w-5 h-5" />
@@ -300,7 +300,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder="jdoe"
-                  className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+                  className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
                 />
               </div>
 
@@ -312,7 +312,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                   placeholder="Jane Doe"
-                  className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+                  className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
                 />
               </div>
 
@@ -324,7 +324,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="jane@example.com"
-                  className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+                  className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
                 />
               </div>
 
@@ -336,7 +336,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Min 8 chars, A-z & 0-9"
-                  className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+                  className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
                 />
               </div>
 
@@ -345,7 +345,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                 <select id="users-role"
                   value={roleId}
                   onChange={(e) => setRoleId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+                  className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
                 >
                   {roles.map((r) => (
                     <option key={r.id} value={r.id}>
@@ -359,15 +359,15 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                 <button
                   type="button"
                   onClick={() => setShowModal(false)}
-                  className="px-4 py-2 rounded-lg text-sm text-slate-300 hover:bg-slate-800"
+                  className="px-4 py-2 rounded text-sm text-slate-300 hover:bg-slate-800"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={creating}
-                  className="px-4 py-2 rounded-lg text-sm font-semibold text-white disabled:opacity-50"
-                  style={brandStyle(settings.primaryColor)}
+                  className="px-4 py-2 rounded text-sm font-semibold text-white disabled:opacity-50"
+                  style={brandStyle(settings.adminColor)}
                 >
                   {creating ? 'Creating...' : 'Create User'}
                 </button>
@@ -378,7 +378,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
       )}
 
       {/* Application Passwords (Basic Auth REST API Tokens) */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 space-y-4">
+      <div className="rounded-3xl glass p-6 space-y-4">
         <div className="flex items-center justify-between gap-4">
           <div>
             <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
@@ -423,20 +423,20 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
             value={appPassName}
             onChange={(e) => setAppPassName(e.target.value)}
             placeholder="New application password name (e.g. Zapier Sync)"
-            className="flex-1 min-w-[220px] px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+            className="flex-1 min-w-[220px] px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
           />
           <button
             type="submit"
             disabled={creatingAppPass || !appPassName.trim()}
-            className="px-4 py-2 rounded-lg text-sm font-semibold text-white disabled:opacity-50"
-            style={brandStyle(settings.primaryColor)}
+            className="px-4 py-2 rounded text-sm font-semibold text-white disabled:opacity-50"
+            style={brandStyle(settings.adminColor)}
           >
             {creatingAppPass ? 'Generating...' : 'Generate Token'}
           </button>
         </form>
 
         {generatedToken && (
-          <div className="p-3.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-sm text-emerald-200 space-y-1">
+          <div className="p-3.5 rounded-md border border-emerald-500/40 bg-emerald-500/10 text-sm text-emerald-200 space-y-1">
             <p className="font-semibold">New Application Password (copy now — shown once):</p>
             <code className="block px-3 py-2 rounded bg-slate-950 text-emerald-300 font-mono text-xs select-all">
               {generatedToken}
@@ -476,7 +476,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
       <TwoFactorCard />
 
       {/* Passkeys (WebAuthn) */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 space-y-4">
+      <div className="rounded-3xl glass p-6 space-y-4">
         <div>
           <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
             <Fingerprint className="w-4 h-4 text-emerald-400" /> Passkeys (WebAuthn)
@@ -553,12 +553,12 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
             value={passkeyName}
             onChange={(e) => setPasskeyName(e.target.value)}
             placeholder="Passkey label (e.g. MacBook Touch ID)"
-            className="flex-1 min-w-[220px] px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+            className="flex-1 min-w-[220px] px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
           />
           <button
             type="submit"
             disabled={creatingPasskey || !passkeyName.trim()}
-            className="px-4 py-2 rounded-lg text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50"
+            className="px-4 py-2 rounded text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50"
           >
             {creatingPasskey ? 'Registering...' : 'Register Passkey'}
           </button>

@@ -3,6 +3,7 @@
  * @description Theme management & ZIP upload REST API (/api/v1/themes).
  */
 
+import { starterZip } from '../services/starters/starter-files.js';
 import { join } from 'node:path';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
@@ -53,6 +54,16 @@ export function themesRouter(): Router {
   /**
    * GET /api/v1/themes
    */
+
+  /** GET starter.zip?slug=my-starter — a working starter to build your own from. */
+  router.get('/starter.zip', requirePermission('settings:manage'), (req: Request, res: Response) => {
+    const raw = String(req.query.slug ?? 'my-theme').toLowerCase();
+    const slug = /^[a-z0-9-]{2,60}$/.test(raw) ? raw : 'my-theme';
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${slug}.zip"`);
+    res.status(200).send(starterZip('theme', slug));
+  });
+
   router.get('/', requirePermission('settings:manage'), async (_req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const items = await listInstalledThemes(db, getBaseDir());

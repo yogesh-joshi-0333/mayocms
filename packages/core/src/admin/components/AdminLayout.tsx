@@ -1,7 +1,10 @@
-import { brandStyle } from '../../shared/contrast';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ColorPalette } from './ColorPalette';
+import { ADMIN_PRESETS } from '../ui';
 import {
   LayoutDashboard,
+  Home,
+  ChevronLeft,
   Palette,
   Users,
   Layers,
@@ -17,10 +20,10 @@ import {
   Wrench,
   LogOut,
   Menu,
+  Palette as PaletteIcon,
   X,
   ExternalLink,
   ChevronRight,
-  Shield,
 } from 'lucide-react';
 import type { AdminUser, CustomPostType, SiteBrandingSettings } from '../types';
 
@@ -31,6 +34,8 @@ interface AdminLayoutProps {
   currentPath: string;
   onNavigate: (path: string) => void;
   onLogout: () => Promise<void>;
+  /** Live-changes and saves the admin colour (palette button, settings managers only). */
+  onAdminColorChange?: (value: string) => void;
   children: ReactNode;
 }
 
@@ -84,8 +89,23 @@ export function AdminLayout({
   currentPath,
   onNavigate,
   onLogout,
+  onAdminColorChange,
   children,
 }: AdminLayoutProps) {
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const paletteRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!paletteOpen) return;
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !paletteRef.current?.contains(e.target as Node)) setPaletteOpen(false);
+    };
+    document.addEventListener('keydown', close);
+    document.addEventListener('pointerdown', close);
+    return () => {
+      document.removeEventListener('keydown', close);
+      document.removeEventListener('pointerdown', close);
+    };
+  }, [paletteOpen]);
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const hasPermission = (perm?: string): boolean => {
@@ -101,206 +121,202 @@ export function AdminLayout({
     ? matchedPostType.pluralName
     : BREADCRUMB_LABELS[currentPath] ?? 'Dashboard';
 
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('mayo.sidebar') === 'collapsed';
+    } catch {
+      return false;
+    }
+  });
+  const toggleCollapsed = () => {
+    setCollapsed((c) => {
+      try {
+        localStorage.setItem('mayo.sidebar', c ? 'open' : 'collapsed');
+      } catch {
+        // Preference just isn't remembered.
+      }
+      return !c;
+    });
+  };
+  // Collapsing applies to the desktop sidebar only; the mobile drawer always shows labels.
+  const hideLabels = collapsed && !sidebarOpen;
+  const labelCls = hideLabels ? 'lg:sr-only' : '';
+
+  const navButton = (path: string, label: string, Icon: typeof LayoutDashboard) => {
+    const isActive = currentPath === path;
+    return (
+      <button
+        key={path}
+        type="button"
+        title={hideLabels ? label : undefined}
+        aria-current={isActive ? 'page' : undefined}
+        onClick={() => {
+          onNavigate(path);
+          setSidebarOpen(false);
+        }}
+        className={`w-full flex items-center gap-3 px-3.5 py-2 rounded text-[15px] font-medium transition-colors ${
+          hideLabels ? 'lg:justify-center lg:px-0' : ''
+        } ${isActive ? 'nav-active' : 'text-slate-200 hover:text-slate-50 hover:bg-white/10'}`}
+      >
+        <Icon className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
+        <span className={`truncate ${labelCls}`}>{label}</span>
+      </button>
+    );
+  };
+
   return (
-    <div className="min-h-screen flex bg-slate-950 text-slate-100">
+    <div className="min-h-screen flex text-slate-100">
       {/* Mobile overlay */}
       {sidebarOpen && (
         <div
-          className="fixed inset-0 bg-black/60 z-30 lg:hidden"
+          className="fixed inset-0 bg-black/50 z-30 lg:hidden"
           onClick={() => setSidebarOpen(false)}
         />
       )}
 
       {/* Sidebar */}
       <aside
-        className={`fixed lg:static inset-y-0 left-0 z-40 w-64 bg-slate-900 border-r border-slate-800 flex flex-col transition-transform duration-200 ${
+        className={`fixed lg:sticky lg:top-0 lg:h-screen inset-y-0 left-0 z-40 ${hideLabels ? 'w-64 lg:w-20' : 'w-64'} admin-dark glass-dark lg:rounded-r-[28px] flex flex-col transition-transform duration-200 ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         }`}
       >
-        <div className="h-16 px-5 border-b border-slate-800 flex items-center justify-between">
+        <div className={`h-20 px-4 flex items-center gap-2 ${hideLabels ? 'lg:flex-col lg:justify-center lg:h-28' : 'justify-between'}`}>
           <button
             type="button"
             onClick={() => onNavigate('/admin')}
-            className="flex items-center gap-2.5 text-left"
+            className="flex items-center gap-3 text-left min-w-0"
+            aria-label={`${settings.brandName} dashboard`}
           >
             {settings.logoUrl ? (
-              <img
-                src={settings.logoUrl}
-                alt={settings.brandName}
-                className="w-8 h-8 rounded-lg object-cover bg-slate-800"
-              />
+              <img src={settings.logoUrl} alt="" className="w-10 h-10 rounded object-cover" />
             ) : (
-              <div
-                className="w-8 h-8 rounded-lg flex items-center justify-center text-white font-bold text-sm shrink-0"
-                style={brandStyle(settings.primaryColor)}
-              >
+              <span className="w-10 h-10 rounded nav-active flex items-center justify-center font-bold text-sm shrink-0">
                 {settings.brandName.slice(0, 2).toUpperCase()}
-              </div>
+              </span>
             )}
-            <div className="min-w-0">
-              <p className="text-sm font-bold text-slate-100 truncate">{settings.brandName}</p>
-              <p className="text-[11px] text-slate-400 truncate">Admin Portal</p>
-            </div>
+            <span className={`text-base font-bold text-slate-50 truncate ${labelCls}`}>{settings.brandName}</span>
+          </button>
+          <button
+            type="button"
+            onClick={toggleCollapsed}
+            className="hidden lg:flex w-8 h-8 items-center justify-center rounded-full text-slate-200 bg-white/10 hover:bg-white/20"
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-expanded={!collapsed}
+          >
+            <ChevronLeft className={`w-4 h-4 transition-transform duration-200 ${collapsed ? 'rotate-180' : ''}`} aria-hidden="true" />
           </button>
           <button
             type="button"
             onClick={() => setSidebarOpen(false)}
-            className="lg:hidden text-slate-400 hover:text-white"
+            className="lg:hidden text-slate-300 hover:text-slate-50"
             aria-label="Close sidebar"
           >
-            <X className="w-5 h-5" />
+            <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 
-        <nav className="flex-1 p-3 space-y-4 overflow-y-auto">
-          <div className="space-y-1">
-            <button
-              type="button"
-              onClick={() => {
-                onNavigate('/admin');
-                setSidebarOpen(false);
-              }}
-              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition ${
-                currentPath === '/admin'
-                  ? 'text-white'
-                  : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/60'
-              }`}
-              style={
-                currentPath === '/admin'
-                  ? brandStyle(settings.primaryColor)
-                  : undefined
-              }
-            >
-              <LayoutDashboard className="w-4 h-4 shrink-0" />
-              <span>Dashboard</span>
-            </button>
-          </div>
+        <nav aria-label="Admin" className="flex-1 px-3 pb-3 space-y-4 overflow-y-auto">
+          <div className="space-y-1">{navButton('/admin', 'Dashboard', Home)}</div>
 
           {postTypes.length > 0 && (
             <div className="space-y-1">
-              <p className="px-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                Content
-              </p>
-              {postTypes.map((cpt) => {
-                const path = `/admin/content/${cpt.slug}`;
-                const isActive = currentPath === path;
-                return (
-                  <button
-                    key={cpt.id}
-                    type="button"
-                    onClick={() => {
-                      onNavigate(path);
-                      setSidebarOpen(false);
-                    }}
-                    className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition ${
-                      isActive
-                        ? 'text-white'
-                        : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/60'
-                    }`}
-                    style={
-                      isActive
-                        ? brandStyle(settings.primaryColor)
-                        : undefined
-                    }
-                  >
-                    <FileText className="w-4 h-4 shrink-0" />
-                    <span className="truncate">{cpt.pluralName}</span>
-                  </button>
-                );
-              })}
+              <p className={`px-3.5 text-sm text-slate-400 ${labelCls}`}>Content</p>
+              {postTypes.map((cpt) => navButton(`/admin/content/${cpt.slug}`, cpt.pluralName, FileText))}
             </div>
           )}
 
           {visibleSystemNav.length > 0 && (
             <div className="space-y-1">
-              <p className="px-3.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                System
-              </p>
-              {visibleSystemNav.map((item) => {
-                const Icon = item.icon;
-                const isActive = currentPath === item.path;
-                return (
-                  <button
-                    key={item.path}
-                    type="button"
-                    onClick={() => {
-                      onNavigate(item.path);
-                      setSidebarOpen(false);
-                    }}
-                    className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition ${
-                      isActive
-                        ? 'text-white'
-                        : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/60'
-                    }`}
-                    style={
-                      isActive
-                        ? brandStyle(settings.primaryColor)
-                        : undefined
-                    }
-                  >
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
+              <p className={`px-3.5 text-sm text-slate-400 ${labelCls}`}>Site</p>
+              {visibleSystemNav.map((item) => navButton(item.path, item.label, item.icon))}
             </div>
           )}
         </nav>
 
-        <div className="p-3 border-t border-slate-800">
+        <div className="p-3 mx-3 border-t border-white/15">
           <a
             href="/"
             target="_blank"
             rel="noreferrer"
-            className="flex items-center justify-between px-3.5 py-2 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-100 hover:bg-slate-800/60 transition"
+            title={hideLabels ? 'View public site' : undefined}
+            className={`flex items-center justify-between gap-3 px-3.5 py-2.5 rounded text-sm font-medium text-slate-200 hover:text-slate-50 hover:bg-white/10 transition-colors ${hideLabels ? 'lg:justify-center lg:px-0' : ''}`}
           >
-            <span>View Public Site</span>
-            <ExternalLink className="w-3.5 h-3.5" />
+            <span className={labelCls}>View Public Site</span>
+            <ExternalLink className="w-4 h-4" aria-hidden="true" />
           </a>
         </div>
       </aside>
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Top Navigation Bar */}
-        <header className="h-16 px-4 sm:px-6 border-b border-slate-800 bg-slate-900/60 flex items-center justify-between gap-4">
+        {/* Top bar: translucent over the page. */}
+        <header className="sticky top-0 z-20 h-20 px-4 sm:px-8 flex items-center justify-between gap-4 bg-white/40 backdrop-blur-md">
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
-              className="lg:hidden p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+              className="lg:hidden p-2 rounded text-slate-300 hover:text-slate-50 hover:bg-slate-800"
               aria-label="Open sidebar"
             >
-              <Menu className="w-5 h-5" />
+              <Menu className="w-5 h-5" aria-hidden="true" />
             </button>
-            <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-sm">
+            <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-base">
               <span className="text-slate-400">{settings.brandName}</span>
-              <ChevronRight className="w-4 h-4 text-slate-600" />
-              <span className="font-semibold text-slate-100">{pageTitle}</span>
+              <ChevronRight className="w-4 h-4 text-slate-500" aria-hidden="true" />
+              <span className="font-bold text-slate-100">{pageTitle}</span>
             </nav>
           </div>
 
           <div className="flex items-center gap-3">
-            <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-800/70 border border-slate-700/60">
-              <Shield className="w-3.5 h-3.5 text-emerald-400" />
-              <span className="text-xs font-medium text-slate-200">{user.displayName}</span>
-              <span className="text-[11px] px-1.5 py-0.5 rounded bg-slate-700 text-slate-300">
-                {user.role}
-              </span>
+            <div className="hidden sm:flex items-center gap-2.5 pl-3.5 pr-1.5 py-1.5 rounded-full glass">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" aria-hidden="true" />
+              <span className="text-sm font-semibold text-slate-100">{user.displayName}</span>
+              <span className="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-200">{user.role}</span>
             </div>
             <button
               type="button"
               onClick={() => void onLogout()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-700/70 transition"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-semibold text-slate-100 bg-slate-800"
             >
-              <LogOut className="w-3.5 h-3.5" />
+              <LogOut className="w-4 h-4" aria-hidden="true" />
               <span>Sign Out</span>
             </button>
           </div>
         </header>
 
         {/* Page Body */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto">{children}</main>
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto">
+          {/* Keyed by route so each screen plays its entrance once. */}
+          <div key={currentPath} className="page-enter">
+            {children}
+          </div>
+        </main>
+
+        {onAdminColorChange && hasPermission('settings:manage') && (
+          <div ref={paletteRef} className="fixed bottom-6 right-6 z-30 flex flex-col items-end gap-3">
+            {paletteOpen && (
+              <div id="admin-palette" className="glass-strong rounded-3xl p-4">
+                <ColorPalette
+                  label="Admin colour"
+                  value={settings.adminColor ?? '#111113'}
+                  presets={ADMIN_PRESETS}
+                  allowMix
+                  onChange={onAdminColorChange}
+                />
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => setPaletteOpen((o) => !o)}
+              aria-label="Choose the admin colour"
+              aria-expanded={paletteOpen}
+              aria-controls="admin-palette"
+              className="w-12 h-12 rounded-full glass flex items-center justify-center text-slate-100"
+            >
+              <PaletteIcon className="w-5 h-5" aria-hidden="true" />
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

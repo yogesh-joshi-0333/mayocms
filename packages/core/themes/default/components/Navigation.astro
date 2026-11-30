@@ -7,18 +7,32 @@ interface Props {
 }
 
 const { links, currentPath } = Astro.props;
+const isActive = (href: string) => (href === '/' ? currentPath === '/' : currentPath.startsWith(href));
 ---
 
 <nav aria-label="Primary Navigation" class="ap-nav">
   {
-    links.map((link) => {
-      const isActive =
-        link.href === '/' ? currentPath === '/' : currentPath.startsWith(link.href);
-      return (
-        <a href={link.href} class={`ap-nav-link ${isActive ? 'ap-nav-link-active' : ''}`}>
+    links.map((link) =>
+      link.children?.length ? (
+        <div class="ap-nav-group">
+          <a href={link.href} class={`ap-nav-link ${isActive(link.href) ? 'ap-nav-link-active' : ''}`}>
+            {link.label} <span aria-hidden="true">▾</span>
+          </a>
+          <ul class="ap-subnav">
+            {link.children.map((child) => (
+              <li>
+                <a href={child.href} class={`ap-nav-link ${isActive(child.href) ? 'ap-nav-link-active' : ''}`}>
+                  {child.label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : (
+        <a href={link.href} class={`ap-nav-link ${isActive(link.href) ? 'ap-nav-link-active' : ''}`}>
           {link.label}
         </a>
-      );
-    })
+      )
+    )
   }
 </nav>

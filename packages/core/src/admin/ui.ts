@@ -1,0 +1,35 @@
+/**
+ * Admin primary buttons use the admin colour (Settings → Branding, or the palette button), which is
+ * separate from the public site colour. It can be one colour or a two-colour gradient.
+ */
+import { accentStyle } from '../shared/contrast';
+
+export const brandStyle = accentStyle;
+
+/** Preset admin colours: single colours and two-colour mixes. Each keeps 4.5:1 button text. */
+export const ADMIN_PRESETS: Array<{ label: string; value: string }> = [
+  { label: 'Graphite', value: '#111113' },
+  { label: 'Violet and teal', value: '#6d28d9,#0e7490' },
+  { label: 'Coral and gold', value: '#ff6b6b,#f2c14e' },
+  { label: 'Ocean', value: '#1d4ed8,#0e7490' },
+  { label: 'Forest', value: '#166534,#15803d' },
+  { label: 'Sunset', value: '#c2410c,#be123c' },
+  { label: 'Berry', value: '#be185d,#7e22ce' },
+  { label: 'Gold', value: '#e6b422' },
+  { label: 'Sky', value: '#4da3ff' },
+  { label: 'Mint', value: '#2dd4bf' },
+];
+
+/** Preset site colours: single colours, because themes use the site colour as one value. */
+export const SITE_PRESETS: Array<{ label: string; value: string }> = [
+  { label: 'Blue', value: '#2563eb' },
+  { label: 'Graphite', value: '#111113' },
+  { label: 'Violet', value: '#7c3aed' },
+  { label: 'Teal', value: '#0f766e' },
+  { label: 'Green', value: '#15803d' },
+  { label: 'Orange', value: '#c2410c' },
+  { label: 'Red', value: '#dc2626' },
+  { label: 'Pink', value: '#db2777' },
+  { label: 'Gold', value: '#b45309' },
+  { label: 'Slate', value: '#475569' },
+];

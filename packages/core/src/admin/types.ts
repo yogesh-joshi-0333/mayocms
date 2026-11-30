@@ -12,7 +12,10 @@ export interface SiteBrandingSettings {
   siteTitle: string;
   siteTagline: string;
   brandName: string;
+  /** Public site accent colour. */
   primaryColor: string;
+  /** Admin primary-button colour. */
+  adminColor?: string;
   logoUrl: string;
   postsPerPage?: number;
   blogPublic?: boolean;
@@ -48,7 +51,12 @@ export type CustomFieldType =
   | 'boolean'
   | 'date'
   | 'image'
-  | 'select';
+  | 'select'
+  | 'multiselect'
+  | 'relation'
+  | 'media'
+  | 'repeater'
+  | 'json';
 
 export interface CustomFieldDefinition {
   id: string;
@@ -76,6 +84,7 @@ export interface CustomPostType {
   supportsExcerpt: boolean;
   supportsCustomFields: boolean;
   fields: CustomFieldDefinition[];
+  postCount?: number;
 }
 
 export interface ContentPostItem {

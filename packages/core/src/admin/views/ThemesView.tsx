@@ -1,6 +1,6 @@
-import { brandStyle } from '../../shared/contrast';
+import { brandStyle } from '../ui';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { CheckCircle2, Loader2, Paintbrush, ShieldAlert, ShieldCheck, Trash2, Upload } from 'lucide-react';
+import { CheckCircle2, Loader2, Paintbrush, ShieldAlert, ShieldCheck, Trash2, Upload, Download } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
 
 interface SecurityReport {
@@ -140,16 +140,25 @@ export function ThemesView({ settings }: ThemesViewProps) {
           type="button"
           disabled={uploading}
           onClick={() => fileInputRef.current?.click()}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold text-white disabled:opacity-50 shrink-0"
-          style={brandStyle(settings.primaryColor)}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded text-sm font-semibold text-white disabled:opacity-50 shrink-0"
+          style={brandStyle(settings.adminColor)}
         >
           {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
           <span>{uploading ? 'Installing Theme...' : 'Upload Theme (.zip)'}</span>
         </button>
+        <a
+          href="/api/v1/themes/starter.zip?slug=my-theme"
+          download
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded text-sm font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 shrink-0"
+          title="A working starter theme with comments and a README. Edit it, zip it, upload it."
+        >
+          <Download className="w-4 h-4" aria-hidden="true" />
+          <span>Download starter theme</span>
+        </a>
       </div>
 
       {error && (
-        <div className="p-3.5 rounded-lg border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
+        <div className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
           {error}
         </div>
       )}
@@ -163,7 +172,7 @@ export function ThemesView({ settings }: ThemesViewProps) {
           {items.map((theme) => (
             <div
               key={theme.slug}
-              className={`rounded-2xl border p-5 flex flex-col justify-between gap-4 ${
+              className={`rounded-md border p-5 flex flex-col justify-between gap-4 ${
                 theme.isActive
                   ? 'border-emerald-500/50 bg-emerald-500/5'
                   : 'border-slate-800 bg-slate-900/70'
@@ -213,8 +222,8 @@ export function ThemesView({ settings }: ThemesViewProps) {
                   <button
                     type="button"
                     onClick={() => void handleActivate(theme.slug)}
-                    className="px-4 py-1.5 rounded-lg text-xs font-semibold text-white"
-                    style={brandStyle(settings.primaryColor)}
+                    className="px-4 py-1.5 rounded text-xs font-semibold text-white"
+                    style={brandStyle(settings.adminColor)}
                   >
                     Activate Theme
                   </button>
@@ -233,7 +242,7 @@ export function ThemesView({ settings }: ThemesViewProps) {
                   <button
                     type="button"
                     onClick={() => void handleDelete(theme.slug)}
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10"
+                    className="p-1.5 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10"
                     aria-label={`Delete ${theme.name}`}
                   >
                     <Trash2 className="w-4 h-4" />

@@ -17,7 +17,10 @@ import {
   getPostTypeBySlug,
   listPostTypes,
   registerPostType,
+  reorderCustomFields,
   SchemaError,
+  updateCustomField,
+  updatePostType,
 } from '../services/schema/schema-service.js';
 import { getSiteDir } from '../config/paths.js';
 
@@ -54,6 +57,36 @@ const CreateFieldSchema = z.object({
   defaultValue: z.string().optional(),
   sortOrder: z.number().int().min(0).optional(),
 });
+
+const UpdatePostTypeSchema = CreatePostTypeSchema.omit({ slug: true })
+  .extend({ description: z.string().trim().max(300).nullable().optional() })
+  .partial()
+  .strict();
+
+const UpdateFieldSchema = z
+  .object({
+    fieldLabel: z.string().trim().min(1).max(80),
+    isRequired: z.boolean(),
+    options: z.array(z.string().trim().min(1)),
+    defaultValue: z.string().nullable(),
+  })
+  .partial()
+  .strict();
+
+const ReorderFieldsSchema = z.object({ fieldIds: z.array(z.string().min(1)).max(500) });
+
+function validationError(res: Response, message: string, issues: z.core.$ZodIssue[]): void {
+  res.status(400).json({
+    success: false,
+    error: {
+      code: 'VALIDATION_ERROR',
+      message,
+      details: issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+      httpStatus: 400,
+    },
+    meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+  });
+}
 
 function getDbPath(): string {
   const baseDir = getSiteDir();
@@ -187,6 +220,51 @@ export function schemaRouter(): Router {
       }
     }
   );
+
+  /**
+   * PATCH /api/v1/schema/post-types/:id: edit names, description, archive and supports flags.
+   */
+  router.patch('/post-types/:id', requirePermission('schema:manage'), async (req: Request, res: Response, next: NextFunction) => {
+    const parsed = UpdatePostTypeSchema.safeParse(req.body);
+    if (!parsed.success) return validationError(res, 'Invalid post type update.', parsed.error.issues);
+    try {
+      const { db } = getDatabase(getDbPath());
+      const postType = await updatePostType(db, String(req.params.id), parsed.data);
+      res.status(200).json({ success: true, data: { postType }, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+    } catch (err) {
+      handleSchemaError(err, res, next);
+    }
+  });
+
+  /**
+   * PUT /api/v1/schema/post-types/:id/field-order  { fieldIds: [...] }
+   */
+  router.put('/post-types/:id/field-order', requirePermission('schema:manage'), async (req: Request, res: Response, next: NextFunction) => {
+    const parsed = ReorderFieldsSchema.safeParse(req.body);
+    if (!parsed.success) return validationError(res, 'Invalid field order.', parsed.error.issues);
+    try {
+      const { db } = getDatabase(getDbPath());
+      await reorderCustomFields(db, String(req.params.id), parsed.data.fieldIds);
+      res.status(200).json({ success: true, data: { fieldIds: parsed.data.fieldIds }, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+    } catch (err) {
+      handleSchemaError(err, res, next);
+    }
+  });
+
+  /**
+   * PATCH /api/v1/schema/fields/:fieldId: edit label, required, options, default.
+   */
+  router.patch('/fields/:fieldId', requirePermission('schema:manage'), async (req: Request, res: Response, next: NextFunction) => {
+    const parsed = UpdateFieldSchema.safeParse(req.body);
+    if (!parsed.success) return validationError(res, 'Invalid custom field update.', parsed.error.issues);
+    try {
+      const { db } = getDatabase(getDbPath());
+      const field = await updateCustomField(db, String(req.params.fieldId), parsed.data);
+      res.status(200).json({ success: true, data: { field }, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+    } catch (err) {
+      handleSchemaError(err, res, next);
+    }
+  });
 
   /**
    * POST /api/v1/schema/post-types/:id/fields

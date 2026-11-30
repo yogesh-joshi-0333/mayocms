@@ -36,7 +36,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
         heading: { levels: [1, 2, 3] },
       }),
       ImageExtension.configure({
-        HTMLAttributes: { class: 'rounded-lg max-w-full my-3' },
+        HTMLAttributes: { class: 'rounded max-w-full my-3' },
       }),
       Placeholder.configure({
         placeholder: 'Start writing your story or insert a custom block...',
@@ -127,11 +127,11 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
     `p-1.5 rounded-md text-xs transition ${
       active
         ? 'bg-blue-600 text-white'
-        : 'text-slate-300 hover:text-white hover:bg-slate-800'
+        : 'text-slate-300 hover:text-slate-50 hover:bg-slate-800'
     }`;
 
   return (
-    <div className="rounded-xl border border-slate-700 bg-slate-950 overflow-hidden">
+    <div className="rounded-md border border-slate-700 bg-slate-950 overflow-hidden">
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-1 p-2 border-b border-slate-800 bg-slate-900">
         <button
@@ -199,7 +199,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
         <button
           type="button"
           onClick={() => setMediaModalMode('image')}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-white hover:bg-slate-800"
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-slate-50 hover:bg-slate-800"
           title="Insert Image from Media Library"
         >
           <ImageIcon className="w-3.5 h-3.5" /> Image
@@ -207,7 +207,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
         <button
           type="button"
           onClick={handleInsertHero}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-white hover:bg-slate-800"
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-slate-50 hover:bg-slate-800"
           title="Insert Hero Block"
         >
           <LayoutTemplate className="w-3.5 h-3.5" /> Hero
@@ -215,7 +215,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
         <button
           type="button"
           onClick={handleInsertCallout}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-white hover:bg-slate-800"
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-slate-50 hover:bg-slate-800"
           title="Insert Callout Block"
         >
           <MessageSquareWarning className="w-3.5 h-3.5" /> Callout
@@ -223,7 +223,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
         <button
           type="button"
           onClick={() => setMediaModalMode('gallery')}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-white hover:bg-slate-800"
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-slate-50 hover:bg-slate-800"
           title="Insert Gallery Block"
         >
           <Images className="w-3.5 h-3.5" /> Gallery
@@ -240,7 +240,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
                 .run();
             }
           }}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-white hover:bg-slate-800"
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-slate-50 hover:bg-slate-800"
           title="Embed Form Block"
         >
           <ClipboardList className="w-3.5 h-3.5" /> Form

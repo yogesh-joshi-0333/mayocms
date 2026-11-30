@@ -25,6 +25,11 @@ const UpdateSettingsSchema = z.object({
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/, 'Primary color must be a valid hex color (e.g. #3b82f6)'),
   logoUrl: z.string().trim().max(500).optional().default(''),
+  /** Colour of the admin's primary buttons; separate from the public site's primaryColor. */
+  adminColor: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}(,#[0-9a-fA-F]{6})?$/, 'Admin color must be a hex color or two joined by a comma (e.g. #6d28d9,#0e7490)')
+    .optional(),
   postsPerPage: z.coerce.number().int().min(1).max(100).optional(),
   blogPublic: z.boolean().optional(),
   commentsEnabled: z.boolean().optional(),
@@ -74,6 +79,7 @@ export function settingsRouter(): Router {
         brandName: map.brand_name ?? map.site_title ?? 'mayo',
         primaryColor: map.primary_color ?? '#2563eb',
         logoUrl: map.logo_url ?? '',
+        adminColor: map.admin_color ?? '#111113',
         postsPerPage: Number.parseInt(map.posts_per_page ?? '10', 10) || 10,
         blogPublic: (map.blog_public ?? 'true') === 'true',
         commentsEnabled: (map.comments_enabled ?? 'true') === 'true',
@@ -117,6 +123,8 @@ export function settingsRouter(): Router {
       ['primary_color', data.primaryColor, true],
       ['logo_url', data.logoUrl, true],
     ];
+    // Public because the sign-in page (before login) uses it too.
+    if (data.adminColor !== undefined) pairs.push(['admin_color', data.adminColor, true]);
     if (data.postsPerPage !== undefined) pairs.push(['posts_per_page', String(data.postsPerPage), true]);
     if (data.blogPublic !== undefined) pairs.push(['blog_public', String(data.blogPublic), true]);
     if (data.commentsEnabled !== undefined) pairs.push(['comments_enabled', String(data.commentsEnabled), true]);

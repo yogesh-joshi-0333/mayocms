@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../styles/index.css';
+import { startLiquidSheen } from '../liquid';
 import { SetupWizard } from './SetupWizard';
 
 const rootElement = document.getElementById('root');
@@ -13,3 +14,5 @@ createRoot(rootElement).render(
     <SetupWizard />
   </StrictMode>
 );
+
+startLiquidSheen();

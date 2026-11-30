@@ -68,7 +68,7 @@ export function CommentsView() {
             key={tab}
             type="button"
             onClick={() => setFilter(tab)}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold capitalize transition ${
+            className={`px-3.5 py-1.5 rounded text-xs font-semibold capitalize transition ${
               filter === tab
                 ? 'bg-blue-600 text-white'
                 : 'bg-slate-900 text-slate-300 border border-slate-800 hover:bg-slate-800'
@@ -84,7 +84,7 @@ export function CommentsView() {
           <Loader2 className="w-6 h-6 animate-spin mr-2" /> Loading comments...
         </div>
       ) : items.length === 0 ? (
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-10 text-center text-slate-400 text-sm">
+        <div className="rounded-3xl glass p-10 text-center text-slate-400 text-sm">
           No comments in this view.
         </div>
       ) : (
@@ -92,7 +92,7 @@ export function CommentsView() {
           {items.map((c) => (
             <div
               key={c.id}
-              className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4"
+              className="rounded-3xl glass p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4"
             >
               <div className="space-y-1">
                 <div className="flex items-center gap-2 flex-wrap">
@@ -114,7 +114,7 @@ export function CommentsView() {
                   <button
                     type="button"
                     onClick={() => void handleModerate(c.id, 'approved')}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25 text-xs font-medium"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25 text-xs font-medium"
                   >
                     <Check className="w-3.5 h-3.5" /> Approve
                   </button>
@@ -123,7 +123,7 @@ export function CommentsView() {
                   <button
                     type="button"
                     onClick={() => void handleModerate(c.id, 'spam')}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500/15 text-amber-300 hover:bg-amber-500/25 text-xs font-medium"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-amber-500/15 text-amber-300 hover:bg-amber-500/25 text-xs font-medium"
                   >
                     <ShieldAlert className="w-3.5 h-3.5" /> Spam
                   </button>
@@ -131,7 +131,7 @@ export function CommentsView() {
                 <button
                   type="button"
                   onClick={() => void handleDelete(c.id)}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10"
+                  className="p-1.5 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10"
                   aria-label="Delete comment"
                 >
                   <Trash2 className="w-4 h-4" />

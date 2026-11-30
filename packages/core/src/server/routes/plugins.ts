@@ -5,6 +5,7 @@
  * Related: TASK-602
  */
 
+import { starterZip } from '../services/starters/starter-files.js';
 import { existsSync, watch } from 'node:fs';
 import { join } from 'node:path';
 import { Router, type NextFunction, type Request, type Response } from 'express';
@@ -153,6 +154,16 @@ export function pluginsRouter(): Router {
   /**
    * GET /api/v1/plugins
    */
+
+  /** GET starter.zip?slug=my-starter — a working starter to build your own from. */
+  router.get('/starter.zip', requirePermission('plugins:manage'), (req: Request, res: Response) => {
+    const raw = String(req.query.slug ?? 'my-plugin').toLowerCase();
+    const slug = /^[a-z0-9-]{2,60}$/.test(raw) ? raw : 'my-plugin';
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${slug}.zip"`);
+    res.status(200).send(starterZip('plugin', slug));
+  });
+
   router.get('/', requirePermission('plugins:manage'), async (_req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const items = (await syncPluginsWithDatabase(db, getBaseDir())).map((p) => ({

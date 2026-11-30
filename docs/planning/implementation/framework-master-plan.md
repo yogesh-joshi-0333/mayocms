@@ -56,6 +56,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | C22 | Scheduled publishing | — | ✅ |
 | C23 | Import from WordPress (WXR + Gutenberg blocks) | — | ✅ |
 | C24 | Export (site → WXR/JSON) | P2 | ❌ |
+| C26 | Owner feedback round 1: starter theme/plugin ZIP download; menus with submenus, drag order and page/post links; post types and fields editable/reorderable with every field type in the editor; monochrome liquid-glass admin with collapsible sidebar; separate site and admin colours (admin supports gradients) | P1 | ✅ |
 | C25 | Accessibility audit of admin + default theme (WCAG 2.2 AA) | P1 | ✅ (axe WCAG 2.2 AA scan of 18 public/admin pages: 24 → 0 violations; brand-colour contrast helpers; manual keyboard/screen-reader review still recommended) |
 
 ## C. Framework and developer features

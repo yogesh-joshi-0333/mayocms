@@ -28,6 +28,15 @@ body {
 .ap-nav { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
 .ap-nav-link { color: #475569; text-decoration: none; font-size: 0.9rem; font-weight: 500; }
 .ap-nav-link:hover, .ap-nav-link-active { color: var(--mayo-accent-text, var(--accent)); }
+.ap-nav-group { position: relative; }
+.ap-subnav {
+  display: none; position: absolute; top: 100%; left: -0.75rem; z-index: 20; min-width: 12rem;
+  margin: 0; padding: 0.5rem 0.75rem; list-style: none; background: #ffffff;
+  border: 1px solid #e2e8f0; border-radius: 8px; box-shadow: 0 8px 24px rgb(15 23 42 / 0.12);
+}
+.ap-subnav li { padding: 0.3rem 0; }
+/* Opens on hover and on keyboard focus, so submenu links stay reachable with Tab. */
+.ap-nav-group:hover .ap-subnav, .ap-nav-group:focus-within .ap-subnav { display: block; }
 main.ap-main { flex: 1; padding: 2.5rem 0; }
 .ap-card {
   background: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 1.5rem;

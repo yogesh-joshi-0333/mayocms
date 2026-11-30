@@ -7,12 +7,13 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { asc, eq } from 'drizzle-orm';
+import { asc, count, eq } from 'drizzle-orm';
 import type { MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import {
   customFieldDefinitions,
   customPostTypes,
+  posts,
   type CustomFieldDefinitionRow,
   type CustomPostTypeRow,
 } from '../../db/schema.js';
@@ -21,6 +22,8 @@ export type FieldType = CustomFieldDefinitionRow['fieldType'];
 
 export interface CustomPostTypeWithFields extends CustomPostTypeRow {
   fields: CustomFieldDefinitionRow[];
+  /** Number of posts of this type (any status); present on list results. */
+  postCount?: number;
 }
 
 export class SchemaError extends Error {
@@ -72,9 +75,15 @@ export async function listPostTypes(db: MayoDB): Promise<CustomPostTypeWithField
     fieldsByType.set(field.postTypeId, list);
   }
 
+  const counts = await execAll(
+    db.select({ slug: posts.postTypeSlug, n: count() }).from(posts).groupBy(posts.postTypeSlug)
+  );
+  const countBySlug = new Map(counts.map((c) => [c.slug, Number(c.n)]));
+
   return types.map((t) => ({
     ...t,
     fields: fieldsByType.get(t.id) ?? [],
+    postCount: countBySlug.get(t.slug) ?? 0,
   }));
 }
 
@@ -205,7 +214,7 @@ export async function addCustomField(
 
   const id = randomUUID();
   const optionsJson =
-    (input.fieldType === 'select' || input.fieldType === 'multiselect' || input.fieldType === 'relation') &&
+    ['select', 'multiselect', 'relation', 'repeater'].includes(input.fieldType) &&
     input.options
       ? JSON.stringify(input.options)
       : null;
@@ -237,4 +246,59 @@ export async function deleteCustomField(db: MayoDB, fieldId: string): Promise<vo
     throw new SchemaError('FIELD_NOT_FOUND', 'Custom field definition not found.', 404);
   }
   await execRun(db.delete(customFieldDefinitions).where(eq(customFieldDefinitions.id, fieldId)));
+}
+
+export type PostTypeUpdate = Partial<{
+  singularName: string;
+  pluralName: string;
+  description: string | null;
+  icon: string;
+  hasArchive: boolean;
+  menuPosition: number;
+  supportsEditor: boolean;
+  supportsThumbnail: boolean;
+  supportsExcerpt: boolean;
+  supportsCustomFields: boolean;
+}>;
+
+/** Updates a post type's settings. The slug never changes because content and URLs depend on it. */
+export async function updatePostType(db: MayoDB, id: string, patch: PostTypeUpdate): Promise<CustomPostTypeWithFields> {
+  const existing = await execGet(db.select().from(customPostTypes).where(eq(customPostTypes.id, id)));
+  if (!existing) throw new SchemaError('POST_TYPE_NOT_FOUND', 'Post type not found.', 404);
+  if (Object.keys(patch).length > 0) {
+    await execRun(db.update(customPostTypes).set(patch).where(eq(customPostTypes.id, id)));
+  }
+  return (await getPostTypeBySlug(db, existing.slug))!;
+}
+
+/**
+ * Updates a field's label, required flag, options or default. Key and type stay fixed:
+ * changing them would orphan or invalidate values already saved on posts.
+ */
+export async function updateCustomField(
+  db: MayoDB,
+  fieldId: string,
+  patch: Partial<{ fieldLabel: string; isRequired: boolean; options: string[]; defaultValue: string | null }>
+): Promise<CustomFieldDefinitionRow> {
+  const existing = await execGet(db.select().from(customFieldDefinitions).where(eq(customFieldDefinitions.id, fieldId)));
+  if (!existing) throw new SchemaError('FIELD_NOT_FOUND', 'Custom field definition not found.', 404);
+  const { options, ...rest } = patch;
+  const set: Partial<CustomFieldDefinitionRow> = { ...rest };
+  if (options) set.optionsJson = JSON.stringify(options);
+  if (Object.keys(set).length > 0) {
+    await execRun(db.update(customFieldDefinitions).set(set).where(eq(customFieldDefinitions.id, fieldId)));
+  }
+  return (await execGet(db.select().from(customFieldDefinitions).where(eq(customFieldDefinitions.id, fieldId))))!;
+}
+
+/** Sets the field order of a post type. `fieldIds` must list exactly that post type's fields. */
+export async function reorderCustomFields(db: MayoDB, postTypeId: string, fieldIds: string[]): Promise<void> {
+  const fields = await execAll(db.select().from(customFieldDefinitions).where(eq(customFieldDefinitions.postTypeId, postTypeId)));
+  const known = new Set(fields.map((f) => f.id));
+  if (fieldIds.length !== known.size || new Set(fieldIds).size !== known.size || !fieldIds.every((id) => known.has(id))) {
+    throw new SchemaError('INVALID_FIELD_ORDER', 'The order must list every field of this post type exactly once.', 400);
+  }
+  for (const [i, id] of fieldIds.entries()) {
+    await execRun(db.update(customFieldDefinitions).set({ sortOrder: i }).where(eq(customFieldDefinitions.id, id)));
+  }
 }

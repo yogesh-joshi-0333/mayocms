@@ -21,7 +21,7 @@ export function StepDatabase({ formData, onChange }: StepDatabaseProps) {
         <button
           type="button"
           onClick={() => onChange({ databaseType: 'sqlite' })}
-          className={`w-full text-left p-4 rounded-xl border transition flex items-start justify-between ${
+          className={`w-full text-left p-4 rounded-md border transition flex items-start justify-between ${
             formData.databaseType === 'sqlite'
               ? 'border-blue-500 bg-blue-500/10'
               : 'border-slate-800 bg-slate-900/70 hover:border-slate-700'
@@ -30,7 +30,7 @@ export function StepDatabase({ formData, onChange }: StepDatabaseProps) {
           <div>
             <div className="flex items-center gap-2">
               <span className="font-medium text-slate-100">Embedded SQLite (WAL Mode)</span>
-              <span className="text-[11px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400">
+              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400">
                 Recommended • Zero Config
               </span>
             </div>
@@ -46,7 +46,7 @@ export function StepDatabase({ formData, onChange }: StepDatabaseProps) {
           )}
         </button>
 
-        <div className="p-4 rounded-xl border border-slate-800/70 bg-slate-900/30 opacity-60 cursor-not-allowed">
+        <div className="p-4 rounded-md border border-slate-800/70 bg-slate-900/30 opacity-60 cursor-not-allowed">
           <div className="flex items-center gap-2">
             <span className="font-medium text-slate-300">PostgreSQL / MySQL</span>
             <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">

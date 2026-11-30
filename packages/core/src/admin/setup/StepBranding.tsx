@@ -30,7 +30,7 @@ export function StepBranding({ formData, onChange, errors }: StepBrandingProps) 
             onChange={(e) => onChange({ brandName: e.target.value })}
             placeholder={formData.siteTitle || 'My CMS'}
             maxLength={100}
-            className="w-full px-3.5 py-2.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-full px-3.5 py-2.5 rounded bg-slate-900 border border-slate-700 text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
         </div>
 
@@ -53,7 +53,7 @@ export function StepBranding({ formData, onChange, errors }: StepBrandingProps) 
                 value={formData.primaryColor}
                 onChange={(e) => onChange({ primaryColor: e.target.value })}
                 placeholder="#2563eb"
-                className="flex-1 px-3.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 font-mono text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="flex-1 px-3.5 py-2 rounded bg-slate-900 border border-slate-700 text-slate-100 font-mono text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
             {errors.primaryColor && (
@@ -71,20 +71,20 @@ export function StepBranding({ formData, onChange, errors }: StepBrandingProps) 
               value={formData.logoUrl}
               onChange={(e) => onChange({ logoUrl: e.target.value })}
               placeholder="https://example.com/logo.svg"
-              className="w-full px-3.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100 placeholder-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full px-3.5 py-2 rounded bg-slate-900 border border-slate-700 text-slate-100 placeholder-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
         </div>
 
-        <div className="p-4 rounded-xl border border-slate-800 bg-slate-900/60 flex items-center justify-between">
+        <div className="p-4 rounded-3xl glass flex items-center justify-between">
           <div>
-            <p className="text-xs uppercase tracking-wider text-slate-400">Preview</p>
+            <p className="text-xs text-slate-400">Preview</p>
             <p className="text-sm font-semibold text-slate-100 mt-0.5">
               {formData.brandName || formData.siteTitle || 'Site Admin'}
             </p>
           </div>
           <span
-            className="px-3 py-1.5 rounded-lg text-xs font-semibold text-white"
+            className="px-3 py-1.5 rounded text-xs font-semibold text-white"
             style={{ backgroundColor: /^#[0-9a-fA-F]{6}$/.test(formData.primaryColor) ? formData.primaryColor : '#3b82f6' }}
           >
             Primary Button

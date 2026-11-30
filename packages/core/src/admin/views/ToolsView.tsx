@@ -1,4 +1,4 @@
-import { brandStyle } from '../../shared/contrast';
+import { brandStyle } from '../ui';
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Bot, Database, Download, Loader2, RotateCcw, Search, Trash2, Upload, Wrench } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
@@ -147,7 +147,7 @@ export function ToolsView({ settings }: ToolsViewProps) {
         </p>
       </div>
 
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 space-y-4">
+      <div className="rounded-3xl glass p-6 space-y-4">
         <h2 className="text-base font-bold text-slate-100">Export Site Content (JSON)</h2>
         <p className="text-sm text-slate-400">
           Download a portable JSON backup containing all published & draft posts, custom fields,
@@ -156,14 +156,14 @@ export function ToolsView({ settings }: ToolsViewProps) {
         <a
           href="/api/v1/tools/export"
           download="mayo-export.json"
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold text-white"
-          style={brandStyle(settings.primaryColor)}
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded text-sm font-semibold text-white"
+          style={brandStyle(settings.adminColor)}
         >
           <Download className="w-4 h-4" /> Download Export File
         </a>
       </div>
 
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 space-y-4">
+      <div className="rounded-3xl glass p-6 space-y-4">
         <div className="flex items-center justify-between gap-4 flex-wrap">
           <div>
             <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
@@ -177,7 +177,7 @@ export function ToolsView({ settings }: ToolsViewProps) {
             type="button"
             disabled={backupsLoading}
             onClick={() => void handleCreateBackup()}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-50"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded text-sm font-semibold text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-50"
           >
             {backupsLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Database className="w-4 h-4" />}
             Create Backup Now
@@ -185,12 +185,12 @@ export function ToolsView({ settings }: ToolsViewProps) {
         </div>
 
         {backupMessage && (
-          <div className="p-3 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">
+          <div className="p-3 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">
             {backupMessage}
           </div>
         )}
         {backupError && (
-          <div className="p-3 rounded-lg border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
+          <div className="p-3 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
             {backupError}
           </div>
         )}
@@ -198,7 +198,7 @@ export function ToolsView({ settings }: ToolsViewProps) {
         {backups.length === 0 ? (
           <p className="text-xs text-slate-400">No backups recorded yet.</p>
         ) : (
-          <div className="divide-y divide-slate-800 rounded-xl border border-slate-800 overflow-hidden">
+          <div className="divide-y divide-slate-800 rounded-md border border-slate-800 overflow-hidden">
             {backups.map((b) => (
               <div key={b.fileName} className="flex items-center justify-between gap-3 px-4 py-3 bg-slate-950/60 text-xs">
                 <div>
@@ -238,14 +238,14 @@ export function ToolsView({ settings }: ToolsViewProps) {
         )}
       </div>
 
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 space-y-4">
+      <div className="rounded-3xl glass p-6 space-y-4">
         <h2 className="text-base font-bold text-slate-100">Import Content (WordPress WXR / JSON)</h2>
         <p className="text-sm text-slate-400">
           Upload a WordPress eXtended RSS (<code>.xml</code>) export or an Mayo{' '}
           <code>.json</code> backup to import posts, pages, categories, and tags.
         </p>
 
-        <label className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 cursor-pointer">
+        <label className="inline-flex items-center gap-2 px-5 py-2.5 rounded text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 cursor-pointer">
           {importing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
           <span>{importing ? 'Importing...' : 'Choose WXR (.xml) or JSON File'}</span>
           <input
@@ -258,13 +258,13 @@ export function ToolsView({ settings }: ToolsViewProps) {
         </label>
 
         {importError && (
-          <div className="p-3 rounded-lg border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
+          <div className="p-3 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
             {importError}
           </div>
         )}
 
         {importReport && (
-          <div className="p-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-sm text-emerald-200 space-y-1">
+          <div className="p-4 rounded-md border border-emerald-500/30 bg-emerald-500/10 text-sm text-emerald-200 space-y-1">
             <p className="font-semibold">Import completed:</p>
             <p>
               Posts: {importReport.importedPosts} · Pages: {importReport.importedPages} · Terms:{' '}
@@ -280,7 +280,7 @@ export function ToolsView({ settings }: ToolsViewProps) {
       </div>
 
       {/* Built-in MCP Server for AI Agents */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 space-y-4">
+      <div className="rounded-3xl glass p-6 space-y-4">
         <div className="flex items-center justify-between gap-4">
           <div>
             <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
@@ -309,13 +309,13 @@ export function ToolsView({ settings }: ToolsViewProps) {
                 setMcpLoading(false);
               }
             }}
-            className="px-4 py-2 rounded-lg text-xs font-semibold text-white bg-purple-600 hover:bg-purple-500 disabled:opacity-50 shrink-0"
+            className="px-4 py-2 rounded text-xs font-semibold text-white bg-purple-600 hover:bg-purple-500 disabled:opacity-50 shrink-0"
           >
             {mcpLoading ? 'Testing...' : 'Test MCP Tools'}
           </button>
         </div>
 
-        <pre className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-xs text-slate-300 overflow-x-auto font-mono">
+        <pre className="p-3 rounded-md bg-slate-950 border border-slate-800 text-xs text-slate-300 overflow-x-auto font-mono">
 {`Endpoint: ${typeof window !== 'undefined' ? window.location.origin : ''}/api/v1/mcp
 Auth:     Authorization: Basic base64("username:app_password_token")`}
         </pre>
@@ -325,7 +325,7 @@ Auth:     Authorization: Basic base64("username:app_password_token")`}
             {mcpTools.map((t) => (
               <div
                 key={t.name}
-                className="p-2.5 rounded-lg bg-slate-950/70 border border-slate-800 text-xs"
+                className="p-2.5 rounded bg-slate-950/70 border border-slate-800 text-xs"
               >
                 <p className="font-mono font-semibold text-purple-300">{t.name}</p>
                 <p className="text-slate-400 mt-0.5">{t.description}</p>
@@ -336,7 +336,7 @@ Auth:     Authorization: Basic base64("username:app_password_token")`}
       </div>
 
       {/* SQLite FTS5 Full-Text Search Inspector */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 space-y-4">
+      <div className="rounded-3xl glass p-6 space-y-4">
         <div>
           <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
             <Search className="w-4 h-4 text-sky-400" /> Full-Text Search (SQLite FTS5)
@@ -376,12 +376,12 @@ Auth:     Authorization: Basic base64("username:app_password_token")`}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search published content..."
-            className="flex-1 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+            className="flex-1 px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
           />
           <button
             type="submit"
             disabled={searching}
-            className="px-4 py-2 rounded-lg text-sm font-semibold text-white bg-sky-700 hover:bg-sky-800 disabled:opacity-50"
+            className="px-4 py-2 rounded text-sm font-semibold text-white bg-sky-700 hover:bg-sky-800 disabled:opacity-50"
           >
             {searching ? 'Searching...' : 'Search'}
           </button>
@@ -392,7 +392,7 @@ Auth:     Authorization: Basic base64("username:app_password_token")`}
             {searchResults.map((hit) => (
               <div
                 key={hit.id}
-                className="p-3 rounded-lg bg-slate-950/70 border border-slate-800 text-xs"
+                className="p-3 rounded bg-slate-950/70 border border-slate-800 text-xs"
               >
                 <p className="font-semibold text-slate-100">
                   {hit.title}{' '}
