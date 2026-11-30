@@ -9,6 +9,7 @@ import { lookup as dnsLookup } from 'node:dns/promises';
 import net from 'node:net';
 import { desc, eq } from 'drizzle-orm';
 import type { MayoDB } from '../../db/client.js';
+import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import { webhookDeliveries, webhooks } from '../../db/schema.js';
 import { enqueueJob } from '../jobs/job-queue.js';
 import { pluginEngine } from '../plugins/plugin-engine.js';
@@ -161,7 +162,7 @@ export async function createWebhook(
   const id = randomUUID();
   const secret = input.secret?.trim() || randomBytes(24).toString('hex');
 
-  db.insert(webhooks)
+  await execRun(db.insert(webhooks)
     .values({
       id,
       name: input.name.trim(),
@@ -171,15 +172,14 @@ export async function createWebhook(
       isActive: input.isActive ?? true,
       createdAt: nowIso,
       updatedAt: nowIso,
-    })
-    .run();
+    }));
 
-  const row = db.select().from(webhooks).where(eq(webhooks.id, id)).get()!;
+  const row = (await execGet(db.select().from(webhooks).where(eq(webhooks.id, id))))!;
   return { webhook: toWebhookDTO(row), secret };
 }
 
-export function listWebhooks(db: MayoDB): WebhookDTO[] {
-  return db.select().from(webhooks).orderBy(desc(webhooks.createdAt)).all().map(toWebhookDTO);
+export async function listWebhooks(db: MayoDB): Promise<WebhookDTO[]> {
+  return (await execAll(db.select().from(webhooks).orderBy(desc(webhooks.createdAt)))).map(toWebhookDTO);
 }
 
 export async function updateWebhook(
@@ -193,7 +193,7 @@ export async function updateWebhook(
   },
   urlOptions?: { allowPrivate?: boolean }
 ): Promise<WebhookDTO> {
-  const existing = db.select().from(webhooks).where(eq(webhooks.id, id)).get();
+  const existing = await execGet(db.select().from(webhooks).where(eq(webhooks.id, id)));
   if (!existing) {
     throw new WebhookError('WEBHOOK_NOT_FOUND', 'Webhook not found.', 404);
   }
@@ -201,7 +201,7 @@ export async function updateWebhook(
     await validateWebhookUrl(input.url, urlOptions);
   }
 
-  db.update(webhooks)
+  await execRun(db.update(webhooks)
     .set({
       name: input.name !== undefined ? input.name.trim() : existing.name,
       url: input.url !== undefined ? input.url.trim() : existing.url,
@@ -209,41 +209,39 @@ export async function updateWebhook(
       isActive: input.isActive !== undefined ? input.isActive : existing.isActive,
       updatedAt: new Date().toISOString(),
     })
-    .where(eq(webhooks.id, id))
-    .run();
+    .where(eq(webhooks.id, id)));
 
-  const updated = db.select().from(webhooks).where(eq(webhooks.id, id)).get()!;
+  const updated = (await execGet(db.select().from(webhooks).where(eq(webhooks.id, id))))!;
   return toWebhookDTO(updated);
 }
 
-export function deleteWebhook(db: MayoDB, id: string): void {
-  const existing = db.select().from(webhooks).where(eq(webhooks.id, id)).get();
+export async function deleteWebhook(db: MayoDB, id: string): Promise<void> {
+  const existing = await execGet(db.select().from(webhooks).where(eq(webhooks.id, id)));
   if (!existing) {
     throw new WebhookError('WEBHOOK_NOT_FOUND', 'Webhook not found.', 404);
   }
-  db.delete(webhooks).where(eq(webhooks.id, id)).run();
+  await execRun(db.delete(webhooks).where(eq(webhooks.id, id)));
 }
 
-export function listWebhookDeliveries(db: MayoDB, webhookId: string): WebhookDeliveryDTO[] {
-  return db
+export async function listWebhookDeliveries(db: MayoDB, webhookId: string): Promise<WebhookDeliveryDTO[]> {
+  return (await execAll(db
     .select()
     .from(webhookDeliveries)
     .where(eq(webhookDeliveries.webhookId, webhookId))
     .orderBy(desc(webhookDeliveries.createdAt))
-    .limit(50)
-    .all()
+    .limit(50)))
     .map(toDeliveryDTO);
 }
 
-export function dispatchWebhookEvent(
+export async function dispatchWebhookEvent(
   db: MayoDB,
   event: string,
   payload: unknown,
   targetWebhookId?: string
-): string[] {
+): Promise<string[]> {
   const activeHooks = targetWebhookId
-    ? db.select().from(webhooks).where(eq(webhooks.id, targetWebhookId)).all()
-    : db.select().from(webhooks).where(eq(webhooks.isActive, true)).all();
+    ? await execAll(db.select().from(webhooks).where(eq(webhooks.id, targetWebhookId)))
+    : await execAll(db.select().from(webhooks).where(eq(webhooks.isActive, true)));
   const deliveryIds: string[] = [];
   const nowIso = new Date().toISOString();
 
@@ -259,7 +257,7 @@ export function dispatchWebhookEvent(
     }
 
     const deliveryId = randomUUID();
-    db.insert(webhookDeliveries)
+    await execRun(db.insert(webhookDeliveries)
       .values({
         id: deliveryId,
         webhookId: hook.id,
@@ -268,10 +266,9 @@ export function dispatchWebhookEvent(
         status: 'pending',
         attempts: 0,
         createdAt: nowIso,
-      })
-      .run();
+      }));
 
-    enqueueJob(db, {
+    await enqueueJob(db, {
       type: 'webhook:deliver',
       payload: { deliveryId },
       maxAttempts: 3,
@@ -287,16 +284,15 @@ export async function deliverWebhookJob(
   deliveryId: string,
   options: { fetchFn?: typeof fetch; allowPrivate?: boolean } = {}
 ): Promise<WebhookDeliveryDTO> {
-  const delivery = db
+  const delivery = await execGet(db
     .select()
     .from(webhookDeliveries)
-    .where(eq(webhookDeliveries.id, deliveryId))
-    .get();
+    .where(eq(webhookDeliveries.id, deliveryId)));
   if (!delivery) {
     throw new WebhookError('DELIVERY_NOT_FOUND', `Webhook delivery '${deliveryId}' not found.`, 404);
   }
 
-  const hook = db.select().from(webhooks).where(eq(webhooks.id, delivery.webhookId)).get();
+  const hook = await execGet(db.select().from(webhooks).where(eq(webhooks.id, delivery.webhookId)));
   if (!hook) {
     throw new WebhookError('WEBHOOK_NOT_FOUND', 'Parent webhook not found.', 404);
   }
@@ -328,7 +324,7 @@ export async function deliverWebhookJob(
     const nowIso = new Date().toISOString();
     const ok = res.status >= 200 && res.status < 300;
 
-    db.update(webhookDeliveries)
+    await execRun(db.update(webhookDeliveries)
       .set({
         status: ok ? 'success' : 'failed',
         responseStatus: res.status,
@@ -336,30 +332,27 @@ export async function deliverWebhookJob(
         attempts,
         deliveredAt: ok ? nowIso : null,
       })
-      .where(eq(webhookDeliveries.id, delivery.id))
-      .run();
+      .where(eq(webhookDeliveries.id, delivery.id)));
 
     if (!ok) {
       throw new Error(`Webhook endpoint returned HTTP ${res.status}`);
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    db.update(webhookDeliveries)
+    await execRun(db.update(webhookDeliveries)
       .set({
         status: 'failed',
         responseBody: msg.slice(0, 1000),
         attempts,
       })
-      .where(eq(webhookDeliveries.id, delivery.id))
-      .run();
+      .where(eq(webhookDeliveries.id, delivery.id)));
     throw err;
   }
 
-  const updated = db
+  const updated = (await execGet(db
     .select()
     .from(webhookDeliveries)
-    .where(eq(webhookDeliveries.id, delivery.id))
-    .get()!;
+    .where(eq(webhookDeliveries.id, delivery.id))))!;
   return toDeliveryDTO(updated);
 }
 
@@ -381,10 +374,10 @@ export function registerWebhookEventBridge(getDb: () => MayoDB): void {
   ];
 
   for (const eventName of bridgedEvents) {
-    pluginEngine.hooks.on(eventName, (payload) => {
+    pluginEngine.hooks.on(eventName, async (payload) => {
       try {
         const db = getDb();
-        dispatchWebhookEvent(db, eventName, payload);
+        await dispatchWebhookEvent(db, eventName, payload);
       } catch {
         // Ignore if DB is not initialized yet
       }

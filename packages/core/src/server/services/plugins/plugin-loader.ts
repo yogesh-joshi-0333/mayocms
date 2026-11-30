@@ -16,6 +16,7 @@ import { Router } from 'express';
 import { eq, or } from 'drizzle-orm';
 import { z } from 'zod';
 import type { MayoDB } from '../../db/client.js';
+import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import { getSiteDir, PACKAGE_DIR } from '../../config/paths.js';
 import { plugins, posts, siteSettings } from '../../db/schema.js';
 import { validateManifestPermissions } from './plugin-permissions.js';
@@ -119,10 +120,10 @@ export function getCustomPluginsDir(
   return join(baseDir, 'plugins');
 }
 
-export function syncPluginsWithDatabase(
+export async function syncPluginsWithDatabase(
   db: MayoDB,
   baseDir: string = getSiteDir()
-): DiscoveredPlugin[] {
+): Promise<DiscoveredPlugin[]> {
   const builtin = scanDirectoryForManifests(getBuiltinPluginsDir(), true);
   const custom = scanDirectoryForManifests(getCustomPluginsDir(baseDir), false);
 
@@ -135,9 +136,9 @@ export function syncPluginsWithDatabase(
   const result: DiscoveredPlugin[] = [];
 
   for (const item of bySlug.values()) {
-    const existing = db.select().from(plugins).where(eq(plugins.slug, item.manifest.slug)).get();
+    const existing = await execGet(db.select().from(plugins).where(eq(plugins.slug, item.manifest.slug)));
     if (!existing) {
-      db.insert(plugins)
+      await execRun(db.insert(plugins)
         .values({
           slug: item.manifest.slug,
           name: item.manifest.name,
@@ -145,11 +146,10 @@ export function syncPluginsWithDatabase(
           isActive: item.manifest.defaultActive,
           configJson: JSON.stringify({}),
           installedAt: nowIso,
-        })
-        .run();
+        }));
     }
 
-    const record = db.select().from(plugins).where(eq(plugins.slug, item.manifest.slug)).get()!;
+    const record = (await execGet(db.select().from(plugins).where(eq(plugins.slug, item.manifest.slug))))!;
     const security: SecurityScanReport = item.isBuiltin
       ? { status: 'safe', scannedFiles: 1, findings: [] }
       : scanPackageSecurity(item.directory, 'plugin');
@@ -164,11 +164,11 @@ export function syncPluginsWithDatabase(
   return result;
 }
 
-export function installPluginFromZip(
+export async function installPluginFromZip(
   db: MayoDB,
   zipBuffer: Buffer,
   baseDir: string = getSiteDir()
-): DiscoveredPlugin {
+): Promise<DiscoveredPlugin> {
   const customDir = getCustomPluginsDir(baseDir);
   mkdirSync(customDir, { recursive: true });
 
@@ -226,7 +226,7 @@ export function installPluginFromZip(
   }
 
   const nowIso = new Date().toISOString();
-  db.insert(plugins)
+  await execRun(db.insert(plugins)
     .values({
       slug: parsedManifest!.slug,
       name: parsedManifest!.name,
@@ -243,10 +243,9 @@ export function installPluginFromZip(
         version: parsedManifest!.version,
         isActive: false,
       },
-    })
-    .run();
+    }));
 
-  const record = db.select().from(plugins).where(eq(plugins.slug, parsedManifest!.slug)).get()!;
+  const record = (await execGet(db.select().from(plugins).where(eq(plugins.slug, parsedManifest!.slug))))!;
   return {
     manifest: parsedManifest!,
     directory: targetDir,
@@ -257,11 +256,11 @@ export function installPluginFromZip(
   };
 }
 
-export function deleteCustomPlugin(
+export async function deleteCustomPlugin(
   db: MayoDB,
   slug: string,
   baseDir: string = getSiteDir()
-): void {
+): Promise<void> {
   const pluginDir = resolve(getCustomPluginsDir(baseDir), slug);
   if (!existsSync(pluginDir)) {
     throw new PluginError(
@@ -271,7 +270,7 @@ export function deleteCustomPlugin(
     );
   }
   rmSync(pluginDir, { recursive: true, force: true });
-  db.delete(plugins).where(eq(plugins.slug, slug)).run();
+  await execRun(db.delete(plugins).where(eq(plugins.slug, slug)));
 }
 
 export function getPluginProcessPid(slug: string): number | undefined {
@@ -357,14 +356,14 @@ export async function activatePluginRuntime(
           if (method === 'posts.list') {
             if (!grantedSet.has('posts:read:all')) requirePerm('posts:read');
             const rows = grantedSet.has('posts:read:all')
-              ? db.select({ id: posts.id, title: posts.title, slug: posts.slug, status: posts.status }).from(posts).limit(50).all()
-              : db.select({ id: posts.id, title: posts.title, slug: posts.slug, status: posts.status }).from(posts).where(eq(posts.status, 'published')).limit(50).all();
+              ? await execAll(db.select({ id: posts.id, title: posts.title, slug: posts.slug, status: posts.status }).from(posts).limit(50))
+              : await execAll(db.select({ id: posts.id, title: posts.title, slug: posts.slug, status: posts.status }).from(posts).where(eq(posts.status, 'published')).limit(50));
             return rows;
           }
           if (method === 'posts.get') {
             if (!grantedSet.has('posts:read:all')) requirePerm('posts:read');
             const idOrSlug = String(args.idOrSlug ?? '');
-            const row = db.select().from(posts).where(or(eq(posts.id, idOrSlug), eq(posts.slug, idOrSlug))).get();
+            const row = await execGet(db.select().from(posts).where(or(eq(posts.id, idOrSlug), eq(posts.slug, idOrSlug))));
             if (!row) return null;
             if (row.status !== 'published' && !grantedSet.has('posts:read:all')) {
               throw new Error(`Plugin "${slug}" lacks permission "posts:read:all".`);
@@ -377,7 +376,7 @@ export async function activatePluginRuntime(
             if (!title) throw new Error('title is required');
             const id = randomUUID();
             const nowIso = new Date().toISOString();
-            db.insert(posts)
+            await execRun(db.insert(posts)
               .values({
                 id,
                 postTypeSlug: 'post',
@@ -388,41 +387,38 @@ export async function activatePluginRuntime(
                 status: 'draft',
                 createdAt: nowIso,
                 updatedAt: nowIso,
-              })
-              .run();
+              }));
             return { id, title, status: 'draft' };
           }
           if (method === 'options.get' || method === 'options.set') {
             requirePerm('options:own');
             const key = `plugin_${slug}_${String(args.key ?? '')}`;
             if (method === 'options.get') {
-              return db.select().from(siteSettings).where(eq(siteSettings.key, key)).get()?.value ?? null;
+              return (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, key))))?.value ?? null;
             }
             const nowIso = new Date().toISOString();
-            db.insert(siteSettings)
+            await execRun(db.insert(siteSettings)
               .values({ key, value: String(args.value ?? ''), isPublic: false, updatedAt: nowIso })
-              .onConflictDoUpdate({ target: siteSettings.key, set: { value: String(args.value ?? ''), updatedAt: nowIso } })
-              .run();
+              .onConflictDoUpdate({ target: siteSettings.key, set: { value: String(args.value ?? ''), updatedAt: nowIso } }));
             return true;
           }
           if (method === 'options.readCore') {
             const key = String(args.key ?? '');
             requirePerm(`options:read:${key}`);
-            return db.select().from(siteSettings).where(eq(siteSettings.key, key)).get()?.value ?? null;
+            return (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, key))))?.value ?? null;
           }
           if (method === 'storage.get' || method === 'storage.set') {
             requirePerm('storage');
             const key = `storage_${slug}_${String(args.key ?? '')}`;
             if (method === 'storage.get') {
-              return db.select().from(siteSettings).where(eq(siteSettings.key, key)).get()?.value ?? null;
+              return (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, key))))?.value ?? null;
             }
             const valStr = JSON.stringify(args.value ?? null);
             if (valStr.length > 1024 * 1024) throw new Error('Plugin storage 1 MB limit exceeded.');
             const nowIso = new Date().toISOString();
-            db.insert(siteSettings)
+            await execRun(db.insert(siteSettings)
               .values({ key, value: valStr, isPublic: false, updatedAt: nowIso })
-              .onConflictDoUpdate({ target: siteSettings.key, set: { value: valStr, updatedAt: nowIso } })
-              .run();
+              .onConflictDoUpdate({ target: siteSettings.key, set: { value: valStr, updatedAt: nowIso } }));
             return true;
           }
           if (method === 'http.fetch') {
@@ -433,27 +429,30 @@ export async function activatePluginRuntime(
         },
         onCrashAutoDeactivate: (slug, reason) => {
           try {
-            db.update(plugins).set({ isActive: false }).where(eq(plugins.slug, slug)).run();
+            // Crash handler uses sync DB calls intentionally: it runs in a sync callback
+            // from the child-process 'exit' event and must not await.
+            // These will be awaited by the async-adapter's foreign-tx wait if a transaction
+            // is active, but that is acceptable for a crash path.
+            void execRun(db.update(plugins).set({ isActive: false }).where(eq(plugins.slug, slug)));
             const nowIso = new Date().toISOString();
-            const existing = db
-              .select()
-              .from(siteSettings)
-              .where(eq(siteSettings.key, 'plugin_notices'))
-              .get();
-            const notices = existing ? (JSON.parse(existing.value) as Array<Record<string, unknown>>) : [];
-            notices.push({ slug, message: reason, createdAt: nowIso });
-            db.insert(siteSettings)
-              .values({
-                key: 'plugin_notices',
-                value: JSON.stringify(notices.slice(-20)),
-                isPublic: false,
-                updatedAt: nowIso,
-              })
-              .onConflictDoUpdate({
-                target: siteSettings.key,
-                set: { value: JSON.stringify(notices.slice(-20)), updatedAt: nowIso },
-              })
-              .run();
+            void (async () => {
+              const existing = await execGet(
+                db.select().from(siteSettings).where(eq(siteSettings.key, 'plugin_notices'))
+              );
+              const notices = existing ? (JSON.parse(existing.value) as Array<Record<string, unknown>>) : [];
+              notices.push({ slug, message: reason, createdAt: nowIso });
+              await execRun(db.insert(siteSettings)
+                .values({
+                  key: 'plugin_notices',
+                  value: JSON.stringify(notices.slice(-20)),
+                  isPublic: false,
+                  updatedAt: nowIso,
+                })
+                .onConflictDoUpdate({
+                  target: siteSettings.key,
+                  set: { value: JSON.stringify(notices.slice(-20)), updatedAt: nowIso },
+                }));
+            })();
           } catch {
             // DB may already be closed during test/server teardown
           }

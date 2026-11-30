@@ -9,6 +9,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { and, desc, eq, inArray, lte } from 'drizzle-orm';
 import { getDatabase, type MayoDB } from '../../db/client.js';
+import { execAll, execGet, execRun, execTransaction } from '../../db/async-adapter.js';
 import { backgroundJobs } from '../../db/schema.js';
 import { getSiteDir } from '../../config/paths.js';
 import { createLogger } from '../../logger.js';
@@ -67,7 +68,7 @@ function toJobDTO(row: typeof backgroundJobs.$inferSelect): JobDTO {
   };
 }
 
-export function enqueueJob(
+export async function enqueueJob(
   db: MayoDB,
   options: {
     type: string;
@@ -75,13 +76,13 @@ export function enqueueJob(
     runAt?: string;
     maxAttempts?: number;
   }
-): JobDTO {
+): Promise<JobDTO> {
   const nowIso = new Date().toISOString();
   const id = randomUUID();
   const runAt = options.runAt ?? nowIso;
   const maxAttempts = Math.max(1, options.maxAttempts ?? 3);
 
-  db.insert(backgroundJobs)
+  await execRun(db.insert(backgroundJobs)
     .values({
       id,
       type: options.type,
@@ -92,17 +93,16 @@ export function enqueueJob(
       runAt,
       createdAt: nowIso,
       updatedAt: nowIso,
-    })
-    .run();
+    }));
 
-  const row = db.select().from(backgroundJobs).where(eq(backgroundJobs.id, id)).get()!;
+  const row = (await execGet(db.select().from(backgroundJobs).where(eq(backgroundJobs.id, id))))!;
   return toJobDTO(row);
 }
 
-export function listJobs(
+export async function listJobs(
   db: MayoDB,
   options: { status?: JobStatus; type?: string; limit?: number } = {}
-): JobDTO[] {
+): Promise<JobDTO[]> {
   const limit = Math.min(200, Math.max(1, options.limit ?? 50));
   const conditions = [];
   if (options.status) conditions.push(eq(backgroundJobs.status, options.status));
@@ -113,15 +113,15 @@ export function listJobs(
       ? db.select().from(backgroundJobs).where(and(...conditions))
       : db.select().from(backgroundJobs);
 
-  return query.orderBy(desc(backgroundJobs.createdAt)).limit(limit).all().map(toJobDTO);
+  return (await execAll(query.orderBy(desc(backgroundJobs.createdAt)).limit(limit))).map(toJobDTO);
 }
 
-export function retryJob(db: MayoDB, id: string): JobDTO | null {
-  const existing = db.select().from(backgroundJobs).where(eq(backgroundJobs.id, id)).get();
+export async function retryJob(db: MayoDB, id: string): Promise<JobDTO | null> {
+  const existing = await execGet(db.select().from(backgroundJobs).where(eq(backgroundJobs.id, id)));
   if (!existing) return null;
 
   const nowIso = new Date().toISOString();
-  db.update(backgroundJobs)
+  await execRun(db.update(backgroundJobs)
     .set({
       status: 'pending',
       attempts: 0,
@@ -130,10 +130,9 @@ export function retryJob(db: MayoDB, id: string): JobDTO | null {
       lastError: null,
       updatedAt: nowIso,
     })
-    .where(eq(backgroundJobs.id, id))
-    .run();
+    .where(eq(backgroundJobs.id, id)));
 
-  const updated = db.select().from(backgroundJobs).where(eq(backgroundJobs.id, id)).get()!;
+  const updated = (await execGet(db.select().from(backgroundJobs).where(eq(backgroundJobs.id, id))))!;
   return toJobDTO(updated);
 }
 
@@ -142,18 +141,17 @@ export async function processNextJob(
   nowIso: string = new Date().toISOString()
 ): Promise<JobDTO | null> {
   // Claim one due job atomically inside a transaction
-  const claimed = db.transaction((tx) => {
-    const candidate = tx
+  const claimed = await execTransaction(db, async (tx) => {
+    const candidate = await execGet(tx
       .select()
       .from(backgroundJobs)
       .where(and(inArray(backgroundJobs.status, ['pending', 'failed']), lte(backgroundJobs.runAt, nowIso)))
       .orderBy(backgroundJobs.runAt)
-      .limit(1)
-      .get();
+      .limit(1));
 
     if (!candidate) return null;
 
-    const updated = tx
+    const updated = await execGet(tx
       .update(backgroundJobs)
       .set({
         status: 'running',
@@ -166,8 +164,7 @@ export async function processNextJob(
           inArray(backgroundJobs.status, ['pending', 'failed'])
         )
       )
-      .returning()
-      .get();
+      .returning());
 
     return updated ?? null;
   });
@@ -185,7 +182,7 @@ export async function processNextJob(
     await handler(payload, db);
 
     const finishedIso = new Date().toISOString();
-    db.update(backgroundJobs)
+    await execRun(db.update(backgroundJobs)
       .set({
         status: 'completed',
         attempts: nextAttempts,
@@ -194,8 +191,7 @@ export async function processNextJob(
         lastError: null,
         updatedAt: finishedIso,
       })
-      .where(eq(backgroundJobs.id, claimed.id))
-      .run();
+      .where(eq(backgroundJobs.id, claimed.id)));
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : String(err);
     const failedIso = new Date().toISOString();
@@ -203,7 +199,7 @@ export async function processNextJob(
     const backoffMs = Math.min(60_000, Math.pow(2, nextAttempts) * 1000);
     const nextRunAt = new Date(Date.now() + backoffMs).toISOString();
 
-    db.update(backgroundJobs)
+    await execRun(db.update(backgroundJobs)
       .set({
         status: isDead ? 'dead' : 'failed',
         attempts: nextAttempts,
@@ -212,11 +208,10 @@ export async function processNextJob(
         lastError: errMsg,
         updatedAt: failedIso,
       })
-      .where(eq(backgroundJobs.id, claimed.id))
-      .run();
+      .where(eq(backgroundJobs.id, claimed.id)));
   }
 
-  const finalRow = db.select().from(backgroundJobs).where(eq(backgroundJobs.id, claimed.id)).get()!;
+  const finalRow = (await execGet(db.select().from(backgroundJobs).where(eq(backgroundJobs.id, claimed.id))))!;
   return toJobDTO(finalRow);
 }
 

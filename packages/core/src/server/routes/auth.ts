@@ -367,9 +367,9 @@ export function authRouter(): Router {
   /**
    * Passkeys (WebAuthn) endpoints
    */
-  router.get('/passkeys', requireAuth(), (req: Request, res: Response) => {
+  router.get('/passkeys', requireAuth(), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    const items = listUserPasskeys(db, req.userSession!.user.id);
+    const items = await listUserPasskeys(db, req.userSession!.user.id);
     res.status(200).json({
       success: true,
       data: items,
@@ -400,7 +400,7 @@ export function authRouter(): Router {
     });
   });
 
-  router.post('/passkeys/register/verify', requireAuth(), (req: Request, res: Response) => {
+  router.post('/passkeys/register/verify', requireAuth(), async (req: Request, res: Response) => {
     const schema = z.object({
       name: z.string().trim().min(1).max(100),
       credentialId: z.string().min(1),
@@ -420,7 +420,7 @@ export function authRouter(): Router {
 
     try {
       const { db } = getDatabase(getDbPath());
-      const created = registerPasskeyCredential(db, {
+      const created = await registerPasskeyCredential(db, {
         userId: req.userSession!.user.id,
         name: parsed.data.name,
         credentialId: parsed.data.credentialId,
@@ -450,9 +450,9 @@ export function authRouter(): Router {
     }
   });
 
-  router.delete('/passkeys/:id', requireAuth(), (req: Request, res: Response) => {
+  router.delete('/passkeys/:id', requireAuth(), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    deletePasskey(db, req.userSession!.user.id, String(req.params.id));
+    await deletePasskey(db, req.userSession!.user.id, String(req.params.id));
     res.status(200).json({
       success: true,
       data: { deleted: true },
@@ -470,7 +470,7 @@ export function authRouter(): Router {
     });
   });
 
-  router.post('/passkeys/login/verify', passkeyLimiter, (req: Request, res: Response) => {
+  router.post('/passkeys/login/verify', passkeyLimiter, async (req: Request, res: Response) => {
     const schema = z.object({
       credentialId: z.string().min(1),
       clientDataJSON: z.string().min(1),
@@ -489,7 +489,7 @@ export function authRouter(): Router {
 
     try {
       const { db } = getDatabase(getDbPath());
-      const session = verifyPasskeyLogin(db, {
+      const session = await verifyPasskeyLogin(db, {
         ...parsed.data,
         ipAddress: req.ip ?? req.socket.remoteAddress ?? 'unknown',
         userAgent: req.get('user-agent'),

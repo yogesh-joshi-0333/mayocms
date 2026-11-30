@@ -63,7 +63,7 @@ export function verifySqliteBackupIntegrity(backupPath: string): void {
     }
     const tables = probe
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('users', 'posts', 'site_settings')")
-      .all() as Array<{ name: string }>;
+      .all() as Array<{ name: string }>; // Intentional: raw better-sqlite3 backup probe, not Drizzle
     if (tables.length < 3) {
       throw new BackupError('BACKUP_INVALID_SCHEMA', 'Backup does not contain a valid Mayo database schema.', 400);
     }

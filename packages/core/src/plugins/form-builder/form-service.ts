@@ -9,6 +9,7 @@
 import { randomUUID } from 'node:crypto';
 import { desc, eq, or } from 'drizzle-orm';
 import type { MayoDB } from '../../server/db/client.js';
+import { execAll, execGet, execRun } from '../../server/db/async-adapter.js';
 import { forms, formSubmissions } from '../../server/db/schema.js';
 import { pluginEngine } from '../../server/services/plugins/plugin-engine.js';
 
@@ -65,21 +66,20 @@ function toFormDTO(row: typeof forms.$inferSelect): FormDTO {
   };
 }
 
-export function listForms(db: MayoDB): FormDTO[] {
-  const rows = db.select().from(forms).orderBy(desc(forms.createdAt)).all();
+export async function listForms(db: MayoDB): Promise<FormDTO[]> {
+  const rows = await execAll(db.select().from(forms).orderBy(desc(forms.createdAt)));
   return rows.map(toFormDTO);
 }
 
-export function getFormByIdOrSlug(db: MayoDB, idOrSlug: string): FormDTO | null {
-  const row = db
+export async function getFormByIdOrSlug(db: MayoDB, idOrSlug: string): Promise<FormDTO | null> {
+  const row = await execGet(db
     .select()
     .from(forms)
-    .where(or(eq(forms.id, idOrSlug), eq(forms.slug, idOrSlug)))
-    .get();
+    .where(or(eq(forms.id, idOrSlug), eq(forms.slug, idOrSlug))));
   return row ? toFormDTO(row) : null;
 }
 
-export function createForm(
+export async function createForm(
   db: MayoDB,
   input: {
     name: string;
@@ -88,7 +88,7 @@ export function createForm(
     notifyEmail?: string;
     successMessage?: string;
   }
-): FormDTO {
+): Promise<FormDTO> {
   const slug =
     input.slug?.trim().toLowerCase() ||
     input.name
@@ -97,7 +97,7 @@ export function createForm(
       .replace(/^-+|-+$/g, '') ||
     `form-${Date.now()}`;
 
-  const existing = db.select({ id: forms.id }).from(forms).where(eq(forms.slug, slug)).get();
+  const existing = await execGet(db.select({ id: forms.id }).from(forms).where(eq(forms.slug, slug)));
   if (existing) {
     throw new FormError('FORM_SLUG_EXISTS', `Form with slug '${slug}' already exists.`, 409);
   }
@@ -105,7 +105,7 @@ export function createForm(
   const id = randomUUID();
   const nowIso = new Date().toISOString();
 
-  db.insert(forms)
+  await execRun(db.insert(forms)
     .values({
       id,
       name: input.name.trim(),
@@ -116,27 +116,25 @@ export function createForm(
         input.successMessage?.trim() || 'Thank you! Your message has been received.',
       createdAt: nowIso,
       updatedAt: nowIso,
-    })
-    .run();
+    }));
 
-  return getFormByIdOrSlug(db, id)!;
+  return (await getFormByIdOrSlug(db, id))!;
 }
 
-export function deleteForm(db: MayoDB, id: string): void {
-  const existing = db.select({ id: forms.id }).from(forms).where(eq(forms.id, id)).get();
+export async function deleteForm(db: MayoDB, id: string): Promise<void> {
+  const existing = await execGet(db.select({ id: forms.id }).from(forms).where(eq(forms.id, id)));
   if (!existing) {
     throw new FormError('FORM_NOT_FOUND', 'Form not found.', 404);
   }
-  db.delete(forms).where(eq(forms.id, id)).run();
+  await execRun(db.delete(forms).where(eq(forms.id, id)));
 }
 
-export function listFormSubmissions(db: MayoDB, formId: string): FormSubmissionDTO[] {
-  const rows = db
+export async function listFormSubmissions(db: MayoDB, formId: string): Promise<FormSubmissionDTO[]> {
+  const rows = await execAll(db
     .select()
     .from(formSubmissions)
     .where(eq(formSubmissions.formId, formId))
-    .orderBy(desc(formSubmissions.createdAt))
-    .all();
+    .orderBy(desc(formSubmissions.createdAt)));
 
   return rows.map((r) => ({
     id: r.id,
@@ -155,7 +153,7 @@ export async function submitForm(
     ipAddress?: string;
   }
 ): Promise<{ submissionId: string; message: string; isSpam: boolean }> {
-  const form = getFormByIdOrSlug(db, params.formIdOrSlug);
+  const form = await getFormByIdOrSlug(db, params.formIdOrSlug);
   if (!form) {
     throw new FormError('FORM_NOT_FOUND', 'Form not found.', 404);
   }
@@ -197,15 +195,14 @@ export async function submitForm(
   const submissionId = randomUUID();
   const nowIso = new Date().toISOString();
 
-  db.insert(formSubmissions)
+  await execRun(db.insert(formSubmissions)
     .values({
       id: submissionId,
       formId: form.id,
       dataJson: JSON.stringify(sanitizedData),
       ipAddress: params.ipAddress ?? null,
       createdAt: nowIso,
-    })
-    .run();
+    }));
 
   await pluginEngine.hooks.emit('afterFormSubmit', {
     formId: form.id,

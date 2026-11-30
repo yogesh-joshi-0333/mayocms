@@ -12,7 +12,7 @@ const { formSlug, accentColor = '#3b82f6' } = Astro.props;
 const baseDir = process.env.MAYO_SITE_DIR ?? process.cwd();
 const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
 const { db } = getDatabase(dbPath);
-const form = formSlug ? getFormByIdOrSlug(db, formSlug) : null;
+const form = formSlug ? await getFormByIdOrSlug(db, formSlug) : null;
 ---
 
 {

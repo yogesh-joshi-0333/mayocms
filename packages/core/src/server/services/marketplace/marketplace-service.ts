@@ -104,7 +104,7 @@ export async function checkInstalledUpdates(
   const catalogMap = new Map(catalog.map((item) => [`${item.kind}:${item.slug}`, item]));
 
   const results: UpdateCheckResult[] = [];
-  for (const plugin of syncPluginsWithDatabase(db, baseDir)) {
+  for (const plugin of await syncPluginsWithDatabase(db, baseDir)) {
     const remote = catalogMap.get(`plugin:${plugin.manifest.slug}`);
     if (!remote) continue;
     results.push({
@@ -119,7 +119,7 @@ export async function checkInstalledUpdates(
     });
   }
 
-  for (const theme of listInstalledThemes(db, baseDir)) {
+  for (const theme of await listInstalledThemes(db, baseDir)) {
     const remote = catalogMap.get(`theme:${theme.slug}`);
     if (!remote) continue;
     results.push({
@@ -194,7 +194,7 @@ export async function installOrUpdateFromMarketplace(
   }
 
   if (kind === 'plugin') {
-    const installed = installPluginFromZip(db, buf, baseDir);
+    const installed = await installPluginFromZip(db, buf, baseDir);
     await deactivatePluginRuntime(installed.manifest.slug);
     return {
       slug: installed.manifest.slug,
@@ -204,7 +204,7 @@ export async function installOrUpdateFromMarketplace(
     };
   }
 
-  const theme = installThemeFromZip(db, buf, baseDir);
+  const theme = await installThemeFromZip(db, buf, baseDir);
   return {
     slug: theme.slug,
     kind: 'theme',

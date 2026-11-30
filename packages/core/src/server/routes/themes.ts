@@ -53,9 +53,9 @@ export function themesRouter(): Router {
   /**
    * GET /api/v1/themes
    */
-  router.get('/', requirePermission('settings:manage'), (_req: Request, res: Response) => {
+  router.get('/', requirePermission('settings:manage'), async (_req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    const items = listInstalledThemes(db, getBaseDir());
+    const items = await listInstalledThemes(db, getBaseDir());
 
     res.status(200).json({
       success: true,
@@ -71,7 +71,7 @@ export function themesRouter(): Router {
     '/upload',
     requirePermission('settings:manage'),
     upload.single('file'),
-    (req: Request, res: Response, next: NextFunction) => {
+    async (req: Request, res: Response, next: NextFunction) => {
       if (!req.file) {
         res.status(400).json({
           success: false,
@@ -87,14 +87,14 @@ export function themesRouter(): Router {
 
       try {
         const { db } = getDatabase(getDbPath());
-        const theme = installThemeFromZip(db, req.file.buffer, getBaseDir());
+        const theme = await installThemeFromZip(db, req.file.buffer, getBaseDir());
         const user = req.userSession!.user;
         if (
           theme.type === 'astro-ssr' &&
           user.roleId !== 'super-admin' &&
           !user.permissions.includes('plugins:manage')
         ) {
-          deleteTheme(db, theme.slug, getBaseDir());
+          await deleteTheme(db, theme.slug, getBaseDir());
           res.status(403).json({
             success: false,
             error: {
@@ -123,11 +123,11 @@ export function themesRouter(): Router {
   router.post(
     '/:slug/activate',
     requirePermission('settings:manage'),
-    (req: Request, res: Response, next: NextFunction) => {
+    async (req: Request, res: Response, next: NextFunction) => {
       try {
         const { db } = getDatabase(getDbPath());
         const slug = String(req.params.slug);
-        const existing = listInstalledThemes(db, getBaseDir()).find((t) => t.slug === slug);
+        const existing = (await listInstalledThemes(db, getBaseDir())).find((t) => t.slug === slug);
         const user = req.userSession!.user;
         if (
           existing?.type === 'astro-ssr' &&
@@ -145,7 +145,7 @@ export function themesRouter(): Router {
           });
           return;
         }
-        const theme = activateTheme(db, slug, getBaseDir());
+        const theme = await activateTheme(db, slug, getBaseDir());
         void pluginEngine.hooks.emit('switch_theme', {
           slug: theme.slug,
           name: theme.name,
@@ -167,11 +167,11 @@ export function themesRouter(): Router {
   router.delete(
     '/:slug',
     requirePermission('settings:manage'),
-    (req: Request, res: Response, next: NextFunction) => {
+    async (req: Request, res: Response, next: NextFunction) => {
       try {
         const { db } = getDatabase(getDbPath());
         const slug = String(req.params.slug);
-        deleteTheme(db, slug, getBaseDir());
+        await deleteTheme(db, slug, getBaseDir());
         res.status(200).json({
           success: true,
           data: { deletedSlug: slug },

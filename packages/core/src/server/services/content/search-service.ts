@@ -50,13 +50,13 @@ export function ensureFtsIndex(sqlite: Database.Database): void {
     );
   `);
 
-  const ftsCount = sqlite.prepare('SELECT count(*) as c FROM posts_fts').get() as { c: number };
+  const ftsCount = sqlite.prepare('SELECT count(*) as c FROM posts_fts').get() as { c: number }; // Intentional: raw better-sqlite3 FTS5 query, not Drizzle
   if (ftsCount.c === 0) {
     const rows = sqlite
       .prepare(
         "SELECT id, post_type_slug, slug, title, excerpt, content_blocks FROM posts WHERE status = 'published'"
       )
-      .all() as Array<{
+      .all() as Array<{ // Intentional: raw better-sqlite3 FTS5 backfill, not Drizzle
       id: string;
       post_type_slug: string;
       slug: string;

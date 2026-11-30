@@ -158,7 +158,7 @@ describe('Feature 3: Webhooks and Event-Driven Integrations', () => {
     });
     expect(postRes.status).toBe(201);
 
-    const deliveries = listWebhookDeliveries(db, webhook.id);
+    const deliveries = await listWebhookDeliveries(db, webhook.id);
     expect(deliveries.length).toBeGreaterThanOrEqual(1);
     const deliveryId = deliveries[0]!.id;
 
@@ -180,7 +180,7 @@ describe('Feature 3: Webhooks and Event-Driven Integrations', () => {
     expect(capturedSig).toBe(signWebhookPayload(secret, capturedTs, capturedBody));
 
     // Verify failed HTTP 500 marks delivery failed and throws for retry
-    const [failId] = dispatchWebhookEvent(db, 'save_post', { test: true });
+    const [failId] = await dispatchWebhookEvent(db, 'save_post', { test: true });
     await expect(
       deliverWebhookJob(db, failId!, {
         allowPrivate: true,

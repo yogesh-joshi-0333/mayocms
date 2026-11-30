@@ -9,6 +9,7 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import { and, eq, sql } from 'drizzle-orm';
 import multer from 'multer';
 import { getDatabase } from '../db/client.js';
+import { execAll, execGet } from '../db/async-adapter.js';
 import {
   comments,
   customPostTypes,
@@ -60,41 +61,38 @@ export function toolsRouter(): Router {
    * GET /api/v1/tools/dashboard-stats
    * WordPress "At a Glance" widget stats.
    */
-  router.get('/dashboard-stats', requirePermission('posts:read'), (_req: Request, res: Response) => {
+  router.get('/dashboard-stats', requirePermission('posts:read'), async (_req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
 
     const postCount = Number(
-      db
+      (await execGet(db
         .select({ c: sql<number>`count(*)` })
         .from(posts)
-        .where(and(eq(posts.postTypeSlug, 'post'), eq(posts.status, 'published')))
-        .get()?.c ?? 0
+        .where(and(eq(posts.postTypeSlug, 'post'), eq(posts.status, 'published')))))?.c ?? 0
     );
     const pageCount = Number(
-      db
+      (await execGet(db
         .select({ c: sql<number>`count(*)` })
         .from(posts)
-        .where(and(eq(posts.postTypeSlug, 'page'), eq(posts.status, 'published')))
-        .get()?.c ?? 0
+        .where(and(eq(posts.postTypeSlug, 'page'), eq(posts.status, 'published')))))?.c ?? 0
     );
     const pendingComments = Number(
-      db
+      (await execGet(db
         .select({ c: sql<number>`count(*)` })
         .from(comments)
-        .where(eq(comments.status, 'pending'))
-        .get()?.c ?? 0
+        .where(eq(comments.status, 'pending'))))?.c ?? 0
     );
     const totalComments = Number(
-      db.select({ c: sql<number>`count(*)` }).from(comments).get()?.c ?? 0
+      (await execGet(db.select({ c: sql<number>`count(*)` }).from(comments)))?.c ?? 0
     );
     const userCount = Number(
-      db.select({ c: sql<number>`count(*)` }).from(users).get()?.c ?? 0
+      (await execGet(db.select({ c: sql<number>`count(*)` }).from(users)))?.c ?? 0
     );
     const mediaCount = Number(
-      db.select({ c: sql<number>`count(*)` }).from(mediaAssets).get()?.c ?? 0
+      (await execGet(db.select({ c: sql<number>`count(*)` }).from(mediaAssets)))?.c ?? 0
     );
     const formCount = Number(
-      db.select({ c: sql<number>`count(*)` }).from(forms).get()?.c ?? 0
+      (await execGet(db.select({ c: sql<number>`count(*)` }).from(forms)))?.c ?? 0
     );
 
     res.status(200).json({
@@ -117,18 +115,18 @@ export function toolsRouter(): Router {
    * GET /api/v1/tools/export
    * WordPress-style JSON Export of site content, post types, terms, menus, and forms.
    */
-  router.get('/export', requirePermission('settings:manage'), (_req: Request, res: Response) => {
+  router.get('/export', requirePermission('settings:manage'), async (_req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
 
     const bundle = {
       exportedAt: new Date().toISOString(),
       format: 'mayo-export-v1',
-      postTypes: db.select().from(customPostTypes).all(),
-      terms: db.select().from(terms).all(),
-      posts: db.select().from(posts).all(),
-      menus: db.select().from(menus).all(),
-      forms: db.select().from(forms).all(),
-      settings: db.select().from(siteSettings).all(),
+      postTypes: await execAll(db.select().from(customPostTypes)),
+      terms: await execAll(db.select().from(terms)),
+      posts: await execAll(db.select().from(posts)),
+      menus: await execAll(db.select().from(menus)),
+      forms: await execAll(db.select().from(forms)),
+      settings: await execAll(db.select().from(siteSettings)),
     };
 
     res.setHeader('Content-Disposition', 'attachment; filename="mayo-export.json"');
@@ -147,7 +145,7 @@ export function toolsRouter(): Router {
     '/import',
     requirePermission('settings:manage'),
     importUpload.single('file'),
-    (req: Request, res: Response) => {
+    async (req: Request, res: Response) => {
       const rawContent = req.file
         ? req.file.buffer.toString('utf8')
         : typeof req.body?.content === 'string'
@@ -177,8 +175,8 @@ export function toolsRouter(): Router {
       const actorId = req.userSession!.user.id;
       const report =
         format === 'json'
-          ? importJsonExport(db, rawContent, actorId)
-          : importWxrXml(db, rawContent, actorId);
+          ? await importJsonExport(db, rawContent, actorId)
+          : await importWxrXml(db, rawContent, actorId);
 
       res.status(200).json({
         success: true,
@@ -334,11 +332,11 @@ export function toolsRouter(): Router {
   /**
    * GET /api/v1/tools/jobs
    */
-  router.get('/jobs', requirePermission('settings:manage'), (req: Request, res: Response) => {
+  router.get('/jobs', requirePermission('settings:manage'), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const status = typeof req.query.status === 'string' ? (req.query.status as JobStatus) : undefined;
     const type = typeof req.query.type === 'string' ? req.query.type : undefined;
-    const items = listJobs(db, { status, type });
+    const items = await listJobs(db, { status, type });
     res.status(200).json({
       success: true,
       data: { items },
@@ -370,9 +368,9 @@ export function toolsRouter(): Router {
   /**
    * POST /api/v1/tools/jobs/:id/retry
    */
-  router.post('/jobs/:id/retry', requirePermission('settings:manage'), (req: Request, res: Response) => {
+  router.post('/jobs/:id/retry', requirePermission('settings:manage'), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    const job = retryJob(db, String(req.params.id ?? ''));
+    const job = await retryJob(db, String(req.params.id ?? ''));
     if (!job) {
       res.status(404).json({
         success: false,

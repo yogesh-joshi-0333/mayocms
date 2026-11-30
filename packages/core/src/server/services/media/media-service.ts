@@ -12,6 +12,7 @@ import { resolve, sep } from 'node:path';
 import { desc, eq, like, or, sql, type SQL } from 'drizzle-orm';
 import sharp from 'sharp';
 import type { MayoDB } from '../../db/client.js';
+import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import { mediaAssets } from '../../db/schema.js';
 import { getStorageProvider, type StorageProvider } from './storage-provider.js';
 
@@ -175,7 +176,7 @@ export async function processAndStoreMedia(
       await storage.putObject(fileName, params.buffer, 'application/pdf');
       uploadedKeys.push(fileName);
 
-      db.insert(mediaAssets)
+      await execRun(db.insert(mediaAssets)
         .values({
           id,
           fileName,
@@ -188,10 +189,9 @@ export async function processAndStoreMedia(
           variantsJson: JSON.stringify({}),
           uploadedBy: params.uploadedBy,
           createdAt: nowIso,
-        })
-        .run();
+        }));
 
-      const row = db.select().from(mediaAssets).where(eq(mediaAssets.id, id)).get()!;
+      const row = (await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, id))))!;
       return toMediaDTO(row);
     }
 
@@ -241,7 +241,7 @@ export async function processAndStoreMedia(
       large: largeUrl,
     };
 
-    db.insert(mediaAssets)
+    await execRun(db.insert(mediaAssets)
       .values({
         id,
         fileName: mainFileName,
@@ -254,10 +254,9 @@ export async function processAndStoreMedia(
         variantsJson: JSON.stringify(variants),
         uploadedBy: params.uploadedBy,
         createdAt: nowIso,
-      })
-      .run();
+      }));
 
-    const row = db.select().from(mediaAssets).where(eq(mediaAssets.id, id)).get()!;
+    const row = (await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, id))))!;
     return toMediaDTO(row);
   } catch (err) {
     await cleanupUploaded();
@@ -265,10 +264,10 @@ export async function processAndStoreMedia(
   }
 }
 
-export function listMediaAssets(
+export async function listMediaAssets(
   db: MayoDB,
   options: { search?: string; page?: number; limit?: number } = {}
-): { items: MediaAssetDTO[]; pagination: { total: number; page: number; limit: number; totalPages: number } } {
+): Promise<{ items: MediaAssetDTO[]; pagination: { total: number; page: number; limit: number; totalPages: number } }> {
   const page = Math.max(1, options.page ?? 1);
   const limit = Math.min(100, Math.max(1, options.limit ?? 24));
   const search = options.search?.trim() ?? '';
@@ -281,23 +280,21 @@ export function listMediaAssets(
   }
 
   const whereClause = conditions.length > 0 ? conditions[0] : undefined;
-  const countRow = db
+  const countRow = await execGet(db
     .select({ count: sql<number>`count(*)` })
     .from(mediaAssets)
-    .where(whereClause)
-    .get();
+    .where(whereClause));
   const total = Number(countRow?.count ?? 0);
   const totalPages = Math.max(1, Math.ceil(total / limit));
   const offset = (page - 1) * limit;
 
-  const rows = db
+  const rows = await execAll(db
     .select()
     .from(mediaAssets)
     .where(whereClause)
     .orderBy(desc(mediaAssets.createdAt))
     .limit(limit)
-    .offset(offset)
-    .all();
+    .offset(offset));
 
   return {
     items: rows.map(toMediaDTO),
@@ -305,27 +302,27 @@ export function listMediaAssets(
   };
 }
 
-export function updateMediaAltText(
+export async function updateMediaAltText(
   db: MayoDB,
   id: string,
   altText: string
-): MediaAssetDTO {
-  const existing = db.select().from(mediaAssets).where(eq(mediaAssets.id, id)).get();
+): Promise<MediaAssetDTO> {
+  const existing = await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, id)));
   if (!existing) {
     throw new MediaError('MEDIA_NOT_FOUND', 'Media asset not found.', 404);
   }
 
-  db.update(mediaAssets).set({ altText }).where(eq(mediaAssets.id, id)).run();
-  const updated = db.select().from(mediaAssets).where(eq(mediaAssets.id, id)).get()!;
+  await execRun(db.update(mediaAssets).set({ altText }).where(eq(mediaAssets.id, id)));
+  const updated = (await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, id))))!;
   return toMediaDTO(updated);
 }
 
-export function deleteMediaAsset(
+export async function deleteMediaAsset(
   db: MayoDB,
   id: string,
   uploadsDir: string
-): void {
-  const existing = db.select().from(mediaAssets).where(eq(mediaAssets.id, id)).get();
+): Promise<void> {
+  const existing = await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, id)));
   if (!existing) {
     throw new MediaError('MEDIA_NOT_FOUND', 'Media asset not found.', 404);
   }
@@ -347,5 +344,5 @@ export function deleteMediaAsset(
     if (variants.large) safeUnlink(variants.large);
   }
 
-  db.delete(mediaAssets).where(eq(mediaAssets.id, id)).run();
+  await execRun(db.delete(mediaAssets).where(eq(mediaAssets.id, id)));
 }

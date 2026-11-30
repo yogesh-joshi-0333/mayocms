@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import sharp from 'sharp';
 import { mediaAssets } from '../../db/schema.js';
+import { execGet, execRun } from '../../db/async-adapter.js';
 import { getEnvConfig } from '../../config/env.js';
 import { publishDueScheduledPosts } from '../content/scheduler.js';
 import { deliverWebhookJob } from '../webhooks/webhook-service.js';
@@ -33,7 +34,7 @@ export function registerBuiltinJobHandlers(): void {
       throw new Error('media:generate-variants requires mediaId');
     }
 
-    const row = db.select().from(mediaAssets).where(eq(mediaAssets.id, data.mediaId)).get();
+    const row = await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, data.mediaId)));
     if (!row) return;
 
     const uploadsDir = data.uploadsDir ?? getEnvConfig().UPLOADS_DIR;
@@ -67,7 +68,7 @@ export function registerBuiltinJobHandlers(): void {
       .webp({ quality: 84 })
       .toFile(join(uploadsDir, largeFileName));
 
-    db.update(mediaAssets)
+    await execRun(db.update(mediaAssets)
       .set({
         variantsJson: JSON.stringify({
           thumbnail: `/uploads/${thumbFileName}`,
@@ -75,7 +76,6 @@ export function registerBuiltinJobHandlers(): void {
           large: `/uploads/${largeFileName}`,
         }),
       })
-      .where(eq(mediaAssets.id, row.id))
-      .run();
+      .where(eq(mediaAssets.id, row.id)));
   });
 }
