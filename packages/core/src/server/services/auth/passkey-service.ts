@@ -6,6 +6,7 @@
 import { createHash, createPublicKey, randomBytes, randomUUID, verify } from 'node:crypto';
 import { and, desc, eq } from 'drizzle-orm';
 import type { MayoDB } from '../../db/client.js';
+import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import { passkeys, roles, rolePermissions, sessions, users } from '../../db/schema.js';
 import { AuthError, getSessionTtlMs, hashSessionToken, type UserSession } from './auth-service.js';
 import { getEnvConfig } from '../../config/env.js';
@@ -73,8 +74,8 @@ function consumeChallenge(challenge: string, expectedUserId?: string): boolean {
   return true;
 }
 
-export function listUserPasskeys(db: MayoDB, userId: string) {
-  return db
+export async function listUserPasskeys(db: MayoDB, userId: string) {
+  return await execAll(db
     .select({
       id: passkeys.id,
       name: passkeys.name,
@@ -85,17 +86,15 @@ export function listUserPasskeys(db: MayoDB, userId: string) {
     })
     .from(passkeys)
     .where(eq(passkeys.userId, userId))
-    .orderBy(desc(passkeys.createdAt))
-    .all();
+    .orderBy(desc(passkeys.createdAt)));
 }
 
-export function deletePasskey(db: MayoDB, userId: string, id: string): void {
-  db.delete(passkeys)
-    .where(and(eq(passkeys.id, id), eq(passkeys.userId, userId)))
-    .run();
+export async function deletePasskey(db: MayoDB, userId: string, id: string): Promise<void> {
+  await execRun(db.delete(passkeys)
+    .where(and(eq(passkeys.id, id), eq(passkeys.userId, userId))));
 }
 
-export function registerPasskeyCredential(
+export async function registerPasskeyCredential(
   db: MayoDB,
   input: {
     userId: string;
@@ -116,7 +115,7 @@ export function registerPasskeyCredential(
 
   const id = randomUUID();
   const createdAt = new Date().toISOString();
-  db.insert(passkeys)
+  await execRun(db.insert(passkeys)
     .values({
       id,
       userId: input.userId,
@@ -126,13 +125,12 @@ export function registerPasskeyCredential(
       counter: 0,
       name: input.name.trim() || 'Passkey',
       createdAt,
-    })
-    .run();
+    }));
 
   return { id, name: input.name.trim() || 'Passkey', credentialId: input.credentialId, createdAt };
 }
 
-export function verifyPasskeyLogin(
+export async function verifyPasskeyLogin(
   db: MayoDB,
   input: {
     credentialId: string;
@@ -142,7 +140,7 @@ export function verifyPasskeyLogin(
     ipAddress?: string;
     userAgent?: string;
   }
-): UserSession {
+): Promise<UserSession> {
   const clientDataBuf = Buffer.from(input.clientDataJSON, 'base64url');
   let clientData: { type?: string; challenge?: string; origin?: string };
   try {
@@ -177,11 +175,10 @@ export function verifyPasskeyLogin(
   }
   const signCount = authDataBuf.readUInt32BE(33);
 
-  const passkeyRow = db
+  const passkeyRow = await execGet(db
     .select()
     .from(passkeys)
-    .where(eq(passkeys.credentialId, input.credentialId))
-    .get();
+    .where(eq(passkeys.credentialId, input.credentialId)));
 
   if (!passkeyRow) {
     throw new AuthError('PASSKEY_NOT_FOUND', 'Unrecognized passkey credential.', 401);
@@ -198,7 +195,7 @@ export function verifyPasskeyLogin(
     throw new AuthError('INVALID_SIGNATURE', 'Passkey cryptographic signature failed.', 401);
   }
 
-  const user = db.select().from(users).where(eq(users.id, passkeyRow.userId)).get();
+  const user = await execGet(db.select().from(users).where(eq(users.id, passkeyRow.userId)));
   if (!user || user.status !== 'active') {
     throw new AuthError('AUTH_DISABLED', 'User account is disabled.', 403);
   }
@@ -209,33 +206,30 @@ export function verifyPasskeyLogin(
     throw new AuthError('PASSKEY_COUNTER', 'Passkey sign counter did not increase (possible cloned authenticator).', 401);
   }
 
-  db.update(passkeys)
+  await execRun(db.update(passkeys)
     .set({ counter: signCount })
-    .where(eq(passkeys.id, passkeyRow.id))
-    .run();
+    .where(eq(passkeys.id, passkeyRow.id)));
 
   const sessionId = randomBytes(32).toString('hex');
   const sessionIdHash = hashSessionToken(sessionId);
   const expiresAt = new Date(Date.now() + getSessionTtlMs());
-  db.insert(sessions)
+  await execRun(db.insert(sessions)
     .values({
       id: sessionIdHash,
       userId: user.id,
       ipAddress: input.ipAddress ?? null,
       userAgent: input.userAgent ?? null,
       expiresAt: expiresAt.toISOString(),
-    })
-    .run();
+    }));
 
-  const perms = db
+  const perms = (await execAll(db
     .select({ permissionId: rolePermissions.permissionId })
     .from(rolePermissions)
-    .where(eq(rolePermissions.roleId, user.roleId))
-    .all()
+    .where(eq(rolePermissions.roleId, user.roleId))))
     .map((r) => r.permissionId);
 
   // Ensure role exists
-  db.select().from(roles).where(eq(roles.id, user.roleId)).get();
+  await execGet(db.select().from(roles).where(eq(roles.id, user.roleId)));
 
   return {
     sessionId,

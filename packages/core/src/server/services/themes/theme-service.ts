@@ -12,6 +12,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { MayoDB } from '../../db/client.js';
+import { execGet, execRun } from '../../db/async-adapter.js';
 import { getSiteDir } from '../../config/paths.js';
 import { siteSettings } from '../../db/schema.js';
 import { publicRouteCache } from '../cache/route-cache.js';
@@ -68,20 +69,19 @@ export function getThemesRootDir(baseDir: string = getSiteDir()): string {
   return join(baseDir, 'themes');
 }
 
-export function getActiveThemeSlug(db: MayoDB): string {
-  const row = db
+export async function getActiveThemeSlug(db: MayoDB): Promise<string> {
+  const row = await execGet(db
     .select()
     .from(siteSettings)
-    .where(eq(siteSettings.key, 'active_theme'))
-    .get();
+    .where(eq(siteSettings.key, 'active_theme')));
   return row?.value || 'default';
 }
 
-export function listInstalledThemes(
+export async function listInstalledThemes(
   db: MayoDB,
   baseDir: string = getSiteDir()
-): InstalledTheme[] {
-  const activeSlug = getActiveThemeSlug(db);
+): Promise<InstalledTheme[]> {
+  const activeSlug = await getActiveThemeSlug(db);
   const themes: InstalledTheme[] = [
     {
       slug: 'default',
@@ -134,11 +134,11 @@ export function listInstalledThemes(
   return themes;
 }
 
-export function installThemeFromZip(
+export async function installThemeFromZip(
   db: MayoDB,
   zipBuffer: Buffer,
   baseDir: string = getSiteDir()
-): InstalledTheme {
+): Promise<InstalledTheme> {
   const root = getThemesRootDir(baseDir);
   mkdirSync(root, { recursive: true });
 
@@ -182,7 +182,7 @@ export function installThemeFromZip(
     );
   }
 
-  const activeSlug = getActiveThemeSlug(db);
+  const activeSlug = await getActiveThemeSlug(db);
   return {
     ...parsedManifest!,
     isActive: activeSlug === parsedManifest!.slug,
@@ -191,12 +191,12 @@ export function installThemeFromZip(
   };
 }
 
-export function activateTheme(
+export async function activateTheme(
   db: MayoDB,
   slug: string,
   baseDir: string = getSiteDir()
-): InstalledTheme {
-  const installed = listInstalledThemes(db, baseDir);
+): Promise<InstalledTheme> {
+  const installed = await listInstalledThemes(db, baseDir);
   const target = installed.find((t) => t.slug === slug);
   if (!target) {
     throw new ThemeError('THEME_NOT_FOUND', `Theme '${slug}' is not installed.`, 404);
@@ -210,7 +210,7 @@ export function activateTheme(
   }
 
   const nowIso = new Date().toISOString();
-  db.insert(siteSettings)
+  await execRun(db.insert(siteSettings)
     .values({
       key: 'active_theme',
       value: slug,
@@ -220,22 +220,21 @@ export function activateTheme(
     .onConflictDoUpdate({
       target: siteSettings.key,
       set: { value: slug, updatedAt: nowIso },
-    })
-    .run();
+    }));
 
   publicRouteCache.invalidateAll();
   return { ...target, isActive: true };
 }
 
-export function deleteTheme(
+export async function deleteTheme(
   db: MayoDB,
   slug: string,
   baseDir: string = getSiteDir()
-): void {
+): Promise<void> {
   if (slug === 'default') {
     throw new ThemeError('CANNOT_DELETE_BUILTIN_THEME', 'Default theme cannot be deleted.', 400);
   }
-  if (getActiveThemeSlug(db) === slug) {
+  if ((await getActiveThemeSlug(db)) === slug) {
     throw new ThemeError(
       'CANNOT_DELETE_ACTIVE_THEME',
       'Activate another theme before deleting the currently active theme.',
@@ -274,13 +273,13 @@ export async function handleCustomThemeRequest(
   res: Response,
   next: NextFunction
 ): Promise<void> {
-  const activeSlug = getActiveThemeSlug(db);
+  const activeSlug = await getActiveThemeSlug(db);
   if (activeSlug === 'default') {
     next();
     return;
   }
 
-  const theme = listInstalledThemes(db).find((t) => t.slug === activeSlug);
+  const theme = (await listInstalledThemes(db)).find((t) => t.slug === activeSlug);
   if (!theme || !theme.directory) {
     next();
     return;

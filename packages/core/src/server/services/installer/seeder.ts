@@ -7,6 +7,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { MayoDB } from '../../db/client.js';
+import { execRun, execTransaction } from '../../db/async-adapter.js';
 import { hashPassword } from '../auth/password.js';
 import {
   customPostTypes,
@@ -117,39 +118,36 @@ export async function seedInitialDatabase(
   const adminUserId = randomUUID();
   const nowIso = new Date().toISOString();
 
-  db.transaction((tx) => {
+  await execTransaction(db, async (tx) => {
     for (const role of DEFAULT_ROLES) {
-      tx.insert(roles)
+      await execRun(tx.insert(roles)
         .values({
           id: role.id,
           name: role.name,
           description: role.description,
           isSystem: role.isSystem,
         })
-        .onConflictDoNothing()
-        .run();
+        .onConflictDoNothing());
     }
 
     for (const perm of DEFAULT_PERMISSIONS) {
-      tx.insert(permissions)
+      await execRun(tx.insert(permissions)
         .values({
           id: perm.id,
           description: perm.description,
         })
-        .onConflictDoNothing()
-        .run();
+        .onConflictDoNothing());
     }
 
     for (const [roleId, permIds] of Object.entries(ROLE_PERMISSION_MATRIX)) {
       for (const permissionId of permIds) {
-        tx.insert(rolePermissions)
+        await execRun(tx.insert(rolePermissions)
           .values({ roleId, permissionId })
-          .onConflictDoNothing()
-          .run();
+          .onConflictDoNothing());
       }
     }
 
-    tx.insert(users)
+    await execRun(tx.insert(users)
       .values({
         id: adminUserId,
         username: options.adminUsername,
@@ -160,8 +158,7 @@ export async function seedInitialDatabase(
         status: 'active',
         createdAt: nowIso,
         updatedAt: nowIso,
-      })
-      .run();
+      }));
 
     const initialSettings: Array<{ key: string; value: string; isPublic: boolean }> = [
       { key: 'site_title', value: options.siteTitle, isPublic: true },
@@ -191,7 +188,7 @@ export async function seedInitialDatabase(
     ];
 
     for (const setting of initialSettings) {
-      tx.insert(siteSettings)
+      await execRun(tx.insert(siteSettings)
         .values({
           key: setting.key,
           value: setting.value,
@@ -201,8 +198,7 @@ export async function seedInitialDatabase(
         .onConflictDoUpdate({
           target: siteSettings.key,
           set: { value: setting.value, updatedAt: nowIso },
-        })
-        .run();
+        }));
     }
 
     // Seed built-in WordPress-compatible post types ('post' & 'page')
@@ -240,11 +236,11 @@ export async function seedInitialDatabase(
     ];
 
     for (const cpt of defaultPostTypes) {
-      tx.insert(customPostTypes).values(cpt).onConflictDoNothing().run();
+      await execRun(tx.insert(customPostTypes).values(cpt).onConflictDoNothing());
     }
 
     // Seed sample Contact Form (for the Contact page)
-    tx.insert(forms)
+    await execRun(tx.insert(forms)
       .values({
         id: 'form-contact-sample',
         name: 'Contact Us',
@@ -259,8 +255,7 @@ export async function seedInitialDatabase(
         createdAt: nowIso,
         updatedAt: nowIso,
       })
-      .onConflictDoNothing()
-      .run();
+      .onConflictDoNothing());
 
     // Seed sample Post & Pages (WordPress "Hello World" & "Sample Page" equivalent)
     const samplePosts = [
@@ -384,19 +379,18 @@ export async function seedInitialDatabase(
     ];
 
     for (const sample of samplePosts) {
-      tx.insert(posts).values(sample).onConflictDoNothing().run();
+      await execRun(tx.insert(posts).values(sample).onConflictDoNothing());
     }
 
     // Seed WordPress Taxonomies (Categories & Tags) + Uncategorized term
-    tx.insert(taxonomies)
+    await execRun(tx.insert(taxonomies)
       .values([
         { id: 'tax-category', slug: 'category', name: 'Categories', hierarchical: true, createdAt: nowIso },
         { id: 'tax-post-tag', slug: 'post_tag', name: 'Tags', hierarchical: false, createdAt: nowIso },
       ])
-      .onConflictDoNothing()
-      .run();
+      .onConflictDoNothing());
 
-    tx.insert(terms)
+    await execRun(tx.insert(terms)
       .values({
         id: 'term-uncategorized',
         taxonomySlug: 'category',
@@ -405,16 +399,14 @@ export async function seedInitialDatabase(
         description: 'Default category',
         createdAt: nowIso,
       })
-      .onConflictDoNothing()
-      .run();
+      .onConflictDoNothing());
 
-    tx.insert(postTerms)
+    await execRun(tx.insert(postTerms)
       .values({ postId: 'post-hello-world', termId: 'term-uncategorized' })
-      .onConflictDoNothing()
-      .run();
+      .onConflictDoNothing());
 
     // Seed Default Primary Navigation Menu
-    tx.insert(menus)
+    await execRun(tx.insert(menus)
       .values({
         id: 'menu-primary',
         name: 'Primary Menu',
@@ -428,8 +420,7 @@ export async function seedInitialDatabase(
         ]),
         updatedAt: nowIso,
       })
-      .onConflictDoNothing()
-      .run();
+      .onConflictDoNothing());
   });
 
   return { adminUserId };

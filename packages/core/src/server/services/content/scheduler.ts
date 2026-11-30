@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { and, eq, lte } from 'drizzle-orm';
 import { getDatabase, type MayoDB } from '../../db/client.js';
 import { posts } from '../../db/schema.js';
+import { execAll, execRun } from '../../db/async-adapter.js';
 import { publicRouteCache } from '../cache/route-cache.js';
 import { pluginEngine } from '../plugins/plugin-engine.js';
 import { getSiteDir } from '../../config/paths.js';
@@ -19,19 +20,17 @@ export async function publishDueScheduledPosts(
   db: MayoDB,
   nowIso: string = new Date().toISOString()
 ): Promise<number> {
-  const due = db
+  const due = await execAll(db
     .select({ id: posts.id, postTypeSlug: posts.postTypeSlug, title: posts.title })
     .from(posts)
-    .where(and(eq(posts.status, 'scheduled'), lte(posts.publishedAt, nowIso)))
-    .all();
+    .where(and(eq(posts.status, 'scheduled'), lte(posts.publishedAt, nowIso))));
 
   if (due.length === 0) return 0;
 
   for (const item of due) {
-    db.update(posts)
+    await execRun(db.update(posts)
       .set({ status: 'published', updatedAt: nowIso })
-      .where(eq(posts.id, item.id))
-      .run();
+      .where(eq(posts.id, item.id)));
 
     await pluginEngine.hooks.emit('transition_post_status', {
       postId: item.id,

@@ -7,6 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import type { MayoDB } from '../../db/client.js';
+import { execGet, execRun } from '../../db/async-adapter.js';
 import { customPostTypes, posts, postTerms, terms } from '../../db/schema.js';
 import { publicRouteCache } from '../cache/route-cache.js';
 import { parseGutenbergToTipTap } from './gutenberg-parser.js';
@@ -54,11 +55,11 @@ function slugify(input: string): string {
 /**
  * Imports a WordPress WXR XML export file into mayo.
  */
-export function importWxrXml(
+export async function importWxrXml(
   db: MayoDB,
   xmlContent: string,
   actorUserId: string
-): ImportReport {
+): Promise<ImportReport> {
   if (!xmlContent.includes('<rss') || !xmlContent.includes('wordpress.org/export')) {
     throw new Error('Invalid WordPress WXR XML file (missing <rss> or WordPress export namespace).');
   }
@@ -80,22 +81,20 @@ export function importWxrXml(
     const name = extractTag(catXml, 'wp:cat_name') || slug;
     if (!slug) continue;
 
-    const existing = db
+    const existing = await execGet(db
       .select({ id: terms.id })
       .from(terms)
-      .where(and(eq(terms.taxonomySlug, 'category'), eq(terms.slug, slug)))
-      .get();
+      .where(and(eq(terms.taxonomySlug, 'category'), eq(terms.slug, slug))));
 
     if (!existing) {
-      db.insert(terms)
+      await execRun(db.insert(terms)
         .values({
           id: randomUUID(),
           taxonomySlug: 'category',
           name,
           slug,
           createdAt: nowIso,
-        })
-        .run();
+        }));
       report.importedTerms += 1;
     }
   }
@@ -106,22 +105,20 @@ export function importWxrXml(
     const name = extractTag(tagXml, 'wp:tag_name') || slug;
     if (!slug) continue;
 
-    const existing = db
+    const existing = await execGet(db
       .select({ id: terms.id })
       .from(terms)
-      .where(and(eq(terms.taxonomySlug, 'post_tag'), eq(terms.slug, slug)))
-      .get();
+      .where(and(eq(terms.taxonomySlug, 'post_tag'), eq(terms.slug, slug))));
 
     if (!existing) {
-      db.insert(terms)
+      await execRun(db.insert(terms)
         .values({
           id: randomUUID(),
           taxonomySlug: 'post_tag',
           name,
           slug,
           createdAt: nowIso,
-        })
-        .run();
+        }));
       report.importedTerms += 1;
     }
   }
@@ -142,11 +139,10 @@ export function importWxrXml(
         wpStatus === 'publish' ? 'published' : wpStatus === 'trash' ? 'trash' : 'draft';
 
       let slug = extractTag(itemXml, 'wp:post_name') || slugify(title);
-      const dup = db
+      const dup = await execGet(db
         .select({ id: posts.id })
         .from(posts)
-        .where(and(eq(posts.postTypeSlug, wpType), eq(posts.slug, slug)))
-        .get();
+        .where(and(eq(posts.postTypeSlug, wpType), eq(posts.slug, slug))));
       if (dup) {
         slug = `${slug}-${Date.now().toString(36)}`;
       }
@@ -157,7 +153,7 @@ export function importWxrXml(
       const contentBlocks = parseGutenbergToTipTap(rawHtml);
 
       const postId = randomUUID();
-      db.insert(posts)
+      await execRun(db.insert(posts)
         .values({
           id: postId,
           postTypeSlug: wpType,
@@ -170,21 +166,19 @@ export function importWxrXml(
           publishedAt: status === 'published' ? nowIso : null,
           createdAt: nowIso,
           updatedAt: nowIso,
-        })
-        .run();
+        }));
 
       // Attach matching category/tag terms from <category domain="..." nicename="...">
       const termRefs = [...itemXml.matchAll(/<category\s+[^>]*domain="(category|post_tag)"[^>]*nicename="([^"]+)"[^>]*>/gi)];
       for (const match of termRefs) {
         const taxSlug = match[1]!;
         const termSlug = match[2]!;
-        const termRow = db
+        const termRow = await execGet(db
           .select({ id: terms.id })
           .from(terms)
-          .where(and(eq(terms.taxonomySlug, taxSlug), eq(terms.slug, termSlug)))
-          .get();
+          .where(and(eq(terms.taxonomySlug, taxSlug), eq(terms.slug, termSlug))));
         if (termRow) {
-          db.insert(postTerms).values({ postId, termId: termRow.id }).onConflictDoNothing().run();
+          await execRun(db.insert(postTerms).values({ postId, termId: termRow.id }).onConflictDoNothing());
         }
       }
 
@@ -205,11 +199,11 @@ export function importWxrXml(
 /**
  * Imports an mayo JSON export file (`mayo-export-v1`).
  */
-export function importJsonExport(
+export async function importJsonExport(
   db: MayoDB,
   jsonContent: string,
   actorUserId: string
-): ImportReport {
+): Promise<ImportReport> {
   const parsed = JSON.parse(jsonContent) as {
     data?: {
       postTypes?: Array<typeof customPostTypes.$inferInsert>;
@@ -229,19 +223,18 @@ export function importJsonExport(
 
   if (Array.isArray(payload.postTypes)) {
     for (const cpt of payload.postTypes) {
-      db.insert(customPostTypes).values(cpt).onConflictDoNothing().run();
+      await execRun(db.insert(customPostTypes).values(cpt).onConflictDoNothing());
     }
   }
 
   if (Array.isArray(payload.terms)) {
     for (const t of payload.terms) {
-      const exists = db
+      const exists = await execGet(db
         .select({ id: terms.id })
         .from(terms)
-        .where(and(eq(terms.taxonomySlug, t.taxonomySlug), eq(terms.slug, t.slug)))
-        .get();
+        .where(and(eq(terms.taxonomySlug, t.taxonomySlug), eq(terms.slug, t.slug))));
       if (!exists) {
-        db.insert(terms).values({ ...t, id: randomUUID() }).run();
+        await execRun(db.insert(terms).values({ ...t, id: randomUUID() }));
         report.importedTerms += 1;
       }
     }
@@ -249,18 +242,16 @@ export function importJsonExport(
 
   if (Array.isArray(payload.posts)) {
     for (const p of payload.posts) {
-      const exists = db
+      const exists = await execGet(db
         .select({ id: posts.id })
         .from(posts)
-        .where(and(eq(posts.postTypeSlug, p.postTypeSlug), eq(posts.slug, p.slug)))
-        .get();
+        .where(and(eq(posts.postTypeSlug, p.postTypeSlug), eq(posts.slug, p.slug))));
       if (exists) {
         report.skipped += 1;
         continue;
       }
-      db.insert(posts)
-        .values({ ...p, id: randomUUID(), authorId: actorUserId, featuredImageId: null })
-        .run();
+      await execRun(db.insert(posts)
+        .values({ ...p, id: randomUUID(), authorId: actorUserId, featuredImageId: null }));
       if (p.postTypeSlug === 'page') report.importedPages += 1;
       else report.importedPosts += 1;
     }
