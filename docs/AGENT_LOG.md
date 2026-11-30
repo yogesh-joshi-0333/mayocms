@@ -446,3 +446,21 @@ Shared log for every agent (human or AI) working on Mayo.
 - `npm run lint`: 0 errors (4 pre-existing warnings) ✅
 - `npm run typecheck`: `astro check` 0 errors, `tsc --noEmit` (server & admin) 0 errors ✅
 - `npm test`: **45 test files, 125 tests passed** ✅
+
+---
+
+## 2026-11-30 — branch `chore/lint-promises-and-theme-warning` (W10, B11)
+
+### What was done
+- Reviewed and merged PR #2 (security upgrades) and PR #3 (B9 async migration). PR #3 conflicted only in this log after #2 landed; resolved by keeping both entries, then re-verified the combined code.
+- **W10:** `packages/core/eslint.config.mjs` now runs type-aware `no-floating-promises`, `no-misused-promises` and `await-thenable` on `src/server` and `src/plugins`, so CI blocks missing `await`s after the async migration.
+- **B11:** Themes screen shows a "Runs server code (not sandboxed)" badge on `astro-ssr` themes and asks for confirmation before activating one.
+
+### Verified by
+- Combined main (Astro 7 + B9): build ✅, lint 0 errors ✅, typecheck 0 errors ✅, `npm test` 45 files / 125 tests ✅, CI green on 3 OSes before merging PR #3.
+- Lint rules proven active: a deliberately broken sample file triggers `no-floating-promises` and `no-misused-promises`; the real codebase has 0 findings.
+- ThemesView: `tsc -p tsconfig.admin.json` and ESLint clean. Not covered by an automated UI test (the admin has no component-test setup yet).
+
+### Open / next
+- PostgreSQL end-to-end (F11) is now unblocked (B9 done); 3 raw SQLite calls (FTS5 search, backup probe) need dialect versions then.
+- Small items: C19 TOTP, `@vitejs/plugin-react` 6 (Vite deprecation warnings).

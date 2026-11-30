@@ -17,5 +17,19 @@ export default tseslint.config(
       '@typescript-eslint/no-namespace': 'off',
       '@typescript-eslint/triple-slash-reference': 'off',
     },
+  },
+  {
+    // Type-aware promise checks for server code: a missing `await` (e.g. `if (getUser())`
+    // on an async function) compiles fine but is always truthy at runtime.
+    files: ['src/server/**/*.ts', 'src/plugins/**/*.ts'],
+    ignores: ['**/.gitkeep.ts'],
+    languageOptions: {
+      parserOptions: { project: ['./tsconfig.server.json'], tsconfigRootDir: import.meta.dirname },
+    },
+    rules: {
+      '@typescript-eslint/no-floating-promises': ['error', { ignoreVoid: true }],
+      '@typescript-eslint/no-misused-promises': 'error',
+      '@typescript-eslint/await-thenable': 'error',
+    },
   }
 );
