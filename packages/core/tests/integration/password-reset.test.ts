@@ -10,6 +10,7 @@ import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
 import { setMailTransport, type MailMessage } from '../../src/server/services/email/mailer.js';
 import { confirmPasswordReset, requestPasswordReset } from '../../src/server/services/auth/password-reset.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
+import { pluginEngine } from '../../src/server/services/plugins/plugin-engine.js';
 
 const cookieOf = (h: string | null) => (h ?? '').split(';')[0] ?? '';
 
@@ -63,6 +64,23 @@ describe('C15: password reset by email', () => {
     process.env.MAYO_SITE_DIR = prev.site;
     process.env.DATABASE_PATH = prev.db;
     rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+
+  it('wp_logout gives plugins the user id, never the session token', async () => {
+    const seen: unknown[] = [];
+    pluginEngine.hooks.on('wp_logout', (payload) => void seen.push(payload), 10, 'test-observer');
+    try {
+      const res = await login('SuperSecret123!');
+      const cookie = cookieOf(res.headers.get('set-cookie'));
+      const token = cookie.split('=')[1] ?? '';
+      await post('/api/v1/auth/logout', {}, cookie);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(seen).toHaveLength(1);
+      expect(JSON.stringify(seen[0])).not.toContain(token);
+      expect((seen[0] as { userId: string | null }).userId).toBeTruthy();
+    } finally {
+      pluginEngine.removeAllForPlugin('test-observer');
+    }
   });
 
   it('does not reveal whether an account exists', async () => {
