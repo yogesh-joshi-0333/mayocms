@@ -267,6 +267,37 @@ describe('TASK 7: WordPress-Compatible REST API (/wp-json/wp/v2)', () => {
     expect(res.status).toBe(403);
   });
 
+  it('lists only the author\'s own drafts for authors; editors and admins see all drafts', async () => {
+    const json = { 'Content-Type': 'application/json' };
+    await fetch(`${baseUrl}/api/v1/users`, {
+      method: 'POST',
+      headers: { ...json, Cookie: adminCookie },
+      body: JSON.stringify({ username: 'draft-author', email: 'draft-author@example.com', displayName: 'Draft Author', password: 'Password123!', roleId: 'author' }),
+    });
+    const loginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: json,
+      body: JSON.stringify({ email: 'draft-author@example.com', password: 'Password123!' }),
+    });
+    const authorCookie = extractCookie(loginRes.headers.get('set-cookie'));
+    const draft = (cookie: string, title: string) =>
+      fetch(`${baseUrl}/api/v1/content/post`, {
+        method: 'POST',
+        headers: { ...json, Cookie: cookie },
+        body: JSON.stringify({ title, status: 'draft', contentBlocks: [] }),
+      });
+    expect((await draft(adminCookie, 'Admin Secret Draft')).status).toBe(201);
+    expect((await draft(authorCookie, 'Author Own Draft')).status).toBe(201);
+
+    const titles = async (cookie: string) =>
+      ((await (await fetch(`${baseUrl}/wp-json/wp/v2/posts?status=draft&per_page=100`, { headers: { Cookie: cookie } })).json()) as Array<{ title: { rendered: string } }>).map((p) => p.title.rendered);
+
+    const authorSees = await titles(authorCookie);
+    expect(authorSees).toContain('Author Own Draft');
+    expect(authorSees).not.toContain('Admin Secret Draft');
+    expect(await titles(adminCookie)).toEqual(expect.arrayContaining(['Admin Secret Draft', 'Author Own Draft']));
+  });
+
   it('scopes /wp/v2/users: users:manage sees all users+roles, others see only published authors without roles', async () => {
     // Create a subscriber user with no published posts
     await fetch(`${baseUrl}/api/v1/users`, {
