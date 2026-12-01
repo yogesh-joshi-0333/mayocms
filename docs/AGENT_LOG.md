@@ -702,3 +702,18 @@ Seeding the owner's preview site, a `PATCH` that only changed a page's content u
 ### Verified by
 - Failing-first test `tests/integration/members.test.ts` (2 tests: registration toggle, honeypot, password rules, email verification, profile update, members-only paywall, and no leak in search/sitemap/REST/WP-JSON).
 - `tests/unit/migrations-lock.test.ts` (1 test), `npm run lint` (0 errors), `npm run typecheck` (0 errors).
+
+---
+
+## 2026-12-01 — branch `feat/batch-e` (B5: Declarative plugin settings pages & failure counter)
+
+### What was done
+- **B5 (Plugin settings pages & failure counter, G14):**
+  - Added `settings` (`PluginSettingFieldSchema`) to `PluginManifestSchema` (`plugin-loader.ts`) and `MayoPluginManifest` (`plugin-api.ts`).
+  - Added `GET /api/v1/plugins/:slug/settings` and `PUT /api/v1/plugins/:slug/settings` (`plugins:manage`) in `src/server/routes/plugins.ts`, validating `admin:page` permission, declared keys only, and field types/options, storing values in `site_settings` (`plugin_<slug>_<key>`) so `ctx.options.get(key)` reads them.
+  - Added per-plugin `failureCount` tracking on crashes and timeouts (`security-scanner.ts` + `plugin-loader.ts`) exposed in `GET /api/v1/plugins`.
+  - Updated `src/admin/views/PluginsView.tsx` with a failure-count badge, "Settings" button, and declarative settings modal (no plugin JS). Documented in `docs/extension-api.md`. Updated `framework-master-plan.md` G14 to `🟡`.
+
+### Verified by
+- Failing-first test `tests/integration/plugin-settings-page.test.ts` (1 test: `failureCount`, `settings` schema, undeclared/invalid rejection, save + `ctx.options.get` read).
+- `npm run lint` (0 errors), `npm run typecheck` (0 errors).

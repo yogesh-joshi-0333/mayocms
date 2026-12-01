@@ -1,12 +1,20 @@
 import { brandStyle } from '../ui';
-import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { Loader2, Plug, Power, ShieldAlert, ShieldCheck, Trash2, Upload, Download } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { Loader2, Plug, Power, Settings, ShieldAlert, ShieldCheck, Trash2, Upload, Download, X } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
 
 interface SecurityReport {
   status: 'safe' | 'warning' | 'blocked';
   scannedFiles: number;
   findings: Array<{ file: string; severity: string; rule: string; message: string }>;
+}
+
+interface PluginSettingField {
+  key: string;
+  label: string;
+  type: 'text' | 'textarea' | 'number' | 'boolean' | 'select';
+  options?: string[];
+  default?: string | number | boolean;
 }
 
 interface PluginItem {
@@ -21,6 +29,8 @@ interface PluginItem {
   permissions?: string[];
   permissionDescriptions?: Array<{ permission: string; description: string }>;
   security?: SecurityReport;
+  settings?: PluginSettingField[];
+  failureCount?: number;
 }
 
 interface PluginsViewProps {
@@ -33,6 +43,10 @@ export function PluginsView({ settings }: PluginsViewProps) {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [consentPlugin, setConsentPlugin] = useState<PluginItem | null>(null);
+  const [settingsPlugin, setSettingsPlugin] = useState<PluginItem | null>(null);
+  const [settingsFields, setSettingsFields] = useState<PluginSettingField[]>([]);
+  const [settingsValues, setSettingsValues] = useState<Record<string, string | number | boolean>>({});
+  const [savingSettings, setSavingSettings] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadPlugins = useCallback(async () => {
@@ -112,6 +126,46 @@ export function PluginsView({ settings }: PluginsViewProps) {
     const res = await fetch(`/api/v1/plugins/${slug}`, { method: 'DELETE' });
     if (res.ok) {
       await loadPlugins();
+    }
+  };
+
+  const openSettings = async (plugin: PluginItem) => {
+    setError(null);
+    const res = await fetch(`/api/v1/plugins/${plugin.slug}/settings`);
+    const json = (await res.json()) as {
+      success: boolean;
+      data?: { fields: PluginSettingField[]; values: Record<string, string | number | boolean> };
+      error?: { message: string };
+    };
+    if (!res.ok || !json.success || !json.data) {
+      setError(json.error?.message ?? 'Failed to load plugin settings.');
+      return;
+    }
+    setSettingsFields(json.data.fields);
+    setSettingsValues(json.data.values);
+    setSettingsPlugin(plugin);
+  };
+
+  const handleSaveSettings = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!settingsPlugin) return;
+    setSavingSettings(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/v1/plugins/${settingsPlugin.slug}/settings`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(settingsValues),
+      });
+      const json = (await res.json()) as { success: boolean; error?: { message: string } };
+      if (!res.ok || !json.success) {
+        throw new Error(json.error?.message ?? 'Failed to save plugin settings.');
+      }
+      setSettingsPlugin(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to save plugin settings.');
+    } finally {
+      setSavingSettings(false);
     }
   };
 
@@ -208,10 +262,31 @@ export function PluginsView({ settings }: PluginsViewProps) {
                       {perm}
                     </span>
                   ))}
+                  {!plugin.isBuiltin && (
+                    <span
+                      className={`text-[11px] font-medium px-2 py-0.5 rounded ${
+                        (plugin.failureCount ?? 0) > 0
+                          ? 'bg-red-500/15 text-red-300 border border-red-500/30'
+                          : 'bg-slate-800 text-slate-400'
+                      }`}
+                    >
+                      Failures: {plugin.failureCount ?? 0}
+                    </span>
+                  )}
                 </div>
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
+                {plugin.permissions?.includes('admin:page') && (plugin.settings?.length ?? 0) > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void openSettings(plugin)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100"
+                  >
+                    <Settings className="w-3.5 h-3.5" />
+                    <span>Settings</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => void handleToggle(plugin)}
@@ -281,6 +356,108 @@ export function PluginsView({ settings }: PluginsViewProps) {
                 Approve &amp; Activate
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {settingsPlugin && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="max-w-lg w-full rounded-3xl glass-strong p-6 shadow-2xl space-y-4 my-8">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-800">
+              <h2 className="text-lg font-bold text-slate-100">{settingsPlugin.name} — Settings</h2>
+              <button
+                type="button"
+                onClick={() => setSettingsPlugin(null)}
+                aria-label="Close plugin settings"
+                className="text-slate-400 hover:text-slate-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={(e) => void handleSaveSettings(e)} className="space-y-4">
+              {settingsFields.map((field) => {
+                const inputId = `plugin-setting-${field.key}`;
+                const val = settingsValues[field.key];
+                return (
+                  <div key={field.key}>
+                    {field.type !== 'boolean' && (
+                      <label htmlFor={inputId} className="block text-sm font-medium text-slate-200 mb-1">
+                        {field.label}
+                      </label>
+                    )}
+                    {field.type === 'text' && (
+                      <input
+                        id={inputId}
+                        type="text"
+                        value={String(val ?? '')}
+                        onChange={(e) => setSettingsValues({ ...settingsValues, [field.key]: e.target.value })}
+                        className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+                      />
+                    )}
+                    {field.type === 'textarea' && (
+                      <textarea
+                        id={inputId}
+                        rows={3}
+                        value={String(val ?? '')}
+                        onChange={(e) => setSettingsValues({ ...settingsValues, [field.key]: e.target.value })}
+                        className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+                      />
+                    )}
+                    {field.type === 'number' && (
+                      <input
+                        id={inputId}
+                        type="number"
+                        value={Number(val ?? 0)}
+                        onChange={(e) => setSettingsValues({ ...settingsValues, [field.key]: Number(e.target.value) })}
+                        className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+                      />
+                    )}
+                    {field.type === 'boolean' && (
+                      <label htmlFor={inputId} className="flex items-center gap-2 text-sm text-slate-200 cursor-pointer">
+                        <input
+                          id={inputId}
+                          type="checkbox"
+                          checked={Boolean(val)}
+                          onChange={(e) => setSettingsValues({ ...settingsValues, [field.key]: e.target.checked })}
+                        />
+                        <span>{field.label}</span>
+                      </label>
+                    )}
+                    {field.type === 'select' && (
+                      <select
+                        id={inputId}
+                        value={String(val ?? '')}
+                        onChange={(e) => setSettingsValues({ ...settingsValues, [field.key]: e.target.value })}
+                        className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+                      >
+                        {(field.options ?? []).map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                );
+              })}
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setSettingsPlugin(null)}
+                  className="px-4 py-2 rounded text-sm text-slate-300 hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingSettings}
+                  className="px-4 py-2 rounded text-sm font-semibold text-white disabled:opacity-50"
+                  style={brandStyle(settings.adminColor)}
+                >
+                  {savingSettings ? 'Saving...' : 'Save Settings'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
