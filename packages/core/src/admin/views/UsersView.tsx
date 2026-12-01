@@ -1,6 +1,7 @@
 import { brandStyle } from '../ui';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Fingerprint, KeyRound, Loader2, Mail, Plus, Trash2, Users, X } from 'lucide-react';
+import { RolesSection } from '../components/RolesSection';
 import { TwoFactorCard } from '../components/TwoFactorCard';
 import type { AdminUser, ManagedUser, RoleOption, SiteBrandingSettings } from '../types';
 
@@ -576,6 +577,13 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
       </div>
 
       <TwoFactorCard />
+
+      <RolesSection
+        roles={roles}
+        currentUser={currentUser}
+        settings={settings}
+        onChanged={loadData}
+      />
 
       {/* Passkeys (WebAuthn) */}
       <div className="rounded-3xl glass p-6 space-y-4">

@@ -1,3 +1,5 @@
+import type { FontFamilyKey } from '../shared/fonts';
+
 export interface AdminUser {
   id: string;
   username: string;
@@ -17,6 +19,9 @@ export interface SiteBrandingSettings {
   /** Admin primary-button colour. */
   adminColor?: string;
   logoUrl: string;
+  faviconUrl?: string;
+  footerText?: string;
+  fontFamily?: FontFamilyKey;
   postsPerPage?: number;
   blogPublic?: boolean;
   commentsEnabled?: boolean;
@@ -42,6 +47,8 @@ export interface RoleOption {
   name: string;
   description: string | null;
   isSystem: boolean;
+  permissions?: string[];
+  userCount?: number;
 }
 
 export type CustomFieldType =

@@ -49,5 +49,5 @@ When upgrading to a new release:
    ```
 7. **Verify health check**:
    ```bash
-   curl -f http://127.0.0.1:3000/api/v1/health
+   curl -f http://127.0.0.1:4444/api/v1/health
    ```

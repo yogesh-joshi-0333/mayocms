@@ -10,6 +10,7 @@ interface Props {
   type?: 'website' | 'article';
   publishedAt?: string | null;
   authorName?: string;
+  image?: string | null;
   /** Translations of this page: one <link rel="alternate" hreflang> each. */
   alternates?: Array<{ locale: string; href: string }>;
 }
@@ -22,8 +23,21 @@ const {
   type = 'website',
   publishedAt,
   authorName,
+  image,
   alternates = [],
 } = Astro.props;
+
+let absoluteImage: string | null = null;
+if (image && image.trim()) {
+  try {
+    const resolved = new URL(image.trim(), url);
+    if (resolved.protocol === 'http:' || resolved.protocol === 'https:') {
+      absoluteImage = resolved.href;
+    }
+  } catch {
+    absoluteImage = null;
+  }
+}
 
 const fullTitle = title === siteTitle ? siteTitle : `${title} | ${siteTitle}`;
 
@@ -55,9 +69,11 @@ const jsonLd =
 {description && <meta property="og:description" content={description} />}
 <meta property="og:url" content={url} />
 <meta property="og:site_name" content={siteTitle} />
+{absoluteImage && <meta property="og:image" content={absoluteImage} />}
 
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content={fullTitle} />
 {description && <meta name="twitter:description" content={description} />}
+{absoluteImage && <meta name="twitter:image" content={absoluteImage} />}
 
 <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />

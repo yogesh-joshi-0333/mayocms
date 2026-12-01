@@ -136,7 +136,7 @@ Every functional requirement below represents an independently testable platform
 * **Component**: Sharp Processing Worker
 * **Description**: Image uploads automatically trigger asynchronous generation of optimized thumbnails and responsive variants.
 * **Acceptance Criteria**:
-  * Variants generated: `thumbnail` (150x150), `medium` (600xauto), `large` (1200xauto).
+  * Variants generated: `thumbnail` (300px wide), `medium` (800px wide), `large` (1400px wide), main WebP (1920px max), plus `original` kept.
   * Images converted to WebP format with quality compression factor 82.
   * API delivers `srcset` URLs for responsive frontend rendering.
 * **Verification Method**: Unit test verifying image generation dimensions and compression ratios.
@@ -175,7 +175,7 @@ Every functional requirement below represents an independently testable platform
 * **Description**: The platform must expose an event bus providing `hooks.on(action, handler)` and `filters.apply(filter, value)` hooks mirroring WordPress's extensible architecture.
 * **Acceptance Criteria**:
   * Core actions provided: `init`, `beforePostSave`, `afterPostPublish`, `registerAdminMenu`, `registerBlock`.
-  * Core filters provided: `filterPostContent`, `filterApiResponse`, `filterSeoMetadata`.
+  * Core filters provided: `the_content`, `filterApiResponse`, `filterSeoMetadata`.
   * Faulty plugin hooks must catch errors safely without crashing the main Express process.
 * **Verification Method**: Unit test verifying hook execution order and error isolation.
 

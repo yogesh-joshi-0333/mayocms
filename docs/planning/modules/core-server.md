@@ -63,7 +63,7 @@ export function startServer(config?: Partial<ServerConfig>): Promise<http.Server
 * Strict CSP headers configured via Helmet to prevent frame hijacking and inline script injections.
 
 ## 9. Configuration
-* `PORT` (default: `3000`)
+* `PORT` (default: `4444`)
 * `NODE_ENV` (default: `development`)
 
 ## 10. Testing Requirements & Tasks

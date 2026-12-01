@@ -1,5 +1,6 @@
 ---
 import { ensureContrast, readableTextColor } from '../../../src/shared/contrast';
+import { FONT_STACKS } from '../../../src/shared/fonts';
 import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
 import SEO from '../components/SEO.astro';
@@ -16,6 +17,7 @@ interface Props {
   type?: 'website' | 'article';
   publishedAt?: string | null;
   authorName?: string;
+  image?: string | null;
 }
 
 const settings = await getPublicSiteSettings();
@@ -30,7 +32,9 @@ const {
   type = 'website',
   publishedAt,
   authorName,
+  image,
 } = Astro.props;
+const fontStack = FONT_STACKS[settings.fontFamily] ?? FONT_STACKS.system;
 ---
 
 <!doctype html>
@@ -38,7 +42,11 @@ const {
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    {settings.faviconUrl ? (
+      <link rel="icon" href={settings.faviconUrl} />
+    ) : (
+      <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    )}
     <SEO
       title={title}
       description={description}
@@ -47,14 +55,16 @@ const {
       type={type}
       publishedAt={publishedAt}
       authorName={authorName}
+      image={image || settings.logoUrl}
       alternates={Astro.locals.mayoAlternates}
     />
-    <style is:global define:vars={{ accent: settings.primaryColor, accentText: ensureContrast(settings.primaryColor), onAccent: readableTextColor(settings.primaryColor) }}>
+    <style is:global define:vars={{ accent: settings.primaryColor, accentText: ensureContrast(settings.primaryColor), onAccent: readableTextColor(settings.primaryColor), fontStack }}>
       :root {
         --mayo-accent: var(--accent);
         /* Brand colour usable as text on white (WCAG AA) and readable text on the brand colour. */
         --mayo-accent-text: var(--accentText);
         --mayo-on-accent: var(--onAccent);
+        --mayo-font: var(--fontStack);
       }
     </style>
     {wpHeadHtml && <Fragment set:html={wpHeadHtml} />}

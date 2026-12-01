@@ -1,4 +1,5 @@
-import { Palette } from 'lucide-react';
+import { useRef, useState, type ChangeEvent } from 'react';
+import { Loader2, Palette, Upload, X } from 'lucide-react';
 import type { SetupFormData } from './types';
 
 interface StepBrandingProps {
@@ -8,6 +9,36 @@ interface StepBrandingProps {
 }
 
 export function StepBranding({ formData, onChange, errors }: StepBrandingProps) {
+  const fileRef = useRef<HTMLInputElement | null>(null);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  const handleLogoUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingLogo(true);
+    setUploadError(null);
+    try {
+      const body = new FormData();
+      body.append('file', file);
+      const res = await fetch('/api/v1/setup/logo', { method: 'POST', body });
+      const json = (await res.json()) as {
+        success: boolean;
+        data?: { url: string };
+        error?: { message: string };
+      };
+      if (!res.ok || !json.success || !json.data) {
+        throw new Error(json.error?.message ?? 'Failed to upload logo.');
+      }
+      onChange({ logoUrl: json.data.url });
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Logo upload failed.');
+    } finally {
+      setUploadingLogo(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-2 text-slate-200">
@@ -63,16 +94,51 @@ export function StepBranding({ formData, onChange, errors }: StepBrandingProps) 
 
           <div>
             <label htmlFor="logoUrl" className="block text-sm font-medium text-slate-200 mb-1.5">
-              Logo URL (Optional)
+              Logo (Optional)
             </label>
-            <input
-              id="logoUrl"
-              type="text"
-              value={formData.logoUrl}
-              onChange={(e) => onChange({ logoUrl: e.target.value })}
-              placeholder="https://example.com/logo.svg"
-              className="w-full px-3.5 py-2 rounded bg-slate-900 border border-slate-700 text-slate-100 placeholder-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
+            <div className="space-y-2">
+              <div className="flex items-center gap-2">
+                <input
+                  ref={fileRef}
+                  id="setupLogoFile"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  onChange={(e) => void handleLogoUpload(e)}
+                  className="sr-only"
+                />
+                <button
+                  type="button"
+                  disabled={uploadingLogo}
+                  onClick={() => fileRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-100 text-xs font-medium disabled:opacity-50"
+                >
+                  {uploadingLogo ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                  {uploadingLogo ? 'Uploading...' : 'Upload Logo'}
+                </button>
+                {formData.logoUrl && (
+                  <>
+                    <img src={formData.logoUrl} alt="Site logo preview" className="h-8 w-8 rounded object-cover border border-slate-700" />
+                    <button
+                      type="button"
+                      onClick={() => onChange({ logoUrl: '' })}
+                      aria-label="Clear logo"
+                      className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </>
+                )}
+              </div>
+              {uploadError && <p className="text-xs text-red-400">{uploadError}</p>}
+              <input
+                id="logoUrl"
+                type="text"
+                value={formData.logoUrl}
+                onChange={(e) => onChange({ logoUrl: e.target.value })}
+                placeholder="Or paste logo URL (https://example.com/logo.png)"
+                className="w-full px-3.5 py-2 rounded bg-slate-900 border border-slate-700 text-slate-100 placeholder-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
           </div>
         </div>
 

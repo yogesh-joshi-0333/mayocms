@@ -9,9 +9,14 @@
 import { createRateLimiter } from '../middleware/rate-limit.js';
 import { getEnvConfig } from '../config/env.js';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { Router, type NextFunction, type Request, type Response } from 'express';
+import multer from 'multer';
+import sharp from 'sharp';
 import { z } from 'zod';
+import { detectMimeFromMagicBytes } from '../services/media/media-service.js';
+import { getStorageProvider } from '../services/media/storage-provider.js';
 import { closeDatabase, getDatabase } from '../db/client.js';
 import { runMigrations } from '../db/migrate.js';
 import {
@@ -182,6 +187,87 @@ export function setupRouter(): Router {
       next(error);
     }
   });
+
+  const maxBytes = getEnvConfig().MAX_UPLOAD_SIZE_MB * 1024 * 1024;
+  const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: maxBytes },
+  });
+
+  /**
+   * POST /api/v1/setup/logo
+   * Uploads a site logo before installation completes. Locked once installed.
+   */
+  router.post(
+    '/logo',
+    createRateLimiter({ name: 'setup', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }),
+    upload.single('file'),
+    async (req: Request, res: Response, next: NextFunction) => {
+      const baseDir = getBaseDir();
+      if (isSystemInstalled(baseDir)) {
+        res.status(403).json({
+          success: false,
+          error: {
+            code: 'SETUP_LOCKED',
+            message: 'mayo is already installed. Setup is locked.',
+            httpStatus: 403,
+          },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+
+      if (!req.file) {
+        res.status(400).json({
+          success: false,
+          error: {
+            code: 'MISSING_FILE',
+            message: 'No file provided in multipart field "file".',
+            httpStatus: 400,
+          },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+
+      const mime = detectMimeFromMagicBytes(req.file.buffer);
+      if (!mime || mime === 'application/pdf') {
+        res.status(400).json({
+          success: false,
+          error: {
+            code: 'INVALID_IMAGE_TYPE',
+            message: 'Logo must be a valid JPEG, PNG, WebP, or GIF image.',
+            httpStatus: 400,
+          },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+
+      try {
+        const webpBuffer = await sharp(req.file.buffer, { limitInputPixels: 40_000_000 })
+          .rotate()
+          .resize({ width: 512, withoutEnlargement: true })
+          .webp({ quality: 85 })
+          .toBuffer();
+
+        const fileName = `setup-logo-${randomUUID().slice(0, 8)}.webp`;
+        const uploadsDir = process.env.MAYO_SITE_DIR
+          ? join(process.env.MAYO_SITE_DIR, 'uploads')
+          : getEnvConfig().UPLOADS_DIR;
+        const storage = getStorageProvider(uploadsDir);
+        const url = await storage.putObject(fileName, webpBuffer, 'image/webp');
+
+        res.status(201).json({
+          success: true,
+          data: { url },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
 
   return router;
 }

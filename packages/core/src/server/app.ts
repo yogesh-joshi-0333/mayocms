@@ -30,6 +30,7 @@ import { pluginEngine } from './services/plugins/plugin-engine.js';
 import { getEnvConfig } from './config/env.js';
 import { getSessionCookieName } from './services/auth/auth-service.js';
 import { getSiteDir, PACKAGE_DIR } from './config/paths.js';
+import { isSystemInstalled } from './services/installer/health-check.js';
 import { publicRouteCache } from './services/cache/route-cache.js';
 import { getDatabase } from './db/client.js';
 import { getPublishedPosts, getPublicSiteSettings } from './services/content/public-content-service.js';
@@ -232,6 +233,10 @@ export async function createApp(config: AppConfig): Promise<Express> {
   // Serves the built React Setup Wizard SPA (TASK-105), with fallback if unbuilt
   // ---------------------------------------------------------------------------
   app.get('/setup', (_req: Request, res: Response) => {
+    if (isSystemInstalled(getSiteDir())) {
+      res.redirect(302, '/admin');
+      return;
+    }
     const setupHtmlPath = join(adminDistDir, 'setup.html');
     if (existsSync(setupHtmlPath)) {
       res.status(200).sendFile(setupHtmlPath);

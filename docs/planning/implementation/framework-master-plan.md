@@ -154,12 +154,12 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | G10 | Responsive images on public pages (`srcset` from the generated variants); keep the original upload | P1 | ✅ (image + gallery blocks get `srcset`/`sizes`; original kept as `<id>-original.<ext>`) |
 | G11 | Relation fields: return the linked posts (not raw IDs) with a circular-reference guard | P2 | ✅ (public side: published linked posts `{id,title,slug,url}`, one level deep so cycles can't loop; admin API keeps IDs) |
 | G12 | Members: public sign-up/login, member-only content (paywall) | P2 | ❌ (see C20) |
-| G13 | Roles: create and edit roles and their permissions | P2 | ❌ |
+| G13 | Roles: create and edit roles and their permissions | P2 | ✅ (API: POST/PATCH/DELETE `/users/roles` with built-in protection, in-use 409, privilege-escalation guard; Admin: Roles & Permissions section on Users page; test `roles-editor.test.ts`) |
 | G14 | Plugins: admin pages (`admin:page` permission exists, unimplemented), public-site components, failure counter | P2 | ❌ |
-| G15 | Installer/branding: logo upload, favicon, footer text, font choice; database choice in the wizard (with F11); `GET /setup` should redirect after install | P2 | ❌ |
+| G15 | Installer/branding: logo upload, favicon, footer text, font choice; database choice in the wizard (with F11); `GET /setup` should redirect after install | P2 | 🟡 (logo upload in setup + Settings media picker, `favicon_url`, `footer_text`, `font_family`, `GET /setup` 302 → `/admin` ✅; database choice in wizard still waits for F11) |
 | G16 | Quality gates: Playwright end-to-end tests (`tests/e2e` is empty), automated axe check, Lighthouse CI, "migration keeps data" test, session-expiry test | P1 | ❌ |
-| G17 | Theme: load the comment-form script only when comments are open (zero JS otherwise); `og:image` | P2 | ❌ |
-| G18 | Docs that describe an older design: hook names (`filterPostContent` → `the_content`), DOMPurify (→ own sanitiser), port 3000 (→ 4444), image sizes, URL patterns, plugin tutorial, release-plan versions | P1 | ❌ |
+| G17 | Theme: load the comment-form script only when comments are open (zero JS otherwise); `og:image` | P2 | ✅ (comment form + script rendered only when `comments_enabled` is true; `og:image` + `twitter:image` from featured image or site logo as absolute URLs; test `theme-zero-js-og.test.ts`) |
+| G18 | Docs that describe an older design: hook names (`filterPostContent` → `the_content`), DOMPurify (→ own sanitiser), port 3000 (→ 4444), image sizes, URL patterns, plugin tutorial, release-plan versions | P1 | ✅ (updated hook names to `the_content`, sanitiser to Mayo allowlist sanitiser, port to 4444, image sizes 300/800/1400/1920+original, URL patterns, `plugin-developer.md` tutorial, and `release-plan.md` 0.1.0 versioning) |
 | G19 | Payments and bookings (Stripe, booking, multi-step forms) from the original PRD | P3 | 🧭 (keep or drop?) |
 
 ## Execution order

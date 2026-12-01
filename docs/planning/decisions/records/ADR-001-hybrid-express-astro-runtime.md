@@ -11,12 +11,12 @@ Traditional headless architectures require running two separate web services: an
 
 ## 2. Decision
 Deploy Express.js and Astro together as a **single unified Node.js process** using `@astrojs/node` in `middleware` mode:
-* Express listens on the primary port (e.g., `3000`).
+* Express listens on the primary port (e.g., `4444`).
 * Express handles `/setup/*`, `/admin/*`, and `/api/v1/*`.
 * All unhandled incoming HTTP requests pass directly into `astroMiddleware(req, res, next)`.
 
 ## 3. Alternatives Considered
-1. **Separated Sub-Processes with Reverse Proxy**: Running Express on port 3001 and Astro on port 3000 via Docker Compose.
+1. **Separated Sub-Processes with Reverse Proxy**: Running Express on port 3001 and Astro on port 4444 via Docker Compose.
    * *Rejected*: Defeats the requirement for a simple single-command visual install (`npm install && npm start`).
 2. **Pure Express with Template Engine (EJS/Handlebars)**:
    * *Rejected*: Lacks modern component ergonomics, Islands architecture, and the blazing performance optimizations of Astro.

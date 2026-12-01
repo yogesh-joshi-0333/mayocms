@@ -13,7 +13,7 @@ The **Media Library** manages file uploads, validates MIME-types via byte sniffi
 
 ## 2. Functional Requirements
 * **FR-MEDIA-001**: Multipart drag-and-drop file upload with magic-number validation.
-* **FR-MEDIA-002**: Automated generation of responsive WebP variants (thumbnail, medium, large).
+* **FR-MEDIA-002**: Automated generation of responsive WebP variants (`thumbnail` 300px, `medium` 800px, `large` 1400px, main 1920px max) while keeping the `original` upload.
 
 ## 3. Technology Dependencies
 * `multer` (Streaming multipart form data parser)

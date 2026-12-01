@@ -626,3 +626,30 @@ Seeding the owner's preview site, a `PATCH` that only changed a page's content u
 ### Verified by
 - `patch-keeps-fields.test.ts`: title-only PATCH keeps status, content, sticky and the Hindi URL (failed before the fix); a new post still gets the defaults.
 - Lint 0 errors, typecheck 0 errors, `npm test` **67 files / 183 tests** ✅.
+
+---
+
+## 2026-12-01 — branch `feat/batch-d` (G15, G17, G13, G18)
+
+### What was done
+- **G15 (Branding & setup):**
+  - Added `POST /api/v1/setup/logo` (pre-install only, magic-byte validated, resized to WebP, locked with 403 once installed) and updated `StepBranding.tsx` with logo upload + preview while keeping the URL field as fallback.
+  - Updated `SettingsView.tsx` (General & Branding tab) to pick/upload logo and favicon via `MediaLibraryModal` (keeping URL fields as fallback), plus added `faviconUrl`, `footerText` (max 300 chars, escaped), and `fontFamily` (`system`, `serif`, `rounded`, `mono`).
+  - Added `src/shared/fonts.ts` and wired `favicon_url`, `footer_text`, and `font_family` (`--mayo-font`) into `routes/settings.ts`, `public-content-service.ts`, `ThemeLayout.astro`, `Footer.astro`, and `style.css`.
+  - Updated `GET /setup` in `app.ts` to redirect (302) to `/admin` after installation.
+- **G17 (Zero JS where possible & `og:image`):**
+  - Updated `SinglePostTemplate.astro` to render the comment form and its `<script>` only when `comments_enabled` is true.
+  - Added `featuredImageUrl` to `PublicPostDTO` (`loadPostDTO` joins `media_assets`) and added `og:image` and `twitter:image` (resolved to absolute URLs from featured image or fallback site logo) to `SEO.astro`.
+- **G13 (Roles editor):**
+  - Added `POST /api/v1/users/roles`, `PATCH /api/v1/users/roles/:id`, and `DELETE /api/v1/users/roles/:id` (`users:manage`), enriching `GET /api/v1/users/roles` with `permissions`, `userCount`, and `availablePermissions`. Built-in roles cannot be deleted; `super-admin` cannot be edited; roles in use return 409; unknown permissions return 400; role editing checks only ADDED permissions (non-`super-admin` may add only permissions they hold and never `users:manage`, while keeping/removing existing permissions is allowed).
+  - Added `src/server/services/auth/role-rules.ts` (`canAssignRole`, `canModifyTargetUser`, `checkAddedPermissions`) enforced on `POST /users`, `POST /users/invite`, `PATCH /users/:id`, and `DELETE /users/:id` so non-`super-admin` callers cannot assign `super-admin` or roles with permissions they lack, nor edit/suspend/delete `super-admin` accounts.
+  - Added `src/admin/components/RolesSection.tsx` to `UsersView.tsx` with grouped plain-language permission labels, create/edit modal, and delete confirmation.
+- **G18 (Outdated docs):**
+  - Updated `docs/planning/` references (`filterPostContent` → `the_content`, DOMPurify → Mayo allowlist sanitiser, port 3000 → 4444, image sizes 300/800/1400/1920 + original, URL patterns `/<page-slug>` & `/<type>/<slug>` & `/<locale>/...`), rewrote `docs/planning/workflows/plugin-developer.md` to match `docs/extension-api.md` and `starter-files.ts`, and updated `docs/planning/implementation/release-plan.md` to reflect `0.1.0` pre-release (no tags yet). Kept the "Historical document" notice on every planning doc.
+
+### Verified by
+- New failing-first integration tests: `branding-and-setup.test.ts` (3 tests), `theme-zero-js-og.test.ts` (2 tests), `roles-editor.test.ts` (4 tests, incl. added-only role edit & role assignment escalation guards).
+- Clean build (`rm -rf packages/core/dist && npm run build`): passed.
+- `npm run lint`: 0 errors.
+- `npm run typecheck`: 0 errors.
+- `npm test`: **70 files / 190 tests passed** ✅.
