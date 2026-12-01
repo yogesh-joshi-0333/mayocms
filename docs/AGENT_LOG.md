@@ -855,3 +855,18 @@ Seeding the owner's preview site, a `PATCH` that only changed a page's content u
 
 ### Open
 - Review and merge PR for `feat/astro-themes` after CI is green.
+
+---
+
+## 2026-12-01 — branch `fix/review-admin-site` (Track 6 V2: Admin UI & Public Site Review)
+
+### What was done
+- **`src/client/pages/login.astro`:** Blocked protocol-relative open redirects (`//evil.com`, `/\\evil.com`) in `next` query parameter on both server and client.
+- **`themes/default/components/SEO.astro` & `src/server/theme-components/MayoHead.astro`:** Escaped `<` as `\u003c` inside `<script type="application/ld+json">` to prevent `</script>` breakout.
+
+### Verified by
+- Failing-first regression suite `tests/integration/review-v2-admin-site.test.ts` (2 tests).
+- `npm run build`, `npm run lint` (0 errors), `npm run typecheck` (0 errors), `npm test` (**86 files, 217 tests passed**).
+
+### Open
+- Review and merge PR for `fix/review-admin-site`.
