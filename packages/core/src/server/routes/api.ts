@@ -15,6 +15,7 @@ import { mcpRouter } from './mcp.js';
 import { marketplaceRouter } from './marketplace.js';
 import { mediaRouter } from './media.js';
 import { menusRouter } from './menus.js';
+import { redirectsRouter } from './redirects.js';
 import { dynamicPluginApiDispatcher, pluginsRouter } from './plugins.js';
 import { schemaRouter } from './schema.js';
 import { searchRouter } from './search.js';
@@ -55,6 +56,7 @@ export function apiRouter(): Router {
   router.use('/taxonomies', taxonomiesRouter());
   router.use('/comments', commentsRouter());
   router.use('/menus', menusRouter());
+  router.use('/redirects', redirectsRouter());
   router.use('/tools', toolsRouter());
   router.use('/webhooks', webhooksRouter());
   router.use('/search', searchRouter());

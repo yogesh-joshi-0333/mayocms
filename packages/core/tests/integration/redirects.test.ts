@@ -1,0 +1,124 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pino from 'pino';
+import { createApp } from '../../src/server/app.js';
+import { closeDatabase } from '../../src/server/db/client.js';
+import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
+
+describe('B2: redirects manager (C21)', () => {
+  let tempBaseDir: string;
+  let server: Server;
+  let baseUrl: string;
+  let cookie = '';
+  const prev = { site: process.env.MAYO_SITE_DIR, db: process.env.DATABASE_PATH };
+
+  const send = (method: string, path: string, body?: unknown, auth = true) =>
+    fetch(`${baseUrl}${path}`, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: baseUrl,
+        ...(auth && cookie ? { Cookie: cookie } : {}),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+
+  beforeAll(async () => {
+    tempBaseDir = mkdtempSync(join(tmpdir(), 'mayo-b2-'));
+    process.env.MAYO_SITE_DIR = tempBaseDir;
+    process.env.DATABASE_PATH = join(tempBaseDir, 'data', 'mayo.db');
+    resetRateLimiters();
+    const app = await createApp({ logger: pino({ level: 'silent' }) });
+    server = app.listen(0);
+    await new Promise<void>((r) => server.once('listening', () => r()));
+    baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+    await send(
+      'POST',
+      '/api/v1/setup/install',
+      {
+        siteTitle: 'Redirects',
+        tagline: 't',
+        adminUsername: 'admin',
+        adminEmail: 'admin@example.com',
+        adminPassword: 'SuperSecret123!',
+        databaseType: 'sqlite',
+        branding: { brandName: 'Mayo', primaryColor: '#2563eb' },
+      },
+      false
+    );
+    const login = await send('POST', '/api/v1/auth/login', { email: 'admin', password: 'SuperSecret123!' }, false);
+    cookie = (login.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+  });
+
+  afterAll(() => {
+    server?.close();
+    closeDatabase();
+    process.env.MAYO_SITE_DIR = prev.site;
+    process.env.DATABASE_PATH = prev.db;
+    rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+
+  it('serves 301 and 302 redirects (ignoring trailing slash) and counts hits', async () => {
+    const r301 = await send('POST', '/api/v1/redirects', {
+      fromPath: '/old-post',
+      toUrl: '/post/new-post',
+      statusCode: 301,
+    });
+    expect(r301.status).toBe(201);
+    const id301 = ((await r301.json()) as { data: { id: string } }).data.id;
+
+    const r302 = await send('POST', '/api/v1/redirects', {
+      fromPath: '/promo/',
+      toUrl: 'https://example.com/offer',
+      statusCode: 302,
+    });
+    expect(r302.status).toBe(201);
+
+    // Hit /old-post/ (trailing slash ignored) -> 301
+    const res1 = await fetch(`${baseUrl}/old-post/`, { redirect: 'manual' });
+    expect(res1.status).toBe(301);
+    expect(res1.headers.get('location')).toBe('/post/new-post');
+
+    // Hit /old-post again -> hits = 2
+    await fetch(`${baseUrl}/old-post`, { redirect: 'manual' });
+
+    // Hit /promo -> 302
+    const res2 = await fetch(`${baseUrl}/promo`, { redirect: 'manual' });
+    expect(res2.status).toBe(302);
+    expect(res2.headers.get('location')).toBe('https://example.com/offer');
+
+    const listRes = (await (await send('GET', '/api/v1/redirects')).json()) as {
+      data: { items: Array<{ id: string; hits: number }> };
+    };
+    const item301 = listRes.data.items.find((i) => i.id === id301);
+    expect(item301?.hits).toBe(2);
+  });
+
+  it('rejects redirect loops and unsafe toUrl protocols', async () => {
+    // Self loop
+    expect(
+      (await send('POST', '/api/v1/redirects', { fromPath: '/self', toUrl: '/self', statusCode: 301 })).status
+    ).toBe(400);
+
+    // Multi-step loop: /a -> /b, then /b -> /a
+    expect(
+      (await send('POST', '/api/v1/redirects', { fromPath: '/a', toUrl: '/b', statusCode: 301 })).status
+    ).toBe(201);
+    expect(
+      (await send('POST', '/api/v1/redirects', { fromPath: '/b', toUrl: '/a', statusCode: 301 })).status
+    ).toBe(400);
+
+    // Unsafe protocols
+    expect(
+      (await send('POST', '/api/v1/redirects', { fromPath: '/bad1', toUrl: 'javascript:alert(1)', statusCode: 301 })).status
+    ).toBe(400);
+    expect(
+      (await send('POST', '/api/v1/redirects', { fromPath: '/bad2', toUrl: '//evil.com', statusCode: 301 })).status
+    ).toBe(400);
+  });
+});

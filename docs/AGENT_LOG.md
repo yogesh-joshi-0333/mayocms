@@ -664,3 +664,14 @@ Seeding the owner's preview site, a `PATCH` that only changed a page's content u
 ### Verified by
 - Failing-first test in `tests/integration/security-and-emdash.test.ts` (authenticator response with UP `0x01` without UV `0x04` returns `401 USER_NOT_VERIFIED`).
 - `npm run lint` (0 errors), `npm run typecheck` (0 errors), `vitest run tests/integration/security-and-emdash.test.ts` (7/7 passed).
+
+---
+
+## 2026-12-01 — branch `feat/batch-e` (B2: Redirects manager)
+
+### What was done
+- **B2 (Redirects manager, C21):** Added `redirects` table (`0013_happy_mindworm.sql`, hash-locked in `migrations.lock.json`, plus `pgRedirects` in `pg-schema.ts`), `src/server/services/content/redirect-service.ts` (trailing-slash normalization, http(s)/relative target validation, loop detection), `src/server/routes/redirects.ts` (`/api/v1/redirects` CRUD, `settings:manage`), Express redirect middleware before the page cache in `src/server/app.ts` (recording hits), and `src/admin/views/RedirectsView.tsx` mounted in `AdminLayout.tsx` and `AdminApp.tsx`. Updated `framework-master-plan.md` C21 to `✅`.
+
+### Verified by
+- Failing-first test `tests/integration/redirects.test.ts` (2 tests: 301/302 redirects, trailing-slash match, hit counter, loop & unsafe protocol rejection).
+- `tests/unit/migrations-lock.test.ts` (1 test), `npm run lint` (0 errors), `npm run typecheck` (0 errors).

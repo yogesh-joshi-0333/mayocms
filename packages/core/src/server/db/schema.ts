@@ -579,3 +579,18 @@ export const userTotp = sqliteTable('user_totp', {
     .notNull()
     .default(sql`CURRENT_TIMESTAMP`),
 });
+
+// -----------------------------------------------------------------------------
+// URL Redirects Manager (C21)
+// -----------------------------------------------------------------------------
+
+export const redirects = sqliteTable('redirects', {
+  id: text('id').primaryKey(),
+  fromPath: text('from_path').notNull().unique(),
+  toUrl: text('to_url').notNull(),
+  statusCode: integer('status_code').notNull().default(301),
+  hits: integer('hits').notNull().default(0),
+  createdAt: text('created_at')
+    .notNull()
+    .default(sql`CURRENT_TIMESTAMP`),
+});

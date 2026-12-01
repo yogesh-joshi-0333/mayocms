@@ -34,6 +34,7 @@ import { isSystemInstalled } from './services/installer/health-check.js';
 import { publicRouteCache } from './services/cache/route-cache.js';
 import { getDatabase } from './db/client.js';
 import { getPublishedPosts, getPublicSiteSettings } from './services/content/public-content-service.js';
+import { matchAndRecordRedirect } from './services/content/redirect-service.js';
 import { handleCustomThemeRequest } from './services/themes/theme-service.js';
 import { registerBuiltinJobHandlers } from './services/jobs/builtin-jobs.js';
 import { registerWebhookEventBridge } from './services/webhooks/webhook-service.js';
@@ -300,6 +301,36 @@ export async function createApp(config: AppConfig): Promise<Express> {
       },
       meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
     });
+  });
+
+  // ---------------------------------------------------------------------------
+  // URL Redirects Middleware (before page cache & Astro SSR)
+  // ---------------------------------------------------------------------------
+  app.use(async (req: Request, res: Response, next: NextFunction) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      next();
+      return;
+    }
+    if (
+      req.path.startsWith('/_astro') ||
+      req.path.startsWith('/api/') ||
+      req.path.startsWith('/admin') ||
+      req.path.startsWith('/setup')
+    ) {
+      next();
+      return;
+    }
+    try {
+      const { db } = getDatabase();
+      const match = await matchAndRecordRedirect(db, req.path);
+      if (match) {
+        res.redirect(match.statusCode, match.toUrl);
+        return;
+      }
+    } catch {
+      // Ignore if DB is not yet initialized
+    }
+    next();
   });
 
   // ---------------------------------------------------------------------------

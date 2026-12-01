@@ -389,3 +389,12 @@ export const pgUserTotp = pgTable('user_totp', {
   lastUsedStep: integer('last_used_step').notNull().default(0),
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
 });
+
+export const pgRedirects = pgTable('redirects', {
+  id: text('id').primaryKey(),
+  fromPath: text('from_path').notNull().unique(),
+  toUrl: text('to_url').notNull(),
+  statusCode: integer('status_code').notNull().default(301),
+  hits: integer('hits').notNull().default(0),
+  createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
