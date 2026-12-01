@@ -746,3 +746,14 @@ Seeding the owner's preview site, a `PATCH` that only changed a page's content u
 ### Verified by
 - Failing-first test `tests/integration/media-editing.test.ts` (1 test: focal point validation/save, crop creating new asset, bulk alt, bulk delete).
 - `npm run lint` (0 errors), `npm run typecheck` (0 errors).
+
+---
+
+## 2026-12-01 — branch `feat/batch-e` (B8: Dashboard update banner & 24h cache)
+
+### What was done
+- **B8 (Update banner, F19):** Added a 24-hour in-memory cache (`UPDATE_CACHE_TTL_MS`) and `changelogUrl` to `checkForUpdate()` in `src/server/services/system/system-info.ts`, and added a dismissible update banner to `src/admin/views/DashboardView.tsx` (persisted per version in `localStorage`). Updated `framework-master-plan.md` F19 to `✅`.
+
+### Verified by
+- Failing-first test in `tests/integration/startup-and-health.test.ts` (`update check: newer version, not published yet, 24h cache, and admin-only route`).
+- `npm run lint` (0 errors), `npm run typecheck` (0 errors).
