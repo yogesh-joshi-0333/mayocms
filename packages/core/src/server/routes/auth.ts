@@ -41,6 +41,7 @@ import {
 import {
   createPasskeyChallenge,
   getPasskeyRelyingParty,
+  getPasskeyUserVerification,
   deletePasskey,
   listUserPasskeys,
   registerPasskeyCredential,
@@ -573,7 +574,12 @@ export function authRouter(): Router {
     const challenge = createPasskeyChallenge();
     res.status(200).json({
       success: true,
-      data: { challenge, rpId: getPasskeyRelyingParty().rpId, timeout: 60000 },
+      data: {
+        challenge,
+        rpId: getPasskeyRelyingParty().rpId,
+        userVerification: getPasskeyUserVerification(),
+        timeout: 60000,
+      },
       meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
     });
   });

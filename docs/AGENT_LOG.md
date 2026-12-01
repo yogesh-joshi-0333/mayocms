@@ -653,3 +653,14 @@ Seeding the owner's preview site, a `PATCH` that only changed a page's content u
 - `npm run lint`: 0 errors.
 - `npm run typecheck`: 0 errors.
 - `npm test`: **70 files / 190 tests passed** ✅.
+
+---
+
+## 2026-12-01 — branch `feat/batch-e` (B1: Passkey UV verification)
+
+### What was done
+- **B1 (Passkey UV flag):** Added `getPasskeyUserVerification()` and `isPasskeyUserVerificationRequired()` (defaults to `'required'`, configurable via `PASSKEY_USER_VERIFICATION`) in `src/server/services/auth/passkey-service.ts`, verified the `0x04` UV bit in `verifyPasskeyLogin()`, and included `userVerification` in `POST /api/v1/auth/passkeys/login/options` (`src/server/routes/auth.ts`). Updated `framework-master-plan.md` B1 to `✅`.
+
+### Verified by
+- Failing-first test in `tests/integration/security-and-emdash.test.ts` (authenticator response with UP `0x01` without UV `0x04` returns `401 USER_NOT_VERIFIED`).
+- `npm run lint` (0 errors), `npm run typecheck` (0 errors), `vitest run tests/integration/security-and-emdash.test.ts` (7/7 passed).
