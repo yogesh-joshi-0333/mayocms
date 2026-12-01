@@ -91,6 +91,7 @@ async function main() {
     console.log(`5/6 Starting mayo server on ${siteUrl}...`);
     // Run the package's CLI with node directly: `.bin/mayo` is a shell shim (mayo.cmd on Windows).
     const mayoCli = resolve(siteDir, 'node_modules', 'mayocms', 'dist', 'server', 'cli.js');
+    let serverStderr = '';
     serverChild = spawn(process.execPath, [mayoCli, 'start'], {
       cwd: siteDir,
       env: {
@@ -102,6 +103,9 @@ async function main() {
         LOG_LEVEL: 'silent',
       },
       stdio: 'pipe',
+    });
+    serverChild.stderr?.on('data', (chunk) => {
+      serverStderr += String(chunk);
     });
 
     let healthy = false;
@@ -118,7 +122,7 @@ async function main() {
       await new Promise((r) => setTimeout(r, 200));
     }
     if (!healthy) {
-      throw new Error('Server failed to become healthy within 12s.');
+      throw new Error(`Server failed to become healthy within 12s.\nSTDERR:\n${serverStderr}`);
     }
 
     console.log('6/6 Installing via /api/v1/setup/install, logging in, and checking GET /admin...');
@@ -160,8 +164,18 @@ async function main() {
       throw new Error(`GET /admin failed: ${adminRes.status}`);
     }
 
+    const homeRes = await fetch(`${siteUrl}/`);
+    if (homeRes.status !== 200) {
+      throw new Error(`GET / failed: ${homeRes.status}`);
+    }
+
+    const healthRes = await fetch(`${siteUrl}/api/v1/health`);
+    if (healthRes.status !== 200) {
+      throw new Error(`GET /api/v1/health failed: ${healthRes.status}`);
+    }
+
     const elapsedSec = ((Date.now() - startTime) / 1000).toFixed(2);
-    console.log(`E2E_INSTALL_OK: GET /admin returned 200 in ${elapsedSec}s`);
+    console.log(`E2E_INSTALL_OK: GET /admin, /, and /api/v1/health returned 200 in ${elapsedSec}s`);
   } finally {
     if (serverChild) {
       serverChild.kill('SIGTERM');
@@ -173,7 +187,7 @@ async function main() {
         }, 1500);
       });
     }
-    rmSync(workDir, { recursive: true, force: true });
+    rmSync(workDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 }
 

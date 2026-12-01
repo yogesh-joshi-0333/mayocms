@@ -858,6 +858,17 @@ Seeding the owner's preview site, a `PATCH` that only changed a page's content u
 
 ---
 
+## 2026-12-02 — branch `fix/review-ci` (Track 6 V3: CI & E2E Install Script Review)
+
+### What was done
+- **`scripts/e2e-install.mjs`:** Captured `serverChild` stderr for startup failures, added `GET /` and `GET /api/v1/health` (200) checks alongside `GET /admin`, and added `rmSync` retry options for Windows cleanup.
+
+### Verified by
+- `npm run lint` (0 errors), `npm run typecheck` (0 errors), `npm test` (**85 files, 215 tests passed**).
+
+### Open
+- Review and merge PR for `fix/review-ci`.
+
 ## 2026-12-01 — branch `fix/review-admin-site` (Track 6 V2: Admin UI & Public Site Review)
 
 ### What was done
