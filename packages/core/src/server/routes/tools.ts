@@ -8,7 +8,7 @@ import { existsSync } from 'node:fs';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { and, eq, sql } from 'drizzle-orm';
 import multer from 'multer';
-import { getDatabase } from '../db/client.js';
+import { getDatabase, requireSqlite } from '../db/client.js';
 import { execAll, execGet } from '../db/async-adapter.js';
 import {
   comments,
@@ -225,7 +225,7 @@ export function toolsRouter(): Router {
     requirePermission('settings:manage'),
     async (req: Request, res: Response, next: NextFunction) => {
       try {
-        const { sqlite } = getDatabase(getDbPath());
+        const sqlite = requireSqlite(getDatabase(getDbPath()));
         const rawMax = (req.body as { maxRetained?: unknown } | undefined)?.maxRetained;
         const maxRetained =
           typeof rawMax === 'number' && Number.isInteger(rawMax) && rawMax > 0 ? rawMax : 10;

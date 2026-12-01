@@ -260,9 +260,12 @@ export async function getPublishedPostsByTerm(
 export async function searchPublishedPosts(query: string): Promise<PublicPostDTO[]> {
   const q = query.trim();
   if (!q) return [];
-  const { db, sqlite } = getDatabase(getDbPath());
+  const connection = getDatabase(getDbPath());
+  const { db } = connection;
 
-  const ftsHits = searchPublishedFts(sqlite, q, 30);
+  const ftsHits = connection.sqlite
+    ? searchPublishedFts(connection.sqlite, q, 30)
+    : await connection.postgres!.searchPostsTsvector(q, 30);
   if (ftsHits.length > 0) {
     const hitIds = ftsHits.map((h) => h.id);
     const rows = await execAll(

@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import Database from 'better-sqlite3';
-import { closeDatabase, getDatabase } from '../../db/client.js';
+import { closeDatabase, getDatabase, requireSqlite } from '../../db/client.js';
 import { getSiteDir } from '../../config/paths.js';
 import { createLogger } from '../../logger.js';
 import { publicRouteCache } from '../cache/route-cache.js';
@@ -159,7 +159,7 @@ export async function restoreDatabaseBackup(options: {
 
   let safetyBackup: BackupInfo | null = null;
   if (existsSync(options.dbPath)) {
-    const { sqlite } = getDatabase(options.dbPath);
+    const sqlite = requireSqlite(getDatabase(options.dbPath));
     safetyBackup = await createDatabaseBackup({
       sqlite,
       backupsDir,
@@ -215,7 +215,7 @@ export function startBackupScheduler(
       const baseDir = getSiteDir();
       if (!existsSync(join(baseDir, 'data', 'installed.lock'))) return;
       const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
-      const { sqlite } = getDatabase(dbPath);
+      const sqlite = requireSqlite(getDatabase(dbPath));
       void createDatabaseBackup({
         sqlite,
         backupsDir: getBackupsDir(baseDir),

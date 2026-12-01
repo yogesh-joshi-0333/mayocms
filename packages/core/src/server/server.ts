@@ -10,7 +10,7 @@ import { createServer, type Server } from 'node:http';
 import { createApp } from './app.js';
 import { loadEnvConfig } from './config/env.js';
 import { getDatabase } from './db/client.js';
-import { runMigrations } from './db/migrate.js';
+import { runMigrations, runPostgresMigrations } from './db/migrate.js';
 import { createLogger } from './logger.js';
 import { formatStartupError } from './startup-errors.js';
 import { listenWithPortPrompt } from './listen.js';
@@ -44,8 +44,12 @@ export async function startServer(): Promise<Server> {
   }
 
   try {
-    const { db } = getDatabase(env.DATABASE_PATH);
-    runMigrations(db);
+    const connection = getDatabase(env.DATABASE_PATH);
+    if (connection.dialect === 'postgres') {
+      await runPostgresMigrations(connection.db as unknown as Parameters<typeof runPostgresMigrations>[0]);
+    } else {
+      runMigrations(connection.db);
+    }
 
     const app = await createApp({ logger });
 

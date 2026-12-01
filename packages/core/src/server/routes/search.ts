@@ -19,11 +19,13 @@ function getDbPath(): string {
 export function searchRouter(): Router {
   const router = Router();
 
-  router.get('/', createRateLimiter({ name: 'search', max: getEnvConfig().SEARCH_RATE_LIMIT_MAX, windowMs: 60_000 }), (req: Request, res: Response) => {
+  router.get('/', createRateLimiter({ name: 'search', max: getEnvConfig().SEARCH_RATE_LIMIT_MAX, windowMs: 60_000 }), async (req: Request, res: Response) => {
     const q = typeof req.query.q === 'string' ? req.query.q : '';
     const limit = Number.parseInt(String(req.query.limit ?? '20'), 10) || 20;
-    const { sqlite } = getDatabase(getDbPath());
-    const items = searchPublishedFts(sqlite, q, limit);
+    const connection = getDatabase(getDbPath());
+    const items = connection.dialect === 'postgres'
+      ? await connection.postgres!.searchPostsTsvector(q, limit)
+      : searchPublishedFts(connection.sqlite!, q, limit);
 
     res.status(200).json({
       success: true,

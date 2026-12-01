@@ -434,7 +434,8 @@ export function contentDynamicRouter(): Router {
     });
 
     const hydrated = (await hydrateCustomFieldsForPosts([postId], cpt.fields)).get(postId) ?? {};
-    syncPostToFts(getDatabase(getDbPath()).sqlite, {
+    const searchConnection = getDatabase(getDbPath());
+    if (searchConnection.dialect === 'sqlite') syncPostToFts(searchConnection.sqlite!, {
       id: postId,
       postTypeSlug,
       slug,
@@ -773,7 +774,8 @@ export function contentDynamicRouter(): Router {
     });
 
     const customFields = (await hydrateCustomFieldsForPosts([id], cpt.fields)).get(id) ?? {};
-    syncPostToFts(getDatabase(getDbPath()).sqlite, {
+    const searchConnection = getDatabase(getDbPath());
+    if (searchConnection.dialect === 'sqlite') syncPostToFts(searchConnection.sqlite!, {
       id,
       postTypeSlug,
       slug: updateValues.slug ?? existing.slug,
@@ -1010,7 +1012,8 @@ export function contentDynamicRouter(): Router {
     }
 
     await execRun(db.delete(posts).where(eq(posts.id, id)));
-    deletePostFromFts(getDatabase(getDbPath()).sqlite, id);
+    const searchConnection = getDatabase(getDbPath());
+    if (searchConnection.dialect === 'sqlite') deletePostFromFts(searchConnection.sqlite!, id);
     publicRouteCache.invalidateAll();
     void pluginEngine.hooks.emit('deleted_post', { postId: id, postTypeSlug });
 
