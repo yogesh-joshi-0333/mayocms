@@ -27,7 +27,7 @@ This document articulates the technical, environmental, licensing, and operation
 | :--- | :--- | :--- |
 | **CON-INF-001** | **Minimum Hardware Footprint** | Must run comfortably on a low-end VPS: **1 vCPU, 1 GB RAM, 10 GB SSD**. |
 | **CON-INF-002** | **File System Persistence** | The hosting environment must support a persistent local disk volume for the SQLite database file (`data/`) and uploaded media assets (`uploads/`). |
-| **CON-INF-003** | **Port Binding** | The system must bind to a single standard environment port (`PORT`, default: `3000`). |
+| **CON-INF-003** | **Port Binding** | The system must bind to a single standard environment port (`PORT`, default: `4444`). |
 
 ---
 

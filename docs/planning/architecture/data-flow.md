@@ -81,7 +81,7 @@ This document details the exact sequence of data flow, actors, error handling pa
 ## 3. Sequence 3: Post Creation, Block Validation & Publishing
 
 ```
-[ Content Editor ]     [ Post Controller ]    [ Zod / DOMPurify ]    [ Plugin Bus ]    [ SQLite ]
+[ Content Editor ]     [ Post Controller ]    [ Zod / Mayo allowlist sanitiser ]    [ Plugin Bus ]    [ SQLite ]
         |                       |                      |                   |               |
         | 1. POST /api/v1/posts |                      |                   |               |
         |    (Title, Blocks)    |                      |                   |               |
@@ -118,7 +118,7 @@ This document details the exact sequence of data flow, actors, error handling pa
 ```
 [ Site Visitor ]     [ Express Server ]     [ Astro SSR Handler ]     [ Content Service ]     [ SQLite ]
        |                     |                       |                         |                  |
-       | 1. GET /blog/my-post|                       |                         |                  |
+       | 1. GET /post/my-post|                       |                         |                  |
        |-------------------->|                       |                         |                  |
        |                     | 2. Route unmatched by Express API               |                  |
        |                     |    Yield to Astro SSR |                         |                  |

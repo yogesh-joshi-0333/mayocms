@@ -15,6 +15,7 @@ import {
   comments,
   customFieldDefinitions,
   customPostTypes,
+  mediaAssets,
   menus,
   postCustomFields,
   posts,
@@ -25,6 +26,7 @@ import {
 } from '../../db/schema.js';
 import { deserializeFieldValue } from '../schema/field-validator.js';
 import { getSiteDir } from '../../config/paths.js';
+import { isFontFamilyKey, type FontFamilyKey } from '../../../shared/fonts.js';
 
 export interface PublicSiteSettings {
   siteTitle: string;
@@ -32,6 +34,10 @@ export interface PublicSiteSettings {
   brandName: string;
   primaryColor: string;
   logoUrl: string;
+  faviconUrl: string;
+  footerText: string;
+  fontFamily: FontFamilyKey;
+  commentsEnabled: boolean;
 }
 
 export interface PublicNavLink {
@@ -94,6 +100,7 @@ export interface PublicPostDTO {
   updatedAt: string;
   seoTitle: string | null;
   seoDescription: string | null;
+  featuredImageUrl?: string | null;
   customFields: Record<string, unknown>;
 }
 
@@ -122,6 +129,10 @@ export async function getPublicSiteSettings(): Promise<PublicSiteSettings> {
     brandName: map.brand_name ?? map.site_title ?? 'mayo',
     primaryColor: map.primary_color ?? '#2563eb',
     logoUrl: map.logo_url ?? '',
+    faviconUrl: map.favicon_url ?? '',
+    footerText: map.footer_text ?? '',
+    fontFamily: isFontFamilyKey(map.font_family) ? map.font_family : 'system',
+    commentsEnabled: (map.comments_enabled ?? 'true') === 'true',
   };
 }
 
@@ -463,10 +474,12 @@ async function loadPostDTO(where: SQL | undefined): Promise<PublicPostDTO | null
         updatedAt: posts.updatedAt,
         seoTitle: posts.seoTitle,
         seoDescription: posts.seoDescription,
+        featuredImageFileName: mediaAssets.fileName,
         authorName: users.displayName,
       })
       .from(posts)
       .innerJoin(users, eq(posts.authorId, users.id))
+      .leftJoin(mediaAssets, eq(posts.featuredImageId, mediaAssets.id))
       .where(where)
   );
 
@@ -484,6 +497,7 @@ async function loadPostDTO(where: SQL | undefined): Promise<PublicPostDTO | null
     updatedAt: row.updatedAt,
     seoTitle: row.seoTitle,
     seoDescription: row.seoDescription,
+    featuredImageUrl: row.featuredImageFileName ? `/uploads/${row.featuredImageFileName}` : null,
     customFields: await hydratePostCustomFields(row.id, row.postTypeSlug),
   };
 }

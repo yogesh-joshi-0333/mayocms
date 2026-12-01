@@ -17,7 +17,7 @@ The **Site Visitor & Member** represents the public end-user accessing the publi
 
 ### 2.1 Browsing Public Content
 ```
-[ Visitor enters URL: https://example.com/blog/latest-update ]
+[ Visitor enters URL: https://example.com/post/latest-update ]
                              |
                              v
 [ Express routes request to Astro SSR Middleware ]

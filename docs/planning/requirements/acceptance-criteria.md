@@ -15,9 +15,9 @@ This document defines observable, binary acceptance criteria for core user journ
 ### Scenario 1: First-Run Redirect to Setup
 ```gherkin
 Given a fresh installation of mayo with no database initialized
-When a user navigates to "http://localhost:3000/" in their browser
+When a user navigates to "http://localhost:4444/" in their browser
 Then the server responds with HTTP status 302
-And the browser is redirected to "http://localhost:3000/setup"
+And the browser is redirected to "http://localhost:4444/setup"
 And the Visual Setup Wizard step 1 (System Health) is displayed.
 ```
 
@@ -35,13 +35,13 @@ Then the backend creates database file "data/mayo.db"
 And all Drizzle schema migrations execute successfully
 And the Super Admin user is created with an Argon2id password hash
 And the "data/installed.lock" file is created
-And the browser is redirected to "http://localhost:3000/admin/login" with a success notification.
+And the browser is redirected to "http://localhost:4444/admin/login" with a success notification.
 ```
 
 ### Scenario 3: Setup Lock Prevention
 ```gherkin
 Given the system has already been installed and "data/installed.lock" exists
-When any user attempts to navigate to "http://localhost:3000/setup"
+When any user attempts to navigate to "http://localhost:4444/setup"
 Then the server rejects the request with HTTP status 403 Forbidden
 And the user is redirected to the home page "/"
 And no re-installation or database tampering can occur.
@@ -98,7 +98,7 @@ And inserts a Hero block with headline "Next Generation CMS"
 And clicks "Publish"
 Then a post record is saved in "posts" with status "published"
 And the TipTap block tree is stored as valid JSON in "content_blocks"
-And the public route "http://localhost:3000/blog/announcing-our-new-platform" immediately renders the post
+And the public route "http://localhost:4444/post/announcing-our-new-platform" immediately renders the post
 And the rendered HTML contains the Hero block headline with zero client-side JavaScript.
 ```
 
@@ -126,8 +126,8 @@ And the original file is preserved securely.
 
 ### Scenario 1: Plugin Hook Mutation of Post Content
 ```gherkin
-Given an active plugin registered with hook "filters.apply('filterPostContent', fn)"
-When a public visitor requests "GET /blog/announcing-our-new-platform"
+Given an active plugin registered with hook "filters.apply('the_content', fn)"
+When a public visitor requests "GET /post/announcing-our-new-platform"
 Then Astro calls the filter hook before rendering HTML
 And the plugin injects an automated reading-time banner
 And the visitor sees "Reading time: 3 min" at the top of the article.

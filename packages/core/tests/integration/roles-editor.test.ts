@@ -1,0 +1,140 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pino from 'pino';
+import { createApp } from '../../src/server/app.js';
+import { closeDatabase } from '../../src/server/db/client.js';
+import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
+
+describe('G13: roles editor API (CRUD, built-in protection, privilege escalation, enforcement)', () => {
+  let tempBaseDir: string;
+  let server: Server;
+  let baseUrl: string;
+  let superCookie = '';
+  const prev = { site: process.env.MAYO_SITE_DIR, db: process.env.DATABASE_PATH };
+
+  const send = (method: string, path: string, body?: unknown, cookie = superCookie) =>
+    fetch(`${baseUrl}${path}`, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: baseUrl,
+        ...(cookie ? { Cookie: cookie } : {}),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+
+  beforeAll(async () => {
+    tempBaseDir = mkdtempSync(join(tmpdir(), 'mayo-g13-'));
+    process.env.MAYO_SITE_DIR = tempBaseDir;
+    process.env.DATABASE_PATH = join(tempBaseDir, 'data', 'mayo.db');
+    resetRateLimiters();
+    const app = await createApp({ logger: pino({ level: 'silent' }) });
+    server = app.listen(0);
+    await new Promise<void>((r) => server.once('listening', () => r()));
+    baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+    await send(
+      'POST',
+      '/api/v1/setup/install',
+      {
+        siteTitle: 'Roles',
+        tagline: 't',
+        adminUsername: 'superadmin',
+        adminEmail: 'super@example.com',
+        adminPassword: 'SuperSecret123!',
+        databaseType: 'sqlite',
+        branding: { brandName: 'Mayo', primaryColor: '#2563eb' },
+      },
+      ''
+    );
+    const login = await send('POST', '/api/v1/auth/login', { email: 'superadmin', password: 'SuperSecret123!' }, '');
+    superCookie = (login.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+  });
+
+  afterAll(() => {
+    server?.close();
+    closeDatabase();
+    process.env.MAYO_SITE_DIR = prev.site;
+    process.env.DATABASE_PATH = prev.db;
+    rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+
+  it('creates, updates, and deletes a custom role, and enforces its permissions on user requests', async () => {
+    const createRes = await send('POST', '/api/v1/users/roles', {
+      name: 'Reviewer',
+      description: 'Can read and publish posts',
+      permissions: ['posts:read', 'posts:publish'],
+    });
+    expect(createRes.status).toBe(201);
+    const created = ((await createRes.json()) as { data: { id: string; permissions: string[] } }).data;
+    expect(created.id).toBe('reviewer');
+    expect(created.permissions).toEqual(['posts:read', 'posts:publish']);
+
+    // Create a user with this custom role
+    const userRes = await send('POST', '/api/v1/users', {
+      username: 'rev1',
+      email: 'rev1@example.com',
+      displayName: 'Rev One',
+      password: 'UserSecret123!',
+      roleId: created.id,
+    });
+    expect(userRes.status).toBe(201);
+    const userId = ((await userRes.json()) as { data: { user: { id: string } } }).data.user.id;
+
+    // Cannot delete a role in use (409)
+    const inUseDel = await send('DELETE', `/api/v1/users/roles/${created.id}`);
+    expect(inUseDel.status).toBe(409);
+
+    // Log in as rev1 and verify custom role permissions apply
+    const revLogin = await send('POST', '/api/v1/auth/login', { email: 'rev1', password: 'UserSecret123!' }, '');
+    const revCookie = (revLogin.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+
+    expect((await send('GET', '/api/v1/content/post', undefined, revCookie)).status).toBe(200);
+    expect((await send('POST', '/api/v1/content/post', { title: 'Nope' }, revCookie)).status).toBe(403);
+
+    // Update role to add posts:create
+    const patchRes = await send('PATCH', `/api/v1/users/roles/${created.id}`, {
+      name: 'Senior Reviewer',
+      permissions: ['posts:read', 'posts:create', 'posts:publish'],
+    });
+    expect(patchRes.status).toBe(200);
+    expect((await send('POST', '/api/v1/content/post', { title: 'Now Allowed' }, revCookie)).status).toBe(201);
+
+    // Reassign user to subscriber, then delete custom role
+    await send('PATCH', `/api/v1/users/${userId}`, { roleId: 'subscriber' });
+    const delRes = await send('DELETE', `/api/v1/users/roles/${created.id}`);
+    expect(delRes.status).toBe(200);
+  });
+
+  it('protects built-in roles, rejects unknown permissions, and blocks privilege escalation', async () => {
+    // Built-in role cannot be deleted
+    expect((await send('DELETE', '/api/v1/users/roles/editor')).status).toBe(403);
+    // super-admin cannot be edited
+    expect((await send('PATCH', '/api/v1/users/roles/super-admin', { name: 'Hacked', permissions: ['posts:read'] })).status).toBe(403);
+    // Unknown permission rejected
+    expect((await send('POST', '/api/v1/users/roles', { name: 'Bad', permissions: ['root:all'] })).status).toBe(400);
+
+    // Create an admin user (has users:manage, does NOT have plugins:manage, is NOT super-admin)
+    await send('POST', '/api/v1/users', {
+      username: 'subadmin',
+      email: 'subadmin@example.com',
+      displayName: 'Sub Admin',
+      password: 'UserSecret123!',
+      roleId: 'admin',
+    });
+    const subLogin = await send('POST', '/api/v1/auth/login', { email: 'subadmin', password: 'UserSecret123!' }, '');
+    const subCookie = (subLogin.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+
+    // Admin cannot grant plugins:manage (doesn't have it)
+    const esc1 = await send('POST', '/api/v1/users/roles', { name: 'Esc1', permissions: ['plugins:manage'] }, subCookie);
+    expect(esc1.status).toBe(403);
+
+    // Non-super-admin cannot grant users:manage
+    const esc2 = await send('POST', '/api/v1/users/roles', { name: 'Esc2', permissions: ['users:manage'] }, subCookie);
+    expect(esc2.status).toBe(403);
+  });
+});

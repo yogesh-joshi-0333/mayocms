@@ -11,8 +11,8 @@ import { Router, type Request, type Response } from 'express';
 import { eq, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDatabase } from '../db/client.js';
-import { execAll, execGet, execRun } from '../db/async-adapter.js';
-import { roles, siteSettings, users } from '../db/schema.js';
+import { execAll, execGet, execRun, execTransaction } from '../db/async-adapter.js';
+import { permissions, rolePermissions, roles, siteSettings, users } from '../db/schema.js';
 import { requirePermission } from '../middleware/auth.js';
 import { hashPassword } from '../services/auth/password.js';
 import { createInvite } from '../services/auth/password-reset.js';
@@ -61,6 +61,42 @@ const UpdateUserSchema = z.object({
     .optional(),
 });
 
+const BUILT_IN_ROLE_IDS = new Set([
+  'super-admin',
+  'admin',
+  'editor',
+  'author',
+  'contributor',
+  'subscriber',
+]);
+
+const CreateRoleSchema = z.object({
+  id: z
+    .string()
+    .trim()
+    .min(2)
+    .max(40)
+    .regex(/^[a-z0-9-]+$/, 'Role ID may only contain lowercase letters, numbers, and hyphens')
+    .optional(),
+  name: z.string().trim().min(1, 'Role name is required').max(60),
+  description: z.string().trim().max(200).optional().default(''),
+  permissions: z.array(z.string().trim().min(1)).optional().default([]),
+});
+
+const UpdateRoleSchema = z.object({
+  name: z.string().trim().min(1, 'Role name is required').max(60).optional(),
+  description: z.string().trim().max(200).optional(),
+  permissions: z.array(z.string().trim().min(1)).optional(),
+});
+
+function slugifyRoleId(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
+}
+
 function getDbPath(): string {
   const baseDir = getSiteDir();
   return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
@@ -71,15 +107,301 @@ export function usersRouter(): Router {
 
   /**
    * GET /api/v1/users/roles
-   * Lists all available RBAC roles.
+   * Lists all available RBAC roles with their permissions and user counts.
    */
   router.get('/roles', requirePermission('users:manage'), async (_req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    const allRoles = await execAll(db.select().from(roles));
+    const [allRoles, allRolePerms, allUsers, allPermissions] = await Promise.all([
+      execAll(db.select().from(roles)),
+      execAll(db.select().from(rolePermissions)),
+      execAll(db.select({ roleId: users.roleId }).from(users)),
+      execAll(db.select().from(permissions)),
+    ]);
+
+    const permsByRole = new Map<string, string[]>();
+    for (const rp of allRolePerms) {
+      const list = permsByRole.get(rp.roleId) ?? [];
+      list.push(rp.permissionId);
+      permsByRole.set(rp.roleId, list);
+    }
+
+    const userCountByRole = new Map<string, number>();
+    for (const u of allUsers) {
+      userCountByRole.set(u.roleId, (userCountByRole.get(u.roleId) ?? 0) + 1);
+    }
+
+    const items = allRoles.map((r) => ({
+      ...r,
+      permissions: permsByRole.get(r.id) ?? [],
+      userCount: userCountByRole.get(r.id) ?? 0,
+    }));
 
     res.status(200).json({
       success: true,
-      data: { items: allRoles },
+      data: { items, availablePermissions: allPermissions },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
+  /**
+   * POST /api/v1/users/roles
+   * Creates a custom role with validated permissions.
+   */
+  router.post('/roles', requirePermission('users:manage'), async (req: Request, res: Response) => {
+    const parsed = CreateRoleSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Invalid role payload.',
+          details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+          httpStatus: 400,
+        },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    const roleId = parsed.data.id ?? slugifyRoleId(parsed.data.name);
+    if (!roleId || roleId.length < 2 || !/^[a-z0-9-]+$/.test(roleId)) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Invalid role ID.', httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    const { db } = getDatabase(getDbPath());
+    if (BUILT_IN_ROLE_IDS.has(roleId) || (await execGet(db.select().from(roles).where(eq(roles.id, roleId))))) {
+      res.status(409).json({
+        success: false,
+        error: { code: 'ROLE_EXISTS', message: `Role '${roleId}' already exists.`, httpStatus: 409 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    const uniquePerms = Array.from(new Set(parsed.data.permissions));
+    const seededPerms = await execAll(db.select({ id: permissions.id }).from(permissions));
+    const validPermSet = new Set(seededPerms.map((p) => p.id));
+    const unknown = uniquePerms.filter((p) => !validPermSet.has(p));
+    if (unknown.length > 0) {
+      res.status(400).json({
+        success: false,
+        error: {
+          code: 'INVALID_PERMISSIONS',
+          message: `Unknown permissions: ${unknown.join(', ')}`,
+          httpStatus: 400,
+        },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    const caller = req.userSession!.user;
+    if (caller.roleId !== 'super-admin') {
+      const callerPermSet = new Set(caller.permissions);
+      if (uniquePerms.includes('users:manage') || uniquePerms.some((p) => !callerPermSet.has(p))) {
+        res.status(403).json({
+          success: false,
+          error: {
+            code: 'PRIVILEGE_ESCALATION',
+            message: 'You cannot grant permissions you do not hold (only super-admin can grant users:manage).',
+            httpStatus: 403,
+          },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+    }
+
+    await execTransaction(db, async (tx) => {
+      await execRun(
+        tx.insert(roles).values({
+          id: roleId,
+          name: parsed.data.name,
+          description: parsed.data.description,
+          isSystem: false,
+        })
+      );
+      for (const permissionId of uniquePerms) {
+        await execRun(tx.insert(rolePermissions).values({ roleId, permissionId }));
+      }
+    });
+
+    res.status(201).json({
+      success: true,
+      data: {
+        id: roleId,
+        name: parsed.data.name,
+        description: parsed.data.description,
+        isSystem: false,
+        permissions: uniquePerms,
+        userCount: 0,
+      },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
+  /**
+   * PATCH /api/v1/users/roles/:id
+   * Updates a role's name, description, and/or permissions (super-admin cannot be edited).
+   */
+  router.patch('/roles/:id', requirePermission('users:manage'), async (req: Request, res: Response) => {
+    const id = String(req.params.id ?? '');
+    if (id === 'super-admin') {
+      res.status(403).json({
+        success: false,
+        error: { code: 'SYSTEM_ROLE_LOCKED', message: 'The super-admin role cannot be edited.', httpStatus: 403 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    const parsed = UpdateRoleSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Invalid role update payload.',
+          details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+          httpStatus: 400,
+        },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    const { db } = getDatabase(getDbPath());
+    const existing = await execGet(db.select().from(roles).where(eq(roles.id, id)));
+    if (!existing) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'ROLE_NOT_FOUND', message: `Role '${id}' not found.`, httpStatus: 404 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    let uniquePerms: string[] | undefined;
+    if (parsed.data.permissions !== undefined) {
+      uniquePerms = Array.from(new Set(parsed.data.permissions));
+      const seededPerms = await execAll(db.select({ id: permissions.id }).from(permissions));
+      const validPermSet = new Set(seededPerms.map((p) => p.id));
+      const unknown = uniquePerms.filter((p) => !validPermSet.has(p));
+      if (unknown.length > 0) {
+        res.status(400).json({
+          success: false,
+          error: {
+            code: 'INVALID_PERMISSIONS',
+            message: `Unknown permissions: ${unknown.join(', ')}`,
+            httpStatus: 400,
+          },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+
+      const caller = req.userSession!.user;
+      if (caller.roleId !== 'super-admin') {
+        const callerPermSet = new Set(caller.permissions);
+        if (uniquePerms.includes('users:manage') || uniquePerms.some((p) => !callerPermSet.has(p))) {
+          res.status(403).json({
+            success: false,
+            error: {
+              code: 'PRIVILEGE_ESCALATION',
+              message: 'You cannot grant permissions you do not hold (only super-admin can grant users:manage).',
+              httpStatus: 403,
+            },
+            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          });
+          return;
+        }
+      }
+    }
+
+    await execTransaction(db, async (tx) => {
+      if (parsed.data.name !== undefined || parsed.data.description !== undefined) {
+        await execRun(
+          tx
+            .update(roles)
+            .set({
+              ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
+              ...(parsed.data.description !== undefined ? { description: parsed.data.description } : {}),
+            })
+            .where(eq(roles.id, id))
+        );
+      }
+      if (uniquePerms !== undefined) {
+        await execRun(tx.delete(rolePermissions).where(eq(rolePermissions.roleId, id)));
+        for (const permissionId of uniquePerms) {
+          await execRun(tx.insert(rolePermissions).values({ roleId: id, permissionId }));
+        }
+      }
+    });
+
+    const updatedRole = await execGet(db.select().from(roles).where(eq(roles.id, id)));
+    const updatedPerms = await execAll(
+      db.select({ permissionId: rolePermissions.permissionId }).from(rolePermissions).where(eq(rolePermissions.roleId, id))
+    );
+
+    res.status(200).json({
+      success: true,
+      data: {
+        ...updatedRole,
+        permissions: updatedPerms.map((p) => p.permissionId),
+      },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
+  /**
+   * DELETE /api/v1/users/roles/:id
+   * Deletes a custom role if not built-in and not assigned to any user.
+   */
+  router.delete('/roles/:id', requirePermission('users:manage'), async (req: Request, res: Response) => {
+    const id = String(req.params.id ?? '');
+    const { db } = getDatabase(getDbPath());
+    const existing = await execGet(db.select().from(roles).where(eq(roles.id, id)));
+    if (!existing) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'ROLE_NOT_FOUND', message: `Role '${id}' not found.`, httpStatus: 404 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    if (existing.isSystem || BUILT_IN_ROLE_IDS.has(id)) {
+      res.status(403).json({
+        success: false,
+        error: { code: 'SYSTEM_ROLE_LOCKED', message: 'Built-in roles cannot be deleted.', httpStatus: 403 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    const assignedUser = await execGet(db.select({ id: users.id }).from(users).where(eq(users.roleId, id)));
+    if (assignedUser) {
+      res.status(409).json({
+        success: false,
+        error: {
+          code: 'ROLE_IN_USE',
+          message: 'Cannot delete a role that is currently assigned to one or more users.',
+          httpStatus: 409,
+        },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    await execRun(db.delete(roles).where(eq(roles.id, id)));
+    res.status(200).json({
+      success: true,
+      data: { deleted: true, id },
       meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
     });
   });

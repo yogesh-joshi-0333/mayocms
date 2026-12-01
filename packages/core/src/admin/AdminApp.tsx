@@ -33,6 +33,9 @@ const DEFAULT_SETTINGS: SiteBrandingSettings = {
   primaryColor: '#2563eb',
   adminColor: '#111113',
   logoUrl: '',
+  faviconUrl: '',
+  footerText: '',
+  fontFamily: 'system',
 };
 
 export function AdminApp() {

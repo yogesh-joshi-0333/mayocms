@@ -46,7 +46,7 @@ No unapproved framework or language may be introduced. Absolutely no PHP, Python
 * All untrusted inputs must be validated using **Zod** schemas before processing.
 * Passwords must be hashed using **Argon2id** (or bcrypt with salt rounds >= 12).
 * Session cookies must be marked `HttpOnly`, `SameSite=Lax` (or `Strict`), and `Secure` in production.
-* All rich-text inputs rendered on public pages must be sanitized with **DOMPurify** to eliminate XSS risks.
+* All rich-text inputs rendered on public pages must be sanitized with **Mayo allowlist sanitiser** to eliminate XSS risks.
 * File uploads must validate MIME-types via magic numbers (not just file extensions) and store files with randomized UUID filenames outside the web-accessible executable path.
 * Path traversal protections must be enforced on all dynamic file operations.
 

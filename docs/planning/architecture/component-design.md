@@ -16,7 +16,7 @@ This document details the internal design of each major software component in Ma
 | **InstallerService** | `src/server/services/installer/` | Setup wizard state, system health checks, database seeding | Drizzle ORM, `better-sqlite3` | `installed.lock` |
 | **AuthService** | `src/server/services/auth/` | Credentials verification, Argon2 hashing, session creation | `argon2`, `cookie-parser`, Zod | `users`, `sessions`, `roles` |
 | **SchemaService** | `src/server/services/schema/` | Custom Post Types & Custom Field definitions (ACF) | Drizzle ORM, Zod | `custom_post_types`, `custom_field_definitions` |
-| **ContentService** | `src/server/services/content/` | Post CRUD, TipTap block tree validation, revisions | DOMPurify, Drizzle ORM | `posts`, `post_revisions`, `post_meta` |
+| **ContentService** | `src/server/services/content/` | Post CRUD, TipTap block tree validation, revisions | Mayo allowlist sanitiser, Drizzle ORM | `posts`, `post_revisions`, `post_meta` |
 | **MediaService** | `src/server/services/media/` | File uploads, MIME-type sniffing, WebP generation | `multer`, `sharp`, `uuid` | `media_assets` |
 | **PluginEngine** | `src/server/services/plugins/` | Plugin discovery, manifest validation, Hook/Filter bus | Node `EventEmitter` | `plugins`, active hooks |
 | **ThemeRenderer** | `src/client/` | Astro SSR layouts, template routing, block component render | Astro, React/Preact (Islands) | Public HTML output |
@@ -97,7 +97,7 @@ export interface IPluginEngine {
   +------------------+
 ```
 
-* **In-Memory Service Invocations**: Astro SSR pages call `ContentService` directly through TypeScript module imports. No loopback HTTP calls (`fetch("http://localhost:3000/api/...")`) are permitted internally.
+* **In-Memory Service Invocations**: Astro SSR pages call `ContentService` directly through TypeScript module imports. No loopback HTTP calls (`fetch("http://localhost:4444/api/...")`) are permitted internally.
 * **Synchronous & Asynchronous Hook Bus**: The `PluginEngine` coordinates events via an internal Promise-aware dispatcher, executing registered action handlers sequentially by priority (1 to 100, default 10).
 
 ---
