@@ -19,6 +19,12 @@ import { canMutatePost, canPublish, PUBLISH_STATUSES } from '../services/content
 import { archivePostRevision } from '../services/content/revision-service.js';
 import { syncPostToFts } from '../services/content/search-service.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
+import {
+  runBrokenInternalLinks,
+  runSeoAudit,
+  runSiteSummary,
+  runUnusedMedia,
+} from '../services/ai/mcp-analysis.js';
 
 function getDbPath(): string {
   const baseDir = getSiteDir();
@@ -91,6 +97,26 @@ const MCP_TOOLS = [
   {
     name: 'get_site_settings',
     description: 'Read public site settings (title, tagline, active theme, colors).',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'site_summary',
+    description: 'Read-only site summary (post counts by type/status, languages, plugins, active theme).',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'seo_audit',
+    description: 'Read-only SEO audit (missing SEO titles/descriptions, duplicate titles, images missing alt text).',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'unused_media',
+    description: 'List uploaded media assets not referenced by any post, custom field, or setting.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'broken_internal_links',
+    description: 'Find internal links in post content pointing to missing or unpublished URLs.',
     inputSchema: { type: 'object', properties: {} },
   },
 ];
@@ -345,6 +371,30 @@ export function mcpRouter(): Router {
         } else if (toolName === 'get_site_settings') {
           const rows = await execAll(db.select().from(siteSettings).where(eq(siteSettings.isPublic, true)));
           payload = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+        } else if (toolName === 'site_summary') {
+          if (!hasPerm(req, 'posts:read')) {
+            res.status(403).json({ jsonrpc: '2.0', id: rpcId, error: { code: -32001, message: 'Forbidden: posts:read required.' } });
+            return;
+          }
+          payload = await runSiteSummary(db);
+        } else if (toolName === 'seo_audit') {
+          if (!hasPerm(req, 'posts:read')) {
+            res.status(403).json({ jsonrpc: '2.0', id: rpcId, error: { code: -32001, message: 'Forbidden: posts:read required.' } });
+            return;
+          }
+          payload = await runSeoAudit(db);
+        } else if (toolName === 'unused_media') {
+          if (!hasPerm(req, 'posts:read')) {
+            res.status(403).json({ jsonrpc: '2.0', id: rpcId, error: { code: -32001, message: 'Forbidden: posts:read required.' } });
+            return;
+          }
+          payload = await runUnusedMedia(db);
+        } else if (toolName === 'broken_internal_links') {
+          if (!hasPerm(req, 'posts:read')) {
+            res.status(403).json({ jsonrpc: '2.0', id: rpcId, error: { code: -32001, message: 'Forbidden: posts:read required.' } });
+            return;
+          }
+          payload = await runBrokenInternalLinks(db);
         } else {
           res.status(400).json({
             jsonrpc: '2.0',

@@ -757,3 +757,14 @@ Seeding the owner's preview site, a `PATCH` that only changed a page's content u
 ### Verified by
 - Failing-first test in `tests/integration/startup-and-health.test.ts` (`update check: newer version, not published yet, 24h cache, and admin-only route`).
 - `npm run lint` (0 errors), `npm run typecheck` (0 errors).
+
+---
+
+## 2026-12-01 — branch `feat/batch-e` (B9: MCP read-only analysis tools)
+
+### What was done
+- **B9 (MCP analysis tools, AI2):** Added `src/server/services/ai/mcp-analysis.ts` (`runSiteSummary`, `runSeoAudit`, `runUnusedMedia`, `runBrokenInternalLinks`) and registered `site_summary`, `seo_audit`, `unused_media`, and `broken_internal_links` in `src/server/routes/mcp.ts` (all requiring `posts:read`). Updated `framework-master-plan.md` AI2 to `🟡`.
+
+### Verified by
+- Failing-first test `tests/integration/mcp-analysis.test.ts` (1 test covering all 4 tools).
+- `npm run lint` (0 errors), `npm run typecheck` (0 errors).
