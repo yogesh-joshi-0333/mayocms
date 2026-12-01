@@ -586,19 +586,23 @@ export function wpJsonRouter(): Router {
       const context = req.query.context === 'edit' ? 'edit' : 'view';
       const embed = req.query._embed !== undefined;
 
+      // Authors/contributors may list non-public posts, but only their own (same rule as MCP).
+      let ownerOnly: string | null = null;
       if (requestedStatus !== 'published' || context === 'edit') {
         const user = req.userSession?.user;
-        if (
-          !user ||
-          (!['super-admin', 'admin', 'editor'].includes(user.roleId) &&
-            !user.permissions.includes('posts:create'))
-        ) {
+        const canManageAll = !!user && ['super-admin', 'admin', 'editor'].includes(user.roleId);
+        if (!user || (!canManageAll && !user.permissions.includes('posts:create'))) {
           wpError(res, 401, 'rest_forbidden', 'Authentication required for non-public queries.');
           return;
         }
+        if (!canManageAll && requestedStatus !== 'published') ownerOnly = user.id;
       }
 
-      const condition = and(eq(posts.postTypeSlug, postTypeSlug), eq(posts.status, requestedStatus));
+      const condition = and(
+        eq(posts.postTypeSlug, postTypeSlug),
+        eq(posts.status, requestedStatus),
+        ownerOnly ? eq(posts.authorId, ownerOnly) : undefined
+      );
       const countRow = await execGet(db.select({ c: sql<number>`count(*)` }).from(posts).where(condition));
       const total = Number(countRow?.c ?? 0);
       const totalPages = Math.max(Math.ceil(total / perPage), 1);
