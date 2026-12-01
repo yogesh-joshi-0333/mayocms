@@ -927,3 +927,24 @@ Seeding the owner's preview site, a `PATCH` that only changed a page's content u
 
 ### Open
 - Review and merge PR #29 (`feat/postgres-wizard-ci`).
+
+---
+
+## 2026-12-02 — Overnight tech-lead summary (owner asleep; work coordinated across agents)
+
+### Merged into `main`
+- #21 branding/setup, zero-JS comments, roles editor · #22 Batch E · #23 MCP `mayo://context` resource + prompt
+- #24 Astro source themes (starter, `theme:build`, live reload, admin UI; Windows 8.3 short-path and macOS `/private/var` real-path fixes; theme chunks no longer bundle Mayo internals)
+- #25 themes/plugins review fixes · #27 admin/site review fixes (login open redirect, JSON-LD escaping) · #28 CI review fixes
+- #26 PostgreSQL P1–P3 (dialect selection, pg migrations, tsvector search, `requireSqlite()` guards)
+- #29 PostgreSQL P4–P7 (wizard option behind `MAYO_EXPERIMENTAL_POSTGRES=1`, schema parity migration, required `postgres` CI job with smoke test passing)
+- #30, #31 security: authors/contributors could list other users' drafts via `/wp-json/wp/v2/posts?status=draft` and `/api/v1/content/:type?status=draft|all`; now own drafts only (WordPress rule)
+
+### Verified by
+- CI on every PR: ubuntu + windows (+ postgres job); macOS jobs were repeatedly cancelled by GitHub runner capacity ("not acquired by Runner") and merged per owner approval when all other jobs passed.
+
+### Open
+- PostgreSQL is still marked experimental in the setup wizard; promote after real-site testing.
+- Premium themes (Business, Magazine, Portfolio, Landing) live in the private local repo `C:\xampp\htdocs\mayo-themes` (not pushed).
+- F24 (trust model for selling Astro themes) needs an owner decision.
+- Remaining master-plan items: MVC conventions (F10), Model Builder (F12), declarative routes (F13), AI layer (AI1, AI3–AI7), marketplace website (M3).
