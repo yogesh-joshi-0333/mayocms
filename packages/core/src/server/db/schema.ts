@@ -216,6 +216,7 @@ export const posts = sqliteTable(
     publishedAt: text('published_at'),
     seoTitle: text('seo_title'),
     seoDescription: text('seo_description'),
+    ogImage: text('og_image'),
     parentId: text('parent_id'),
     locale: text('locale').notNull().default('en'),
     translationGroupId: text('translation_group_id'),

@@ -20,6 +20,7 @@ const customFieldEntries = Object.entries(page.customFields ?? {});
   title={page.seoTitle || page.title}
   description={page.seoDescription || page.excerpt || settings.siteTagline}
   type="website"
+  image={page.ogImage || page.featuredImageUrl}
 >
   <article class="ap-card" style="padding: 2rem;">
     <header style="margin-bottom: 1.5rem;">

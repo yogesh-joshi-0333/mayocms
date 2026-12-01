@@ -101,6 +101,7 @@ export interface PublicPostDTO {
   updatedAt: string;
   seoTitle: string | null;
   seoDescription: string | null;
+  ogImage?: string | null;
   visibility?: 'public' | 'members';
   featuredImageUrl?: string | null;
   customFields: Record<string, unknown>;
@@ -221,6 +222,7 @@ export async function getPublishedPostsByTerm(
         updatedAt: posts.updatedAt,
         seoTitle: posts.seoTitle,
         seoDescription: posts.seoDescription,
+        ogImage: posts.ogImage,
         visibility: posts.visibility,
         authorName: users.displayName,
       })
@@ -318,6 +320,7 @@ export async function searchPublishedPosts(query: string): Promise<PublicPostDTO
         updatedAt: posts.updatedAt,
         seoTitle: posts.seoTitle,
         seoDescription: posts.seoDescription,
+        ogImage: posts.ogImage,
         visibility: posts.visibility,
         authorName: users.displayName,
       })
@@ -440,6 +443,7 @@ export async function getPublishedPosts(
         updatedAt: posts.updatedAt,
         seoTitle: posts.seoTitle,
         seoDescription: posts.seoDescription,
+        ogImage: posts.ogImage,
         visibility: posts.visibility,
         authorName: users.displayName,
       })
@@ -484,6 +488,7 @@ async function loadPostDTO(where: SQL | undefined): Promise<PublicPostDTO | null
         updatedAt: posts.updatedAt,
         seoTitle: posts.seoTitle,
         seoDescription: posts.seoDescription,
+        ogImage: posts.ogImage,
         visibility: posts.visibility,
         featuredImageFileName: mediaAssets.fileName,
         authorName: users.displayName,
@@ -508,6 +513,7 @@ async function loadPostDTO(where: SQL | undefined): Promise<PublicPostDTO | null
     updatedAt: row.updatedAt,
     seoTitle: row.seoTitle,
     seoDescription: row.seoDescription,
+    ogImage: row.ogImage ?? null,
     visibility: (row.visibility === 'members' ? 'members' : 'public') as 'public' | 'members',
     featuredImageUrl: row.featuredImageFileName ? `/uploads/${row.featuredImageFileName}` : null,
     customFields: await hydratePostCustomFields(row.id, row.postTypeSlug),

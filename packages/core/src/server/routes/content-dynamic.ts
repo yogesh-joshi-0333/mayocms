@@ -28,6 +28,7 @@ import {
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
 import { deletePostFromFts, syncPostToFts } from '../services/content/search-service.js';
+import { validateContentBlocks } from '../services/content/block-validator.js';
 import { sanitizePluginHtml, stripAllTags } from '../services/content/html-sanitizer.js';
 import {
   getPostTranslations,
@@ -59,6 +60,7 @@ const PostFieldsSchema = z.object({
   visibility: z.enum(['public', 'members']).optional(),
   seoTitle: z.string().trim().max(160).optional(),
   seoDescription: z.string().trim().max(320).optional(),
+  ogImage: z.string().trim().max(500).optional().nullable(),
   locale: z.string().regex(LOCALE_CODE_RE, 'Invalid locale code').optional(),
   translationGroupId: z.string().optional().nullable(),
   customFields: z.record(z.string(), z.unknown()).optional(),
@@ -227,6 +229,9 @@ export function contentDynamicRouter(): Router {
           isSticky: posts.isSticky,
           status: posts.status,
           visibility: posts.visibility,
+          seoTitle: posts.seoTitle,
+          seoDescription: posts.seoDescription,
+          ogImage: posts.ogImage,
           publishedAt: posts.publishedAt,
           createdAt: posts.createdAt,
           updatedAt: posts.updatedAt,
@@ -315,6 +320,15 @@ export function contentDynamicRouter(): Router {
     }
 
     const input = parsed.data;
+    const blockCheck = validateContentBlocks(input.contentBlocks);
+    if (!blockCheck.valid) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_BLOCKS', message: blockCheck.message, httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
     const fieldValidation = validateCustomFields(cpt.fields, input.customFields);
     if (!fieldValidation.valid) {
       res.status(400).json({
@@ -394,6 +408,7 @@ export function contentDynamicRouter(): Router {
           publishedAt,
           seoTitle: input.seoTitle ?? null,
           seoDescription: input.seoDescription ?? null,
+          ogImage: input.ogImage ?? null,
           locale: input.locale ?? 'en',
           translationGroupId: input.translationGroupId ?? null,
           createdAt: nowIso,
@@ -488,6 +503,9 @@ export function contentDynamicRouter(): Router {
           isSticky: posts.isSticky,
           status: posts.status,
           visibility: posts.visibility,
+          seoTitle: posts.seoTitle,
+          seoDescription: posts.seoDescription,
+          ogImage: posts.ogImage,
           publishedAt: posts.publishedAt,
           createdAt: posts.createdAt,
           updatedAt: posts.updatedAt,
@@ -574,6 +592,9 @@ export function contentDynamicRouter(): Router {
           isSticky: row.isSticky,
           status: row.status,
           visibility: row.visibility,
+          seoTitle: row.seoTitle,
+          seoDescription: row.seoDescription,
+          ogImage: row.ogImage,
           author: { id: row.authorId, displayName: row.authorName },
           publishedAt: row.publishedAt,
           createdAt: row.createdAt,
@@ -678,13 +699,25 @@ export function contentDynamicRouter(): Router {
     if (input.title !== undefined) updateValues.title = input.title;
     if (input.slug !== undefined) updateValues.slug = input.slug;
     if (input.excerpt !== undefined) updateValues.excerpt = input.excerpt;
-    if (input.contentBlocks !== undefined) updateValues.contentBlocks = JSON.stringify(input.contentBlocks);
+    if (input.contentBlocks !== undefined) {
+      const blockCheck = validateContentBlocks(input.contentBlocks);
+      if (!blockCheck.valid) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'INVALID_BLOCKS', message: blockCheck.message, httpStatus: 400 },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+      updateValues.contentBlocks = JSON.stringify(input.contentBlocks);
+    }
     if (input.featuredImageId !== undefined) updateValues.featuredImageId = input.featuredImageId;
     if (input.parentId !== undefined) updateValues.parentId = input.parentId;
     if (input.isSticky !== undefined) updateValues.isSticky = input.isSticky;
     if (input.publishedAt !== undefined) updateValues.publishedAt = input.publishedAt;
     if (input.seoTitle !== undefined) updateValues.seoTitle = input.seoTitle;
     if (input.seoDescription !== undefined) updateValues.seoDescription = input.seoDescription;
+    if (input.ogImage !== undefined) updateValues.ogImage = input.ogImage;
     if (input.locale !== undefined) updateValues.locale = input.locale;
     if (input.translationGroupId !== undefined) updateValues.translationGroupId = input.translationGroupId;
     if (input.visibility !== undefined) updateValues.visibility = input.visibility;

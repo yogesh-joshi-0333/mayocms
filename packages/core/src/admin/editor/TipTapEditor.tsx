@@ -1,23 +1,34 @@
 import { useState } from 'react';
 import { useEditor, EditorContent } from '@tiptap/react';
+import { BubbleMenu } from '@tiptap/react/menus';
 import StarterKit from '@tiptap/starter-kit';
 import ImageExtension from '@tiptap/extension-image';
 import Placeholder from '@tiptap/extension-placeholder';
 import {
   Bold,
+  Columns2,
   Heading1,
   Heading2,
   Heading3,
   Image as ImageIcon,
   Italic,
   LayoutTemplate,
+  Link2,
   List,
   MessageSquareWarning,
+  MousePointerClick,
   Quote,
   Images,
   ClipboardList,
 } from 'lucide-react';
-import { CalloutBlock, FormEmbedBlock, GalleryBlock, HeroBlock } from './custom-blocks';
+import {
+  ButtonBlock,
+  CalloutBlock,
+  ColumnsBlock,
+  FormEmbedBlock,
+  GalleryBlock,
+  HeroBlock,
+} from './custom-blocks';
 import { MediaLibraryModal } from '../components/MediaLibraryModal';
 import type { MediaAsset, SiteBrandingSettings } from '../types';
 
@@ -29,6 +40,21 @@ interface TipTapEditorProps {
 
 export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditorProps) {
   const [mediaModalMode, setMediaModalMode] = useState<'image' | 'gallery' | null>(null);
+  const [slashOpen, setSlashOpen] = useState(false);
+  const [slashIndex, setSlashIndex] = useState(0);
+
+  const slashItems = [
+    { id: 'heading', label: 'Heading' },
+    { id: 'list', label: 'Bullet List' },
+    { id: 'quote', label: 'Quote' },
+    { id: 'image', label: 'Image' },
+    { id: 'hero', label: 'Hero' },
+    { id: 'callout', label: 'Callout' },
+    { id: 'gallery', label: 'Gallery' },
+    { id: 'form', label: 'Form' },
+    { id: 'columns', label: 'Columns (2 or 3)' },
+    { id: 'button', label: 'Button' },
+  ] as const;
 
   const editor = useEditor({
     extensions: [
@@ -39,12 +65,14 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
         HTMLAttributes: { class: 'rounded max-w-full my-3' },
       }),
       Placeholder.configure({
-        placeholder: 'Start writing your story or insert a custom block...',
+        placeholder: 'Type "/" for blocks or start writing...',
       }),
       HeroBlock,
       CalloutBlock,
       GalleryBlock,
       FormEmbedBlock,
+      ColumnsBlock,
+      ButtonBlock,
     ],
     content: {
       type: 'doc',
@@ -61,8 +89,44 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
         class:
           'prose prose-invert max-w-none min-h-[280px] p-4 focus:outline-none text-slate-100 text-sm leading-relaxed',
       },
+      handleKeyDown: (_view, event) => {
+        if (!slashOpen) return false;
+        if (event.key === 'ArrowDown') {
+          event.preventDefault();
+          setSlashIndex((i) => (i + 1) % slashItems.length);
+          return true;
+        }
+        if (event.key === 'ArrowUp') {
+          event.preventDefault();
+          setSlashIndex((i) => (i - 1 + slashItems.length) % slashItems.length);
+          return true;
+        }
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          setSlashOpen(false);
+          return true;
+        }
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          const chosen = slashItems[slashIndex];
+          if (chosen) {
+            runSlashCommand(chosen.id);
+          }
+          return true;
+        }
+        return false;
+      },
     },
     onUpdate: ({ editor: instance }) => {
+      const { $from } = instance.state.selection;
+      const textBefore = $from.parent.textBetween(0, $from.parentOffset, undefined, '\ufffc');
+      if ($from.parent.type.name === 'paragraph' && textBefore === '/') {
+        setSlashOpen(true);
+        setSlashIndex(0);
+      } else if (slashOpen) {
+        setSlashOpen(false);
+      }
+
       const json = instance.getJSON();
       const nodes = Array.isArray(json.content)
         ? (json.content as Array<Record<string, unknown>>)
@@ -73,6 +137,45 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
 
   if (!editor) {
     return null;
+  }
+
+  const handleInsertColumns = () => {
+    const rawCols = window.prompt('Number of columns (2 or 3):', '2');
+    const cols = rawCols?.trim() === '3' ? 3 : 2;
+    const items = Array.from({ length: cols }, (_, idx) => `Column ${idx + 1} content`);
+    editor.chain().focus().insertContent({ type: 'columns', attrs: { columns: cols, items } }).run();
+  };
+
+  const handleInsertButton = () => {
+    const label = window.prompt('Button label:', 'Get Started');
+    if (!label) return;
+    const url = window.prompt('Button URL:', '#') ?? '#';
+    const styleInput = window.prompt('Button style (primary, secondary, outline):', 'primary');
+    const style = styleInput === 'secondary' || styleInput === 'outline' ? styleInput : 'primary';
+    editor.chain().focus().insertContent({ type: 'button', attrs: { label, url, style } }).run();
+  };
+
+  function runSlashCommand(id: (typeof slashItems)[number]['id']) {
+    if (!editor) return;
+    const { from } = editor.state.selection;
+    editor.chain().focus().deleteRange({ from: Math.max(1, from - 1), to: from }).run();
+    setSlashOpen(false);
+
+    if (id === 'heading') editor.chain().focus().toggleHeading({ level: 2 }).run();
+    else if (id === 'list') editor.chain().focus().toggleBulletList().run();
+    else if (id === 'quote') editor.chain().focus().toggleBlockquote().run();
+    else if (id === 'image') setMediaModalMode('image');
+    else if (id === 'gallery') setMediaModalMode('gallery');
+    else if (id === 'hero') handleInsertHero();
+    else if (id === 'callout') handleInsertCallout();
+    else if (id === 'columns') handleInsertColumns();
+    else if (id === 'button') handleInsertButton();
+    else if (id === 'form') {
+      const formSlug = window.prompt('Enter Form Slug (e.g. contact-us):');
+      if (formSlug?.trim()) {
+        editor.chain().focus().insertContent({ type: 'form', attrs: { formSlug: formSlug.trim() } }).run();
+      }
+    }
   }
 
   const handleInsertHero = () => {
@@ -245,7 +348,91 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
         >
           <ClipboardList className="w-3.5 h-3.5" /> Form
         </button>
+        <button
+          type="button"
+          onClick={handleInsertColumns}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-slate-50 hover:bg-slate-800"
+          title="Insert Columns Block"
+        >
+          <Columns2 className="w-3.5 h-3.5" /> Columns
+        </button>
+        <button
+          type="button"
+          onClick={handleInsertButton}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-slate-50 hover:bg-slate-800"
+          title="Insert Button Block"
+        >
+          <MousePointerClick className="w-3.5 h-3.5" /> Button
+        </button>
       </div>
+
+      {/* Bubble Menu for Selected Text */}
+      <BubbleMenu
+        editor={editor}
+        className="flex items-center gap-1 p-1 rounded-lg bg-slate-900 border border-slate-700 shadow-lg"
+      >
+        <button
+          type="button"
+          onClick={() => editor.chain().focus().toggleBold().run()}
+          aria-label="Bubble bold"
+          className="p-1.5 rounded text-xs text-slate-200 hover:bg-slate-800"
+        >
+          <Bold className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => editor.chain().focus().toggleItalic().run()}
+          aria-label="Bubble italic"
+          className="p-1.5 rounded text-xs text-slate-200 hover:bg-slate-800"
+        >
+          <Italic className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const href = window.prompt('Link URL:', 'https://');
+            if (href?.trim()) {
+              editor.chain().focus().setLink({ href: href.trim() }).run();
+            }
+          }}
+          aria-label="Bubble link"
+          className="p-1.5 rounded text-xs text-slate-200 hover:bg-slate-800"
+        >
+          <Link2 className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
+          aria-label="Bubble heading 2"
+          className="p-1.5 rounded text-xs text-slate-200 hover:bg-slate-800"
+        >
+          <Heading2 className="w-3.5 h-3.5" />
+        </button>
+      </BubbleMenu>
+
+      {/* Slash Menu */}
+      {slashOpen && (
+        <div
+          role="listbox"
+          aria-label="Insert block"
+          className="mx-4 mt-2 max-w-xs rounded-xl bg-slate-900 border border-slate-700 shadow-xl p-1.5 space-y-0.5"
+        >
+          {slashItems.map((item, idx) => (
+            <button
+              key={item.id}
+              type="button"
+              role="option"
+              aria-selected={idx === slashIndex}
+              onClick={() => runSlashCommand(item.id)}
+              className={`w-full text-left px-3 py-1.5 rounded text-xs font-medium ${
+                idx === slashIndex ? 'bg-blue-600 text-white' : 'text-slate-200 hover:bg-slate-800'
+              }`}
+            >
+              /{item.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Editor Surface */}
       <EditorContent editor={editor} />

@@ -717,3 +717,18 @@ Seeding the owner's preview site, a `PATCH` that only changed a page's content u
 ### Verified by
 - Failing-first test `tests/integration/plugin-settings-page.test.ts` (1 test: `failureCount`, `settings` schema, undeclared/invalid rejection, save + `ctx.options.get` read).
 - `npm run lint` (0 errors), `npm run typecheck` (0 errors).
+
+---
+
+## 2026-12-01 — branch `feat/batch-e` (B6: Editor slash/bubble menus, Columns/Button, OG image, block validation)
+
+### What was done
+- **B6 (Editor, G4):**
+  - Added `src/server/services/content/block-validator.ts` (`validateContentBlocks`) wired into `POST` and `PATCH` in `content-dynamic.ts`, rejecting unknown block types and wrong attribute types.
+  - Added `posts.og_image` (`0015_lean_boomer.sql`, hash-locked in `migrations.lock.json`, plus `pg-schema.ts`), `ogImage` in `content-dynamic.ts` / `public-content-service.ts`, and `Social Share Image (OG Image)` picker in `PostEditorView.tsx`, preferred before featured image in `SinglePostTemplate.astro` / `PageTemplate.astro`.
+  - Added `ColumnsBlock` & `ButtonBlock` in `src/admin/editor/custom-blocks.ts` + `ColumnsBlock.astro` / `ButtonBlock.astro` in `themes/default/components/blocks/` and `BlockRenderer.astro`.
+  - Added `/` slash menu (keyboard ArrowUp/ArrowDown/Enter/Escape) and `BubbleMenu` (`@tiptap/react/menus`) in `TipTapEditor.tsx`. Table block skipped (requires a new package). Updated `framework-master-plan.md` G4 to `🟡`.
+
+### Verified by
+- Failing-first test `tests/integration/editor-blocks-validation.test.ts` (2 tests: invalid block/attribute rejection, Columns/Button HTML rendering, `ogImage` preference).
+- `tests/unit/migrations-lock.test.ts` (1 test), `npm run lint` (0 errors), `npm run typecheck` (0 errors).

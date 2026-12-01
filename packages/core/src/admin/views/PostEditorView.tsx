@@ -38,6 +38,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
   const [excerpt, setExcerpt] = useState('');
   const [seoTitle, setSeoTitle] = useState('');
   const [seoDescription, setSeoDescription] = useState('');
+  const [ogImage, setOgImage] = useState('');
   const [status, setStatus] = useState<
     'draft' | 'pending' | 'published' | 'private' | 'scheduled' | 'archived'
   >('draft');
@@ -115,12 +116,14 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
         terms?: TermOption[];
         locale?: string;
         visibility?: 'public' | 'members';
+        ogImage?: string | null;
       };
       setTitle(p.title);
       setSlug(p.slug);
       setExcerpt(p.excerpt ?? '');
       setSeoTitle(p.seoTitle ?? '');
       setSeoDescription(p.seoDescription ?? '');
+      setOgImage(p.ogImage ?? '');
       setVisibility(p.visibility === 'members' ? 'members' : 'public');
       setParentId(p.parentId ?? '');
       setIsSticky(Boolean(p.isSticky));
@@ -224,6 +227,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
           excerpt: excerpt.trim() || undefined,
           seoTitle: seoTitle.trim() || undefined,
           seoDescription: seoDescription.trim() || undefined,
+          ogImage: ogImage.trim() || null,
           parentId: parentId || null,
           isSticky,
           publishedAt:
@@ -520,6 +524,37 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
                 className="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs"
               />
             </div>
+            <div>
+              <label htmlFor="post-editor-og-image" className="block text-xs font-medium text-slate-300 mb-1">
+                Social Share Image (OG Image)
+              </label>
+              <div className="flex items-center gap-2 mb-1.5">
+                <button
+                  type="button"
+                  onClick={() => setImageFieldTarget('__ogImage')}
+                  className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-medium"
+                >
+                  Choose Image
+                </button>
+                {ogImage && (
+                  <button
+                    type="button"
+                    onClick={() => setOgImage('')}
+                    className="px-2 py-1 rounded text-xs text-slate-400 hover:text-slate-100"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+              <input
+                id="post-editor-og-image"
+                type="text"
+                value={ogImage}
+                onChange={(e) => setOgImage(e.target.value)}
+                placeholder="Optional URL (overrides featured image)"
+                className="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs"
+              />
+            </div>
           </div>
 
           {(categories.length > 0 || tags.length > 0) && postType.slug === 'post' && (
@@ -653,7 +688,10 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
         settings={settings}
         onClose={() => setImageFieldTarget(null)}
         onSelect={(asset) => {
-          if (imageFieldTarget) {
+          if (imageFieldTarget === '__ogImage') {
+            setOgImage(asset.variants.large ?? asset.url);
+            setImageFieldTarget(null);
+          } else if (imageFieldTarget) {
             // media fields store the asset id; image fields store a URL.
             const isMedia = postType.fields.find((f) => f.fieldKey === imageFieldTarget)?.fieldType === 'media';
             setCustomFields((prev) => ({

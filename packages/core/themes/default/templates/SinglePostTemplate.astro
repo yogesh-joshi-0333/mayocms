@@ -24,7 +24,7 @@ const approvedComments = await getApprovedCommentsForPost(post.id);
   type="article"
   publishedAt={post.publishedAt}
   authorName={post.authorName}
-  image={post.featuredImageUrl}
+  image={post.ogImage || post.featuredImageUrl}
 >
   <article class="ap-card" style="padding: 2rem;">
     <header style="margin-bottom: 1.75rem; border-bottom: 1px solid #e2e8f0; padding-bottom: 1.25rem;">

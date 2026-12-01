@@ -5,6 +5,8 @@ import HeroBlock from './HeroBlock.astro';
 import CalloutBlock from './CalloutBlock.astro';
 import GalleryBlock from './GalleryBlock.astro';
 import FormBlock from './FormBlock.astro';
+import ColumnsBlock from './ColumnsBlock.astro';
+import ButtonBlock from './ButtonBlock.astro';
 import {
   escapeHtml,
   extractPlainText,
@@ -116,6 +118,22 @@ const { blocks = [], accentColor = '#3b82f6' } = Astro.props;
         case 'form': {
           const formSlug = String(block.attrs?.formSlug ?? '');
           return <FormBlock formSlug={formSlug} accentColor={accentColor} />;
+        }
+
+        case 'columns': {
+          const columns = block.attrs?.columns === 3 ? 3 : 2;
+          const items = Array.isArray(block.attrs?.items)
+            ? block.attrs.items.map((item) => String(item))
+            : [];
+          return <ColumnsBlock columns={columns} items={items} />;
+        }
+
+        case 'button': {
+          const label = String(block.attrs?.label ?? 'Learn More');
+          const url = String(block.attrs?.url ?? '#');
+          const rawStyle = block.attrs?.style;
+          const style = rawStyle === 'secondary' || rawStyle === 'outline' ? rawStyle : 'primary';
+          return <ButtonBlock label={label} url={url} style={style} accentColor={accentColor} />;
         }
 
         case 'rawHtml': {
