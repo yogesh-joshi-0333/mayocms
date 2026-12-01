@@ -10,14 +10,17 @@ import { dirname, join } from 'node:path';
 import Database from 'better-sqlite3';
 import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { getSiteDir } from '../config/paths.js';
+import { createPostgresDatabase, type PostgresDatabaseConnection } from './postgres-client.js';
 import * as schema from './schema.js';
 
 export type MayoDB = BetterSQLite3Database<typeof schema>;
 
 export interface DatabaseConnection {
   db: MayoDB;
-  sqlite: Database.Database;
-  close: () => void;
+  dialect: DatabaseDialect;
+  sqlite?: Database.Database;
+  postgres?: PostgresDatabaseConnection;
+  close: () => void | Promise<void>;
 }
 
 function getDefaultDbPath(): string {
@@ -63,6 +66,7 @@ export function createDatabase(dbPath: string = process.env.DATABASE_PATH ?? get
 
   return {
     db,
+    dialect: 'sqlite',
     sqlite,
     close: () => {
       if (sqlite.open) {
@@ -76,7 +80,23 @@ export function createDatabase(dbPath: string = process.env.DATABASE_PATH ?? get
  * Returns the shared singleton database connection for the server runtime.
  */
 export function getDatabase(dbPath?: string): DatabaseConnection {
-  return (store[SINGLETON_KEY] ??= createDatabase(dbPath));
+  if (store[SINGLETON_KEY]) return store[SINGLETON_KEY];
+  if (detectDatabaseDialect() === 'sqlite') {
+    return (store[SINGLETON_KEY] = createDatabase(dbPath));
+  }
+  const databaseUrl = process.env.DATABASE_URL;
+  if (!databaseUrl) {
+    throw new Error('DATABASE_URL is required when DATABASE_CLIENT=postgres.');
+  }
+  const postgres = createPostgresDatabase(databaseUrl);
+  // Existing services migrate progressively through the async adapter. Keeping the
+  // public connection shape stable avoids a flag day for SQLite callers.
+  return (store[SINGLETON_KEY] = {
+    db: postgres.db as unknown as MayoDB,
+    dialect: 'postgres',
+    postgres,
+    close: () => postgres.close(),
+  });
 }
 
 export type DatabaseDialect = 'sqlite' | 'postgres';
@@ -99,6 +119,9 @@ export function detectDatabaseDialect(
  * Closes and resets the singleton database connection (primarily for graceful shutdown & tests).
  */
 export function closeDatabase(): void {
-  store[SINGLETON_KEY]?.close();
+  const result = store[SINGLETON_KEY]?.close();
+  if (result && typeof (result as Promise<void>).then === 'function') {
+    void (result as Promise<void>).catch(() => undefined);
+  }
   store[SINGLETON_KEY] = null;
 }

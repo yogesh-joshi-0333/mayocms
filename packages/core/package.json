@@ -43,7 +43,7 @@
     "dev": "tsx watch src/server/server.ts",
     "build": "astro build && npm run build:admin && tsc --project tsconfig.server.json && npm run build:assets",
     "build:admin": "vite build --config vite.config.admin.ts",
-    "build:assets": "node -e \"const fs=require('fs');fs.cpSync('src/server/db/migrations','dist/server/db/migrations',{recursive:true});fs.copyFileSync('src/server/services/shared/plugin-runner.cjs','dist/server/services/shared/plugin-runner.cjs');fs.copyFileSync('src/plugins/form-builder/plugin.json','dist/plugins/form-builder/plugin.json');\"",
+    "build:assets": "node -e \"const fs=require('fs');fs.cpSync('src/server/db/migrations','dist/server/db/migrations',{recursive:true});fs.cpSync('src/server/db/pg-migrations','dist/server/db/pg-migrations',{recursive:true});fs.copyFileSync('src/server/services/shared/plugin-runner.cjs','dist/server/services/shared/plugin-runner.cjs');fs.copyFileSync('src/plugins/form-builder/plugin.json','dist/plugins/form-builder/plugin.json');\"",
     "start": "node dist/server/cli.js start",
     "cli": "tsx src/server/cli.ts",
     "typecheck": "astro check && tsc --noEmit --project tsconfig.server.json && tsc --noEmit --project tsconfig.admin.json",
