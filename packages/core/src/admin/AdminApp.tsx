@@ -20,6 +20,8 @@ const TaxonomiesView = lazy(() => import('./views/TaxonomiesView').then((m) => (
 const CommentsView = lazy(() => import('./views/CommentsView').then((m) => ({ default: m.CommentsView })));
 const MenusView = lazy(() => import('./views/MenusView').then((m) => ({ default: m.MenusView })));
 const ToolsView = lazy(() => import('./views/ToolsView').then((m) => ({ default: m.ToolsView })));
+const WebhooksView = lazy(() => import('./views/WebhooksView').then((m) => ({ default: m.WebhooksView })));
+const MarketplaceView = lazy(() => import('./views/MarketplaceView').then((m) => ({ default: m.MarketplaceView })));
 
 // Admin pages that work without signing in.
 const PUBLIC_ADMIN_PATHS = new Set(['/admin/login', '/admin/reset-password']);
@@ -205,6 +207,10 @@ export function AdminApp() {
         <CommentsView />
       ) : currentPath === '/admin/menus' ? (
         <MenusView settings={settings} />
+      ) : currentPath === '/admin/webhooks' ? (
+        <WebhooksView settings={settings} />
+      ) : currentPath === '/admin/marketplace' ? (
+        <MarketplaceView settings={settings} />
       ) : currentPath === '/admin/tools' ? (
         <ToolsView settings={settings} />
       ) : currentPath === '/admin/schema' ? (

@@ -10,6 +10,8 @@ interface Props {
   type?: 'website' | 'article';
   publishedAt?: string | null;
   authorName?: string;
+  /** Translations of this page: one <link rel="alternate" hreflang> each. */
+  alternates?: Array<{ locale: string; href: string }>;
 }
 
 const {
@@ -20,6 +22,7 @@ const {
   type = 'website',
   publishedAt,
   authorName,
+  alternates = [],
 } = Astro.props;
 
 const fullTitle = title === siteTitle ? siteTitle : `${title} | ${siteTitle}`;
@@ -45,6 +48,7 @@ const jsonLd =
 ---
 
 <title>{fullTitle}</title>
+{alternates.map((a) => <link rel="alternate" hreflang={a.locale} href={a.href} />)}
 {description && <meta name="description" content={description} />}
 <meta property="og:type" content={type} />
 <meta property="og:title" content={fullTitle} />

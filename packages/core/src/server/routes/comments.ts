@@ -12,10 +12,11 @@ import { desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDatabase } from '../db/client.js';
 import { execAll, execGet, execRun } from '../db/async-adapter.js';
-import { comments, posts, siteSettings } from '../db/schema.js';
+import { comments, posts, siteSettings, users } from '../db/schema.js';
 import { optionalAuth, requirePermission } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import { getSiteDir } from '../config/paths.js';
+import { sendMail } from '../services/email/mailer.js';
 
 const CreateCommentSchema = z.object({
   postId: z.string().min(1),
@@ -109,7 +110,9 @@ export function commentsRouter(): Router {
     }
 
     const { db } = getDatabase(getDbPath());
-    const post = await execGet(db.select({ id: posts.id }).from(posts).where(eq(posts.id, parsed.data.postId)));
+    const post = await execGet(
+      db.select({ id: posts.id, title: posts.title, authorId: posts.authorId }).from(posts).where(eq(posts.id, parsed.data.postId))
+    );
     if (!post) {
       res.status(404).json({
         success: false,
@@ -145,6 +148,26 @@ export function commentsRouter(): Router {
 
     if (status === 'approved') {
       publicRouteCache.invalidateAll();
+    }
+
+    // Tell the post's author, unless they wrote the comment. Mail never delays or fails the comment.
+    if (req.userSession?.user.id !== post.authorId) {
+      const author = await execGet(db.select({ email: users.email }).from(users).where(eq(users.id, post.authorId)));
+      if (author?.email) {
+        void sendMail({
+          to: author.email,
+          subject: `New comment on "${post.title}"`,
+          text: [
+            `${parsed.data.authorName} commented on "${post.title}":`,
+            '',
+            parsed.data.content,
+            '',
+            status === 'pending'
+              ? 'It is waiting for your approval in Admin → Comments.'
+              : 'It is already visible on your site.',
+          ].join('\n'),
+        }).catch(() => undefined);
+      }
     }
 
     res.status(201).json({

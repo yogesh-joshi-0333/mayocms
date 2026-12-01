@@ -94,10 +94,12 @@ if (!singlePost && !archiveInfo && !isSearch) {
   Astro.response.status = 404;
 }
 
+Astro.locals.mayoLang = activeLocale;
 if (singlePost) {
   const translations = await getPostTranslations(db, singlePost.id);
   const hreflangs = buildHreflangLinks(translations, Astro.url.origin, localeConfig.defaultLocale);
   if (hreflangs.length > 1) {
+    Astro.locals.mayoAlternates = hreflangs;
     Astro.response.headers.set(
       'Link',
       hreflangs.map((h) => `<${h.href}>; rel="alternate"; hreflang="${h.locale}"`).join(', ')
