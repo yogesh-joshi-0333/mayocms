@@ -36,6 +36,7 @@ import {
 } from '../services/content/i18n-service.js';
 import { getSiteDir } from '../config/paths.js';
 import { createPreviewToken } from '../services/content/preview-service.js';
+import { canMutatePost as canMutatePostRule, canPublish, PUBLISH_STATUSES } from '../services/content/content-rules.js';
 
 const CreatePostSchema = z.object({
   title: z.string().trim().min(1, 'Title is required').max(250),
@@ -117,9 +118,7 @@ async function hydrateCustomFieldsForPosts(
 
 function canMutatePost(req: Request, authorId: string): boolean {
   const user = req.userSession?.user;
-  if (!user) return false;
-  if (['super-admin', 'admin', 'editor'].includes(user.roleId)) return true;
-  return user.id === authorId;
+  return user ? canMutatePostRule(user, authorId) : false;
 }
 
 export function contentDynamicRouter(): Router {
@@ -336,13 +335,7 @@ export function contentDynamicRouter(): Router {
       slug = `${slug}-${Date.now().toString(36)}`;
     }
 
-    const canPublish =
-      req.userSession!.user.roleId === 'super-admin' ||
-      req.userSession!.user.permissions.includes('posts:publish');
-    if (
-      !canPublish &&
-      ['published', 'scheduled', 'private'].includes(input.status)
-    ) {
+    if (!canPublish(req.userSession!.user) && PUBLISH_STATUSES.includes(input.status)) {
       res.status(403).json({
         success: false,
         error: {
@@ -671,13 +664,7 @@ export function contentDynamicRouter(): Router {
     if (input.locale !== undefined) updateValues.locale = input.locale;
     if (input.translationGroupId !== undefined) updateValues.translationGroupId = input.translationGroupId;
     if (input.status !== undefined) {
-      const canPublish =
-        req.userSession!.user.roleId === 'super-admin' ||
-        req.userSession!.user.permissions.includes('posts:publish');
-      if (
-        !canPublish &&
-        ['published', 'scheduled', 'private'].includes(input.status)
-      ) {
+      if (!canPublish(req.userSession!.user) && PUBLISH_STATUSES.includes(input.status)) {
         res.status(403).json({
           success: false,
           error: {
