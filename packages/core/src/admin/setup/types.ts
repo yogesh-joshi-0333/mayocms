@@ -10,6 +10,7 @@ export interface SystemHealthReport {
 
 export interface SetupFormData {
   databaseType: 'sqlite' | 'postgres' | 'mysql';
+  databaseUrl: string;
   siteTitle: string;
   tagline: string;
   adminUsername: string;

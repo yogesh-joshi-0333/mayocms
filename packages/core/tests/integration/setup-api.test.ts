@@ -75,6 +75,25 @@ describe('TASK-104: Visual Setup Wizard REST API', () => {
     expect(body.error.details.length).toBeGreaterThan(0);
   });
 
+  it('tests database connections via POST /api/v1/setup/test-db before install', async () => {
+    const sqliteRes = await fetch(`${baseUrl}/api/v1/setup/test-db`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ databaseType: 'sqlite' }),
+    });
+    expect(sqliteRes.status).toBe(200);
+    const sqliteBody = (await sqliteRes.json()) as { success: boolean; data: { ok: boolean } };
+    expect(sqliteBody.success).toBe(true);
+    expect(sqliteBody.data.ok).toBe(true);
+
+    const badPgRes = await fetch(`${baseUrl}/api/v1/setup/test-db`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ databaseType: 'postgres', databaseUrl: 'http://not-postgres' }),
+    });
+    expect(badPgRes.status).toBe(400);
+  });
+
   it('completes installation, seeds Argon2id super-admin, writes installed.lock, and locks setup', async () => {
     const res = await fetch(`${baseUrl}/api/v1/setup/install`, {
       method: 'POST',
@@ -139,5 +158,13 @@ describe('TASK-104: Visual Setup Wizard REST API', () => {
     // Verify /api/v1/health is now accessible (no longer 503 SYSTEM_NOT_INSTALLED)
     const healthRes = await fetch(`${baseUrl}/api/v1/health`);
     expect(healthRes.status).toBe(200);
+
+    // Verify /api/v1/setup/test-db is also locked after install
+    const lockedTestDb = await fetch(`${baseUrl}/api/v1/setup/test-db`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ databaseType: 'sqlite' }),
+    });
+    expect(lockedTestDb.status).toBe(403);
   });
 });
