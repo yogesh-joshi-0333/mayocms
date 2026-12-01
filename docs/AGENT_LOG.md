@@ -884,3 +884,18 @@ Seeding the owner's preview site, a `PATCH` that only changed a page's content u
 
 ### Open
 - Review and merge PR for `fix/review-themes-plugins`.
+
+---
+
+## 2026-12-02 — branch `feat/postgres-wizard-ci` (Track 3 P4–P6: Setup Wizard DB Step, Postgres CI Job, Docs)
+
+### What was done
+- **P4 (Setup wizard DB choice + connection test):** Added `POST /api/v1/setup/test-db` and PostgreSQL support in `POST /api/v1/setup/install` (`src/server/routes/setup.ts`, persisting `DATABASE_CLIENT`/`DATABASE_URL` in site `.env` and running `runPostgresMigrations`), and updated `StepDatabase.tsx`, `SetupWizard.tsx`, and `setup/types.ts` with a PostgreSQL option, URL input, and **Test Connection** button.
+- **P5 (CI PostgreSQL job):** Added `.github/workflows/ci.yml` `postgres` job (`postgres:16-alpine` service) running `tests/integration/postgres-smoke.test.ts` with `DATABASE_CLIENT=postgres`.
+- **P6 (Docs & master plan):** Updated `README.md` (PostgreSQL marked experimental) and `docs/planning/implementation/framework-master-plan.md` (`F11` 🟡, `W3` ✅, `G15` ✅).
+
+### Verified by
+- `npm run build`, `npm run lint` (0 errors), `npm run typecheck` (0 errors), `tests/integration/setup-api.test.ts` (3 tests passed), and full `npm test`.
+
+### Open
+- Verify `postgres` CI job passes on GitHub Actions for PR `feat/postgres-wizard-ci`.
