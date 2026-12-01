@@ -49,7 +49,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | C11 | Full-text search (SQLite FTS5) | — | ✅ |
 | C12 | Multilingual content, `/:locale/` routes, hreflang | — | 🟡 (backend + routes work; hreflang only as an HTTP `Link` header; no admin language settings or translation switcher — G7) |
 | C13 | Sitemap, robots, SEO meta | — | ✅ |
-| C14 | **Email sending (SMTP)**: password reset, user invite, comment/form notifications | P0 | 🟡 (SMTP mailer + password reset only; no invite flow; form `notifyEmail` is stored but never sent; comments send nothing — see G1, G2) |
+| C14 | **Email sending (SMTP)**: password reset, user invite, comment/form notifications | P0 | 🟡 (password reset, invites and form notifications ✅; comment notifications still send nothing) |
 | C15 | **Password reset flow** (request → emailed one-time token → set new password) | P0 | ✅ |
 | C16 | **Draft preview** on the real theme (signed, short-lived preview links) | P1 | ✅ |
 | C17 | Live theme customiser preview (colours, logo, menus) | P2 | ❌ |
@@ -141,9 +141,9 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 
 | ID | Gap | Priority | Status |
 |---|---|---|---|
-| G1 | Form notification email: send `notifyEmail` on submit through the existing mailer | P1 | ❌ |
-| G2 | User invitations (token + email; reuse the password-reset token code) | P1 | ❌ |
-| G3 | Forms: edit an existing form (PUT route + UI), reorder fields, export submissions (CSV); deactivating the plugin should disable its API | P1 | ❌ |
+| G1 | Form notification email: send `notifyEmail` on submit through the existing mailer | P1 | ✅ (sent in the background; a mail failure never fails the submit) |
+| G2 | User invitations (token + email; reuse the password-reset token code) | P1 | ✅ (`POST /users/invite`: pending account + 7-day link; admin gets the link when email isn't set up) |
+| G3 | Forms: edit an existing form (PUT route + UI), reorder fields, export submissions (CSV); deactivating the plugin should disable its API | P1 | ✅ (edit, drag/arrow reorder, Dropdown fields with choices, formula-safe CSV, 404 when the plugin is off) |
 | G4 | Editor: slash (`/`) menu, inline formatting bar, Table / Columns / Button blocks, OG image field, block-tree validation | P1 | ❌ |
 | G5 | Admin screens for built backends: webhooks (CRUD + delivery log), marketplace (browse/install/update) | P1 | ❌ |
 | G6 | Post-type builder: icon and menu-position pickers (API already accepts them) | P2 | ❌ |

@@ -13,7 +13,9 @@ interface ResetPasswordViewProps {
  * - ?token=…  → choose a new password
  */
 export function ResetPasswordView({ settings }: ResetPasswordViewProps) {
-  const token = new URLSearchParams(window.location.search).get('token') ?? '';
+  const params = new URLSearchParams(window.location.search);
+  const token = params.get('token') ?? '';
+  const isInvite = params.get('invite') === '1';
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -59,7 +61,7 @@ export function ResetPasswordView({ settings }: ResetPasswordViewProps) {
           >
             <KeyRound className="w-5 h-5" aria-hidden="true" />
           </div>
-          <h1 className="text-xl font-bold text-slate-100">{token ? 'Choose a new password' : 'Reset your password'}</h1>
+          <h1 className="text-xl font-bold text-slate-100">{isInvite ? 'Set your password' : token ? 'Choose a new password' : 'Reset your password'}</h1>
           <p className="text-xs text-slate-400 mt-1">
             {token
               ? 'At least 8 characters, with an letter, a lowercase letter and a number.'

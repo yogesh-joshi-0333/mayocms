@@ -20,8 +20,13 @@ import {
   getFormByIdOrSlug,
   listForms,
   listFormSubmissions,
+  submissionsToCsv,
   submitForm,
+  updateForm,
 } from './form-service.js';
+import { eq } from 'drizzle-orm';
+import { execGet } from '../../server/db/async-adapter.js';
+import { plugins } from '../../server/db/schema.js';
 import { getSiteDir } from '../../server/config/paths.js';
 
 const FormFieldSchema = z.object({
@@ -31,6 +36,13 @@ const FormFieldSchema = z.object({
   required: z.boolean().default(false),
   placeholder: z.string().max(120).optional(),
   options: z.array(z.string()).optional(),
+});
+
+const UpdateFormSchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  fields: z.array(FormFieldSchema).min(1, 'At least one field is required'),
+  notifyEmail: z.string().trim().email().optional().or(z.literal('')),
+  successMessage: z.string().trim().max(300).optional(),
 });
 
 const CreateFormSchema = z.object({
@@ -64,6 +76,25 @@ function handleFormError(err: unknown, res: Response, next: NextFunction): void 
 
 export function createFormsRouter(): Router {
   const router = Router();
+
+  // The forms API exists only while the form-builder plugin is active.
+  router.use(async (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { db } = getDatabase(getDbPath());
+      const row = await execGet(db.select({ isActive: plugins.isActive }).from(plugins).where(eq(plugins.slug, 'form-builder')));
+      if (row && !row.isActive) {
+        res.status(404).json({
+          success: false,
+          error: { code: 'PLUGIN_INACTIVE', message: 'The Form Builder plugin is turned off.', httpStatus: 404 },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+      next();
+    } catch (err) {
+      next(err);
+    }
+  });
 
   router.get('/', requirePermission('posts:read'), async (_req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
@@ -142,6 +173,47 @@ export function createFormsRouter(): Router {
     } catch (err) {
       handleFormError(err, res, next);
     }
+  });
+
+  router.put('/:id', requirePermission('posts:update'), async (req: Request, res: Response, next: NextFunction) => {
+    const parsed = UpdateFormSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Invalid form configuration.',
+          details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+          httpStatus: 400,
+        },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+    try {
+      const { db } = getDatabase(getDbPath());
+      const form = await updateForm(db, String(req.params.id), parsed.data);
+      res.status(200).json({ success: true, data: { form }, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+    } catch (err) {
+      handleFormError(err, res, next);
+    }
+  });
+
+  router.get('/:id/submissions.csv', requirePermission('posts:read'), async (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const form = await getFormByIdOrSlug(db, String(req.params.id));
+    if (!form) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'FORM_NOT_FOUND', message: 'Form not found.', httpStatus: 404 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+    const csv = submissionsToCsv(form, await listFormSubmissions(db, form.id));
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${form.slug}-submissions.csv"`);
+    res.status(200).send(csv);
   });
 
   router.get('/:id/submissions', requirePermission('posts:read'), async (req: Request, res: Response) => {
