@@ -10,11 +10,15 @@ import { join } from 'node:path';
 import { Router, type Request, type Response } from 'express';
 import { and, desc, eq, or } from 'drizzle-orm';
 import { getDatabase } from '../db/client.js';
-import { execAll, execGet, execRun } from '../db/async-adapter.js';
+import { execAll, execGet, execRun, execTransaction } from '../db/async-adapter.js';
 import { mediaAssets, posts, siteSettings } from '../db/schema.js';
 import { requireAuth } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import { getSiteDir } from '../config/paths.js';
+import { canMutatePost, canPublish, PUBLISH_STATUSES } from '../services/content/content-rules.js';
+import { archivePostRevision } from '../services/content/revision-service.js';
+import { syncPostToFts } from '../services/content/search-service.js';
+import { pluginEngine } from '../services/plugins/plugin-engine.js';
 
 function getDbPath(): string {
   const baseDir = getSiteDir();
@@ -231,6 +235,9 @@ export function mcpRouter(): Router {
           const status = (
             typeof args.status === 'string' ? args.status : 'draft'
           ) as 'draft' | 'published' | 'scheduled' | 'archived' | 'trash';
+          if (PUBLISH_STATUSES.includes(status) && !canPublish(req.userSession!.user)) {
+            throw new Error('Forbidden: your role cannot publish content directly. Save as draft or pending review.');
+          }
           const slugBase =
             typeof args.slug === 'string' && args.slug.trim()
               ? args.slug.trim()
@@ -263,7 +270,18 @@ export function mcpRouter(): Router {
               createdAt: nowIso,
               updatedAt: nowIso,
             }));
+          syncPostToFts(getDatabase(getDbPath()).sqlite, {
+            id,
+            postTypeSlug: postType,
+            slug: slugBase,
+            title,
+            excerpt: typeof args.excerpt === 'string' ? args.excerpt : null,
+            contentBlocks: JSON.stringify(blocks),
+            status,
+          });
           publicRouteCache.invalidateAll();
+          void pluginEngine.hooks.emit('save_post', { postId: id, postTypeSlug: postType, title, status, isNew: true });
+          void pluginEngine.hooks.emit('transition_post_status', { postId: id, oldStatus: null, newStatus: status });
           payload = { id, postTypeSlug: postType, title, slug: slugBase, status };
         } else if (toolName === 'update_post') {
           if (!hasPerm(req, 'posts:update')) {
@@ -272,21 +290,54 @@ export function mcpRouter(): Router {
           const id = String(args.id ?? '');
           const existing = await execGet(db.select().from(posts).where(eq(posts.id, id)));
           if (!existing) throw new Error(`Post '${id}' not found`);
+          const user = req.userSession!.user;
+          if (!canMutatePost(user, existing.authorId)) {
+            throw new Error('Forbidden: you can only edit your own content.');
+          }
           const nowIso = new Date().toISOString();
           const nextStatus = (
             typeof args.status === 'string' ? args.status : existing.status
           ) as 'draft' | 'published' | 'scheduled' | 'archived' | 'trash';
-          await execRun(db.update(posts)
-            .set({
-              title: typeof args.title === 'string' ? args.title : existing.title,
-              excerpt: typeof args.excerpt === 'string' ? args.excerpt : existing.excerpt,
-              status: nextStatus,
-              publishedAt:
-                nextStatus === 'published' && !existing.publishedAt ? nowIso : existing.publishedAt,
-              updatedAt: nowIso,
-            })
-            .where(eq(posts.id, id)));
+          if (nextStatus !== existing.status && PUBLISH_STATUSES.includes(nextStatus) && !canPublish(user)) {
+            throw new Error('Forbidden: your role cannot publish content directly.');
+          }
+          const title = typeof args.title === 'string' ? args.title : existing.title;
+          const excerpt = typeof args.excerpt === 'string' ? args.excerpt : existing.excerpt;
+          await execTransaction(db, async (tx) => {
+            // Same as the admin API: keep the live version before changing a published post.
+            if (existing.status === 'published') {
+              await archivePostRevision(tx as unknown as typeof db, {
+                postId: id,
+                authorId: user.id,
+                title: existing.title,
+                contentBlocksJson: existing.contentBlocks,
+              });
+            }
+            await execRun(tx.update(posts)
+              .set({
+                title,
+                excerpt,
+                status: nextStatus,
+                publishedAt:
+                  nextStatus === 'published' && !existing.publishedAt ? nowIso : existing.publishedAt,
+                updatedAt: nowIso,
+              })
+              .where(eq(posts.id, id)));
+          });
+          syncPostToFts(getDatabase(getDbPath()).sqlite, {
+            id,
+            postTypeSlug: existing.postTypeSlug,
+            slug: existing.slug,
+            title,
+            excerpt,
+            contentBlocks: existing.contentBlocks,
+            status: nextStatus,
+          });
           publicRouteCache.invalidateAll();
+          void pluginEngine.hooks.emit('save_post', { postId: id, postTypeSlug: existing.postTypeSlug, title, status: nextStatus, isNew: false });
+          if (nextStatus !== existing.status) {
+            void pluginEngine.hooks.emit('transition_post_status', { postId: id, oldStatus: existing.status, newStatus: nextStatus });
+          }
           payload = { updated: true, id, status: nextStatus };
         } else if (toolName === 'list_media') {
           const limit = Math.min(Math.max(Number(args.limit ?? 20), 1), 100);

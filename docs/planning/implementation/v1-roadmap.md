@@ -1,5 +1,7 @@
 # Mayo CMS — v1.x Feature Implementation Plan
 
+> **Historical document.** Written before the 2026-12-01 audit; some details describe an older design. The current, verified status of every feature is in [framework-master-plan.md](framework-master-plan.md). When they disagree, the master plan wins.
+
 This document outlines the phased implementation plan for the 9 post-v0.1.0 platform features. Each feature is implemented on a feature branch with unit and integration tests, verified with `npm run build`, `npm run typecheck`, `npm test`, and `npm run test:coverage`, and committed before moving to the next feature.
 
 ## Implementation Order (Dependency & Risk-Ordered)

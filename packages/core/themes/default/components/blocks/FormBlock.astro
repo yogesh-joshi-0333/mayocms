@@ -33,32 +33,45 @@ const form = formSlug ? await getFormByIdOrSlug(db, formSlug) : null;
           </label>
         </div>
 
-        {form.fields.map((field) => (
-          <div>
-            <label
-              style="display: block; font-size: 0.85rem; font-weight: 600; color: #334155; margin-bottom: 0.25rem;"
-            >
-              {field.label} {field.required && <span style="color: #dc2626;">*</span>}
-            </label>
-            {field.type === 'textarea' ? (
-              <textarea
-                name={field.key}
-                required={field.required}
-                rows={4}
-                placeholder={field.placeholder ?? ''}
-                style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem; background: #fff;"
-              />
-            ) : (
-              <input
-                type={field.type === 'email' ? 'email' : 'text'}
-                name={field.key}
-                required={field.required}
-                placeholder={field.placeholder ?? ''}
-                style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem; background: #fff;"
-              />
-            )}
-          </div>
-        ))}
+        {form.fields.map((field) => {
+          const id = `ap-form-${form.slug}-${field.key}`;
+          return (
+            <div>
+              <label
+                for={id}
+                style="display: block; font-size: 0.85rem; font-weight: 600; color: #334155; margin-bottom: 0.25rem;"
+              >
+                {field.label} {field.required && <span style="color: #dc2626;">*</span>}
+              </label>
+              {field.type === 'textarea' ? (
+                <textarea
+                  id={id}
+                  name={field.key}
+                  required={field.required}
+                  rows={4}
+                  placeholder={field.placeholder ?? ''}
+                  style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem; background: #fff;"
+                />
+              ) : field.type === 'select' ? (
+                <select id={id} name={field.key} required={field.required} style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem; background: #fff;">
+                  <option value="">Choose…</option>
+                  {(field.options ?? []).map((option) => (
+                    <option value={option}>{option}</option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  id={id}
+                  type={field.type === 'email' ? 'email' : 'text'}
+                  name={field.key}
+                  required={field.required}
+                  placeholder={field.placeholder ?? ''}
+                  style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem; background: #fff;"
+                />
+              )}
+            </div>
+          );
+        })}
 
         <div>
           <button

@@ -189,6 +189,14 @@ export async function submitForm(
       );
     }
 
+    if (field.type === 'select' && str && !(field.options ?? []).includes(str)) {
+      throw new FormError(
+        'VALIDATION_ERROR',
+        `Field '${field.label}' must be one of the listed options.`,
+        400
+      );
+    }
+
     sanitizedData[field.key] = str;
   }
 
