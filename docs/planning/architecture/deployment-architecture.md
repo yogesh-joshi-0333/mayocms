@@ -28,13 +28,13 @@ Mayo is designed to be hosted on any standard Virtual Private Server (VPS) or cl
 |  * Max Body Size Limit: 15MB                                                      |
 +===================================================================================+
                                          |
-                                         | HTTP Proxy (http://127.0.0.1:3000)
+                                         | HTTP Proxy (http://127.0.0.1:4444)
                                          v
 +===================================================================================+
 |                     SYSTEMD / PM2 MANAGED APPLICATION PROCESS                     |
 |                                                                                   |
 |  +-----------------------------------------------------------------------------+  |
-|  |             Single Node.js Process (PORT=3000, NODE_ENV=production)         |  |
+|  |             Single Node.js Process (PORT=4444, NODE_ENV=production)         |  |
 |  |                                                                             |  |
 |  |   * Express HTTP Listener                                                   |  |
 |  |   * Embedded Astro SSR Middleware                                           |  |
@@ -80,7 +80,7 @@ server {
 
     # Pass all dynamic and Astro routes to Express
     location / {
-        proxy_pass http://127.0.0.1:3000;
+        proxy_pass http://127.0.0.1:4444;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection 'upgrade';
@@ -111,7 +111,7 @@ RUN npm run build
 FROM node:20-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
-ENV PORT=3000
+ENV PORT=4444
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/package*.json ./
 COPY --from=builder /app/node_modules ./node_modules
@@ -120,7 +120,7 @@ COPY --from=builder /app/node_modules ./node_modules
 RUN mkdir -p /app/data /app/uploads
 VOLUME ["/app/data", "/app/uploads"]
 
-EXPOSE 3000
+EXPOSE 4444
 CMD ["node", "dist/server.js"]
 ```
 

@@ -1,39 +1,41 @@
 # Workflow Guide: Plugin Developer (plugin-developer.md)
 
-> **Historical document.** Written before the 2026-12-01 audit; some details describe an older design. The current, verified status of every feature is in [framework-master-plan.md](../implementation/framework-master-plan.md). When they disagree, the master plan wins.
+> **Historical document.** Written before the 2026-12-01 audit; some details describe an older design. The current, verified status of every feature is in [framework-master-plan.md](../implementation/framework-master-plan.md) and the live contract is in [extension-api.md](../../extension-api.md). When they disagree, the master plan and `extension-api.md` win.
 
 **Project Name**: Mayo  
-**Document Version**: 1.0.0  
-**Last Updated**: 2026-11-25  
+**Document Version**: 0.1.0  
+**Last Updated**: 2026-12-01  
 
 ---
 
 ## 1. Actor Profile & Responsibilities
-The **Plugin Developer** extends the Mayo ecosystem by building reusable modular extensions that hook into backend lifecycles, inject custom admin settings panels, and register public Astro frontend components without modifying core codebase files.
+The **Plugin Developer** extends the Mayo ecosystem by building sandboxed plugins that hook into backend lifecycles, filter rendered content, and register custom REST API routes under `/api/v1/<slug>/*` without modifying core codebase files.
 
 ---
 
 ## 2. Plugin Development Lifecycle
 
 ```
-[ Step 1: Scaffold Directory in plugins/<plugin-slug>/ ]
+[ Step 1: Scaffold with `npm run cli -- scaffold:plugin <slug>` (or Admin → Plugins → Download starter) ]
                            |
                            v
-[ Step 2: Author plugin.json Manifest (Metadata & Permissions) ]
+[ Step 2: Author plugin.json Manifest (Metadata, entry: "index.cjs", & Permissions) ]
                            |
                            v
-[ Step 3: Implement index.ts (Register Hooks & Filters) ]
+[ Step 3: Implement index.cjs (register(ctx) with hooks, filters, and REST routes) ]
                            |
                            v
-[ Step 4: Export Astro Frontend Components in components/ ]
+[ Step 4: Activate & Approve Permissions in Admin → Plugins ]
                            |
                            v
-[ Step 5: Test & Distribute as Git repository or npm package ]
+[ Step 5: Package as <slug>.zip and distribute ]
 ```
 
 ---
 
 ## 3. Step-by-Step Plugin Creation Tutorial
+
+Third-party plugins run in a **separate Node process** with `--permission` (no filesystem writes, no child processes, no arbitrary network). Every capability must be declared in `plugin.json` and approved by an admin.
 
 ### Step 1: Manifest Definition (`plugins/reading-time/plugin.json`)
 ```json
@@ -41,37 +43,46 @@ The **Plugin Developer** extends the Mayo ecosystem by building reusable modular
   "slug": "reading-time",
   "name": "Estimated Reading Time",
   "version": "1.0.0",
-  "description": "Calculates and prepends estimated reading time to blog posts.",
+  "description": "Prepends estimated reading time to post content.",
   "author": "Third Party Developer",
-  "main": "index.ts",
-  "minCoreVersion": "1.0.0"
+  "entry": "index.cjs",
+  "permissions": ["hooks:save_post", "hooks:the_content", "rest:register"]
 }
 ```
 
-### Step 2: Hook Registration (`plugins/reading-time/index.ts`)
-```typescript
-import { PluginEngine } from '../../src/server/services/plugins/plugin-engine.js';
+### Step 2: Hook, Filter & Route Registration (`plugins/reading-time/index.cjs`)
+```javascript
+// @ts-check
+/**
+ * Mayo plugin: reading-time
+ * Runs in a sandboxed process; see docs/extension-api.md for ctx, hooks and permissions.
+ */
+/** @type {import('mayocms/plugin').MayoPlugin} */
+module.exports = {
+  register(ctx) {
+    // Action: react to events (permission: hooks:save_post)
+    ctx.hooks.on('save_post', async (payload) => {
+      console.log('[reading-time] post saved:', payload.postId);
+    });
 
-export default function register(engine: PluginEngine) {
-  // Hook into post content before rendering
-  engine.addFilter('filterPostContent', (content, context) => {
-    const wordCount = JSON.stringify(content).split(/\s+/).length;
-    const minutes = Math.ceil(wordCount / 200);
+    // Filter: transform rendered post HTML (permission: hooks:the_content)
+    ctx.filters.on('the_content', async (html) => {
+      const words = html.replace(/<[^>]+>/g, ' ').trim().split(/\s+/).filter(Boolean).length;
+      const minutes = Math.max(1, Math.ceil(words / 200));
+      return `<p><em>Estimated read: ${minutes} min</em></p>${html}`;
+    });
 
-    // Prepend reading time banner block
-    const bannerBlock = {
-      type: 'callout',
-      attrs: { icon: 'clock', text: `Estimated read: ${minutes} min` }
-    };
-
-    return [bannerBlock, ...content];
-  });
-}
+    // REST route: GET /api/v1/reading-time/hello (permission: rest:register)
+    const router = ctx.createRouter();
+    router.get('/hello', (_req, res) => res.json({ plugin: 'reading-time', ok: true }));
+    ctx.mountApiRouter('/', router);
+  },
+};
 ```
 
 ---
 
 ## 4. Golden Rules for Plugin Authors
-1. **Never mutate core tables directly**: Always use Drizzle migrations or custom plugin-scoped tables.
-2. **Handle errors defensively**: Wrap asynchronous operations in `try/catch` blocks.
-3. **Keep Astro components zero-JS**: Avoid unnecessary client framework scripts in public theme blocks unless client interactivity is explicitly required.
+1. **Declare every permission**: Only capabilities listed in `plugin.json` → `permissions` (and approved by the admin) are allowed at runtime.
+2. **Handle errors defensively**: Wrap asynchronous operations in `try/catch` blocks; hook/filter/route calls have a 1 s timeout.
+3. **Never ship inline scripts in `wp_head` / `wp_footer`**: CSP `script-src 'self'` blocks inline scripts, and filter HTML is passed through Mayo's allowlist sanitiser.

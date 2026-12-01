@@ -5,8 +5,16 @@
  * Related: TASK-201, FR-AUTH-001, architecture/api-design.md
  */
 
+import { randomUUID } from 'node:crypto';
 import { createRateLimiter } from '../middleware/rate-limit.js';
-import { confirmPasswordReset, requestPasswordReset } from '../services/auth/password-reset.js';
+import {
+  confirmPasswordReset,
+  NewPasswordSchema,
+  requestPasswordReset,
+  sendEmailVerification,
+  verifyEmailToken,
+} from '../services/auth/password-reset.js';
+import { hashPassword, verifyPassword } from '../services/auth/password.js';
 import {
   beginTotpSetup,
   disableTotp,
@@ -16,9 +24,9 @@ import {
   redeemLoginTicket,
 } from '../services/auth/totp-service.js';
 import { getPublicSiteSettings } from '../services/content/public-content-service.js';
-import { eq } from 'drizzle-orm';
-import { users } from '../db/schema.js';
-import { execGet } from '../db/async-adapter.js';
+import { eq, or } from 'drizzle-orm';
+import { siteSettings, users } from '../db/schema.js';
+import { execGet, execRun } from '../db/async-adapter.js';
 import { join } from 'node:path';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
@@ -41,6 +49,7 @@ import {
 import {
   createPasskeyChallenge,
   getPasskeyRelyingParty,
+  getPasskeyUserVerification,
   deletePasskey,
   listUserPasskeys,
   registerPasskeyCredential,
@@ -573,7 +582,12 @@ export function authRouter(): Router {
     const challenge = createPasskeyChallenge();
     res.status(200).json({
       success: true,
-      data: { challenge, rpId: getPasskeyRelyingParty().rpId, timeout: 60000 },
+      data: {
+        challenge,
+        rpId: getPasskeyRelyingParty().rpId,
+        userVerification: getPasskeyUserVerification(),
+        timeout: 60000,
+      },
       meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
     });
   });
@@ -647,6 +661,245 @@ export function authRouter(): Router {
         meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
       });
     }
+  });
+
+  const RegisterSchema = z.object({
+    username: z
+      .string()
+      .trim()
+      .min(3, 'Username must be at least 3 characters')
+      .max(30)
+      .regex(/^[a-zA-Z0-9_-]+$/, 'Username may only contain letters, numbers, _ and -'),
+    email: z.string().trim().email('Valid email address is required'),
+    displayName: z.string().trim().min(1, 'Display name is required').max(100),
+    password: NewPasswordSchema,
+    _hp: z.string().optional(),
+  });
+
+  /**
+   * POST /api/v1/auth/register
+   * Public member registration (when registration_open = 'true'). Assigns 'subscriber' role.
+   */
+  router.post(
+    '/register',
+    createRateLimiter({ name: 'register', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }),
+    async (req: Request, res: Response) => {
+      const { db } = getDatabase(getDbPath());
+      const regSetting = await execGet(
+        db.select().from(siteSettings).where(eq(siteSettings.key, 'registration_open'))
+      );
+      if (regSetting?.value !== 'true') {
+        res.status(403).json({
+          success: false,
+          error: {
+            code: 'REGISTRATION_CLOSED',
+            message: 'Public registration is currently closed.',
+            httpStatus: 403,
+          },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+
+      // Honeypot check: bots filling _hp get a silent 200 without creating a user.
+      if (typeof req.body?._hp === 'string' && req.body._hp.trim().length > 0) {
+        res.status(200).json({
+          success: true,
+          data: { message: 'Check your email to verify your account.' },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+
+      const parsed = RegisterSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          success: false,
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: parsed.error.issues[0]?.message ?? 'Invalid registration details.',
+            details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+            httpStatus: 400,
+          },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+
+      const normalizedEmail = parsed.data.email.toLowerCase();
+      const dup = await execGet(
+        db
+          .select({ id: users.id })
+          .from(users)
+          .where(or(eq(users.email, normalizedEmail), eq(users.username, parsed.data.username)))
+      );
+      if (dup) {
+        res.status(409).json({
+          success: false,
+          error: {
+            code: 'USER_ALREADY_EXISTS',
+            message: 'An account with that username or email already exists.',
+            httpStatus: 409,
+          },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+
+      const id = randomUUID();
+      const nowIso = new Date().toISOString();
+      const passwordHash = await hashPassword(parsed.data.password);
+      await execRun(
+        db.insert(users).values({
+          id,
+          username: parsed.data.username,
+          email: normalizedEmail,
+          passwordHash,
+          displayName: parsed.data.displayName,
+          roleId: 'subscriber',
+          status: 'pending',
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        })
+      );
+
+      void pluginEngine.hooks.emit('user_register', {
+        userId: id,
+        username: parsed.data.username,
+        email: normalizedEmail,
+        roleId: 'subscriber',
+      });
+
+      const siteTitle = (
+        await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'site_title')))
+      )?.value;
+      const { emailed } = await sendEmailVerification(
+        db,
+        { id, email: normalizedEmail, displayName: parsed.data.displayName },
+        { siteUrl: getEnvConfig().SITE_URL, siteName: siteTitle }
+      );
+
+      res.status(201).json({
+        success: true,
+        data: {
+          message: emailed
+            ? 'Account created. Check your email for a verification link.'
+            : 'Account created and awaiting email verification.',
+          emailed,
+        },
+        meta: { timestamp: nowIso, version: '1.0.0' },
+      });
+    }
+  );
+
+  /**
+   * POST /api/v1/auth/verify-email
+   * Activates a pending member account using the emailed verification token.
+   */
+  router.post('/verify-email', async (req: Request, res: Response) => {
+    const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+    if (!token) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'MISSING_TOKEN', message: 'Verification token is required.', httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    try {
+      const { db } = getDatabase(getDbPath());
+      await verifyEmailToken(db, token);
+      res.status(200).json({
+        success: true,
+        data: { message: 'Email verified. You can now sign in.' },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+    } catch (err) {
+      if (err instanceof AuthError) {
+        res.status(err.httpStatus).json({
+          success: false,
+          error: { code: err.code, message: err.message, httpStatus: err.httpStatus },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+      throw err;
+    }
+  });
+
+  const UpdateProfileSchema = z.object({
+    displayName: z.string().trim().min(1).max(100).optional(),
+    currentPassword: z.string().optional(),
+    newPassword: NewPasswordSchema.optional(),
+  });
+
+  /**
+   * PATCH /api/v1/auth/profile
+   * Allows a signed-in user to update their own display name and/or password.
+   */
+  router.patch('/profile', requireAuth(), async (req: Request, res: Response) => {
+    const parsed = UpdateProfileSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: parsed.error.issues[0]?.message ?? 'Invalid profile update.',
+          httpStatus: 400,
+        },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    const { db } = getDatabase(getDbPath());
+    const userId = req.userSession!.user.id;
+    const existing = await execGet(db.select().from(users).where(eq(users.id, userId)));
+    if (!existing) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'USER_NOT_FOUND', message: 'User not found.', httpStatus: 404 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    const updates: Partial<typeof users.$inferInsert> = { updatedAt: new Date().toISOString() };
+    if (parsed.data.displayName !== undefined) {
+      updates.displayName = parsed.data.displayName;
+    }
+    if (parsed.data.newPassword !== undefined) {
+      if (!parsed.data.currentPassword || !(await verifyPassword(existing.passwordHash, parsed.data.currentPassword))) {
+        res.status(403).json({
+          success: false,
+          error: { code: 'INVALID_PASSWORD', message: 'Current password is incorrect.', httpStatus: 403 },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+      updates.passwordHash = await hashPassword(parsed.data.newPassword);
+    }
+
+    await execRun(db.update(users).set(updates).where(eq(users.id, userId)));
+    const updated = await execGet(
+      db
+        .select({
+          id: users.id,
+          username: users.username,
+          email: users.email,
+          displayName: users.displayName,
+          roleId: users.roleId,
+        })
+        .from(users)
+        .where(eq(users.id, userId))
+    );
+
+    res.status(200).json({
+      success: true,
+      data: { user: updated },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
   });
 
   return router;

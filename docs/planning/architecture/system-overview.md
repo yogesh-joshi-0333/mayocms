@@ -47,7 +47,7 @@ This document describes the high-level system architecture, operational layers, 
 |  |  +---------------------------------------------------------------------------------------+  |  |
 |  |  |                             Astro SSR Middleware Handler                              |  |  |
 |  |  |                                                                                       |  |  |
-|  |  |  * Matches Route: "/" or "/blog/:slug" or "/[...slug]"                                |  |  |
+|  |  |  * Matches Route: "/" or "/<type>/:slug (e.g. /post/:slug; /<locale>/... for other languages)" or "/[...slug]"                                |  |  |
 |  |  |  * Queries Database / Content Service for Page Post Tree                              |  |  |
 |  |  |  * Evaluates Active Theme Layout (`src/client/themes/default/Layout.astro`)          |  |  |
 |  |  |  * Maps TipTap JSON Blocks to Astro Zero-JS Components (<HeroBlock />, <GalleryBlock/>) |  |  |
@@ -83,7 +83,7 @@ This document describes the high-level system architecture, operational layers, 
 ## 2. Component Responsibilities
 
 1. **Express.js Core HTTP Engine**:
-   * Manages the top-level network port (default: `3000`).
+   * Manages the top-level network port (default: `4444`).
    * Evaluates security headers, rate limiting, and request correlation IDs.
    * Directs traffic to `/setup`, `/admin`, `/api/v1`, or yields to Astro.
 2. **Visual Installer Engine**:
@@ -135,7 +135,7 @@ This document describes the high-level system architecture, operational layers, 
 
 ## 4. Request Lifecycle: Public Page Visit
 
-1. **Incoming Request**: Client browser requests `GET /blog/getting-started`.
+1. **Incoming Request**: Client browser requests `GET /post/getting-started`.
 2. **Perimeter Filter**: Express runs global middleware (rate limiting, logging).
 3. **Route Match Check**: Express verifies request is not `/setup`, `/admin`, or `/api/v1`.
 4. **Yield to Astro**: Request passes into the `@astrojs/node` SSR middleware pipeline.

@@ -25,7 +25,7 @@ The **Super Administrator** is the primary system owner with unrestricted access
 
 ### 3.1 First-Time Setup Workflow
 ```
-[ Step 1: Browse to http://localhost:3000/ ]
+[ Step 1: Browse to http://localhost:4444/ ]
                        |
                        v
 [ Step 2: Redirected to /setup (Visual Setup Wizard) ]

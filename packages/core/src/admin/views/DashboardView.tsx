@@ -1,6 +1,6 @@
 import { brandStyle } from '../ui';
 import { useEffect, useState, type FormEvent } from 'react';
-import { FileText, MessageSquare, Palette, Send, ShieldCheck, Users } from 'lucide-react';
+import { ArrowUpCircle, FileText, MessageSquare, Palette, Send, ShieldCheck, Users, X } from 'lucide-react';
 import type { AdminUser, SiteBrandingSettings } from '../types';
 
 interface DashboardStats {
@@ -25,6 +25,11 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
   const [draftBody, setDraftBody] = useState('');
   const [savingDraft, setSavingDraft] = useState(false);
   const [draftSaved, setDraftSaved] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<{
+    current: string;
+    latest: string;
+    changelogUrl?: string;
+  } | null>(null);
 
   useEffect(() => {
     void (async () => {
@@ -33,8 +38,32 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
         const json = (await res.json()) as { success: boolean; data?: DashboardStats };
         if (json.success && json.data) setStats(json.data);
       }
+
+      if (user.role === 'super-admin' || user.permissions.includes('settings:manage')) {
+        try {
+          const updRes = await fetch('/api/v1/tools/update-check');
+          if (updRes.ok) {
+            const updJson = (await updRes.json()) as {
+              success: boolean;
+              data?: { current: string; latest: string | null; updateAvailable: boolean; changelogUrl?: string };
+            };
+            if (updJson.success && updJson.data?.updateAvailable && updJson.data.latest) {
+              const dismissedKey = `mayo.dismissedUpdate.${updJson.data.latest}`;
+              if (window.localStorage.getItem(dismissedKey) !== '1') {
+                setUpdateInfo({
+                  current: updJson.data.current,
+                  latest: updJson.data.latest,
+                  changelogUrl: updJson.data.changelogUrl,
+                });
+              }
+            }
+          }
+        } catch {
+          // Ignore update-check errors on dashboard
+        }
+      }
     })();
-  }, []);
+  }, [user.role, user.permissions]);
 
   const handleQuickDraft = async (e: FormEvent) => {
     e.preventDefault();
@@ -65,6 +94,39 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
 
   return (
     <div className="space-y-6">
+      {updateInfo && (
+        <div className="rounded-3xl glass p-4 border border-blue-500/40 flex items-center justify-between gap-4 flex-wrap">
+          <div className="flex items-center gap-3">
+            <ArrowUpCircle className="w-5 h-5 text-blue-400 shrink-0" />
+            <div className="text-sm text-slate-100">
+              <span className="font-semibold">Mayo v{updateInfo.latest} is available</span>{' '}
+              <span className="text-slate-400">(you are on v{updateInfo.current}).</span>{' '}
+              {updateInfo.changelogUrl && (
+                <a
+                  href={updateInfo.changelogUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-blue-400 underline hover:text-blue-300"
+                >
+                  View changelog
+                </a>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            aria-label="Dismiss update banner"
+            onClick={() => {
+              window.localStorage.setItem(`mayo.dismissedUpdate.${updateInfo.latest}`, '1');
+              setUpdateInfo(null);
+            }}
+            className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       <div className="rounded-3xl glass p-7">
         <h1 className="text-3xl sm:text-4xl font-extrabold text-slate-50">Welcome back, {user.displayName}</h1>
         <p className="text-base text-slate-300 mt-2">

@@ -1,8 +1,10 @@
 import { ADMIN_PRESETS, brandStyle, SITE_PRESETS } from '../ui';
 import { ColorPalette } from '../components/ColorPalette';
 import { LanguagesPanel } from '../components/LanguagesPanel';
+import { MediaLibraryModal } from '../components/MediaLibraryModal';
+import { FONT_FAMILY_KEYS, FONT_FAMILY_LABELS, type FontFamilyKey } from '../../shared/fonts';
 import { useState, type FormEvent } from 'react';
-import { CheckCircle2, Loader2, Palette, Save } from 'lucide-react';
+import { CheckCircle2, Image as ImageIcon, Loader2, Palette, Save, X } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
 
 interface SettingsViewProps {
@@ -17,13 +19,18 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
   const [form, setForm] = useState<SiteBrandingSettings>({
     postsPerPage: 10,
     blogPublic: true,
+    registrationOpen: false,
     commentsEnabled: true,
     commentModeration: true,
     permalinkStructure: '/:postType/:slug',
     timezone: 'UTC',
     dateFormat: 'YYYY-MM-DD',
+    faviconUrl: '',
+    footerText: '',
+    fontFamily: 'system',
     ...settings,
   });
+  const [mediaPickerTarget, setMediaPickerTarget] = useState<'logo' | 'favicon' | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
@@ -166,16 +173,120 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
                 onChange={(v) => setForm({ ...form, adminColor: v })}
                 help="Colour of the main buttons in this admin. Pick two colours to mix a gradient."
               />
-              <div>
-                <label htmlFor="settings-logo-url-optional" className="block text-sm font-medium text-slate-200 mb-1.5">
-                  Logo URL (Optional)
+              <div className="sm:col-span-2 space-y-4">
+                <div>
+                  <label htmlFor="settings-logo-url-optional" className="block text-sm font-medium text-slate-200 mb-1.5">
+                    Site Logo (Optional)
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2 mb-2">
+                    <button
+                      type="button"
+                      onClick={() => setMediaPickerTarget('logo')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-slate-900 border border-slate-700 text-slate-200 hover:bg-slate-800 text-xs font-medium"
+                    >
+                      <ImageIcon className="w-3.5 h-3.5" /> Choose or Upload Logo
+                    </button>
+                    {form.logoUrl && (
+                      <>
+                        <img src={form.logoUrl} alt="Site logo preview" className="h-8 w-8 rounded object-cover border border-slate-700" />
+                        <button
+                          type="button"
+                          onClick={() => setForm({ ...form, logoUrl: '' })}
+                          aria-label="Clear site logo"
+                          className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                  <input
+                    id="settings-logo-url-optional"
+                    type="text"
+                    value={form.logoUrl}
+                    onChange={(e) => setForm({ ...form, logoUrl: e.target.value })}
+                    placeholder="Or paste logo URL"
+                    className="w-full px-3.5 py-2.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="settings-favicon-url" className="block text-sm font-medium text-slate-200 mb-1.5">
+                    Favicon (Optional)
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2 mb-2">
+                    <button
+                      type="button"
+                      onClick={() => setMediaPickerTarget('favicon')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-slate-900 border border-slate-700 text-slate-200 hover:bg-slate-800 text-xs font-medium"
+                    >
+                      <ImageIcon className="w-3.5 h-3.5" /> Choose or Upload Favicon
+                    </button>
+                    {form.faviconUrl && (
+                      <>
+                        <img src={form.faviconUrl} alt="Favicon preview" className="h-6 w-6 rounded object-cover border border-slate-700" />
+                        <button
+                          type="button"
+                          onClick={() => setForm({ ...form, faviconUrl: '' })}
+                          aria-label="Clear favicon"
+                          className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                  <input
+                    id="settings-favicon-url"
+                    type="text"
+                    value={form.faviconUrl ?? ''}
+                    onChange={(e) => setForm({ ...form, faviconUrl: e.target.value })}
+                    placeholder="Or paste favicon URL (defaults to /favicon.svg)"
+                    className="w-full px-3.5 py-2.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="settings-font-family" className="block text-sm font-medium text-slate-200 mb-1.5">
+                      Public Theme Font
+                    </label>
+                    <select
+                      id="settings-font-family"
+                      value={form.fontFamily ?? 'system'}
+                      onChange={(e) => setForm({ ...form, fontFamily: e.target.value as FontFamilyKey })}
+                      className="w-full px-3.5 py-2.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+                    >
+                      {FONT_FAMILY_KEYS.map((key) => (
+                        <option key={key} value={key}>
+                          {FONT_FAMILY_LABELS[key]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="settings-footer-text" className="block text-sm font-medium text-slate-200 mb-1.5">
+                      Footer Text (Optional)
+                    </label>
+                    <input
+                      id="settings-footer-text"
+                      type="text"
+                      maxLength={300}
+                      value={form.footerText ?? ''}
+                      onChange={(e) => setForm({ ...form, footerText: e.target.value })}
+                      placeholder="Plain text (replaces default copyright)"
+                      className="w-full px-3.5 py-2.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+                    />
+                  </div>
+                </div>
+                <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer pt-1">
+                  <input
+                    type="checkbox"
+                    checked={form.registrationOpen ?? false}
+                    onChange={(e) => setForm({ ...form, registrationOpen: e.target.checked })}
+                  />
+                  Allow anyone to register as a Subscriber (public /register page)
                 </label>
-                <input id="settings-logo-url-optional"
-                  type="text"
-                  value={form.logoUrl}
-                  onChange={(e) => setForm({ ...form, logoUrl: e.target.value })}
-                  className="w-full px-3.5 py-2.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
-                />
               </div>
             </div>
           </>
@@ -288,6 +399,20 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
         </div>
       </form>
       )}
+
+      <MediaLibraryModal
+        open={mediaPickerTarget !== null}
+        settings={form}
+        onClose={() => setMediaPickerTarget(null)}
+        onSelect={(asset) => {
+          if (mediaPickerTarget === 'logo') {
+            setForm({ ...form, logoUrl: asset.url });
+          } else if (mediaPickerTarget === 'favicon') {
+            setForm({ ...form, faviconUrl: asset.url });
+          }
+          setMediaPickerTarget(null);
+        }}
+      />
     </div>
   );
 }

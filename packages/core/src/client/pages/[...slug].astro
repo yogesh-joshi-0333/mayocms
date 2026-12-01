@@ -21,6 +21,7 @@ import { getDatabase } from '../../server/db/client';
 import { getSiteDir } from '../../server/config/paths';
 import { join } from 'node:path';
 import { verifyPreviewToken } from '../../server/services/content/preview-service';
+import { getSessionCookieName, resolveSession } from '../../server/services/auth/auth-service';
 import {
   buildHreflangLinks,
   getLocaleConfig,
@@ -127,7 +128,16 @@ Astro.response.headers.set('X-Mayo-Template', resolvedTemplate.templateName);
 
 await pluginEngine.hooks.emit('pre_get_posts', { path: Astro.url.pathname, isSearch });
 
+let isMembersLocked = false;
 if (singlePost) {
+  if (singlePost.visibility === 'members') {
+    Astro.response.headers.set('Cache-Control', 'private, no-store');
+    const cookieToken = Astro.cookies.get(getSessionCookieName())?.value ?? '';
+    const viewerSession = cookieToken ? await resolveSession(db, cookieToken) : null;
+    if (!viewerSession) {
+      isMembersLocked = true;
+    }
+  }
   const filteredTitle = stripAllTags(
     await pluginEngine.filters.apply('the_title', singlePost.title, { post: singlePost })
   );
@@ -136,20 +146,20 @@ if (singlePost) {
         await pluginEngine.filters.apply('the_excerpt', singlePost.excerpt, { post: singlePost })
       )
     : null;
-  const filteredContent = await pluginEngine.filters.apply(
-    'the_content',
-    singlePost.contentBlocks,
-    { post: singlePost }
-  );
+  const filteredContent = isMembersLocked
+    ? []
+    : await pluginEngine.filters.apply('the_content', singlePost.contentBlocks, { post: singlePost });
   singlePost = {
     ...singlePost,
     title: filteredTitle,
     excerpt: filteredExcerpt,
-    contentBlocks: Array.isArray(filteredContent)
-      ? filteredContent
-      : typeof filteredContent === 'string'
-        ? [{ type: 'rawHtml', attrs: { html: sanitizePluginHtml(filteredContent) } }]
-        : singlePost.contentBlocks,
+    contentBlocks: isMembersLocked
+      ? []
+      : Array.isArray(filteredContent)
+        ? filteredContent
+        : typeof filteredContent === 'string'
+          ? [{ type: 'rawHtml', attrs: { html: sanitizePluginHtml(filteredContent) } }]
+          : singlePost.contentBlocks,
   };
 }
 ---
@@ -158,9 +168,9 @@ if (singlePost) {
   isSearch ? (
     <SearchTemplate query={searchQuery} items={archiveItems} settings={settings} />
   ) : singlePost && singlePost.postTypeSlug === 'page' ? (
-    <PageTemplate page={singlePost} settings={settings} />
+    <PageTemplate page={singlePost} settings={settings} isMembersLocked={isMembersLocked} />
   ) : singlePost ? (
-    <SinglePostTemplate post={singlePost} settings={settings} />
+    <SinglePostTemplate post={singlePost} settings={settings} isMembersLocked={isMembersLocked} />
   ) : archiveInfo ? (
     <ArchiveTemplate archive={archiveInfo} items={archiveItems} settings={settings} />
   ) : (

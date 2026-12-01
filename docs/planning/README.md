@@ -49,7 +49,7 @@ The platform runs as a **single unified Node.js process** orchestrating the Expr
 |  +-----------------------------------------------------------------------------+  |
 |  |                       Astro SSR Rendering Middleware                        |  |
 |  |                                                                             |  |
-|  |  * Public Routes: "/", "/[...slug]", "/blog/*"                               |  |
+|  |  * Public Routes: "/", "/[...slug]", "/<type>/* (e.g. /post/*; /<locale>/... for other languages)"                               |  |
 |  |  * Dynamic Theme Layouts & Template Routing                                 |  |
 |  |  * Zero-JS HTML rendering + Hydrated Client Islands (<Island client:visible>) |
 |  +-----------------------------------------------------------------------------+  |

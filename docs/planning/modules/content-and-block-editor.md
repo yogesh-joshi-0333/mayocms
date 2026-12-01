@@ -17,7 +17,7 @@ The **Content & Block Editor** module provides a modern, headless Notion/Medium-
 
 ## 3. Technology Dependencies
 * TipTap Core (`@tiptap/core`, `@tiptap/react`, `@tiptap/starter-kit`)
-* DOMPurify (`isomorphic-dompurify` for HTML sanitization)
+* Mayo allowlist sanitiser (`Mayo allowlist sanitiser` for HTML sanitization)
 * Drizzle ORM (Post and revision persistence)
 
 ## 4. Directory Structure
@@ -65,7 +65,7 @@ src/
 * **Lifecycle**: Posts start as `draft`, transition to `published` or `archived`. Each publication writes a read-only snapshot to `post_revisions`.
 
 ## 7. Security Considerations
-* All TipTap HTML output is sanitized via DOMPurify before saving to eliminate Stored XSS.
+* All TipTap HTML output is sanitized via Mayo allowlist sanitiser before saving to eliminate Stored XSS.
 * JSON block schemas are validated to prevent prototype pollution or invalid node structures.
 
 ## 8. Testing Requirements & Tasks

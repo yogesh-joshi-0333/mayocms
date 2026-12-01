@@ -33,12 +33,31 @@ const activePluginWorkers = new Map<string, SandboxedPluginHandle>();
 const mountedPrefixesBySlug = new Map<string, Set<string>>();
 // Permissions each running plugin was started with (the approved set); used by the dev watcher.
 const runningPermissionsBySlug = new Map<string, string[]>();
+const pluginFailureCounts = new Map<string, number>();
+
+export function getPluginFailureCount(slug: string): number {
+  return pluginFailureCounts.get(slug) ?? 0;
+}
+
+export function recordPluginFailure(slug: string): void {
+  pluginFailureCounts.set(slug, (pluginFailureCounts.get(slug) ?? 0) + 1);
+}
 
 /** Approved permissions of a running third-party plugin, or undefined if it isn't running. */
 export function getRunningPluginPermissions(slug: string): string[] | undefined {
   return runningPermissionsBySlug.get(slug);
 }
 import { pluginEngine, type PluginEngine } from './plugin-engine.js';
+
+export const PluginSettingFieldSchema = z.object({
+  key: z.string().regex(/^[a-zA-Z0-9_-]+$/),
+  label: z.string().min(1).max(100),
+  type: z.enum(['text', 'textarea', 'number', 'boolean', 'select']),
+  options: z.array(z.string()).optional(),
+  default: z.union([z.string(), z.number(), z.boolean()]).optional(),
+});
+
+export type PluginSettingField = z.infer<typeof PluginSettingFieldSchema>;
 
 export const PluginManifestSchema = z.object({
   slug: z.string().regex(/^[a-z0-9-]+$/),
@@ -52,6 +71,7 @@ export const PluginManifestSchema = z.object({
   adminPath: z.string().optional(),
   adminLabel: z.string().optional(),
   permissions: z.array(z.string()).optional().default([]),
+  settings: z.array(PluginSettingFieldSchema).optional(),
 });
 
 export type PluginManifest = z.infer<typeof PluginManifestSchema>;
@@ -435,6 +455,9 @@ export async function activatePluginRuntime(
             return await safePluginFetch(urlStr, requirePerm);
           }
           throw new Error(`Unknown plugin API method: ${method}`);
+        },
+        onFailure: (pluginSlug) => {
+          recordPluginFailure(pluginSlug);
         },
         onCrashAutoDeactivate: (slug, reason) => {
           try {

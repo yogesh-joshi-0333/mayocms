@@ -5,6 +5,8 @@ import HeroBlock from './HeroBlock.astro';
 import CalloutBlock from './CalloutBlock.astro';
 import GalleryBlock from './GalleryBlock.astro';
 import FormBlock from './FormBlock.astro';
+import ColumnsBlock from './ColumnsBlock.astro';
+import ButtonBlock from './ButtonBlock.astro';
 import {
   escapeHtml,
   extractPlainText,
@@ -14,6 +16,10 @@ import {
   type TipTapNode,
 } from './tiptap-html';
 import { sanitizePluginHtml } from '../../../../src/server/services/content/html-sanitizer';
+import { getDatabase } from '../../../../src/server/db/client';
+import { getSiteDir } from '../../../../src/server/config/paths';
+import { getFocalPointsForUrls } from '../../../../src/server/services/media/media-service';
+import { join } from 'node:path';
 
 interface GalleryImage {
   url: string;
@@ -26,6 +32,18 @@ interface Props {
 }
 
 const { blocks = [], accentColor = '#3b82f6' } = Astro.props;
+
+const imageUrls: string[] = [];
+for (const b of blocks) {
+  if (b.type === 'image' && typeof b.attrs?.src === 'string') imageUrls.push(b.attrs.src);
+  if (b.type === 'gallery' && Array.isArray(b.attrs?.images)) {
+    for (const img of b.attrs.images as GalleryImage[]) {
+      if (typeof img?.url === 'string') imageUrls.push(img.url);
+    }
+  }
+}
+const dbPath = process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db');
+const focalPoints = imageUrls.length > 0 ? await getFocalPointsForUrls(getDatabase(dbPath).db, imageUrls) : new Map();
 ---
 
 <div class="ap-blocks">
@@ -108,7 +126,10 @@ const { blocks = [], accentColor = '#3b82f6' } = Astro.props;
 
         case 'gallery': {
           const images = Array.isArray(block.attrs?.images)
-            ? (block.attrs.images as GalleryImage[])
+            ? (block.attrs.images as GalleryImage[]).map((img) => ({
+                ...img,
+                focalPoint: focalPoints.get(img.url) ?? null,
+              }))
             : [];
           return <GalleryBlock images={images} />;
         }
@@ -116,6 +137,22 @@ const { blocks = [], accentColor = '#3b82f6' } = Astro.props;
         case 'form': {
           const formSlug = String(block.attrs?.formSlug ?? '');
           return <FormBlock formSlug={formSlug} accentColor={accentColor} />;
+        }
+
+        case 'columns': {
+          const columns = block.attrs?.columns === 3 ? 3 : 2;
+          const items = Array.isArray(block.attrs?.items)
+            ? block.attrs.items.map((item) => String(item))
+            : [];
+          return <ColumnsBlock columns={columns} items={items} />;
+        }
+
+        case 'button': {
+          const label = String(block.attrs?.label ?? 'Learn More');
+          const url = String(block.attrs?.url ?? '#');
+          const rawStyle = block.attrs?.style;
+          const style = rawStyle === 'secondary' || rawStyle === 'outline' ? rawStyle : 'primary';
+          return <ButtonBlock label={label} url={url} style={style} accentColor={accentColor} />;
         }
 
         case 'rawHtml': {

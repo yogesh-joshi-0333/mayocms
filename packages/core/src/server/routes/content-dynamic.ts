@@ -28,6 +28,7 @@ import {
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
 import { deletePostFromFts, syncPostToFts } from '../services/content/search-service.js';
+import { validateContentBlocks } from '../services/content/block-validator.js';
 import { sanitizePluginHtml, stripAllTags } from '../services/content/html-sanitizer.js';
 import {
   getPostTranslations,
@@ -56,8 +57,10 @@ const PostFieldsSchema = z.object({
   publishedAt: z.string().optional().nullable(),
   isSticky: z.boolean().optional(),
   status: STATUS.optional(),
+  visibility: z.enum(['public', 'members']).optional(),
   seoTitle: z.string().trim().max(160).optional(),
   seoDescription: z.string().trim().max(320).optional(),
+  ogImage: z.string().trim().max(500).optional().nullable(),
   locale: z.string().regex(LOCALE_CODE_RE, 'Invalid locale code').optional(),
   translationGroupId: z.string().optional().nullable(),
   customFields: z.record(z.string(), z.unknown()).optional(),
@@ -69,6 +72,7 @@ const CreatePostSchema = PostFieldsSchema.extend({
   contentBlocks: PostFieldsSchema.shape.contentBlocks.default([]),
   isSticky: PostFieldsSchema.shape.isSticky.default(false),
   status: STATUS.optional().default('draft'),
+  visibility: z.enum(['public', 'members']).optional().default('public'),
   locale: PostFieldsSchema.shape.locale.default('en'),
 });
 
@@ -224,6 +228,10 @@ export function contentDynamicRouter(): Router {
           parentId: posts.parentId,
           isSticky: posts.isSticky,
           status: posts.status,
+          visibility: posts.visibility,
+          seoTitle: posts.seoTitle,
+          seoDescription: posts.seoDescription,
+          ogImage: posts.ogImage,
           publishedAt: posts.publishedAt,
           createdAt: posts.createdAt,
           updatedAt: posts.updatedAt,
@@ -249,10 +257,14 @@ export function contentDynamicRouter(): Router {
       title: row.title,
       slug: row.slug,
       excerpt: row.excerpt,
-      contentBlocks: JSON.parse(row.contentBlocks) as unknown[],
+      contentBlocks:
+        row.visibility === 'members' && !req.userSession
+          ? []
+          : (JSON.parse(row.contentBlocks) as unknown[]),
       parentId: row.parentId,
       isSticky: row.isSticky,
       status: row.status,
+      visibility: row.visibility,
       author: { id: row.authorId, displayName: row.authorName },
       publishedAt: row.publishedAt,
       createdAt: row.createdAt,
@@ -308,6 +320,15 @@ export function contentDynamicRouter(): Router {
     }
 
     const input = parsed.data;
+    const blockCheck = validateContentBlocks(input.contentBlocks);
+    if (!blockCheck.valid) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_BLOCKS', message: blockCheck.message, httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
     const fieldValidation = validateCustomFields(cpt.fields, input.customFields);
     if (!fieldValidation.valid) {
       res.status(400).json({
@@ -383,9 +404,11 @@ export function contentDynamicRouter(): Router {
           isSticky: input.isSticky ?? false,
           authorId: req.userSession!.user.id,
           status: input.status,
+          visibility: input.visibility ?? 'public',
           publishedAt,
           seoTitle: input.seoTitle ?? null,
           seoDescription: input.seoDescription ?? null,
+          ogImage: input.ogImage ?? null,
           locale: input.locale ?? 'en',
           translationGroupId: input.translationGroupId ?? null,
           createdAt: nowIso,
@@ -419,6 +442,7 @@ export function contentDynamicRouter(): Router {
       excerpt: input.excerpt ?? null,
       contentBlocks: JSON.stringify(input.contentBlocks),
       status: input.status,
+      visibility: input.visibility ?? 'public',
     });
     publicRouteCache.invalidateAll();
     void pluginEngine.hooks.emit('save_post', { postId, postTypeSlug, title: input.title, status: input.status, isNew: true });
@@ -478,6 +502,10 @@ export function contentDynamicRouter(): Router {
           parentId: posts.parentId,
           isSticky: posts.isSticky,
           status: posts.status,
+          visibility: posts.visibility,
+          seoTitle: posts.seoTitle,
+          seoDescription: posts.seoDescription,
+          ogImage: posts.ogImage,
           publishedAt: posts.publishedAt,
           createdAt: posts.createdAt,
           updatedAt: posts.updatedAt,
@@ -525,9 +553,10 @@ export function contentDynamicRouter(): Router {
 
     let finalTitle = row.title;
     let finalExcerpt = row.excerpt;
-    let finalContentBlocks = JSON.parse(row.contentBlocks) as unknown[];
+    const isMembersLocked = row.visibility === 'members' && !req.userSession;
+    let finalContentBlocks = isMembersLocked ? [] : (JSON.parse(row.contentBlocks) as unknown[]);
 
-    if (row.status === 'published') {
+    if (row.status === 'published' && !isMembersLocked) {
       finalTitle = stripAllTags(
         await pluginEngine.filters.apply('the_title', row.title, { post: row })
       );
@@ -562,6 +591,10 @@ export function contentDynamicRouter(): Router {
           parentId: row.parentId,
           isSticky: row.isSticky,
           status: row.status,
+          visibility: row.visibility,
+          seoTitle: row.seoTitle,
+          seoDescription: row.seoDescription,
+          ogImage: row.ogImage,
           author: { id: row.authorId, displayName: row.authorName },
           publishedAt: row.publishedAt,
           createdAt: row.createdAt,
@@ -666,15 +699,28 @@ export function contentDynamicRouter(): Router {
     if (input.title !== undefined) updateValues.title = input.title;
     if (input.slug !== undefined) updateValues.slug = input.slug;
     if (input.excerpt !== undefined) updateValues.excerpt = input.excerpt;
-    if (input.contentBlocks !== undefined) updateValues.contentBlocks = JSON.stringify(input.contentBlocks);
+    if (input.contentBlocks !== undefined) {
+      const blockCheck = validateContentBlocks(input.contentBlocks);
+      if (!blockCheck.valid) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'INVALID_BLOCKS', message: blockCheck.message, httpStatus: 400 },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+      updateValues.contentBlocks = JSON.stringify(input.contentBlocks);
+    }
     if (input.featuredImageId !== undefined) updateValues.featuredImageId = input.featuredImageId;
     if (input.parentId !== undefined) updateValues.parentId = input.parentId;
     if (input.isSticky !== undefined) updateValues.isSticky = input.isSticky;
     if (input.publishedAt !== undefined) updateValues.publishedAt = input.publishedAt;
     if (input.seoTitle !== undefined) updateValues.seoTitle = input.seoTitle;
     if (input.seoDescription !== undefined) updateValues.seoDescription = input.seoDescription;
+    if (input.ogImage !== undefined) updateValues.ogImage = input.ogImage;
     if (input.locale !== undefined) updateValues.locale = input.locale;
     if (input.translationGroupId !== undefined) updateValues.translationGroupId = input.translationGroupId;
+    if (input.visibility !== undefined) updateValues.visibility = input.visibility;
     if (input.status !== undefined) {
       if (!canPublish(req.userSession!.user) && PUBLISH_STATUSES.includes(input.status)) {
         res.status(403).json({
@@ -735,6 +781,7 @@ export function contentDynamicRouter(): Router {
       excerpt: updateValues.excerpt ?? existing.excerpt,
       contentBlocks: updateValues.contentBlocks ?? existing.contentBlocks,
       status: updateValues.status ?? existing.status,
+      visibility: updateValues.visibility ?? existing.visibility,
     });
     publicRouteCache.invalidateAll();
     void pluginEngine.hooks.emit('save_post', {

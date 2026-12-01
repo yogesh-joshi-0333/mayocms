@@ -103,7 +103,7 @@ Audit the codebase against knowledge/security-standards.md and OWASP Top 10.
 2. Verify all user-supplied inputs pass strict Zod validation.
 3. Check for SQL injection, path traversal, and SSRF vulnerabilities.
 4. Inspect file upload pipelines in src/server/services/media/ for MIME-type sniffing and extension spoofing.
-5. Verify DOMPurify sanitization on all rich-text and HTML outputs.
+5. Verify Mayo allowlist sanitiser sanitization on all rich-text and HTML outputs.
 6. Generate a Security Audit Report with CVSS scores and remediation steps.
 ```
 

@@ -155,6 +155,7 @@ export interface SandboxOptions {
   grantedPermissions?: string[];
   apiHandler?: (method: string, args: Record<string, unknown>) => Promise<unknown>;
   onCrashAutoDeactivate?: (pluginSlug: string, reason: string) => void;
+  onFailure?: (pluginSlug: string, kind: 'crash' | 'timeout') => void;
   crashBackoffMs?: readonly number[];
   crashWindowMs?: number;
 }
@@ -234,6 +235,7 @@ export async function activatePluginInWorkerSandbox(
       const initTimer = setTimeout(() => {
         if (!settled) {
           settled = true;
+          options?.onFailure?.(pluginSlug, 'timeout');
           if (!child.killed) child.kill('SIGKILL');
           rejectReady(new Error(`Plugin '${pluginSlug}' initialization timed out (5000ms limit).`));
         }
@@ -249,6 +251,7 @@ export async function activatePluginInWorkerSandbox(
           const id = nextId++;
           const timer = setTimeout(() => {
             pending.delete(id);
+            options?.onFailure?.(pluginSlug, 'timeout');
             if (!active.killed) active.kill('SIGKILL');
             rejectRpc(new Error(`Plugin '${pluginSlug}' execution timed out (1000ms) and was killed.`));
           }, 1000);
@@ -407,6 +410,7 @@ export async function activatePluginInWorkerSandbox(
 
         // Crash supervision: track crashes in 60s window, restart with backoff, auto-deactivate after 3 crashes
         const now = Date.now();
+        options?.onFailure?.(pluginSlug, 'crash');
         crashTimestamps.push(now);
         while (crashTimestamps.length > 0 && now - crashTimestamps[0]! > crashWindowMs) {
           crashTimestamps.shift();

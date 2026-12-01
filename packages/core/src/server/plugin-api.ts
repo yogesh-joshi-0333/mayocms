@@ -44,6 +44,14 @@ export type MayoPermission =
   | `http:fetch:${string}`
   | 'admin:page';
 
+export interface PluginSettingField {
+  key: string;
+  label: string;
+  type: 'text' | 'textarea' | 'number' | 'boolean' | 'select';
+  options?: string[];
+  default?: string | number | boolean;
+}
+
 /** plugin.json */
 export interface MayoPluginManifest {
   slug: string;
@@ -54,6 +62,8 @@ export interface MayoPluginManifest {
   /** Third-party plugins: a .cjs or .js file. */
   entry?: string;
   permissions?: MayoPermission[];
+  /** Declarative settings rendered in Admin -> Plugins -> Settings (requires `admin:page`). */
+  settings?: PluginSettingField[];
 }
 
 /** Request seen by a plugin route handler (plain data copied from the host). */

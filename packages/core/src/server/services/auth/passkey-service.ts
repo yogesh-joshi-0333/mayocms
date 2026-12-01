@@ -32,6 +32,16 @@ export function pendingChallengeCount(): number {
   return challenges.size;
 }
 
+export function getPasskeyUserVerification(): 'required' | 'preferred' | 'discouraged' {
+  const mode = (process.env.PASSKEY_USER_VERIFICATION ?? 'required').toLowerCase();
+  if (mode === 'preferred' || mode === 'discouraged') return mode;
+  return 'required';
+}
+
+export function isPasskeyUserVerificationRequired(): boolean {
+  return getPasskeyUserVerification() === 'required';
+}
+
 /**
  * Relying-party settings come from server config, never from the request Host header
  * (a direct request can set any Host, which would defeat the origin check).
@@ -172,6 +182,9 @@ export async function verifyPasskeyLogin(
   const flags = authDataBuf[32] ?? 0;
   if ((flags & 0x01) === 0) {
     throw new AuthError('USER_NOT_PRESENT', 'Passkey user-presence flag not set.', 401);
+  }
+  if (isPasskeyUserVerificationRequired() && (flags & 0x04) === 0) {
+    throw new AuthError('USER_NOT_VERIFIED', 'Passkey user-verification flag not set.', 401);
   }
   const signCount = authDataBuf.readUInt32BE(33);
 

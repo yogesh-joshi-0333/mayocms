@@ -12,14 +12,15 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import multer from 'multer';
 import { eq } from 'drizzle-orm';
 import { getDatabase } from '../db/client.js';
-import { execRun } from '../db/async-adapter.js';
-import { plugins } from '../db/schema.js';
+import { execGet, execRun } from '../db/async-adapter.js';
+import { plugins, siteSettings } from '../db/schema.js';
 import { requirePermission } from '../middleware/auth.js';
 import {
   activatePluginRuntime,
   deactivatePluginRuntime,
   deleteCustomPlugin,
   getCustomPluginsDir,
+  getPluginFailureCount,
   getRunningPluginPermissions,
   installPluginFromZip,
   PluginError,
@@ -182,12 +183,184 @@ export function pluginsRouter(): Router {
       })),
       security: p.security,
       adminPath: p.manifest.adminPath ?? null,
+      settings: p.manifest.settings ?? [],
+      failureCount: getPluginFailureCount(p.manifest.slug),
     }));
 
     res.status(200).json({
       success: true,
       data: { items },
       meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
+  /**
+   * GET /api/v1/plugins/:slug/settings
+   * Returns declarative settings schema + current values (from plugin options store).
+   */
+  router.get('/:slug/settings', requirePermission('plugins:manage'), async (req: Request, res: Response) => {
+    const slug = String(req.params.slug ?? '');
+    const { db } = getDatabase(getDbPath());
+    const plugin = (await syncPluginsWithDatabase(db, getBaseDir())).find((p) => p.manifest.slug === slug);
+    if (!plugin) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'PLUGIN_NOT_FOUND', message: 'Plugin not found.', httpStatus: 404 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    const fields = plugin.manifest.settings ?? [];
+    if (!(plugin.manifest.permissions ?? []).includes('admin:page') || fields.length === 0) {
+      res.status(400).json({
+        success: false,
+        error: {
+          code: 'NO_SETTINGS_PAGE',
+          message: 'Plugin does not declare a settings page with admin:page permission.',
+          httpStatus: 400,
+        },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    const values: Record<string, string | number | boolean> = {};
+    for (const field of fields) {
+      const row = await execGet(
+        db.select().from(siteSettings).where(eq(siteSettings.key, `plugin_${slug}_${field.key}`))
+      );
+      if (row) {
+        if (field.type === 'number') values[field.key] = Number(row.value);
+        else if (field.type === 'boolean') values[field.key] = row.value === 'true';
+        else values[field.key] = row.value;
+      } else {
+        values[field.key] = field.default ?? (field.type === 'boolean' ? false : field.type === 'number' ? 0 : '');
+      }
+    }
+
+    res.status(200).json({
+      success: true,
+      data: { fields, values },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
+  /**
+   * PUT /api/v1/plugins/:slug/settings
+   * Validates and stores declarative plugin settings into plugin options (`plugin_<slug>_<key>`).
+   */
+  router.put('/:slug/settings', requirePermission('plugins:manage'), async (req: Request, res: Response) => {
+    const slug = String(req.params.slug ?? '');
+    const { db } = getDatabase(getDbPath());
+    const plugin = (await syncPluginsWithDatabase(db, getBaseDir())).find((p) => p.manifest.slug === slug);
+    if (!plugin) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'PLUGIN_NOT_FOUND', message: 'Plugin not found.', httpStatus: 404 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    const fields = plugin.manifest.settings ?? [];
+    if (!(plugin.manifest.permissions ?? []).includes('admin:page') || fields.length === 0) {
+      res.status(400).json({
+        success: false,
+        error: {
+          code: 'NO_SETTINGS_PAGE',
+          message: 'Plugin does not declare a settings page with admin:page permission.',
+          httpStatus: 400,
+        },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const fieldByKey = new Map(fields.map((f) => [f.key, f]));
+
+    for (const key of Object.keys(body)) {
+      if (!fieldByKey.has(key)) {
+        res.status(400).json({
+          success: false,
+          error: {
+            code: 'UNDECLARED_SETTING_KEY',
+            message: `Setting '${key}' is not declared in plugin.json.`,
+            httpStatus: 400,
+          },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+    }
+
+    const validated: Array<{ key: string; raw: string; typed: string | number | boolean }> = [];
+    for (const [key, val] of Object.entries(body)) {
+      const field = fieldByKey.get(key)!;
+      if (field.type === 'text' || field.type === 'textarea') {
+        if (typeof val !== 'string') {
+          res.status(400).json({
+            success: false,
+            error: { code: 'VALIDATION_ERROR', message: `'${key}' must be a string.`, httpStatus: 400 },
+            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          });
+          return;
+        }
+        validated.push({ key, raw: val, typed: val });
+      } else if (field.type === 'number') {
+        if (typeof val !== 'number' || !Number.isFinite(val)) {
+          res.status(400).json({
+            success: false,
+            error: { code: 'VALIDATION_ERROR', message: `'${key}' must be a finite number.`, httpStatus: 400 },
+            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          });
+          return;
+        }
+        validated.push({ key, raw: String(val), typed: val });
+      } else if (field.type === 'boolean') {
+        if (typeof val !== 'boolean') {
+          res.status(400).json({
+            success: false,
+            error: { code: 'VALIDATION_ERROR', message: `'${key}' must be a boolean.`, httpStatus: 400 },
+            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          });
+          return;
+        }
+        validated.push({ key, raw: String(val), typed: val });
+      } else if (field.type === 'select') {
+        const opts = field.options ?? [];
+        if (typeof val !== 'string' || !opts.includes(val)) {
+          res.status(400).json({
+            success: false,
+            error: {
+              code: 'VALIDATION_ERROR',
+              message: `'${key}' must be one of: ${opts.join(', ')}.`,
+              httpStatus: 400,
+            },
+            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          });
+          return;
+        }
+        validated.push({ key, raw: val, typed: val });
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    for (const item of validated) {
+      const optionKey = `plugin_${slug}_${item.key}`;
+      await execRun(
+        db
+          .insert(siteSettings)
+          .values({ key: optionKey, value: item.raw, isPublic: false, updatedAt: nowIso })
+          .onConflictDoUpdate({ target: siteSettings.key, set: { value: item.raw, updatedAt: nowIso } })
+      );
+    }
+
+    res.status(200).json({
+      success: true,
+      data: { saved: validated.map((v) => v.key) },
+      meta: { timestamp: nowIso, version: '1.0.0' },
     });
   });
 

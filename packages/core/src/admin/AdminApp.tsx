@@ -21,6 +21,7 @@ const CommentsView = lazy(() => import('./views/CommentsView').then((m) => ({ de
 const MenusView = lazy(() => import('./views/MenusView').then((m) => ({ default: m.MenusView })));
 const ToolsView = lazy(() => import('./views/ToolsView').then((m) => ({ default: m.ToolsView })));
 const WebhooksView = lazy(() => import('./views/WebhooksView').then((m) => ({ default: m.WebhooksView })));
+const RedirectsView = lazy(() => import('./views/RedirectsView').then((m) => ({ default: m.RedirectsView })));
 const MarketplaceView = lazy(() => import('./views/MarketplaceView').then((m) => ({ default: m.MarketplaceView })));
 
 // Admin pages that work without signing in.
@@ -33,6 +34,9 @@ const DEFAULT_SETTINGS: SiteBrandingSettings = {
   primaryColor: '#2563eb',
   adminColor: '#111113',
   logoUrl: '',
+  faviconUrl: '',
+  footerText: '',
+  fontFamily: 'system',
 };
 
 export function AdminApp() {
@@ -209,6 +213,8 @@ export function AdminApp() {
         <MenusView settings={settings} />
       ) : currentPath === '/admin/webhooks' ? (
         <WebhooksView settings={settings} />
+      ) : currentPath === '/admin/redirects' ? (
+        <RedirectsView settings={settings} />
       ) : currentPath === '/admin/marketplace' ? (
         <MarketplaceView settings={settings} />
       ) : currentPath === '/admin/tools' ? (

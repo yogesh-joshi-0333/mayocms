@@ -11,7 +11,7 @@ const year = new Date().getFullYear();
 
 <footer class="ap-footer">
   <div class="ap-container ap-footer-inner">
-    <p>&copy; {year} {settings.siteTitle}. All rights reserved.</p>
+    <p>{settings.footerText ? settings.footerText : `© ${year} ${settings.siteTitle}. All rights reserved.`}</p>
     <a href="/admin" class="ap-footer-link">Admin</a>
   </div>
 </footer>

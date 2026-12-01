@@ -209,10 +209,14 @@ export const posts = sqliteTable(
     })
       .notNull()
       .default('draft'),
+    visibility: text('visibility', { enum: ['public', 'members'] })
+      .notNull()
+      .default('public'),
     isSticky: integer('is_sticky', { mode: 'boolean' }).notNull().default(false),
     publishedAt: text('published_at'),
     seoTitle: text('seo_title'),
     seoDescription: text('seo_description'),
+    ogImage: text('og_image'),
     parentId: text('parent_id'),
     locale: text('locale').notNull().default('en'),
     translationGroupId: text('translation_group_id'),
@@ -555,6 +559,9 @@ export const passwordResetTokens = sqliteTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     tokenHash: text('token_hash').notNull().unique(), // SHA-256 of the emailed token
+    purpose: text('purpose', { enum: ['password_reset', 'email_verification'] })
+      .notNull()
+      .default('password_reset'),
     expiresAt: text('expires_at').notNull(), // ISO 8601 UTC
     usedAt: text('used_at'),
     createdAt: text('created_at')
@@ -575,6 +582,21 @@ export const userTotp = sqliteTable('user_totp', {
   secret: text('secret').notNull(), // base32; pending until enabled
   enabled: integer('enabled', { mode: 'boolean' }).notNull().default(false),
   lastUsedStep: integer('last_used_step').notNull().default(0), // replay protection
+  createdAt: text('created_at')
+    .notNull()
+    .default(sql`CURRENT_TIMESTAMP`),
+});
+
+// -----------------------------------------------------------------------------
+// URL Redirects Manager (C21)
+// -----------------------------------------------------------------------------
+
+export const redirects = sqliteTable('redirects', {
+  id: text('id').primaryKey(),
+  fromPath: text('from_path').notNull().unique(),
+  toUrl: text('to_url').notNull(),
+  statusCode: integer('status_code').notNull().default(301),
+  hits: integer('hits').notNull().default(0),
   createdAt: text('created_at')
     .notNull()
     .default(sql`CURRENT_TIMESTAMP`),
