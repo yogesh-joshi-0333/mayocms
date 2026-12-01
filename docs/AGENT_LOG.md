@@ -675,3 +675,14 @@ Seeding the owner's preview site, a `PATCH` that only changed a page's content u
 ### Verified by
 - Failing-first test `tests/integration/redirects.test.ts` (2 tests: 301/302 redirects, trailing-slash match, hit counter, loop & unsafe protocol rejection).
 - `tests/unit/migrations-lock.test.ts` (1 test), `npm run lint` (0 errors), `npm run typecheck` (0 errors).
+
+---
+
+## 2026-12-01 — branch `feat/batch-e` (B3: WXR 1.2 XML export)
+
+### What was done
+- **B3 (WXR export, C24):** Added `src/server/services/importer/wxr-exporter.ts` (`exportWxrXml()` producing WordPress WXR 1.2 XML with authors, categories, tags, custom terms, posts/pages/custom post types rendered via `blocksToHtml`, and comments), wired `GET /api/v1/tools/export?format=wxr` in `src/server/routes/tools.ts` (`settings:manage`), and added the `Download WXR (.xml)` button to `src/admin/views/ToolsView.tsx`. Updated `framework-master-plan.md` C24 to `✅`.
+
+### Verified by
+- Failing-first test `tests/integration/wxr-export.test.ts` (1 test: WXR 1.2 export + round-trip re-import via `POST /api/v1/tools/import`).
+- `npm run lint` (0 errors), `npm run typecheck` (0 errors).

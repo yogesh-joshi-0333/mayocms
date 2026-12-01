@@ -60,7 +60,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | C21 | Redirects manager (301/302) | P2 | ✅ (`redirects` table + migration `0013`, `/api/v1/redirects` CRUD with loop/protocol checks, Express middleware before page cache, hit counter, Admin Redirects screen; test `redirects.test.ts`) |
 | C22 | Scheduled publishing | — | ✅ |
 | C23 | Import from WordPress (WXR + Gutenberg blocks) | — | ✅ |
-| C24 | Export (site → WXR/JSON) | P2 | 🟡 (JSON export `mayo-export-v1` with admin UI and test; WXR export missing) |
+| C24 | Export (site → WXR/JSON) | P2 | ✅ (JSON export `mayo-export-v1` + WXR 1.2 XML export `GET /api/v1/tools/export?format=wxr` with Tools UI button and round-trip test `wxr-export.test.ts`) |
 | C26 | Owner feedback round 1: starter theme/plugin ZIP download; menus with submenus, drag order and page/post links; post types and fields editable/reorderable with every field type in the editor; monochrome liquid-glass admin with collapsible sidebar; separate site and admin colours (admin supports gradients) | P1 | ✅ |
 | C25 | Accessibility audit of admin + default theme (WCAG 2.2 AA) | P1 | 🟡 (manual axe scans of 19 pages reach 0 violations; no automated axe check in CI, so regressions aren't caught — G16) |
 
