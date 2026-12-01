@@ -36,6 +36,7 @@ import { getDatabase } from './db/client.js';
 import { getPublishedPosts, getPublicSiteSettings } from './services/content/public-content-service.js';
 import { matchAndRecordRedirect } from './services/content/redirect-service.js';
 import { ensureActiveThemeBuild, handleCustomThemeRequest } from './services/themes/theme-service.js';
+import { startThemeLiveReload } from './services/themes/live-reload.js';
 import { registerBuiltinJobHandlers } from './services/jobs/builtin-jobs.js';
 import { registerWebhookEventBridge } from './services/webhooks/webhook-service.js';
 
@@ -362,6 +363,13 @@ export async function createApp(config: AppConfig): Promise<Express> {
       const { handler: ssrHandler } = (await import(pathToFileURL(astroEntryPath).href)) as {
         handler: (req: Request, res: Response, next: NextFunction) => void;
       };
+
+      if (process.env.NODE_ENV === 'development') {
+        const baseDir = getSiteDir();
+        const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
+        const { db } = getDatabase(dbPath);
+        app.locals.stopThemeLiveReload = startThemeLiveReload(app, db, config.logger);
+      }
 
       // Tier 1 In-Memory LRU Route Cache for public GET HTML pages (TASK-505)
       app.use((req: Request, res: Response, next: NextFunction) => {
