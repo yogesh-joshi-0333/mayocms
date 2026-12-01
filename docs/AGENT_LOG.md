@@ -612,3 +612,17 @@ The owner said many planned items were never built. Four parallel read-only revi
 
 ### Open / next
 - Section G of the master plan, starting with G1/G2 (form and invite emails), G3 (form editing), G5/G7 (admin screens).
+
+---
+
+## 2026-12-01 — branch `fix/patch-keeps-fields` (data-loss bug found while seeding the preview site)
+
+### What happened
+Seeding the owner's preview site, a `PATCH` that only changed a page's content unpublished it. Cause: `UpdatePostSchema = CreatePostSchema.partial()`; Zod keeps `.default()` through `.partial()`, so every field left out of a PATCH got its create default — status `draft`, `contentBlocks` `[]` (content wiped), `isSticky` `false`, `locale` `en`. The admin editor always sends every field, so only API clients (scripts, integrations) were hit.
+
+### What was done
+- One base `PostFieldsSchema` without defaults; `CreatePostSchema` adds the four defaults; `UpdatePostSchema = PostFieldsSchema.partial()`.
+
+### Verified by
+- `patch-keeps-fields.test.ts`: title-only PATCH keeps status, content, sticky and the Hindi URL (failed before the fix); a new post still gets the defaults.
+- Lint 0 errors, typecheck 0 errors, `npm test` **67 files / 183 tests** ✅.
