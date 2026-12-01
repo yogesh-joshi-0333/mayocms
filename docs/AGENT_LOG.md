@@ -626,3 +626,18 @@ Seeding the owner's preview site, a `PATCH` that only changed a page's content u
 ### Verified by
 - `patch-keeps-fields.test.ts`: title-only PATCH keeps status, content, sticky and the Hindi URL (failed before the fix); a new post still gets the defaults.
 - Lint 0 errors, typecheck 0 errors, `npm test` **67 files / 183 tests** ✅.
+
+---
+
+## 2026-12-01 — branch `feat/mcp-resources`
+
+### What was done
+- Added authenticated MCP discovery and reads for `mayo://context`, which returns the site title/tagline, active theme, post-type models, public API routes, and installed plugins.
+- Added the `site_content_brief` MCP prompt and advertised resources/prompts during initialization.
+
+### Verified by
+- Lint: 0 errors; typecheck and build passed.
+- `tests/integration/mcp-permissions.test.ts`: 3/3 passed.
+
+### Open / next
+- MCP analysis tools (SEO, accessibility, and unused media) remain open under AI2.

@@ -11,7 +11,7 @@ import { Router, type Request, type Response } from 'express';
 import { and, desc, eq, or } from 'drizzle-orm';
 import { getDatabase } from '../db/client.js';
 import { execAll, execGet, execRun, execTransaction } from '../db/async-adapter.js';
-import { mediaAssets, posts, siteSettings } from '../db/schema.js';
+import { customPostTypes, mediaAssets, plugins, posts, siteSettings } from '../db/schema.js';
 import { requireAuth } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import { getSiteDir } from '../config/paths.js';
@@ -95,6 +95,39 @@ const MCP_TOOLS = [
   },
 ];
 
+const MCP_RESOURCES = [
+  {
+    uri: 'mayo://context',
+    name: 'Mayo site context',
+    description: 'Site models, routes, active theme, and installed plugins for an AI assistant.',
+    mimeType: 'application/json',
+  },
+] as const;
+
+const MCP_PROMPTS = [
+  {
+    name: 'site_content_brief',
+    description: 'Create a concise brief for content that fits this Mayo site.',
+    arguments: [{ name: 'topic', description: 'The content topic', required: true }],
+  },
+] as const;
+
+async function readSiteContext(): Promise<string> {
+  const { db } = getDatabase(getDbPath());
+  const [settings, models, installedPlugins] = await Promise.all([
+    execAll(db.select({ key: siteSettings.key, value: siteSettings.value }).from(siteSettings)),
+    execAll(db.select({ slug: customPostTypes.slug, singularName: customPostTypes.singularName, pluralName: customPostTypes.pluralName }).from(customPostTypes)),
+    execAll(db.select({ slug: plugins.slug, name: plugins.name, version: plugins.version, isActive: plugins.isActive }).from(plugins)),
+  ]);
+  const values = Object.fromEntries(settings.map(({ key, value }) => [key, value]));
+  return JSON.stringify({
+    site: { title: values.site_title ?? '', tagline: values.tagline ?? '', activeTheme: values.active_theme ?? 'default' },
+    models,
+    routes: ['/api/v1', '/wp-json/wp/v2', '/api/v1/mcp'],
+    plugins: installedPlugins,
+  });
+}
+
 function hasPerm(req: Request, perm: string): boolean {
   const u = req.userSession?.user;
   if (!u) return false;
@@ -137,7 +170,7 @@ export function mcpRouter(): Router {
         result: {
           protocolVersion: '2024-11-05',
           serverInfo: { name: 'mayo-mcp', version: '1.0.0' },
-          capabilities: { tools: {} },
+          capabilities: { tools: {}, resources: {}, prompts: {} },
         },
       });
       return;
@@ -148,6 +181,41 @@ export function mcpRouter(): Router {
         jsonrpc: '2.0',
         id: rpcId,
         result: { tools: MCP_TOOLS },
+      });
+      return;
+    }
+
+    if (method === 'resources/list') {
+      res.status(200).json({ jsonrpc: '2.0', id: rpcId, result: { resources: MCP_RESOURCES } });
+      return;
+    }
+
+    if (method === 'resources/read') {
+      if (params.uri !== 'mayo://context') {
+        res.status(404).json({ jsonrpc: '2.0', id: rpcId, error: { code: -32002, message: 'Unknown MCP resource' } });
+        return;
+      }
+      res.status(200).json({
+        jsonrpc: '2.0', id: rpcId,
+        result: { contents: [{ uri: 'mayo://context', mimeType: 'application/json', text: await readSiteContext() }] },
+      });
+      return;
+    }
+
+    if (method === 'prompts/list') {
+      res.status(200).json({ jsonrpc: '2.0', id: rpcId, result: { prompts: MCP_PROMPTS } });
+      return;
+    }
+
+    if (method === 'prompts/get') {
+      if (params.name !== 'site_content_brief') {
+        res.status(404).json({ jsonrpc: '2.0', id: rpcId, error: { code: -32003, message: 'Unknown MCP prompt' } });
+        return;
+      }
+      const topic = String((params.arguments as Record<string, unknown> | undefined)?.topic ?? '').trim();
+      res.status(200).json({
+        jsonrpc: '2.0', id: rpcId,
+        result: { description: 'Mayo site content brief', messages: [{ role: 'user', content: { type: 'text', text: `Use the mayo://context resource to write a brief for: ${topic}` } }] },
       });
       return;
     }

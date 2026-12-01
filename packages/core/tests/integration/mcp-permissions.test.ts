@@ -118,6 +118,24 @@ describe('MCP tools follow the same content rules as the admin API', () => {
     return { isError: json.result.isError === true, text: json.result.content[0]?.text ?? '' };
   };
 
+  it('exposes an authenticated site-context resource and content prompt', async () => {
+    const rpc = async (method: string, params: Record<string, unknown> = {}) => {
+      const res = await fetch(`${baseUrl}/api/v1/mcp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie, Origin: baseUrl },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+      });
+      return await res.json() as { result: Record<string, unknown> };
+    };
+    const resources = await rpc('resources/list');
+    expect((resources.result.resources as Array<{ uri: string }>)[0]?.uri).toBe('mayo://context');
+    const context = await rpc('resources/read', { uri: 'mayo://context' });
+    const text = ((context.result.contents as Array<{ text: string }>)[0]?.text ?? '');
+    expect(JSON.parse(text)).toMatchObject({ site: { title: 'Roles Test' }, routes: expect.arrayContaining(['/api/v1/mcp']) });
+    const prompts = await rpc('prompts/list');
+    expect((prompts.result.prompts as Array<{ name: string }>)[0]?.name).toBe('site_content_brief');
+  });
+
   it('a contributor cannot publish or edit other people\'s posts through MCP', async () => {
     const published = await mcp(contribCookie, 'create_post', { title: 'Sneaky', status: 'published' });
     expect(published.isError).toBe(true);
