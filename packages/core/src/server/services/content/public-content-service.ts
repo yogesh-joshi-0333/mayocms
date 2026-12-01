@@ -364,10 +364,39 @@ async function hydratePostCustomFields(postId: string, postTypeSlug: string): Pr
   for (const v of values) {
     const def = defMap.get(v.fieldDefinitionId);
     if (def) {
-      out[def.fieldKey] = deserializeFieldValue(def.fieldType, v.fieldValue);
+      const value = deserializeFieldValue(def.fieldType, v.fieldValue);
+      out[def.fieldKey] = def.fieldType === 'relation' ? await resolveRelation(value) : value;
     }
   }
   return out;
+}
+
+export interface PublicRelatedPost {
+  id: string;
+  title: string;
+  slug: string;
+  url: string;
+}
+
+/**
+ * Relation values (post IDs) → the linked posts that are published, in the stored order.
+ * Only one level deep: linked posts' own relations are not expanded, so cycles can't loop.
+ */
+async function resolveRelation(value: unknown): Promise<PublicRelatedPost[] | PublicRelatedPost | null> {
+  const ids = (Array.isArray(value) ? value : typeof value === 'string' && value ? [value] : []).map(String);
+  if (ids.length === 0) return Array.isArray(value) ? [] : null;
+  const { db } = getDatabase(getDbPath());
+  const rows = await execAll(
+    db
+      .select({ id: posts.id, title: posts.title, slug: posts.slug, postTypeSlug: posts.postTypeSlug })
+      .from(posts)
+      .where(and(inArray(posts.id, ids), eq(posts.status, 'published')))
+  );
+  const byId = new Map(
+    rows.map((r) => [r.id, { id: r.id, title: r.title, slug: r.slug, url: r.postTypeSlug === 'page' ? `/${r.slug}` : `/${r.postTypeSlug}/${r.slug}` }])
+  );
+  const linked = ids.map((id) => byId.get(id)).filter((p): p is PublicRelatedPost => Boolean(p));
+  return Array.isArray(value) ? linked : (linked[0] ?? null);
 }
 
 export async function getPublishedPosts(

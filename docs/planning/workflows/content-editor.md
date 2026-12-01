@@ -1,5 +1,7 @@
 # Workflow Guide: Content Editor & Author (content-editor.md)
 
+> **Historical document.** Written before the 2026-12-01 audit; some details describe an older design. The current, verified status of every feature is in [framework-master-plan.md](../implementation/framework-master-plan.md). When they disagree, the master plan wins.
+
 **Project Name**: Mayo  
 **Document Version**: 1.0.0  
 **Last Updated**: 2026-11-25  

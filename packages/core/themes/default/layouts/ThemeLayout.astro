@@ -34,7 +34,7 @@ const {
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang={Astro.locals.mayoLang ?? 'en'}>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -47,6 +47,7 @@ const {
       type={type}
       publishedAt={publishedAt}
       authorName={authorName}
+      alternates={Astro.locals.mayoAlternates}
     />
     <style is:global define:vars={{ accent: settings.primaryColor, accentText: ensureContrast(settings.primaryColor), onAccent: readableTextColor(settings.primaryColor) }}>
       :root {

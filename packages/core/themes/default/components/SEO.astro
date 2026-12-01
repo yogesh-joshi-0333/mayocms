@@ -13,6 +13,8 @@ interface Props {
   type?: 'website' | 'article';
   publishedAt?: string | null;
   authorName?: string;
+  /** Translations of this page: one <link rel="alternate" hreflang> each. */
+  alternates?: Array<{ locale: string; href: string }>;
 }
 
 const html = buildSeoHeadHtml(Astro.props);

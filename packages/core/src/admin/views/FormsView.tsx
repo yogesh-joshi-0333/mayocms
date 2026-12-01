@@ -1,13 +1,16 @@
 import { brandStyle } from '../ui';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { ClipboardList, Inbox, Loader2, Plus, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ClipboardList, Download, GripVertical, Inbox, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
+
+type FieldType = 'text' | 'email' | 'textarea' | 'select';
 
 interface FormFieldItem {
   key: string;
   label: string;
-  type: 'text' | 'email' | 'textarea' | 'select';
+  type: FieldType;
   required: boolean;
+  options?: string[];
 }
 
 interface FormRecord {
@@ -31,44 +34,65 @@ interface FormsViewProps {
   settings: SiteBrandingSettings;
 }
 
+const FIELD_TYPES: Array<{ value: FieldType; label: string }> = [
+  { value: 'text', label: 'Text' },
+  { value: 'email', label: 'Email' },
+  { value: 'textarea', label: 'Long text' },
+  { value: 'select', label: 'Dropdown' },
+];
+
+const DEFAULT_FIELDS: FormFieldItem[] = [
+  { key: 'name', label: 'Full Name', type: 'text', required: true },
+  { key: 'email', label: 'Email Address', type: 'email', required: true },
+  { key: 'message', label: 'Message', type: 'textarea', required: true },
+];
+
+const input = 'w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm';
+const small = 'px-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-xs text-slate-100';
+const iconBtn = 'p-1 rounded text-slate-400 hover:text-slate-100 disabled:opacity-30';
+
+/** "Phone number" → "phone_number" (form keys allow letters, digits and _). */
+const keyFromLabel = (label: string) =>
+  label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^(\d)/, 'f_$1') || 'field';
+
+interface Draft {
+  id: string | null;
+  name: string;
+  slug: string;
+  notifyEmail: string;
+  successMessage: string;
+  fields: FormFieldItem[];
+}
+
+const emptyDraft = (): Draft => ({
+  id: null,
+  name: '',
+  slug: '',
+  notifyEmail: '',
+  successMessage: 'Thank you! Your message has been received.',
+  fields: DEFAULT_FIELDS.map((f) => ({ ...f })),
+});
+
 export function FormsView({ settings }: FormsViewProps) {
   const [forms, setForms] = useState<FormRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [showCreate, setShowCreate] = useState(false);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
 
   // Submissions viewer
   const [activeForm, setActiveForm] = useState<FormRecord | null>(null);
   const [submissions, setSubmissions] = useState<SubmissionRecord[]>([]);
   const [loadingSubs, setLoadingSubs] = useState(false);
 
-  // Create form state
-  const [name, setName] = useState('');
-  const [slug, setSlug] = useState('');
-  const [notifyEmail, setNotifyEmail] = useState('');
-  const [successMessage, setSuccessMessage] = useState(
-    'Thank you! Your message has been received.'
-  );
-  const [fields, setFields] = useState<FormFieldItem[]>([
-    { key: 'name', label: 'Full Name', type: 'text', required: true },
-    { key: 'email', label: 'Email Address', type: 'email', required: true },
-    { key: 'message', label: 'Message', type: 'textarea', required: true },
-  ]);
-  const [saving, setSaving] = useState(false);
-
   const loadForms = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const res = await fetch('/api/v1/forms');
-      const json = (await res.json()) as {
-        success: boolean;
-        data?: { items: FormRecord[] };
-        error?: { message: string };
-      };
-      if (!res.ok || !json.success || !json.data) {
-        throw new Error(json.error?.message ?? 'Failed to load forms.');
-      }
+      const json = (await res.json()) as { success: boolean; data?: { items: FormRecord[] }; error?: { message: string } };
+      if (!res.ok || !json.success || !json.data) throw new Error(json.error?.message ?? 'Failed to load forms.');
       setForms(json.data.items);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load forms.');
@@ -81,39 +105,46 @@ export function FormsView({ settings }: FormsViewProps) {
     void loadForms();
   }, [loadForms]);
 
-  const handleAddField = () => {
-    setFields((prev) => [
-      ...prev,
-      { key: `field_${prev.length + 1}`, label: 'New Field', type: 'text', required: false },
-    ]);
-  };
+  const setFields = (update: (fields: FormFieldItem[]) => FormFieldItem[]) =>
+    setDraft((d) => (d ? { ...d, fields: update(d.fields) } : d));
+  const patchField = (index: number, patch: Partial<FormFieldItem>) =>
+    setFields((fields) => fields.map((f, i) => (i === index ? { ...f, ...patch } : f)));
+  const moveField = (from: number, to: number) =>
+    setFields((fields) => {
+      if (to < 0 || to >= fields.length || from === to) return fields;
+      const next = [...fields];
+      const [item] = next.splice(from, 1);
+      next.splice(to, 0, item!);
+      return next;
+    });
 
-  const handleCreateForm = async (e: FormEvent) => {
+  const handleSave = async (e: FormEvent) => {
     e.preventDefault();
+    if (!draft) return;
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch('/api/v1/forms', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name,
-          slug: slug.trim() || undefined,
-          notifyEmail: notifyEmail.trim() || undefined,
-          successMessage,
-          fields,
-        }),
-      });
-      const json = (await res.json()) as { success: boolean; error?: { message: string } };
+      const body = {
+        name: draft.name,
+        notifyEmail: draft.notifyEmail.trim(),
+        successMessage: draft.successMessage,
+        fields: draft.fields.map((f) => ({ ...f, options: f.type === 'select' ? f.options ?? [] : undefined })),
+      };
+      const res = draft.id
+        ? await fetch(`/api/v1/forms/${draft.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+        : await fetch('/api/v1/forms', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...body, slug: draft.slug.trim() || undefined, notifyEmail: body.notifyEmail || undefined }),
+          });
+      const json = (await res.json()) as { success: boolean; error?: { message: string; details?: Array<{ message: string }> } };
       if (!res.ok || !json.success) {
-        throw new Error(json.error?.message ?? 'Failed to create form.');
+        throw new Error([json.error?.message ?? 'Failed to save the form.', ...(json.error?.details?.map((d) => d.message) ?? [])].join(' '));
       }
-      setShowCreate(false);
-      setName('');
-      setSlug('');
+      setDraft(null);
       await loadForms();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error creating form.');
+      setError(err instanceof Error ? err.message : 'Error saving the form.');
     } finally {
       setSaving(false);
     }
@@ -124,22 +155,18 @@ export function FormsView({ settings }: FormsViewProps) {
     setLoadingSubs(true);
     try {
       const res = await fetch(`/api/v1/forms/${form.id}/submissions`);
-      const json = (await res.json()) as {
-        success: boolean;
-        data?: { items: SubmissionRecord[] };
-      };
-      if (res.ok && json.success && json.data) {
-        setSubmissions(json.data.items);
-      }
+      const json = (await res.json()) as { success: boolean; data?: { items: SubmissionRecord[] } };
+      if (res.ok && json.success && json.data) setSubmissions(json.data.items);
     } finally {
       setLoadingSubs(false);
     }
   };
 
-  const handleDelete = async (id: string) => {
-    const res = await fetch(`/api/v1/forms/${id}`, { method: 'DELETE' });
+  const handleDelete = async (form: FormRecord) => {
+    if (!window.confirm(`Delete the form "${form.name}" and all its submissions?`)) return;
+    const res = await fetch(`/api/v1/forms/${form.id}`, { method: 'DELETE' });
     if (res.ok) {
-      if (activeForm?.id === id) setActiveForm(null);
+      if (activeForm?.id === form.id) setActiveForm(null);
       await loadForms();
     }
   };
@@ -149,28 +176,21 @@ export function FormsView({ settings }: FormsViewProps) {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-100 flex items-center gap-2">
-            <ClipboardList className="w-6 h-6 text-blue-400" /> Form Builder
+            <ClipboardList className="w-6 h-6 text-blue-400" aria-hidden="true" /> Form Builder
           </h1>
-          <p className="text-sm text-slate-400 mt-1">
-            Create interactive forms with Honeypot spam protection and embed them in any post.
-          </p>
+          <p className="text-sm text-slate-400 mt-1">Create forms with spam protection and add them to any post with the Form block.</p>
         </div>
-
         <button
           type="button"
-          onClick={() => setShowCreate(true)}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded text-sm font-semibold text-white shrink-0"
+          onClick={() => setDraft(emptyDraft())}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded text-sm font-semibold shrink-0"
           style={brandStyle(settings.adminColor)}
         >
-          <Plus className="w-4 h-4" /> New Form
+          <Plus className="w-4 h-4" aria-hidden="true" /> New Form
         </button>
       </div>
 
-      {error && (
-        <div className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
-          {error}
-        </div>
-      )}
+      {error && <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">{error}</div>}
 
       {loading ? (
         <div className="flex items-center justify-center py-12 text-slate-400">
@@ -179,66 +199,76 @@ export function FormsView({ settings }: FormsViewProps) {
       ) : forms.length === 0 ? (
         <div className="rounded-3xl glass p-10 text-center">
           <p className="text-slate-300 font-medium">No forms created yet.</p>
-          <p className="text-xs text-slate-400 mt-1">
-            Click &ldquo;New Form&rdquo; to build a contact or lead capture form.
-          </p>
+          <p className="text-xs text-slate-400 mt-1">Click &ldquo;New Form&rdquo; to build a contact or lead capture form.</p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {forms.map((form) => (
-            <div
-              key={form.id}
-              className="rounded-3xl glass p-5 flex flex-col justify-between gap-4"
-            >
-              <div>
-                <div className="flex items-start justify-between">
-                  <div>
-                    <h2 className="text-base font-bold text-slate-100">{form.name}</h2>
-                    <p className="text-xs text-slate-400 font-mono mt-0.5">
-                      slug: {form.slug} • {form.fields.length} fields
-                    </p>
-                  </div>
+            <div key={form.id} className="rounded-3xl glass p-5 flex flex-col justify-between gap-4">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold text-slate-100">{form.name}</h2>
+                  <p className="text-xs text-slate-400 font-mono mt-0.5">
+                    slug: {form.slug} • {form.fields.length} fields{form.notifyEmail ? ` • emails ${form.notifyEmail}` : ''}
+                  </p>
+                </div>
+                <div className="flex gap-1">
                   <button
                     type="button"
-                    onClick={() => void handleDelete(form.id)}
+                    onClick={() =>
+                      setDraft({
+                        id: form.id,
+                        name: form.name,
+                        slug: form.slug,
+                        notifyEmail: form.notifyEmail ?? '',
+                        successMessage: form.successMessage,
+                        fields: form.fields.map((f) => ({ ...f })),
+                      })
+                    }
+                    className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+                    aria-label={`Edit ${form.name}`}
+                  >
+                    <Pencil className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDelete(form)}
                     className="p-1.5 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10"
                     aria-label={`Delete ${form.name}`}
                   >
-                    <Trash2 className="w-4 h-4" />
+                    <Trash2 className="w-4 h-4" aria-hidden="true" />
                   </button>
                 </div>
               </div>
-
               <div className="flex items-center justify-between pt-3 border-t border-slate-800">
                 <button
                   type="button"
                   onClick={() => void handleViewSubmissions(form)}
                   className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-400 hover:text-blue-300"
                 >
-                  <Inbox className="w-3.5 h-3.5" /> View Submissions
+                  <Inbox className="w-3.5 h-3.5" aria-hidden="true" /> View Submissions
                 </button>
+                <a
+                  href={`/api/v1/forms/${form.id}/submissions.csv`}
+                  download
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-400 hover:text-blue-300"
+                >
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" /> Export CSV
+                </a>
               </div>
             </div>
           ))}
         </div>
       )}
 
-      {/* Submissions Panel */}
       {activeForm && (
         <div className="rounded-3xl glass p-6 space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-bold text-slate-100">
-              Submissions — {activeForm.name}
-            </h2>
-            <button
-              type="button"
-              onClick={() => setActiveForm(null)}
-              className="text-slate-400 hover:text-slate-50"
-            >
-              <X className="w-5 h-5" />
+            <h2 className="text-lg font-bold text-slate-100">Submissions — {activeForm.name}</h2>
+            <button type="button" onClick={() => setActiveForm(null)} className="text-slate-400 hover:text-slate-50" aria-label="Close submissions">
+              <X className="w-5 h-5" aria-hidden="true" />
             </button>
           </div>
-
           {loadingSubs ? (
             <Loader2 className="w-5 h-5 animate-spin text-slate-400" />
           ) : submissions.length === 0 ? (
@@ -246,13 +276,8 @@ export function FormsView({ settings }: FormsViewProps) {
           ) : (
             <div className="space-y-3">
               {submissions.map((sub) => (
-                <div
-                  key={sub.id}
-                  className="p-4 rounded-md border border-slate-800 bg-slate-950/60 space-y-1 text-xs"
-                >
-                  <p className="text-slate-400 mb-2">
-                    {new Date(sub.createdAt).toLocaleString()}
-                  </p>
+                <div key={sub.id} className="p-4 rounded-md border border-slate-800 bg-slate-950/60 space-y-1 text-xs">
+                  <p className="text-slate-400 mb-2">{new Date(sub.createdAt).toLocaleString()}</p>
                   {Object.entries(sub.data).map(([k, v]) => (
                     <p key={k} className="text-slate-200">
                       <span className="font-semibold text-slate-400">{k}:</span> {v}
@@ -265,165 +290,132 @@ export function FormsView({ settings }: FormsViewProps) {
         </div>
       )}
 
-      {/* Create Form Modal */}
-      {showCreate && (
-        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="max-w-lg w-full rounded-3xl glass-strong p-6 shadow-2xl my-8">
+      {draft && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 overflow-y-auto">
+          <div role="dialog" aria-modal="true" aria-labelledby="form-editor-title" className="max-w-2xl w-full rounded-3xl glass-strong p-6 shadow-2xl my-8">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-bold text-slate-100">Create Form</h2>
-              <button
-                type="button"
-                onClick={() => setShowCreate(false)}
-                className="text-slate-400 hover:text-slate-50"
-              >
-                <X className="w-5 h-5" />
+              <h2 id="form-editor-title" className="text-lg font-bold text-slate-100">{draft.id ? `Edit form: ${draft.name}` : 'Create form'}</h2>
+              <button type="button" onClick={() => setDraft(null)} className="text-slate-400 hover:text-slate-50" aria-label="Close">
+                <X className="w-5 h-5" aria-hidden="true" />
               </button>
             </div>
 
-            <form onSubmit={(e) => void handleCreateForm(e)} className="space-y-4">
-              <div className="grid grid-cols-2 gap-3">
+            <form onSubmit={(e) => void handleSave(e)} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="forms-form-name" className="block text-xs font-medium text-slate-300 mb-1">Form Name</label>
-                  <input id="forms-form-name"
-                    type="text"
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Contact Us"
-                    className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
-                  />
+                  <label htmlFor="forms-form-name" className="block text-xs font-medium text-slate-300 mb-1">Form name</label>
+                  <input id="forms-form-name" type="text" required value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="Contact Us" className={input} />
                 </div>
                 <div>
                   <label htmlFor="forms-slug-optional" className="block text-xs font-medium text-slate-300 mb-1">
-                    Slug (optional)
+                    Slug {draft.id ? '(fixed: posts use it)' : '(optional)'}
                   </label>
-                  <input id="forms-slug-optional"
-                    type="text"
-                    value={slug}
-                    onChange={(e) => setSlug(e.target.value)}
-                    placeholder="contact-us"
-                    className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 font-mono text-sm"
-                  />
+                  <input id="forms-slug-optional" type="text" disabled={Boolean(draft.id)} value={draft.slug} onChange={(e) => setDraft({ ...draft, slug: e.target.value })} placeholder="contact-us" className={`${input} font-mono disabled:opacity-60`} />
                 </div>
               </div>
-
               <div>
-                <label htmlFor="forms-notification-email-optional" className="block text-xs font-medium text-slate-300 mb-1">
-                  Notification Email (optional)
-                </label>
-                <input id="forms-notification-email-optional"
-                  type="email"
-                  value={notifyEmail}
-                  onChange={(e) => setNotifyEmail(e.target.value)}
-                  placeholder="leads@example.com"
-                  className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
-                />
+                <label htmlFor="forms-notification-email-optional" className="block text-xs font-medium text-slate-300 mb-1">Email new responses to (optional)</label>
+                <input id="forms-notification-email-optional" type="email" value={draft.notifyEmail} onChange={(e) => setDraft({ ...draft, notifyEmail: e.target.value })} placeholder="leads@example.com" className={input} />
+              </div>
+              <div>
+                <label htmlFor="forms-success-message" className="block text-xs font-medium text-slate-300 mb-1">Success message</label>
+                <input id="forms-success-message" type="text" value={draft.successMessage} onChange={(e) => setDraft({ ...draft, successMessage: e.target.value })} className={input} />
               </div>
 
-              <div>
-                <label htmlFor="forms-success-message" className="block text-xs font-medium text-slate-300 mb-1">
-                  Success Message
-                </label>
-                <input id="forms-success-message"
-                  type="text"
-                  value={successMessage}
-                  onChange={(e) => setSuccessMessage(e.target.value)}
-                  className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
-                />
-              </div>
-
-              <div className="space-y-2 border-t border-slate-800 pt-3">
+              <fieldset className="space-y-2 border-t border-slate-800 pt-3">
+                <legend className="sr-only">Fields</legend>
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-400">Fields</span>
+                  <span className="text-xs font-semibold text-slate-400">Fields (drag or use the arrows to reorder)</span>
                   <button
                     type="button"
-                    onClick={handleAddField}
+                    onClick={() => setFields((f) => [...f, { key: `field_${f.length + 1}`, label: 'New field', type: 'text', required: false }])}
                     className="text-xs text-blue-400 hover:text-blue-300"
                   >
-                    + Add Field
+                    + Add field
                   </button>
                 </div>
-
-                {fields.map((f, idx) => (
-                  <div key={idx} className="grid grid-cols-12 gap-2 items-center">
-                    <input
-                      type="text"
-                      required
-                      value={f.label}
-                      onChange={(e) =>
-                        setFields((prev) =>
-                          prev.map((item, i) =>
-                            i === idx ? { ...item, label: e.target.value } : item
-                          )
-                        )
-                      }
-                      placeholder="Label"
-                      className="col-span-4 px-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-xs text-slate-100"
-                    />
-                    <input
-                      type="text"
-                      required
-                      value={f.key}
-                      onChange={(e) =>
-                        setFields((prev) =>
-                          prev.map((item, i) =>
-                            i === idx ? { ...item, key: e.target.value } : item
-                          )
-                        )
-                      }
-                      placeholder="key"
-                      className="col-span-3 px-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-xs font-mono text-slate-100"
-                    />
-                    <select
-                      value={f.type}
-                      onChange={(e) =>
-                        setFields((prev) =>
-                          prev.map((item, i) =>
-                            i === idx
-                              ? { ...item, type: e.target.value as FormFieldItem['type'] }
-                              : item
-                          )
-                        )
-                      }
-                      className="col-span-3 px-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-xs text-slate-100"
+                <ul className="space-y-2">
+                  {draft.fields.map((f, idx) => (
+                    <li
+                      key={idx}
+                      draggable
+                      onDragStart={() => setDragIndex(idx)}
+                      onDragEnd={() => setDragIndex(null)}
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        if (dragIndex !== null) moveField(dragIndex, idx);
+                        setDragIndex(null);
+                      }}
+                      className={`p-2 rounded-md border border-slate-800 bg-slate-950/60 space-y-2 ${dragIndex === idx ? 'opacity-50' : ''}`}
                     >
-                      <option value="text">Text</option>
-                      <option value="email">Email</option>
-                      <option value="textarea">Textarea</option>
-                    </select>
-                    <label className="col-span-2 flex items-center gap-1 text-[11px] text-slate-300">
-                      <input
-                        type="checkbox"
-                        checked={f.required}
-                        onChange={(e) =>
-                          setFields((prev) =>
-                            prev.map((item, i) =>
-                              i === idx ? { ...item, required: e.target.checked } : item
-                            )
-                          )
-                        }
-                      />
-                      Req
-                    </label>
-                  </div>
-                ))}
-              </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <GripVertical className="w-4 h-4 text-slate-500 cursor-grab shrink-0" aria-hidden="true" />
+                        <input
+                          type="text"
+                          required
+                          aria-label={`Field ${idx + 1} label`}
+                          value={f.label}
+                          onChange={(e) => patchField(idx, { label: e.target.value, ...(f.key.startsWith('field_') ? { key: keyFromLabel(e.target.value) } : {}) })}
+                          placeholder="Label"
+                          className={`flex-1 min-w-[8rem] ${small}`}
+                        />
+                        <input
+                          type="text"
+                          required
+                          pattern="[a-zA-Z][a-zA-Z0-9_]*"
+                          aria-label={`Field ${idx + 1} key`}
+                          value={f.key}
+                          onChange={(e) => patchField(idx, { key: e.target.value })}
+                          placeholder="key"
+                          className={`w-28 font-mono ${small}`}
+                        />
+                        <select aria-label={`Field ${idx + 1} type`} value={f.type} onChange={(e) => patchField(idx, { type: e.target.value as FieldType })} className={small}>
+                          {FIELD_TYPES.map((t) => (
+                            <option key={t.value} value={t.value}>{t.label}</option>
+                          ))}
+                        </select>
+                        <label className="flex items-center gap-1 text-[11px] text-slate-300">
+                          <input type="checkbox" checked={f.required} onChange={(e) => patchField(idx, { required: e.target.checked })} /> Required
+                        </label>
+                        <button type="button" aria-label={`Move field ${f.label} up`} disabled={idx === 0} onClick={() => moveField(idx, idx - 1)} className={iconBtn}>
+                          <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                        <button type="button" aria-label={`Move field ${f.label} down`} disabled={idx === draft.fields.length - 1} onClick={() => moveField(idx, idx + 1)} className={iconBtn}>
+                          <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Remove field ${f.label}`}
+                          disabled={draft.fields.length === 1}
+                          onClick={() => setFields((fields) => fields.filter((_, i) => i !== idx))}
+                          className="p-1 rounded text-slate-400 hover:text-red-400 disabled:opacity-30"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                      {f.type === 'select' && (
+                        <input
+                          type="text"
+                          required
+                          aria-label={`Field ${idx + 1} choices, comma-separated`}
+                          value={(f.options ?? []).join(', ')}
+                          onChange={(e) => patchField(idx, { options: e.target.value.split(',').map((o) => o.trim()).filter(Boolean) })}
+                          placeholder="Choices, comma-separated: Small, Medium, Large"
+                          className={`w-full ${small}`}
+                        />
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </fieldset>
 
               <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowCreate(false)}
-                  className="px-4 py-2 rounded text-sm text-slate-300 hover:bg-slate-800"
-                >
+                <button type="button" onClick={() => setDraft(null)} className="px-4 py-2 rounded text-sm text-slate-300 hover:bg-slate-800">
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="px-4 py-2 rounded text-sm font-semibold text-white disabled:opacity-50"
-                  style={brandStyle(settings.adminColor)}
-                >
-                  {saving ? 'Creating...' : 'Create Form'}
+                <button type="submit" disabled={saving} className="px-4 py-2 rounded text-sm font-semibold disabled:opacity-50" style={brandStyle(settings.adminColor)}>
+                  {saving ? 'Saving...' : draft.id ? 'Save changes' : 'Create form'}
                 </button>
               </div>
             </form>

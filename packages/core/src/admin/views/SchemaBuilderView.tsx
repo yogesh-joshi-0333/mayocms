@@ -2,6 +2,7 @@ import { brandStyle } from '../ui';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowDown, ArrowUp, Check, Layers, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { fieldOptions } from '../components/CustomFieldInput';
+import { IconPicker } from '../post-type-icons';
 import type { CustomFieldDefinition, CustomFieldType, CustomPostType, SiteBrandingSettings } from '../types';
 
 interface SchemaBuilderViewProps {
@@ -70,6 +71,7 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
   const [slug, setSlug] = useState('');
   const [touched, setTouched] = useState({ plural: false, slug: false });
   const [description, setDescription] = useState('');
+  const [newIcon, setNewIcon] = useState('file-text');
   const [creatingType, setCreatingType] = useState(false);
 
   // New field form
@@ -108,7 +110,7 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
     e.preventDefault();
     setCreatingType(true);
     await run(async () => {
-      await api('/api/v1/schema/post-types', 'POST', { slug, singularName, pluralName, description });
+      await api('/api/v1/schema/post-types', 'POST', { slug, singularName, pluralName, description, icon: newIcon });
       setShowNewTypeModal(false);
       setSelectedSlug(slug);
       setSingularName('');
@@ -132,9 +134,20 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
 
   const handleSaveType = () => {
     if (!typeDraft) return;
-    const { singularName: s, pluralName: p, description: d, hasArchive, supportsEditor, supportsThumbnail, supportsExcerpt } = typeDraft;
+    const { singularName: s, pluralName: p, description: d, icon, menuPosition, hasArchive, supportsEditor, supportsThumbnail, supportsExcerpt } = typeDraft;
     void run(
-      () => api(`/api/v1/schema/post-types/${typeDraft.id}`, 'PATCH', { singularName: s, pluralName: p, description: d, hasArchive, supportsEditor, supportsThumbnail, supportsExcerpt }),
+      () =>
+        api(`/api/v1/schema/post-types/${typeDraft.id}`, 'PATCH', {
+          singularName: s,
+          pluralName: p,
+          description: d,
+          icon,
+          menuPosition,
+          hasArchive,
+          supportsEditor,
+          supportsThumbnail,
+          supportsExcerpt,
+        }),
       'Post type settings saved.'
     );
   };
@@ -260,6 +273,23 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
                 <div>
                   <label htmlFor="type-description" className={labelCls}>Description</label>
                   <input id="type-description" type="text" value={typeDraft.description ?? ''} onChange={(e) => setTypeDraft({ ...typeDraft, description: e.target.value })} className={input} />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-4 items-end">
+                  <IconPicker idPrefix="type-icon" value={typeDraft.icon} onChange={(icon) => setTypeDraft({ ...typeDraft, icon })} />
+                  <div>
+                    <label htmlFor="type-menu-position" className={labelCls}>Menu order</label>
+                    <input
+                      id="type-menu-position"
+                      type="number"
+                      min={1}
+                      max={1000}
+                      value={typeDraft.menuPosition}
+                      onChange={(e) => setTypeDraft({ ...typeDraft, menuPosition: Math.min(1000, Math.max(1, Number(e.target.value) || 1)) })}
+                      aria-describedby="type-menu-position-help"
+                      className={`${input} w-28`}
+                    />
+                    <p id="type-menu-position-help" className="text-xs text-slate-400 mt-1">Lower comes first.</p>
+                  </div>
                 </div>
                 <fieldset className="flex flex-wrap gap-x-5 gap-y-2">
                   <legend className={labelCls}>Features</legend>
@@ -469,6 +499,7 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
                 <label htmlFor="schema-builder-description" className={labelCls}>Description (optional)</label>
                 <input id="schema-builder-description" type="text" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Things we sell" className={input} />
               </div>
+              <IconPicker idPrefix="new-type-icon" value={newIcon} onChange={setNewIcon} />
               <div className="flex justify-end gap-2 pt-2">
                 <button type="button" onClick={() => setShowNewTypeModal(false)} className="px-4 py-2 rounded text-sm text-slate-300 hover:bg-slate-800">
                   Cancel

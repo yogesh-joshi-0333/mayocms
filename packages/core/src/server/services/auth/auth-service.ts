@@ -6,8 +6,10 @@
  */
 
 import { createHash, randomBytes } from 'node:crypto';
+import { join } from 'node:path';
 import { eq, lt, or } from 'drizzle-orm';
-import type { MayoDB } from '../../db/client.js';
+import { getDatabase, type MayoDB } from '../../db/client.js';
+import { getSiteDir } from '../../config/paths.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import { rolePermissions, sessions, users } from '../../db/schema.js';
 import { verifyDummyPassword, verifyPassword } from './password.js';
@@ -182,7 +184,7 @@ export async function resolveSession(db: MayoDB, sessionId: string | undefined):
   const expiresAt = new Date(row.expiresAt);
   if (Number.isNaN(expiresAt.getTime()) || expiresAt.getTime() <= Date.now()) {
     // Clean up expired session lazily
-    await execRun(db.delete(sessions).where(eq(sessions.id, sessionId)));
+    await execRun(db.delete(sessions).where(eq(sessions.id, sessionIdHash)));
     return null;
   }
 
@@ -219,4 +221,22 @@ export async function revokeSession(db: MayoDB, sessionId: string): Promise<void
  */
 export async function cleanupExpiredSessions(db: MayoDB): Promise<void> {
   await execRun(db.delete(sessions).where(lt(sessions.expiresAt, new Date().toISOString())));
+}
+
+/** Sweeps expired sessions now and then every `intervalMs` (default 6 h). Returns a stop function. */
+export function startSessionCleanup(intervalMs: number = 6 * 60 * 60 * 1000): () => void {
+  const sweep = () => {
+    try {
+      const dbPath = process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db');
+      void cleanupExpiredSessions(getDatabase(dbPath).db).catch(() => {
+        // Next sweep retries; an expired row is harmless because resolveSession rejects it.
+      });
+    } catch {
+      // Database not created yet (before setup).
+    }
+  };
+  sweep();
+  const timer = setInterval(sweep, intervalMs);
+  timer.unref();
+  return () => clearInterval(timer);
 }

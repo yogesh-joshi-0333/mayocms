@@ -36,8 +36,12 @@ import {
 } from '../services/content/i18n-service.js';
 import { getSiteDir } from '../config/paths.js';
 import { createPreviewToken } from '../services/content/preview-service.js';
+import { canMutatePost as canMutatePostRule, canPublish, PUBLISH_STATUSES } from '../services/content/content-rules.js';
 
-const CreatePostSchema = z.object({
+const STATUS = z.enum(['draft', 'pending', 'published', 'private', 'scheduled', 'archived', 'trash']);
+
+/** Every post field, with no defaults. */
+const PostFieldsSchema = z.object({
   title: z.string().trim().min(1, 'Title is required').max(250),
   slug: z
     .string()
@@ -46,24 +50,33 @@ const CreatePostSchema = z.object({
     .max(200)
     .optional(),
   excerpt: z.string().trim().max(500).optional(),
-  contentBlocks: z.array(z.record(z.string(), z.unknown())).optional().default([]),
+  contentBlocks: z.array(z.record(z.string(), z.unknown())).optional(),
   featuredImageId: z.string().optional().nullable(),
   parentId: z.string().optional().nullable(),
   publishedAt: z.string().optional().nullable(),
-  isSticky: z.boolean().optional().default(false),
-  status: z
-    .enum(['draft', 'pending', 'published', 'private', 'scheduled', 'archived', 'trash'])
-    .optional()
-    .default('draft'),
+  isSticky: z.boolean().optional(),
+  status: STATUS.optional(),
   seoTitle: z.string().trim().max(160).optional(),
   seoDescription: z.string().trim().max(320).optional(),
-  locale: z.string().regex(LOCALE_CODE_RE, 'Invalid locale code').optional().default('en'),
+  locale: z.string().regex(LOCALE_CODE_RE, 'Invalid locale code').optional(),
   translationGroupId: z.string().optional().nullable(),
   customFields: z.record(z.string(), z.unknown()).optional(),
   termIds: z.array(z.string()).optional(),
 });
 
-const UpdatePostSchema = CreatePostSchema.partial();
+/** Creating fills in sensible defaults. */
+const CreatePostSchema = PostFieldsSchema.extend({
+  contentBlocks: PostFieldsSchema.shape.contentBlocks.default([]),
+  isSticky: PostFieldsSchema.shape.isSticky.default(false),
+  status: STATUS.optional().default('draft'),
+  locale: PostFieldsSchema.shape.locale.default('en'),
+});
+
+/**
+ * Updating has NO defaults: a field left out of a PATCH keeps its value. (Deriving this from
+ * CreatePostSchema.partial() kept the defaults and reset status, content, sticky and locale.)
+ */
+const UpdatePostSchema = PostFieldsSchema.partial();
 
 function getDbPath(): string {
   const baseDir = getSiteDir();
@@ -117,9 +130,7 @@ async function hydrateCustomFieldsForPosts(
 
 function canMutatePost(req: Request, authorId: string): boolean {
   const user = req.userSession?.user;
-  if (!user) return false;
-  if (['super-admin', 'admin', 'editor'].includes(user.roleId)) return true;
-  return user.id === authorId;
+  return user ? canMutatePostRule(user, authorId) : false;
 }
 
 export function contentDynamicRouter(): Router {
@@ -336,13 +347,7 @@ export function contentDynamicRouter(): Router {
       slug = `${slug}-${Date.now().toString(36)}`;
     }
 
-    const canPublish =
-      req.userSession!.user.roleId === 'super-admin' ||
-      req.userSession!.user.permissions.includes('posts:publish');
-    if (
-      !canPublish &&
-      ['published', 'scheduled', 'private'].includes(input.status)
-    ) {
+    if (!canPublish(req.userSession!.user) && PUBLISH_STATUSES.includes(input.status)) {
       res.status(403).json({
         success: false,
         error: {
@@ -671,13 +676,7 @@ export function contentDynamicRouter(): Router {
     if (input.locale !== undefined) updateValues.locale = input.locale;
     if (input.translationGroupId !== undefined) updateValues.translationGroupId = input.translationGroupId;
     if (input.status !== undefined) {
-      const canPublish =
-        req.userSession!.user.roleId === 'super-admin' ||
-        req.userSession!.user.permissions.includes('posts:publish');
-      if (
-        !canPublish &&
-        ['published', 'scheduled', 'private'].includes(input.status)
-      ) {
+      if (!canPublish(req.userSession!.user) && PUBLISH_STATUSES.includes(input.status)) {
         res.status(403).json({
           success: false,
           error: {
@@ -991,7 +990,7 @@ export function contentDynamicRouter(): Router {
   /**
    * POST /api/v1/content/:postType/:id/translations/link
    */
-  router.post('/:postType/:id/translations/link', requirePermission('posts:write'), async (req: Request, res: Response) => {
+  router.post('/:postType/:id/translations/link', requirePermission('posts:update'), async (req: Request, res: Response) => {
     const targetId =
       req.body && typeof req.body === 'object' && typeof (req.body as { targetPostId?: unknown }).targetPostId === 'string'
         ? (req.body as { targetPostId: string }).targetPostId
@@ -1006,6 +1005,17 @@ export function contentDynamicRouter(): Router {
     }
     try {
       const { db } = getDatabase(getDbPath());
+      const owners = await execAll(
+        db.select({ authorId: posts.authorId }).from(posts).where(or(eq(posts.id, String(req.params.id ?? '')), eq(posts.id, targetId)))
+      );
+      if (owners.some((o) => !canMutatePost(req, o.authorId))) {
+        res.status(403).json({
+          success: false,
+          error: { code: 'AUTH_FORBIDDEN', message: 'You can only link your own content.', httpStatus: 403 },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
       const result = await linkPostTranslation(db, String(req.params.id ?? ''), targetId);
       publicRouteCache.invalidateAll();
       res.status(200).json({

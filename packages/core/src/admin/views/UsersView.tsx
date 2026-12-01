@@ -1,6 +1,6 @@
 import { brandStyle } from '../ui';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Fingerprint, KeyRound, Loader2, Plus, Trash2, Users, X } from 'lucide-react';
+import { Fingerprint, KeyRound, Loader2, Mail, Plus, Trash2, Users, X } from 'lucide-react';
 import { TwoFactorCard } from '../components/TwoFactorCard';
 import type { AdminUser, ManagedUser, RoleOption, SiteBrandingSettings } from '../types';
 
@@ -52,6 +52,14 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
   const [password, setPassword] = useState('');
   const [roleId, setRoleId] = useState('editor');
   const [creating, setCreating] = useState(false);
+
+  // Invite
+  const [showInvite, setShowInvite] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteName, setInviteName] = useState('');
+  const [inviteRole, setInviteRole] = useState('author');
+  const [inviting, setInviting] = useState(false);
+  const [inviteResult, setInviteResult] = useState<{ email: string; emailed: boolean; link?: string } | null>(null);
 
   // Application Passwords state
   const [appPasswords, setAppPasswords] = useState<AppPasswordItem[]>([]);
@@ -155,6 +163,33 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
     }
   };
 
+  const handleInvite = async (e: FormEvent) => {
+    e.preventDefault();
+    setInviting(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/v1/users/invite', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: inviteEmail, displayName: inviteName || undefined, roleId: inviteRole }),
+      });
+      const json = (await res.json()) as {
+        success: boolean;
+        data?: { emailed: boolean; inviteLink?: string };
+        error?: { message: string };
+      };
+      if (!res.ok || !json.success || !json.data) throw new Error(json.error?.message ?? 'Failed to send the invitation.');
+      setInviteResult({ email: inviteEmail, emailed: json.data.emailed, link: json.data.inviteLink });
+      setInviteEmail('');
+      setInviteName('');
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Error sending the invitation.');
+    } finally {
+      setInviting(false);
+    }
+  };
+
   const handleRoleChange = async (userId: string, nextRoleId: string) => {
     try {
       const res = await fetch(`/api/v1/users/${userId}`, {
@@ -197,6 +232,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
           </p>
         </div>
 
+        <div className="flex flex-wrap gap-2">
         <button
           type="button"
           onClick={() => setShowModal(true)}
@@ -205,6 +241,17 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
         >
           <Plus className="w-4 h-4" /> Add User
         </button>
+        <button
+          type="button"
+          onClick={() => {
+            setInviteResult(null);
+            setShowInvite(true);
+          }}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-sm font-semibold text-slate-100 bg-slate-800 shrink-0"
+        >
+          <Mail className="w-4 h-4" aria-hidden="true" /> Invite user
+        </button>
+        </div>
       </div>
 
       {error && (
@@ -273,6 +320,61 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {showInvite && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <div role="dialog" aria-modal="true" aria-labelledby="invite-title" className="max-w-md w-full rounded-3xl glass-strong p-6 shadow-2xl">
+            <div className="flex items-center justify-between mb-4">
+              <h2 id="invite-title" className="text-lg font-bold text-slate-100">Invite a user</h2>
+              <button type="button" onClick={() => setShowInvite(false)} className="text-slate-400 hover:text-slate-50" aria-label="Close">
+                <X className="w-5 h-5" aria-hidden="true" />
+              </button>
+            </div>
+            {inviteResult ? (
+              <div role="status" className="space-y-3 text-sm text-slate-200">
+                {inviteResult.emailed ? (
+                  <p>Invitation sent to <strong>{inviteResult.email}</strong>. The link works for 7 days.</p>
+                ) : (
+                  <>
+                    <p>Email isn't set up on this site, so nothing was sent. Share this link with <strong>{inviteResult.email}</strong> (valid for 7 days):</p>
+                    <input readOnly aria-label="Invitation link" value={inviteResult.link ?? ''} onFocus={(e) => e.currentTarget.select()} className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm font-mono text-xs" />
+                  </>
+                )}
+                <div className="flex justify-end gap-2">
+                  <button type="button" onClick={() => setInviteResult(null)} className="px-4 py-2 rounded text-sm text-slate-300 hover:bg-slate-800">Invite another</button>
+                  <button type="button" onClick={() => setShowInvite(false)} className="px-4 py-2 rounded text-sm font-semibold" style={brandStyle(settings.adminColor)}>Done</button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={(e) => void handleInvite(e)} className="space-y-4">
+                <p className="text-sm text-slate-300">They get an email with a link to choose their own password.</p>
+                <div>
+                  <label htmlFor="invite-email" className="block text-xs font-medium text-slate-300 mb-1">Email</label>
+                  <input id="invite-email" type="email" required value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm" />
+                </div>
+                <div>
+                  <label htmlFor="invite-name" className="block text-xs font-medium text-slate-300 mb-1">Name (optional)</label>
+                  <input id="invite-name" type="text" value={inviteName} onChange={(e) => setInviteName(e.target.value)} className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm" />
+                </div>
+                <div>
+                  <label htmlFor="invite-role" className="block text-xs font-medium text-slate-300 mb-1">Role</label>
+                  <select id="invite-role" value={inviteRole} onChange={(e) => setInviteRole(e.target.value)} className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm">
+                    {roles.map((r) => (
+                      <option key={r.id} value={r.id}>{r.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button type="button" onClick={() => setShowInvite(false)} className="px-4 py-2 rounded text-sm text-slate-300 hover:bg-slate-800">Cancel</button>
+                  <button type="submit" disabled={inviting} className="px-4 py-2 rounded text-sm font-semibold disabled:opacity-50" style={brandStyle(settings.adminColor)}>
+                    {inviting ? 'Sending...' : 'Send invitation'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
         </div>
       )}
 

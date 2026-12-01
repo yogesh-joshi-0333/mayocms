@@ -1,3 +1,5 @@
+> **Historical document.** Written before the 2026-12-01 audit; some details describe an older design. The current, verified status of every feature is in [framework-master-plan.md](implementation/framework-master-plan.md). When they disagree, the master plan wins.
+
 > **Note:** These are the original planning and architecture documents for Mayo, written before implementation. The code is the source of truth: later work changed some details, for example the sandboxed child-process plugin runner, plugin permissions, the WordPress-compatible `/wp-json/wp/v2` API, and the `mayocms` package layout. User documentation will live at https://mayo.devyogesh.com/docs.
 
 # Mayo

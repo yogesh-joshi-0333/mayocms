@@ -11,6 +11,8 @@ export interface SeoHeadInput {
   type?: 'website' | 'article';
   publishedAt?: string | null;
   authorName?: string;
+  /** Translations of this page: one <link rel="alternate" hreflang> each. */
+  alternates?: Array<{ locale: string; href: string }>;
 }
 
 function esc(value: string): string {
@@ -47,6 +49,7 @@ export function buildSeoHeadHtml(input: SeoHeadInput): string {
 
   const lines = [
     `<title>${esc(fullTitle)}</title>`,
+    ...(input.alternates ?? []).map((a) => `<link rel="alternate" hreflang="${esc(a.locale)}" href="${esc(a.href)}" />`),
     description ? `<meta name="description" content="${esc(description)}" />` : '',
     `<meta property="og:type" content="${esc(type)}" />`,
     `<meta property="og:title" content="${esc(fullTitle)}" />`,

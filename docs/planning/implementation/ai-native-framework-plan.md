@@ -1,5 +1,7 @@
 # Mayo: AI-Native Framework Plan (MVC, Multi-Database, Admin Builder, AI Layer)
 
+> **Historical document.** Written before the 2026-12-01 audit; some details describe an older design. The current, verified status of every feature is in [framework-master-plan.md](framework-master-plan.md). When they disagree, the master plan wins.
+
 **Status:** Proposed vision and plan, not started. Written 2026-11-29 from a brainstorm with the owner.
 **Relationship to other docs:** [`v1-roadmap.md`](./v1-roadmap.md) lists operational features (backups, webhooks, S3, i18n…). This document is the **product direction** those features should serve. Where they conflict, discuss with the owner.
 

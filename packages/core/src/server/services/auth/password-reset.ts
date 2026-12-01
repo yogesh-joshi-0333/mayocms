@@ -19,6 +19,8 @@ import { hashPassword } from './password.js';
 import { sendMail } from '../email/mailer.js';
 
 export const RESET_TOKEN_TTL_MS = 60 * 60 * 1000;
+/** Invitation links stay valid for 7 days. */
+export const INVITE_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 export const NewPasswordSchema = z
   .string()
@@ -85,6 +87,48 @@ export async function requestPasswordReset(
   return { emailed: result.sent };
 }
 
+/**
+ * Emails an invited (status "pending") user a link to set their password. Uses the reset-token
+ * table with a 7-day expiry; setting the password activates the account. Returns the link so an
+ * admin can share it when email isn't configured.
+ */
+export async function createInvite(
+  db: MayoDB,
+  user: { id: string; email: string; displayName: string },
+  options: { siteUrl: string; siteName?: string; invitedBy?: string; now?: Date }
+): Promise<{ emailed: boolean; link: string }> {
+  const now = options.now ?? new Date();
+  const token = randomBytes(32).toString('base64url');
+  await execTransaction(db, async (tx) => {
+    await execRun(
+      tx.delete(passwordResetTokens).where(and(eq(passwordResetTokens.userId, user.id), isNull(passwordResetTokens.usedAt)))
+    );
+    await execRun(
+      tx.insert(passwordResetTokens).values({
+        id: randomUUID(),
+        userId: user.id,
+        tokenHash: hashToken(token),
+        expiresAt: new Date(now.getTime() + INVITE_TOKEN_TTL_MS).toISOString(),
+      })
+    );
+  });
+  const link = `${options.siteUrl.replace(/\/+$/, '')}/admin/reset-password?token=${encodeURIComponent(token)}&invite=1`;
+  const site = options.siteName ?? 'Mayo';
+  const result = await sendMail({
+    to: user.email,
+    subject: `You're invited to ${site}`,
+    text: [
+      `Hi ${user.displayName},`,
+      '',
+      `${options.invitedBy ?? 'An administrator'} invited you to ${site}.`,
+      'Open this link within 7 days to choose your password and sign in:',
+      '',
+      link,
+    ].join('\n'),
+  }).catch(() => ({ sent: false }));
+  return { emailed: result.sent, link };
+}
+
 export async function confirmPasswordReset(
   db: MayoDB,
   token: string,
@@ -115,6 +159,10 @@ export async function confirmPasswordReset(
     );
     await execRun(
       tx.update(users).set({ passwordHash, updatedAt: now.toISOString() }).where(eq(users.id, row.userId))
+    );
+    // Accepting an invitation activates the account (suspended accounts never get tokens).
+    await execRun(
+      tx.update(users).set({ status: 'active' }).where(and(eq(users.id, row.userId), eq(users.status, 'pending')))
     );
     await execRun(tx.delete(sessions).where(eq(sessions.userId, row.userId)));
   });

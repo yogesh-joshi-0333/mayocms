@@ -20,6 +20,7 @@ import { getSiteDir, PACKAGE_DIR } from './config/paths.js';
 import { startPostScheduler } from './services/content/scheduler.js';
 import { startBackupScheduler } from './services/db/backup-service.js';
 import { startJobWorker } from './services/jobs/job-queue.js';
+import { startSessionCleanup } from './services/auth/auth-service.js';
 
 export async function startServer(): Promise<Server> {
   let env: ReturnType<typeof loadEnvConfig>;
@@ -52,6 +53,7 @@ export async function startServer(): Promise<Server> {
     const stopScheduler = startPostScheduler();
     const stopBackupScheduler = startBackupScheduler();
     const stopJobWorker = startJobWorker();
+    const stopSessionCleanup = startSessionCleanup();
 
     const actualPort = await listenWithPortPrompt(server, PORT, HOST);
     logger.info(`🚀 mayo server running at http://${HOST}:${actualPort}`);
@@ -67,6 +69,7 @@ export async function startServer(): Promise<Server> {
       stopScheduler();
       stopBackupScheduler();
       stopJobWorker();
+      stopSessionCleanup();
       server.close(() => {
         logger.info('Server closed. Goodbye.');
         process.exit(0);

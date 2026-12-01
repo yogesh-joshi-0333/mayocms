@@ -41,6 +41,7 @@ const archiveItems = route.posts ?? [];
 const isSearch = route.kind === 'search';
 const searchQuery = route.query ?? '';
 
+Astro.locals.mayoLang = route.locale;
 if (singlePost) {
   const dbPath = process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db');
   const { db } = getDatabase(dbPath);
@@ -48,6 +49,7 @@ if (singlePost) {
   const translations = await getPostTranslations(db, singlePost.id);
   const hreflangs = buildHreflangLinks(translations, Astro.url.origin, localeConfig.defaultLocale);
   if (hreflangs.length > 1) {
+    Astro.locals.mayoAlternates = hreflangs;
     Astro.response.headers.set(
       'Link',
       hreflangs.map((h) => `<${h.href}>; rel="alternate"; hreflang="${h.locale}"`).join(', ')
