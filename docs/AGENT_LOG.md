@@ -779,3 +779,49 @@ Seeding the owner's preview site, a `PATCH` that only changed a page's content u
 ### Verified by
 - Failing-first test in `tests/integration/background-jobs.test.ts` (`B10: startPostScheduler schedules a recurring post:publish-due job that publishes due posts`).
 - `npm run lint` (0 errors), `npm run typecheck` (0 errors).
+
+
+---
+
+## 2026-12-01 — branch `feat/astro-themes` (Tasks 1–5 + Pending Work Handoff)
+
+### What was done
+- **Task 1 (`resolveRoute`):** Extracted shared public route resolution into `src/server/services/themes/route-resolver.ts` and updated `src/client/pages/[...slug].astro` to call `resolveRoute(Astro.url)`.
+- **Task 2 (`mayocms/theme` API & components):** Added `src/server/theme-api.ts`, `src/server/theme-components/MayoHead.astro`, `MayoFooter.astro`, and exported `./theme` and `./theme/components/*` in `packages/core/package.json`.
+- **Task 3 (Astro theme builder):** Added `src/server/services/themes/astro-router-template.ts` and `src/server/services/themes/astro-theme-builder.ts` (programmatic Astro `build()`, Vite import guard, `buildId`, `build.json`, newest-2 pruning, concurrency lock, 120s timeout).
+- **Task 4 (Install, activation & permissions):** Added `type: 'astro'` to `theme-service.ts` and `routes/themes.ts` (`plugins:manage` guard, `INVALID_THEME_PACKAGE` check, `POST /:slug/rebuild`, `GET /:slug/build`, safe fallback on failed build).
+- **Task 5 (Serving & startup recovery):** Added buffered Astro handler + static `dist/client` serving in `handleCustomThemeRequest`, plus `ensureActiveThemeBuild(db)` at startup in `src/server/app.ts` (auto-rebuild or fallback to `default`).
+
+### Verified by
+- `tests/integration/route-resolver.test.ts` + `tests/integration/ssr-and-plugins.test.ts` — passed.
+- `tests/integration/theme-api.test.ts` — passed.
+- `tests/unit/astro-router-template.test.ts` + `tests/integration/astro-theme-build.test.ts` — passed.
+- `tests/integration/astro-theme-activation.test.ts` — passed.
+- `tests/integration/astro-theme-serving.test.ts` — passed.
+- `npm run lint` (0 errors, 7 pre-existing warnings) and `npm run typecheck` (0 errors across 26 Astro files, server, and admin).
+
+### Pending work (per `astro-themes-plan.md` & `framework-master-plan.md`)
+1. **Astro Themes (`feat/astro-themes`, Tasks 6–9):**
+   - **Task 6 (F20–F22):** `starterAstroThemeFiles(slug)`, `GET /starter.zip?kind=astro`, `mayo scaffold:theme <slug> --astro`, `mayo theme:build <dir> [--out file.zip]` (`astro-ssr` export).
+   - **Task 7 (F23):** Dev live reload (`/__mayo/live` SSE + `/__mayo/live.js`, HTML injection in `NODE_ENV=development` only).
+   - **Task 8:** Admin UI in `ThemesView.tsx` (type badges, trust warning dialog, build polling/error alert, Rebuild button, Download starter Astro theme button).
+   - **Task 9:** Update `docs/extension-api.md`, `framework-master-plan.md` (F20–F23), `docs/AGENT_LOG.md`, full `npm test`, and open PR.
+2. **Blocked on new npm dependencies / infra (per `framework-master-plan.md`):**
+   - **G4 (Table block):** Requires `@tiptap/extension-table`.
+   - **G16 / C25 (Quality gates):** Playwright E2E suite (`tests/e2e`), automated axe CI check, Lighthouse CI, migration-keeps-data test, session-expiry test.
+3. **P1 Missing / Partial:**
+   - **F9 / F10 / F12:** MVC conventions (`models/`, `controllers/`, `middleware/`, `views/`, `routes.ts`), remaining `make:*` generators, and Model Builder (real per-model tables, relations, auto CRUD/API).
+   - **F11 / G15 (DB wizard) / W3:** End-to-end PostgreSQL & MySQL support (`DATABASE_URL`, dialect migrations, wizard DB choice, `db:switch`, CI Postgres job).
+   - **AI2 (partial):** MCP resources and prompts (the 4 read-only analysis tools are done).
+   - **M4:** First-party premium themes.
+4. **P2 / P3 Missing:**
+   - **B10 / B12:** Multi-instance safety (shared rate limits/cache/leader election); ed25519 marketplace package signing.
+   - **C17:** Live theme customiser preview.
+   - **F13:** Declarative routes/views/rules screen.
+   - **G14 (partial):** Public-site plugin components.
+   - **AI1, AI3–AI7:** Typed tool services, proposals inbox, AI policies/audit/undo, prompt-injection defences, generated site context, admin AI assistant / `mayo ai`.
+   - **M2, M3, M8:** Verified publishers, marketplace website (`mayo.devyogesh.com`), opt-in telemetry.
+5. **Needs owner decision / on hold:**
+   - **W1:** Branch protection on `main`.
+   - **F24, M9, M10, M11, G19:** Marketplace Astro theme trust model, Mayo Cloud, trademark/IP check, `siteTitle` vs `brandName`, payments/bookings.
+   - **M6, M7:** Demo site + Docs site (on hold until website access).
