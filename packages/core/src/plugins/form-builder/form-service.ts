@@ -12,6 +12,7 @@ import type { MayoDB } from '../../server/db/client.js';
 import { execAll, execGet, execRun } from '../../server/db/async-adapter.js';
 import { forms, formSubmissions } from '../../server/db/schema.js';
 import { pluginEngine } from '../../server/services/plugins/plugin-engine.js';
+import { sendMail } from '../../server/services/email/mailer.js';
 
 export interface FormFieldConfig {
   key: string;
@@ -121,6 +122,41 @@ export async function createForm(
   return (await getFormByIdOrSlug(db, id))!;
 }
 
+/** Edits a form. The slug never changes, because posts embed forms by slug. */
+export async function updateForm(
+  db: MayoDB,
+  id: string,
+  input: { name: string; fields: FormFieldConfig[]; notifyEmail?: string; successMessage?: string }
+): Promise<FormDTO> {
+  const existing = await execGet(db.select({ id: forms.id }).from(forms).where(eq(forms.id, id)));
+  if (!existing) {
+    throw new FormError('FORM_NOT_FOUND', 'Form not found.', 404);
+  }
+  await execRun(db.update(forms)
+    .set({
+      name: input.name.trim(),
+      fieldsJson: JSON.stringify(input.fields),
+      notifyEmail: input.notifyEmail?.trim() || null,
+      successMessage: input.successMessage?.trim() || 'Thank you! Your message has been received.',
+      updatedAt: new Date().toISOString(),
+    })
+    .where(eq(forms.id, id)));
+  return (await getFormByIdOrSlug(db, id))!;
+}
+
+/** One CSV cell: quoted when needed, and never starting with a spreadsheet formula character. */
+function csvCell(value: string): string {
+  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
+/** Submissions as CSV: "Submitted at" then one column per current field (by label). */
+export function submissionsToCsv(form: FormDTO, submissions: FormSubmissionDTO[]): string {
+  const header = ['Submitted at', ...form.fields.map((f) => f.label)];
+  const rows = submissions.map((s) => [s.createdAt, ...form.fields.map((f) => s.data[f.key] ?? '')]);
+  return [header, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
+}
+
 export async function deleteForm(db: MayoDB, id: string): Promise<void> {
   const existing = await execGet(db.select({ id: forms.id }).from(forms).where(eq(forms.id, id)));
   if (!existing) {
@@ -211,6 +247,16 @@ export async function submitForm(
       ipAddress: params.ipAddress ?? null,
       createdAt: nowIso,
     }));
+
+  if (form.notifyEmail) {
+    // Never let mail delay or fail the visitor's submission.
+    const lines = form.fields.map((f) => `${f.label}: ${sanitizedData[f.key] ?? ''}`);
+    void sendMail({
+      to: form.notifyEmail,
+      subject: `New submission: ${form.name}`,
+      text: [`A new response was submitted to "${form.name}".`, '', ...lines, '', `Received: ${nowIso}`].join('\n'),
+    }).catch(() => undefined);
+  }
 
   await pluginEngine.hooks.emit('afterFormSubmit', {
     formId: form.id,

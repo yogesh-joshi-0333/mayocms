@@ -12,11 +12,20 @@ import { eq, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDatabase } from '../db/client.js';
 import { execAll, execGet, execRun } from '../db/async-adapter.js';
-import { roles, users } from '../db/schema.js';
+import { roles, siteSettings, users } from '../db/schema.js';
 import { requirePermission } from '../middleware/auth.js';
 import { hashPassword } from '../services/auth/password.js';
+import { createInvite } from '../services/auth/password-reset.js';
+import { getEnvConfig } from '../config/env.js';
+import { randomBytes } from 'node:crypto';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
 import { getSiteDir } from '../config/paths.js';
+
+const InviteUserSchema = z.object({
+  email: z.string().trim().email(),
+  displayName: z.string().trim().max(100).optional(),
+  roleId: z.string().trim().min(1),
+});
 
 const CreateUserSchema = z.object({
   username: z
@@ -106,6 +115,82 @@ export function usersRouter(): Router {
    * POST /api/v1/users
    * Creates a new user with an assigned role.
    */
+  /**
+   * POST /api/v1/users/invite
+   * Creates a pending account and emails a "set your password" link (valid 7 days).
+   */
+  router.post('/invite', requirePermission('users:manage'), async (req: Request, res: Response) => {
+    const parsed = InviteUserSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Invalid invitation.',
+          details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+          httpStatus: 400,
+        },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+    const { db } = getDatabase(getDbPath());
+    const email = parsed.data.email.toLowerCase();
+    if (!(await execGet(db.select().from(roles).where(eq(roles.id, parsed.data.roleId))))) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'ROLE_NOT_FOUND', message: `Role '${parsed.data.roleId}' does not exist.`, httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+    if (await execGet(db.select({ id: users.id }).from(users).where(eq(users.email, email)))) {
+      res.status(409).json({
+        success: false,
+        error: { code: 'USER_ALREADY_EXISTS', message: 'A user with that email already exists.', httpStatus: 409 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+    // Username from the email's local part, made unique with a number when taken.
+    const base = (email.split('@')[0] ?? 'user').replace(/[^a-zA-Z0-9_.-]/g, '').slice(0, 26) || 'user';
+    let username = base.length >= 3 ? base : `${base}user`;
+    for (let n = 2; await execGet(db.select({ id: users.id }).from(users).where(eq(users.username, username))); n++) {
+      username = `${base}${n}`;
+    }
+    const id = randomUUID();
+    const nowIso = new Date().toISOString();
+    const displayName = parsed.data.displayName || username;
+    await execRun(db.insert(users).values({
+      id,
+      username,
+      email,
+      // Unknown random password: the account can't be used until the invite link sets one.
+      passwordHash: await hashPassword(randomBytes(32).toString('base64url')),
+      displayName,
+      roleId: parsed.data.roleId,
+      status: 'pending',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    }));
+    void pluginEngine.hooks.emit('user_register', { userId: id, username, email, roleId: parsed.data.roleId });
+    const siteName = (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'site_title'))))?.value;
+    const { emailed, link } = await createInvite(db, { id, email, displayName }, {
+      siteUrl: getEnvConfig().SITE_URL,
+      siteName,
+      invitedBy: req.userSession?.user.displayName,
+    });
+    res.status(201).json({
+      success: true,
+      data: {
+        user: { id, username, email, displayName, roleId: parsed.data.roleId, status: 'pending', createdAt: nowIso },
+        emailed,
+        ...(emailed ? {} : { inviteLink: link }),
+      },
+      meta: { timestamp: nowIso, version: '1.0.0' },
+    });
+  });
+
   router.post('/', requirePermission('users:manage'), async (req: Request, res: Response) => {
     const parsed = CreateUserSchema.safeParse(req.body);
     if (!parsed.success) {
