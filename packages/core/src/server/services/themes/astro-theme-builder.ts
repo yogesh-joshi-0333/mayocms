@@ -5,6 +5,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -167,19 +168,24 @@ export async function buildAstroTheme(
     const themeComponentsSrc = join(PACKAGE_DIR, 'src', 'server', 'theme-components');
     const themeComponentsDir = existsSync(themeComponentsDist) ? themeComponentsDist : themeComponentsSrc;
 
-    const resolvedSrcDir = resolve(srcDir);
-    const resolvedDefaultCopyDir = resolve(defaultThemeCopyDir);
+    // Vite reports real long paths (C:/Users/runneradmin/...) while tmpdir() may be an 8.3 short
+    // path (C:\Users\RUNNER~1\...) on Windows; compare real, case-folded paths or nothing matches.
+    const normPath = (p: string) => (process.platform === 'win32' ? resolve(p).toLowerCase() : resolve(p));
+    const realBuildDir = realpathSync.native(buildDir);
+    const resolvedSrcDir = normPath(join(realBuildDir, 'src'));
+    const resolvedDefaultCopyDir = normPath(join(realBuildDir, '_default'));
 
     const importGuardPlugin = {
       name: 'mayo-theme-import-guard',
       enforce: 'pre' as const,
       async resolveId(this: { resolve: (source: string, importer?: string, opts?: { skipSelf?: boolean }) => Promise<unknown> }, id: string, importer?: string) {
         if (!importer) return null;
-        const cleanImporter = resolve(importer.split('?')[0]!);
+        const rawImporter = resolve(importer.split('?')[0]!);
+        const cleanImporter = normPath(rawImporter);
         if (cleanImporter.startsWith(resolvedDefaultCopyDir) && (id.startsWith('./') || id.startsWith('../'))) {
-          const targetInCopy = resolve(dirname(cleanImporter), id);
-          if (!targetInCopy.startsWith(resolvedDefaultCopyDir)) {
-            const rel = relative(resolvedDefaultCopyDir, targetInCopy);
+          const targetInCopy = resolve(dirname(rawImporter), id);
+          if (!normPath(targetInCopy).startsWith(resolvedDefaultCopyDir)) {
+            const rel = relative(join(realBuildDir, '_default'), targetInCopy);
             return this.resolve(resolve(packageDefaultThemeDir, rel), importer, { skipSelf: true });
           }
         }

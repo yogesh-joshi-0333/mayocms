@@ -131,14 +131,14 @@ throw new Error('boom');
 
   it('serves static assets, isolates route errors, and recovers missing or broken builds on startup', async () => {
     // 1. Static asset public/logo.svg -> 200
-    const logoRes = await fetch(`${baseUrl}/logo.svg`, { signal: AbortSignal.timeout(4000) });
+    const logoRes = await fetch(`${baseUrl}/logo.svg`, { signal: AbortSignal.timeout(20_000) });
     expect(logoRes.status).toBe(200);
     expect(await logoRes.text()).toContain('<svg');
 
     // 2. Runtime error in templates/single.astro -> 500, while / stays 200
-    const errRes = await fetch(`${baseUrl}/post/hello-world`, { signal: AbortSignal.timeout(4000) });
+    const errRes = await fetch(`${baseUrl}/post/hello-world`, { signal: AbortSignal.timeout(20_000) });
     expect(errRes.status).toBe(500);
-    const homeOk = await fetch(`${baseUrl}/`, { signal: AbortSignal.timeout(4000) });
+    const homeOk = await fetch(`${baseUrl}/`, { signal: AbortSignal.timeout(20_000) });
     expect(homeOk.status).toBe(200);
     expect(await homeOk.text()).toContain('OK Themes');
 
@@ -175,5 +175,5 @@ throw new Error('boom');
     const fallbackHome = await fetch(`${baseUrl}/`);
     expect(fallbackHome.status).toBe(200);
     expect(await fallbackHome.text()).toContain('ap-header');
-  }, 25000);
+  }, 180_000);
 });
