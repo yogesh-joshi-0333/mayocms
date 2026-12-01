@@ -80,9 +80,7 @@ const fallbackSettings = {
   commentsEnabled: false,
   registrationOpen: false,
 };
----
-
-{
+---{
   MatchedTemplate ? (
     <MatchedTemplate
       route={route}

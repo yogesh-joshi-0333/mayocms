@@ -229,6 +229,118 @@ async function getSettingValue(db: MayoDB, key: string): Promise<string | null> 
 type AstroRequestHandler = (rq: Request, rs: Response, nx: NextFunction) => void | Promise<void>;
 const astroHandlerCache = new Map<string, AstroRequestHandler>();
 
+function runBufferedAstroHandler(
+  handler: AstroRequestHandler,
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  return new Promise<void>((resolvePromise) => {
+    const origWriteHead = res.writeHead.bind(res);
+    const origWrite = res.write.bind(res);
+    const origEnd = res.end.bind(res);
+    const origDestroy = res.destroy.bind(res);
+    const origFlushHeaders = res.flushHeaders?.bind(res);
+
+    let capturedStatus: number | undefined;
+    let capturedHeaders: Record<string, unknown> | undefined;
+    const chunks: Buffer[] = [];
+    let settled = false;
+
+    const toBuffer = (chunk: unknown): Buffer => {
+      if (Buffer.isBuffer(chunk)) return chunk;
+      if (chunk instanceof Uint8Array) return Buffer.from(chunk);
+      return Buffer.from(String(chunk));
+    };
+
+    const restore = () => {
+      res.writeHead = origWriteHead;
+      res.write = origWrite;
+      res.end = origEnd;
+      res.destroy = origDestroy;
+      if (origFlushHeaders) res.flushHeaders = origFlushHeaders;
+    };
+
+    res.flushHeaders = () => {};
+    res.writeHead = ((status: number, reasonOrHeaders?: unknown, maybeHeaders?: unknown) => {
+      capturedStatus = status;
+      const hdrs =
+        typeof reasonOrHeaders === 'object' && reasonOrHeaders !== null
+          ? reasonOrHeaders
+          : typeof maybeHeaders === 'object' && maybeHeaders !== null
+            ? maybeHeaders
+            : undefined;
+      if (hdrs) {
+        capturedHeaders = { ...(capturedHeaders ?? {}), ...(hdrs as Record<string, unknown>) };
+      }
+      return res;
+    }) as typeof res.writeHead;
+
+    res.write = ((chunk: unknown, encodingOrCb?: unknown, maybeCb?: unknown) => {
+      if (chunk) chunks.push(toBuffer(chunk));
+      const cb = typeof encodingOrCb === 'function' ? encodingOrCb : maybeCb;
+      if (typeof cb === 'function') (cb as () => void)();
+      return true;
+    }) as typeof res.write;
+
+    res.destroy = ((err?: Error) => {
+      if (!settled) {
+        settled = true;
+        restore();
+        next(err ?? new Error('Theme rendering failed'));
+        resolvePromise();
+      }
+      return res;
+    }) as typeof res.destroy;
+
+    res.end = ((chunk?: unknown, ...args: unknown[]) => {
+      if (settled) return res;
+      settled = true;
+      const isErrorFallback = res.statusCode >= 400 && (!capturedStatus || capturedStatus < 400);
+      if (isErrorFallback) {
+        chunks.length = 0;
+      }
+      if (chunk && typeof chunk !== 'function') {
+        chunks.push(toBuffer(chunk));
+      }
+      restore();
+      if (!isErrorFallback && capturedStatus !== undefined) {
+        res.statusCode = capturedStatus;
+      }
+      if (capturedHeaders) {
+        for (const [k, v] of Object.entries(capturedHeaders)) {
+          if (v !== undefined) res.setHeader(k, v as string | string[]);
+        }
+      }
+      const body = Buffer.concat(chunks);
+      const cb = typeof chunk === 'function' ? chunk : args.find((a) => typeof a === 'function');
+      const result = cb
+        ? (origEnd as (d: Buffer, c: unknown) => Response)(body, cb)
+        : (origEnd as (d: Buffer) => Response)(body);
+      resolvePromise();
+      return result;
+    }) as typeof res.end;
+
+    const wrappedNext: NextFunction = (err?: unknown) => {
+      if (!settled) {
+        settled = true;
+        restore();
+        next(err);
+        resolvePromise();
+      }
+    };
+
+    Promise.resolve(handler(req, res, wrappedNext)).catch((err) => {
+      if (!settled) {
+        settled = true;
+        restore();
+        next(err);
+        resolvePromise();
+      }
+    });
+  });
+}
+
 export function invalidateThemeHandlerCache(entryPath?: string): void {
   if (entryPath) {
     astroHandlerCache.delete(entryPath);
@@ -479,7 +591,7 @@ export async function handleCustomThemeRequest(
         const rel = req.path.replace(/^\/+/, '');
         const filePath = resolve(clientDir, rel);
         if (filePath.startsWith(clientDir + sep) && existsSync(filePath) && statSync(filePath).isFile()) {
-          res.sendFile(filePath);
+          res.sendFile(rel, { root: clientDir });
           return;
         }
       }
@@ -497,7 +609,7 @@ export async function handleCustomThemeRequest(
           }
         }
         if (handler) {
-          await Promise.resolve(handler(req, res, next));
+          await runBufferedAstroHandler(handler, req, res, next);
           return;
         }
       }

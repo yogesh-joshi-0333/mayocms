@@ -258,12 +258,13 @@ export async function buildAstroTheme(
       if (timer) clearTimeout(timer);
     }
 
-    if (forbiddenImportError) {
+    const capturedForbidden = forbiddenImportError as ThemeBuildError | null;
+    if (capturedForbidden) {
       throw new ThemeBuildError(
         'THEME_IMPORT_FORBIDDEN',
-        forbiddenImportError.message,
+        capturedForbidden.message,
         422,
-        forbiddenImportError.log
+        capturedForbidden.log
       );
     }
 
@@ -288,12 +289,13 @@ export async function buildAstroTheme(
     return { buildId, dir: buildDir, entry, clientDir };
   } catch (err) {
     rmSync(buildDir, { recursive: true, force: true });
-    if (forbiddenImportError) {
+    const capturedForbidden = forbiddenImportError as ThemeBuildError | null;
+    if (capturedForbidden) {
       throw new ThemeBuildError(
         'THEME_IMPORT_FORBIDDEN',
-        forbiddenImportError.message,
+        capturedForbidden.message,
         422,
-        forbiddenImportError.log
+        capturedForbidden.log
       );
     }
     if (err instanceof ThemeBuildError) {
