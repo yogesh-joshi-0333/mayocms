@@ -270,7 +270,8 @@ export function mcpRouter(): Router {
               createdAt: nowIso,
               updatedAt: nowIso,
             }));
-          syncPostToFts(getDatabase(getDbPath()).sqlite, {
+          const searchConnection = getDatabase(getDbPath());
+          if (searchConnection.dialect === 'sqlite') syncPostToFts(searchConnection.sqlite!, {
             id,
             postTypeSlug: postType,
             slug: slugBase,
@@ -324,7 +325,8 @@ export function mcpRouter(): Router {
               })
               .where(eq(posts.id, id)));
           });
-          syncPostToFts(getDatabase(getDbPath()).sqlite, {
+          const searchConnection = getDatabase(getDbPath());
+          if (searchConnection.dialect === 'sqlite') syncPostToFts(searchConnection.sqlite!, {
             id,
             postTypeSlug: existing.postTypeSlug,
             slug: existing.slug,
