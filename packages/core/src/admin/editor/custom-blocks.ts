@@ -134,3 +134,63 @@ export const FormEmbedBlock = Node.create({
     ];
   },
 });
+
+export const ColumnsBlock = Node.create({
+  name: 'columns',
+  group: 'block',
+  atom: true,
+
+  addAttributes() {
+    return {
+      columns: { default: 2 },
+      items: { default: ['Column 1', 'Column 2'] },
+    };
+  },
+
+  parseHTML() {
+    return [{ tag: 'div[data-block-type="columns"]' }];
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    const items = Array.isArray(HTMLAttributes.items) ? (HTMLAttributes.items as string[]) : [];
+    const cols = HTMLAttributes.columns === 3 ? 3 : 2;
+    return [
+      'div',
+      mergeAttributes(HTMLAttributes, {
+        'data-block-type': 'columns',
+        class: `my-4 grid grid-cols-${cols} gap-3 rounded-lg border border-slate-700 p-3 bg-slate-950`,
+      }),
+      ...items.slice(0, cols).map((text) => ['div', { class: 'p-2 rounded bg-slate-900 text-xs text-slate-200' }, String(text)]),
+    ];
+  },
+});
+
+export const ButtonBlock = Node.create({
+  name: 'button',
+  group: 'block',
+  atom: true,
+
+  addAttributes() {
+    return {
+      label: { default: 'Learn More' },
+      url: { default: '#' },
+      style: { default: 'primary' },
+    };
+  },
+
+  parseHTML() {
+    return [{ tag: 'div[data-block-type="button"]' }];
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    return [
+      'div',
+      mergeAttributes(HTMLAttributes, { 'data-block-type': 'button', class: 'my-3' }),
+      [
+        'span',
+        { class: 'inline-block px-4 py-2 rounded bg-blue-600 text-xs font-semibold text-white' },
+        String(HTMLAttributes.label ?? 'Learn More'),
+      ],
+    ];
+  },
+});

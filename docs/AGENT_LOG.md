@@ -626,3 +626,232 @@ Seeding the owner's preview site, a `PATCH` that only changed a page's content u
 ### Verified by
 - `patch-keeps-fields.test.ts`: title-only PATCH keeps status, content, sticky and the Hindi URL (failed before the fix); a new post still gets the defaults.
 - Lint 0 errors, typecheck 0 errors, `npm test` **67 files / 183 tests** ✅.
+
+---
+
+## 2026-12-01 — branch `feat/mcp-resources`
+
+### What was done
+- Added authenticated MCP discovery and reads for `mayo://context`, which returns the site title/tagline, active theme, post-type models, public API routes, and installed plugins.
+- Added the `site_content_brief` MCP prompt and advertised resources/prompts during initialization.
+
+### Verified by
+- Lint: 0 errors; typecheck and build passed.
+- `tests/integration/mcp-permissions.test.ts`: 3/3 passed.
+
+### Open / next
+- MCP analysis tools (SEO, accessibility, and unused media) remain open under AI2.
+
+## 2026-12-01 — branch `feat/batch-d` (G15, G17, G13, G18)
+
+### What was done
+- **G15 (Branding & setup):**
+  - Added `POST /api/v1/setup/logo` (pre-install only, magic-byte validated, resized to WebP, locked with 403 once installed) and updated `StepBranding.tsx` with logo upload + preview while keeping the URL field as fallback.
+  - Updated `SettingsView.tsx` (General & Branding tab) to pick/upload logo and favicon via `MediaLibraryModal` (keeping URL fields as fallback), plus added `faviconUrl`, `footerText` (max 300 chars, escaped), and `fontFamily` (`system`, `serif`, `rounded`, `mono`).
+  - Added `src/shared/fonts.ts` and wired `favicon_url`, `footer_text`, and `font_family` (`--mayo-font`) into `routes/settings.ts`, `public-content-service.ts`, `ThemeLayout.astro`, `Footer.astro`, and `style.css`.
+  - Updated `GET /setup` in `app.ts` to redirect (302) to `/admin` after installation.
+- **G17 (Zero JS where possible & `og:image`):**
+  - Updated `SinglePostTemplate.astro` to render the comment form and its `<script>` only when `comments_enabled` is true.
+  - Added `featuredImageUrl` to `PublicPostDTO` (`loadPostDTO` joins `media_assets`) and added `og:image` and `twitter:image` (resolved to absolute URLs from featured image or fallback site logo) to `SEO.astro`.
+- **G13 (Roles editor):**
+  - Added `POST /api/v1/users/roles`, `PATCH /api/v1/users/roles/:id`, and `DELETE /api/v1/users/roles/:id` (`users:manage`), enriching `GET /api/v1/users/roles` with `permissions`, `userCount`, and `availablePermissions`. Built-in roles cannot be deleted; `super-admin` cannot be edited; roles in use return 409; unknown permissions return 400; role editing checks only ADDED permissions (non-`super-admin` may add only permissions they hold and never `users:manage`, while keeping/removing existing permissions is allowed).
+  - Added `src/server/services/auth/role-rules.ts` (`canAssignRole`, `canModifyTargetUser`, `checkAddedPermissions`) enforced on `POST /users`, `POST /users/invite`, `PATCH /users/:id`, and `DELETE /users/:id` so non-`super-admin` callers cannot assign `super-admin` or roles with permissions they lack, nor edit/suspend/delete `super-admin` accounts.
+  - Added `src/admin/components/RolesSection.tsx` to `UsersView.tsx` with grouped plain-language permission labels, create/edit modal, and delete confirmation.
+- **G18 (Outdated docs):**
+  - Updated `docs/planning/` references (`filterPostContent` → `the_content`, DOMPurify → Mayo allowlist sanitiser, port 3000 → 4444, image sizes 300/800/1400/1920 + original, URL patterns `/<page-slug>` & `/<type>/<slug>` & `/<locale>/...`), rewrote `docs/planning/workflows/plugin-developer.md` to match `docs/extension-api.md` and `starter-files.ts`, and updated `docs/planning/implementation/release-plan.md` to reflect `0.1.0` pre-release (no tags yet). Kept the "Historical document" notice on every planning doc.
+
+### Verified by
+- New failing-first integration tests: `branding-and-setup.test.ts` (3 tests), `theme-zero-js-og.test.ts` (2 tests), `roles-editor.test.ts` (4 tests, incl. added-only role edit & role assignment escalation guards).
+- Clean build (`rm -rf packages/core/dist && npm run build`): passed.
+- `npm run lint`: 0 errors.
+- `npm run typecheck`: 0 errors.
+- `npm test`: **70 files / 190 tests passed** ✅.
+
+---
+
+## 2026-12-01 — branch `feat/batch-e` (B1: Passkey UV verification)
+
+### What was done
+- **B1 (Passkey UV flag):** Added `getPasskeyUserVerification()` and `isPasskeyUserVerificationRequired()` (defaults to `'required'`, configurable via `PASSKEY_USER_VERIFICATION`) in `src/server/services/auth/passkey-service.ts`, verified the `0x04` UV bit in `verifyPasskeyLogin()`, and included `userVerification` in `POST /api/v1/auth/passkeys/login/options` (`src/server/routes/auth.ts`). Updated `framework-master-plan.md` B1 to `✅`.
+
+### Verified by
+- Failing-first test in `tests/integration/security-and-emdash.test.ts` (authenticator response with UP `0x01` without UV `0x04` returns `401 USER_NOT_VERIFIED`).
+- `npm run lint` (0 errors), `npm run typecheck` (0 errors), `vitest run tests/integration/security-and-emdash.test.ts` (7/7 passed).
+
+---
+
+## 2026-12-01 — branch `feat/batch-e` (B2: Redirects manager)
+
+### What was done
+- **B2 (Redirects manager, C21):** Added `redirects` table (`0013_happy_mindworm.sql`, hash-locked in `migrations.lock.json`, plus `pgRedirects` in `pg-schema.ts`), `src/server/services/content/redirect-service.ts` (trailing-slash normalization, http(s)/relative target validation, loop detection), `src/server/routes/redirects.ts` (`/api/v1/redirects` CRUD, `settings:manage`), Express redirect middleware before the page cache in `src/server/app.ts` (recording hits), and `src/admin/views/RedirectsView.tsx` mounted in `AdminLayout.tsx` and `AdminApp.tsx`. Updated `framework-master-plan.md` C21 to `✅`.
+
+### Verified by
+- Failing-first test `tests/integration/redirects.test.ts` (2 tests: 301/302 redirects, trailing-slash match, hit counter, loop & unsafe protocol rejection).
+- `tests/unit/migrations-lock.test.ts` (1 test), `npm run lint` (0 errors), `npm run typecheck` (0 errors).
+
+---
+
+## 2026-12-01 — branch `feat/batch-e` (B3: WXR 1.2 XML export)
+
+### What was done
+- **B3 (WXR export, C24):** Added `src/server/services/importer/wxr-exporter.ts` (`exportWxrXml()` producing WordPress WXR 1.2 XML with authors, categories, tags, custom terms, posts/pages/custom post types rendered via `blocksToHtml`, and comments), wired `GET /api/v1/tools/export?format=wxr` in `src/server/routes/tools.ts` (`settings:manage`), and added the `Download WXR (.xml)` button to `src/admin/views/ToolsView.tsx`. Updated `framework-master-plan.md` C24 to `✅`.
+
+### Verified by
+- Failing-first test `tests/integration/wxr-export.test.ts` (1 test: WXR 1.2 export + round-trip re-import via `POST /api/v1/tools/import`).
+- `npm run lint` (0 errors), `npm run typecheck` (0 errors).
+
+---
+
+## 2026-12-01 — branch `feat/batch-e` (B4: Members, registration, profile & paywall)
+
+### What was done
+- **B4 (Members, G12 + C20):**
+  - Added `posts.visibility` (`public | members`) and `password_reset_tokens.purpose` (`password_reset | email_verification`) in migration `0014_strong_leo.sql` (hash-locked in `migrations.lock.json`, plus `pg-schema.ts`).
+  - Added `registrationOpen` (`registration_open`, default `false`) to `routes/settings.ts`, `PublicSiteSettings`, and `SettingsView.tsx`.
+  - Added `POST /api/v1/auth/register` (rate-limited, honeypot, `NewPasswordSchema`, `subscriber` role, email verification via `sendEmailVerification`), `POST /api/v1/auth/verify-email`, and `PATCH /api/v1/auth/profile` (`requireAuth()`).
+  - Added public Astro pages `/register`, `/login`, and `/account` (`src/client/pages/`), plus `Visibility` selector in `PostEditorView.tsx`.
+  - Enforced `visibility = 'members'` in `[...slug].astro`, `SinglePostTemplate.astro`, `PageTemplate.astro` (excerpt + "Sign in to read"), `search-service.ts`, `public-content-service.ts`, `/sitemap.xml`, `app.ts` page cache, `content-dynamic.ts`, and `wp-v2.ts`. Updated `framework-master-plan.md` C20 and G12 to `✅`.
+
+### Verified by
+- Failing-first test `tests/integration/members.test.ts` (2 tests: registration toggle, honeypot, password rules, email verification, profile update, members-only paywall, and no leak in search/sitemap/REST/WP-JSON).
+- `tests/unit/migrations-lock.test.ts` (1 test), `npm run lint` (0 errors), `npm run typecheck` (0 errors).
+
+---
+
+## 2026-12-01 — branch `feat/batch-e` (B5: Declarative plugin settings pages & failure counter)
+
+### What was done
+- **B5 (Plugin settings pages & failure counter, G14):**
+  - Added `settings` (`PluginSettingFieldSchema`) to `PluginManifestSchema` (`plugin-loader.ts`) and `MayoPluginManifest` (`plugin-api.ts`).
+  - Added `GET /api/v1/plugins/:slug/settings` and `PUT /api/v1/plugins/:slug/settings` (`plugins:manage`) in `src/server/routes/plugins.ts`, validating `admin:page` permission, declared keys only, and field types/options, storing values in `site_settings` (`plugin_<slug>_<key>`) so `ctx.options.get(key)` reads them.
+  - Added per-plugin `failureCount` tracking on crashes and timeouts (`security-scanner.ts` + `plugin-loader.ts`) exposed in `GET /api/v1/plugins`.
+  - Updated `src/admin/views/PluginsView.tsx` with a failure-count badge, "Settings" button, and declarative settings modal (no plugin JS). Documented in `docs/extension-api.md`. Updated `framework-master-plan.md` G14 to `🟡`.
+
+### Verified by
+- Failing-first test `tests/integration/plugin-settings-page.test.ts` (1 test: `failureCount`, `settings` schema, undeclared/invalid rejection, save + `ctx.options.get` read).
+- `npm run lint` (0 errors), `npm run typecheck` (0 errors).
+
+---
+
+## 2026-12-01 — branch `feat/batch-e` (B6: Editor slash/bubble menus, Columns/Button, OG image, block validation)
+
+### What was done
+- **B6 (Editor, G4):**
+  - Added `src/server/services/content/block-validator.ts` (`validateContentBlocks`) wired into `POST` and `PATCH` in `content-dynamic.ts`, rejecting unknown block types and wrong attribute types.
+  - Added `posts.og_image` (`0015_lean_boomer.sql`, hash-locked in `migrations.lock.json`, plus `pg-schema.ts`), `ogImage` in `content-dynamic.ts` / `public-content-service.ts`, and `Social Share Image (OG Image)` picker in `PostEditorView.tsx`, preferred before featured image in `SinglePostTemplate.astro` / `PageTemplate.astro`.
+  - Added `ColumnsBlock` & `ButtonBlock` in `src/admin/editor/custom-blocks.ts` + `ColumnsBlock.astro` / `ButtonBlock.astro` in `themes/default/components/blocks/` and `BlockRenderer.astro`.
+  - Added `/` slash menu (keyboard ArrowUp/ArrowDown/Enter/Escape) and `BubbleMenu` (`@tiptap/react/menus`) in `TipTapEditor.tsx`. Table block skipped (requires a new package). Updated `framework-master-plan.md` G4 to `🟡`.
+
+### Verified by
+- Failing-first test `tests/integration/editor-blocks-validation.test.ts` (2 tests: invalid block/attribute rejection, Columns/Button HTML rendering, `ogImage` preference).
+- `tests/unit/migrations-lock.test.ts` (1 test), `npm run lint` (0 errors), `npm run typecheck` (0 errors).
+
+---
+
+## 2026-12-01 — branch `feat/batch-e` (B7: Media focal point, crop copy, and bulk actions)
+
+### What was done
+- **B7 (Media editing, C18):**
+  - Added `focalPoint` (`{ x, y }` 0–1) to `media-service.ts`, `PATCH /api/v1/media/:id`, and `GalleryBlock.astro` / `BlockRenderer.astro` (`object-position` via `getFocalPointsForUrls`).
+  - Added `getObject` to `LocalStorageProvider` (`storage-provider.ts`) and `POST /api/v1/media/:id/crop` (`cropMediaAsset`) creating a new asset via `processAndStoreMedia` without overwriting the original.
+  - Added `POST /api/v1/media/bulk-alt` and `POST /api/v1/media/bulk-delete` plus focal point picker, crop ratio selector (`free`, `1:1`, `4:3`, `16:9`), and bulk select bar in `MediaLibraryModal.tsx`. Updated `framework-master-plan.md` C18 to `✅`.
+
+### Verified by
+- Failing-first test `tests/integration/media-editing.test.ts` (1 test: focal point validation/save, crop creating new asset, bulk alt, bulk delete).
+- `npm run lint` (0 errors), `npm run typecheck` (0 errors).
+
+---
+
+## 2026-12-01 — branch `feat/batch-e` (B8: Dashboard update banner & 24h cache)
+
+### What was done
+- **B8 (Update banner, F19):** Added a 24-hour in-memory cache (`UPDATE_CACHE_TTL_MS`) and `changelogUrl` to `checkForUpdate()` in `src/server/services/system/system-info.ts`, and added a dismissible update banner to `src/admin/views/DashboardView.tsx` (persisted per version in `localStorage`). Updated `framework-master-plan.md` F19 to `✅`.
+
+### Verified by
+- Failing-first test in `tests/integration/startup-and-health.test.ts` (`update check: newer version, not published yet, 24h cache, and admin-only route`).
+- `npm run lint` (0 errors), `npm run typecheck` (0 errors).
+
+---
+
+## 2026-12-01 — branch `feat/batch-e` (B9: MCP read-only analysis tools)
+
+### What was done
+- **B9 (MCP analysis tools, AI2):** Added `src/server/services/ai/mcp-analysis.ts` (`runSiteSummary`, `runSeoAudit`, `runUnusedMedia`, `runBrokenInternalLinks`) and registered `site_summary`, `seo_audit`, `unused_media`, and `broken_internal_links` in `src/server/routes/mcp.ts` (all requiring `posts:read`). Updated `framework-master-plan.md` AI2 to `🟡`.
+
+### Verified by
+- Failing-first test `tests/integration/mcp-analysis.test.ts` (1 test covering all 4 tools).
+- `npm run lint` (0 errors), `npm run typecheck` (0 errors).
+
+---
+
+## 2026-12-01 — branch `feat/batch-e` (B10: Recurring scheduled-post job)
+
+### What was done
+- **B10 (Jobs, G8 remainder):** Replaced `setInterval` in `src/server/services/content/scheduler.ts` with `scheduleNextPublishJob()` enqueuing a recurring `post:publish-due` job in `background_jobs`, and updated `post:publish-due` in `src/server/services/jobs/builtin-jobs.ts` to schedule the next run on completion. Updated `framework-master-plan.md` G8.
+
+### Verified by
+- Failing-first test in `tests/integration/background-jobs.test.ts` (`B10: startPostScheduler schedules a recurring post:publish-due job that publishes due posts`).
+- `npm run lint` (0 errors), `npm run typecheck` (0 errors).
+
+
+---
+
+## 2026-12-01 — branch `feat/astro-themes` (Tasks 1–5 + Pending Work Handoff)
+
+### What was done
+- **Task 1 (`resolveRoute`):** Extracted shared public route resolution into `src/server/services/themes/route-resolver.ts` and updated `src/client/pages/[...slug].astro` to call `resolveRoute(Astro.url)`.
+- **Task 2 (`mayocms/theme` API & components):** Added `src/server/theme-api.ts`, `src/server/theme-components/MayoHead.astro`, `MayoFooter.astro`, and exported `./theme` and `./theme/components/*` in `packages/core/package.json`.
+- **Task 3 (Astro theme builder):** Added `src/server/services/themes/astro-router-template.ts` and `src/server/services/themes/astro-theme-builder.ts` (programmatic Astro `build()`, Vite import guard, `buildId`, `build.json`, newest-2 pruning, concurrency lock, 120s timeout).
+- **Task 4 (Install, activation & permissions):** Added `type: 'astro'` to `theme-service.ts` and `routes/themes.ts` (`plugins:manage` guard, `INVALID_THEME_PACKAGE` check, `POST /:slug/rebuild`, `GET /:slug/build`, safe fallback on failed build).
+- **Task 5 (Serving & startup recovery):** Added buffered Astro handler + static `dist/client` serving in `handleCustomThemeRequest`, plus `ensureActiveThemeBuild(db)` at startup in `src/server/app.ts` (auto-rebuild or fallback to `default`).
+
+### Verified by
+- `tests/integration/route-resolver.test.ts` + `tests/integration/ssr-and-plugins.test.ts` — passed.
+- `tests/integration/theme-api.test.ts` — passed.
+- `tests/unit/astro-router-template.test.ts` + `tests/integration/astro-theme-build.test.ts` — passed.
+- `tests/integration/astro-theme-activation.test.ts` — passed.
+- `tests/integration/astro-theme-serving.test.ts` — passed.
+- `npm run lint` (0 errors, 7 pre-existing warnings) and `npm run typecheck` (0 errors across 26 Astro files, server, and admin).
+
+### Pending work (per `astro-themes-plan.md` & `framework-master-plan.md`)
+1. **Astro Themes (`feat/astro-themes`, Tasks 6–9):**
+   - **Task 6 (F20–F22):** `starterAstroThemeFiles(slug)`, `GET /starter.zip?kind=astro`, `mayo scaffold:theme <slug> --astro`, `mayo theme:build <dir> [--out file.zip]` (`astro-ssr` export).
+   - **Task 7 (F23):** Dev live reload (`/__mayo/live` SSE + `/__mayo/live.js`, HTML injection in `NODE_ENV=development` only).
+   - **Task 8:** Admin UI in `ThemesView.tsx` (type badges, trust warning dialog, build polling/error alert, Rebuild button, Download starter Astro theme button).
+   - **Task 9:** Update `docs/extension-api.md`, `framework-master-plan.md` (F20–F23), `docs/AGENT_LOG.md`, full `npm test`, and open PR.
+2. **Blocked on new npm dependencies / infra (per `framework-master-plan.md`):**
+   - **G4 (Table block):** Requires `@tiptap/extension-table`.
+   - **G16 / C25 (Quality gates):** Playwright E2E suite (`tests/e2e`), automated axe CI check, Lighthouse CI, migration-keeps-data test, session-expiry test.
+3. **P1 Missing / Partial:**
+   - **F9 / F10 / F12:** MVC conventions (`models/`, `controllers/`, `middleware/`, `views/`, `routes.ts`), remaining `make:*` generators, and Model Builder (real per-model tables, relations, auto CRUD/API).
+   - **F11 / G15 (DB wizard) / W3:** End-to-end PostgreSQL & MySQL support (`DATABASE_URL`, dialect migrations, wizard DB choice, `db:switch`, CI Postgres job).
+   - **AI2 (partial):** MCP resources and prompts (the 4 read-only analysis tools are done).
+   - **M4:** First-party premium themes.
+4. **P2 / P3 Missing:**
+   - **B10 / B12:** Multi-instance safety (shared rate limits/cache/leader election); ed25519 marketplace package signing.
+   - **C17:** Live theme customiser preview.
+   - **F13:** Declarative routes/views/rules screen.
+   - **G14 (partial):** Public-site plugin components.
+   - **AI1, AI3–AI7:** Typed tool services, proposals inbox, AI policies/audit/undo, prompt-injection defences, generated site context, admin AI assistant / `mayo ai`.
+   - **M2, M3, M8:** Verified publishers, marketplace website (`mayo.devyogesh.com`), opt-in telemetry.
+5. **Needs owner decision / on hold:**
+   - **W1:** Branch protection on `main`.
+   - **F24, M9, M10, M11, G19:** Marketplace Astro theme trust model, Mayo Cloud, trademark/IP check, `siteTitle` vs `brandName`, payments/bookings.
+   - **M6, M7:** Demo site + Docs site (on hold until website access).
+
+---
+
+## 2026-12-01 — branch `feat/astro-themes` (Tasks 6–9: Starter, CLI `theme:build`, Live Reload, Admin UI, Docs)
+
+### What was done
+- **Task 6 (F20–F22):** Added `starterAstroThemeFiles(slug)` and `starterZip('astro-theme', slug)` in `src/server/services/starters/starter-files.ts`; added `?kind=astro` on `GET /api/v1/themes/starter.zip` in `src/server/routes/themes.ts`; added `scaffold:theme <slug> --astro` and `theme:build <dir> [--out <file.zip>]` in `src/server/cli.ts`; updated `theme-service.ts` to serve `client/` static assets and allow prebuilt `astro-ssr` bundles (`plugins:manage` gated). Also fixed Windows `symlinkSync` (`junction` on `win32`) in Astro theme integration tests.
+- **Task 7 (F23):** Added `src/server/services/themes/live-reload.ts` (`startThemeLiveReload`) and mounted it in `src/server/app.ts` only when `NODE_ENV === 'development'` (300 ms debounced watcher, `/__mayo/live` SSE `reload` and `build-error` events, `/__mayo/live.js` HTML injection).
+- **Task 8 (Admin UI):** Updated `src/admin/views/ThemesView.tsx` with theme type badges (`HTML`, `Astro`, `Astro (prebuilt)`), trust confirmation dialog, 2 s build status polling, `<pre role="alert">` build error display, **Rebuild** button, and **Download starter Astro theme** button.
+- **Task 9 (Docs & plan):** Updated `docs/extension-api.md` (§2.1, §2.3–2.5) and `docs/planning/implementation/framework-master-plan.md` (C27, F20–F23 ✅).
+
+### Verified by
+- `npm run lint` (0 errors, 7 pre-existing warnings), `npm run typecheck` (0 errors across 26 Astro files, server, and admin), `npm run build` (passed).
+- `npm test`: **85 test files, 213 tests passed** (including `starter-download.test.ts`, `theme-build-cli.test.ts`, `astro-theme-live-reload.test.ts`, `astro-theme-activation.test.ts`, `astro-theme-serving.test.ts`).
+
+### Open
+- Review and merge PR for `feat/astro-themes` after CI is green.

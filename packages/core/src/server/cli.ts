@@ -11,10 +11,12 @@
  */
 
 import { randomBytes, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import AdmZip from 'adm-zip';
 import { eq } from 'drizzle-orm';
-import { getDatabase } from './db/client.js';
+import { getDatabase, requireSqlite } from './db/client.js';
 import { execAll, execGet, execRun } from './db/async-adapter.js';
 import { runMigrations } from './db/migrate.js';
 import { customFieldDefinitions, customPostTypes, users } from './db/schema.js';
@@ -22,7 +24,8 @@ import { startServer } from './server.js';
 import { parsePort } from './listen.js';
 import { hashPassword } from './services/auth/password.js';
 import { disableTotp } from './services/auth/totp-service.js';
-import { starterPluginFiles, starterThemeFiles } from './services/starters/starter-files.js';
+import { starterAstroThemeFiles, starterPluginFiles, starterThemeFiles } from './services/starters/starter-files.js';
+import { buildAstroTheme } from './services/themes/astro-theme-builder.js';
 import { addCustomField, registerPostType } from './services/schema/schema-service.js';
 import {
   createDatabaseBackup,
@@ -30,7 +33,7 @@ import {
   listDatabaseBackups,
   restoreDatabaseBackup,
 } from './services/db/backup-service.js';
-import { getSiteDir } from './config/paths.js';
+import { getSiteDir, PACKAGE_DIR } from './config/paths.js';
 
 function validateSlug(slug: string): string {
   const clean = slug.trim().toLowerCase();
@@ -90,7 +93,8 @@ export async function runCli(
       '  user:reset-2fa <username>                     Turn off two-factor login (lost phone)',
       '  make:model <slug> [--fields "price:number!,size:select(s|m|l)"] [--plural Products]\n                                                Create a content type (model) with fields',
       '  make:theme <slug> | make:plugin <slug>        Same as scaffold:theme / scaffold:plugin',
-      '  scaffold:theme <slug>                         Create a new theme starter',
+      '  scaffold:theme <slug> [--astro]               Create a new theme starter',
+      '  theme:build <dir> [--out <file.zip>]          Build an Astro theme into an astro-ssr ZIP',
       '  scaffold:plugin <slug>                        Create a new plugin starter',
       '  generate:types                                Generate TS types for custom post types',
     ].join('\n');
@@ -205,15 +209,76 @@ export async function runCli(
   }
 
   if (command === 'scaffold:theme') {
-    const slug = validateSlug(args[0] ?? '');
+    const isAstro = args.includes('--astro');
+    const rawSlug = args.find((a) => !a.startsWith('-')) ?? '';
+    const slug = validateSlug(rawSlug);
     const themeDir = resolve(baseDir, 'themes', slug);
     if (existsSync(themeDir)) {
       throw new Error(`Theme directory already exists: ${themeDir}`);
     }
-    mkdirSync(join(themeDir, 'assets'), { recursive: true });
-    const files = starterThemeFiles(slug);
-    for (const [file, body] of Object.entries(files)) writeFileSync(join(themeDir, file), body);
-    return `Scaffolded theme '${slug}' at ${themeDir}`;
+    const files = isAstro ? starterAstroThemeFiles(slug) : starterThemeFiles(slug);
+    for (const [file, body] of Object.entries(files)) {
+      const target = join(themeDir, file);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, body);
+    }
+    return `Scaffolded ${isAstro ? 'Astro ' : ''}theme '${slug}' at ${themeDir}`;
+  }
+
+  if (command === 'theme:build') {
+    const outIdx = args.findIndex((a) => a === '--out');
+    const outArg = outIdx >= 0 ? args[outIdx + 1] : undefined;
+    const dirArg = args.find((a, idx) => !a.startsWith('-') && idx !== outIdx + 1);
+    if (!dirArg) {
+      throw new Error('Usage: mayo theme:build <dir> [--out <file.zip>]');
+    }
+    const themeDir = resolve(dirArg);
+    const manifestPath = join(themeDir, 'theme.json');
+    if (!existsSync(manifestPath)) {
+      throw new Error(`theme.json not found in ${themeDir}`);
+    }
+    const rawManifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
+    const slug = validateSlug(String(rawManifest.slug ?? ''));
+    const outZipPath = resolve(outArg ?? `${slug}.zip`);
+
+    const tempSiteDir = mkdtempSync(join(tmpdir(), 'mayo-cli-build-'));
+    try {
+      mkdirSync(join(tempSiteDir, 'node_modules'), { recursive: true });
+      symlinkSync(
+        PACKAGE_DIR,
+        join(tempSiteDir, 'node_modules', 'mayocms'),
+        process.platform === 'win32' ? 'junction' : 'dir'
+      );
+      const build = await buildAstroTheme(themeDir, slug, { siteDir: tempSiteDir });
+      const distDir = join(build.dir, 'dist');
+      const zip = new AdmZip();
+
+      const addDir = (dir: string, prefix: string) => {
+        for (const entry of readdirSync(dir, { withFileTypes: true })) {
+          const full = join(dir, entry.name);
+          const rel = `${prefix}/${entry.name}`;
+          if (entry.isDirectory()) {
+            addDir(full, rel);
+          } else if (entry.isFile()) {
+            zip.addFile(rel, readFileSync(full));
+          }
+        }
+      };
+
+      addDir(distDir, slug);
+      const ssrManifest = {
+        ...rawManifest,
+        slug,
+        type: 'astro-ssr',
+        entry: 'server/entry.mjs',
+      };
+      zip.addFile(`${slug}/theme.json`, Buffer.from(`${JSON.stringify(ssrManifest, null, 2)}\n`, 'utf8'));
+      mkdirSync(dirname(outZipPath), { recursive: true });
+      zip.writeZip(outZipPath);
+      return `Built Astro SSR theme '${slug}' -> ${outZipPath}`;
+    } finally {
+      rmSync(tempSiteDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
   }
 
   if (command === 'scaffold:plugin') {
@@ -289,7 +354,7 @@ export async function runCli(
   }
 
   if (command === 'backup:create') {
-    const { sqlite } = getDatabase(dbPath);
+    const sqlite = requireSqlite(getDatabase(dbPath));
     const backup = await createDatabaseBackup({
       sqlite,
       backupsDir: getBackupsDir(baseDir),

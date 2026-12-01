@@ -122,19 +122,22 @@ async function formatWpPost(
     .filter((t) => t.taxonomySlug === 'post_tag')
     .map((t) => t.wpId ?? 0);
 
+  const isMembersLocked = row.visibility === 'members' && options.context !== 'edit';
   let renderedTitle = row.title;
-  let renderedContent = blocksToHtml(row.contentBlocks);
+  let renderedContent = isMembersLocked ? '' : blocksToHtml(row.contentBlocks);
   let renderedExcerpt = row.excerpt ? `<p>${escapeHtml(row.excerpt)}</p>` : '';
 
   if (row.status === 'published') {
     renderedTitle = stripAllTags(
       await pluginEngine.filters.apply('the_title', renderedTitle, { post: row })
     );
-    const filteredContent = await pluginEngine.filters.apply('the_content', renderedContent, {
-      post: row,
-    });
-    if (typeof filteredContent === 'string') {
-      renderedContent = sanitizePluginHtml(filteredContent);
+    if (!isMembersLocked) {
+      const filteredContent = await pluginEngine.filters.apply('the_content', renderedContent, {
+        post: row,
+      });
+      if (typeof filteredContent === 'string') {
+        renderedContent = sanitizePluginHtml(filteredContent);
+      }
     }
     if (row.excerpt) {
       const filteredExcerpt = stripAllTags(
@@ -161,7 +164,7 @@ async function formatWpPost(
     content:
       options.context === 'edit'
         ? { rendered: renderedContent, raw: row.contentBlocks, protected: false }
-        : { rendered: renderedContent, protected: false },
+        : { rendered: renderedContent, protected: isMembersLocked },
     excerpt:
       options.context === 'edit'
         ? { rendered: renderedExcerpt, raw: row.excerpt ?? '', protected: false }
@@ -885,7 +888,7 @@ export function wpJsonRouter(): Router {
       }
 
       const created = (await execGet(db.select().from(posts).where(eq(posts.id, id))))!;
-      syncPostToFts(sqlite, created);
+      if (sqlite) syncPostToFts(sqlite, created);
       publicRouteCache.invalidateAll();
       void pluginEngine.hooks.emit('save_post', { postId: id, postTypeSlug, title, status, isNew: true });
 
@@ -966,7 +969,7 @@ export function wpJsonRouter(): Router {
       );
 
       const updated = (await execGet(db.select().from(posts).where(eq(posts.id, id))))!;
-      syncPostToFts(sqlite, updated);
+      if (sqlite) syncPostToFts(sqlite, updated);
       publicRouteCache.invalidateAll();
       const siteUrl =
         (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'site_url'))))?.value ??
@@ -992,7 +995,7 @@ export function wpJsonRouter(): Router {
         return;
       }
       await execRun(db.delete(posts).where(eq(posts.id, id)));
-      deletePostFromFts(sqlite, id);
+      if (sqlite) deletePostFromFts(sqlite, id);
       publicRouteCache.invalidateAll();
       const siteUrl =
         (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'site_url'))))?.value ??

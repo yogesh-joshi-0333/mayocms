@@ -36,7 +36,7 @@ Mayo is designed to be the modern, pure JavaScript successor to WordPress. It pr
 | **BG-02** | **World-Class Public Web Performance** | Public pages achieve >= 95 Google Lighthouse performance, accessibility, best practices, and SEO scores. |
 | **BG-03** | **Zero Database Dependency Friction** | 100% of standard installations run on local SQLite with zero external database server setup required. |
 | **BG-04** | **Extensible Ecosystem** | Developers can create modular plugins that hook into backend APIs and inject Astro frontend components in under 50 lines of TypeScript. |
-| **BG-05** | **Security Baseline** | Zero SQL injection vulnerabilities, full XSS protection via DOMPurify, and strict CSRF/session protections out of the box. |
+| **BG-05** | **Security Baseline** | Zero SQL injection vulnerabilities, full XSS protection via Mayo allowlist sanitiser, and strict CSRF/session protections out of the box. |
 
 ---
 
@@ -106,4 +106,4 @@ Mayo is designed to be the modern, pure JavaScript successor to WordPress. It pr
 * **Node.js**: Minimum version `20.18.0 LTS`.
 * **Platform Support**: Linux (Ubuntu/Debian, Alpine Docker), macOS, Windows Server.
 * **File System**: Write access to project directory for SQLite database storage and media uploads.
-* **Networking**: Single configurable HTTP/HTTPS port (default: `3000`).
+* **Networking**: Single configurable HTTP/HTTPS port (default: `4444`).

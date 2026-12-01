@@ -16,6 +16,7 @@ import { optionalAuth, requirePermission } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import { getLocaleConfig, LOCALE_CODE_RE, setLocaleConfig } from '../services/content/i18n-service.js';
 import { getSiteDir } from '../config/paths.js';
+import { FONT_FAMILY_KEYS, isFontFamilyKey } from '../../shared/fonts.js';
 
 const UpdateSettingsSchema = z.object({
   siteTitle: z.string().trim().min(1, 'Site title is required').max(100),
@@ -25,6 +26,9 @@ const UpdateSettingsSchema = z.object({
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/, 'Primary color must be a valid hex color (e.g. #3b82f6)'),
   logoUrl: z.string().trim().max(500).optional().default(''),
+  faviconUrl: z.string().trim().max(500).optional().default(''),
+  footerText: z.string().trim().max(300, 'Footer text must be 300 characters or less').optional().default(''),
+  fontFamily: z.enum(FONT_FAMILY_KEYS).optional(),
   /** Colour of the admin's primary buttons; separate from the public site's primaryColor. */
   adminColor: z
     .string()
@@ -32,6 +36,7 @@ const UpdateSettingsSchema = z.object({
     .optional(),
   postsPerPage: z.coerce.number().int().min(1).max(100).optional(),
   blogPublic: z.boolean().optional(),
+  registrationOpen: z.boolean().optional(),
   commentsEnabled: z.boolean().optional(),
   commentModeration: z.boolean().optional(),
   permalinkStructure: z.string().trim().max(100).optional(),
@@ -79,9 +84,13 @@ export function settingsRouter(): Router {
         brandName: map.brand_name ?? map.site_title ?? 'mayo',
         primaryColor: map.primary_color ?? '#2563eb',
         logoUrl: map.logo_url ?? '',
+        faviconUrl: map.favicon_url ?? '',
+        footerText: map.footer_text ?? '',
+        fontFamily: isFontFamilyKey(map.font_family) ? map.font_family : 'system',
         adminColor: map.admin_color ?? '#111113',
         postsPerPage: Number.parseInt(map.posts_per_page ?? '10', 10) || 10,
         blogPublic: (map.blog_public ?? 'true') === 'true',
+        registrationOpen: (map.registration_open ?? 'false') === 'true',
         commentsEnabled: (map.comments_enabled ?? 'true') === 'true',
         commentModeration: (map.comment_moderation ?? 'true') === 'true',
         permalinkStructure: map.permalink_structure ?? '/:postType/:slug',
@@ -122,11 +131,15 @@ export function settingsRouter(): Router {
       ['brand_name', data.brandName, true],
       ['primary_color', data.primaryColor, true],
       ['logo_url', data.logoUrl, true],
+      ['favicon_url', data.faviconUrl, true],
+      ['footer_text', data.footerText, true],
     ];
+    if (data.fontFamily !== undefined) pairs.push(['font_family', data.fontFamily, true]);
     // Public because the sign-in page (before login) uses it too.
     if (data.adminColor !== undefined) pairs.push(['admin_color', data.adminColor, true]);
     if (data.postsPerPage !== undefined) pairs.push(['posts_per_page', String(data.postsPerPage), true]);
     if (data.blogPublic !== undefined) pairs.push(['blog_public', String(data.blogPublic), true]);
+    if (data.registrationOpen !== undefined) pairs.push(['registration_open', String(data.registrationOpen), true]);
     if (data.commentsEnabled !== undefined) pairs.push(['comments_enabled', String(data.commentsEnabled), true]);
     if (data.commentModeration !== undefined) pairs.push(['comment_moderation', String(data.commentModeration), false]);
     if (data.permalinkStructure !== undefined) pairs.push(['permalink_structure', data.permalinkStructure, true]);

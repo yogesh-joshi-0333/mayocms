@@ -11,13 +11,18 @@ import sharp from 'sharp';
 import { mediaAssets } from '../../db/schema.js';
 import { execGet, execRun } from '../../db/async-adapter.js';
 import { getEnvConfig } from '../../config/env.js';
-import { publishDueScheduledPosts } from '../content/scheduler.js';
+import { publishDueScheduledPosts, scheduleNextPublishJob } from '../content/scheduler.js';
 import { deliverWebhookJob } from '../webhooks/webhook-service.js';
 import { registerJobHandler } from './job-queue.js';
 
 export function registerBuiltinJobHandlers(): void {
-  registerJobHandler('post:publish-due', async (_payload, db) => {
+  registerJobHandler('post:publish-due', async (payload, db) => {
     await publishDueScheduledPosts(db);
+    const opts = payload as { recurring?: boolean; intervalMs?: number } | null;
+    if (opts?.recurring) {
+      const intervalMs = typeof opts.intervalMs === 'number' && opts.intervalMs >= 1000 ? opts.intervalMs : 60_000;
+      await scheduleNextPublishJob(db, intervalMs, Date.now() + intervalMs);
+    }
   });
 
   registerJobHandler('webhook:deliver', async (payload, db) => {

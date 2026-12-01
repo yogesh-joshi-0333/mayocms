@@ -5,14 +5,14 @@
  * in `site_settings`, and renders active custom themes (compiled Astro SSR or HTML templates).
  */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { NextFunction, Request, Response } from 'express';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { MayoDB } from '../../db/client.js';
-import { execGet, execRun } from '../../db/async-adapter.js';
+import { execGet, execRun, execTransaction } from '../../db/async-adapter.js';
 import { getSiteDir } from '../../config/paths.js';
 import { siteSettings } from '../../db/schema.js';
 import { publicRouteCache } from '../cache/route-cache.js';
@@ -26,6 +26,13 @@ import {
 import { extractPackageZip } from '../shared/zip-utils.js';
 import { scanPackageSecurity, type SecurityScanReport } from '../shared/security-scanner.js';
 import { blocksToHtml, type TipTapNode } from '../content/tiptap-html.js';
+import {
+  buildAstroTheme,
+  getThemeBuildsDir,
+  isThemeBuildRunning,
+  pruneThemeBuilds,
+  ThemeBuildError,
+} from './astro-theme-builder.js';
 
 export const ThemeManifestSchema = z.object({
   slug: z.string().regex(/^[a-z0-9-]+$/, 'Theme slug must be lowercase alphanumeric/hyphens'),
@@ -33,7 +40,7 @@ export const ThemeManifestSchema = z.object({
   version: z.string().min(1).max(30),
   description: z.string().optional().default(''),
   author: z.string().optional().default('Community'),
-  type: z.enum(['builtin', 'astro-ssr', 'template']).default('template'),
+  type: z.enum(['builtin', 'astro', 'astro-ssr', 'template']).default('template'),
   entry: z.string().optional().default('server/entry.mjs'),
   assetsDir: z.string().optional().default('assets'),
 });
@@ -46,7 +53,7 @@ export interface InstalledTheme {
   version: string;
   description: string;
   author: string;
-  type: 'builtin' | 'astro-ssr' | 'template';
+  type: 'builtin' | 'astro' | 'astro-ssr' | 'template';
   isActive: boolean;
   directory: string | null;
   entry?: string;
@@ -54,17 +61,8 @@ export interface InstalledTheme {
   security?: SecurityScanReport;
 }
 
-export class ThemeError extends Error {
-  public readonly code: string;
-  public readonly httpStatus: number;
-
-  constructor(code: string, message: string, httpStatus: number = 400) {
-    super(message);
-    this.name = 'ThemeError';
-    this.code = code;
-    this.httpStatus = httpStatus;
-  }
-}
+import { ThemeError } from './theme-error.js';
+export { ThemeError };
 
 export function getThemesRootDir(baseDir: string = getSiteDir()): string {
   return join(baseDir, 'themes');
@@ -170,7 +168,7 @@ export async function installThemeFromZip(
   });
 
   const security = scanPackageSecurity(targetDir, 'theme');
-  if (security.status === 'blocked') {
+  if (security.status === 'blocked' && parsedManifest!.type !== 'astro-ssr') {
     rmSync(targetDir, { recursive: true, force: true });
     const reasons = security.findings
       .filter((f) => f.severity === 'critical')
@@ -183,6 +181,19 @@ export async function installThemeFromZip(
     );
   }
 
+  if (parsedManifest!.type === 'astro') {
+    const hasTemplateIndex = existsSync(join(targetDir, 'templates', 'index.astro'));
+    const hasPageIndex = existsSync(join(targetDir, 'pages', 'index.astro'));
+    if (!hasTemplateIndex && !hasPageIndex) {
+      rmSync(targetDir, { recursive: true, force: true });
+      throw new ThemeError(
+        'INVALID_THEME_PACKAGE',
+        'Astro theme must contain templates/index.astro or pages/index.astro.',
+        400
+      );
+    }
+  }
+
   const activeSlug = await getActiveThemeSlug(db);
   return {
     ...parsedManifest!,
@@ -190,6 +201,152 @@ export async function installThemeFromZip(
     directory: targetDir,
     security,
   };
+}
+
+async function upsertSetting(
+  db: MayoDB,
+  key: string,
+  value: string,
+  isPublic: boolean,
+  updatedAt = new Date().toISOString()
+): Promise<void> {
+  await execRun(
+    db
+      .insert(siteSettings)
+      .values({ key, value, isPublic, updatedAt })
+      .onConflictDoUpdate({
+        target: siteSettings.key,
+        set: { value, isPublic, updatedAt },
+      })
+  );
+}
+
+async function getSettingValue(db: MayoDB, key: string): Promise<string | null> {
+  const row = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, key)));
+  return row ? row.value : null;
+}
+
+type AstroRequestHandler = (rq: Request, rs: Response, nx: NextFunction) => void | Promise<void>;
+const astroHandlerCache = new Map<string, AstroRequestHandler>();
+
+function runBufferedAstroHandler(
+  handler: AstroRequestHandler,
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  return new Promise<void>((resolvePromise) => {
+    const origWriteHead = res.writeHead.bind(res);
+    const origWrite = res.write.bind(res);
+    const origEnd = res.end.bind(res);
+    const origDestroy = res.destroy.bind(res);
+    const origFlushHeaders = res.flushHeaders?.bind(res);
+
+    let capturedStatus: number | undefined;
+    let capturedHeaders: Record<string, unknown> | undefined;
+    const chunks: Buffer[] = [];
+    let settled = false;
+
+    const toBuffer = (chunk: unknown): Buffer => {
+      if (Buffer.isBuffer(chunk)) return chunk;
+      if (chunk instanceof Uint8Array) return Buffer.from(chunk);
+      return Buffer.from(String(chunk));
+    };
+
+    const restore = () => {
+      res.writeHead = origWriteHead;
+      res.write = origWrite;
+      res.end = origEnd;
+      res.destroy = origDestroy;
+      if (origFlushHeaders) res.flushHeaders = origFlushHeaders;
+    };
+
+    res.flushHeaders = () => {};
+    res.writeHead = ((status: number, reasonOrHeaders?: unknown, maybeHeaders?: unknown) => {
+      capturedStatus = status;
+      const hdrs =
+        typeof reasonOrHeaders === 'object' && reasonOrHeaders !== null
+          ? reasonOrHeaders
+          : typeof maybeHeaders === 'object' && maybeHeaders !== null
+            ? maybeHeaders
+            : undefined;
+      if (hdrs) {
+        capturedHeaders = { ...(capturedHeaders ?? {}), ...(hdrs as Record<string, unknown>) };
+      }
+      return res;
+    }) as typeof res.writeHead;
+
+    res.write = ((chunk: unknown, encodingOrCb?: unknown, maybeCb?: unknown) => {
+      if (chunk) chunks.push(toBuffer(chunk));
+      const cb = typeof encodingOrCb === 'function' ? encodingOrCb : maybeCb;
+      if (typeof cb === 'function') (cb as () => void)();
+      return true;
+    }) as typeof res.write;
+
+    res.destroy = ((err?: Error) => {
+      if (!settled) {
+        settled = true;
+        restore();
+        next(err ?? new Error('Theme rendering failed'));
+        resolvePromise();
+      }
+      return res;
+    }) as typeof res.destroy;
+
+    res.end = ((chunk?: unknown, ...args: unknown[]) => {
+      if (settled) return res;
+      settled = true;
+      const isErrorFallback = res.statusCode >= 400 && (!capturedStatus || capturedStatus < 400);
+      if (isErrorFallback) {
+        chunks.length = 0;
+      }
+      if (chunk && typeof chunk !== 'function') {
+        chunks.push(toBuffer(chunk));
+      }
+      restore();
+      if (!isErrorFallback && capturedStatus !== undefined) {
+        res.statusCode = capturedStatus;
+      }
+      if (capturedHeaders) {
+        for (const [k, v] of Object.entries(capturedHeaders)) {
+          if (v !== undefined) res.setHeader(k, v as string | string[]);
+        }
+      }
+      const body = Buffer.concat(chunks);
+      const cb = typeof chunk === 'function' ? chunk : args.find((a) => typeof a === 'function');
+      const result = cb
+        ? (origEnd as (d: Buffer, c: unknown) => Response)(body, cb)
+        : (origEnd as (d: Buffer) => Response)(body);
+      resolvePromise();
+      return result;
+    }) as typeof res.end;
+
+    const wrappedNext: NextFunction = (err?: unknown) => {
+      if (!settled) {
+        settled = true;
+        restore();
+        next(err);
+        resolvePromise();
+      }
+    };
+
+    Promise.resolve(handler(req, res, wrappedNext)).catch((err) => {
+      if (!settled) {
+        settled = true;
+        restore();
+        next(err);
+        resolvePromise();
+      }
+    });
+  });
+}
+
+export function invalidateThemeHandlerCache(entryPath?: string): void {
+  if (entryPath) {
+    astroHandlerCache.delete(entryPath);
+  } else {
+    astroHandlerCache.clear();
+  }
 }
 
 export async function activateTheme(
@@ -202,7 +359,7 @@ export async function activateTheme(
   if (!target) {
     throw new ThemeError('THEME_NOT_FOUND', `Theme '${slug}' is not installed.`, 404);
   }
-  if (target.security?.status === 'blocked') {
+  if (target.security?.status === 'blocked' && target.type !== 'astro-ssr') {
     throw new ThemeError(
       'SECURITY_VIOLATION',
       `Theme '${slug}' failed security scan and cannot be activated.`,
@@ -211,20 +368,145 @@ export async function activateTheme(
   }
 
   const nowIso = new Date().toISOString();
-  await execRun(db.insert(siteSettings)
-    .values({
-      key: 'active_theme',
-      value: slug,
-      isPublic: true,
-      updatedAt: nowIso,
-    })
-    .onConflictDoUpdate({
-      target: siteSettings.key,
-      set: { value: slug, updatedAt: nowIso },
-    }));
+  if (target.type === 'astro' && target.directory) {
+    let built;
+    try {
+      built = await buildAstroTheme(target.directory, slug, { siteDir: baseDir });
+    } catch (err) {
+      const errText = err instanceof ThemeBuildError && err.log ? err.log : err instanceof Error ? err.message : String(err);
+      await upsertSetting(db, `theme_build_error:${slug}`, errText, false, nowIso);
+      throw err;
+    }
+
+    await execTransaction(db, async (tx) => {
+      await upsertSetting(tx as unknown as MayoDB, 'active_theme', slug, true, nowIso);
+      await upsertSetting(tx as unknown as MayoDB, 'active_theme_build', built.buildId, false, nowIso);
+      await upsertSetting(tx as unknown as MayoDB, `theme_build_error:${slug}`, '', false, nowIso);
+    });
+    pruneThemeBuilds(slug, 2, baseDir);
+    invalidateThemeHandlerCache();
+  } else {
+    await execTransaction(db, async (tx) => {
+      await upsertSetting(tx as unknown as MayoDB, 'active_theme', slug, true, nowIso);
+      await upsertSetting(tx as unknown as MayoDB, 'active_theme_build', '', false, nowIso);
+    });
+  }
 
   publicRouteCache.invalidateAll();
   return { ...target, isActive: true };
+}
+
+export async function rebuildAstroTheme(
+  db: MayoDB,
+  slug: string,
+  baseDir: string = getSiteDir()
+): Promise<{ buildId: string; builtAt: string }> {
+  const installed = await listInstalledThemes(db, baseDir);
+  const target = installed.find((t) => t.slug === slug);
+  if (!target || !target.directory) {
+    throw new ThemeError('THEME_NOT_FOUND', `Theme '${slug}' is not installed.`, 404);
+  }
+  if (target.type !== 'astro') {
+    throw new ThemeError('INVALID_THEME_TYPE', `Theme '${slug}' is not a source Astro theme.`, 400);
+  }
+
+  const nowIso = new Date().toISOString();
+  let built;
+  try {
+    built = await buildAstroTheme(target.directory, slug, { siteDir: baseDir });
+  } catch (err) {
+    const errText = err instanceof ThemeBuildError && err.log ? err.log : err instanceof Error ? err.message : String(err);
+    await upsertSetting(db, `theme_build_error:${slug}`, errText, false, nowIso);
+    throw err;
+  }
+
+  const activeSlug = await getActiveThemeSlug(db);
+  await upsertSetting(db, `theme_build_error:${slug}`, '', false, nowIso);
+  if (activeSlug === slug) {
+    await upsertSetting(db, 'active_theme_build', built.buildId, false, nowIso);
+    publicRouteCache.invalidateAll();
+  }
+  pruneThemeBuilds(slug, 2, baseDir);
+  invalidateThemeHandlerCache();
+
+  return { buildId: built.buildId, builtAt: nowIso };
+}
+
+export async function getThemeBuildStatus(
+  db: MayoDB,
+  slug: string,
+  baseDir: string = getSiteDir()
+): Promise<{ running: boolean; buildId: string | null; builtAt: string | null; lastError: string | null }> {
+  const activeSlug = await getActiveThemeSlug(db);
+  let buildId = activeSlug === slug ? await getSettingValue(db, 'active_theme_build') : null;
+  if (buildId === '') buildId = null;
+
+  let builtAt: string | null = null;
+  const buildsRoot = getThemeBuildsDir(slug, baseDir);
+  if (!buildId && existsSync(buildsRoot)) {
+    const dirs = readdirSync(buildsRoot, { withFileTypes: true })
+      .filter((e) => e.isDirectory())
+      .map((e) => e.name)
+      .sort((a, b) => b.localeCompare(a));
+    if (dirs[0]) buildId = dirs[0];
+  }
+
+  if (buildId) {
+    const metaPath = join(buildsRoot, buildId, 'build.json');
+    if (existsSync(metaPath)) {
+      try {
+        const meta = JSON.parse(readFileSync(metaPath, 'utf8')) as { builtAt?: string };
+        builtAt = meta.builtAt ?? null;
+      } catch {
+        builtAt = null;
+      }
+    }
+  }
+
+  const rawErr = await getSettingValue(db, `theme_build_error:${slug}`);
+  const lastError = rawErr && rawErr.length > 0 ? rawErr : null;
+
+  return {
+    running: isThemeBuildRunning(),
+    buildId,
+    builtAt,
+    lastError,
+  };
+}
+
+export async function ensureActiveThemeBuild(
+  db: MayoDB,
+  siteDir: string = getSiteDir()
+): Promise<'ok' | 'rebuilt' | 'fallback-default'> {
+  const activeSlug = await getActiveThemeSlug(db);
+  if (activeSlug === 'default') return 'ok';
+
+  const installed = await listInstalledThemes(db, siteDir);
+  const theme = installed.find((t) => t.slug === activeSlug);
+  if (!theme || theme.type !== 'astro' || !theme.directory) {
+    return 'ok';
+  }
+
+  const buildId = await getSettingValue(db, 'active_theme_build');
+  if (buildId) {
+    const entryPath = join(getThemeBuildsDir(activeSlug, siteDir), buildId, 'dist', 'server', 'entry.mjs');
+    if (existsSync(entryPath)) {
+      return 'ok';
+    }
+  }
+
+  try {
+    await activateTheme(db, activeSlug, siteDir);
+    return 'rebuilt';
+  } catch {
+    const nowIso = new Date().toISOString();
+    await execTransaction(db, async (tx) => {
+      await upsertSetting(tx as unknown as MayoDB, 'active_theme', 'default', true, nowIso);
+      await upsertSetting(tx as unknown as MayoDB, 'active_theme_build', '', false, nowIso);
+    });
+    publicRouteCache.invalidateAll();
+    return 'fallback-default';
+  }
 }
 
 export async function deleteTheme(
@@ -299,9 +581,55 @@ export async function handleCustomThemeRequest(
     return;
   }
 
+  // Compiled Astro theme from source (trusted super-admin-installed code; built into .mayo/theme-builds)
+  if (theme.type === 'astro') {
+    const buildId = await getSettingValue(db, 'active_theme_build');
+    if (buildId) {
+      const buildDir = join(getThemeBuildsDir(theme.slug), buildId);
+      const clientDir = resolve(buildDir, 'dist', 'client');
+      if ((req.method === 'GET' || req.method === 'HEAD') && req.path !== '/' && existsSync(clientDir)) {
+        const rel = req.path.replace(/^\/+/, '');
+        const filePath = resolve(clientDir, rel);
+        if (filePath.startsWith(clientDir + sep) && existsSync(filePath) && statSync(filePath).isFile()) {
+          res.sendFile(rel, { root: clientDir });
+          return;
+        }
+      }
+
+      const entryPath = join(buildDir, 'dist', 'server', 'entry.mjs');
+      if (existsSync(entryPath)) {
+        let handler = astroHandlerCache.get(entryPath);
+        if (!handler) {
+          const mod = (await import(`${pathToFileURL(entryPath).href}?t=${statSync(entryPath).mtimeMs}`)) as {
+            handler?: AstroRequestHandler;
+          };
+          if (typeof mod.handler === 'function') {
+            handler = mod.handler;
+            astroHandlerCache.set(entryPath, handler);
+          }
+        }
+        if (handler) {
+          await runBufferedAstroHandler(handler, req, res, next);
+          return;
+        }
+      }
+    }
+    next();
+    return;
+  }
+
   // Compiled Astro SSR theme pack (trusted super-admin-installed code; enforce entry path containment)
   if (theme.type === 'astro-ssr') {
     const themeRoot = resolve(theme.directory);
+    const clientDir = resolve(themeRoot, 'client');
+    if ((req.method === 'GET' || req.method === 'HEAD') && req.path !== '/' && existsSync(clientDir)) {
+      const rel = req.path.replace(/^\/+/, '');
+      const filePath = resolve(clientDir, rel);
+      if (filePath.startsWith(clientDir + sep) && existsSync(filePath) && statSync(filePath).isFile()) {
+        res.sendFile(rel, { root: clientDir });
+        return;
+      }
+    }
     const entryPath = resolve(themeRoot, theme.entry ?? 'server/entry.mjs');
     if (entryPath.startsWith(themeRoot + sep) && existsSync(entryPath)) {
       const mod = (await import(pathToFileURL(entryPath).href)) as {

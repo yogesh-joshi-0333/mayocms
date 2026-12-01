@@ -15,7 +15,7 @@ This document details the security threat model, cryptographic standards, input 
   -> Defense: Magic byte sniffing (file-type), SVG sanitization, non-executable storage path.
 
 [ Attack Vector: Stored / Reflected XSS ]
-  -> Defense: DOMPurify sanitization on TipTap blocks; strict Content Security Policy (CSP).
+  -> Defense: Mayo allowlist sanitiser sanitization on TipTap blocks; strict Content Security Policy (CSP).
 
 [ Attack Vector: SQL / ORM Injection ]
   -> Defense: Exclusively parameterized queries via Drizzle ORM; zero string concatenation.
@@ -67,15 +67,4 @@ export async function verifyPassword(hash: string, plaintext: string): Promise<b
 
 ## 4. Cross-Site Scripting (XSS) Prevention
 
-TipTap block outputs and rich text must be sanitized server-side before storage or rendering:
-
-```typescript
-import DOMPurify from 'isomorphic-dompurify';
-
-export function sanitizeHtml(dirtyHtml: string): string {
-  return DOMPurify.sanitize(dirtyHtml, {
-    ALLOWED_TAGS: ['b', 'i', 'em', 'strong', 'a', 'p', 'h1', 'h2', 'h3', 'ul', 'ol', 'li', 'blockquote', 'img'],
-    ALLOWED_ATTR: ['href', 'title', 'target', 'src', 'alt', 'width', 'height', 'loading']
-  });
-}
-```
+TipTap block outputs and rich text are sanitized server-side using Mayo's own allowlist HTML sanitiser (`packages/core/src/server/services/content/tiptap-html.ts`, which allows only safe tags such as `p`, `h1`–`h6`, `b`, `i`, `em`, `strong`, `s`, `a`, `ul`, `ol`, `li`, `blockquote`, `pre`, `code`, `img` and blocks `javascript:`/`data:` URLs).

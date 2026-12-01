@@ -1,0 +1,320 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { ArrowRightLeft, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { brandStyle } from '../ui';
+import type { SiteBrandingSettings } from '../types';
+
+interface RedirectItem {
+  id: string;
+  fromPath: string;
+  toUrl: string;
+  statusCode: 301 | 302;
+  hits: number;
+  createdAt: string;
+}
+
+interface RedirectsViewProps {
+  settings: SiteBrandingSettings;
+}
+
+export function RedirectsView({ settings }: RedirectsViewProps) {
+  const [items, setItems] = useState<RedirectItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [fromPath, setFromPath] = useState('');
+  const [toUrl, setToUrl] = useState('');
+  const [statusCode, setStatusCode] = useState<301 | 302>(301);
+  const [saving, setSaving] = useState(false);
+
+  const [editing, setEditing] = useState<RedirectItem | null>(null);
+  const [editFrom, setEditFrom] = useState('');
+  const [editTo, setEditTo] = useState('');
+  const [editCode, setEditCode] = useState<301 | 302>(301);
+
+  const loadRedirects = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/v1/redirects');
+      const json = (await res.json()) as {
+        success: boolean;
+        data?: { items: RedirectItem[] };
+        error?: { message: string };
+      };
+      if (!res.ok || !json.success || !json.data) {
+        throw new Error(json.error?.message ?? 'Failed to load redirects.');
+      }
+      setItems(json.data.items);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load redirects.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadRedirects();
+  }, [loadRedirects]);
+
+  const handleCreate = async (e: FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/v1/redirects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fromPath, toUrl, statusCode }),
+      });
+      const json = (await res.json()) as { success: boolean; error?: { message: string } };
+      if (!res.ok || !json.success) {
+        throw new Error(json.error?.message ?? 'Failed to create redirect.');
+      }
+      setFromPath('');
+      setToUrl('');
+      setStatusCode(301);
+      await loadRedirects();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to create redirect.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleUpdate = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editing) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/v1/redirects/${editing.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fromPath: editFrom, toUrl: editTo, statusCode: editCode }),
+      });
+      const json = (await res.json()) as { success: boolean; error?: { message: string } };
+      if (!res.ok || !json.success) {
+        throw new Error(json.error?.message ?? 'Failed to update redirect.');
+      }
+      setEditing(null);
+      await loadRedirects();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update redirect.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async (item: RedirectItem) => {
+    if (!window.confirm(`Delete redirect from "${item.fromPath}"?`)) return;
+    setError(null);
+    const res = await fetch(`/api/v1/redirects/${item.id}`, { method: 'DELETE' });
+    if (res.ok) {
+      await loadRedirects();
+    }
+  };
+
+  return (
+    <div className="space-y-6 max-w-4xl">
+      <div>
+        <h1 className="text-2xl font-bold text-slate-100 flex items-center gap-2">
+          <ArrowRightLeft className="w-6 h-6 text-blue-400" /> URL Redirects
+        </h1>
+        <p className="text-sm text-slate-400 mt-1">
+          Manage 301 permanent and 302 temporary redirects. Trailing slashes are matched automatically.
+        </p>
+      </div>
+
+      {error && (
+        <div className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
+          {error}
+        </div>
+      )}
+
+      <form onSubmit={(e) => void handleCreate(e)} className="rounded-3xl glass p-6 space-y-4">
+        <h2 className="text-base font-bold text-slate-100">Add Redirect</h2>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div>
+            <label htmlFor="redirect-from" className="block text-sm font-medium text-slate-200 mb-1">
+              From Path
+            </label>
+            <input
+              id="redirect-from"
+              type="text"
+              required
+              value={fromPath}
+              onChange={(e) => setFromPath(e.target.value)}
+              placeholder="/old-page"
+              className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm font-mono"
+            />
+          </div>
+          <div>
+            <label htmlFor="redirect-to" className="block text-sm font-medium text-slate-200 mb-1">
+              To URL
+            </label>
+            <input
+              id="redirect-to"
+              type="text"
+              required
+              value={toUrl}
+              onChange={(e) => setToUrl(e.target.value)}
+              placeholder="/new-page or https://..."
+              className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm font-mono"
+            />
+          </div>
+          <div>
+            <label htmlFor="redirect-status" className="block text-sm font-medium text-slate-200 mb-1">
+              Status Code
+            </label>
+            <select
+              id="redirect-status"
+              value={statusCode}
+              onChange={(e) => setStatusCode(Number(e.target.value) === 302 ? 302 : 301)}
+              className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+            >
+              <option value={301}>301 — Permanent</option>
+              <option value={302}>302 — Temporary</option>
+            </select>
+          </div>
+        </div>
+        <div className="flex justify-end">
+          <button
+            type="submit"
+            disabled={saving}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded text-sm font-semibold text-white disabled:opacity-50"
+            style={brandStyle(settings.adminColor)}
+          >
+            {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+            Add Redirect
+          </button>
+        </div>
+      </form>
+
+      <div className="rounded-3xl glass p-6 space-y-4">
+        <h2 className="text-base font-bold text-slate-100">Configured Redirects</h2>
+        {loading ? (
+          <p className="text-sm text-slate-400">Loading redirects...</p>
+        ) : items.length === 0 ? (
+          <p className="text-sm text-slate-400">No redirects configured yet.</p>
+        ) : (
+          <div className="divide-y divide-slate-800">
+            {items.map((item) => (
+              <div key={item.id} className="py-3 flex items-center justify-between gap-4">
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-mono text-sm text-slate-100">{item.fromPath}</span>
+                    <span className="text-slate-500">→</span>
+                    <span className="font-mono text-sm text-blue-400 break-all">{item.toUrl}</span>
+                  </div>
+                  <p className="text-xs text-slate-400">
+                    HTTP {item.statusCode} · {item.hits} {item.hits === 1 ? 'hit' : 'hits'}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditing(item);
+                      setEditFrom(item.fromPath);
+                      setEditTo(item.toUrl);
+                      setEditCode(item.statusCode);
+                    }}
+                    aria-label={`Edit redirect ${item.fromPath}`}
+                    className="p-1.5 rounded text-slate-300 hover:text-slate-100 hover:bg-slate-800"
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDelete(item)}
+                    aria-label={`Delete redirect ${item.fromPath}`}
+                    className="p-1.5 rounded text-red-400 hover:bg-red-500/10"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {editing && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="max-w-md w-full rounded-3xl glass-strong p-6 space-y-4">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-800">
+              <h3 className="text-lg font-bold text-slate-100">Edit Redirect</h3>
+              <button
+                type="button"
+                onClick={() => setEditing(null)}
+                aria-label="Close edit redirect"
+                className="text-slate-400 hover:text-slate-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={(e) => void handleUpdate(e)} className="space-y-4">
+              <div>
+                <label htmlFor="edit-redirect-from" className="block text-sm font-medium text-slate-200 mb-1">
+                  From Path
+                </label>
+                <input
+                  id="edit-redirect-from"
+                  type="text"
+                  required
+                  value={editFrom}
+                  onChange={(e) => setEditFrom(e.target.value)}
+                  className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm font-mono"
+                />
+              </div>
+              <div>
+                <label htmlFor="edit-redirect-to" className="block text-sm font-medium text-slate-200 mb-1">
+                  To URL
+                </label>
+                <input
+                  id="edit-redirect-to"
+                  type="text"
+                  required
+                  value={editTo}
+                  onChange={(e) => setEditTo(e.target.value)}
+                  className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm font-mono"
+                />
+              </div>
+              <div>
+                <label htmlFor="edit-redirect-code" className="block text-sm font-medium text-slate-200 mb-1">
+                  Status Code
+                </label>
+                <select
+                  id="edit-redirect-code"
+                  value={editCode}
+                  onChange={(e) => setEditCode(Number(e.target.value) === 302 ? 302 : 301)}
+                  className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+                >
+                  <option value={301}>301 — Permanent</option>
+                  <option value={302}>302 — Temporary</option>
+                </select>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditing(null)}
+                  className="px-4 py-2 rounded text-sm text-slate-300 hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-4 py-2 rounded text-sm font-semibold text-white disabled:opacity-50"
+                  style={brandStyle(settings.adminColor)}
+                >
+                  Save
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

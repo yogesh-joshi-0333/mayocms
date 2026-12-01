@@ -30,10 +30,13 @@ import { pluginEngine } from './services/plugins/plugin-engine.js';
 import { getEnvConfig } from './config/env.js';
 import { getSessionCookieName } from './services/auth/auth-service.js';
 import { getSiteDir, PACKAGE_DIR } from './config/paths.js';
+import { isSystemInstalled } from './services/installer/health-check.js';
 import { publicRouteCache } from './services/cache/route-cache.js';
 import { getDatabase } from './db/client.js';
 import { getPublishedPosts, getPublicSiteSettings } from './services/content/public-content-service.js';
-import { handleCustomThemeRequest } from './services/themes/theme-service.js';
+import { matchAndRecordRedirect } from './services/content/redirect-service.js';
+import { ensureActiveThemeBuild, handleCustomThemeRequest } from './services/themes/theme-service.js';
+import { startThemeLiveReload } from './services/themes/live-reload.js';
 import { registerBuiltinJobHandlers } from './services/jobs/builtin-jobs.js';
 import { registerWebhookEventBridge } from './services/webhooks/webhook-service.js';
 
@@ -232,6 +235,10 @@ export async function createApp(config: AppConfig): Promise<Express> {
   // Serves the built React Setup Wizard SPA (TASK-105), with fallback if unbuilt
   // ---------------------------------------------------------------------------
   app.get('/setup', (_req: Request, res: Response) => {
+    if (isSystemInstalled(getSiteDir())) {
+      res.redirect(302, '/admin');
+      return;
+    }
     const setupHtmlPath = join(adminDistDir, 'setup.html');
     if (existsSync(setupHtmlPath)) {
       res.status(200).sendFile(setupHtmlPath);
@@ -248,6 +255,17 @@ export async function createApp(config: AppConfig): Promise<Express> {
   await activateInstalledPlugins((slug, err) =>
     config.logger.error({ err, slug }, `Plugin '${slug}' failed to start; it stays marked active.`)
   );
+  if (isSystemInstalled(getSiteDir())) {
+    const baseDir = getSiteDir();
+    const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
+    const { db } = getDatabase(dbPath);
+    const outcome = await ensureActiveThemeBuild(db, baseDir);
+    if (outcome === 'rebuilt') {
+      config.logger.info('Rebuilt active Astro theme at startup');
+    } else if (outcome === 'fallback-default') {
+      config.logger.error('Active Astro theme failed to build at startup; fell back to default theme');
+    }
+  }
   // Live reload while building plugins (never in production; see startPluginDevWatcher).
   if (env.NODE_ENV === 'development') startPluginDevWatcher(config.logger);
   void pluginEngine.hooks.emit('init', { version: '0.1.0' });
@@ -263,7 +281,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
 
   app.get('/sitemap.xml', async (_req: Request, res: Response) => {
     const siteUrl = env.SITE_URL.replace(/\/+$/, '');
-    const items = await getPublishedPosts(undefined, 500);
+    const items = (await getPublishedPosts(undefined, 500)).filter((p) => p.visibility !== 'members');
     const urls = [
       `<url><loc>${siteUrl}/</loc></url>`,
       ...items.map((p) => {
@@ -298,6 +316,36 @@ export async function createApp(config: AppConfig): Promise<Express> {
   });
 
   // ---------------------------------------------------------------------------
+  // URL Redirects Middleware (before page cache & Astro SSR)
+  // ---------------------------------------------------------------------------
+  app.use(async (req: Request, res: Response, next: NextFunction) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      next();
+      return;
+    }
+    if (
+      req.path.startsWith('/_astro') ||
+      req.path.startsWith('/api/') ||
+      req.path.startsWith('/admin') ||
+      req.path.startsWith('/setup')
+    ) {
+      next();
+      return;
+    }
+    try {
+      const { db } = getDatabase();
+      const match = await matchAndRecordRedirect(db, req.path);
+      if (match) {
+        res.redirect(match.statusCode, match.toUrl);
+        return;
+      }
+    } catch {
+      // Ignore if DB is not yet initialized
+    }
+    next();
+  });
+
+  // ---------------------------------------------------------------------------
   // Astro SSR Middleware (Fall-through for public routes)
   // Mounts @astrojs/node middleware handler when built (dist/client/server/entry.mjs)
   // ---------------------------------------------------------------------------
@@ -316,9 +364,17 @@ export async function createApp(config: AppConfig): Promise<Express> {
         handler: (req: Request, res: Response, next: NextFunction) => void;
       };
 
+      if (process.env.NODE_ENV === 'development') {
+        const baseDir = getSiteDir();
+        const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
+        const { db } = getDatabase(dbPath);
+        app.locals.stopThemeLiveReload = startThemeLiveReload(app, db, config.logger);
+      }
+
       // Tier 1 In-Memory LRU Route Cache for public GET HTML pages (TASK-505)
       app.use((req: Request, res: Response, next: NextFunction) => {
-        if (req.method !== 'GET' || req.path.startsWith('/_astro')) {
+        const sessionCookie = (req.cookies as Record<string, string> | undefined)?.[getSessionCookieName()];
+        if (req.method !== 'GET' || req.path.startsWith('/_astro') || Boolean(sessionCookie)) {
           next();
           return;
         }
@@ -360,7 +416,14 @@ export async function createApp(config: AppConfig): Promise<Express> {
             chunks.push(toBuffer(chunk));
           }
           const contentType = String(res.getHeader('content-type') ?? '');
-          if (res.statusCode === 200 && contentType.includes('text/html') && chunks.length > 0) {
+          const cc = String(res.getHeader('cache-control') ?? '');
+          if (
+            res.statusCode === 200 &&
+            contentType.includes('text/html') &&
+            !cc.includes('no-store') &&
+            !cc.includes('private') &&
+            chunks.length > 0
+          ) {
             publicRouteCache.set(cacheKey, {
               html: Buffer.concat(chunks).toString('utf8'),
               statusCode: 200,

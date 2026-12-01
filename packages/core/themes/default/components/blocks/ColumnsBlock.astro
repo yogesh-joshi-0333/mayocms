@@ -1,0 +1,20 @@
+---
+interface Props {
+  columns?: number;
+  items?: string[];
+}
+
+const { columns = 2, items = [] } = Astro.props;
+const colCount = columns === 3 ? 3 : 2;
+const safeItems = Array.isArray(items) ? items.slice(0, colCount) : [];
+---
+
+<div
+  style={`display: grid; grid-template-columns: repeat(${colCount}, minmax(0, 1fr)); gap: 1rem; margin: 1.25rem 0;`}
+>
+  {safeItems.map((text) => (
+    <div style="padding: 1rem; border-radius: 10px; background: #f8fafc; border: 1px solid #e2e8f0; color: #334155; font-size: 0.96rem;">
+      {text}
+    </div>
+  ))}
+</div>

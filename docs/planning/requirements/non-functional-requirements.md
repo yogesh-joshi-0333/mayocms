@@ -47,7 +47,7 @@ This document outlines all non-functional requirements (NFRs) for Mayo. Each spe
 ## 4. Security & Compliance (NFR-SEC)
 
 * **NFR-SEC-001: Zero Direct SQL Injection**: All queries must pass through Drizzle ORM parameterized prepared statements. Raw concatenated SQL strings are strictly prohibited.
-* **NFR-SEC-002: Zero Stored XSS**: All user-authored HTML and TipTap block outputs must be sanitized using DOMPurify before being stored or rendered to public visitors.
+* **NFR-SEC-002: Zero Stored XSS**: All user-authored HTML and TipTap block outputs must be sanitized using Mayo allowlist sanitiser before being stored or rendered to public visitors.
 * **NFR-SEC-003: Authentication & Password Security**:
   * Passwords hashed using Argon2id with recommended OWASP parameters (minimum memory 64MB, iterations 3, parallelism 1).
   * Rate limiting enforced on `/api/v1/auth/login`: Maximum 5 failed attempts per IP address per 15-minute window before triggering a 15-minute lockout.

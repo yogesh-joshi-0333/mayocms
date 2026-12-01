@@ -18,6 +18,12 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
   const [selected, setSelected] = useState<MediaAsset | null>(null);
   const [altDraft, setAltDraft] = useState('');
   const [savingAlt, setSavingAlt] = useState(false);
+  const [focalDraft, setFocalDraft] = useState<{ x: number; y: number }>({ x: 0.5, y: 0.5 });
+  const [cropRatio, setCropRatio] = useState<'free' | '1:1' | '4:3' | '16:9'>('1:1');
+  const [cropping, setCropping] = useState(false);
+  const [bulkIds, setBulkIds] = useState<string[]>([]);
+  const [bulkAlt, setBulkAlt] = useState('');
+  const [bulkBusy, setBulkBusy] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadMedia = useCallback(async () => {
@@ -115,7 +121,107 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
     const res = await fetch(`/api/v1/media/${id}`, { method: 'DELETE' });
     if (res.ok) {
       if (selected?.id === id) setSelected(null);
+      setBulkIds((prev) => prev.filter((x) => x !== id));
       await loadMedia();
+    }
+  };
+
+  const handleSaveFocalPoint = async (fp: { x: number; y: number }) => {
+    if (!selected) return;
+    setFocalDraft(fp);
+    const res = await fetch(`/api/v1/media/${selected.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ focalPoint: fp }),
+    });
+    const json = (await res.json()) as { success: boolean; data?: { asset: MediaAsset } };
+    if (res.ok && json.success && json.data) {
+      setSelected(json.data.asset);
+      await loadMedia();
+    }
+  };
+
+  const handleCropCopy = async () => {
+    if (!selected) return;
+    setCropping(true);
+    setError(null);
+    try {
+      const w = selected.width ?? 100;
+      const h = selected.height ?? 100;
+      let width = 0.8;
+      let height = 0.8;
+      if (cropRatio !== 'free') {
+        const [rw, rh] = cropRatio.split(':').map(Number);
+        const targetAspect = (rw ?? 1) / (rh ?? 1);
+        const imgAspect = w / h;
+        if (imgAspect > targetAspect) {
+          height = 0.9;
+          width = Math.min(1, (height * h * targetAspect) / w);
+        } else {
+          width = 0.9;
+          height = Math.min(1, (width * w) / (h * targetAspect));
+        }
+      }
+      const x = Math.max(0, Math.min(1 - width, focalDraft.x - width / 2));
+      const y = Math.max(0, Math.min(1 - height, focalDraft.y - height / 2));
+      const res = await fetch(`/api/v1/media/${selected.id}/crop`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ x, y, width, height }),
+      });
+      const json = (await res.json()) as {
+        success: boolean;
+        data?: { asset: MediaAsset };
+        error?: { message: string };
+      };
+      if (!res.ok || !json.success || !json.data) {
+        throw new Error(json.error?.message ?? 'Crop failed.');
+      }
+      setSelected(json.data.asset);
+      setAltDraft(json.data.asset.altText ?? '');
+      await loadMedia();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to crop image.');
+    } finally {
+      setCropping(false);
+    }
+  };
+
+  const handleBulkAlt = async () => {
+    if (bulkIds.length === 0) return;
+    setBulkBusy(true);
+    try {
+      const res = await fetch('/api/v1/media/bulk-alt', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: bulkIds, altText: bulkAlt }),
+      });
+      if (res.ok) {
+        setBulkAlt('');
+        await loadMedia();
+      }
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (bulkIds.length === 0) return;
+    if (!window.confirm(`Delete ${bulkIds.length} selected media assets?`)) return;
+    setBulkBusy(true);
+    try {
+      const res = await fetch('/api/v1/media/bulk-delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: bulkIds }),
+      });
+      if (res.ok) {
+        if (selected && bulkIds.includes(selected.id)) setSelected(null);
+        setBulkIds([]);
+        await loadMedia();
+      }
+    } finally {
+      setBulkBusy(false);
     }
   };
 
@@ -184,41 +290,85 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
               {items.map((asset) => {
                 const isSelected = selected?.id === asset.id;
+                const isBulk = bulkIds.includes(asset.id);
                 const thumbSrc = asset.variants.thumbnail ?? asset.url;
                 return (
-                  <button
-                    key={asset.id}
-                    type="button"
-                    onClick={() => {
-                      setSelected(asset);
-                      setAltDraft(asset.altText ?? '');
-                    }}
-                    className={`group relative aspect-square rounded-md overflow-hidden border text-left transition bg-slate-900 ${
-                      isSelected
-                        ? 'border-blue-500 ring-2 ring-blue-500/40'
-                        : 'border-slate-800 hover:border-slate-600'
-                    }`}
-                  >
-                    {asset.mimeType.startsWith('image/') ? (
-                      <img
-                        src={thumbSrc}
-                        alt={asset.altText ?? asset.originalName}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex flex-col items-center justify-center p-2 text-xs text-slate-400">
-                        <span>PDF</span>
-                        <span className="truncate w-full text-center mt-1">{asset.originalName}</span>
-                      </div>
-                    )}
-                    {isSelected && (
-                      <span className="absolute top-2 right-2 w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center">
-                        <Check className="w-3 h-3" />
-                      </span>
-                    )}
-                  </button>
+                  <div key={asset.id} className="relative">
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${asset.originalName} for bulk actions`}
+                      checked={isBulk}
+                      onChange={(e) => {
+                        setBulkIds((prev) =>
+                          e.target.checked ? [...prev, asset.id] : prev.filter((id) => id !== asset.id)
+                        );
+                      }}
+                      className="absolute top-2 left-2 z-10 h-4 w-4 rounded border-slate-600 bg-slate-900"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelected(asset);
+                        setAltDraft(asset.altText ?? '');
+                        setFocalDraft(asset.focalPoint ?? { x: 0.5, y: 0.5 });
+                      }}
+                      className={`group relative w-full aspect-square rounded-md overflow-hidden border text-left transition bg-slate-900 ${
+                        isSelected
+                          ? 'border-blue-500 ring-2 ring-blue-500/40'
+                          : 'border-slate-800 hover:border-slate-600'
+                      }`}
+                    >
+                      {asset.mimeType.startsWith('image/') ? (
+                        <img
+                          src={thumbSrc}
+                          alt={asset.altText ?? asset.originalName}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex flex-col items-center justify-center p-2 text-xs text-slate-400">
+                          <span>PDF</span>
+                          <span className="truncate w-full text-center mt-1">{asset.originalName}</span>
+                        </div>
+                      )}
+                      {isSelected && (
+                        <span className="absolute top-2 right-2 w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center">
+                          <Check className="w-3 h-3" />
+                        </span>
+                      )}
+                    </button>
+                  </div>
                 );
               })}
+            </div>
+          )}
+
+          {bulkIds.length > 0 && (
+            <div className="rounded-2xl glass p-3 flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold text-slate-200">{bulkIds.length} selected</span>
+              <input
+                type="text"
+                aria-label="Bulk alt text"
+                value={bulkAlt}
+                onChange={(e) => setBulkAlt(e.target.value)}
+                placeholder="Bulk ALT text..."
+                className="flex-1 min-w-[140px] px-2.5 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs"
+              />
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={() => void handleBulkAlt()}
+                className="px-3 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-100"
+              >
+                Apply ALT
+              </button>
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={() => void handleBulkDelete()}
+                className="px-3 py-1 rounded bg-red-600/20 hover:bg-red-600/30 text-xs text-red-300"
+              >
+                Delete Selected
+              </button>
             </div>
           )}
         </div>
@@ -242,11 +392,53 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
               </div>
 
               {selected.mimeType.startsWith('image/') && (
-                <img
-                  src={selected.variants.medium ?? selected.url}
-                  alt={selected.altText ?? selected.originalName}
-                  className="w-full rounded border border-slate-800 max-h-48 object-contain bg-slate-950"
-                />
+                <div className="space-y-2">
+                  <div
+                    className="relative w-full rounded border border-slate-800 bg-slate-950 overflow-hidden cursor-crosshair"
+                    onClick={(e) => {
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const x = Math.max(0, Math.min(1, Number(((e.clientX - rect.left) / rect.width).toFixed(3))));
+                      const y = Math.max(0, Math.min(1, Number(((e.clientY - rect.top) / rect.height).toFixed(3))));
+                      void handleSaveFocalPoint({ x, y });
+                    }}
+                    title="Click to set focal point"
+                  >
+                    <img
+                      src={selected.variants.medium ?? selected.url}
+                      alt={selected.altText ?? selected.originalName}
+                      className="w-full max-h-48 object-contain block"
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="absolute w-3.5 h-3.5 -ml-1.5 -mt-1.5 rounded-full border-2 border-white bg-blue-500/80 pointer-events-none"
+                      style={{ left: `${focalDraft.x * 100}%`, top: `${focalDraft.y * 100}%` }}
+                    />
+                  </div>
+                  <p className="text-[11px] text-slate-400">
+                    Click image to set focal point ({Math.round(focalDraft.x * 100)}%, {Math.round(focalDraft.y * 100)}%)
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <select
+                      aria-label="Crop aspect ratio"
+                      value={cropRatio}
+                      onChange={(e) => setCropRatio(e.target.value as 'free' | '1:1' | '4:3' | '16:9')}
+                      className="px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs"
+                    >
+                      <option value="free">Free</option>
+                      <option value="1:1">1:1</option>
+                      <option value="4:3">4:3</option>
+                      <option value="16:9">16:9</option>
+                    </select>
+                    <button
+                      type="button"
+                      disabled={cropping}
+                      onClick={() => void handleCropCopy()}
+                      className="flex-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-100 disabled:opacity-50"
+                    >
+                      {cropping ? 'Cropping...' : 'Save Cropped Copy'}
+                    </button>
+                  </div>
+                </div>
               )}
 
               <div className="text-xs text-slate-400 space-y-1">

@@ -123,15 +123,27 @@ describe('item 13: health and update check', () => {
     expect(body.data.jobs).toMatchObject({ pending: expect.any(Number), failed: expect.any(Number), dead: expect.any(Number) });
   });
 
-  it('update check: newer version, not published yet, and admin-only route', async () => {
+  it('update check: newer version, not published yet, 24h cache, and admin-only route', async () => {
+    let hits = 0;
     const registry = createServer((req, res) => {
+      hits += 1;
       if (req.url === '/newer') return void res.end(JSON.stringify({ version: '99.0.0' }));
       res.statusCode = 404;
       res.end('{}');
     });
     const port = await listenFree(registry);
     try {
-      expect(await checkForUpdate(`http://127.0.0.1:${port}/newer`)).toMatchObject({ latest: '99.0.0', updateAvailable: true });
+      const first = await checkForUpdate(`http://127.0.0.1:${port}/newer`);
+      expect(first).toMatchObject({
+        latest: '99.0.0',
+        updateAvailable: true,
+        changelogUrl: expect.stringContaining('CHANGELOG.md'),
+      });
+      // Second call within 24h uses the cache and does not hit the registry again.
+      const second = await checkForUpdate(`http://127.0.0.1:${port}/newer`);
+      expect(second.latest).toBe('99.0.0');
+      expect(hits).toBe(1);
+
       const missing = await checkForUpdate(`http://127.0.0.1:${port}/missing`);
       expect(missing).toMatchObject({ latest: null, updateAvailable: false });
       expect(missing.note).toContain('not published');

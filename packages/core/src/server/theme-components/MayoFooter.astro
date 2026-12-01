@@ -1,0 +1,9 @@
+---
+import { applyThemeFilter } from 'mayocms/theme';
+
+const wpFooterHtml = await applyThemeFilter('wp_footer', '', {
+  path: Astro.url.pathname,
+});
+---
+
+{wpFooterHtml && <Fragment set:html={wpFooterHtml} />}

@@ -159,10 +159,12 @@ export const pgPosts = pgTable(
       .notNull()
       .references(() => pgUsers.id, { onDelete: 'restrict' }),
     status: text('status').notNull().default('draft'),
+    visibility: text('visibility').notNull().default('public'),
     isSticky: boolean('is_sticky').notNull().default(false),
     publishedAt: text('published_at'),
     seoTitle: text('seo_title'),
     seoDescription: text('seo_description'),
+    ogImage: text('og_image'),
     parentId: text('parent_id'),
     locale: text('locale').notNull().default('en'),
     translationGroupId: text('translation_group_id'),
@@ -373,6 +375,7 @@ export const pgPasswordResetTokens = pgTable(
       .notNull()
       .references(() => pgUsers.id, { onDelete: 'cascade' }),
     tokenHash: text('token_hash').notNull().unique(),
+    purpose: text('purpose').notNull().default('password_reset'),
     expiresAt: text('expires_at').notNull(),
     usedAt: text('used_at'),
     createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
@@ -387,5 +390,14 @@ export const pgUserTotp = pgTable('user_totp', {
   secret: text('secret').notNull(),
   enabled: boolean('enabled').notNull().default(false),
   lastUsedStep: integer('last_used_step').notNull().default(0),
+  createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const pgRedirects = pgTable('redirects', {
+  id: text('id').primaryKey(),
+  fromPath: text('from_path').notNull().unique(),
+  toUrl: text('to_url').notNull(),
+  statusCode: integer('status_code').notNull().default(301),
+  hits: integer('hits').notNull().default(0),
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
 });

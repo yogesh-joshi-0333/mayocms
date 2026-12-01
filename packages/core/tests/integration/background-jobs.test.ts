@@ -18,6 +18,7 @@ import {
   processNextJob,
   registerJobHandler,
 } from '../../src/server/services/jobs/job-queue.js';
+import { startPostScheduler } from '../../src/server/services/content/scheduler.js';
 
 function extractCookie(setCookieHeader: string | null): string {
   if (!setCookieHeader) return '';
@@ -200,5 +201,37 @@ describe('Feature 2: Background Job Infrastructure', () => {
 
     const jobsList = await listJobs(db, { type: 'test:flaky' });
     expect(jobsList[0]?.status).toBe('completed');
+  });
+
+  it('B10: startPostScheduler schedules a recurring post:publish-due job that publishes due posts', async () => {
+    const { db } = getDatabase(dbPath);
+    const pastIso = new Date(Date.now() - 60_000).toISOString();
+    const res = await fetch(`${baseUrl}/api/v1/content/post`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({
+        title: 'Recurring Queue Post',
+        slug: 'recurring-queue-post',
+        status: 'scheduled',
+        publishedAt: pastIso,
+        contentBlocks: [],
+      }),
+    });
+    expect(res.status).toBe(201);
+    const created = (await res.json()) as { data: { post: { id: string } } };
+
+    const stop = startPostScheduler(60_000);
+    await new Promise((r) => setTimeout(r, 50));
+    stop();
+
+    const processed = await drainJobQueue(db);
+    expect(processed).toBeGreaterThanOrEqual(1);
+
+    const postRow = db.select().from(posts).where(eq(posts.id, created.data.post.id)).get();
+    expect(postRow?.status).toBe('published');
+
+    // Next recurring job should be queued as pending for the future
+    const pendingJobs = await listJobs(db, { type: 'post:publish-due', status: 'pending' });
+    expect(pendingJobs.length).toBe(1);
   });
 });

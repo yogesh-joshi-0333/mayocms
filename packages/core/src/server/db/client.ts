@@ -125,3 +125,11 @@ export function closeDatabase(): void {
   }
   store[SINGLETON_KEY] = null;
 }
+
+/** SQLite-only features (backups, FTS5 index, raw tools) need the raw handle; fail clearly on PostgreSQL. */
+export function requireSqlite(connection: DatabaseConnection): Database.Database {
+  if (!connection.sqlite) {
+    throw new Error(`This feature needs SQLite; the active database is ${connection.dialect}.`);
+  }
+  return connection.sqlite;
+}

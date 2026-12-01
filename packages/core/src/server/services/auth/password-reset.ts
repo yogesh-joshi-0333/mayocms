@@ -143,7 +143,7 @@ export async function confirmPasswordReset(
   const row = await execGet(
     db.select().from(passwordResetTokens).where(eq(passwordResetTokens.tokenHash, hashToken(token)))
   );
-  if (!row || row.usedAt || new Date(row.expiresAt).getTime() <= now.getTime()) {
+  if (!row || row.purpose !== 'password_reset' || row.usedAt || new Date(row.expiresAt).getTime() <= now.getTime()) {
     throw new AuthError('INVALID_RESET_TOKEN', 'This password reset link is invalid or has expired.', 400);
   }
 
@@ -165,6 +165,74 @@ export async function confirmPasswordReset(
       tx.update(users).set({ status: 'active' }).where(and(eq(users.id, row.userId), eq(users.status, 'pending')))
     );
     await execRun(tx.delete(sessions).where(eq(sessions.userId, row.userId)));
+  });
+  return { userId: row.userId };
+}
+
+export async function sendEmailVerification(
+  db: MayoDB,
+  user: { id: string; email: string; displayName: string },
+  options: { siteUrl: string; siteName?: string; now?: Date }
+): Promise<{ emailed: boolean; link: string }> {
+  const now = options.now ?? new Date();
+  const token = randomBytes(32).toString('base64url');
+  await execTransaction(db, async (tx) => {
+    await execRun(
+      tx
+        .delete(passwordResetTokens)
+        .where(and(eq(passwordResetTokens.userId, user.id), eq(passwordResetTokens.purpose, 'email_verification'), isNull(passwordResetTokens.usedAt)))
+    );
+    await execRun(
+      tx.insert(passwordResetTokens).values({
+        id: randomUUID(),
+        userId: user.id,
+        tokenHash: hashToken(token),
+        purpose: 'email_verification',
+        expiresAt: new Date(now.getTime() + INVITE_TOKEN_TTL_MS).toISOString(),
+      })
+    );
+  });
+
+  const link = `${options.siteUrl.replace(/\/+$/, '')}/login?verify=1&token=${encodeURIComponent(token)}`;
+  const site = options.siteName ?? 'Mayo';
+  const result = await sendMail({
+    to: user.email,
+    subject: `Verify your email for ${site}`,
+    text: [
+      `Hi ${user.displayName},`,
+      '',
+      `Thanks for signing up on ${site}.`,
+      'Open this link to verify your email address and activate your account:',
+      '',
+      link,
+    ].join('\n'),
+  }).catch(() => ({ sent: false }));
+  return { emailed: result.sent, link };
+}
+
+export async function verifyEmailToken(
+  db: MayoDB,
+  token: string,
+  now: Date = new Date()
+): Promise<{ userId: string }> {
+  const row = await execGet(
+    db.select().from(passwordResetTokens).where(eq(passwordResetTokens.tokenHash, hashToken(token)))
+  );
+  if (!row || row.purpose !== 'email_verification' || row.usedAt || new Date(row.expiresAt).getTime() <= now.getTime()) {
+    throw new AuthError('INVALID_VERIFICATION_TOKEN', 'This verification link is invalid or has expired.', 400);
+  }
+
+  await execTransaction(db, async (tx) => {
+    const fresh = await execGet(tx.select().from(passwordResetTokens).where(eq(passwordResetTokens.id, row.id)));
+    if (!fresh || fresh.usedAt) {
+      throw new AuthError('INVALID_VERIFICATION_TOKEN', 'This verification link is invalid or has expired.', 400);
+    }
+    await execRun(
+      tx.update(passwordResetTokens).set({ usedAt: now.toISOString() }).where(eq(passwordResetTokens.id, row.id))
+    );
+    await execRun(
+      tx.update(users).set({ status: 'active', updatedAt: now.toISOString() }).where(and(eq(users.id, row.userId), eq(users.status, 'pending')))
+    );
   });
   return { userId: row.userId };
 }

@@ -15,6 +15,7 @@ import {
   comments,
   customFieldDefinitions,
   customPostTypes,
+  mediaAssets,
   menus,
   postCustomFields,
   posts,
@@ -25,6 +26,7 @@ import {
 } from '../../db/schema.js';
 import { deserializeFieldValue } from '../schema/field-validator.js';
 import { getSiteDir } from '../../config/paths.js';
+import { isFontFamilyKey, type FontFamilyKey } from '../../../shared/fonts.js';
 
 export interface PublicSiteSettings {
   siteTitle: string;
@@ -32,6 +34,11 @@ export interface PublicSiteSettings {
   brandName: string;
   primaryColor: string;
   logoUrl: string;
+  faviconUrl: string;
+  footerText: string;
+  fontFamily: FontFamilyKey;
+  commentsEnabled: boolean;
+  registrationOpen: boolean;
 }
 
 export interface PublicNavLink {
@@ -94,6 +101,9 @@ export interface PublicPostDTO {
   updatedAt: string;
   seoTitle: string | null;
   seoDescription: string | null;
+  ogImage?: string | null;
+  visibility?: 'public' | 'members';
+  featuredImageUrl?: string | null;
   customFields: Record<string, unknown>;
 }
 
@@ -122,6 +132,11 @@ export async function getPublicSiteSettings(): Promise<PublicSiteSettings> {
     brandName: map.brand_name ?? map.site_title ?? 'mayo',
     primaryColor: map.primary_color ?? '#2563eb',
     logoUrl: map.logo_url ?? '',
+    faviconUrl: map.favicon_url ?? '',
+    footerText: map.footer_text ?? '',
+    fontFamily: isFontFamilyKey(map.font_family) ? map.font_family : 'system',
+    commentsEnabled: (map.comments_enabled ?? 'true') === 'true',
+    registrationOpen: (map.registration_open ?? 'false') === 'true',
   };
 }
 
@@ -207,6 +222,8 @@ export async function getPublishedPostsByTerm(
         updatedAt: posts.updatedAt,
         seoTitle: posts.seoTitle,
         seoDescription: posts.seoDescription,
+        ogImage: posts.ogImage,
+        visibility: posts.visibility,
         authorName: users.displayName,
       })
       .from(postTerms)
@@ -229,6 +246,7 @@ export async function getPublishedPostsByTerm(
       updatedAt: r.updatedAt,
       seoTitle: r.seoTitle,
       seoDescription: r.seoDescription,
+      visibility: (r.visibility === 'members' ? 'members' : 'public') as 'public' | 'members',
       customFields: await hydratePostCustomFields(r.id, r.postTypeSlug),
     }))
   );
@@ -242,9 +260,12 @@ export async function getPublishedPostsByTerm(
 export async function searchPublishedPosts(query: string): Promise<PublicPostDTO[]> {
   const q = query.trim();
   if (!q) return [];
-  const { db, sqlite } = getDatabase(getDbPath());
+  const connection = getDatabase(getDbPath());
+  const { db } = connection;
 
-  const ftsHits = searchPublishedFts(sqlite, q, 30);
+  const ftsHits = connection.sqlite
+    ? searchPublishedFts(connection.sqlite, q, 30)
+    : await connection.postgres!.searchPostsTsvector(q, 30);
   if (ftsHits.length > 0) {
     const hitIds = ftsHits.map((h) => h.id);
     const rows = await execAll(
@@ -264,7 +285,7 @@ export async function searchPublishedPosts(query: string): Promise<PublicPostDTO
         })
         .from(posts)
         .innerJoin(users, eq(posts.authorId, users.id))
-        .where(and(eq(posts.status, 'published'), inArray(posts.id, hitIds)))
+        .where(and(eq(posts.status, 'published'), eq(posts.visibility, 'public'), inArray(posts.id, hitIds)))
     );
 
     const byId = new Map(rows.map((r) => [r.id, r]));
@@ -302,6 +323,8 @@ export async function searchPublishedPosts(query: string): Promise<PublicPostDTO
         updatedAt: posts.updatedAt,
         seoTitle: posts.seoTitle,
         seoDescription: posts.seoDescription,
+        ogImage: posts.ogImage,
+        visibility: posts.visibility,
         authorName: users.displayName,
       })
       .from(posts)
@@ -309,6 +332,7 @@ export async function searchPublishedPosts(query: string): Promise<PublicPostDTO
       .where(
         and(
           eq(posts.status, 'published'),
+          eq(posts.visibility, 'public'),
           or(like(posts.title, pattern), like(posts.excerpt, pattern), like(posts.contentBlocks, pattern))
         )
       )
@@ -329,6 +353,7 @@ export async function searchPublishedPosts(query: string): Promise<PublicPostDTO
       updatedAt: r.updatedAt,
       seoTitle: r.seoTitle,
       seoDescription: r.seoDescription,
+      visibility: (r.visibility === 'members' ? 'members' : 'public') as 'public' | 'members',
       customFields: await hydratePostCustomFields(r.id, r.postTypeSlug),
     }))
   );
@@ -421,6 +446,8 @@ export async function getPublishedPosts(
         updatedAt: posts.updatedAt,
         seoTitle: posts.seoTitle,
         seoDescription: posts.seoDescription,
+        ogImage: posts.ogImage,
+        visibility: posts.visibility,
         authorName: users.displayName,
       })
       .from(posts)
@@ -443,6 +470,7 @@ export async function getPublishedPosts(
       updatedAt: r.updatedAt,
       seoTitle: r.seoTitle,
       seoDescription: r.seoDescription,
+      visibility: (r.visibility === 'members' ? 'members' : 'public') as 'public' | 'members',
       customFields: await hydratePostCustomFields(r.id, r.postTypeSlug),
     }))
   );
@@ -463,10 +491,14 @@ async function loadPostDTO(where: SQL | undefined): Promise<PublicPostDTO | null
         updatedAt: posts.updatedAt,
         seoTitle: posts.seoTitle,
         seoDescription: posts.seoDescription,
+        ogImage: posts.ogImage,
+        visibility: posts.visibility,
+        featuredImageFileName: mediaAssets.fileName,
         authorName: users.displayName,
       })
       .from(posts)
       .innerJoin(users, eq(posts.authorId, users.id))
+      .leftJoin(mediaAssets, eq(posts.featuredImageId, mediaAssets.id))
       .where(where)
   );
 
@@ -484,6 +516,9 @@ async function loadPostDTO(where: SQL | undefined): Promise<PublicPostDTO | null
     updatedAt: row.updatedAt,
     seoTitle: row.seoTitle,
     seoDescription: row.seoDescription,
+    ogImage: row.ogImage ?? null,
+    visibility: (row.visibility === 'members' ? 'members' : 'public') as 'public' | 'members',
+    featuredImageUrl: row.featuredImageFileName ? `/uploads/${row.featuredImageFileName}` : null,
     customFields: await hydratePostCustomFields(row.id, row.postTypeSlug),
   };
 }

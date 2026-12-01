@@ -8,7 +8,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { posix } from 'node:path';
-import { desc, eq, like, or, sql, type SQL } from 'drizzle-orm';
+import { desc, eq, inArray, like, or, sql, type SQL } from 'drizzle-orm';
 import sharp from 'sharp';
 import type { MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
@@ -22,12 +22,18 @@ export type AllowedMimeType =
   | 'image/gif'
   | 'application/pdf';
 
+export interface MediaFocalPoint {
+  x: number;
+  y: number;
+}
+
 export interface MediaAssetVariants {
   thumbnail?: string;
   medium?: string;
   large?: string;
   /** The file as uploaded (images only), kept for re-processing and downloads. */
   original?: string;
+  focalPoint?: MediaFocalPoint | null;
 }
 
 export interface MediaAssetDTO {
@@ -41,6 +47,7 @@ export interface MediaAssetDTO {
   altText: string | null;
   url: string;
   variants: MediaAssetVariants;
+  focalPoint?: MediaFocalPoint | null;
   uploadedBy: string;
   createdAt: string;
 }
@@ -124,6 +131,7 @@ function toMediaDTO(row: typeof mediaAssets.$inferSelect): MediaAssetDTO {
     altText: row.altText,
     url: `/uploads/${row.fileName}`,
     variants,
+    focalPoint: variants.focalPoint ?? null,
     uploadedBy: row.uploadedBy,
     createdAt: row.createdAt,
   };
@@ -314,14 +322,149 @@ export async function updateMediaAltText(
   id: string,
   altText: string
 ): Promise<MediaAssetDTO> {
+  return updateMediaMetadata(db, id, { altText });
+}
+
+export async function updateMediaMetadata(
+  db: MayoDB,
+  id: string,
+  patch: { altText?: string; focalPoint?: MediaFocalPoint | null }
+): Promise<MediaAssetDTO> {
   const existing = await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, id)));
   if (!existing) {
     throw new MediaError('MEDIA_NOT_FOUND', 'Media asset not found.', 404);
   }
 
-  await execRun(db.update(mediaAssets).set({ altText }).where(eq(mediaAssets.id, id)));
+  let variants: MediaAssetVariants = {};
+  if (existing.variantsJson) {
+    try {
+      variants = JSON.parse(existing.variantsJson) as MediaAssetVariants;
+    } catch {
+      variants = {};
+    }
+  }
+  if (patch.focalPoint !== undefined) {
+    variants.focalPoint = patch.focalPoint;
+  }
+
+  await execRun(
+    db
+      .update(mediaAssets)
+      .set({
+        ...(patch.altText !== undefined ? { altText: patch.altText } : {}),
+        ...(patch.focalPoint !== undefined ? { variantsJson: JSON.stringify(variants) } : {}),
+      })
+      .where(eq(mediaAssets.id, id))
+  );
   const updated = (await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, id))))!;
   return toMediaDTO(updated);
+}
+
+export async function cropMediaAsset(
+  db: MayoDB,
+  id: string,
+  crop: { x: number; y: number; width: number; height: number },
+  uploadedBy: string,
+  uploadsDir: string,
+  storage: StorageProvider = getStorageProvider(uploadsDir)
+): Promise<MediaAssetDTO> {
+  const existing = await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, id)));
+  if (!existing) {
+    throw new MediaError('MEDIA_NOT_FOUND', 'Media asset not found.', 404);
+  }
+  if (!existing.mimeType.startsWith('image/')) {
+    throw new MediaError('INVALID_MEDIA_TYPE', 'Only image assets can be cropped.', 400);
+  }
+  if (!storage.getObject) {
+    throw new MediaError('STORAGE_UNSUPPORTED', 'Storage provider does not support reading objects for crop.', 501);
+  }
+
+  const variants = existing.variantsJson ? (JSON.parse(existing.variantsJson) as MediaAssetVariants) : {};
+  const dir = posix.dirname(existing.fileName);
+  const sourceKey = variants.original
+    ? `${dir}/${posix.basename(new URL(variants.original, 'http://local').pathname)}`
+    : existing.fileName;
+
+  const sourceBuffer = await storage.getObject(sourceKey);
+  const meta = await sharp(sourceBuffer, { limitInputPixels: 40_000_000 }).rotate().metadata();
+  const imgW = meta.width ?? existing.width ?? 0;
+  const imgH = meta.height ?? existing.height ?? 0;
+  if (imgW <= 0 || imgH <= 0) {
+    throw new MediaError('INVALID_IMAGE', 'Could not determine source image dimensions.', 400);
+  }
+
+  const left = Math.max(0, Math.min(imgW - 1, Math.round(crop.x * imgW)));
+  const top = Math.max(0, Math.min(imgH - 1, Math.round(crop.y * imgH)));
+  const width = Math.max(1, Math.min(imgW - left, Math.round(crop.width * imgW)));
+  const height = Math.max(1, Math.min(imgH - top, Math.round(crop.height * imgH)));
+
+  const croppedPng = await sharp(sourceBuffer, { limitInputPixels: 40_000_000 })
+    .rotate()
+    .extract({ left, top, width, height })
+    .png()
+    .toBuffer();
+
+  const baseName = existing.originalName.replace(/\.[^.]+$/, '') || 'image';
+  return processAndStoreMedia(db, {
+    buffer: croppedPng,
+    originalName: `${baseName}-crop.png`,
+    altText: existing.altText ?? undefined,
+    uploadedBy,
+    uploadsDir,
+    storage,
+  });
+}
+
+export async function bulkUpdateMediaAlt(
+  db: MayoDB,
+  ids: string[],
+  altText: string
+): Promise<number> {
+  if (ids.length === 0) return 0;
+  await execRun(db.update(mediaAssets).set({ altText }).where(inArray(mediaAssets.id, ids)));
+  return ids.length;
+}
+
+export async function bulkDeleteMediaAssets(
+  db: MayoDB,
+  ids: string[],
+  uploadsDir: string,
+  storage: StorageProvider = getStorageProvider(uploadsDir)
+): Promise<number> {
+  let deleted = 0;
+  for (const id of ids) {
+    try {
+      await deleteMediaAsset(db, id, uploadsDir, storage);
+      deleted += 1;
+    } catch (err) {
+      if (!(err instanceof MediaError && err.code === 'MEDIA_NOT_FOUND')) throw err;
+    }
+  }
+  return deleted;
+}
+
+export async function getFocalPointsForUrls(
+  db: MayoDB,
+  urls: string[]
+): Promise<Map<string, MediaFocalPoint>> {
+  const result = new Map<string, MediaFocalPoint>();
+  if (urls.length === 0) return result;
+  const rows = await execAll(db.select({ fileName: mediaAssets.fileName, variantsJson: mediaAssets.variantsJson }).from(mediaAssets));
+  for (const r of rows) {
+    if (!r.variantsJson) continue;
+    try {
+      const v = JSON.parse(r.variantsJson) as MediaAssetVariants;
+      if (!v.focalPoint) continue;
+      for (const candidate of [`/uploads/${r.fileName}`, v.thumbnail, v.medium, v.large, v.original]) {
+        if (candidate && urls.includes(candidate)) {
+          result.set(candidate, v.focalPoint);
+        }
+      }
+    } catch {
+      // Ignore malformed variantsJson
+    }
+  }
+  return result;
 }
 
 export async function deleteMediaAsset(

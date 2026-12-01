@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import AdmZip from 'adm-zip';
@@ -9,6 +9,7 @@ import pino from 'pino';
 import { createApp } from '../../src/server/app.js';
 import { closeDatabase } from '../../src/server/db/client.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
+import { PACKAGE_DIR } from '../../src/server/config/paths.js';
 
 describe('feedback #1: download starter theme / plugin from the admin', () => {
   let tempBaseDir: string;
@@ -30,6 +31,8 @@ describe('feedback #1: download starter theme / plugin from the admin', () => {
 
   beforeAll(async () => {
     tempBaseDir = mkdtempSync(join(tmpdir(), 'mayo-starter-dl-'));
+    mkdirSync(join(tempBaseDir, 'node_modules'), { recursive: true });
+    symlinkSync(PACKAGE_DIR, join(tempBaseDir, 'node_modules', 'mayocms'), process.platform === 'win32' ? 'junction' : 'dir');
     process.env.MAYO_SITE_DIR = tempBaseDir;
     process.env.DATABASE_PATH = join(tempBaseDir, 'data', 'mayo.db');
     resetRateLimiters();
@@ -51,11 +54,13 @@ describe('feedback #1: download starter theme / plugin from the admin', () => {
   });
 
   afterAll(async () => {
-    await post('/api/v1/themes/default/activate', {});
+    if (baseUrl) await post('/api/v1/themes/default/activate', {});
     server?.close();
     closeDatabase();
-    process.env.MAYO_SITE_DIR = prev.site;
-    process.env.DATABASE_PATH = prev.db;
+    if (prev.site === undefined) delete process.env.MAYO_SITE_DIR;
+    else process.env.MAYO_SITE_DIR = prev.site;
+    if (prev.db === undefined) delete process.env.DATABASE_PATH;
+    else process.env.DATABASE_PATH = prev.db;
     rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
 
@@ -91,4 +96,40 @@ describe('feedback #1: download starter theme / plugin from the admin', () => {
     expect(toggle.status).toBe(200);
     expect(await (await fetch(`${baseUrl}/api/v1/round-plugin/hello`)).json()).toEqual({ plugin: 'round-plugin', ok: true });
   });
+
+  it('a downloaded astro starter theme uploads, activates and renders / and /post/hello-world', async () => {
+    await post('/api/v1/content/post', {
+      title: 'Hello World',
+      slug: 'hello-world',
+      status: 'published',
+    });
+
+    const res = await fetch(`${baseUrl}/api/v1/themes/starter.zip?kind=astro&slug=astro-starter`, {
+      headers: { Cookie: cookie },
+    });
+    expect(res.status).toBe(200);
+    const zipBuf = await res.arrayBuffer();
+    const names = new AdmZip(Buffer.from(zipBuf)).getEntries().map((e) => e.entryName).sort();
+    expect(names).toEqual([
+      'astro-starter/README.md',
+      'astro-starter/components/PostCard.astro',
+      'astro-starter/layouts/Base.astro',
+      'astro-starter/public/style.css',
+      'astro-starter/templates/404.astro',
+      'astro-starter/templates/archive.astro',
+      'astro-starter/templates/index.astro',
+      'astro-starter/templates/page.astro',
+      'astro-starter/templates/single.astro',
+      'astro-starter/theme.json',
+    ]);
+
+    expect((await upload('themes', zipBuf, 'astro-starter.zip')).status).toBe(201);
+    expect((await post('/api/v1/themes/astro-starter/activate', {})).status).toBe(200);
+
+    const homeHtml = await (await fetch(`${baseUrl}/`)).text();
+    expect(homeHtml).toContain('Starter DL');
+
+    const postHtml = await (await fetch(`${baseUrl}/post/hello-world`)).text();
+    expect(postHtml).toContain('Hello World');
+  }, 180_000);
 });

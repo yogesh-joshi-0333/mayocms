@@ -46,7 +46,7 @@ export async function startServer(): Promise<Server> {
   try {
     const connection = getDatabase(env.DATABASE_PATH);
     if (connection.dialect === 'postgres') {
-      await runPostgresMigrations(connection.db as Parameters<typeof runPostgresMigrations>[0]);
+      await runPostgresMigrations(connection.db as unknown as Parameters<typeof runPostgresMigrations>[0]);
     } else {
       runMigrations(connection.db);
     }

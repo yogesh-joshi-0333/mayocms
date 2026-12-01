@@ -29,6 +29,7 @@ my-plugin/
 | `author` | string | | |
 | `entry` | string | | Default `index.ts` (built-in) — third-party must be `.cjs`/`.js` |
 | `permissions` | string[] | | See 1.3. Undeclared capabilities are denied at runtime |
+| `settings` | `PluginSettingField[]` | | Declarative settings form rendered in Admin → Plugins → Settings (requires `admin:page`). Fields: `{ key, label, type: "text" \| "textarea" \| "number" \| "boolean" \| "select", options?, default? }`. Saved in the plugin options store and read via `ctx.options.get(key)`. |
 | `defaultActive`, `apiPrefix`, `adminPath`, `adminLabel` | | | Built-in plugins only |
 
 ### 1.3 Permissions (admin must consent; re-upload ⇒ re-consent)
@@ -115,7 +116,7 @@ Limits: 5 s to start, 1 s per hook/filter/route call (the process is killed on t
 
 ## 2. Themes
 
-Start from a working starter: `npm run cli -- scaffold:theme my-theme` (HTML template theme) or `npm run cli -- scaffold:plugin my-plugin` (sandboxed plugin with declared permissions and a sample route). Both are created in the site folder and tested in CI.
+Start from a working starter: `npm run cli -- scaffold:theme my-theme` (HTML template theme), `npm run cli -- scaffold:theme my-theme --astro` (Astro source theme), or `npm run cli -- scaffold:plugin my-plugin` (sandboxed plugin with declared permissions and a sample route). All three are created in the site folder and tested in CI.
 
 ### HTML template themes
 
@@ -128,7 +129,8 @@ Start from a working starter: `npm run cli -- scaffold:theme my-theme` (HTML tem
 | `slug` | `^[a-z0-9-]+$` | |
 | `name`, `version` | string | |
 | `description`, `author` | string | optional |
-| `type` | `template` (default) \| `astro-ssr` | `astro-ssr` runs server code **unsandboxed** in the main process; upload/activation needs `plugins:manage` |
+| `type` | `template` (default) \| `astro` \| `astro-ssr` | `astro` (source) and `astro-ssr` (prebuilt) run server code **unsandboxed** in the main process; upload/activation needs `plugins:manage` |
+| `mayo` | string | optional Mayo compatibility range (e.g. `">=1.0.0"`) |
 | `entry` | string | `astro-ssr` only, default `server/entry.mjs` (must stay inside the theme folder) |
 | `assetsDir` | string | default `assets`, served at `/theme-assets/*` |
 
@@ -147,6 +149,47 @@ The first file that exists wins:
 | Not found | `404` → `index` |
 
 The rendered template name is exposed in the `X-Mayo-Template` response header (useful when debugging).
+
+### 2.3 Astro themes (`type: "astro"`)
+
+An `astro` theme contains Astro source files that Mayo compiles on activation into `.mayo/theme-builds/<slug>/<buildId>/`:
+
+```
+my-theme/
+  theme.json            { "slug", "name", "version", "type": "astro", "mayo": ">=1.0.0" }
+  templates/            WordPress-style hierarchy (index.astro, single.astro, page.astro, archive.astro, 404.astro, …)
+  pages/                Optional Astro pages with full route control (e.g. pages/index.astro)
+  layouts/              Shared layouts (e.g. layouts/Base.astro)
+  components/           Reusable Astro components
+  public/               Static files served at /<file> (e.g. public/style.css -> /style.css)
+  assets/               Optional; served at /theme-assets/*
+```
+
+- **Entry requirement:** At least one of `templates/index.astro` or `pages/index.astro` must exist.
+- **Routing & fallback:** If `pages/[...slug].astro` is absent, Mayo generates a router that calls `resolveRoute(Astro.url)`, matches `templates/<candidate>.astro`, and falls back to the built-in default theme's template when a route template is missing.
+- **Build limits & import guard:** One build runs at a time (`409 THEME_BUILD_BUSY`), with a 120 s timeout (`THEME_BUILD_TIMEOUT`), keeping the newest 2 builds per theme. A failed build leaves the previous active theme live. Bare imports are restricted to `astro`, `astro:*`, `mayocms/theme`, and `mayocms/theme/components/*` (`THEME_IMPORT_FORBIDDEN` otherwise).
+- **Trust:** Astro themes run server code in the main Mayo process without the plugin sandbox. Only install and activate Astro themes from authors you trust (`super-admin` or `plugins:manage` required).
+
+### 2.4 Theme data API (`mayocms/theme`)
+
+All functions are read-only and return published content only (or a valid signed draft preview via `resolveRoute`). Shipped Astro components: `<MayoHead />` (`mayocms/theme/components/MayoHead.astro`) and `<MayoFooter />` (`mayocms/theme/components/MayoFooter.astro`).
+
+| Export | Signature / Purpose | Example (from starter) |
+|---|---|---|
+| `getSite` | `() => Promise<ThemeSite>` (`title`, `tagline`, `brandName`, `color`, `logoUrl`, `locale`) | `const site = await getSite();` |
+| `getMenu` | `(location?: 'header' \| 'footer') => Promise<ThemeMenuItem[]>` | `const menu = await getMenu('header');` |
+| `getPosts` | `(q?: { type?, limit?, offset?, term? }) => Promise<ThemePost[]>` (`limit` clamped 1–100) | `const posts = await getPosts({ limit: 6 });` |
+| `getPost` | `(type: string, slug: string) => Promise<ThemePost \| null>` | `const post = await getPost('post', routePost.slug);` |
+| `search` | `(query: string, limit?: number) => Promise<ThemePost[]>` | `const hits = await search(query, 20);` |
+| `getComments` | `(postId: string) => Promise<ThemeComment[]>` | `const comments = await getComments(post.id);` |
+| `resolveRoute` | `(url: URL) => Promise<ThemeRoute>` | `const route = await resolveRoute(Astro.url);` |
+| `renderContent` | `(post: ThemePost) => string` (sanitised HTML + `the_content` filter) | `<div class="prose" set:html={renderContent(post)} />` |
+
+### 2.5 Develop and ship
+
+- **Starter:** Download from Admin → Themes (**Download starter Astro theme**, `GET /api/v1/themes/starter.zip?kind=astro`) or scaffold with `npm run cli -- scaffold:theme my-theme --astro`.
+- **Live reload (`NODE_ENV=development`):** Saving a file inside the active `astro` theme debounces (300 ms), rebuilds, and reloads connected browsers via `/__mayo/live` (SSE) and `/__mayo/live.js`.
+- **Prebuilt export:** Run `npm run cli -- theme:build <dir> [--out <file.zip>]` to compile an `astro` theme into a prebuilt `astro-ssr` ZIP (`entry: "server/entry.mjs"`) for hosts that should not run builds at activation time.
 
 ---
 
