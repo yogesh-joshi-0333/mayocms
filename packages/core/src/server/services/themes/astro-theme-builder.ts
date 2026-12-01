@@ -140,7 +140,10 @@ export async function buildAstroTheme(
   const siteDir = opts?.siteDir ?? getSiteDir();
   const timeoutMs = opts?.timeoutMs ?? 120_000;
   const buildId = `${utcTimestamp()}-${hashThemeFiles(themeDir)}`;
-  const buildDir = join(getThemeBuildsDir(slug, siteDir), buildId);
+  const rawBuildsRoot = getThemeBuildsDir(slug, siteDir);
+  mkdirSync(rawBuildsRoot, { recursive: true });
+  const buildsRoot = realpathSync.native(rawBuildsRoot);
+  const buildDir = join(buildsRoot, buildId);
   const srcDir = join(buildDir, 'src');
   const distDir = join(buildDir, 'dist');
   let forbiddenImportError: ThemeBuildError | null = null;
