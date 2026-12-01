@@ -898,4 +898,21 @@ Seeding the owner's preview site, a `PATCH` that only changed a page's content u
 - `npm run build`, `npm run lint` (0 errors), `npm run typecheck` (0 errors), `tests/integration/setup-api.test.ts` (3 tests passed), and full `npm test`.
 
 ### Open
-- Verify `postgres` CI job passes on GitHub Actions for PR `feat/postgres-wizard-ci`.
+- Review and merge PR for `feat/postgres-wizard-ci`.
+
+---
+
+## 2026-12-02 — branch `feat/postgres-wizard-ci` (Track 3 P7: Real PostgreSQL Install & Smoke Suite)
+
+### What was done
+- **`src/server/db/client.ts`:** Added `schemaFor(db?)` with explicit `PG_SCHEMA_MAP` mapping all 29 SQLite table keys to `pg-schema.ts` `pg*` Drizzle tables so boolean/enum columns serialize properly on PostgreSQL.
+- **`src/server/db/pg-schema.ts` & `pg-migrations/0001_schema_parity.sql`:** Aligned PostgreSQL schema and migrations with `schema.ts` (`users.status`, `custom_post_types.*`, `media_assets.wp_id`, `post_revisions.author_id`, `forms.name`/`notify_email`/`updated_at`, `menus.slug`, `application_passwords.token_hash`, `posts.visibility`/`og_image`, `password_reset_tokens.purpose`, and `redirects`).
+- **Services & routes:** Switched `seeder.ts`, `auth-service.ts`, `i18n-service.ts`, `schema-service.ts`, `revision-service.ts`, `public-content-service.ts`, `system-info.ts`, `routes/auth.ts`, and `routes/content-dynamic.ts` from direct SQLite `schema.js` imports to `schemaFor(db)`.
+- **`.github/workflows/ci.yml` & `tests/unit/schema-for.test.ts`:** Added dialect schema/migration parity unit test and removed `continue-on-error: true` from the `postgres` CI job after verifying it passes on GitHub Actions.
+
+### Verified by
+- GitHub Actions `postgres` job (`46742788214`): `postgres-smoke.test.ts` passed (`test-db`, `install`, `login`, `POST /api/v1/content/post`, `tsvector` search, SSR `/`, `/api/v1/health`).
+- `npm run lint` (0 errors), `npm run typecheck` (0 errors), `npm run build`, `tests/unit/schema-for.test.ts`, and full `npm test` (**88 test files passed, 223 tests passed**; `postgres-smoke.test.ts` skipped locally without `DATABASE_CLIENT=postgres`).
+
+### Open
+- Review and merge PR #29 (`feat/postgres-wizard-ci`).
