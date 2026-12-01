@@ -2,6 +2,7 @@
 
 **Created:** 2026-11-30 · **Source:** [full review](../../reviews/2026-11-30-framework-review.md) + [AI-native plan](./ai-native-framework-plan.md) + [v1 roadmap](./v1-roadmap.md)
 **Purpose:** the single checklist of every feature, function and fix Mayo needs to be a complete CMS **and** framework. Agents update the **Status** column in the same PR as the work.
+**Audited:** 2026-12-01 against the code and tests (all planning, requirement, module and workflow docs). Statuses below are verified; gaps the older docs promised are listed in section G. When an older doc disagrees with this file, this file wins.
 
 Status legend: ✅ done · ⏭️ skipped · ⏸️ on hold · 🟡 partial · ❌ missing · 🧭 needs an owner decision
 Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3** = later
@@ -12,7 +13,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 
 | ID | Item | Priority | Status |
 |---|---|---|---|
-| B1 | Passkey login: verify `origin`, `rpIdHash`, UP/UV flags, authenticator sign counter | P0 | ✅ |
+| B1 | Passkey login: verify `origin`, `rpIdHash`, UP/UV flags, authenticator sign counter | P0 | 🟡 (origin, rpIdHash, UP flag and counter checked; the UV (user-verified) flag is not checked — `passkey-service.ts:159-205`) |
 | B2 | Passkey challenge store: size cap, expiry sweep, rate limit on options/verify | P0 | ✅ |
 | B3 | `npm audit` production high/critical: astro, @astrojs/node, sharp (via astro), zod. Upgrade Astro 5→7, @astrojs/node 9→11, Zod 3→4 | P0 | ✅ (Astro 7.4, @astrojs/node 11.1, Zod 4.6, sharp 0.35.6, Vitest 5.1; prod audit 0; CI audit now blocking) |
 | B4 | `execTransaction` safe under concurrency on SQLite (serialise transactions) | P0 | ✅ |
@@ -20,13 +21,16 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | B6 | Shared rate limiter on every public mutating endpoint (comments, forms, passkeys, setup install, search) | P0 | ✅ |
 | B7 | Page cache key: path + allowlisted query params only (stop cache-busting evictions) | P1 | ✅ |
 | B8 | Docs honesty: PostgreSQL = foundation only; single instance only | P0 | ✅ |
-| B9 | Finish Phase 2 async data layer (167 sync DB calls in 22 files) | P1 | ✅ (167 → 3 intentional raw `better-sqlite3` calls) |
+| B9 | Finish Phase 2 async data layer (167 sync DB calls in 22 files) | P1 | ✅ (167 → ~8 intentional raw `better-sqlite3` calls, all FTS5 search or backup) |
 | B10 | Multi-instance safety: shared rate limits, cache, challenges, job/backup leader election | P2 | ❌ |
 | B11 | Document that `astro-ssr` themes run unsandboxed; warn on upload | P1 | ✅ (SECURITY.md + admin: 'Runs server code (not sandboxed)' badge and confirm before activating) |
 | B12 | Marketplace package signing (ed25519 publisher + registry keys) | P2 | ❌ |
 | B13 | Clear setup error when native modules were built for another Node version (`ERR_DLOPEN_FAILED` → "run `npm rebuild`") | P1 | ✅ |
 | B15 | `wp_logout` hook leaked the session token to plugins (now `{ userId }`) | P0 | ✅ |
 | B14 | Tests must not depend on the developer's local `.env` | P1 | ✅ (checked: tests already isolate env; the failures were a native-module ABI mismatch) |
+| B16 | MCP `create_post`/`update_post` let a Contributor publish and edit anyone's post, and skipped revisions, search index and hooks | P0 | ✅ (shared `services/content/content-rules.ts`; test `mcp-permissions.test.ts`) |
+| B17 | Expired sessions never deleted (lazy delete used the raw token, rows store its hash; cleanup never scheduled) | P1 | ✅ (fixed lookup + sweep every 6 h; test `session-cleanup.test.ts`) |
+| B18 | Public form `select` fields rendered as text boxes; options not validated; labels not linked | P1 | ✅ (dropdown, linked labels, server rejects unlisted options; test `form-select.test.ts`) |
 
 ## B. Core CMS features
 
@@ -41,11 +45,11 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | C7 | Taxonomies (categories, tags) | — | ✅ |
 | C8 | Menus | — | ✅ |
 | C9 | Comments with honeypot + moderation | — | ✅ |
-| C10 | Media library (sharp → WebP variants), S3-compatible storage | — | ✅ |
+| C10 | Media library (sharp → WebP variants), S3-compatible storage | — | 🟡 (works; gaps G9–G11: S3 delete/variants, no `srcset`, original not kept) |
 | C11 | Full-text search (SQLite FTS5) | — | ✅ |
-| C12 | Multilingual content, `/:locale/` routes, hreflang | — | ✅ |
+| C12 | Multilingual content, `/:locale/` routes, hreflang | — | 🟡 (backend + routes work; hreflang only as an HTTP `Link` header; no admin language settings or translation switcher — G7) |
 | C13 | Sitemap, robots, SEO meta | — | ✅ |
-| C14 | **Email sending (SMTP)**: password reset, user invite, comment/form notifications | P0 | ✅ |
+| C14 | **Email sending (SMTP)**: password reset, user invite, comment/form notifications | P0 | 🟡 (SMTP mailer + password reset only; no invite flow; form `notifyEmail` is stored but never sent; comments send nothing — see G1, G2) |
 | C15 | **Password reset flow** (request → emailed one-time token → set new password) | P0 | ✅ |
 | C16 | **Draft preview** on the real theme (signed, short-lived preview links) | P1 | ✅ |
 | C17 | Live theme customiser preview (colours, logo, menus) | P2 | ❌ |
@@ -55,9 +59,9 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | C21 | Redirects manager (301/302) | P2 | ❌ |
 | C22 | Scheduled publishing | — | ✅ |
 | C23 | Import from WordPress (WXR + Gutenberg blocks) | — | ✅ |
-| C24 | Export (site → WXR/JSON) | P2 | ❌ |
+| C24 | Export (site → WXR/JSON) | P2 | 🟡 (JSON export `mayo-export-v1` with admin UI and test; WXR export missing) |
 | C26 | Owner feedback round 1: starter theme/plugin ZIP download; menus with submenus, drag order and page/post links; post types and fields editable/reorderable with every field type in the editor; monochrome liquid-glass admin with collapsible sidebar; separate site and admin colours (admin supports gradients) | P1 | ✅ |
-| C25 | Accessibility audit of admin + default theme (WCAG 2.2 AA) | P1 | ✅ (axe WCAG 2.2 AA scan of 18 public/admin pages: 24 → 0 violations; brand-colour contrast helpers; manual keyboard/screen-reader review still recommended) |
+| C25 | Accessibility audit of admin + default theme (WCAG 2.2 AA) | P1 | 🟡 (manual axe scans of 19 pages reach 0 violations; no automated axe check in CI, so regressions aren't caught — G16) |
 
 ## C. Framework and developer features
 
@@ -71,12 +75,12 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | F6 | **Versioned, documented extension API** (`ctx`, hook names and payloads, theme contract, REST contract) + exported types | P0 | ✅ (docs/extension-api.md + `mayocms/plugin` types) |
 | F7 | **Site-folder model** (`mayo new`, `mayo.config.ts`, framework as a dependency) | P0 | 🟡 (site data separated from the framework, incl. repo dev → `site/`; still open: `mayo.config.ts`, `make:*`/MVC folders = F9/F10) |
 | F8 | `create-mayo` scaffolder tested via `npm pack` (no publish) | P0 | ✅ (CI `install` job: npm pack → create-mayo → install → setup → admin on 3 OSes) |
-| F9 | `make:model`, `make:controller`, `make:middleware`, `make:view`, `make:migration` generators | P1 | 🟡 (`make:model` with typed fields + `make:theme` / `make:plugin` done; `make:controller/middleware/view/migration` wait for the MVC conventions in F10) |
+| F9 | `make:model`, `make:controller`, `make:middleware`, `make:view`, `make:migration` generators | P1 | 🟡 (`make:model` creates a post type + typed fields (no `models/` file, no relations); `make:theme` / `make:plugin` done; `make:controller/middleware/view/migration` wait for the MVC conventions in F10) |
 | F10 | MVC conventions: `models/`, `controllers/`, `middleware/`, `views/`, `routes.ts` | P1 | ❌ |
-| F11 | Multi-database: PostgreSQL end-to-end (dialect migrations, `DATABASE_URL`, wizard choice, `db:switch`), then MySQL | P1 / P2 | 🟡 |
+| F11 | Multi-database: PostgreSQL end-to-end (dialect migrations, `DATABASE_URL`, wizard choice, `db:switch`), then MySQL | P1 / P2 | 🟡 (scaffold only: `pg-schema.ts` and a Postgres client exist but are never used at runtime — `getDatabase` always opens SQLite; no pg migrations, no wizard choice, no `db:switch`, no MySQL) |
 | F12 | Model Builder: real per-model tables, relations, validation, auto CRUD/API/types/permissions | P1 | ❌ |
 | F13 | Declarative routes/views/rules screen (no-code routes, middleware rules, hot reload) | P2 | ❌ |
-| F14 | Background jobs, webhooks (HMAC), backups | — | ✅ |
+| F14 | Background jobs, webhooks (HMAC), backups | — | 🟡 (backups ✅; job queue works but the post scheduler and image variants don't use it; webhooks have no admin screen — G5, G8) |
 | F15 | Plugin local dev loop (watch + auto re-activate in sandbox) | P1 | ✅ (dev-only watcher: code change → restart; permission change → deactivate + re-approve) |
 | F16 | Theme/plugin SDK packages (`@mayo/plugin-sdk` types, starter repos) | P1 | ✅ (working starters via `scaffold:theme` / `scaffold:plugin` + typed API `mayocms/plugin`, both tested in CI; separate GitHub starter repos not needed — the scaffold commands are the starters) |
 | F17 | Config validation on boot with friendly errors | P1 | ✅ (readable startup errors for invalid settings, busy/forbidden port, native-module mismatch; `--port` flag and interactive port prompt) |
@@ -93,7 +97,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | ID | Feature | Priority | Status |
 |---|---|---|---|
 | AI1 | Typed tool services shared by admin/CLI/REST/MCP | P2 | ❌ |
-| AI2 | MCP tools: read/analyse (site summary, SEO audit, accessibility, unused media) | P1 | 🟡 (6 basic tools) |
+| AI2 | MCP tools: read/analyse (site summary, SEO audit, accessibility, unused media) | P1 | ❌ (the 6 existing tools are basic content CRUD; none of the analysis tools exist; no MCP resources/prompts) |
 | AI3 | Proposals inbox (diff, approve/reject, transaction + backup) | P2 | ❌ |
 | AI4 | AI policies per site/role + audit log + undo | P2 | ❌ |
 | AI5 | Prompt-injection defences (content is data), with tests | P2 | ❌ |
@@ -123,15 +127,39 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | W1 | PR-only merges to `main`, CI required, one review; branch protection | P0 | ❌ (branch protection needs GitHub Pro for private repos, or a public repo) |
 | W2 | CI: add `lint` and `npm audit --omit=dev --audit-level=critical` | P0 | ✅ |
 | W10 | CI lint blocks missing `await`s (type-aware `no-floating-promises`, `no-misused-promises`, `await-thenable` on server code) | P1 | ✅ |
-| W3 | CI: coverage gate; PostgreSQL service job (with F11) | P1 | ❌ |
+| W3 | CI: coverage gate; PostgreSQL service job (with F11) | P1 | 🟡 (coverage job with thresholds 70/57/70/72 ✅; PostgreSQL job waits for F11) |
 | W4 | `AGENT_LOG.md`: remove duplicated sections; add "Verified by" line | P0 | ✅ |
 | W5 | No AI `Co-Authored-By` trailers (agent config) + decide on rewriting history | P0 | ✅ (history rewritten; AGENTS.md rule) |
 | W6 | Delete merged remote branches; enable auto-delete | P1 | ✅ (merged branches deleted; auto-delete on) |
-| W7 | Mark `docs/planning/` historical; live specs move to the docs site | P1 | ✅ |
-| W8 | Release process: semver, CHANGELOG per PR, tags | P1 | ❌ |
+| W7 | Mark `docs/planning/` historical; live specs move to the docs site | P1 | ✅ (2026-12-01: every planning, requirement, module and workflow doc now opens with a notice pointing here) |
+| W8 | Release process: semver, CHANGELOG per PR, tags | P1 | 🟡 (`CHANGELOG.md` + `npm run release` script with a test; no version tagged yet) |
 | W9 | PR template + review checklist (security, tests, docs, cross-platform) | P0 | ✅ |
 
 ---
+
+## G. Gaps found in the 2026-12-01 audit (promised by older docs, not built)
+
+| ID | Gap | Priority | Status |
+|---|---|---|---|
+| G1 | Form notification email: send `notifyEmail` on submit through the existing mailer | P1 | ❌ |
+| G2 | User invitations (token + email; reuse the password-reset token code) | P1 | ❌ |
+| G3 | Forms: edit an existing form (PUT route + UI), reorder fields, export submissions (CSV); deactivating the plugin should disable its API | P1 | ❌ |
+| G4 | Editor: slash (`/`) menu, inline formatting bar, Table / Columns / Button blocks, OG image field, block-tree validation | P1 | ❌ |
+| G5 | Admin screens for built backends: webhooks (CRUD + delivery log), marketplace (browse/install/update) | P1 | ❌ |
+| G6 | Post-type builder: icon and menu-position pickers (API already accepts them) | P2 | ❌ |
+| G7 | Multilingual admin: language settings, translation switcher in the editor, `<link rel="alternate" hreflang>` tags | P1 | ❌ |
+| G8 | Jobs: run the post scheduler and image variants through the queue; jobs panel in Tools | P2 | ❌ |
+| G9 | S3 storage end to end: delete objects in S3, write variants through the storage provider | P1 | ❌ |
+| G10 | Responsive images on public pages (`srcset` from the generated variants); keep the original upload | P1 | ❌ |
+| G11 | Relation fields: return the linked posts (not raw IDs) with a circular-reference guard | P2 | ❌ |
+| G12 | Members: public sign-up/login, member-only content (paywall) | P2 | ❌ (see C20) |
+| G13 | Roles: create and edit roles and their permissions | P2 | ❌ |
+| G14 | Plugins: admin pages (`admin:page` permission exists, unimplemented), public-site components, failure counter | P2 | ❌ |
+| G15 | Installer/branding: logo upload, favicon, footer text, font choice; database choice in the wizard (with F11); `GET /setup` should redirect after install | P2 | ❌ |
+| G16 | Quality gates: Playwright end-to-end tests (`tests/e2e` is empty), automated axe check, Lighthouse CI, "migration keeps data" test, session-expiry test | P1 | ❌ |
+| G17 | Theme: load the comment-form script only when comments are open (zero JS otherwise); `og:image` | P2 | ❌ |
+| G18 | Docs that describe an older design: hook names (`filterPostContent` → `the_content`), DOMPurify (→ own sanitiser), port 3000 (→ 4444), image sizes, URL patterns, plugin tutorial, release-plan versions | P1 | ❌ |
+| G19 | Payments and bookings (Stripe, booking, multi-step forms) from the original PRD | P3 | 🧭 (keep or drop?) |
 
 ## Execution order
 

@@ -591,3 +591,24 @@ The owner cloned the repo, ran `npm install` under Node 20 (nvm default on this 
 
 ### Open / next
 - Submenus are one level deep by design. Repeater columns are plain text (no typed sub-fields yet).
+
+---
+
+## 2026-12-01 — branch `fix/audit-bugs-and-plan-status` (audit of all planning docs)
+
+### What happened
+The owner said many planned items were never built. Four parallel read-only reviews checked every implementation, requirement, module and workflow doc against the code and tests. Result: the core is real and tested, but several items were marked done that aren't, several backends have no admin screen, and three real bugs turned up.
+
+### What was done
+- **B16 (security):** MCP `create_post`/`update_post` let a Contributor publish and edit other people's posts and skipped revisions, the search index and hooks. Both APIs now use one rule module (`services/content/content-rules.ts`); MCP edits keep a revision, update FTS and fire `save_post`/`transition_post_status`.
+- **B17:** expired sessions were never deleted (lazy delete used the raw token; rows store its SHA-256). Fixed, plus `startSessionCleanup()` every 6 h, started and stopped with the server.
+- **B18:** public form `select` fields rendered as text boxes; now a real dropdown with linked labels, and the server rejects values not in the field's options.
+- **Master plan corrected:** B1, B9, C10, C12, C14, C24, C25, F9, F11, F14, AI2, W3, W8 statuses now match the code; new section G lists 19 gaps the older docs promised (emails, invites, form editing, editor blocks, admin screens for webhooks/marketplace/languages, S3, `srcset`, members, roles, plugin admin pages, E2E/Lighthouse/axe in CI, outdated docs, payments decision).
+- **W7 made true:** 27 older planning docs now open with a "historical document" notice pointing to the master plan.
+
+### Verified by
+- New failing-first tests: `mcp-permissions.test.ts` (2), `session-cleanup.test.ts` (2), `form-select.test.ts` (1) — each failed before its fix and passes after.
+- Lint 0 errors, typecheck 0 errors, `npm test` **63 files / 172 tests** ✅.
+
+### Open / next
+- Section G of the master plan, starting with G1/G2 (form and invite emails), G3 (form editing), G5/G7 (admin screens).
