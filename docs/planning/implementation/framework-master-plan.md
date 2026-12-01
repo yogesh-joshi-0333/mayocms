@@ -45,7 +45,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | C7 | Taxonomies (categories, tags) | — | ✅ |
 | C8 | Menus | — | ✅ |
 | C9 | Comments with honeypot + moderation | — | ✅ |
-| C10 | Media library (sharp → WebP variants), S3-compatible storage | — | 🟡 (works; gaps G9–G11: S3 delete/variants, no `srcset`, original not kept) |
+| C10 | Media library (sharp → WebP variants), S3-compatible storage | — | ✅ (see G9, G10) |
 | C11 | Full-text search (SQLite FTS5) | — | ✅ |
 | C12 | Multilingual content, `/:locale/` routes, hreflang | — | ✅ (see G7; translations need their own slug because slugs are unique per post type) |
 | C13 | Sitemap, robots, SEO meta | — | ✅ |
@@ -148,10 +148,10 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | G5 | Admin screens for built backends: webhooks (CRUD + delivery log), marketplace (browse/install/update) | P1 | ✅ (Webhooks: create with event picker, one-time secret, on/off, test, delivery log; Marketplace: browse, install, update) |
 | G6 | Post-type builder: icon and menu-position pickers (API already accepts them) | P2 | ✅ (15 icons, shown in the sidebar; menu order) |
 | G7 | Multilingual admin: language settings, translation switcher in the editor, `<link rel="alternate" hreflang>` tags | P1 | ✅ (Settings → Languages; editor language + translations + "add translation"; hreflang `<link>` tags and `<html lang>`; link route now needs `posts:update` + ownership instead of the non-existent `posts:write`) |
-| G8 | Jobs: run the post scheduler and image variants through the queue; jobs panel in Tools | P2 | ❌ |
-| G9 | S3 storage end to end: delete objects in S3, write variants through the storage provider | P1 | ❌ |
-| G10 | Responsive images on public pages (`srcset` from the generated variants); keep the original upload | P1 | ❌ |
-| G11 | Relation fields: return the linked posts (not raw IDs) with a circular-reference guard | P2 | ❌ |
+| G8 | Jobs: run the post scheduler and image variants through the queue; jobs panel in Tools | P2 | 🟡 (Tools → Background jobs panel: counts, errors, retry, run now ✅; scheduler and image sizes stay in-process on purpose for a single-server site — revisit with B10) |
+| G9 | S3 storage end to end: delete objects in S3, write variants through the storage provider | P1 | ✅ (uploads already used the provider; delete now does too, so S3 objects are removed) |
+| G10 | Responsive images on public pages (`srcset` from the generated variants); keep the original upload | P1 | ✅ (image + gallery blocks get `srcset`/`sizes`; original kept as `<id>-original.<ext>`) |
+| G11 | Relation fields: return the linked posts (not raw IDs) with a circular-reference guard | P2 | ✅ (public side: published linked posts `{id,title,slug,url}`, one level deep so cycles can't loop; admin API keeps IDs) |
 | G12 | Members: public sign-up/login, member-only content (paywall) | P2 | ❌ (see C20) |
 | G13 | Roles: create and edit roles and their permissions | P2 | ❌ |
 | G14 | Plugins: admin pages (`admin:page` permission exists, unimplemented), public-site components, failure counter | P2 | ❌ |

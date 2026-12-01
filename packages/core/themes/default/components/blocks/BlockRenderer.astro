@@ -1,4 +1,5 @@
 ---
+import { mediaSrcset } from '../../../../src/shared/media-srcset';
 import HeadingBlock from './HeadingBlock.astro';
 import HeroBlock from './HeroBlock.astro';
 import CalloutBlock from './CalloutBlock.astro';
@@ -78,9 +79,10 @@ const { blocks = [], accentColor = '#3b82f6' } = Astro.props;
           const src = sanitizeHref(String(block.attrs?.src ?? ''));
           const alt = String(block.attrs?.alt ?? '');
           if (!src || src === '#') return null;
+          const responsive = mediaSrcset(src);
           return (
             <figure class="ap-figure">
-              <img src={src} alt={alt} loading="lazy" class="ap-img" />
+              <img src={src} srcset={responsive?.srcset} sizes={responsive?.sizes} alt={alt} loading="lazy" class="ap-img" />
               {alt && <figcaption class="ap-figcaption">{alt}</figcaption>}
             </figure>
           );

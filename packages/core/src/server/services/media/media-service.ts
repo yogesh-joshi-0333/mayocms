@@ -7,8 +7,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { existsSync, rmSync } from 'node:fs';
-import { resolve, sep } from 'node:path';
+import { posix } from 'node:path';
 import { desc, eq, like, or, sql, type SQL } from 'drizzle-orm';
 import sharp from 'sharp';
 import type { MayoDB } from '../../db/client.js';
@@ -27,6 +26,8 @@ export interface MediaAssetVariants {
   thumbnail?: string;
   medium?: string;
   large?: string;
+  /** The file as uploaded (images only), kept for re-processing and downloads. */
+  original?: string;
 }
 
 export interface MediaAssetDTO {
@@ -235,10 +236,16 @@ export async function processAndStoreMedia(
     const largeUrl = await storage.putObject(largeFileName, largeBuf, 'image/webp');
     uploadedKeys.push(largeFileName);
 
+    const originalExt = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' }[detectedMime];
+    const originalFileName = `${relDir}/${id}-original.${originalExt}`;
+    const originalUrl = await storage.putObject(originalFileName, params.buffer, detectedMime);
+    uploadedKeys.push(originalFileName);
+
     const variants: MediaAssetVariants = {
       thumbnail: thumbUrl,
       medium: medUrl,
       large: largeUrl,
+      original: originalUrl,
     };
 
     await execRun(db.insert(mediaAssets)
@@ -320,28 +327,30 @@ export async function updateMediaAltText(
 export async function deleteMediaAsset(
   db: MayoDB,
   id: string,
-  uploadsDir: string
+  uploadsDir: string,
+  storage: StorageProvider = getStorageProvider(uploadsDir)
 ): Promise<void> {
   const existing = await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, id)));
   if (!existing) {
     throw new MediaError('MEDIA_NOT_FOUND', 'Media asset not found.', 404);
   }
 
-  const resolvedRoot = resolve(uploadsDir);
-  const safeUnlink = (relOrUrl: string) => {
-    const rel = relOrUrl.replace(/^\/uploads\//, '');
-    const fullPath = resolve(resolvedRoot, rel);
-    if (fullPath.startsWith(resolvedRoot + sep) && existsSync(fullPath)) {
-      rmSync(fullPath, { force: true });
-    }
-  };
-
-  safeUnlink(existing.fileName);
+  // Keys live next to the main file: <dir>/<id>.webp, <id>-thumb.webp, … and <id>-original.<ext>.
+  // Derived from the stored key (not the URL), so this works for local disk and S3 alike.
+  const dir = posix.dirname(existing.fileName);
+  const keys = [existing.fileName];
   if (existing.variantsJson) {
     const variants = JSON.parse(existing.variantsJson) as MediaAssetVariants;
-    if (variants.thumbnail) safeUnlink(variants.thumbnail);
-    if (variants.medium) safeUnlink(variants.medium);
-    if (variants.large) safeUnlink(variants.large);
+    for (const url of [variants.thumbnail, variants.medium, variants.large, variants.original]) {
+      if (url) keys.push(`${dir}/${posix.basename(new URL(url, 'http://local').pathname)}`);
+    }
+  }
+  for (const key of keys) {
+    try {
+      await storage.deleteObject(key);
+    } catch {
+      // Keep going: one missing file must not leave the rest behind.
+    }
   }
 
   await execRun(db.delete(mediaAssets).where(eq(mediaAssets.id, id)));
