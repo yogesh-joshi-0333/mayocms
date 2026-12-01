@@ -36,6 +36,7 @@ const UpdateSettingsSchema = z.object({
     .optional(),
   postsPerPage: z.coerce.number().int().min(1).max(100).optional(),
   blogPublic: z.boolean().optional(),
+  registrationOpen: z.boolean().optional(),
   commentsEnabled: z.boolean().optional(),
   commentModeration: z.boolean().optional(),
   permalinkStructure: z.string().trim().max(100).optional(),
@@ -89,6 +90,7 @@ export function settingsRouter(): Router {
         adminColor: map.admin_color ?? '#111113',
         postsPerPage: Number.parseInt(map.posts_per_page ?? '10', 10) || 10,
         blogPublic: (map.blog_public ?? 'true') === 'true',
+        registrationOpen: (map.registration_open ?? 'false') === 'true',
         commentsEnabled: (map.comments_enabled ?? 'true') === 'true',
         commentModeration: (map.comment_moderation ?? 'true') === 'true',
         permalinkStructure: map.permalink_structure ?? '/:postType/:slug',
@@ -137,6 +139,7 @@ export function settingsRouter(): Router {
     if (data.adminColor !== undefined) pairs.push(['admin_color', data.adminColor, true]);
     if (data.postsPerPage !== undefined) pairs.push(['posts_per_page', String(data.postsPerPage), true]);
     if (data.blogPublic !== undefined) pairs.push(['blog_public', String(data.blogPublic), true]);
+    if (data.registrationOpen !== undefined) pairs.push(['registration_open', String(data.registrationOpen), true]);
     if (data.commentsEnabled !== undefined) pairs.push(['comments_enabled', String(data.commentsEnabled), true]);
     if (data.commentModeration !== undefined) pairs.push(['comment_moderation', String(data.commentModeration), false]);
     if (data.permalinkStructure !== undefined) pairs.push(['permalink_structure', data.permalinkStructure, true]);

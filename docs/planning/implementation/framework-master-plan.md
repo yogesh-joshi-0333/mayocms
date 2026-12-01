@@ -56,7 +56,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | C17 | Live theme customiser preview (colours, logo, menus) | P2 | ❌ |
 | C18 | Media editing (crop, focal point), bulk actions | P2 | ❌ |
 | C19 | Two-factor auth (TOTP) in addition to passkeys | P1 | ✅ |
-| C20 | User self-registration toggle, profile page | P2 | ❌ |
+| C20 | User self-registration toggle, profile page | P2 | ✅ (`registration_open` setting, `/register`, `/login`, `/account`, email verification, `PATCH /auth/profile`; test `members.test.ts`) |
 | C21 | Redirects manager (301/302) | P2 | ✅ (`redirects` table + migration `0013`, `/api/v1/redirects` CRUD with loop/protocol checks, Express middleware before page cache, hit counter, Admin Redirects screen; test `redirects.test.ts`) |
 | C22 | Scheduled publishing | — | ✅ |
 | C23 | Import from WordPress (WXR + Gutenberg blocks) | — | ✅ |
@@ -153,7 +153,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | G9 | S3 storage end to end: delete objects in S3, write variants through the storage provider | P1 | ✅ (uploads already used the provider; delete now does too, so S3 objects are removed) |
 | G10 | Responsive images on public pages (`srcset` from the generated variants); keep the original upload | P1 | ✅ (image + gallery blocks get `srcset`/`sizes`; original kept as `<id>-original.<ext>`) |
 | G11 | Relation fields: return the linked posts (not raw IDs) with a circular-reference guard | P2 | ✅ (public side: published linked posts `{id,title,slug,url}`, one level deep so cycles can't loop; admin API keeps IDs) |
-| G12 | Members: public sign-up/login, member-only content (paywall) | P2 | ❌ (see C20) |
+| G12 | Members: public sign-up/login, member-only content (paywall) | P2 | ✅ (`visibility: public | members` migration `0014`, excerpt + "Sign in to read" paywall, no leak in search/sitemap/REST/WP-JSON; test `members.test.ts`) |
 | G13 | Roles: create and edit roles and their permissions | P2 | ✅ (API: POST/PATCH/DELETE `/users/roles` with built-in protection, in-use 409, privilege-escalation guard; Admin: Roles & Permissions section on Users page; test `roles-editor.test.ts`) |
 | G14 | Plugins: admin pages (`admin:page` permission exists, unimplemented), public-site components, failure counter | P2 | ❌ |
 | G15 | Installer/branding: logo upload, favicon, footer text, font choice; database choice in the wizard (with F11); `GET /setup` should redirect after install | P2 | 🟡 (logo upload in setup + Settings media picker, `favicon_url`, `footer_text`, `font_family`, `GET /setup` 302 → `/admin` ✅; database choice in wizard still waits for F11) |

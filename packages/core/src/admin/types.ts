@@ -24,6 +24,7 @@ export interface SiteBrandingSettings {
   fontFamily?: FontFamilyKey;
   postsPerPage?: number;
   blogPublic?: boolean;
+  registrationOpen?: boolean;
   commentsEnabled?: boolean;
   commentModeration?: boolean;
   permalinkStructure?: string;

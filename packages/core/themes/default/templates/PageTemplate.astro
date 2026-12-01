@@ -9,9 +9,10 @@ import type {
 interface Props {
   page: PublicPostDTO;
   settings: PublicSiteSettings;
+  isMembersLocked?: boolean;
 }
 
-const { page, settings } = Astro.props;
+const { page, settings, isMembersLocked = false } = Astro.props;
 const customFieldEntries = Object.entries(page.customFields ?? {});
 ---
 
@@ -25,7 +26,23 @@ const customFieldEntries = Object.entries(page.customFields ?? {});
       <h1 style="font-size: 2.2rem; font-weight: 800; color: #0f172a;">{page.title}</h1>
     </header>
 
-    <BlockRenderer blocks={page.contentBlocks} accentColor={settings.primaryColor} />
+    {isMembersLocked ? (
+      <div style="padding: 1.5rem; border-radius: 12px; background: #f8fafc; border: 1px solid #cbd5e1;">
+        {page.excerpt && <p class="ap-p" style="margin-bottom: 1rem;">{page.excerpt}</p>}
+        <p style="font-weight: 700; color: #0f172a; margin-bottom: 0.5rem;">Members-only content</p>
+        <p style="font-size: 0.92rem; color: #475569; margin-bottom: 1rem;">
+          Sign in to read this page.
+        </p>
+        <a
+          href={`/login?next=${encodeURIComponent(Astro.url.pathname)}`}
+          style={`display: inline-block; padding: 0.55rem 1.1rem; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 0.9rem; color: var(--mayo-on-accent, #fff); background-color: ${settings.primaryColor};`}
+        >
+          Sign in to read
+        </a>
+      </div>
+    ) : (
+      <BlockRenderer blocks={page.contentBlocks} accentColor={settings.primaryColor} />
+    )}
 
     {
       customFieldEntries.length > 0 && (

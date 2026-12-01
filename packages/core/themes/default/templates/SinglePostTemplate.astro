@@ -10,9 +10,10 @@ import {
 interface Props {
   post: PublicPostDTO;
   settings: PublicSiteSettings;
+  isMembersLocked?: boolean;
 }
 
-const { post, settings } = Astro.props;
+const { post, settings, isMembersLocked = false } = Astro.props;
 const customFieldEntries = Object.entries(post.customFields ?? {});
 const approvedComments = await getApprovedCommentsForPost(post.id);
 ---
@@ -41,7 +42,33 @@ const approvedComments = await getApprovedCommentsForPost(post.id);
       </p>
     </header>
 
-    <BlockRenderer blocks={post.contentBlocks} accentColor={settings.primaryColor} />
+    {isMembersLocked ? (
+      <div style="padding: 1.5rem; border-radius: 12px; background: #f8fafc; border: 1px solid #cbd5e1;">
+        {post.excerpt && <p class="ap-p" style="margin-bottom: 1rem;">{post.excerpt}</p>}
+        <p style="font-weight: 700; color: #0f172a; margin-bottom: 0.5rem;">Members-only content</p>
+        <p style="font-size: 0.92rem; color: #475569; margin-bottom: 1rem;">
+          Sign in to read the full article.
+        </p>
+        <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
+          <a
+            href={`/login?next=${encodeURIComponent(Astro.url.pathname)}`}
+            style={`display: inline-block; padding: 0.55rem 1.1rem; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 0.9rem; color: var(--mayo-on-accent, #fff); background-color: ${settings.primaryColor};`}
+          >
+            Sign in to read
+          </a>
+          {settings.registrationOpen && (
+            <a
+              href="/register"
+              style="display: inline-block; padding: 0.55rem 1.1rem; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 0.9rem; color: #0f172a; background: #e2e8f0;"
+            >
+              Create account
+            </a>
+          )}
+        </div>
+      </div>
+    ) : (
+      <BlockRenderer blocks={post.contentBlocks} accentColor={settings.primaryColor} />
+    )}
 
     {
       customFieldEntries.length > 0 && (

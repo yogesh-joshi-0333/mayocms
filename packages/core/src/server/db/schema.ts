@@ -209,6 +209,9 @@ export const posts = sqliteTable(
     })
       .notNull()
       .default('draft'),
+    visibility: text('visibility', { enum: ['public', 'members'] })
+      .notNull()
+      .default('public'),
     isSticky: integer('is_sticky', { mode: 'boolean' }).notNull().default(false),
     publishedAt: text('published_at'),
     seoTitle: text('seo_title'),
@@ -555,6 +558,9 @@ export const passwordResetTokens = sqliteTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     tokenHash: text('token_hash').notNull().unique(), // SHA-256 of the emailed token
+    purpose: text('purpose', { enum: ['password_reset', 'email_verification'] })
+      .notNull()
+      .default('password_reset'),
     expiresAt: text('expires_at').notNull(), // ISO 8601 UTC
     usedAt: text('used_at'),
     createdAt: text('created_at')

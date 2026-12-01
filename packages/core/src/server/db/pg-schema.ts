@@ -159,6 +159,7 @@ export const pgPosts = pgTable(
       .notNull()
       .references(() => pgUsers.id, { onDelete: 'restrict' }),
     status: text('status').notNull().default('draft'),
+    visibility: text('visibility').notNull().default('public'),
     isSticky: boolean('is_sticky').notNull().default(false),
     publishedAt: text('published_at'),
     seoTitle: text('seo_title'),
@@ -373,6 +374,7 @@ export const pgPasswordResetTokens = pgTable(
       .notNull()
       .references(() => pgUsers.id, { onDelete: 'cascade' }),
     tokenHash: text('token_hash').notNull().unique(),
+    purpose: text('purpose').notNull().default('password_reset'),
     expiresAt: text('expires_at').notNull(),
     usedAt: text('used_at'),
     createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),

@@ -54,7 +54,7 @@ export function ensureFtsIndex(sqlite: Database.Database): void {
   if (ftsCount.c === 0) {
     const rows = sqlite
       .prepare(
-        "SELECT id, post_type_slug, slug, title, excerpt, content_blocks FROM posts WHERE status = 'published'"
+        "SELECT id, post_type_slug, slug, title, excerpt, content_blocks FROM posts WHERE status = 'published' AND visibility = 'public'"
       )
       .all() as Array<{ // Intentional: raw better-sqlite3 FTS5 backfill, not Drizzle
       id: string;
@@ -94,11 +94,12 @@ export function syncPostToFts(
     excerpt: string | null;
     contentBlocks: string;
     status: string;
+    visibility?: string | null;
   }
 ): void {
   ensureFtsIndex(sqlite);
   sqlite.prepare('DELETE FROM posts_fts WHERE post_id = ?').run(post.id);
-  if (post.status === 'published') {
+  if (post.status === 'published' && post.visibility !== 'members') {
     sqlite
       .prepare(
         'INSERT INTO posts_fts (post_id, post_type, slug, title, excerpt, content_text) VALUES (?, ?, ?, ?, ?, ?)'

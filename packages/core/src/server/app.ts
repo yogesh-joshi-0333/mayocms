@@ -269,7 +269,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
 
   app.get('/sitemap.xml', async (_req: Request, res: Response) => {
     const siteUrl = env.SITE_URL.replace(/\/+$/, '');
-    const items = await getPublishedPosts(undefined, 500);
+    const items = (await getPublishedPosts(undefined, 500)).filter((p) => p.visibility !== 'members');
     const urls = [
       `<url><loc>${siteUrl}/</loc></url>`,
       ...items.map((p) => {
@@ -354,7 +354,8 @@ export async function createApp(config: AppConfig): Promise<Express> {
 
       // Tier 1 In-Memory LRU Route Cache for public GET HTML pages (TASK-505)
       app.use((req: Request, res: Response, next: NextFunction) => {
-        if (req.method !== 'GET' || req.path.startsWith('/_astro')) {
+        const sessionCookie = (req.cookies as Record<string, string> | undefined)?.[getSessionCookieName()];
+        if (req.method !== 'GET' || req.path.startsWith('/_astro') || Boolean(sessionCookie)) {
           next();
           return;
         }
@@ -396,7 +397,14 @@ export async function createApp(config: AppConfig): Promise<Express> {
             chunks.push(toBuffer(chunk));
           }
           const contentType = String(res.getHeader('content-type') ?? '');
-          if (res.statusCode === 200 && contentType.includes('text/html') && chunks.length > 0) {
+          const cc = String(res.getHeader('cache-control') ?? '');
+          if (
+            res.statusCode === 200 &&
+            contentType.includes('text/html') &&
+            !cc.includes('no-store') &&
+            !cc.includes('private') &&
+            chunks.length > 0
+          ) {
             publicRouteCache.set(cacheKey, {
               html: Buffer.concat(chunks).toString('utf8'),
               statusCode: 200,

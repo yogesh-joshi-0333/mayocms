@@ -19,6 +19,7 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
   const [form, setForm] = useState<SiteBrandingSettings>({
     postsPerPage: 10,
     blogPublic: true,
+    registrationOpen: false,
     commentsEnabled: true,
     commentModeration: true,
     permalinkStructure: '/:postType/:slug',
@@ -278,6 +279,14 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
                     />
                   </div>
                 </div>
+                <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer pt-1">
+                  <input
+                    type="checkbox"
+                    checked={form.registrationOpen ?? false}
+                    onChange={(e) => setForm({ ...form, registrationOpen: e.target.checked })}
+                  />
+                  Allow anyone to register as a Subscriber (public /register page)
+                </label>
               </div>
             </div>
           </>

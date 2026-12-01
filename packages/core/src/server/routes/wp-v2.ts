@@ -122,19 +122,22 @@ async function formatWpPost(
     .filter((t) => t.taxonomySlug === 'post_tag')
     .map((t) => t.wpId ?? 0);
 
+  const isMembersLocked = row.visibility === 'members' && options.context !== 'edit';
   let renderedTitle = row.title;
-  let renderedContent = blocksToHtml(row.contentBlocks);
+  let renderedContent = isMembersLocked ? '' : blocksToHtml(row.contentBlocks);
   let renderedExcerpt = row.excerpt ? `<p>${escapeHtml(row.excerpt)}</p>` : '';
 
   if (row.status === 'published') {
     renderedTitle = stripAllTags(
       await pluginEngine.filters.apply('the_title', renderedTitle, { post: row })
     );
-    const filteredContent = await pluginEngine.filters.apply('the_content', renderedContent, {
-      post: row,
-    });
-    if (typeof filteredContent === 'string') {
-      renderedContent = sanitizePluginHtml(filteredContent);
+    if (!isMembersLocked) {
+      const filteredContent = await pluginEngine.filters.apply('the_content', renderedContent, {
+        post: row,
+      });
+      if (typeof filteredContent === 'string') {
+        renderedContent = sanitizePluginHtml(filteredContent);
+      }
     }
     if (row.excerpt) {
       const filteredExcerpt = stripAllTags(
@@ -161,7 +164,7 @@ async function formatWpPost(
     content:
       options.context === 'edit'
         ? { rendered: renderedContent, raw: row.contentBlocks, protected: false }
-        : { rendered: renderedContent, protected: false },
+        : { rendered: renderedContent, protected: isMembersLocked },
     excerpt:
       options.context === 'edit'
         ? { rendered: renderedExcerpt, raw: row.excerpt ?? '', protected: false }

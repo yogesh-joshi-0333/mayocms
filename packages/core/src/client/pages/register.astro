@@ -1,0 +1,120 @@
+---
+import ThemeLayout from '../../../themes/default/layouts/ThemeLayout.astro';
+import { getPublicSiteSettings } from '../../server/services/content/public-content-service';
+
+const settings = await getPublicSiteSettings();
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+---
+
+<ThemeLayout title="Create Account" description="Sign up for a member account">
+  <section class="ap-card" style="max-width: 460px; margin: 1rem auto; padding: 2rem;">
+    <h1 style="font-size: 1.6rem; font-weight: 800; color: #0f172a; margin-bottom: 0.5rem;">
+      Create Account
+    </h1>
+
+    {!settings.registrationOpen ? (
+      <div style="margin-top: 1rem;">
+        <p class="ap-p">Public registration is currently closed.</p>
+        <a href="/login" style="color: var(--mayo-accent-text, #2563eb); font-weight: 600;">
+          Sign in to an existing account
+        </a>
+      </div>
+    ) : (
+      <form data-mayo-register style="display: grid; gap: 0.9rem; margin-top: 1.25rem;">
+        <div style="position: absolute; left: -9999px; opacity: 0;" aria-hidden="true">
+          <input type="text" name="_hp" tabindex="-1" autocomplete="off" />
+        </div>
+        <div>
+          <label for="reg-username" style="display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 0.25rem;">
+            Username
+          </label>
+          <input
+            id="reg-username"
+            name="username"
+            type="text"
+            required
+            minlength={3}
+            maxlength={30}
+            style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem;"
+          />
+        </div>
+        <div>
+          <label for="reg-display" style="display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 0.25rem;">
+            Display Name
+          </label>
+          <input
+            id="reg-display"
+            name="displayName"
+            type="text"
+            required
+            maxlength={100}
+            style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem;"
+          />
+        </div>
+        <div>
+          <label for="reg-email" style="display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 0.25rem;">
+            Email
+          </label>
+          <input
+            id="reg-email"
+            name="email"
+            type="email"
+            required
+            style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem;"
+          />
+        </div>
+        <div>
+          <label for="reg-password" style="display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 0.25rem;">
+            Password
+          </label>
+          <input
+            id="reg-password"
+            name="password"
+            type="password"
+            required
+            minlength={8}
+            style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem;"
+          />
+        </div>
+        <button
+          type="submit"
+          style={`padding: 0.65rem 1.25rem; border: none; border-radius: 8px; color: var(--mayo-on-accent, #fff); font-weight: 600; cursor: pointer; background-color: ${settings.primaryColor};`}
+        >
+          Register
+        </button>
+        <p data-mayo-register-status style="font-size: 0.88rem; display: none;"></p>
+        <p style="font-size: 0.85rem; color: #64748b;">
+          Already have an account? <a href="/login" style="color: var(--mayo-accent-text, #2563eb);">Sign in</a>
+        </p>
+      </form>
+    )}
+  </section>
+
+  {settings.registrationOpen && (
+    <script>
+      const form = document.querySelector<HTMLFormElement>('form[data-mayo-register]');
+      const statusEl = document.querySelector<HTMLElement>('[data-mayo-register-status]');
+      form?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const data = Object.fromEntries(new FormData(form).entries());
+        const res = await fetch('/api/v1/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data),
+        });
+        const json = await res.json();
+        if (statusEl) {
+          statusEl.style.display = 'block';
+          if (res.ok && json.success) {
+            statusEl.style.color = '#059669';
+            statusEl.textContent = json.data.message;
+            form.reset();
+          } else {
+            statusEl.style.color = '#dc2626';
+            statusEl.textContent = json.error?.message || 'Registration failed.';
+          }
+        }
+      });
+    </script>
+  )}
+</ThemeLayout>

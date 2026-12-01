@@ -686,3 +686,19 @@ Seeding the owner's preview site, a `PATCH` that only changed a page's content u
 ### Verified by
 - Failing-first test `tests/integration/wxr-export.test.ts` (1 test: WXR 1.2 export + round-trip re-import via `POST /api/v1/tools/import`).
 - `npm run lint` (0 errors), `npm run typecheck` (0 errors).
+
+---
+
+## 2026-12-01 — branch `feat/batch-e` (B4: Members, registration, profile & paywall)
+
+### What was done
+- **B4 (Members, G12 + C20):**
+  - Added `posts.visibility` (`public | members`) and `password_reset_tokens.purpose` (`password_reset | email_verification`) in migration `0014_strong_leo.sql` (hash-locked in `migrations.lock.json`, plus `pg-schema.ts`).
+  - Added `registrationOpen` (`registration_open`, default `false`) to `routes/settings.ts`, `PublicSiteSettings`, and `SettingsView.tsx`.
+  - Added `POST /api/v1/auth/register` (rate-limited, honeypot, `NewPasswordSchema`, `subscriber` role, email verification via `sendEmailVerification`), `POST /api/v1/auth/verify-email`, and `PATCH /api/v1/auth/profile` (`requireAuth()`).
+  - Added public Astro pages `/register`, `/login`, and `/account` (`src/client/pages/`), plus `Visibility` selector in `PostEditorView.tsx`.
+  - Enforced `visibility = 'members'` in `[...slug].astro`, `SinglePostTemplate.astro`, `PageTemplate.astro` (excerpt + "Sign in to read"), `search-service.ts`, `public-content-service.ts`, `/sitemap.xml`, `app.ts` page cache, `content-dynamic.ts`, and `wp-v2.ts`. Updated `framework-master-plan.md` C20 and G12 to `✅`.
+
+### Verified by
+- Failing-first test `tests/integration/members.test.ts` (2 tests: registration toggle, honeypot, password rules, email verification, profile update, members-only paywall, and no leak in search/sitemap/REST/WP-JSON).
+- `tests/unit/migrations-lock.test.ts` (1 test), `npm run lint` (0 errors), `npm run typecheck` (0 errors).

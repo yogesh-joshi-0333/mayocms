@@ -41,6 +41,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
   const [status, setStatus] = useState<
     'draft' | 'pending' | 'published' | 'private' | 'scheduled' | 'archived'
   >('draft');
+  const [visibility, setVisibility] = useState<'public' | 'members'>('public');
   const [isSticky, setIsSticky] = useState(false);
   const [publishedAt, setPublishedAt] = useState('');
   const [parentId, setParentId] = useState<string>('');
@@ -113,12 +114,14 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
         publishedAt?: string | null;
         terms?: TermOption[];
         locale?: string;
+        visibility?: 'public' | 'members';
       };
       setTitle(p.title);
       setSlug(p.slug);
       setExcerpt(p.excerpt ?? '');
       setSeoTitle(p.seoTitle ?? '');
       setSeoDescription(p.seoDescription ?? '');
+      setVisibility(p.visibility === 'members' ? 'members' : 'public');
       setParentId(p.parentId ?? '');
       setIsSticky(Boolean(p.isSticky));
       setPublishedAt(p.publishedAt ? p.publishedAt.slice(0, 16) : '');
@@ -228,6 +231,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
               ? new Date(publishedAt).toISOString()
               : undefined,
           status,
+          visibility,
           contentBlocks,
           customFields,
           termIds: selectedTermIds,
@@ -436,6 +440,20 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
                 <span>Stick to the top of the blog</span>
               </label>
             )}
+            <div>
+              <label htmlFor="post-editor-visibility" className="block text-xs font-medium text-slate-300 mb-1">
+                Visibility
+              </label>
+              <select
+                id="post-editor-visibility"
+                value={visibility}
+                onChange={(e) => setVisibility(e.target.value === 'members' ? 'members' : 'public')}
+                className="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs"
+              >
+                <option value="public">Public (everyone)</option>
+                <option value="members">Members only (signed-in users)</option>
+              </select>
+            </div>
             {status === 'scheduled' && (
               <div>
                 <label htmlFor="post-editor-publish-at-utc-local" className="block text-xs font-medium text-slate-300 mb-1">
