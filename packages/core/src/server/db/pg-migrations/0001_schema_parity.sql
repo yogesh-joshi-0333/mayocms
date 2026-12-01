@@ -14,4 +14,16 @@ ALTER TABLE "menus" DROP CONSTRAINT IF EXISTS "menus_location_unique";--> statem
 ALTER TABLE "menus" ALTER COLUMN "location" SET DEFAULT 'none';--> statement-breakpoint
 ALTER TABLE "menus" ADD COLUMN "slug" text NOT NULL;--> statement-breakpoint
 ALTER TABLE "menus" ADD CONSTRAINT "menus_slug_unique" UNIQUE("slug");--> statement-breakpoint
-ALTER TABLE "application_passwords" RENAME COLUMN "password_hash" TO "token_hash";
+ALTER TABLE "application_passwords" RENAME COLUMN "password_hash" TO "token_hash";--> statement-breakpoint
+ALTER TABLE "posts" ADD COLUMN "visibility" text DEFAULT 'public' NOT NULL;--> statement-breakpoint
+ALTER TABLE "posts" ADD COLUMN "og_image" text;--> statement-breakpoint
+ALTER TABLE "password_reset_tokens" ADD COLUMN "purpose" text DEFAULT 'password_reset' NOT NULL;--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS "redirects" (
+	"id" text PRIMARY KEY NOT NULL,
+	"from_path" text NOT NULL,
+	"to_url" text NOT NULL,
+	"status_code" integer DEFAULT 301 NOT NULL,
+	"hits" integer DEFAULT 0 NOT NULL,
+	"created_at" text DEFAULT CURRENT_TIMESTAMP NOT NULL,
+	CONSTRAINT "redirects_from_path_unique" UNIQUE("from_path")
+);
