@@ -825,3 +825,20 @@ Seeding the owner's preview site, a `PATCH` that only changed a page's content u
    - **W1:** Branch protection on `main`.
    - **F24, M9, M10, M11, G19:** Marketplace Astro theme trust model, Mayo Cloud, trademark/IP check, `siteTitle` vs `brandName`, payments/bookings.
    - **M6, M7:** Demo site + Docs site (on hold until website access).
+
+---
+
+## 2026-12-01 — branch `feat/astro-themes` (Tasks 6–9: Starter, CLI `theme:build`, Live Reload, Admin UI, Docs)
+
+### What was done
+- **Task 6 (F20–F22):** Added `starterAstroThemeFiles(slug)` and `starterZip('astro-theme', slug)` in `src/server/services/starters/starter-files.ts`; added `?kind=astro` on `GET /api/v1/themes/starter.zip` in `src/server/routes/themes.ts`; added `scaffold:theme <slug> --astro` and `theme:build <dir> [--out <file.zip>]` in `src/server/cli.ts`; updated `theme-service.ts` to serve `client/` static assets and allow prebuilt `astro-ssr` bundles (`plugins:manage` gated). Also fixed Windows `symlinkSync` (`junction` on `win32`) in Astro theme integration tests.
+- **Task 7 (F23):** Added `src/server/services/themes/live-reload.ts` (`startThemeLiveReload`) and mounted it in `src/server/app.ts` only when `NODE_ENV === 'development'` (300 ms debounced watcher, `/__mayo/live` SSE `reload` and `build-error` events, `/__mayo/live.js` HTML injection).
+- **Task 8 (Admin UI):** Updated `src/admin/views/ThemesView.tsx` with theme type badges (`HTML`, `Astro`, `Astro (prebuilt)`), trust confirmation dialog, 2 s build status polling, `<pre role="alert">` build error display, **Rebuild** button, and **Download starter Astro theme** button.
+- **Task 9 (Docs & plan):** Updated `docs/extension-api.md` (§2.1, §2.3–2.5) and `docs/planning/implementation/framework-master-plan.md` (C27, F20–F23 ✅).
+
+### Verified by
+- `npm run lint` (0 errors, 7 pre-existing warnings), `npm run typecheck` (0 errors across 26 Astro files, server, and admin), `npm run build` (passed).
+- `npm test`: **85 test files, 213 tests passed** (including `starter-download.test.ts`, `theme-build-cli.test.ts`, `astro-theme-live-reload.test.ts`, `astro-theme-activation.test.ts`, `astro-theme-serving.test.ts`).
+
+### Open
+- Review and merge PR for `feat/astro-themes` after CI is green.
