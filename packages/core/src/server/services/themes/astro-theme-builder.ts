@@ -14,7 +14,7 @@ import { build as astroBuild } from 'astro';
 import node from '@astrojs/node';
 import { getSiteDir, PACKAGE_DIR } from '../../config/paths.js';
 import { routerPageSource } from './astro-router-template.js';
-import { ThemeError } from './theme-service.js';
+import { ThemeError } from './theme-error.js';
 
 export interface AstroThemeBuild {
   buildId: string;
@@ -214,7 +214,17 @@ export async function buildAstroTheme(
       logLevel: 'silent',
       vite: {
         ssr: {
-          external: ['mayocms', 'mayocms/theme'],
+          external: [
+            'mayocms',
+            'mayocms/theme',
+            'better-sqlite3',
+            'pg',
+            'argon2',
+            'sharp',
+            'pino',
+            'pino-pretty',
+            'thread-stream',
+          ],
         },
         build: {
           assetsInlineLimit: 0,

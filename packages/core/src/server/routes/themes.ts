@@ -13,10 +13,13 @@ import { ZipSecurityError } from '../services/shared/zip-utils.js';
 import {
   activateTheme,
   deleteTheme,
+  getThemeBuildStatus,
   installThemeFromZip,
   listInstalledThemes,
+  rebuildAstroTheme,
   ThemeError,
 } from '../services/themes/theme-service.js';
+import { ThemeBuildError } from '../services/themes/astro-theme-builder.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
 import { getSiteDir } from '../config/paths.js';
 
@@ -35,6 +38,7 @@ function handleThemeError(err: unknown, res: Response, next: NextFunction): void
       error: {
         code: err.code,
         message: err.message,
+        ...(err instanceof ThemeBuildError && err.log ? { log: err.log } : {}),
         httpStatus: err.httpStatus,
       },
       meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
@@ -101,7 +105,7 @@ export function themesRouter(): Router {
         const theme = await installThemeFromZip(db, req.file.buffer, getBaseDir());
         const user = req.userSession!.user;
         if (
-          theme.type === 'astro-ssr' &&
+          (theme.type === 'astro-ssr' || theme.type === 'astro') &&
           user.roleId !== 'super-admin' &&
           !user.permissions.includes('plugins:manage')
         ) {
@@ -110,7 +114,7 @@ export function themesRouter(): Router {
             success: false,
             error: {
               code: 'AUTH_FORBIDDEN',
-              message: 'Uploading server-executable (astro-ssr) themes requires plugins:manage permission.',
+              message: `Uploading server-executable (${theme.type}) themes requires plugins:manage permission.`,
               httpStatus: 403,
             },
             meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
@@ -141,7 +145,7 @@ export function themesRouter(): Router {
         const existing = (await listInstalledThemes(db, getBaseDir())).find((t) => t.slug === slug);
         const user = req.userSession!.user;
         if (
-          existing?.type === 'astro-ssr' &&
+          (existing?.type === 'astro-ssr' || existing?.type === 'astro') &&
           user.roleId !== 'super-admin' &&
           !user.permissions.includes('plugins:manage')
         ) {
@@ -149,7 +153,7 @@ export function themesRouter(): Router {
             success: false,
             error: {
               code: 'AUTH_FORBIDDEN',
-              message: 'Activating server-executable (astro-ssr) themes requires plugins:manage permission.',
+              message: `Activating server-executable (${existing.type}) themes requires plugins:manage permission.`,
               httpStatus: 403,
             },
             meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
@@ -164,6 +168,63 @@ export function themesRouter(): Router {
         res.status(200).json({
           success: true,
           data: { theme },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+      } catch (err) {
+        handleThemeError(err, res, next);
+      }
+    }
+  );
+
+  /**
+   * GET /api/v1/themes/:slug/build
+   */
+  router.get(
+    '/:slug/build',
+    requirePermission('settings:manage'),
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const { db } = getDatabase(getDbPath());
+        const slug = String(req.params.slug);
+        const status = await getThemeBuildStatus(db, slug, getBaseDir());
+        res.status(200).json({
+          success: true,
+          data: status,
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+      } catch (err) {
+        handleThemeError(err, res, next);
+      }
+    }
+  );
+
+  /**
+   * POST /api/v1/themes/:slug/rebuild
+   */
+  router.post(
+    '/:slug/rebuild',
+    requirePermission('settings:manage'),
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const user = req.userSession!.user;
+        if (user.roleId !== 'super-admin' && !user.permissions.includes('plugins:manage')) {
+          res.status(403).json({
+            success: false,
+            error: {
+              code: 'AUTH_FORBIDDEN',
+              message: 'Rebuilding Astro themes requires plugins:manage permission.',
+              httpStatus: 403,
+            },
+            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          });
+          return;
+        }
+        const { db } = getDatabase(getDbPath());
+        const slug = String(req.params.slug);
+        const result = await rebuildAstroTheme(db, slug, getBaseDir());
+        res.status(200).json({
+          success: true,
+          data: result,
           meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
         });
       } catch (err) {
