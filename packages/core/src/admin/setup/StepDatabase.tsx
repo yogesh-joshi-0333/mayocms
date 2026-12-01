@@ -6,9 +6,15 @@ interface StepDatabaseProps {
   formData: SetupFormData;
   onChange: (patch: Partial<SetupFormData>) => void;
   errors?: Record<string, string>;
+  experimentalPostgres?: boolean;
 }
 
-export function StepDatabase({ formData, onChange, errors = {} }: StepDatabaseProps) {
+export function StepDatabase({
+  formData,
+  onChange,
+  errors = {},
+  experimentalPostgres = false,
+}: StepDatabaseProps) {
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
 
@@ -86,87 +92,89 @@ export function StepDatabase({ formData, onChange, errors = {} }: StepDatabasePr
           )}
         </button>
 
-        <div
-          className={`rounded-md border transition ${
-            formData.databaseType === 'postgres'
-              ? 'border-blue-500 bg-blue-500/10'
-              : 'border-slate-800 bg-slate-900/70 hover:border-slate-700'
-          }`}
-        >
-          <button
-            type="button"
-            onClick={() => {
-              setTestResult(null);
-              onChange({ databaseType: 'postgres' });
-            }}
-            className="w-full text-left p-4 flex items-start justify-between"
+        {experimentalPostgres && (
+          <div
+            className={`rounded-md border transition ${
+              formData.databaseType === 'postgres'
+                ? 'border-blue-500 bg-blue-500/10'
+                : 'border-slate-800 bg-slate-900/70 hover:border-slate-700'
+            }`}
           >
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-medium text-slate-100">PostgreSQL</span>
-                <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300">
-                  Experimental
-                </span>
-              </div>
-              <p className="text-xs text-slate-400 mt-1">
-                External PostgreSQL database via <code className="text-slate-300">node-postgres</code>.
-              </p>
-            </div>
-            {formData.databaseType === 'postgres' && (
-              <span className="w-6 h-6 rounded-full bg-blue-500 text-white flex items-center justify-center shrink-0">
-                <Check className="w-4 h-4" />
-              </span>
-            )}
-          </button>
-
-          {formData.databaseType === 'postgres' && (
-            <div className="px-4 pb-4 space-y-3 border-t border-slate-800/70 pt-3">
+            <button
+              type="button"
+              onClick={() => {
+                setTestResult(null);
+                onChange({ databaseType: 'postgres' });
+              }}
+              className="w-full text-left p-4 flex items-start justify-between"
+            >
               <div>
-                <label htmlFor="pg-url" className="block text-xs font-medium text-slate-300 mb-1.5">
-                  PostgreSQL Connection URL
-                </label>
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <input
-                    id="pg-url"
-                    type="url"
-                    value={formData.databaseUrl}
-                    onChange={(e) => {
-                      setTestResult(null);
-                      onChange({ databaseUrl: e.target.value });
-                    }}
-                    placeholder="postgresql://user:password@localhost:5432/mayo"
-                    className="flex-1 px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm focus:outline-none focus:border-blue-500"
-                  />
-                  <button
-                    type="button"
-                    disabled={testing || !formData.databaseUrl.trim()}
-                    onClick={() => void handleTestConnection()}
-                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 disabled:opacity-50 shrink-0"
-                  >
-                    {testing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                    <span>{testing ? 'Testing...' : 'Test Connection'}</span>
-                  </button>
+                <div className="flex items-center gap-2">
+                  <span className="font-medium text-slate-100">PostgreSQL</span>
+                  <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300">
+                    Experimental
+                  </span>
                 </div>
-                {errors.databaseUrl && (
-                  <p className="text-xs text-red-400 mt-1">{errors.databaseUrl}</p>
+                <p className="text-xs text-slate-400 mt-1">
+                  External PostgreSQL database via <code className="text-slate-300">node-postgres</code>.
+                </p>
+              </div>
+              {formData.databaseType === 'postgres' && (
+                <span className="w-6 h-6 rounded-full bg-blue-500 text-white flex items-center justify-center shrink-0">
+                  <Check className="w-4 h-4" />
+                </span>
+              )}
+            </button>
+
+            {formData.databaseType === 'postgres' && (
+              <div className="px-4 pb-4 space-y-3 border-t border-slate-800/70 pt-3">
+                <div>
+                  <label htmlFor="pg-url" className="block text-xs font-medium text-slate-300 mb-1.5">
+                    PostgreSQL Connection URL
+                  </label>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      id="pg-url"
+                      type="url"
+                      value={formData.databaseUrl}
+                      onChange={(e) => {
+                        setTestResult(null);
+                        onChange({ databaseUrl: e.target.value });
+                      }}
+                      placeholder="postgresql://user:password@localhost:5432/mayo"
+                      className="flex-1 px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm focus:outline-none focus:border-blue-500"
+                    />
+                    <button
+                      type="button"
+                      disabled={testing || !formData.databaseUrl.trim()}
+                      onClick={() => void handleTestConnection()}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 disabled:opacity-50 shrink-0"
+                    >
+                      {testing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      <span>{testing ? 'Testing...' : 'Test Connection'}</span>
+                    </button>
+                  </div>
+                  {errors.databaseUrl && (
+                    <p className="text-xs text-red-400 mt-1">{errors.databaseUrl}</p>
+                  )}
+                </div>
+
+                {testResult && (
+                  <div
+                    role="status"
+                    className={`p-2.5 rounded text-xs border ${
+                      testResult.ok
+                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                        : 'border-red-500/40 bg-red-500/10 text-red-300'
+                    }`}
+                  >
+                    {testResult.message}
+                  </div>
                 )}
               </div>
-
-              {testResult && (
-                <div
-                  role="status"
-                  className={`p-2.5 rounded text-xs border ${
-                    testResult.ok
-                      ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                      : 'border-red-500/40 bg-red-500/10 text-red-300'
-                  }`}
-                >
-                  {testResult.message}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -76,6 +76,10 @@ describe('TASK-104: Visual Setup Wizard REST API', () => {
   });
 
   it('tests database connections via POST /api/v1/setup/test-db before install', async () => {
+    const healthRes = await fetch(`${baseUrl}/api/v1/setup/health`);
+    const healthBody = (await healthRes.json()) as { data: { experimentalPostgres: boolean } };
+    expect(healthBody.data.experimentalPostgres).toBe(false);
+
     const sqliteRes = await fetch(`${baseUrl}/api/v1/setup/test-db`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -86,12 +90,38 @@ describe('TASK-104: Visual Setup Wizard REST API', () => {
     expect(sqliteBody.success).toBe(true);
     expect(sqliteBody.data.ok).toBe(true);
 
-    const badPgRes = await fetch(`${baseUrl}/api/v1/setup/test-db`, {
+    // Without MAYO_EXPERIMENTAL_POSTGRES=1, postgres is disabled
+    const disabledPgRes = await fetch(`${baseUrl}/api/v1/setup/test-db`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ databaseType: 'postgres', databaseUrl: 'http://not-postgres' }),
+      body: JSON.stringify({ databaseType: 'postgres', databaseUrl: 'postgresql://u:p@localhost:5432/db' }),
     });
-    expect(badPgRes.status).toBe(400);
+    expect(disabledPgRes.status).toBe(400);
+    expect(((await disabledPgRes.json()) as { error: { code: string } }).error.code).toBe(
+      'UNSUPPORTED_DATABASE_TYPE'
+    );
+
+    const prevFlag = process.env.MAYO_EXPERIMENTAL_POSTGRES;
+    process.env.MAYO_EXPERIMENTAL_POSTGRES = '1';
+    try {
+      const expHealth = (await (await fetch(`${baseUrl}/api/v1/setup/health`)).json()) as {
+        data: { experimentalPostgres: boolean };
+      };
+      expect(expHealth.data.experimentalPostgres).toBe(true);
+
+      const badPgRes = await fetch(`${baseUrl}/api/v1/setup/test-db`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ databaseType: 'postgres', databaseUrl: 'http://not-postgres' }),
+      });
+      expect(badPgRes.status).toBe(400);
+      expect(((await badPgRes.json()) as { error: { code: string } }).error.code).toBe(
+        'INVALID_DATABASE_URL'
+      );
+    } finally {
+      if (prevFlag === undefined) delete process.env.MAYO_EXPERIMENTAL_POSTGRES;
+      else process.env.MAYO_EXPERIMENTAL_POSTGRES = prevFlag;
+    }
   });
 
   it('completes installation, seeds Argon2id super-admin, writes installed.lock, and locks setup', async () => {

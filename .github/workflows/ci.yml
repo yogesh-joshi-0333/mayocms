@@ -73,6 +73,7 @@ jobs:
 
   postgres:
     runs-on: ubuntu-latest
+    continue-on-error: true
     services:
       postgres:
         image: postgres:16-alpine
@@ -95,4 +96,5 @@ jobs:
         env:
           DATABASE_CLIENT: postgres
           DATABASE_URL: postgres://mayo:mayo_test_password@127.0.0.1:5432/mayo_test
+          MAYO_EXPERIMENTAL_POSTGRES: "1"
         run: npm test --workspace=packages/core -- tests/integration/postgres-smoke.test.ts

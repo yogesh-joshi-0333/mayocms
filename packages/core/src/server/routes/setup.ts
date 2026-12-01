@@ -144,6 +144,19 @@ export function setupRouter(): Router {
         return;
       }
 
+      if (process.env.MAYO_EXPERIMENTAL_POSTGRES !== '1') {
+        res.status(400).json({
+          success: false,
+          error: {
+            code: 'UNSUPPORTED_DATABASE_TYPE',
+            message: 'PostgreSQL support is experimental. Set MAYO_EXPERIMENTAL_POSTGRES=1 to enable it.',
+            httpStatus: 400,
+          },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+
       const dbUrl = (parsed.data.databaseUrl ?? '').trim();
       try {
         validatePostgresUrl(dbUrl);
@@ -226,12 +239,18 @@ export function setupRouter(): Router {
     }
 
     const input = parsed.data;
-    if (input.databaseType !== 'sqlite' && input.databaseType !== 'postgres') {
+    if (
+      input.databaseType !== 'sqlite' &&
+      !(input.databaseType === 'postgres' && process.env.MAYO_EXPERIMENTAL_POSTGRES === '1')
+    ) {
       res.status(400).json({
         success: false,
         error: {
           code: 'UNSUPPORTED_DATABASE_TYPE',
-          message: 'Only SQLite and PostgreSQL are supported.',
+          message:
+            input.databaseType === 'postgres'
+              ? 'PostgreSQL support is experimental. Set MAYO_EXPERIMENTAL_POSTGRES=1 to enable it.'
+              : 'Only SQLite (and experimental PostgreSQL with MAYO_EXPERIMENTAL_POSTGRES=1) is supported.',
           httpStatus: 400,
         },
         meta: { timestamp: new Date().toISOString(), version: '1.0.0' },

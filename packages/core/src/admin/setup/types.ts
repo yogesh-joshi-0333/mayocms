@@ -2,6 +2,7 @@ export interface SystemHealthReport {
   isInstalled: boolean;
   nodeVersion: string;
   isNodeSupported: boolean;
+  experimentalPostgres?: boolean;
   permissions: {
     dataDirectoryWritable: boolean;
     uploadsDirectoryWritable: boolean;

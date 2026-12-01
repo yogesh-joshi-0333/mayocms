@@ -294,7 +294,14 @@ export function SetupWizard() {
               onRetry={() => void loadHealth()}
             />
           )}
-          {step === 2 && <StepDatabase formData={formData} onChange={updateForm} errors={errors} />}
+          {step === 2 && (
+            <StepDatabase
+              formData={formData}
+              onChange={updateForm}
+              errors={errors}
+              experimentalPostgres={Boolean(health?.experimentalPostgres)}
+            />
+          )}
           {step === 3 && (
             <StepSiteInfo formData={formData} onChange={updateForm} errors={errors} />
           )}
