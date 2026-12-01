@@ -54,7 +54,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | C15 | **Password reset flow** (request → emailed one-time token → set new password) | P0 | ✅ |
 | C16 | **Draft preview** on the real theme (signed, short-lived preview links) | P1 | ✅ |
 | C17 | Live theme customiser preview (colours, logo, menus) | P2 | ❌ |
-| C18 | Media editing (crop, focal point), bulk actions | P2 | ❌ |
+| C18 | Media editing (crop, focal point), bulk actions | P2 | ✅ (focal point x/y 0–1 + `object-position` in `GalleryBlock.astro`, `POST /media/:id/crop` creating a new asset, `POST /media/bulk-alt` & `bulk-delete`, UI in `MediaLibraryModal.tsx`; test `media-editing.test.ts`) |
 | C19 | Two-factor auth (TOTP) in addition to passkeys | P1 | ✅ |
 | C20 | User self-registration toggle, profile page | P2 | ✅ (`registration_open` setting, `/register`, `/login`, `/account`, email verification, `PATCH /auth/profile`; test `members.test.ts`) |
 | C21 | Redirects manager (301/302) | P2 | ✅ (`redirects` table + migration `0013`, `/api/v1/redirects` CRUD with loop/protocol checks, Express middleware before page cache, hit counter, Admin Redirects screen; test `redirects.test.ts`) |

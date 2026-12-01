@@ -16,6 +16,10 @@ import {
   type TipTapNode,
 } from './tiptap-html';
 import { sanitizePluginHtml } from '../../../../src/server/services/content/html-sanitizer';
+import { getDatabase } from '../../../../src/server/db/client';
+import { getSiteDir } from '../../../../src/server/config/paths';
+import { getFocalPointsForUrls } from '../../../../src/server/services/media/media-service';
+import { join } from 'node:path';
 
 interface GalleryImage {
   url: string;
@@ -28,6 +32,18 @@ interface Props {
 }
 
 const { blocks = [], accentColor = '#3b82f6' } = Astro.props;
+
+const imageUrls: string[] = [];
+for (const b of blocks) {
+  if (b.type === 'image' && typeof b.attrs?.src === 'string') imageUrls.push(b.attrs.src);
+  if (b.type === 'gallery' && Array.isArray(b.attrs?.images)) {
+    for (const img of b.attrs.images as GalleryImage[]) {
+      if (typeof img?.url === 'string') imageUrls.push(img.url);
+    }
+  }
+}
+const dbPath = process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db');
+const focalPoints = imageUrls.length > 0 ? await getFocalPointsForUrls(getDatabase(dbPath).db, imageUrls) : new Map();
 ---
 
 <div class="ap-blocks">
@@ -110,7 +126,10 @@ const { blocks = [], accentColor = '#3b82f6' } = Astro.props;
 
         case 'gallery': {
           const images = Array.isArray(block.attrs?.images)
-            ? (block.attrs.images as GalleryImage[])
+            ? (block.attrs.images as GalleryImage[]).map((img) => ({
+                ...img,
+                focalPoint: focalPoints.get(img.url) ?? null,
+              }))
             : [];
           return <GalleryBlock images={images} />;
         }

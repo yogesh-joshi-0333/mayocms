@@ -125,6 +125,7 @@ export interface MediaAsset {
     medium?: string;
     large?: string;
   };
+  focalPoint?: { x: number; y: number } | null;
   createdAt: string;
 }
 

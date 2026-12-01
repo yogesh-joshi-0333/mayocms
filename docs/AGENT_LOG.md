@@ -732,3 +732,17 @@ Seeding the owner's preview site, a `PATCH` that only changed a page's content u
 ### Verified by
 - Failing-first test `tests/integration/editor-blocks-validation.test.ts` (2 tests: invalid block/attribute rejection, Columns/Button HTML rendering, `ogImage` preference).
 - `tests/unit/migrations-lock.test.ts` (1 test), `npm run lint` (0 errors), `npm run typecheck` (0 errors).
+
+---
+
+## 2026-12-01 — branch `feat/batch-e` (B7: Media focal point, crop copy, and bulk actions)
+
+### What was done
+- **B7 (Media editing, C18):**
+  - Added `focalPoint` (`{ x, y }` 0–1) to `media-service.ts`, `PATCH /api/v1/media/:id`, and `GalleryBlock.astro` / `BlockRenderer.astro` (`object-position` via `getFocalPointsForUrls`).
+  - Added `getObject` to `LocalStorageProvider` (`storage-provider.ts`) and `POST /api/v1/media/:id/crop` (`cropMediaAsset`) creating a new asset via `processAndStoreMedia` without overwriting the original.
+  - Added `POST /api/v1/media/bulk-alt` and `POST /api/v1/media/bulk-delete` plus focal point picker, crop ratio selector (`free`, `1:1`, `4:3`, `16:9`), and bulk select bar in `MediaLibraryModal.tsx`. Updated `framework-master-plan.md` C18 to `✅`.
+
+### Verified by
+- Failing-first test `tests/integration/media-editing.test.ts` (1 test: focal point validation/save, crop creating new asset, bulk alt, bulk delete).
+- `npm run lint` (0 errors), `npm run typecheck` (0 errors).

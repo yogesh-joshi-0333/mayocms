@@ -3,6 +3,7 @@ import { mediaSrcset } from '../../../../src/shared/media-srcset';
 interface GalleryImage {
   url: string;
   alt?: string;
+  focalPoint?: { x: number; y: number } | null;
 }
 
 interface Props {
@@ -15,18 +16,24 @@ const { images = [] } = Astro.props;
 {
   images.length > 0 && (
     <div class="my-6 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-      {images.map((img) => (
-        <figure class="overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
-          <img
-            src={img.url}
-            srcset={mediaSrcset(img.url)?.srcset}
-            sizes="(max-width: 640px) 100vw, 33vw"
-            alt={img.alt ?? ''}
-            loading="lazy"
-            class="w-full h-56 object-cover"
-          />
-        </figure>
-      ))}
+      {images.map((img) => {
+        const posStyle = img.focalPoint
+          ? `object-position: ${Math.round(img.focalPoint.x * 100)}% ${Math.round(img.focalPoint.y * 100)}%;`
+          : undefined;
+        return (
+          <figure class="overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
+            <img
+              src={img.url}
+              srcset={mediaSrcset(img.url)?.srcset}
+              sizes="(max-width: 640px) 100vw, 33vw"
+              alt={img.alt ?? ''}
+              loading="lazy"
+              class="w-full h-56 object-cover"
+              style={posStyle}
+            />
+          </figure>
+        );
+      })}
     </div>
   )
 }
