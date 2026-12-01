@@ -61,10 +61,326 @@ export function starterPluginFiles(slug: string): Record<string, string> {
   };
 }
 
+/** Working Astro source theme (see docs/extension-api.md, Astro themes). */
+export function starterAstroThemeFiles(slug: string): Record<string, string> {
+  const manifest = {
+    slug,
+    name: slug,
+    version: '1.0.0',
+    description: `Custom Mayo Astro theme: ${slug}`,
+    author: 'Developer',
+    type: 'astro',
+    mayo: '>=1.0.0',
+  };
+
+  return {
+    'theme.json': `${JSON.stringify(manifest, null, 2)}\n`,
+    'layouts/Base.astro': `---
+import { getMenu, getSite } from 'mayocms/theme';
+import MayoHead from 'mayocms/theme/components/MayoHead.astro';
+import MayoFooter from 'mayocms/theme/components/MayoFooter.astro';
+
+interface Props {
+  title?: string;
+  description?: string;
+  type?: 'website' | 'article';
+  publishedAt?: string | null;
+  authorName?: string;
+}
+
+const site = await getSite();
+const menu = await getMenu('header');
+const { title = site.title, description = site.tagline, type = 'website', publishedAt, authorName } = Astro.props;
+---
+<!doctype html>
+<html lang={site.locale || 'en'}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <MayoHead title={title} description={description} type={type} publishedAt={publishedAt} authorName={authorName} />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body style={\`--accent: \${site.color || '#2563eb'};\`}>
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="/">{site.title}</a>
+        <nav aria-label="Main navigation">
+          <ul class="nav-list">
+            {menu.map((item) => (
+              <li>
+                <a href={item.href}>{item.label}</a>
+                {item.children && item.children.length > 0 && (
+                  <ul class="sub-menu">
+                    {item.children.map((child) => (
+                      <li><a href={child.href}>{child.label}</a></li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ul>
+        </nav>
+      </div>
+    </header>
+    <main class="container">
+      <slot />
+    </main>
+    <footer class="container site-footer">
+      <p>{site.title} — Powered by Mayo</p>
+      <MayoFooter />
+    </footer>
+  </body>
+</html>
+`,
+    'components/PostCard.astro': `---
+import type { ThemePost } from 'mayocms/theme';
+
+interface Props {
+  post: Pick<ThemePost, 'title' | 'url' | 'excerpt' | 'publishedAt'>;
+}
+
+const { post } = Astro.props;
+---
+<article class="post-card">
+  <h2><a href={post.url}>{post.title}</a></h2>
+  {post.publishedAt && <time datetime={post.publishedAt}>{new Date(post.publishedAt).toLocaleDateString()}</time>}
+  {post.excerpt && <p>{post.excerpt}</p>}
+</article>
+`,
+    'templates/index.astro': `---
+import { getPosts, getSite } from 'mayocms/theme';
+import Base from '../layouts/Base.astro';
+import PostCard from '../components/PostCard.astro';
+
+const site = await getSite();
+const posts = await getPosts({ limit: 6 });
+---
+<Base title={site.title} description={site.tagline}>
+  <section class="hero">
+    <h1>{site.title}</h1>
+    {site.tagline && <p class="tagline">{site.tagline}</p>}
+  </section>
+  <section class="post-grid">
+    {posts.map((post) => <PostCard post={post} />)}
+  </section>
+</Base>
+`,
+    'templates/single.astro': `---
+import { getPost, renderContent } from 'mayocms/theme';
+import Base from '../layouts/Base.astro';
+
+const { post: routePost, route } = Astro.props as {
+  post?: { slug: string; postTypeSlug?: string; title?: string };
+  route?: { slugOrType?: string };
+};
+const post = routePost ? await getPost(routePost.postTypeSlug ?? route?.slugOrType ?? 'post', routePost.slug) : null;
+---
+<Base
+  title={post?.seoTitle || post?.title || 'Post'}
+  description={post?.seoDescription || post?.excerpt || undefined}
+  type="article"
+  publishedAt={post?.publishedAt}
+  authorName={post?.author}
+>
+  {post ? (
+    <article class="single-post">
+      <h1>{post.title}</h1>
+      {post.publishedAt && <time datetime={post.publishedAt}>{new Date(post.publishedAt).toLocaleDateString()}</time>}
+      <div class="prose" set:html={renderContent(post)} />
+    </article>
+  ) : (
+    <p>Post not found.</p>
+  )}
+</Base>
+`,
+    'templates/page.astro': `---
+import { getPost, renderContent } from 'mayocms/theme';
+import Base from '../layouts/Base.astro';
+
+const { post: routePage } = Astro.props as { post?: { slug: string } };
+const page = routePage ? await getPost('page', routePage.slug) : null;
+---
+<Base
+  title={page?.seoTitle || page?.title || 'Page'}
+  description={page?.seoDescription || page?.excerpt || undefined}
+>
+  {page ? (
+    <article class="single-page">
+      <h1>{page.title}</h1>
+      <div class="prose" set:html={renderContent(page)} />
+    </article>
+  ) : (
+    <p>Page not found.</p>
+  )}
+</Base>
+`,
+    'templates/archive.astro': `---
+import { getPosts, type ThemePost } from 'mayocms/theme';
+import Base from '../layouts/Base.astro';
+import PostCard from '../components/PostCard.astro';
+
+interface Props {
+  archive?: { slug: string; pluralName: string; description: string | null };
+  term?: { taxonomy: string; slug: string; name: string };
+  query?: string;
+  posts?: Array<{ title: string; slug: string; postTypeSlug?: string; excerpt: string | null; publishedAt: string | null }>;
+}
+
+const { archive, term, query, posts: rawPosts = [] } = Astro.props;
+const heading = term ? term.name : archive ? archive.pluralName : query ? \`Search: \${query}\` : 'Archive';
+const posts: Array<Pick<ThemePost, 'title' | 'url' | 'excerpt' | 'publishedAt'>> =
+  archive && !term && !query
+    ? await getPosts({ type: archive.slug, limit: 20 })
+    : rawPosts.map((p) => ({
+        title: p.title,
+        url: p.postTypeSlug === 'page' ? \`/\${p.slug}\` : \`/\${p.postTypeSlug ?? 'post'}/\${p.slug}\`,
+        excerpt: p.excerpt,
+        publishedAt: p.publishedAt,
+      }));
+---
+<Base title={heading}>
+  <h1>{heading}</h1>
+  {archive?.description && <p>{archive.description}</p>}
+  <section class="post-grid">
+    {posts.map((post) => <PostCard post={post} />)}
+  </section>
+</Base>
+`,
+    'templates/404.astro': `---
+import Base from '../layouts/Base.astro';
+---
+<Base title="Page Not Found">
+  <section class="not-found">
+    <h1>404 — Page Not Found</h1>
+    <p>The page you are looking for does not exist.</p>
+    <p><a href="/">Return home</a></p>
+  </section>
+</Base>
+`,
+    'public/style.css': `:root {
+  --accent: #2563eb;
+  --text: #111827;
+  --muted: #6b7280;
+  --border: #e5e7eb;
+}
+
+body {
+  font-family: system-ui, -apple-system, sans-serif;
+  margin: 0;
+  color: var(--text);
+  line-height: 1.6;
+}
+
+.container {
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 1rem 1.25rem;
+}
+
+.site-header {
+  border-bottom: 1px solid var(--border);
+}
+
+.header-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.brand {
+  font-weight: 700;
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.nav-list {
+  list-style: none;
+  display: flex;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+}
+
+.nav-list a {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.nav-list a:hover {
+  color: var(--accent);
+}
+
+.post-grid {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.post-card {
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.post-card h2 {
+  margin-top: 0;
+}
+
+.post-card a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.site-footer {
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.875rem;
+  margin-top: 2rem;
+}
+`,
+    'README.md': `# ${slug}
+
+An Astro source theme for Mayo.
+
+## Folder Map
+
+- \`theme.json\` — Theme manifest (\`"type": "astro"\`)
+- \`layouts/Base.astro\` — Shared layout using \`<MayoHead />\` and \`<MayoFooter />\`
+- \`templates/\` — WordPress-style hierarchy (\`index\`, \`single\`, \`page\`, \`archive\`, \`404\`)
+- \`components/\` — Reusable Astro components
+- \`public/\` — Static files served at \`/\`
+
+## Data API (\`mayocms/theme\`)
+
+| Function | Purpose |
+|---|---|
+| \`getSite()\` | Site title, tagline, brandName, color, logoUrl, locale |
+| \`getMenu(location)\` | Nested header/footer menu items |
+| \`getPosts(query)\` | Published posts (limit clamped 1–100) |
+| \`getPost(type, slug)\` | Single published post or page |
+| \`search(query, limit)\` | Full-text search |
+| \`getComments(postId)\` | Approved comments |
+| \`resolveRoute(url)\` | Route resolution for custom routers |
+| \`renderContent(post)\` | Sanitised HTML content |
+
+## Development & Shipping
+
+- Run \`mayo dev\` for live reload while editing theme files.
+- Run \`mayo theme:build . --out ${slug}.zip\` to prebuild an \`astro-ssr\` ZIP for small hosts.
+- **Trust note:** Astro themes execute server code on your Mayo instance. Only install themes from trusted authors.
+`,
+  };
+}
+
 /** ZIP with the files inside a "<slug>/" folder (the format Admin → Upload accepts). */
-export function starterZip(kind: 'theme' | 'plugin', slug: string): Buffer {
+export function starterZip(kind: 'theme' | 'astro-theme' | 'plugin', slug: string): Buffer {
   const zip = new AdmZip();
-  const files = kind === 'theme' ? starterThemeFiles(slug) : starterPluginFiles(slug);
+  const files =
+    kind === 'astro-theme'
+      ? starterAstroThemeFiles(slug)
+      : kind === 'theme'
+        ? starterThemeFiles(slug)
+        : starterPluginFiles(slug);
   for (const [path, content] of Object.entries(files)) zip.addFile(`${slug}/${path}`, Buffer.from(content, 'utf8'));
   return zip.toBuffer();
 }

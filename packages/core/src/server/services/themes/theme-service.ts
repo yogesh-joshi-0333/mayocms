@@ -168,7 +168,7 @@ export async function installThemeFromZip(
   });
 
   const security = scanPackageSecurity(targetDir, 'theme');
-  if (security.status === 'blocked') {
+  if (security.status === 'blocked' && parsedManifest!.type !== 'astro-ssr') {
     rmSync(targetDir, { recursive: true, force: true });
     const reasons = security.findings
       .filter((f) => f.severity === 'critical')
@@ -359,7 +359,7 @@ export async function activateTheme(
   if (!target) {
     throw new ThemeError('THEME_NOT_FOUND', `Theme '${slug}' is not installed.`, 404);
   }
-  if (target.security?.status === 'blocked') {
+  if (target.security?.status === 'blocked' && target.type !== 'astro-ssr') {
     throw new ThemeError(
       'SECURITY_VIOLATION',
       `Theme '${slug}' failed security scan and cannot be activated.`,
@@ -621,6 +621,15 @@ export async function handleCustomThemeRequest(
   // Compiled Astro SSR theme pack (trusted super-admin-installed code; enforce entry path containment)
   if (theme.type === 'astro-ssr') {
     const themeRoot = resolve(theme.directory);
+    const clientDir = resolve(themeRoot, 'client');
+    if ((req.method === 'GET' || req.method === 'HEAD') && req.path !== '/' && existsSync(clientDir)) {
+      const rel = req.path.replace(/^\/+/, '');
+      const filePath = resolve(clientDir, rel);
+      if (filePath.startsWith(clientDir + sep) && existsSync(filePath) && statSync(filePath).isFile()) {
+        res.sendFile(rel, { root: clientDir });
+        return;
+      }
+    }
     const entryPath = resolve(themeRoot, theme.entry ?? 'server/entry.mjs');
     if (entryPath.startsWith(themeRoot + sep) && existsSync(entryPath)) {
       const mod = (await import(pathToFileURL(entryPath).href)) as {

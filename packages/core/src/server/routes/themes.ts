@@ -59,13 +59,14 @@ export function themesRouter(): Router {
    * GET /api/v1/themes
    */
 
-  /** GET starter.zip?slug=my-starter — a working starter to build your own from. */
+  /** GET starter.zip?slug=my-starter&kind=astro — a working starter to build your own from. */
   router.get('/starter.zip', requirePermission('settings:manage'), (req: Request, res: Response) => {
     const raw = String(req.query.slug ?? 'my-theme').toLowerCase();
     const slug = /^[a-z0-9-]{2,60}$/.test(raw) ? raw : 'my-theme';
+    const kind = req.query.kind === 'astro' ? 'astro-theme' : 'theme';
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader('Content-Disposition', `attachment; filename="${slug}.zip"`);
-    res.status(200).send(starterZip('theme', slug));
+    res.status(200).send(starterZip(kind, slug));
   });
 
   router.get('/', requirePermission('settings:manage'), async (_req: Request, res: Response) => {

@@ -53,7 +53,7 @@ describe('Astro theme serving, startup recovery, and runtime errors', () => {
   beforeAll(async () => {
     tempBaseDir = mkdtempSync(join(tmpdir(), 'mayo-astro-serve-'));
     mkdirSync(join(tempBaseDir, 'node_modules'), { recursive: true });
-    symlinkSync(PACKAGE_DIR, join(tempBaseDir, 'node_modules', 'mayocms'), 'dir');
+    symlinkSync(PACKAGE_DIR, join(tempBaseDir, 'node_modules', 'mayocms'), process.platform === 'win32' ? 'junction' : 'dir');
 
     process.env.MAYO_SITE_DIR = tempBaseDir;
     process.env.DATABASE_PATH = join(tempBaseDir, 'data', 'mayo.db');
