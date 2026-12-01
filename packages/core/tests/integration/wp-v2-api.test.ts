@@ -296,6 +296,16 @@ describe('TASK 7: WordPress-Compatible REST API (/wp-json/wp/v2)', () => {
     expect(authorSees).toContain('Author Own Draft');
     expect(authorSees).not.toContain('Admin Secret Draft');
     expect(await titles(adminCookie)).toEqual(expect.arrayContaining(['Admin Secret Draft', 'Author Own Draft']));
+
+    // Same rule on Mayo's own REST API (status=draft and status=all)
+    const restTitles = async (cookie: string, status: string) =>
+      ((await (await fetch(`${baseUrl}/api/v1/content/post?status=${status}&limit=100`, { headers: { Cookie: cookie } })).json()) as { data: { items: Array<{ title: string }> } }).data.items.map((p) => p.title);
+    for (const status of ['draft', 'all']) {
+      const seen = await restTitles(authorCookie, status);
+      expect(seen).toContain('Author Own Draft');
+      expect(seen).not.toContain('Admin Secret Draft');
+    }
+    expect(await restTitles(adminCookie, 'draft')).toContain('Admin Secret Draft');
   });
 
   it('scopes /wp/v2/users: users:manage sees all users+roles, others see only published authors without roles', async () => {
