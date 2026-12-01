@@ -1,0 +1,85 @@
+---
+import { getPublicSiteSettings } from '../services/content/public-content-service.js';
+import { pluginEngine } from '../services/plugins/plugin-engine.js';
+
+interface Props {
+  title?: string;
+  description?: string;
+  type?: 'website' | 'article';
+  publishedAt?: string | null;
+  authorName?: string;
+  image?: string | null;
+  alternates?: Array<{ locale: string; href: string }>;
+}
+
+const settings = await getPublicSiteSettings();
+const currentPath = Astro.url.pathname;
+const wpHeadHtml = await pluginEngine.filters.apply('wp_head', '', { path: currentPath });
+
+const {
+  title = settings.siteTitle,
+  description = settings.siteTagline,
+  type = 'website',
+  publishedAt,
+  authorName,
+  image,
+  alternates = Astro.locals.mayoAlternates ?? [],
+} = Astro.props;
+
+const rawImage = image || settings.logoUrl;
+let absoluteImage: string | null = null;
+if (rawImage && rawImage.trim()) {
+  try {
+    const resolved = new URL(rawImage.trim(), Astro.url.href);
+    if (resolved.protocol === 'http:' || resolved.protocol === 'https:') {
+      absoluteImage = resolved.href;
+    }
+  } catch {
+    absoluteImage = null;
+  }
+}
+
+const fullTitle = title === settings.siteTitle ? settings.siteTitle : `${title} | ${settings.siteTitle}`;
+
+const jsonLd =
+  type === 'article'
+    ? {
+        '@context': 'https://schema.org',
+        '@type': 'Article',
+        headline: title,
+        description,
+        datePublished: publishedAt ?? undefined,
+        author: authorName ? { '@type': 'Person', name: authorName } : undefined,
+        publisher: { '@type': 'Organization', name: settings.siteTitle },
+      }
+    : {
+        '@context': 'https://schema.org',
+        '@type': 'WebSite',
+        name: settings.siteTitle,
+        description,
+        url: Astro.url.href,
+      };
+---
+
+{settings.faviconUrl ? (
+  <link rel="icon" href={settings.faviconUrl} />
+) : (
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+)}
+<title>{fullTitle}</title>
+{alternates.map((a) => <link rel="alternate" hreflang={a.locale} href={a.href} />)}
+{description && <meta name="description" content={description} />}
+<meta property="og:type" content={type} />
+<meta property="og:title" content={fullTitle} />
+{description && <meta property="og:description" content={description} />}
+<meta property="og:url" content={Astro.url.href} />
+<meta property="og:site_name" content={settings.siteTitle} />
+{absoluteImage && <meta property="og:image" content={absoluteImage} />}
+
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content={fullTitle} />
+{description && <meta name="twitter:description" content={description} />}
+{absoluteImage && <meta name="twitter:image" content={absoluteImage} />}
+
+<script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
+{wpHeadHtml && <Fragment set:html={wpHeadHtml} />}

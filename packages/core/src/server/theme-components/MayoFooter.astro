@@ -1,0 +1,9 @@
+---
+import { pluginEngine } from '../services/plugins/plugin-engine.js';
+
+const wpFooterHtml = await pluginEngine.filters.apply('wp_footer', '', {
+  path: Astro.url.pathname,
+});
+---
+
+{wpFooterHtml && <Fragment set:html={wpFooterHtml} />}
