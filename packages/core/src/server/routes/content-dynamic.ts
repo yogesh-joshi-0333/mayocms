@@ -38,7 +38,10 @@ import { getSiteDir } from '../config/paths.js';
 import { createPreviewToken } from '../services/content/preview-service.js';
 import { canMutatePost as canMutatePostRule, canPublish, PUBLISH_STATUSES } from '../services/content/content-rules.js';
 
-const CreatePostSchema = z.object({
+const STATUS = z.enum(['draft', 'pending', 'published', 'private', 'scheduled', 'archived', 'trash']);
+
+/** Every post field, with no defaults. */
+const PostFieldsSchema = z.object({
   title: z.string().trim().min(1, 'Title is required').max(250),
   slug: z
     .string()
@@ -47,24 +50,33 @@ const CreatePostSchema = z.object({
     .max(200)
     .optional(),
   excerpt: z.string().trim().max(500).optional(),
-  contentBlocks: z.array(z.record(z.string(), z.unknown())).optional().default([]),
+  contentBlocks: z.array(z.record(z.string(), z.unknown())).optional(),
   featuredImageId: z.string().optional().nullable(),
   parentId: z.string().optional().nullable(),
   publishedAt: z.string().optional().nullable(),
-  isSticky: z.boolean().optional().default(false),
-  status: z
-    .enum(['draft', 'pending', 'published', 'private', 'scheduled', 'archived', 'trash'])
-    .optional()
-    .default('draft'),
+  isSticky: z.boolean().optional(),
+  status: STATUS.optional(),
   seoTitle: z.string().trim().max(160).optional(),
   seoDescription: z.string().trim().max(320).optional(),
-  locale: z.string().regex(LOCALE_CODE_RE, 'Invalid locale code').optional().default('en'),
+  locale: z.string().regex(LOCALE_CODE_RE, 'Invalid locale code').optional(),
   translationGroupId: z.string().optional().nullable(),
   customFields: z.record(z.string(), z.unknown()).optional(),
   termIds: z.array(z.string()).optional(),
 });
 
-const UpdatePostSchema = CreatePostSchema.partial();
+/** Creating fills in sensible defaults. */
+const CreatePostSchema = PostFieldsSchema.extend({
+  contentBlocks: PostFieldsSchema.shape.contentBlocks.default([]),
+  isSticky: PostFieldsSchema.shape.isSticky.default(false),
+  status: STATUS.optional().default('draft'),
+  locale: PostFieldsSchema.shape.locale.default('en'),
+});
+
+/**
+ * Updating has NO defaults: a field left out of a PATCH keeps its value. (Deriving this from
+ * CreatePostSchema.partial() kept the defaults and reset status, content, sticky and locale.)
+ */
+const UpdatePostSchema = PostFieldsSchema.partial();
 
 function getDbPath(): string {
   const baseDir = getSiteDir();

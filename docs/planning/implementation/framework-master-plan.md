@@ -31,6 +31,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | B16 | MCP `create_post`/`update_post` let a Contributor publish and edit anyone's post, and skipped revisions, search index and hooks | P0 | ✅ (shared `services/content/content-rules.ts`; test `mcp-permissions.test.ts`) |
 | B17 | Expired sessions never deleted (lazy delete used the raw token, rows store its hash; cleanup never scheduled) | P1 | ✅ (fixed lookup + sweep every 6 h; test `session-cleanup.test.ts`) |
 | B18 | Public form `select` fields rendered as text boxes; options not validated; labels not linked | P1 | ✅ (dropdown, linked labels, server rejects unlisted options; test `form-select.test.ts`) |
+| B19 | `PATCH /content/:type/:id` with some fields reset the rest (status → draft, content emptied, sticky off, locale → en) because the update schema kept the create defaults | P0 | ✅ (update schema has no defaults; test `patch-keeps-fields.test.ts`) |
 
 ## B. Core CMS features
 
