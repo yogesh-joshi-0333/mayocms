@@ -54,6 +54,9 @@ export const pgUsers = pgTable(
     roleId: text('role_id')
       .notNull()
       .references(() => pgRoles.id, { onDelete: 'restrict' }),
+    status: text('status', { enum: ['active', 'suspended', 'pending'] })
+      .notNull()
+      .default('active'),
     isActive: boolean('is_active').notNull().default(true),
     createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
     updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
@@ -99,6 +102,11 @@ export const pgCustomPostTypes = pgTable('custom_post_types', {
   icon: text('icon').notNull().default('file-text'),
   isPublic: boolean('is_public').notNull().default(true),
   hasArchive: boolean('has_archive').notNull().default(true),
+  menuPosition: integer('menu_position').notNull().default(20),
+  supportsEditor: boolean('supports_editor').notNull().default(true),
+  supportsThumbnail: boolean('supports_thumbnail').notNull().default(true),
+  supportsExcerpt: boolean('supports_excerpt').notNull().default(true),
+  supportsCustomFields: boolean('supports_custom_fields').notNull().default(true),
   isSystem: boolean('is_system').notNull().default(false),
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
 });
@@ -126,6 +134,7 @@ export const pgCustomFieldDefinitions = pgTable(
 
 export const pgMediaAssets = pgTable('media_assets', {
   id: text('id').primaryKey(),
+  wpId: integer('wp_id'),
   fileName: text('file_name').notNull(),
   originalName: text('original_name').notNull(),
   mimeType: text('mime_type').notNull(),
@@ -198,11 +207,11 @@ export const pgPostRevisions = pgTable('post_revisions', {
   postId: text('post_id')
     .notNull()
     .references(() => pgPosts.id, { onDelete: 'cascade' }),
-  title: text('title').notNull(),
-  contentBlocks: text('content_blocks').notNull(),
-  editedBy: text('edited_by')
+  authorId: text('author_id')
     .notNull()
     .references(() => pgUsers.id, { onDelete: 'restrict' }),
+  title: text('title').notNull(),
+  contentBlocks: text('content_blocks').notNull(),
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 
@@ -262,7 +271,10 @@ export const pgComments = pgTable('comments', {
 export const pgMenus = pgTable('menus', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
-  location: text('location').notNull().unique(),
+  slug: text('slug').notNull().unique(),
+  location: text('location', { enum: ['header', 'footer', 'none'] })
+    .notNull()
+    .default('none'),
   itemsJson: text('items_json').notNull(),
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
   updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
@@ -279,12 +291,15 @@ export const pgPlugins = pgTable('plugins', {
 
 export const pgForms = pgTable('forms', {
   id: text('id').primaryKey(),
+  name: text('name').notNull(),
   slug: text('slug').notNull().unique(),
-  title: text('title').notNull(),
   fieldsJson: text('fields_json').notNull(),
-  submitLabel: text('submit_label').notNull().default('Submit'),
-  successMessage: text('success_message').notNull().default('Thank you for your submission.'),
+  notifyEmail: text('notify_email'),
+  successMessage: text('success_message')
+    .notNull()
+    .default('Thank you! Your message has been received.'),
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+  updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 
 export const pgFormSubmissions = pgTable('form_submissions', {
@@ -303,7 +318,7 @@ export const pgApplicationPasswords = pgTable('application_passwords', {
     .notNull()
     .references(() => pgUsers.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
-  passwordHash: text('password_hash').notNull(),
+  tokenHash: text('token_hash').notNull(),
   lastUsedAt: text('last_used_at'),
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
 });
