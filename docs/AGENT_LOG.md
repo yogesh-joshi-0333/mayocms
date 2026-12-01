@@ -629,6 +629,19 @@ Seeding the owner's preview site, a `PATCH` that only changed a page's content u
 
 ---
 
+## 2026-12-01 — branch `feat/mcp-resources`
+
+### What was done
+- Added authenticated MCP discovery and reads for `mayo://context`, which returns the site title/tagline, active theme, post-type models, public API routes, and installed plugins.
+- Added the `site_content_brief` MCP prompt and advertised resources/prompts during initialization.
+
+### Verified by
+- Lint: 0 errors; typecheck and build passed.
+- `tests/integration/mcp-permissions.test.ts`: 3/3 passed.
+
+### Open / next
+- MCP analysis tools (SEO, accessibility, and unused media) remain open under AI2.
+
 ## 2026-12-01 — branch `feat/batch-d` (G15, G17, G13, G18)
 
 ### What was done

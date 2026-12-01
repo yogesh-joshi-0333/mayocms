@@ -98,7 +98,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | ID | Feature | Priority | Status |
 |---|---|---|---|
 | AI1 | Typed tool services shared by admin/CLI/REST/MCP | P2 | ❌ |
-| AI2 | MCP tools: read/analyse (site summary, SEO audit, accessibility, unused media) | P1 | 🟡 (`site_summary`, `seo_audit`, `unused_media`, `broken_internal_links` in `routes/mcp.ts` requiring `posts:read` ✅; test `mcp-analysis.test.ts`; MCP resources/prompts still open) |
+| AI2 | MCP tools: read/analyse (site summary, SEO audit, accessibility, unused media) | P1 | 🟡 (`site_summary`, `seo_audit`, `unused_media`, `broken_internal_links` tools in `routes/mcp.ts` (`mcp-analysis.test.ts`) ✅; `mayo://context` resource and `site_content_brief` prompt ✅; accessibility analysis still open) |
 | AI3 | Proposals inbox (diff, approve/reject, transaction + backup) | P2 | ❌ |
 | AI4 | AI policies per site/role + audit log + undo | P2 | ❌ |
 | AI5 | Prompt-injection defences (content is data), with tests | P2 | ❌ |
