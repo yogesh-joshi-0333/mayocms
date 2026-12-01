@@ -525,8 +525,12 @@ export async function deleteTheme(
     );
   }
 
-  const themeDir = resolve(getThemesRootDir(baseDir), slug);
-  if (!existsSync(themeDir)) {
+  const themesRoot = resolve(getThemesRootDir(baseDir));
+  if (!/^[a-z0-9-]+$/.test(slug)) {
+    throw new ThemeError('INVALID_THEME_SLUG', `Invalid theme slug '${slug}'.`, 400);
+  }
+  const themeDir = resolve(themesRoot, slug);
+  if (!themeDir.startsWith(themesRoot + sep) || !existsSync(themeDir)) {
     throw new ThemeError('THEME_NOT_FOUND', `Theme '${slug}' not found.`, 404);
   }
 
@@ -571,9 +575,14 @@ export async function handleCustomThemeRequest(
   // Serve theme static assets under /theme-assets/*
   if (req.path.startsWith('/theme-assets/')) {
     const rel = req.path.replace(/^\/theme-assets\//, '');
-    const assetsRoot = resolve(theme.directory, theme.assetsDir ?? 'assets');
+    const themeRoot = resolve(theme.directory);
+    const assetsRoot = resolve(themeRoot, theme.assetsDir ?? 'assets');
+    if (assetsRoot !== themeRoot && !assetsRoot.startsWith(themeRoot + sep)) {
+      res.status(404).end();
+      return;
+    }
     const filePath = resolve(assetsRoot, rel);
-    if (filePath.startsWith(assetsRoot + sep) && existsSync(filePath)) {
+    if (filePath.startsWith(assetsRoot + sep) && existsSync(filePath) && statSync(filePath).isFile()) {
       res.sendFile(filePath);
       return;
     }

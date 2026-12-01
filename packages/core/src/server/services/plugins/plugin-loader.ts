@@ -10,7 +10,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join, resolve } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Router } from 'express';
 import { eq, or } from 'drizzle-orm';
@@ -288,8 +288,12 @@ export async function deleteCustomPlugin(
   slug: string,
   baseDir: string = getSiteDir()
 ): Promise<void> {
-  const pluginDir = resolve(getCustomPluginsDir(baseDir), slug);
-  if (!existsSync(pluginDir)) {
+  if (!/^[a-z0-9-]+$/.test(slug)) {
+    throw new PluginError('INVALID_PLUGIN_SLUG', `Invalid plugin slug '${slug}'.`, 400);
+  }
+  const customRoot = resolve(getCustomPluginsDir(baseDir));
+  const pluginDir = resolve(customRoot, slug);
+  if (!pluginDir.startsWith(customRoot + sep) || !existsSync(pluginDir)) {
     throw new PluginError(
       'CANNOT_DELETE_PLUGIN',
       `Custom uploaded plugin '${slug}' not found (built-in plugins cannot be deleted).`,
@@ -334,7 +338,11 @@ export async function activatePluginRuntime(
   grantedPermissions: string[] = plugin.manifest.permissions ?? []
 ): Promise<void> {
   await deactivatePluginRuntime(plugin.manifest.slug);
-  const entryTs = join(plugin.directory, plugin.manifest.entry);
+  const pluginRoot = resolve(plugin.directory);
+  const entryTs = resolve(pluginRoot, plugin.manifest.entry);
+  if (!entryTs.startsWith(pluginRoot + sep)) {
+    throw new PluginError('INVALID_PLUGIN_ENTRY', 'Plugin entry must stay inside the plugin directory.', 400);
+  }
   const entryJs = entryTs.replace(/\.ts$/, '.js');
   const resolvedEntry = existsSync(entryTs) ? entryTs : existsSync(entryJs) ? entryJs : null;
   if (!resolvedEntry) return;
