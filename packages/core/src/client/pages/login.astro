@@ -6,7 +6,11 @@ const settings = await getPublicSiteSettings();
 Astro.response.headers.set('Cache-Control', 'private, no-store');
 const verifyToken = Astro.url.searchParams.get('token') ?? '';
 const isVerify = Astro.url.searchParams.get('verify') === '1' && verifyToken.length > 0;
-const nextPath = Astro.url.searchParams.get('next') ?? '/account';
+const rawNext = Astro.url.searchParams.get('next') ?? '/account';
+const nextPath =
+  rawNext.startsWith('/') && !rawNext.startsWith('//') && !rawNext.startsWith('/\\')
+    ? rawNext
+    : '/account';
 ---
 
 <ThemeLayout title="Sign In" description="Sign in to your account">
@@ -94,7 +98,8 @@ const nextPath = Astro.url.searchParams.get('next') ?? '/account';
       const json = await res.json();
       if (res.ok && json.success) {
         const nextUrl = form.getAttribute('data-next') || '/account';
-        window.location.href = nextUrl.startsWith('/') ? nextUrl : '/account';
+        const isSafe = nextUrl.startsWith('/') && !nextUrl.startsWith('//') && !nextUrl.startsWith('/\\');
+        window.location.href = isSafe ? nextUrl : '/account';
       } else if (statusEl) {
         statusEl.style.display = 'block';
         statusEl.textContent = json.error?.message || 'Invalid credentials.';

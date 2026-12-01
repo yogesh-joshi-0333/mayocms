@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import AdmZip from 'adm-zip';
 import { eq } from 'drizzle-orm';
-import { getDatabase } from './db/client.js';
+import { getDatabase, requireSqlite } from './db/client.js';
 import { execAll, execGet, execRun } from './db/async-adapter.js';
 import { runMigrations } from './db/migrate.js';
 import { customFieldDefinitions, customPostTypes, users } from './db/schema.js';
@@ -354,7 +354,7 @@ export async function runCli(
   }
 
   if (command === 'backup:create') {
-    const { sqlite } = getDatabase(dbPath);
+    const sqlite = requireSqlite(getDatabase(dbPath));
     const backup = await createDatabaseBackup({
       sqlite,
       backupsDir: getBackupsDir(baseDir),
