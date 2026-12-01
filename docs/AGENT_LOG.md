@@ -855,3 +855,19 @@ Seeding the owner's preview site, a `PATCH` that only changed a page's content u
 
 ### Open
 - Review and merge PR for `feat/astro-themes` after CI is green.
+
+---
+
+## 2026-12-01 — branch `fix/review-themes-plugins` (Track 6 V1: Themes, Plugins, Marketplace, Uploads Security Review)
+
+### What was done
+- **`services/themes/theme-service.ts`:** Enforced `themeRoot + sep` containment on `theme.json` `assetsDir` and `statSync(filePath).isFile()` for `/theme-assets/*` (preventing `mayo.db` leak and `EISDIR` 500s); validated `slug` and `themesRoot + sep` containment in `deleteTheme`.
+- **`services/plugins/plugin-loader.ts`:** Validated `slug` and `customRoot + sep` containment in `deleteCustomPlugin`; enforced `pluginRoot + sep` containment on `plugin.manifest.entry` in `activatePluginRuntime`.
+- **`services/marketplace/marketplace-service.ts`:** Blocked private/reserved IPv4/IPv6, `localhost`, and `.local` download URLs using `isPrivateOrReservedIp`.
+
+### Verified by
+- Failing-first regression suite `tests/integration/review-v1-security.test.ts` (4 tests).
+- `npm run build`, `npm run lint` (0 errors), `npm run typecheck` (0 errors), `npm test` (**86 files, 219 tests passed**).
+
+### Open
+- Review and merge PR for `fix/review-themes-plugins`.

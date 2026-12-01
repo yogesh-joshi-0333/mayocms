@@ -13,6 +13,7 @@ import {
   installPluginFromZip,
   syncPluginsWithDatabase,
 } from '../plugins/plugin-loader.js';
+import { isPrivateOrReservedIp } from '../plugins/plugin-http.js';
 import { installThemeFromZip, listInstalledThemes } from '../themes/theme-service.js';
 
 export const MarketplaceItemSchema = z.object({
@@ -158,7 +159,13 @@ export async function installOrUpdateFromMarketplace(
     registryParsed.hostname === '127.0.0.1' || registryParsed.hostname === 'localhost';
   if (!isLocalTestRegistry) {
     const dlParsed = new URL(item.downloadUrl);
-    if (dlParsed.protocol !== 'https:' || dlParsed.hostname === 'localhost' || dlParsed.hostname === '127.0.0.1') {
+    const dlHost = dlParsed.hostname.toLowerCase();
+    if (
+      dlParsed.protocol !== 'https:' ||
+      dlHost === 'localhost' ||
+      dlHost.endsWith('.local') ||
+      isPrivateOrReservedIp(dlHost)
+    ) {
       throw new MarketplaceError(
         'UNSAFE_DOWNLOAD_URL',
         'Marketplace package downloadUrl must use HTTPS and a public host.',
