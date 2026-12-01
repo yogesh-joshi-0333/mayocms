@@ -8,9 +8,9 @@
 
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq } from 'drizzle-orm';
-import type { MayoDB } from '../../db/client.js';
+import { schemaFor, type MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
-import { postRevisions, users, type PostRevisionRow } from '../../db/schema.js';
+import { type PostRevisionRow } from '../../db/schema.js';
 
 export interface PostRevisionSummary {
   id: string;
@@ -36,6 +36,7 @@ export async function archivePostRevision(
     contentBlocksJson: string;
   }
 ): Promise<PostRevisionRow> {
+  const { postRevisions } = schemaFor(db);
   const id = randomUUID();
   const nowIso = new Date().toISOString();
 
@@ -60,6 +61,7 @@ export async function listPostRevisions(
   db: MayoDB,
   postId: string
 ): Promise<PostRevisionSummary[]> {
+  const { postRevisions, users } = schemaFor(db);
   const rows = await execAll(
     db
       .select({
@@ -98,6 +100,7 @@ export async function getPostRevision(
   postId: string,
   revisionId: string
 ): Promise<PostRevisionRow | null> {
+  const { postRevisions } = schemaFor(db);
   return (
     (await execGet(
       db

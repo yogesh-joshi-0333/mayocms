@@ -895,3 +895,35 @@ Seeding the owner's preview site, a `PATCH` that only changed a page's content u
 
 ### Open
 - Review and merge PR for `fix/review-themes-plugins`.
+
+---
+
+## 2026-12-02 — branch `feat/postgres-wizard-ci` (Track 3 P4–P6: Setup Wizard DB Step, Postgres CI Job, Docs)
+
+### What was done
+- **P4 (Setup wizard DB choice + connection test):** Added `POST /api/v1/setup/test-db` and PostgreSQL support in `POST /api/v1/setup/install` (`src/server/routes/setup.ts`, persisting `DATABASE_CLIENT`/`DATABASE_URL` in site `.env` and running `runPostgresMigrations`), and updated `StepDatabase.tsx`, `SetupWizard.tsx`, and `setup/types.ts` with a PostgreSQL option, URL input, and **Test Connection** button.
+- **P5 (CI PostgreSQL job):** Added `.github/workflows/ci.yml` `postgres` job (`postgres:16-alpine` service) running `tests/integration/postgres-smoke.test.ts` with `DATABASE_CLIENT=postgres`.
+- **P6 (Docs & master plan):** Updated `README.md` (PostgreSQL marked experimental) and `docs/planning/implementation/framework-master-plan.md` (`F11` 🟡, `W3` ✅, `G15` ✅).
+
+### Verified by
+- `npm run build`, `npm run lint` (0 errors), `npm run typecheck` (0 errors), `tests/integration/setup-api.test.ts` (3 tests passed), and full `npm test`.
+
+### Open
+- Review and merge PR for `feat/postgres-wizard-ci`.
+
+---
+
+## 2026-12-02 — branch `feat/postgres-wizard-ci` (Track 3 P7: Real PostgreSQL Install & Smoke Suite)
+
+### What was done
+- **`src/server/db/client.ts`:** Added `schemaFor(db?)` with explicit `PG_SCHEMA_MAP` mapping all 29 SQLite table keys to `pg-schema.ts` `pg*` Drizzle tables so boolean/enum columns serialize properly on PostgreSQL.
+- **`src/server/db/pg-schema.ts` & `pg-migrations/0001_schema_parity.sql`:** Aligned PostgreSQL schema and migrations with `schema.ts` (`users.status`, `custom_post_types.*`, `media_assets.wp_id`, `post_revisions.author_id`, `forms.name`/`notify_email`/`updated_at`, `menus.slug`, `application_passwords.token_hash`, `posts.visibility`/`og_image`, `password_reset_tokens.purpose`, and `redirects`).
+- **Services & routes:** Switched `seeder.ts`, `auth-service.ts`, `i18n-service.ts`, `schema-service.ts`, `revision-service.ts`, `public-content-service.ts`, `system-info.ts`, `routes/auth.ts`, and `routes/content-dynamic.ts` from direct SQLite `schema.js` imports to `schemaFor(db)`.
+- **`.github/workflows/ci.yml` & `tests/unit/schema-for.test.ts`:** Added dialect schema/migration parity unit test and removed `continue-on-error: true` from the `postgres` CI job after verifying it passes on GitHub Actions.
+
+### Verified by
+- GitHub Actions `postgres` job (`46742788214`): `postgres-smoke.test.ts` passed (`test-db`, `install`, `login`, `POST /api/v1/content/post`, `tsvector` search, SSR `/`, `/api/v1/health`).
+- `npm run lint` (0 errors), `npm run typecheck` (0 errors), `npm run build`, `tests/unit/schema-for.test.ts`, and full `npm test` (**88 test files passed, 223 tests passed**; `postgres-smoke.test.ts` skipped locally without `DATABASE_CLIENT=postgres`).
+
+### Open
+- Review and merge PR #29 (`feat/postgres-wizard-ci`).

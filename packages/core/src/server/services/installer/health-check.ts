@@ -13,6 +13,7 @@ export interface SystemHealthReport {
   isInstalled: boolean;
   nodeVersion: string;
   isNodeSupported: boolean;
+  experimentalPostgres: boolean;
   permissions: {
     dataDirectoryWritable: boolean;
     uploadsDirectoryWritable: boolean;
@@ -58,6 +59,7 @@ export function checkSystemHealth(baseDir: string = getSiteDir()): SystemHealthR
     isInstalled: isSystemInstalled(baseDir),
     nodeVersion: process.version,
     isNodeSupported: isNodeVersionSupported(process.version),
+    experimentalPostgres: process.env.MAYO_EXPERIMENTAL_POSTGRES === '1',
     permissions: {
       dataDirectoryWritable: isDirectoryWritable(dataDir),
       uploadsDirectoryWritable: isDirectoryWritable(uploadsDir),

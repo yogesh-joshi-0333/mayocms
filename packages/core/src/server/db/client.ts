@@ -11,6 +11,7 @@ import Database from 'better-sqlite3';
 import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { getSiteDir } from '../config/paths.js';
 import { createPostgresDatabase, type PostgresDatabaseConnection } from './postgres-client.js';
+import * as pgSchema from './pg-schema.js';
 import * as schema from './schema.js';
 
 export type MayoDB = BetterSQLite3Database<typeof schema>;
@@ -132,4 +133,44 @@ export function requireSqlite(connection: DatabaseConnection): Database.Database
     throw new Error(`This feature needs SQLite; the active database is ${connection.dialect}.`);
   }
   return connection.sqlite;
+}
+
+const PG_SCHEMA_MAP = {
+  roles: pgSchema.pgRoles,
+  permissions: pgSchema.pgPermissions,
+  rolePermissions: pgSchema.pgRolePermissions,
+  users: pgSchema.pgUsers,
+  sessions: pgSchema.pgSessions,
+  siteSettings: pgSchema.pgSiteSettings,
+  customPostTypes: pgSchema.pgCustomPostTypes,
+  customFieldDefinitions: pgSchema.pgCustomFieldDefinitions,
+  mediaAssets: pgSchema.pgMediaAssets,
+  posts: pgSchema.pgPosts,
+  postCustomFields: pgSchema.pgPostCustomFields,
+  postRevisions: pgSchema.pgPostRevisions,
+  plugins: pgSchema.pgPlugins,
+  forms: pgSchema.pgForms,
+  formSubmissions: pgSchema.pgFormSubmissions,
+  taxonomies: pgSchema.pgTaxonomies,
+  terms: pgSchema.pgTerms,
+  postTerms: pgSchema.pgPostTerms,
+  comments: pgSchema.pgComments,
+  menus: pgSchema.pgMenus,
+  applicationPasswords: pgSchema.pgApplicationPasswords,
+  passkeys: pgSchema.pgPasskeys,
+  wpIdSequences: pgSchema.pgWpIdSequences,
+  backgroundJobs: pgSchema.pgBackgroundJobs,
+  webhooks: pgSchema.pgWebhooks,
+  webhookDeliveries: pgSchema.pgWebhookDeliveries,
+  passwordResetTokens: pgSchema.pgPasswordResetTokens,
+  userTotp: pgSchema.pgUserTotp,
+  redirects: pgSchema.pgRedirects,
+} as unknown as typeof schema;
+
+/** Returns the dialect-matching Drizzle table definitions for SQLite or PostgreSQL. */
+export function schemaFor(db?: unknown): typeof schema {
+  const isPg = db
+    ? typeof (db as { run?: unknown }).run !== 'function'
+    : detectDatabaseDialect() === 'postgres';
+  return isPg ? PG_SCHEMA_MAP : schema;
 }

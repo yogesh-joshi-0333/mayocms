@@ -6,9 +6,8 @@
 
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import type { MayoDB } from '../../db/client.js';
+import { schemaFor, type MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
-import { posts, siteSettings } from '../../db/schema.js';
 
 export const LOCALE_CODE_RE = /^[a-z]{2}(?:-[A-Za-z]{2,4})?$/;
 
@@ -32,6 +31,7 @@ export interface HreflangLink {
 }
 
 export async function getLocaleConfig(db: MayoDB): Promise<LocaleConfig> {
+  const { siteSettings } = schemaFor(db);
   const rows = await execAll(db.select().from(siteSettings));
   const map = new Map(rows.map((r) => [r.key, r.value]));
 
@@ -59,6 +59,7 @@ export async function setLocaleConfig(
   defaultLocale: string,
   supportedLocales: string[]
 ): Promise<LocaleConfig> {
+  const { siteSettings } = schemaFor(db);
   if (!LOCALE_CODE_RE.test(defaultLocale)) {
     throw new Error(`Invalid default locale '${defaultLocale}'.`);
   }
@@ -81,6 +82,7 @@ export async function setLocaleConfig(
 }
 
 export async function getPostTranslations(db: MayoDB, postId: string): Promise<TranslationItem[]> {
+  const { posts } = schemaFor(db);
   const post = await execGet(db.select().from(posts).where(eq(posts.id, postId)));
   if (!post || !post.translationGroupId) {
     return post
@@ -117,6 +119,7 @@ export async function linkPostTranslation(
   sourcePostId: string,
   targetPostId: string
 ): Promise<{ translationGroupId: string; translations: TranslationItem[] }> {
+  const { posts } = schemaFor(db);
   const source = await execGet(db.select().from(posts).where(eq(posts.id, sourcePostId)));
   const target = await execGet(db.select().from(posts).where(eq(posts.id, targetPostId)));
   if (!source || !target) {

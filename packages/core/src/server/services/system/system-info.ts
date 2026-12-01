@@ -7,8 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { count, eq, sql } from 'drizzle-orm';
 import { PACKAGE_DIR } from '../../config/paths.js';
-import type { MayoDB } from '../../db/client.js';
-import { backgroundJobs } from '../../db/schema.js';
+import { schemaFor, type MayoDB } from '../../db/client.js';
 import { execGet } from '../../db/async-adapter.js';
 import { compareSemver } from '../marketplace/marketplace-service.js';
 
@@ -30,6 +29,7 @@ export interface HealthReport {
 }
 
 export async function getHealthReport(db: MayoDB): Promise<HealthReport> {
+  const { backgroundJobs } = schemaFor(db);
   let database: HealthReport['database'] = 'ok';
   let jobs: HealthReport['jobs'] = null;
   try {

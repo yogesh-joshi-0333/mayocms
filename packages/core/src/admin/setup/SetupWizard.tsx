@@ -17,6 +17,7 @@ const STEPS = [
 
 const INITIAL_FORM: SetupFormData = {
   databaseType: 'sqlite',
+  databaseUrl: '',
   siteTitle: '',
   tagline: '',
   adminUsername: 'admin',
@@ -83,6 +84,15 @@ export function SetupWizard() {
       ) {
         setSubmitError('All system readiness checks must pass before continuing.');
         return false;
+      }
+    }
+
+    if (step === 2 && formData.databaseType === 'postgres') {
+      const url = formData.databaseUrl.trim();
+      if (!url) {
+        nextErrors.databaseUrl = 'PostgreSQL connection URL is required.';
+      } else if (!/^postgres(?:ql)?:\/\//i.test(url)) {
+        nextErrors.databaseUrl = 'URL must start with postgres:// or postgresql://.';
       }
     }
 
@@ -153,6 +163,7 @@ export function SetupWizard() {
           adminEmail: formData.adminEmail.trim(),
           adminPassword: formData.adminPassword,
           databaseType: formData.databaseType,
+          ...(formData.databaseType === 'postgres' ? { databaseUrl: formData.databaseUrl.trim() } : {}),
           branding: {
             brandName: formData.brandName.trim() || formData.siteTitle.trim(),
             primaryColor: formData.primaryColor,
@@ -283,7 +294,14 @@ export function SetupWizard() {
               onRetry={() => void loadHealth()}
             />
           )}
-          {step === 2 && <StepDatabase formData={formData} onChange={updateForm} />}
+          {step === 2 && (
+            <StepDatabase
+              formData={formData}
+              onChange={updateForm}
+              errors={errors}
+              experimentalPostgres={Boolean(health?.experimentalPostgres)}
+            />
+          )}
           {step === 3 && (
             <StepSiteInfo formData={formData} onChange={updateForm} errors={errors} />
           )}

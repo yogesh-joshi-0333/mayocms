@@ -8,6 +8,13 @@
       "when": 1796144724643,
       "tag": "0000_outgoing_lester",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796158500000,
+      "tag": "0001_schema_parity",
+      "breakpoints": true
     }
   ]
 }

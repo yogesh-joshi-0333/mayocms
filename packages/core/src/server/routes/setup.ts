@@ -8,7 +8,7 @@
 
 import { createRateLimiter } from '../middleware/rate-limit.js';
 import { getEnvConfig } from '../config/env.js';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { Router, type NextFunction, type Request, type Response } from 'express';
@@ -18,7 +18,8 @@ import { z } from 'zod';
 import { detectMimeFromMagicBytes } from '../services/media/media-service.js';
 import { getStorageProvider } from '../services/media/storage-provider.js';
 import { closeDatabase, getDatabase } from '../db/client.js';
-import { runMigrations } from '../db/migrate.js';
+import { createPostgresDatabase, validatePostgresUrl } from '../db/postgres-client.js';
+import { runMigrations, runPostgresMigrations } from '../db/migrate.js';
 import {
   checkSystemHealth,
   getLockFilePath,
@@ -58,6 +59,22 @@ const InstallInputSchema = z.object({
     .optional(),
 });
 
+const TestDbInputSchema = z.object({
+  databaseType: z.enum(['sqlite', 'postgres']).default('sqlite'),
+  databaseUrl: z.string().trim().optional(),
+});
+
+function persistPostgresEnv(baseDir: string, databaseUrl: string): void {
+  const envPath = join(baseDir, '.env');
+  const existing = existsSync(envPath) ? readFileSync(envPath, 'utf8').split(/\r?\n/) : [];
+  const filtered = existing.filter(
+    (line) => !line.startsWith('DATABASE_CLIENT=') && !line.startsWith('DATABASE_URL=') && line.trim().length > 0
+  );
+  filtered.push('DATABASE_CLIENT=postgres');
+  filtered.push(`DATABASE_URL=${databaseUrl}`);
+  writeFileSync(envPath, `${filtered.join('\n')}\n`, 'utf8');
+}
+
 function getBaseDir(): string {
   return getSiteDir();
 }
@@ -81,6 +98,107 @@ export function setupRouter(): Router {
       },
     });
   });
+
+  /**
+   * POST /api/v1/setup/test-db
+   * Validates SQLite or tests a PostgreSQL connection URL before installation.
+   */
+  router.post(
+    '/test-db',
+    createRateLimiter({ name: 'setup', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }),
+    async (req: Request, res: Response) => {
+      const baseDir = getBaseDir();
+      if (isSystemInstalled(baseDir)) {
+        res.status(403).json({
+          success: false,
+          error: {
+            code: 'SETUP_LOCKED',
+            message: 'mayo is already installed. Setup is locked.',
+            httpStatus: 403,
+          },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+
+      const parsed = TestDbInputSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          success: false,
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: 'Invalid database test request.',
+            httpStatus: 400,
+          },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+
+      if (parsed.data.databaseType === 'sqlite') {
+        res.status(200).json({
+          success: true,
+          data: { ok: true, dialect: 'sqlite', message: 'Embedded SQLite is ready.' },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+
+      if (process.env.MAYO_EXPERIMENTAL_POSTGRES !== '1') {
+        res.status(400).json({
+          success: false,
+          error: {
+            code: 'UNSUPPORTED_DATABASE_TYPE',
+            message: 'PostgreSQL support is experimental. Set MAYO_EXPERIMENTAL_POSTGRES=1 to enable it.',
+            httpStatus: 400,
+          },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+
+      const dbUrl = (parsed.data.databaseUrl ?? '').trim();
+      try {
+        validatePostgresUrl(dbUrl);
+      } catch (err) {
+        res.status(400).json({
+          success: false,
+          error: {
+            code: 'INVALID_DATABASE_URL',
+            message: err instanceof Error ? err.message : 'Invalid PostgreSQL URL.',
+            httpStatus: 400,
+          },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+
+      const pgConn = createPostgresDatabase(dbUrl);
+      try {
+        const ok = await pgConn.healthCheck();
+        if (!ok) {
+          throw new Error('Database health check returned no rows.');
+        }
+        res.status(200).json({
+          success: true,
+          data: { ok: true, dialect: 'postgres', message: 'PostgreSQL connection succeeded.' },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+      } catch (err) {
+        res.status(400).json({
+          success: false,
+          error: {
+            code: 'DB_CONNECTION_FAILED',
+            message: err instanceof Error ? err.message : 'Unable to connect to PostgreSQL.',
+            httpStatus: 400,
+          },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+      } finally {
+        await pgConn.close();
+      }
+    }
+  );
 
   /**
    * POST /api/v1/setup/install
@@ -121,12 +239,18 @@ export function setupRouter(): Router {
     }
 
     const input = parsed.data;
-    if (input.databaseType !== 'sqlite') {
+    if (
+      input.databaseType !== 'sqlite' &&
+      !(input.databaseType === 'postgres' && process.env.MAYO_EXPERIMENTAL_POSTGRES === '1')
+    ) {
       res.status(400).json({
         success: false,
         error: {
           code: 'UNSUPPORTED_DATABASE_TYPE',
-          message: 'Only SQLite is supported in this release. External dialects are planned for v1.1.',
+          message:
+            input.databaseType === 'postgres'
+              ? 'PostgreSQL support is experimental. Set MAYO_EXPERIMENTAL_POSTGRES=1 to enable it.'
+              : 'Only SQLite (and experimental PostgreSQL with MAYO_EXPERIMENTAL_POSTGRES=1) is supported.',
           httpStatus: 400,
         },
         meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
@@ -138,17 +262,52 @@ export function setupRouter(): Router {
     const hadExistingDb = existsSync(dbPath);
     const lockPath = getLockFilePath(baseDir);
 
+    if (input.databaseType === 'postgres') {
+      const pgUrl = (input.databaseUrl ?? process.env.DATABASE_URL ?? '').trim();
+      try {
+        validatePostgresUrl(pgUrl);
+      } catch (err) {
+        res.status(400).json({
+          success: false,
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: err instanceof Error ? err.message : 'Valid PostgreSQL URL is required.',
+            httpStatus: 400,
+          },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+      process.env.DATABASE_CLIENT = 'postgres';
+      process.env.DATABASE_URL = pgUrl;
+      persistPostgresEnv(baseDir, pgUrl);
+    }
+
     try {
-      const { db } = getDatabase(dbPath);
-      runMigrations(db);
-      await seedInitialDatabase(db, {
-        siteTitle: input.siteTitle,
-        tagline: input.tagline,
-        adminUsername: input.adminUsername,
-        adminEmail: input.adminEmail,
-        adminPassword: input.adminPassword,
-        branding: input.branding,
-      });
+      if (input.databaseType === 'postgres') {
+        closeDatabase();
+        const conn = getDatabase();
+        await runPostgresMigrations(conn.postgres!.db);
+        await seedInitialDatabase(conn.db, {
+          siteTitle: input.siteTitle,
+          tagline: input.tagline,
+          adminUsername: input.adminUsername,
+          adminEmail: input.adminEmail,
+          adminPassword: input.adminPassword,
+          branding: input.branding,
+        });
+      } else {
+        const { db } = getDatabase(dbPath);
+        runMigrations(db);
+        await seedInitialDatabase(db, {
+          siteTitle: input.siteTitle,
+          tagline: input.tagline,
+          adminUsername: input.adminUsername,
+          adminEmail: input.adminEmail,
+          adminPassword: input.adminPassword,
+          branding: input.branding,
+        });
+      }
 
       mkdirSync(dirname(lockPath), { recursive: true });
       writeFileSync(
@@ -177,9 +336,9 @@ export function setupRouter(): Router {
         },
       });
     } catch (error) {
-      // Only remove DB files if this request created a brand-new DB from scratch
+      // Only remove DB files if this request created a brand-new SQLite DB from scratch
       closeDatabase();
-      if (!hadExistingDb) {
+      if (input.databaseType === 'sqlite' && !hadExistingDb) {
         if (existsSync(dbPath)) rmSync(dbPath, { force: true });
         if (existsSync(`${dbPath}-wal`)) rmSync(`${dbPath}-wal`, { force: true });
         if (existsSync(`${dbPath}-shm`)) rmSync(`${dbPath}-shm`, { force: true });

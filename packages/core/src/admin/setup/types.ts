@@ -2,6 +2,7 @@ export interface SystemHealthReport {
   isInstalled: boolean;
   nodeVersion: string;
   isNodeSupported: boolean;
+  experimentalPostgres?: boolean;
   permissions: {
     dataDirectoryWritable: boolean;
     uploadsDirectoryWritable: boolean;
@@ -10,6 +11,7 @@ export interface SystemHealthReport {
 
 export interface SetupFormData {
   databaseType: 'sqlite' | 'postgres' | 'mysql';
+  databaseUrl: string;
   siteTitle: string;
   tagline: string;
   adminUsername: string;

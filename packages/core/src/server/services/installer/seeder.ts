@@ -6,23 +6,9 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import type { MayoDB } from '../../db/client.js';
+import { schemaFor, type MayoDB } from '../../db/client.js';
 import { execRun, execTransaction } from '../../db/async-adapter.js';
 import { hashPassword } from '../auth/password.js';
-import {
-  customPostTypes,
-  forms,
-  menus,
-  permissions,
-  posts,
-  postTerms,
-  rolePermissions,
-  roles,
-  siteSettings,
-  taxonomies,
-  terms,
-  users,
-} from '../../db/schema.js';
 
 export interface SeedInstallOptions {
   siteTitle: string;
@@ -119,6 +105,20 @@ export async function seedInitialDatabase(
   const nowIso = new Date().toISOString();
 
   await execTransaction(db, async (tx) => {
+    const {
+      customPostTypes,
+      forms,
+      menus,
+      permissions,
+      posts,
+      postTerms,
+      rolePermissions,
+      roles,
+      siteSettings,
+      taxonomies,
+      terms,
+      users,
+    } = schemaFor(tx);
     for (const role of DEFAULT_ROLES) {
       await execRun(tx.insert(roles)
         .values({
