@@ -15,11 +15,7 @@ import {
   sanitizeHref,
   type TipTapNode,
 } from './tiptap-html';
-import { sanitizePluginHtml } from '../../../../src/server/services/content/html-sanitizer';
-import { getDatabase } from '../../../../src/server/db/client';
-import { getSiteDir } from '../../../../src/server/config/paths';
-import { getFocalPointsForUrls } from '../../../../src/server/services/media/media-service';
-import { join } from 'node:path';
+import { getFocalPoints, sanitizeHtml } from 'mayocms/theme';
 
 interface GalleryImage {
   url: string;
@@ -42,8 +38,7 @@ for (const b of blocks) {
     }
   }
 }
-const dbPath = process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db');
-const focalPoints = imageUrls.length > 0 ? await getFocalPointsForUrls(getDatabase(dbPath).db, imageUrls) : new Map();
+const focalPoints = imageUrls.length > 0 ? await getFocalPoints(imageUrls) : new Map();
 ---
 
 <div class="ap-blocks">
@@ -156,7 +151,7 @@ const focalPoints = imageUrls.length > 0 ? await getFocalPointsForUrls(getDataba
         }
 
         case 'rawHtml': {
-          const safeHtml = sanitizePluginHtml(String(block.attrs?.html ?? ''));
+          const safeHtml = sanitizeHtml(String(block.attrs?.html ?? ''));
           return <div class="ap-plugin-html" set:html={safeHtml}></div>;
         }
 

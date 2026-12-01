@@ -1,0 +1,109 @@
+export function routerPageSource(opts: { defaultTemplatesDir: string }): string {
+  const defaultDir = opts.defaultTemplatesDir.replaceAll('\\', '/').replace(/\/+$/, '');
+
+  return `---
+import { getSite, resolveRoute } from 'mayocms/theme';
+import HomeTemplate from '${defaultDir}/HomeTemplate.astro';
+import SinglePostTemplate from '${defaultDir}/SinglePostTemplate.astro';
+import PageTemplate from '${defaultDir}/PageTemplate.astro';
+import ArchiveTemplate from '${defaultDir}/ArchiveTemplate.astro';
+import SearchTemplate from '${defaultDir}/SearchTemplate.astro';
+import NotFoundTemplate from '${defaultDir}/NotFoundTemplate.astro';
+
+function getCandidates(kind: string, slugOrType?: string): string[] {
+  switch (kind) {
+    case 'index':
+      return ['index'];
+    case 'single':
+      return slugOrType ? [\`single-\${slugOrType}\`, 'single'] : ['single'];
+    case 'page':
+      return slugOrType ? [\`page-\${slugOrType}\`, 'page'] : ['page'];
+    case 'archive':
+      return slugOrType ? [\`archive-\${slugOrType}\`, 'archive'] : ['archive'];
+    case 'category':
+      return slugOrType ? [\`category-\${slugOrType}\`, 'category', 'archive'] : ['category', 'archive'];
+    case 'tag':
+      return slugOrType ? [\`tag-\${slugOrType}\`, 'tag', 'archive'] : ['tag', 'archive'];
+    case 'search':
+      return ['search', 'archive'];
+    case '404':
+    default:
+      return ['404'];
+  }
+}
+
+const route = await resolveRoute(Astro.url);
+const site = await getSite();
+Astro.response.status = route.status;
+
+const templateModules = import.meta.glob('../templates/*.astro');
+const candidates = [...getCandidates(route.kind, route.slugOrType), 'index'];
+
+let matchedName: string | null = null;
+let MatchedTemplate: ((props: Record<string, unknown>) => unknown) | null = null;
+
+for (const candidate of candidates) {
+  const key = \`../templates/\${candidate}.astro\`;
+  const loader = templateModules[key];
+  if (loader) {
+    const mod = (await loader()) as { default: (props: Record<string, unknown>) => unknown };
+    MatchedTemplate = mod.default;
+    matchedName = candidate;
+    break;
+  }
+}
+
+const fallbackName =
+  route.kind === 'index'
+    ? 'HomeTemplate'
+    : route.kind === 'search'
+      ? 'SearchTemplate'
+      : route.kind === 'page'
+        ? 'PageTemplate'
+        : route.kind === 'single'
+          ? 'SinglePostTemplate'
+          : route.kind === 'archive' || route.kind === 'category' || route.kind === 'tag'
+            ? 'ArchiveTemplate'
+            : 'NotFoundTemplate';
+
+Astro.response.headers.set('X-Mayo-Template', matchedName ?? fallbackName);
+
+const fallbackSettings = {
+  siteTitle: site.title,
+  siteTagline: site.tagline,
+  brandName: site.brandName,
+  primaryColor: site.color,
+  logoUrl: site.logoUrl,
+  faviconUrl: '',
+  footerText: '',
+  fontFamily: 'system' as const,
+  commentsEnabled: false,
+  registrationOpen: false,
+};
+---{
+  MatchedTemplate ? (
+    <MatchedTemplate
+      route={route}
+      site={site}
+      post={route.post}
+      posts={route.posts ?? []}
+      archive={route.archive}
+      term={route.term}
+      query={route.query ?? ''}
+    />
+  ) : route.kind === 'index' ? (
+    <HomeTemplate settings={fallbackSettings} recentPosts={route.posts ?? []} />
+  ) : route.kind === 'search' ? (
+    <SearchTemplate query={route.query ?? ''} items={route.posts ?? []} settings={fallbackSettings} />
+  ) : route.kind === 'page' && route.post ? (
+    <PageTemplate page={route.post} settings={fallbackSettings} isMembersLocked={false} />
+  ) : route.kind === 'single' && route.post ? (
+    <SinglePostTemplate post={route.post} settings={fallbackSettings} isMembersLocked={false} />
+  ) : route.archive ? (
+    <ArchiveTemplate archive={route.archive} items={route.posts ?? []} settings={fallbackSettings} />
+  ) : (
+    <NotFoundTemplate settings={fallbackSettings} />
+  )
+}
+`;
+}

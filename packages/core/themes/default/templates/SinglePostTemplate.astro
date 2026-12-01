@@ -1,10 +1,10 @@
 ---
 import ThemeLayout from '../layouts/ThemeLayout.astro';
 import BlockRenderer from '../components/blocks/BlockRenderer.astro';
-import {
-  getApprovedCommentsForPost,
-  type PublicPostDTO,
-  type PublicSiteSettings,
+import { getComments } from 'mayocms/theme';
+import type {
+  PublicPostDTO,
+  PublicSiteSettings,
 } from '../../../src/server/services/content/public-content-service';
 
 interface Props {
@@ -15,7 +15,7 @@ interface Props {
 
 const { post, settings, isMembersLocked = false } = Astro.props;
 const customFieldEntries = Object.entries(post.customFields ?? {});
-const approvedComments = await getApprovedCommentsForPost(post.id);
+const approvedComments = await getComments(post.id);
 ---
 
 <ThemeLayout

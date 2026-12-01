@@ -35,7 +35,8 @@ import { publicRouteCache } from './services/cache/route-cache.js';
 import { getDatabase } from './db/client.js';
 import { getPublishedPosts, getPublicSiteSettings } from './services/content/public-content-service.js';
 import { matchAndRecordRedirect } from './services/content/redirect-service.js';
-import { handleCustomThemeRequest } from './services/themes/theme-service.js';
+import { ensureActiveThemeBuild, handleCustomThemeRequest } from './services/themes/theme-service.js';
+import { startThemeLiveReload } from './services/themes/live-reload.js';
 import { registerBuiltinJobHandlers } from './services/jobs/builtin-jobs.js';
 import { registerWebhookEventBridge } from './services/webhooks/webhook-service.js';
 
@@ -254,6 +255,17 @@ export async function createApp(config: AppConfig): Promise<Express> {
   await activateInstalledPlugins((slug, err) =>
     config.logger.error({ err, slug }, `Plugin '${slug}' failed to start; it stays marked active.`)
   );
+  if (isSystemInstalled(getSiteDir())) {
+    const baseDir = getSiteDir();
+    const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
+    const { db } = getDatabase(dbPath);
+    const outcome = await ensureActiveThemeBuild(db, baseDir);
+    if (outcome === 'rebuilt') {
+      config.logger.info('Rebuilt active Astro theme at startup');
+    } else if (outcome === 'fallback-default') {
+      config.logger.error('Active Astro theme failed to build at startup; fell back to default theme');
+    }
+  }
   // Live reload while building plugins (never in production; see startPluginDevWatcher).
   if (env.NODE_ENV === 'development') startPluginDevWatcher(config.logger);
   void pluginEngine.hooks.emit('init', { version: '0.1.0' });
@@ -351,6 +363,13 @@ export async function createApp(config: AppConfig): Promise<Express> {
       const { handler: ssrHandler } = (await import(pathToFileURL(astroEntryPath).href)) as {
         handler: (req: Request, res: Response, next: NextFunction) => void;
       };
+
+      if (process.env.NODE_ENV === 'development') {
+        const baseDir = getSiteDir();
+        const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
+        const { db } = getDatabase(dbPath);
+        app.locals.stopThemeLiveReload = startThemeLiveReload(app, db, config.logger);
+      }
 
       // Tier 1 In-Memory LRU Route Cache for public GET HTML pages (TASK-505)
       app.use((req: Request, res: Response, next: NextFunction) => {

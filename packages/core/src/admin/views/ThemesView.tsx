@@ -1,6 +1,6 @@
 import { brandStyle } from '../ui';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { CheckCircle2, Loader2, Paintbrush, ShieldAlert, ShieldCheck, Trash2, Upload, Download } from 'lucide-react';
+import { CheckCircle2, Loader2, Paintbrush, RefreshCw, ShieldAlert, ShieldCheck, Trash2, Upload, Download } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
 
 interface SecurityReport {
@@ -15,9 +15,30 @@ interface ThemeItem {
   version: string;
   description: string;
   author: string;
-  type: 'builtin' | 'astro-ssr' | 'template';
+  type: 'builtin' | 'astro' | 'astro-ssr' | 'template';
   isActive: boolean;
   security?: SecurityReport;
+}
+
+interface ThemeBuildStatus {
+  running: boolean;
+  buildId: string | null;
+  builtAt: string | null;
+  lastError: string | null;
+}
+
+function getTypeBadgeLabel(type: ThemeItem['type']): string {
+  switch (type) {
+    case 'astro':
+      return 'Astro';
+    case 'astro-ssr':
+      return 'Astro (prebuilt)';
+    case 'template':
+      return 'HTML';
+    case 'builtin':
+    default:
+      return 'Built-in';
+  }
 }
 
 interface ThemesViewProps {
@@ -28,8 +49,20 @@ export function ThemesView({ settings }: ThemesViewProps) {
   const [items, setItems] = useState<ThemeItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
+  const [buildingSlug, setBuildingSlug] = useState<string | null>(null);
+  const [buildError, setBuildError] = useState<{ slug: string; message: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const stopPolling = useCallback(() => {
+    if (pollTimerRef.current) {
+      clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => stopPolling(), [stopPolling]);
 
   const loadThemes = useCallback(async () => {
     setLoading(true);
@@ -85,25 +118,83 @@ export function ThemesView({ settings }: ThemesViewProps) {
     }
   };
 
+  const startBuildPolling = useCallback(
+    (slug: string) => {
+      stopPolling();
+      pollTimerRef.current = setInterval(() => {
+        void (async () => {
+          try {
+            const res = await fetch(`/api/v1/themes/${slug}/build`);
+            const json = (await res.json()) as { success: boolean; data?: ThemeBuildStatus };
+            if (res.ok && json.success && json.data && !json.data.running && json.data.lastError) {
+              setBuildError({ slug, message: json.data.lastError });
+            }
+          } catch {
+            // ignore transient polling errors
+          }
+        })();
+      }, 2000);
+    },
+    [stopPolling]
+  );
+
   const handleActivate = async (slug: string) => {
     const theme = items.find((t) => t.slug === slug);
     if (
-      theme?.type === 'astro-ssr' &&
+      (theme?.type === 'astro' || theme?.type === 'astro-ssr') &&
       !window.confirm(
-        `"${theme.name}" runs its own server code inside Mayo, outside the plugin sandbox. ` +
-          'It can read and change all site data. Only activate themes from sources you trust. Activate it?'
+        `"${theme.name}": This theme runs code on your server. Only install themes from people you trust. Activate it?`
       )
     ) {
       return;
     }
     setError(null);
-    const res = await fetch(`/api/v1/themes/${slug}/activate`, { method: 'POST' });
-    const json = (await res.json()) as { success: boolean; error?: { message: string } };
-    if (!res.ok || !json.success) {
-      setError(json.error?.message ?? 'Failed to activate theme.');
-      return;
+    setBuildError(null);
+    if (theme?.type === 'astro') {
+      setBuildingSlug(slug);
+      startBuildPolling(slug);
     }
-    await loadThemes();
+    try {
+      const res = await fetch(`/api/v1/themes/${slug}/activate`, { method: 'POST' });
+      const json = (await res.json()) as {
+        success: boolean;
+        error?: { message: string; log?: string };
+      };
+      if (!res.ok || !json.success) {
+        if (theme?.type === 'astro') {
+          setBuildError({ slug, message: json.error?.log ?? json.error?.message ?? 'Failed to build theme.' });
+        } else {
+          setError(json.error?.message ?? 'Failed to activate theme.');
+        }
+        return;
+      }
+      await loadThemes();
+    } finally {
+      stopPolling();
+      setBuildingSlug(null);
+    }
+  };
+
+  const handleRebuild = async (slug: string) => {
+    setError(null);
+    setBuildError(null);
+    setBuildingSlug(slug);
+    startBuildPolling(slug);
+    try {
+      const res = await fetch(`/api/v1/themes/${slug}/rebuild`, { method: 'POST' });
+      const json = (await res.json()) as {
+        success: boolean;
+        error?: { message: string; log?: string };
+      };
+      if (!res.ok || !json.success) {
+        setBuildError({ slug, message: json.error?.log ?? json.error?.message ?? 'Failed to rebuild theme.' });
+        return;
+      }
+      await loadThemes();
+    } finally {
+      stopPolling();
+      setBuildingSlug(null);
+    }
   };
 
   const handleDelete = async (slug: string) => {
@@ -150,16 +241,34 @@ export function ThemesView({ settings }: ThemesViewProps) {
           href="/api/v1/themes/starter.zip?slug=my-theme"
           download
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded text-sm font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 shrink-0"
-          title="A working starter theme with comments and a README. Edit it, zip it, upload it."
+          title="A working HTML starter theme with comments and a README. Edit it, zip it, upload it."
         >
           <Download className="w-4 h-4" aria-hidden="true" />
           <span>Download starter theme</span>
+        </a>
+        <a
+          href="/api/v1/themes/starter.zip?kind=astro&slug=my-astro-theme"
+          download
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded text-sm font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 shrink-0"
+          title="A working Astro source starter theme. Edit .astro templates, zip it, upload it."
+        >
+          <Download className="w-4 h-4" aria-hidden="true" />
+          <span>Download starter Astro theme</span>
         </a>
       </div>
 
       {error && (
         <div className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
           {error}
+        </div>
+      )}
+
+      {buildError && (
+        <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm space-y-2">
+          <div className="font-semibold">Build failed for {buildError.slug}</div>
+          <pre className="max-h-48 overflow-auto text-xs bg-slate-950/80 p-3 rounded border border-red-500/30 whitespace-pre-wrap">
+            {buildError.message}
+          </pre>
         </div>
       )}
 
@@ -185,6 +294,9 @@ export function ThemesView({ settings }: ThemesViewProps) {
                     <span className="text-xs font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300">
                       v{theme.version}
                     </span>
+                    <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-slate-800 text-slate-200 border border-slate-700">
+                      {getTypeBadgeLabel(theme.type)}
+                    </span>
                   </div>
                   {theme.isActive && (
                     <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-400">
@@ -197,7 +309,7 @@ export function ThemesView({ settings }: ThemesViewProps) {
                   slug: {theme.slug} • type: {theme.type} • folder: themes/{theme.slug}/ • by {theme.author}
                 </p>
                 <div className="mt-2 flex flex-wrap gap-1.5">
-                  {theme.type === 'astro-ssr' && (
+                  {(theme.type === 'astro' || theme.type === 'astro-ssr') && (
                     <span
                       className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded bg-red-500/15 text-red-300 border border-red-500/30"
                       title="This theme runs server code in the main Mayo process, without the plugin sandbox."
@@ -221,21 +333,48 @@ export function ThemesView({ settings }: ThemesViewProps) {
                 {!theme.isActive ? (
                   <button
                     type="button"
+                    disabled={buildingSlug !== null}
                     onClick={() => void handleActivate(theme.slug)}
-                    className="px-4 py-1.5 rounded text-xs font-semibold text-white"
+                    className="inline-flex items-center gap-2 px-4 py-1.5 rounded text-xs font-semibold text-white disabled:opacity-60"
                     style={brandStyle(settings.adminColor)}
                   >
-                    Activate Theme
+                    {buildingSlug === theme.slug && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+                    <span>
+                      {buildingSlug === theme.slug
+                        ? 'Building… (this can take up to a minute)'
+                        : 'Activate Theme'}
+                    </span>
                   </button>
                 ) : (
-                  <a
-                    href="/"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-xs font-medium text-emerald-400 hover:text-emerald-300"
-                  >
-                    Preview Live Site &rarr;
-                  </a>
+                  <div className="flex items-center gap-3">
+                    <a
+                      href="/"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-xs font-medium text-emerald-400 hover:text-emerald-300"
+                    >
+                      Preview Live Site &rarr;
+                    </a>
+                    {theme.type === 'astro' && (
+                      <button
+                        type="button"
+                        disabled={buildingSlug !== null}
+                        onClick={() => void handleRebuild(theme.slug)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded text-xs font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-60"
+                      >
+                        {buildingSlug === theme.slug ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                        <span>
+                          {buildingSlug === theme.slug
+                            ? 'Building… (this can take up to a minute)'
+                            : 'Rebuild'}
+                        </span>
+                      </button>
+                    )}
+                  </div>
                 )}
 
                 {theme.slug !== 'default' && !theme.isActive && (
