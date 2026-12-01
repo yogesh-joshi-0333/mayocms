@@ -978,7 +978,7 @@ export function contentDynamicRouter(): Router {
   /**
    * POST /api/v1/content/:postType/:id/translations/link
    */
-  router.post('/:postType/:id/translations/link', requirePermission('posts:write'), async (req: Request, res: Response) => {
+  router.post('/:postType/:id/translations/link', requirePermission('posts:update'), async (req: Request, res: Response) => {
     const targetId =
       req.body && typeof req.body === 'object' && typeof (req.body as { targetPostId?: unknown }).targetPostId === 'string'
         ? (req.body as { targetPostId: string }).targetPostId
@@ -993,6 +993,17 @@ export function contentDynamicRouter(): Router {
     }
     try {
       const { db } = getDatabase(getDbPath());
+      const owners = await execAll(
+        db.select({ authorId: posts.authorId }).from(posts).where(or(eq(posts.id, String(req.params.id ?? '')), eq(posts.id, targetId)))
+      );
+      if (owners.some((o) => !canMutatePost(req, o.authorId))) {
+        res.status(403).json({
+          success: false,
+          error: { code: 'AUTH_FORBIDDEN', message: 'You can only link your own content.', httpStatus: 403 },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
       const result = await linkPostTranslation(db, String(req.params.id ?? ''), targetId);
       publicRouteCache.invalidateAll();
       res.status(200).json({

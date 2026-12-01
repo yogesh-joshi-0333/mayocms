@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ColorPalette } from './ColorPalette';
 import { ADMIN_PRESETS } from '../ui';
+import { postTypeIcon } from '../post-type-icons';
 import {
   LayoutDashboard,
   Home,
@@ -8,7 +9,6 @@ import {
   Palette,
   Users,
   Layers,
-  FileText,
   Image as ImageIcon,
   ClipboardList,
   Plug,
@@ -18,6 +18,8 @@ import {
   Tag,
   Menu as MenuIcon,
   Wrench,
+  Store,
+  Webhook as WebhookIcon,
   LogOut,
   Menu,
   Palette as PaletteIcon,
@@ -55,6 +57,8 @@ const SYSTEM_NAV_ITEMS: NavItem[] = [
   { path: '/admin/themes', label: 'Themes', icon: Paintbrush, requiredPermission: 'settings:manage' },
   { path: '/admin/menus', label: 'Menus', icon: MenuIcon, requiredPermission: 'settings:manage' },
   { path: '/admin/plugins', label: 'Plugins', icon: Plug, requiredPermission: 'plugins:manage' },
+  { path: '/admin/marketplace', label: 'Marketplace', icon: Store, requiredPermission: 'plugins:manage' },
+  { path: '/admin/webhooks', label: 'Webhooks', icon: WebhookIcon, requiredPermission: 'settings:manage' },
   { path: '/admin/users', label: 'Users', icon: Users, requiredPermission: 'users:manage' },
   { path: '/admin/tools', label: 'Tools', icon: Wrench, requiredPermission: 'settings:manage' },
   { path: '/admin/schema', label: 'Post Types & Fields', icon: Layers, requiredPermission: 'schema:manage' },
@@ -76,6 +80,8 @@ const BREADCRUMB_LABELS: Record<string, string> = {
   '/admin/themes': 'Themes',
   '/admin/menus': 'Menus',
   '/admin/plugins': 'Plugins',
+  '/admin/marketplace': 'Marketplace',
+  '/admin/webhooks': 'Webhooks',
   '/admin/users': 'Users & Roles',
   '/admin/tools': 'Tools',
   '/admin/schema': 'Post Types & Fields',
@@ -221,7 +227,7 @@ export function AdminLayout({
           {postTypes.length > 0 && (
             <div className="space-y-1">
               <p className={`px-3.5 text-sm text-slate-400 ${labelCls}`}>Content</p>
-              {postTypes.map((cpt) => navButton(`/admin/content/${cpt.slug}`, cpt.pluralName, FileText))}
+              {postTypes.map((cpt) => navButton(`/admin/content/${cpt.slug}`, cpt.pluralName, postTypeIcon(cpt.icon)))}
             </div>
           )}
 

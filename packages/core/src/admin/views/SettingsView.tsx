@@ -1,5 +1,6 @@
 import { ADMIN_PRESETS, brandStyle, SITE_PRESETS } from '../ui';
 import { ColorPalette } from '../components/ColorPalette';
+import { LanguagesPanel } from '../components/LanguagesPanel';
 import { useState, type FormEvent } from 'react';
 import { CheckCircle2, Loader2, Palette, Save } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
@@ -9,7 +10,7 @@ interface SettingsViewProps {
   onSettingsUpdated: (next: SiteBrandingSettings) => void;
 }
 
-type SettingsTab = 'general' | 'reading' | 'discussion' | 'permalinks';
+type SettingsTab = 'general' | 'reading' | 'discussion' | 'permalinks' | 'languages';
 
 export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps) {
   const [tab, setTab] = useState<SettingsTab>('general');
@@ -77,6 +78,7 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
             ['reading', 'Reading'],
             ['discussion', 'Discussion'],
             ['permalinks', 'Permalinks'],
+            ['languages', 'Languages'],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -108,6 +110,9 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
         </div>
       )}
 
+      {tab === 'languages' ? (
+        <LanguagesPanel adminColor={form.adminColor} />
+      ) : (
       <form
         onSubmit={(e) => void handleSubmit(e)}
         className="rounded-3xl glass p-6 space-y-5"
@@ -282,6 +287,7 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
           </button>
         </div>
       </form>
+      )}
     </div>
   );
 }

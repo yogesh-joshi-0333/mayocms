@@ -47,9 +47,9 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | C9 | Comments with honeypot + moderation | — | ✅ |
 | C10 | Media library (sharp → WebP variants), S3-compatible storage | — | 🟡 (works; gaps G9–G11: S3 delete/variants, no `srcset`, original not kept) |
 | C11 | Full-text search (SQLite FTS5) | — | ✅ |
-| C12 | Multilingual content, `/:locale/` routes, hreflang | — | 🟡 (backend + routes work; hreflang only as an HTTP `Link` header; no admin language settings or translation switcher — G7) |
+| C12 | Multilingual content, `/:locale/` routes, hreflang | — | ✅ (see G7; translations need their own slug because slugs are unique per post type) |
 | C13 | Sitemap, robots, SEO meta | — | ✅ |
-| C14 | **Email sending (SMTP)**: password reset, user invite, comment/form notifications | P0 | 🟡 (password reset, invites and form notifications ✅; comment notifications still send nothing) |
+| C14 | **Email sending (SMTP)**: password reset, user invite, comment/form notifications | P0 | ✅ (password reset, invites, form notifications, new-comment email to the post's author) |
 | C15 | **Password reset flow** (request → emailed one-time token → set new password) | P0 | ✅ |
 | C16 | **Draft preview** on the real theme (signed, short-lived preview links) | P1 | ✅ |
 | C17 | Live theme customiser preview (colours, logo, menus) | P2 | ❌ |
@@ -145,9 +145,9 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | G2 | User invitations (token + email; reuse the password-reset token code) | P1 | ✅ (`POST /users/invite`: pending account + 7-day link; admin gets the link when email isn't set up) |
 | G3 | Forms: edit an existing form (PUT route + UI), reorder fields, export submissions (CSV); deactivating the plugin should disable its API | P1 | ✅ (edit, drag/arrow reorder, Dropdown fields with choices, formula-safe CSV, 404 when the plugin is off) |
 | G4 | Editor: slash (`/`) menu, inline formatting bar, Table / Columns / Button blocks, OG image field, block-tree validation | P1 | ❌ |
-| G5 | Admin screens for built backends: webhooks (CRUD + delivery log), marketplace (browse/install/update) | P1 | ❌ |
-| G6 | Post-type builder: icon and menu-position pickers (API already accepts them) | P2 | ❌ |
-| G7 | Multilingual admin: language settings, translation switcher in the editor, `<link rel="alternate" hreflang>` tags | P1 | ❌ |
+| G5 | Admin screens for built backends: webhooks (CRUD + delivery log), marketplace (browse/install/update) | P1 | ✅ (Webhooks: create with event picker, one-time secret, on/off, test, delivery log; Marketplace: browse, install, update) |
+| G6 | Post-type builder: icon and menu-position pickers (API already accepts them) | P2 | ✅ (15 icons, shown in the sidebar; menu order) |
+| G7 | Multilingual admin: language settings, translation switcher in the editor, `<link rel="alternate" hreflang>` tags | P1 | ✅ (Settings → Languages; editor language + translations + "add translation"; hreflang `<link>` tags and `<html lang>`; link route now needs `posts:update` + ownership instead of the non-existent `posts:write`) |
 | G8 | Jobs: run the post scheduler and image variants through the queue; jobs panel in Tools | P2 | ❌ |
 | G9 | S3 storage end to end: delete objects in S3, write variants through the storage provider | P1 | ❌ |
 | G10 | Responsive images on public pages (`srcset` from the generated variants); keep the original upload | P1 | ❌ |

@@ -4,6 +4,7 @@ import { ArrowLeft, Eye, History, Loader2, RotateCcw, Save } from 'lucide-react'
 import { TipTapEditor } from '../editor/TipTapEditor';
 import { MediaLibraryModal } from '../components/MediaLibraryModal';
 import { CustomFieldInput } from '../components/CustomFieldInput';
+import { LanguageCard } from '../components/LanguageCard';
 import type {
   ContentPostItem,
   CustomPostType,
@@ -52,6 +53,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
   const [revisions, setRevisions] = useState<PostRevision[]>([]);
   const [imageFieldTarget, setImageFieldTarget] = useState<string | null>(null);
   const [editorKey, setEditorKey] = useState(0);
+  const [locale, setLocale] = useState('en');
 
   const loadPost = useCallback(async () => {
     try {
@@ -110,6 +112,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
         isSticky?: boolean;
         publishedAt?: string | null;
         terms?: TermOption[];
+        locale?: string;
       };
       setTitle(p.title);
       setSlug(p.slug);
@@ -127,6 +130,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
       setContentBlocks(p.contentBlocks ?? []);
       setCustomFields(p.customFields ?? {});
       setSelectedTermIds((p.terms ?? []).map((t) => t.id));
+      setLocale(p.locale ?? 'en');
       setEditorKey((k) => k + 1);
 
       if (revRes.ok) {
@@ -168,6 +172,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
             contentBlocks,
             customFields,
             termIds: selectedTermIds,
+            locale,
           }),
         });
         if (res.ok) {
@@ -192,6 +197,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
     contentBlocks,
     customFields,
     selectedTermIds,
+    locale,
   ]);
 
   const handleSave = async (e: FormEvent) => {
@@ -225,6 +231,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
           contentBlocks,
           customFields,
           termIds: selectedTermIds,
+          locale,
         }),
       });
 
@@ -576,6 +583,14 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
               })}
             </div>
           )}
+
+          <LanguageCard
+            postTypeSlug={postType.slug}
+            postId={postId}
+            locale={locale}
+            onLocaleChange={setLocale}
+            source={{ title, slug, excerpt, contentBlocks }}
+          />
 
           {isEditing && (
             <div className="rounded-3xl glass p-5 space-y-3">
