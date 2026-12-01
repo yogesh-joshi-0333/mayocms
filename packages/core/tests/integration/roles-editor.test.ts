@@ -137,4 +137,112 @@ describe('G13: roles editor API (CRUD, built-in protection, privilege escalation
     const esc2 = await send('POST', '/api/v1/users/roles', { name: 'Esc2', permissions: ['users:manage'] }, subCookie);
     expect(esc2.status).toBe(403);
   });
+
+  it('A1: role editing checks only ADDED permissions (keeps existing users:manage)', async () => {
+    const subLogin = await send('POST', '/api/v1/auth/login', { email: 'subadmin', password: 'UserSecret123!' }, '');
+    const subCookie = (subLogin.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+
+    const rolesRes = (await (await send('GET', '/api/v1/users/roles')).json()) as {
+      data: { items: Array<{ id: string; permissions: string[] }> };
+    };
+    const adminRole = rolesRes.data.items.find((r) => r.id === 'admin')!;
+    expect(adminRole.permissions).toContain('users:manage');
+
+    // Admin edits admin role's name/description while keeping its existing permissions (including users:manage) -> 200
+    const keepRes = await send(
+      'PATCH',
+      '/api/v1/users/roles/admin',
+      {
+        name: 'Site Administrator',
+        description: 'Updated description',
+        permissions: adminRole.permissions,
+      },
+      subCookie
+    );
+    expect(keepRes.status).toBe(200);
+    const keepJson = (await keepRes.json()) as { data: { permissions: string[]; name: string } };
+    expect(keepJson.data.name).toBe('Site Administrator');
+    expect(keepJson.data.permissions).toContain('users:manage');
+
+    // Admin tries to ADD plugins:manage to admin role -> 403
+    const addPlugins = await send(
+      'PATCH',
+      '/api/v1/users/roles/admin',
+      { permissions: [...adminRole.permissions, 'plugins:manage'] },
+      subCookie
+    );
+    expect(addPlugins.status).toBe(403);
+
+    // Admin tries to ADD users:manage to editor role (which doesn't have it) -> 403
+    const editorRole = rolesRes.data.items.find((r) => r.id === 'editor')!;
+    const addUsersManage = await send(
+      'PATCH',
+      '/api/v1/users/roles/editor',
+      { permissions: [...editorRole.permissions, 'users:manage'] },
+      subCookie
+    );
+    expect(addUsersManage.status).toBe(403);
+  });
+
+  it('A2: role assignment prevents privilege escalation and protects super-admin accounts', async () => {
+    const subLogin = await send('POST', '/api/v1/auth/login', { email: 'subadmin', password: 'UserSecret123!' }, '');
+    const subCookie = (subLogin.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+
+    // Admin cannot create a super-admin user -> 403
+    const createSuper = await send(
+      'POST',
+      '/api/v1/users',
+      {
+        username: 'evil1',
+        email: 'evil1@example.com',
+        displayName: 'Evil',
+        password: 'UserSecret123!',
+        roleId: 'super-admin',
+      },
+      subCookie
+    );
+    expect(createSuper.status).toBe(403);
+
+    // Admin cannot invite a super-admin user -> 403
+    const inviteSuper = await send(
+      'POST',
+      '/api/v1/users/invite',
+      { email: 'evil2@example.com', roleId: 'super-admin' },
+      subCookie
+    );
+    expect(inviteSuper.status).toBe(403);
+
+    // Admin CAN create an editor user -> 201
+    const createEditor = await send(
+      'POST',
+      '/api/v1/users',
+      {
+        username: 'ed1',
+        email: 'ed1@example.com',
+        displayName: 'Ed One',
+        password: 'UserSecret123!',
+        roleId: 'editor',
+      },
+      subCookie
+    );
+    expect(createEditor.status).toBe(201);
+    const edId = ((await createEditor.json()) as { data: { user: { id: string } } }).data.user.id;
+
+    // Admin cannot promote ed1 to super-admin -> 403
+    const promoteSuper = await send('PATCH', `/api/v1/users/${edId}`, { roleId: 'super-admin' }, subCookie);
+    expect(promoteSuper.status).toBe(403);
+
+    // Admin cannot edit/suspend/delete a super-admin user -> 403
+    const usersList = (await (await send('GET', '/api/v1/users')).json()) as {
+      data: { items: Array<{ id: string; roleId: string }> };
+    };
+    const superUser = usersList.data.items.find((u) => u.roleId === 'super-admin')!;
+    expect((await send('PATCH', `/api/v1/users/${superUser.id}`, { displayName: 'Pwned' }, subCookie)).status).toBe(403);
+    expect((await send('PATCH', `/api/v1/users/${superUser.id}`, { status: 'suspended' }, subCookie)).status).toBe(403);
+    expect((await send('DELETE', `/api/v1/users/${superUser.id}`, undefined, subCookie)).status).toBe(403);
+
+    // Super-admin can still assign super-admin and edit
+    const superAssign = await send('PATCH', `/api/v1/users/${edId}`, { roleId: 'super-admin' });
+    expect(superAssign.status).toBe(200);
+  });
 });

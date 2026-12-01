@@ -62,6 +62,8 @@ export function RolesSection({ roles, currentUser, settings, onChanged }: RolesS
 
   const canGrant = (permId: string): boolean => {
     if (isSuperAdmin) return true;
+    // Keeping or removing an existing permission on an edited role is allowed; only adding new ones is restricted.
+    if (editingRole?.permissions?.includes(permId)) return true;
     if (permId === 'users:manage') return false;
     return currentUser.permissions.includes(permId);
   };

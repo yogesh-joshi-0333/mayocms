@@ -14,6 +14,11 @@ import { getDatabase } from '../db/client.js';
 import { execAll, execGet, execRun, execTransaction } from '../db/async-adapter.js';
 import { permissions, rolePermissions, roles, siteSettings, users } from '../db/schema.js';
 import { requirePermission } from '../middleware/auth.js';
+import {
+  canAssignRole,
+  canModifyTargetUser,
+  checkAddedPermissions,
+} from '../services/auth/role-rules.js';
 import { hashPassword } from '../services/auth/password.js';
 import { createInvite } from '../services/auth/password-reset.js';
 import { getEnvConfig } from '../config/env.js';
@@ -200,21 +205,18 @@ export function usersRouter(): Router {
       return;
     }
 
-    const caller = req.userSession!.user;
-    if (caller.roleId !== 'super-admin') {
-      const callerPermSet = new Set(caller.permissions);
-      if (uniquePerms.includes('users:manage') || uniquePerms.some((p) => !callerPermSet.has(p))) {
-        res.status(403).json({
-          success: false,
-          error: {
-            code: 'PRIVILEGE_ESCALATION',
-            message: 'You cannot grant permissions you do not hold (only super-admin can grant users:manage).',
-            httpStatus: 403,
-          },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
-        });
-        return;
-      }
+    const addedCheck = checkAddedPermissions(req.userSession!.user, uniquePerms);
+    if (!addedCheck.ok) {
+      res.status(addedCheck.status ?? 403).json({
+        success: false,
+        error: {
+          code: addedCheck.code ?? 'PRIVILEGE_ESCALATION',
+          message: addedCheck.message ?? 'Privilege escalation denied.',
+          httpStatus: addedCheck.status ?? 403,
+        },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
     }
 
     await execTransaction(db, async (tx) => {
@@ -305,21 +307,26 @@ export function usersRouter(): Router {
         return;
       }
 
-      const caller = req.userSession!.user;
-      if (caller.roleId !== 'super-admin') {
-        const callerPermSet = new Set(caller.permissions);
-        if (uniquePerms.includes('users:manage') || uniquePerms.some((p) => !callerPermSet.has(p))) {
-          res.status(403).json({
-            success: false,
-            error: {
-              code: 'PRIVILEGE_ESCALATION',
-              message: 'You cannot grant permissions you do not hold (only super-admin can grant users:manage).',
-              httpStatus: 403,
-            },
-            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
-          });
-          return;
-        }
+      const currentPerms = await execAll(
+        db
+          .select({ permissionId: rolePermissions.permissionId })
+          .from(rolePermissions)
+          .where(eq(rolePermissions.roleId, id))
+      );
+      const currentPermSet = new Set(currentPerms.map((p) => p.permissionId));
+      const addedPerms = uniquePerms.filter((p) => !currentPermSet.has(p));
+      const addedCheck = checkAddedPermissions(req.userSession!.user, addedPerms);
+      if (!addedCheck.ok) {
+        res.status(addedCheck.status ?? 403).json({
+          success: false,
+          error: {
+            code: addedCheck.code ?? 'PRIVILEGE_ESCALATION',
+            message: addedCheck.message ?? 'Privilege escalation denied.',
+            httpStatus: addedCheck.status ?? 403,
+          },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
       }
     }
 
@@ -466,6 +473,19 @@ export function usersRouter(): Router {
       });
       return;
     }
+    const assignCheck = await canAssignRole(db, req.userSession!.user, parsed.data.roleId);
+    if (!assignCheck.ok) {
+      res.status(assignCheck.status ?? 403).json({
+        success: false,
+        error: {
+          code: assignCheck.code ?? 'PRIVILEGE_ESCALATION',
+          message: assignCheck.message ?? 'Cannot assign this role.',
+          httpStatus: assignCheck.status ?? 403,
+        },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
     if (await execGet(db.select({ id: users.id }).from(users).where(eq(users.email, email)))) {
       res.status(409).json({
         success: false,
@@ -541,6 +561,20 @@ export function usersRouter(): Router {
           code: 'ROLE_NOT_FOUND',
           message: `Role '${input.roleId}' does not exist.`,
           httpStatus: 400,
+        },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    const assignCheck = await canAssignRole(db, req.userSession!.user, input.roleId);
+    if (!assignCheck.ok) {
+      res.status(assignCheck.status ?? 403).json({
+        success: false,
+        error: {
+          code: assignCheck.code ?? 'PRIVILEGE_ESCALATION',
+          message: assignCheck.message ?? 'Cannot assign this role.',
+          httpStatus: assignCheck.status ?? 403,
         },
         meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
       });
@@ -642,6 +676,20 @@ export function usersRouter(): Router {
       return;
     }
 
+    const targetCheck = canModifyTargetUser(req.userSession!.user, existing.roleId);
+    if (!targetCheck.ok) {
+      res.status(targetCheck.status ?? 403).json({
+        success: false,
+        error: {
+          code: targetCheck.code ?? 'PRIVILEGE_ESCALATION',
+          message: targetCheck.message ?? 'Cannot modify this account.',
+          httpStatus: targetCheck.status ?? 403,
+        },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
     const updateValues: Partial<typeof users.$inferInsert> = {
       updatedAt: new Date().toISOString(),
     };
@@ -657,6 +705,19 @@ export function usersRouter(): Router {
             code: 'ROLE_NOT_FOUND',
             message: `Role '${parsed.data.roleId}' does not exist.`,
             httpStatus: 400,
+          },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+      const assignCheck = await canAssignRole(db, req.userSession!.user, parsed.data.roleId);
+      if (!assignCheck.ok) {
+        res.status(assignCheck.status ?? 403).json({
+          success: false,
+          error: {
+            code: assignCheck.code ?? 'PRIVILEGE_ESCALATION',
+            message: assignCheck.message ?? 'Cannot assign this role.',
+            httpStatus: assignCheck.status ?? 403,
           },
           meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
         });
@@ -710,7 +771,9 @@ export function usersRouter(): Router {
     }
 
     const { db } = getDatabase(getDbPath());
-    const existing = await execGet(db.select({ id: users.id }).from(users).where(eq(users.id, userId)));
+    const existing = await execGet(
+      db.select({ id: users.id, roleId: users.roleId }).from(users).where(eq(users.id, userId))
+    );
     if (!existing) {
       res.status(404).json({
         success: false,
@@ -718,6 +781,20 @@ export function usersRouter(): Router {
           code: 'USER_NOT_FOUND',
           message: 'User not found.',
           httpStatus: 404,
+        },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    const targetCheck = canModifyTargetUser(req.userSession!.user, existing.roleId);
+    if (!targetCheck.ok) {
+      res.status(targetCheck.status ?? 403).json({
+        success: false,
+        error: {
+          code: targetCheck.code ?? 'PRIVILEGE_ESCALATION',
+          message: targetCheck.message ?? 'Cannot delete this account.',
+          httpStatus: targetCheck.status ?? 403,
         },
         meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
       });

@@ -641,13 +641,14 @@ Seeding the owner's preview site, a `PATCH` that only changed a page's content u
   - Updated `SinglePostTemplate.astro` to render the comment form and its `<script>` only when `comments_enabled` is true.
   - Added `featuredImageUrl` to `PublicPostDTO` (`loadPostDTO` joins `media_assets`) and added `og:image` and `twitter:image` (resolved to absolute URLs from featured image or fallback site logo) to `SEO.astro`.
 - **G13 (Roles editor):**
-  - Added `POST /api/v1/users/roles`, `PATCH /api/v1/users/roles/:id`, and `DELETE /api/v1/users/roles/:id` (`users:manage`), enriching `GET /api/v1/users/roles` with `permissions`, `userCount`, and `availablePermissions`. Built-in roles cannot be deleted; `super-admin` cannot be edited; roles in use return 409; unknown permissions return 400; non-`super-admin` callers cannot grant permissions they do not hold or `users:manage`.
+  - Added `POST /api/v1/users/roles`, `PATCH /api/v1/users/roles/:id`, and `DELETE /api/v1/users/roles/:id` (`users:manage`), enriching `GET /api/v1/users/roles` with `permissions`, `userCount`, and `availablePermissions`. Built-in roles cannot be deleted; `super-admin` cannot be edited; roles in use return 409; unknown permissions return 400; role editing checks only ADDED permissions (non-`super-admin` may add only permissions they hold and never `users:manage`, while keeping/removing existing permissions is allowed).
+  - Added `src/server/services/auth/role-rules.ts` (`canAssignRole`, `canModifyTargetUser`, `checkAddedPermissions`) enforced on `POST /users`, `POST /users/invite`, `PATCH /users/:id`, and `DELETE /users/:id` so non-`super-admin` callers cannot assign `super-admin` or roles with permissions they lack, nor edit/suspend/delete `super-admin` accounts.
   - Added `src/admin/components/RolesSection.tsx` to `UsersView.tsx` with grouped plain-language permission labels, create/edit modal, and delete confirmation.
 - **G18 (Outdated docs):**
   - Updated `docs/planning/` references (`filterPostContent` → `the_content`, DOMPurify → Mayo allowlist sanitiser, port 3000 → 4444, image sizes 300/800/1400/1920 + original, URL patterns `/<page-slug>` & `/<type>/<slug>` & `/<locale>/...`), rewrote `docs/planning/workflows/plugin-developer.md` to match `docs/extension-api.md` and `starter-files.ts`, and updated `docs/planning/implementation/release-plan.md` to reflect `0.1.0` pre-release (no tags yet). Kept the "Historical document" notice on every planning doc.
 
 ### Verified by
-- New failing-first integration tests: `branding-and-setup.test.ts` (3 tests), `theme-zero-js-og.test.ts` (2 tests), `roles-editor.test.ts` (2 tests).
+- New failing-first integration tests: `branding-and-setup.test.ts` (3 tests), `theme-zero-js-og.test.ts` (2 tests), `roles-editor.test.ts` (4 tests, incl. added-only role edit & role assignment escalation guards).
 - Clean build (`rm -rf packages/core/dist && npm run build`): passed.
 - `npm run lint`: 0 errors.
 - `npm run typecheck`: 0 errors.
