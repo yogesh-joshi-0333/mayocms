@@ -200,6 +200,15 @@ export function contentDynamicRouter(): Router {
         eq(posts.status, requestedStatus as 'draft' | 'published' | 'scheduled' | 'archived' | 'trash')
       );
     }
+    // Authors/contributors see other people's posts only once published (WordPress rule).
+    const viewer = req.userSession?.user;
+    if (viewer && requestedStatus !== 'published' && !['super-admin', 'admin', 'editor'].includes(viewer.roleId)) {
+      conditions.push(
+        requestedStatus === 'all'
+          ? (or(eq(posts.status, 'published'), eq(posts.authorId, viewer.id)) as SQL)
+          : eq(posts.authorId, viewer.id)
+      );
+    }
     if (search) {
       const pattern = `%${search}%`;
       const searchCond = or(like(posts.title, pattern), like(posts.slug, pattern));
