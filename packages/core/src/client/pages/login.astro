@@ -1,0 +1,104 @@
+---
+import ThemeLayout from '../../../themes/default/layouts/ThemeLayout.astro';
+import { getPublicSiteSettings } from '../../server/services/content/public-content-service';
+
+const settings = await getPublicSiteSettings();
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+const verifyToken = Astro.url.searchParams.get('token') ?? '';
+const isVerify = Astro.url.searchParams.get('verify') === '1' && verifyToken.length > 0;
+const nextPath = Astro.url.searchParams.get('next') ?? '/account';
+---
+
+<ThemeLayout title="Sign In" description="Sign in to your account">
+  <section class="ap-card" style="max-width: 440px; margin: 1rem auto; padding: 2rem;">
+    <h1 style="font-size: 1.6rem; font-weight: 800; color: #0f172a; margin-bottom: 0.5rem;">
+      Sign In
+    </h1>
+
+    {isVerify && (
+      <p data-mayo-verify-status data-token={verifyToken} style="font-size: 0.9rem; margin-bottom: 1rem; color: #475569;">
+        Verifying your email...
+      </p>
+    )}
+
+    <form data-mayo-login data-next={nextPath} style="display: grid; gap: 0.9rem; margin-top: 1rem;">
+      <div>
+        <label for="login-email" style="display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 0.25rem;">
+          Username or Email
+        </label>
+        <input
+          id="login-email"
+          name="email"
+          type="text"
+          required
+          style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem;"
+        />
+      </div>
+      <div>
+        <label for="login-password" style="display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 0.25rem;">
+          Password
+        </label>
+        <input
+          id="login-password"
+          name="password"
+          type="password"
+          required
+          style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem;"
+        />
+      </div>
+      <button
+        type="submit"
+        style={`padding: 0.65rem 1.25rem; border: none; border-radius: 8px; color: var(--mayo-on-accent, #fff); font-weight: 600; cursor: pointer; background-color: ${settings.primaryColor};`}
+      >
+        Sign In
+      </button>
+      <p data-mayo-login-status style="font-size: 0.88rem; display: none; color: #dc2626;"></p>
+      {settings.registrationOpen && (
+        <p style="font-size: 0.85rem; color: #64748b;">
+          Need an account? <a href="/register" style="color: var(--mayo-accent-text, #2563eb);">Create account</a>
+        </p>
+      )}
+    </form>
+  </section>
+
+  <script>
+    const verifyEl = document.querySelector<HTMLElement>('[data-mayo-verify-status]');
+    const verifyToken = verifyEl?.getAttribute('data-token');
+    if (verifyEl && verifyToken) {
+      fetch('/api/v1/auth/verify-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: verifyToken }),
+      })
+        .then((r) => r.json().then((j) => ({ ok: r.ok, j })))
+        .then(({ ok, j }) => {
+          verifyEl.style.color = ok ? '#059669' : '#dc2626';
+          verifyEl.textContent = ok ? (j.data?.message || 'Email verified.') : (j.error?.message || 'Verification failed.');
+        })
+        .catch(() => {
+          verifyEl.style.color = '#dc2626';
+          verifyEl.textContent = 'Verification failed.';
+        });
+    }
+
+    const form = document.querySelector<HTMLFormElement>('form[data-mayo-login]');
+    const statusEl = document.querySelector<HTMLElement>('[data-mayo-login-status]');
+    form?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const data = Object.fromEntries(new FormData(form).entries());
+      const res = await fetch('/api/v1/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        const nextUrl = form.getAttribute('data-next') || '/account';
+        window.location.href = nextUrl.startsWith('/') ? nextUrl : '/account';
+      } else if (statusEl) {
+        statusEl.style.display = 'block';
+        statusEl.textContent = json.error?.message || 'Invalid credentials.';
+      }
+    });
+  </script>
+</ThemeLayout>

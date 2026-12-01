@@ -13,17 +13,43 @@ import { getEnvConfig } from '../config/env.js';
 import { getDatabase } from '../db/client.js';
 import { requirePermission } from '../middleware/auth.js';
 import {
+  bulkDeleteMediaAssets,
+  bulkUpdateMediaAlt,
+  cropMediaAsset,
   deleteMediaAsset,
   listMediaAssets,
   MediaError,
   processAndStoreMedia,
-  updateMediaAltText,
+  updateMediaMetadata,
 } from '../services/media/media-service.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
 import { getSiteDir } from '../config/paths.js';
 
-const UpdateAltSchema = z.object({
+const UpdateMediaSchema = z.object({
+  altText: z.string().trim().max(300).optional(),
+  focalPoint: z
+    .object({
+      x: z.number().min(0).max(1),
+      y: z.number().min(0).max(1),
+    })
+    .nullable()
+    .optional(),
+});
+
+const CropMediaSchema = z.object({
+  x: z.number().min(0).max(0.99),
+  y: z.number().min(0).max(0.99),
+  width: z.number().gt(0).max(1),
+  height: z.number().gt(0).max(1),
+});
+
+const BulkAltSchema = z.object({
+  ids: z.array(z.string().min(1)).min(1).max(100),
   altText: z.string().trim().max(300),
+});
+
+const BulkDeleteSchema = z.object({
+  ids: z.array(z.string().min(1)).min(1).max(100),
 });
 
 function getDbPath(): string {
@@ -139,13 +165,13 @@ export function mediaRouter(): Router {
     '/:id',
     requirePermission('media:upload'),
     async (req: Request, res: Response, next: NextFunction) => {
-      const parsed = UpdateAltSchema.safeParse(req.body);
+      const parsed = UpdateMediaSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({
           success: false,
           error: {
             code: 'VALIDATION_ERROR',
-            message: 'Invalid altText payload.',
+            message: 'Invalid media update payload.',
             httpStatus: 400,
           },
           meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
@@ -155,10 +181,108 @@ export function mediaRouter(): Router {
 
       try {
         const { db } = getDatabase(getDbPath());
-        const asset = await updateMediaAltText(db, String(req.params.id), parsed.data.altText);
+        const asset = await updateMediaMetadata(db, String(req.params.id), parsed.data);
         res.status(200).json({
           success: true,
           data: { asset },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+      } catch (err) {
+        handleMediaError(err, res, next);
+      }
+    }
+  );
+
+  /**
+   * POST /api/v1/media/:id/crop
+   * Creates a new cropped media asset without overwriting the original.
+   */
+  router.post(
+    '/:id/crop',
+    requirePermission('media:upload'),
+    async (req: Request, res: Response, next: NextFunction) => {
+      const parsed = CropMediaSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          success: false,
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: 'Invalid crop coordinates.',
+            httpStatus: 400,
+          },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+
+      try {
+        const { db } = getDatabase(getDbPath());
+        const asset = await cropMediaAsset(
+          db,
+          String(req.params.id),
+          parsed.data,
+          req.userSession!.user.id,
+          getUploadsDir()
+        );
+        res.status(201).json({
+          success: true,
+          data: { asset },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+      } catch (err) {
+        handleMediaError(err, res, next);
+      }
+    }
+  );
+
+  /**
+   * POST /api/v1/media/bulk-alt
+   */
+  router.post(
+    '/bulk-alt',
+    requirePermission('media:upload'),
+    async (req: Request, res: Response) => {
+      const parsed = BulkAltSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'VALIDATION_ERROR', message: 'Invalid bulk alt payload.', httpStatus: 400 },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+      const { db } = getDatabase(getDbPath());
+      const updated = await bulkUpdateMediaAlt(db, parsed.data.ids, parsed.data.altText);
+      res.status(200).json({
+        success: true,
+        data: { updated },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+    }
+  );
+
+  /**
+   * POST /api/v1/media/bulk-delete
+   */
+  router.post(
+    '/bulk-delete',
+    requirePermission('media:delete'),
+    async (req: Request, res: Response, next: NextFunction) => {
+      const parsed = BulkDeleteSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'VALIDATION_ERROR', message: 'Invalid bulk delete payload.', httpStatus: 400 },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+      try {
+        const { db } = getDatabase(getDbPath());
+        const deleted = await bulkDeleteMediaAssets(db, parsed.data.ids, getUploadsDir());
+        res.status(200).json({
+          success: true,
+          data: { deleted },
           meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
         });
       } catch (err) {

@@ -13,7 +13,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 
 | ID | Item | Priority | Status |
 |---|---|---|---|
-| B1 | Passkey login: verify `origin`, `rpIdHash`, UP/UV flags, authenticator sign counter | P0 | 🟡 (origin, rpIdHash, UP flag and counter checked; the UV (user-verified) flag is not checked — `passkey-service.ts:159-205`) |
+| B1 | Passkey login: verify `origin`, `rpIdHash`, UP/UV flags, authenticator sign counter | P0 | ✅ (`passkey-service.ts` checks origin, rpIdHash, UP `0x01`, UV `0x04` when required, and counter; test in `security-and-emdash.test.ts`) |
 | B2 | Passkey challenge store: size cap, expiry sweep, rate limit on options/verify | P0 | ✅ |
 | B3 | `npm audit` production high/critical: astro, @astrojs/node, sharp (via astro), zod. Upgrade Astro 5→7, @astrojs/node 9→11, Zod 3→4 | P0 | ✅ (Astro 7.4, @astrojs/node 11.1, Zod 4.6, sharp 0.35.6, Vitest 5.1; prod audit 0; CI audit now blocking) |
 | B4 | `execTransaction` safe under concurrency on SQLite (serialise transactions) | P0 | ✅ |
@@ -54,13 +54,13 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | C15 | **Password reset flow** (request → emailed one-time token → set new password) | P0 | ✅ |
 | C16 | **Draft preview** on the real theme (signed, short-lived preview links) | P1 | ✅ |
 | C17 | Live theme customiser preview (colours, logo, menus) | P2 | ❌ |
-| C18 | Media editing (crop, focal point), bulk actions | P2 | ❌ |
+| C18 | Media editing (crop, focal point), bulk actions | P2 | ✅ (focal point x/y 0–1 + `object-position` in `GalleryBlock.astro`, `POST /media/:id/crop` creating a new asset, `POST /media/bulk-alt` & `bulk-delete`, UI in `MediaLibraryModal.tsx`; test `media-editing.test.ts`) |
 | C19 | Two-factor auth (TOTP) in addition to passkeys | P1 | ✅ |
-| C20 | User self-registration toggle, profile page | P2 | ❌ |
-| C21 | Redirects manager (301/302) | P2 | ❌ |
+| C20 | User self-registration toggle, profile page | P2 | ✅ (`registration_open` setting, `/register`, `/login`, `/account`, email verification, `PATCH /auth/profile`; test `members.test.ts`) |
+| C21 | Redirects manager (301/302) | P2 | ✅ (`redirects` table + migration `0013`, `/api/v1/redirects` CRUD with loop/protocol checks, Express middleware before page cache, hit counter, Admin Redirects screen; test `redirects.test.ts`) |
 | C22 | Scheduled publishing | — | ✅ |
 | C23 | Import from WordPress (WXR + Gutenberg blocks) | — | ✅ |
-| C24 | Export (site → WXR/JSON) | P2 | 🟡 (JSON export `mayo-export-v1` with admin UI and test; WXR export missing) |
+| C24 | Export (site → WXR/JSON) | P2 | ✅ (JSON export `mayo-export-v1` + WXR 1.2 XML export `GET /api/v1/tools/export?format=wxr` with Tools UI button and round-trip test `wxr-export.test.ts`) |
 | C26 | Owner feedback round 1: starter theme/plugin ZIP download; menus with submenus, drag order and page/post links; post types and fields editable/reorderable with every field type in the editor; monochrome liquid-glass admin with collapsible sidebar; separate site and admin colours (admin supports gradients) | P1 | ✅ |
 | C25 | Accessibility audit of admin + default theme (WCAG 2.2 AA) | P1 | 🟡 (manual axe scans of 19 pages reach 0 violations; no automated axe check in CI, so regressions aren't caught — G16) |
 
@@ -86,7 +86,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | F16 | Theme/plugin SDK packages (`@mayo/plugin-sdk` types, starter repos) | P1 | ✅ (working starters via `scaffold:theme` / `scaffold:plugin` + typed API `mayocms/plugin`, both tested in CI; separate GitHub starter repos not needed — the scaffold commands are the starters) |
 | F17 | Config validation on boot with friendly errors | P1 | ✅ (readable startup errors for invalid settings, busy/forbidden port, native-module mismatch; `--port` flag and interactive port prompt) |
 | F18 | Health/metrics endpoint (DB, jobs, queue depth, version) | P1 | ✅ (`/api/v1/health`: version, DB, job counts, 503 when unhealthy) |
-| F19 | Upgrade path: "update Mayo" check + migration on start + changelog link | P1 | 🟡 (`GET /api/v1/tools/update-check` vs npm; migrations run on start; admin banner still to do) |
+| F19 | Upgrade path: "update Mayo" check + migration on start + changelog link | P1 | ✅ (`GET /api/v1/tools/update-check` cached 24 h + `changelogUrl`, migrations run on start, dismissible dashboard update banner; test `startup-and-health.test.ts`) |
 | F20 | **Astro theme starter**: a minimal Astro theme project using the theme contract (layouts, template hierarchy, menus, settings, SEO, i18n) that theme authors copy | P1 | ❌ |
 | F21 | `make:theme --astro` generator (today `make:theme` / `scaffold:theme` only create HTML template themes) | P1 | ❌ |
 | F22 | Astro theme build-and-pack: one command builds the theme and writes an uploadable `astro-ssr` ZIP that passes the scanner and the `entry` containment check | P1 | ❌ |
@@ -98,7 +98,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | ID | Feature | Priority | Status |
 |---|---|---|---|
 | AI1 | Typed tool services shared by admin/CLI/REST/MCP | P2 | ❌ |
-| AI2 | MCP tools: read/analyse (site summary, SEO audit, accessibility, unused media) | P1 | ❌ (the 6 existing tools are basic content CRUD; none of the analysis tools exist; no MCP resources/prompts) |
+| AI2 | MCP tools: read/analyse (site summary, SEO audit, accessibility, unused media) | P1 | 🟡 (`site_summary`, `seo_audit`, `unused_media`, `broken_internal_links` in `routes/mcp.ts` requiring `posts:read` ✅; test `mcp-analysis.test.ts`; MCP resources/prompts still open) |
 | AI3 | Proposals inbox (diff, approve/reject, transaction + backup) | P2 | ❌ |
 | AI4 | AI policies per site/role + audit log + undo | P2 | ❌ |
 | AI5 | Prompt-injection defences (content is data), with tests | P2 | ❌ |
@@ -145,17 +145,17 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | G1 | Form notification email: send `notifyEmail` on submit through the existing mailer | P1 | ✅ (sent in the background; a mail failure never fails the submit) |
 | G2 | User invitations (token + email; reuse the password-reset token code) | P1 | ✅ (`POST /users/invite`: pending account + 7-day link; admin gets the link when email isn't set up) |
 | G3 | Forms: edit an existing form (PUT route + UI), reorder fields, export submissions (CSV); deactivating the plugin should disable its API | P1 | ✅ (edit, drag/arrow reorder, Dropdown fields with choices, formula-safe CSV, 404 when the plugin is off) |
-| G4 | Editor: slash (`/`) menu, inline formatting bar, Table / Columns / Button blocks, OG image field, block-tree validation | P1 | ❌ |
+| G4 | Editor: slash (`/`) menu, inline formatting bar, Table / Columns / Button blocks, OG image field, block-tree validation | P1 | 🟡 (slash `/` menu, `BubbleMenu`, `Columns` & `Button` blocks + Astro renderers, post `ogImage` picker + migration `0015`, server-side block validation ✅; Table block skipped — requires a new `@tiptap/extension-table` package) |
 | G5 | Admin screens for built backends: webhooks (CRUD + delivery log), marketplace (browse/install/update) | P1 | ✅ (Webhooks: create with event picker, one-time secret, on/off, test, delivery log; Marketplace: browse, install, update) |
 | G6 | Post-type builder: icon and menu-position pickers (API already accepts them) | P2 | ✅ (15 icons, shown in the sidebar; menu order) |
 | G7 | Multilingual admin: language settings, translation switcher in the editor, `<link rel="alternate" hreflang>` tags | P1 | ✅ (Settings → Languages; editor language + translations + "add translation"; hreflang `<link>` tags and `<html lang>`; link route now needs `posts:update` + ownership instead of the non-existent `posts:write`) |
-| G8 | Jobs: run the post scheduler and image variants through the queue; jobs panel in Tools | P2 | 🟡 (Tools → Background jobs panel: counts, errors, retry, run now ✅; scheduler and image sizes stay in-process on purpose for a single-server site — revisit with B10) |
+| G8 | Jobs: run the post scheduler and image variants through the queue; jobs panel in Tools | P2 | 🟡 (Tools → Background jobs panel + recurring `post:publish-due` job in queue ✅; image sizes stay in-process on purpose for a single-server site — revisit with B10) |
 | G9 | S3 storage end to end: delete objects in S3, write variants through the storage provider | P1 | ✅ (uploads already used the provider; delete now does too, so S3 objects are removed) |
 | G10 | Responsive images on public pages (`srcset` from the generated variants); keep the original upload | P1 | ✅ (image + gallery blocks get `srcset`/`sizes`; original kept as `<id>-original.<ext>`) |
 | G11 | Relation fields: return the linked posts (not raw IDs) with a circular-reference guard | P2 | ✅ (public side: published linked posts `{id,title,slug,url}`, one level deep so cycles can't loop; admin API keeps IDs) |
-| G12 | Members: public sign-up/login, member-only content (paywall) | P2 | ❌ (see C20) |
+| G12 | Members: public sign-up/login, member-only content (paywall) | P2 | ✅ (`visibility: public | members` migration `0014`, excerpt + "Sign in to read" paywall, no leak in search/sitemap/REST/WP-JSON; test `members.test.ts`) |
 | G13 | Roles: create and edit roles and their permissions | P2 | ✅ (API: POST/PATCH/DELETE `/users/roles` with built-in protection, in-use 409, privilege-escalation guard; Admin: Roles & Permissions section on Users page; test `roles-editor.test.ts`) |
-| G14 | Plugins: admin pages (`admin:page` permission exists, unimplemented), public-site components, failure counter | P2 | ❌ |
+| G14 | Plugins: admin pages (`admin:page` permission exists, unimplemented), public-site components, failure counter | P2 | 🟡 (declarative `plugin.json` `settings` form with `admin:page`, `ctx.options` storage + validation, per-plugin failure counter, documented in `extension-api.md` ✅; public-site plugin components still open) |
 | G15 | Installer/branding: logo upload, favicon, footer text, font choice; database choice in the wizard (with F11); `GET /setup` should redirect after install | P2 | 🟡 (logo upload in setup + Settings media picker, `favicon_url`, `footer_text`, `font_family`, `GET /setup` 302 → `/admin` ✅; database choice in wizard still waits for F11) |
 | G16 | Quality gates: Playwright end-to-end tests (`tests/e2e` is empty), automated axe check, Lighthouse CI, "migration keeps data" test, session-expiry test | P1 | ❌ |
 | G17 | Theme: load the comment-form script only when comments are open (zero JS otherwise); `og:image` | P2 | ✅ (comment form + script rendered only when `comments_enabled` is true; `og:image` + `twitter:image` from featured image or site logo as absolute URLs; test `theme-zero-js-og.test.ts`) |

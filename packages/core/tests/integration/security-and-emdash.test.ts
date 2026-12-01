@@ -313,6 +313,9 @@ describe('Phase 10: Plugin/Theme Security Sandbox + EmDash Features (MCP, FTS5, 
       expect(((await badRp.json()) as { error: { code: string } }).error.code).toBe('INVALID_RP_ID');
       const noUp = await attemptLogin({ flags: 0x04, counter: 1 });
       expect(((await noUp.json()) as { error: { code: string } }).error.code).toBe('USER_NOT_PRESENT');
+      const noUv = await attemptLogin({ flags: 0x01, counter: 1 });
+      expect(noUv.status).toBe(401);
+      expect(((await noUv.json()) as { error: { code: string } }).error.code).toBe('USER_NOT_VERIFIED');
 
       // Success
       const loginVerifyRes = await attemptLogin({ counter: 5 });

@@ -653,3 +653,129 @@ Seeding the owner's preview site, a `PATCH` that only changed a page's content u
 - `npm run lint`: 0 errors.
 - `npm run typecheck`: 0 errors.
 - `npm test`: **70 files / 190 tests passed** ✅.
+
+---
+
+## 2026-12-01 — branch `feat/batch-e` (B1: Passkey UV verification)
+
+### What was done
+- **B1 (Passkey UV flag):** Added `getPasskeyUserVerification()` and `isPasskeyUserVerificationRequired()` (defaults to `'required'`, configurable via `PASSKEY_USER_VERIFICATION`) in `src/server/services/auth/passkey-service.ts`, verified the `0x04` UV bit in `verifyPasskeyLogin()`, and included `userVerification` in `POST /api/v1/auth/passkeys/login/options` (`src/server/routes/auth.ts`). Updated `framework-master-plan.md` B1 to `✅`.
+
+### Verified by
+- Failing-first test in `tests/integration/security-and-emdash.test.ts` (authenticator response with UP `0x01` without UV `0x04` returns `401 USER_NOT_VERIFIED`).
+- `npm run lint` (0 errors), `npm run typecheck` (0 errors), `vitest run tests/integration/security-and-emdash.test.ts` (7/7 passed).
+
+---
+
+## 2026-12-01 — branch `feat/batch-e` (B2: Redirects manager)
+
+### What was done
+- **B2 (Redirects manager, C21):** Added `redirects` table (`0013_happy_mindworm.sql`, hash-locked in `migrations.lock.json`, plus `pgRedirects` in `pg-schema.ts`), `src/server/services/content/redirect-service.ts` (trailing-slash normalization, http(s)/relative target validation, loop detection), `src/server/routes/redirects.ts` (`/api/v1/redirects` CRUD, `settings:manage`), Express redirect middleware before the page cache in `src/server/app.ts` (recording hits), and `src/admin/views/RedirectsView.tsx` mounted in `AdminLayout.tsx` and `AdminApp.tsx`. Updated `framework-master-plan.md` C21 to `✅`.
+
+### Verified by
+- Failing-first test `tests/integration/redirects.test.ts` (2 tests: 301/302 redirects, trailing-slash match, hit counter, loop & unsafe protocol rejection).
+- `tests/unit/migrations-lock.test.ts` (1 test), `npm run lint` (0 errors), `npm run typecheck` (0 errors).
+
+---
+
+## 2026-12-01 — branch `feat/batch-e` (B3: WXR 1.2 XML export)
+
+### What was done
+- **B3 (WXR export, C24):** Added `src/server/services/importer/wxr-exporter.ts` (`exportWxrXml()` producing WordPress WXR 1.2 XML with authors, categories, tags, custom terms, posts/pages/custom post types rendered via `blocksToHtml`, and comments), wired `GET /api/v1/tools/export?format=wxr` in `src/server/routes/tools.ts` (`settings:manage`), and added the `Download WXR (.xml)` button to `src/admin/views/ToolsView.tsx`. Updated `framework-master-plan.md` C24 to `✅`.
+
+### Verified by
+- Failing-first test `tests/integration/wxr-export.test.ts` (1 test: WXR 1.2 export + round-trip re-import via `POST /api/v1/tools/import`).
+- `npm run lint` (0 errors), `npm run typecheck` (0 errors).
+
+---
+
+## 2026-12-01 — branch `feat/batch-e` (B4: Members, registration, profile & paywall)
+
+### What was done
+- **B4 (Members, G12 + C20):**
+  - Added `posts.visibility` (`public | members`) and `password_reset_tokens.purpose` (`password_reset | email_verification`) in migration `0014_strong_leo.sql` (hash-locked in `migrations.lock.json`, plus `pg-schema.ts`).
+  - Added `registrationOpen` (`registration_open`, default `false`) to `routes/settings.ts`, `PublicSiteSettings`, and `SettingsView.tsx`.
+  - Added `POST /api/v1/auth/register` (rate-limited, honeypot, `NewPasswordSchema`, `subscriber` role, email verification via `sendEmailVerification`), `POST /api/v1/auth/verify-email`, and `PATCH /api/v1/auth/profile` (`requireAuth()`).
+  - Added public Astro pages `/register`, `/login`, and `/account` (`src/client/pages/`), plus `Visibility` selector in `PostEditorView.tsx`.
+  - Enforced `visibility = 'members'` in `[...slug].astro`, `SinglePostTemplate.astro`, `PageTemplate.astro` (excerpt + "Sign in to read"), `search-service.ts`, `public-content-service.ts`, `/sitemap.xml`, `app.ts` page cache, `content-dynamic.ts`, and `wp-v2.ts`. Updated `framework-master-plan.md` C20 and G12 to `✅`.
+
+### Verified by
+- Failing-first test `tests/integration/members.test.ts` (2 tests: registration toggle, honeypot, password rules, email verification, profile update, members-only paywall, and no leak in search/sitemap/REST/WP-JSON).
+- `tests/unit/migrations-lock.test.ts` (1 test), `npm run lint` (0 errors), `npm run typecheck` (0 errors).
+
+---
+
+## 2026-12-01 — branch `feat/batch-e` (B5: Declarative plugin settings pages & failure counter)
+
+### What was done
+- **B5 (Plugin settings pages & failure counter, G14):**
+  - Added `settings` (`PluginSettingFieldSchema`) to `PluginManifestSchema` (`plugin-loader.ts`) and `MayoPluginManifest` (`plugin-api.ts`).
+  - Added `GET /api/v1/plugins/:slug/settings` and `PUT /api/v1/plugins/:slug/settings` (`plugins:manage`) in `src/server/routes/plugins.ts`, validating `admin:page` permission, declared keys only, and field types/options, storing values in `site_settings` (`plugin_<slug>_<key>`) so `ctx.options.get(key)` reads them.
+  - Added per-plugin `failureCount` tracking on crashes and timeouts (`security-scanner.ts` + `plugin-loader.ts`) exposed in `GET /api/v1/plugins`.
+  - Updated `src/admin/views/PluginsView.tsx` with a failure-count badge, "Settings" button, and declarative settings modal (no plugin JS). Documented in `docs/extension-api.md`. Updated `framework-master-plan.md` G14 to `🟡`.
+
+### Verified by
+- Failing-first test `tests/integration/plugin-settings-page.test.ts` (1 test: `failureCount`, `settings` schema, undeclared/invalid rejection, save + `ctx.options.get` read).
+- `npm run lint` (0 errors), `npm run typecheck` (0 errors).
+
+---
+
+## 2026-12-01 — branch `feat/batch-e` (B6: Editor slash/bubble menus, Columns/Button, OG image, block validation)
+
+### What was done
+- **B6 (Editor, G4):**
+  - Added `src/server/services/content/block-validator.ts` (`validateContentBlocks`) wired into `POST` and `PATCH` in `content-dynamic.ts`, rejecting unknown block types and wrong attribute types.
+  - Added `posts.og_image` (`0015_lean_boomer.sql`, hash-locked in `migrations.lock.json`, plus `pg-schema.ts`), `ogImage` in `content-dynamic.ts` / `public-content-service.ts`, and `Social Share Image (OG Image)` picker in `PostEditorView.tsx`, preferred before featured image in `SinglePostTemplate.astro` / `PageTemplate.astro`.
+  - Added `ColumnsBlock` & `ButtonBlock` in `src/admin/editor/custom-blocks.ts` + `ColumnsBlock.astro` / `ButtonBlock.astro` in `themes/default/components/blocks/` and `BlockRenderer.astro`.
+  - Added `/` slash menu (keyboard ArrowUp/ArrowDown/Enter/Escape) and `BubbleMenu` (`@tiptap/react/menus`) in `TipTapEditor.tsx`. Table block skipped (requires a new package). Updated `framework-master-plan.md` G4 to `🟡`.
+
+### Verified by
+- Failing-first test `tests/integration/editor-blocks-validation.test.ts` (2 tests: invalid block/attribute rejection, Columns/Button HTML rendering, `ogImage` preference).
+- `tests/unit/migrations-lock.test.ts` (1 test), `npm run lint` (0 errors), `npm run typecheck` (0 errors).
+
+---
+
+## 2026-12-01 — branch `feat/batch-e` (B7: Media focal point, crop copy, and bulk actions)
+
+### What was done
+- **B7 (Media editing, C18):**
+  - Added `focalPoint` (`{ x, y }` 0–1) to `media-service.ts`, `PATCH /api/v1/media/:id`, and `GalleryBlock.astro` / `BlockRenderer.astro` (`object-position` via `getFocalPointsForUrls`).
+  - Added `getObject` to `LocalStorageProvider` (`storage-provider.ts`) and `POST /api/v1/media/:id/crop` (`cropMediaAsset`) creating a new asset via `processAndStoreMedia` without overwriting the original.
+  - Added `POST /api/v1/media/bulk-alt` and `POST /api/v1/media/bulk-delete` plus focal point picker, crop ratio selector (`free`, `1:1`, `4:3`, `16:9`), and bulk select bar in `MediaLibraryModal.tsx`. Updated `framework-master-plan.md` C18 to `✅`.
+
+### Verified by
+- Failing-first test `tests/integration/media-editing.test.ts` (1 test: focal point validation/save, crop creating new asset, bulk alt, bulk delete).
+- `npm run lint` (0 errors), `npm run typecheck` (0 errors).
+
+---
+
+## 2026-12-01 — branch `feat/batch-e` (B8: Dashboard update banner & 24h cache)
+
+### What was done
+- **B8 (Update banner, F19):** Added a 24-hour in-memory cache (`UPDATE_CACHE_TTL_MS`) and `changelogUrl` to `checkForUpdate()` in `src/server/services/system/system-info.ts`, and added a dismissible update banner to `src/admin/views/DashboardView.tsx` (persisted per version in `localStorage`). Updated `framework-master-plan.md` F19 to `✅`.
+
+### Verified by
+- Failing-first test in `tests/integration/startup-and-health.test.ts` (`update check: newer version, not published yet, 24h cache, and admin-only route`).
+- `npm run lint` (0 errors), `npm run typecheck` (0 errors).
+
+---
+
+## 2026-12-01 — branch `feat/batch-e` (B9: MCP read-only analysis tools)
+
+### What was done
+- **B9 (MCP analysis tools, AI2):** Added `src/server/services/ai/mcp-analysis.ts` (`runSiteSummary`, `runSeoAudit`, `runUnusedMedia`, `runBrokenInternalLinks`) and registered `site_summary`, `seo_audit`, `unused_media`, and `broken_internal_links` in `src/server/routes/mcp.ts` (all requiring `posts:read`). Updated `framework-master-plan.md` AI2 to `🟡`.
+
+### Verified by
+- Failing-first test `tests/integration/mcp-analysis.test.ts` (1 test covering all 4 tools).
+- `npm run lint` (0 errors), `npm run typecheck` (0 errors).
+
+---
+
+## 2026-12-01 — branch `feat/batch-e` (B10: Recurring scheduled-post job)
+
+### What was done
+- **B10 (Jobs, G8 remainder):** Replaced `setInterval` in `src/server/services/content/scheduler.ts` with `scheduleNextPublishJob()` enqueuing a recurring `post:publish-due` job in `background_jobs`, and updated `post:publish-due` in `src/server/services/jobs/builtin-jobs.ts` to schedule the next run on completion. Updated `framework-master-plan.md` G8.
+
+### Verified by
+- Failing-first test in `tests/integration/background-jobs.test.ts` (`B10: startPostScheduler schedules a recurring post:publish-due job that publishes due posts`).
+- `npm run lint` (0 errors), `npm run typecheck` (0 errors).

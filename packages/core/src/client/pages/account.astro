@@ -1,0 +1,120 @@
+---
+import { join } from 'node:path';
+import ThemeLayout from '../../../themes/default/layouts/ThemeLayout.astro';
+import { getSiteDir } from '../../server/config/paths';
+import { getDatabase } from '../../server/db/client';
+import { getSessionCookieName, resolveSession } from '../../server/services/auth/auth-service';
+import { getPublicSiteSettings } from '../../server/services/content/public-content-service';
+
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+const dbPath = process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db');
+const { db } = getDatabase(dbPath);
+const token = Astro.cookies.get(getSessionCookieName())?.value ?? '';
+const session = token ? await resolveSession(db, token) : null;
+
+if (!session) {
+  return Astro.redirect('/login?next=/account');
+}
+
+const settings = await getPublicSiteSettings();
+---
+
+<ThemeLayout title="Your Account" description="Manage your member profile">
+  <section class="ap-card" style="max-width: 520px; margin: 1rem auto; padding: 2rem;">
+    <div style="display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1.25rem;">
+      <div>
+        <h1 style="font-size: 1.5rem; font-weight: 800; color: #0f172a;">Your Account</h1>
+        <p style="font-size: 0.85rem; color: #64748b;">
+          Signed in as {session.user.username} ({session.user.roleId})
+        </p>
+      </div>
+      <button
+        type="button"
+        data-mayo-logout
+        style="padding: 0.45rem 0.9rem; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #0f172a; font-size: 0.85rem; font-weight: 600; cursor: pointer;"
+      >
+        Log out
+      </button>
+    </div>
+
+    <form data-mayo-profile style="display: grid; gap: 0.9rem;">
+      <div>
+        <label for="acc-display" style="display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 0.25rem;">
+          Display Name
+        </label>
+        <input
+          id="acc-display"
+          name="displayName"
+          type="text"
+          required
+          value={session.user.displayName}
+          style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem;"
+        />
+      </div>
+      <div>
+        <label for="acc-cur-pw" style="display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 0.25rem;">
+          Current Password (only if changing password)
+        </label>
+        <input
+          id="acc-cur-pw"
+          name="currentPassword"
+          type="password"
+          style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem;"
+        />
+      </div>
+      <div>
+        <label for="acc-new-pw" style="display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 0.25rem;">
+          New Password
+        </label>
+        <input
+          id="acc-new-pw"
+          name="newPassword"
+          type="password"
+          style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem;"
+        />
+      </div>
+      <button
+        type="submit"
+        style={`padding: 0.65rem 1.25rem; border: none; border-radius: 8px; color: var(--mayo-on-accent, #fff); font-weight: 600; cursor: pointer; background-color: ${settings.primaryColor};`}
+      >
+        Save Profile
+      </button>
+      <p data-mayo-profile-status style="font-size: 0.88rem; display: none;"></p>
+    </form>
+  </section>
+
+  <script>
+    const form = document.querySelector<HTMLFormElement>('form[data-mayo-profile]');
+    const statusEl = document.querySelector<HTMLElement>('[data-mayo-profile-status]');
+    form?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const raw = Object.fromEntries(new FormData(form).entries());
+      const payload: Record<string, string> = { displayName: String(raw.displayName || '') };
+      if (String(raw.newPassword || '').trim()) {
+        payload.currentPassword = String(raw.currentPassword || '');
+        payload.newPassword = String(raw.newPassword || '');
+      }
+      const res = await fetch('/api/v1/auth/profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+      if (statusEl) {
+        statusEl.style.display = 'block';
+        if (res.ok && json.success) {
+          statusEl.style.color = '#059669';
+          statusEl.textContent = 'Profile updated.';
+        } else {
+          statusEl.style.color = '#dc2626';
+          statusEl.textContent = json.error?.message || 'Update failed.';
+        }
+      }
+    });
+
+    document.querySelector('[data-mayo-logout]')?.addEventListener('click', async () => {
+      await fetch('/api/v1/auth/logout', { method: 'POST' });
+      window.location.href = '/';
+    });
+  </script>
+</ThemeLayout>

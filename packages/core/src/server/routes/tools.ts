@@ -24,6 +24,7 @@ import {
 import { requirePermission } from '../middleware/auth.js';
 import { checkSystemHealth } from '../services/installer/health-check.js';
 import { importJsonExport, importWxrXml } from '../services/importer/wxr-importer.js';
+import { exportWxrXml } from '../services/importer/wxr-exporter.js';
 import {
   BackupError,
   createDatabaseBackup,
@@ -40,6 +41,7 @@ import {
   type JobStatus,
 } from '../services/jobs/job-queue.js';
 import { getSiteDir } from '../config/paths.js';
+import { getEnvConfig } from '../config/env.js';
 import { checkForUpdate } from '../services/system/system-info.js';
 
 const importUpload = multer({
@@ -116,8 +118,15 @@ export function toolsRouter(): Router {
    * GET /api/v1/tools/export
    * WordPress-style JSON Export of site content, post types, terms, menus, and forms.
    */
-  router.get('/export', requirePermission('settings:manage'), async (_req: Request, res: Response) => {
+  router.get('/export', requirePermission('settings:manage'), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
+
+    if (String(req.query.format ?? '').toLowerCase() === 'wxr') {
+      const xml = await exportWxrXml(db, getEnvConfig().SITE_URL);
+      res.setHeader('Content-Disposition', 'attachment; filename="mayo-export.wxr.xml"');
+      res.status(200).type('application/xml; charset=utf-8').send(xml);
+      return;
+    }
 
     const bundle = {
       exportedAt: new Date().toISOString(),

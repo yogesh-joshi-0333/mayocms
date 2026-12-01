@@ -53,23 +53,54 @@ export interface UpdateCheck {
   current: string;
   latest: string | null;
   updateAvailable: boolean;
+  changelogUrl?: string;
   /** Set when the registry could not be reached or Mayo isn't published yet. */
   note?: string;
 }
 
 const REGISTRY_URL = 'https://registry.npmjs.org/mayocms/latest';
+const CHANGELOG_URL = 'https://github.com/yogesh-joshi-0333/mayocms/blob/main/CHANGELOG.md';
+const UPDATE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const updateCheckCache = new Map<string, { expiresAt: number; value: UpdateCheck }>();
 
-/** Asks the npm registry for the latest mayocms version (5 s timeout). Never throws. */
+export function resetUpdateCheckCache(): void {
+  updateCheckCache.clear();
+}
+
+/** Asks the npm registry for the latest mayocms version (5 s timeout, cached 24 h). Never throws. */
 export async function checkForUpdate(registryUrl: string = REGISTRY_URL): Promise<UpdateCheck> {
+  const now = Date.now();
+  const cached = updateCheckCache.get(registryUrl);
+  if (cached && cached.expiresAt > now) {
+    return cached.value;
+  }
+
   const current = getMayoVersion();
+  let result: UpdateCheck;
   try {
     const res = await fetch(registryUrl, { signal: AbortSignal.timeout(5000), redirect: 'error' });
-    if (res.status === 404) return { current, latest: null, updateAvailable: false, note: 'mayocms is not published on npm yet.' };
-    if (!res.ok) return { current, latest: null, updateAvailable: false, note: `Registry answered ${res.status}.` };
-    const latest = String(((await res.json()) as { version?: unknown }).version ?? '');
-    if (!latest) return { current, latest: null, updateAvailable: false, note: 'Registry response had no version.' };
-    return { current, latest, updateAvailable: compareSemver(latest, current) > 0 };
+    if (res.status === 404) {
+      result = { current, latest: null, updateAvailable: false, note: 'mayocms is not published on npm yet.' };
+    } else if (!res.ok) {
+      result = { current, latest: null, updateAvailable: false, note: `Registry answered ${res.status}.` };
+    } else {
+      const latest = String(((await res.json()) as { version?: unknown }).version ?? '');
+      if (!latest) {
+        result = { current, latest: null, updateAvailable: false, note: 'Registry response had no version.' };
+      } else {
+        const updateAvailable = compareSemver(latest, current) > 0;
+        result = {
+          current,
+          latest,
+          updateAvailable,
+          ...(updateAvailable ? { changelogUrl: CHANGELOG_URL } : {}),
+        };
+      }
+    }
   } catch {
-    return { current, latest: null, updateAvailable: false, note: 'Could not reach the npm registry.' };
+    result = { current, latest: null, updateAvailable: false, note: 'Could not reach the npm registry.' };
   }
+
+  updateCheckCache.set(registryUrl, { expiresAt: now + UPDATE_CACHE_TTL_MS, value: result });
+  return result;
 }

@@ -149,19 +149,28 @@ export function ToolsView({ settings }: ToolsViewProps) {
       </div>
 
       <div className="rounded-3xl glass p-6 space-y-4">
-        <h2 className="text-base font-bold text-slate-100">Export Site Content (JSON)</h2>
+        <h2 className="text-base font-bold text-slate-100">Export Site Content</h2>
         <p className="text-sm text-slate-400">
-          Download a portable JSON backup containing all published & draft posts, custom fields,
-          categories, tags, navigation menus, and forms.
+          Download a portable JSON backup or a WordPress-compatible WXR 1.2 XML export of your
+          posts, pages, categories, tags, authors, and comments.
         </p>
-        <a
-          href="/api/v1/tools/export"
-          download="mayo-export.json"
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded text-sm font-semibold text-white"
-          style={brandStyle(settings.adminColor)}
-        >
-          <Download className="w-4 h-4" /> Download Export File
-        </a>
+        <div className="flex flex-wrap gap-3">
+          <a
+            href="/api/v1/tools/export"
+            download="mayo-export.json"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded text-sm font-semibold text-white"
+            style={brandStyle(settings.adminColor)}
+          >
+            <Download className="w-4 h-4" /> Download JSON Export
+          </a>
+          <a
+            href="/api/v1/tools/export?format=wxr"
+            download="mayo-export.wxr.xml"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded text-sm font-semibold text-slate-100 bg-slate-800 hover:bg-slate-700"
+          >
+            <Download className="w-4 h-4" /> Download WXR (.xml)
+          </a>
+        </div>
       </div>
 
       <div className="rounded-3xl glass p-6 space-y-4">
