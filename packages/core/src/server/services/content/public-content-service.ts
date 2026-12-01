@@ -8,22 +8,9 @@
 
 import { join } from 'node:path';
 import { and, asc, desc, eq, inArray, like, ne, or, type SQL } from 'drizzle-orm';
-import { getDatabase } from '../../db/client.js';
+import { getDatabase, schemaFor } from '../../db/client.js';
 import { execAll, execGet } from '../../db/async-adapter.js';
 import { searchPublishedFts } from './search-service.js';
-import {
-  comments,
-  customFieldDefinitions,
-  customPostTypes,
-  mediaAssets,
-  menus,
-  postCustomFields,
-  posts,
-  postTerms,
-  siteSettings,
-  terms,
-  users,
-} from '../../db/schema.js';
 import { deserializeFieldValue } from '../schema/field-validator.js';
 import { getSiteDir } from '../../config/paths.js';
 import { isFontFamilyKey, type FontFamilyKey } from '../../../shared/fonts.js';
@@ -59,6 +46,7 @@ interface StoredMenuItem {
 
 /** Turns stored menu items into nested links; page/post items link to published content only. */
 async function buildMenuLinks(db: ReturnType<typeof getDatabase>['db'], items: StoredMenuItem[]): Promise<PublicNavLink[]> {
+  const { posts, terms } = schemaFor(db);
   const refIds = items.filter((i) => i.type === 'page' || i.type === 'post').map((i) => i.refId ?? '');
   const refs = refIds.length
     ? await execAll(
@@ -114,6 +102,7 @@ function getDbPath(): string {
 
 export async function getPublicSiteSettings(): Promise<PublicSiteSettings> {
   const { db } = getDatabase(getDbPath());
+  const { siteSettings } = schemaFor(db);
   const rows = await execAll(
     db
       .select()
@@ -142,6 +131,7 @@ export async function getPublicSiteSettings(): Promise<PublicSiteSettings> {
 
 export async function getPublicNavigation(location: 'header' | 'footer' = 'header'): Promise<PublicNavLink[]> {
   const { db } = getDatabase(getDbPath());
+  const { customPostTypes, menus } = schemaFor(db);
 
   const menuRow = await execGet(db.select().from(menus).where(eq(menus.location, location)));
   if (menuRow) {
@@ -181,6 +171,7 @@ export interface PublicCommentDTO {
 
 export async function getApprovedCommentsForPost(postId: string): Promise<PublicCommentDTO[]> {
   const { db } = getDatabase(getDbPath());
+  const { comments } = schemaFor(db);
   return execAll(
     db
       .select({
@@ -200,6 +191,7 @@ export async function getPublishedPostsByTerm(
   termSlug: string
 ): Promise<{ term: { name: string; slug: string; description: string | null } | null; items: PublicPostDTO[] }> {
   const { db } = getDatabase(getDbPath());
+  const { posts, postTerms, terms, users } = schemaFor(db);
   const termRow = await execGet(
     db
       .select()
@@ -262,6 +254,7 @@ export async function searchPublishedPosts(query: string): Promise<PublicPostDTO
   if (!q) return [];
   const connection = getDatabase(getDbPath());
   const { db } = connection;
+  const { posts, users } = schemaFor(db);
 
   const ftsHits = connection.sqlite
     ? searchPublishedFts(connection.sqlite, q, 30)
@@ -361,6 +354,7 @@ export async function searchPublishedPosts(query: string): Promise<PublicPostDTO
 
 async function hydratePostCustomFields(postId: string, postTypeSlug: string): Promise<Record<string, unknown>> {
   const { db } = getDatabase(getDbPath());
+  const { customFieldDefinitions, customPostTypes, postCustomFields } = schemaFor(db);
   const cpt = await execGet(
     db
       .select()
@@ -411,6 +405,7 @@ async function resolveRelation(value: unknown): Promise<PublicRelatedPost[] | Pu
   const ids = (Array.isArray(value) ? value : typeof value === 'string' && value ? [value] : []).map(String);
   if (ids.length === 0) return Array.isArray(value) ? [] : null;
   const { db } = getDatabase(getDbPath());
+  const { posts } = schemaFor(db);
   const rows = await execAll(
     db
       .select({ id: posts.id, title: posts.title, slug: posts.slug, postTypeSlug: posts.postTypeSlug })
@@ -429,6 +424,7 @@ export async function getPublishedPosts(
   limit: number = 20
 ): Promise<PublicPostDTO[]> {
   const { db } = getDatabase(getDbPath());
+  const { posts, users } = schemaFor(db);
   const condition = postTypeSlug
     ? and(eq(posts.status, 'published'), eq(posts.postTypeSlug, postTypeSlug))
     : eq(posts.status, 'published');
@@ -478,6 +474,7 @@ export async function getPublishedPosts(
 
 async function loadPostDTO(where: SQL | undefined): Promise<PublicPostDTO | null> {
   const { db } = getDatabase(getDbPath());
+  const { mediaAssets, posts, users } = schemaFor(db);
   const row = await execGet(
     db
       .select({
@@ -527,16 +524,19 @@ export async function getPublishedPostBySlug(
   postTypeSlug: string,
   slug: string
 ): Promise<PublicPostDTO | null> {
+  const { posts } = schemaFor();
   return loadPostDTO(and(eq(posts.postTypeSlug, postTypeSlug), eq(posts.slug, slug), eq(posts.status, 'published')));
 }
 
 /** Any non-trashed post by id, for signed draft previews (see preview-service.ts). */
 export async function getPostForPreview(postId: string): Promise<PublicPostDTO | null> {
+  const { posts } = schemaFor();
   return loadPostDTO(and(eq(posts.id, postId), ne(posts.status, 'trash')));
 }
 
 export async function getArchivePostType(slug: string): Promise<{ slug: string; pluralName: string; description: string | null } | null> {
   const { db } = getDatabase(getDbPath());
+  const { customPostTypes } = schemaFor(db);
   const cpt = await execGet(
     db
       .select({

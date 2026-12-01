@@ -8,10 +8,10 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { eq, lt, or } from 'drizzle-orm';
-import { getDatabase, type MayoDB } from '../../db/client.js';
+import { getDatabase, schemaFor, type MayoDB } from '../../db/client.js';
 import { getSiteDir } from '../../config/paths.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
-import { rolePermissions, sessions, users } from '../../db/schema.js';
+import type { users as usersSchema } from '../../db/schema.js';
 import { verifyDummyPassword, verifyPassword } from './password.js';
 import { getEnvConfig } from '../../config/env.js';
 
@@ -63,6 +63,7 @@ function generateSessionToken(): string {
 }
 
 export async function getPermissionsForRole(db: MayoDB, roleId: string): Promise<string[]> {
+  const { rolePermissions } = schemaFor(db);
   const rows = await execAll(
     db
       .select({ permissionId: rolePermissions.permissionId })
@@ -80,7 +81,8 @@ export async function getPermissionsForRole(db: MayoDB, roleId: string): Promise
 export async function verifyCredentials(
   db: MayoDB,
   params: { identifier: string; password: string } // identifier: email or username
-): Promise<typeof users.$inferSelect> {
+): Promise<typeof usersSchema.$inferSelect> {
+  const { users } = schemaFor(db);
   const normalized = params.identifier.trim().toLowerCase();
 
   const user = await execGet(
@@ -114,9 +116,10 @@ export async function verifyCredentials(
 /** Creates a session for an already-authenticated user. */
 export async function createUserSession(
   db: MayoDB,
-  user: typeof users.$inferSelect,
+  user: typeof usersSchema.$inferSelect,
   params: { ipAddress?: string; userAgent?: string } = {}
 ): Promise<UserSession> {
+  const { sessions } = schemaFor(db);
   const sessionId = generateSessionToken();
   const sessionIdHash = hashSessionToken(sessionId);
   const now = new Date();
@@ -158,6 +161,7 @@ export async function resolveSession(db: MayoDB, sessionId: string | undefined):
     return null;
   }
 
+  const { sessions, users } = schemaFor(db);
   const sessionIdHash = hashSessionToken(sessionId);
   const row = await execGet(
     db
@@ -213,6 +217,7 @@ export async function resolveSession(db: MayoDB, sessionId: string | undefined):
  * Revokes a session from the database.
  */
 export async function revokeSession(db: MayoDB, sessionId: string): Promise<void> {
+  const { sessions } = schemaFor(db);
   await execRun(db.delete(sessions).where(eq(sessions.id, hashSessionToken(sessionId))));
 }
 
@@ -220,6 +225,7 @@ export async function revokeSession(db: MayoDB, sessionId: string): Promise<void
  * Removes all expired sessions from the database.
  */
 export async function cleanupExpiredSessions(db: MayoDB): Promise<void> {
+  const { sessions } = schemaFor(db);
   await execRun(db.delete(sessions).where(lt(sessions.expiresAt, new Date().toISOString())));
 }
 

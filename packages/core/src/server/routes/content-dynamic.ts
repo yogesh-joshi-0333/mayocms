@@ -11,9 +11,9 @@ import { join } from 'node:path';
 import { Router, type Request, type Response } from 'express';
 import { and, desc, eq, like, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
-import { getDatabase } from '../db/client.js';
+import { getDatabase, schemaFor } from '../db/client.js';
 import { execAll, execGet, execRun, execTransaction } from '../db/async-adapter.js';
-import { postCustomFields, posts, postTerms, terms, users, type CustomFieldDefinitionRow } from '../db/schema.js';
+import { type CustomFieldDefinitionRow } from '../db/schema.js';
 import { optionalAuth, requireAuth, requirePermission } from '../middleware/auth.js';
 import {
   deserializeFieldValue,
@@ -110,6 +110,7 @@ async function hydrateCustomFieldsForPosts(
 
   const defMap = new Map(definitions.map((d) => [d.id, d]));
   const { db } = getDatabase(getDbPath());
+  const { postCustomFields } = schemaFor(db);
 
   for (const postId of postIds) {
     const rows = await execAll(
@@ -147,6 +148,7 @@ export function contentDynamicRouter(): Router {
   router.get('/:postType', optionalAuth(), async (req: Request, res: Response) => {
     const postTypeSlug = String(req.params.postType);
     const { db } = getDatabase(getDbPath());
+    const { posts, users } = schemaFor(db);
 
     const cpt = await getPostTypeBySlug(db, postTypeSlug);
     if (!cpt) {
@@ -289,6 +291,7 @@ export function contentDynamicRouter(): Router {
   router.post('/:postType', requirePermission('posts:create'), async (req: Request, res: Response) => {
     const postTypeSlug = String(req.params.postType);
     const { db } = getDatabase(getDbPath());
+    const { postCustomFields, posts, postTerms } = schemaFor(db);
 
     const cpt = await getPostTypeBySlug(db, postTypeSlug);
     if (!cpt) {
@@ -480,6 +483,7 @@ export function contentDynamicRouter(): Router {
     const postTypeSlug = String(req.params.postType);
     const idOrSlug = String(req.params.id);
     const { db } = getDatabase(getDbPath());
+    const { posts, postTerms, terms, users } = schemaFor(db);
 
     const cpt = await getPostTypeBySlug(db, postTypeSlug);
     if (!cpt) {
@@ -615,6 +619,7 @@ export function contentDynamicRouter(): Router {
     const postTypeSlug = String(req.params.postType);
     const id = String(req.params.id);
     const { db } = getDatabase(getDbPath());
+    const { postCustomFields, posts, postTerms } = schemaFor(db);
 
     const cpt = await getPostTypeBySlug(db, postTypeSlug);
     if (!cpt) {
@@ -826,6 +831,7 @@ export function contentDynamicRouter(): Router {
    */
   router.post('/:postType/:id/preview-link', requireAuth(), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
+    const { posts } = schemaFor(db);
     const row = await execGet(
       db
         .select({ id: posts.id, authorId: posts.authorId, status: posts.status })
@@ -860,6 +866,7 @@ export function contentDynamicRouter(): Router {
     const postTypeSlug = String(req.params.postType);
     const id = String(req.params.id);
     const { db } = getDatabase(getDbPath());
+    const { posts } = schemaFor(db);
 
     const existing = await execGet(
       db
@@ -906,6 +913,7 @@ export function contentDynamicRouter(): Router {
       const id = String(req.params.id);
       const revisionId = String(req.params.revisionId);
       const { db } = getDatabase(getDbPath());
+      const { posts } = schemaFor(db);
 
       const existing = await execGet(
         db
@@ -981,6 +989,7 @@ export function contentDynamicRouter(): Router {
     const postTypeSlug = String(req.params.postType);
     const id = String(req.params.id);
     const { db } = getDatabase(getDbPath());
+    const { posts } = schemaFor(db);
 
     const existing = await execGet(
       db
@@ -1055,6 +1064,7 @@ export function contentDynamicRouter(): Router {
     }
     try {
       const { db } = getDatabase(getDbPath());
+      const { posts } = schemaFor(db);
       const owners = await execAll(
         db.select({ authorId: posts.authorId }).from(posts).where(or(eq(posts.id, String(req.params.id ?? '')), eq(posts.id, targetId)))
       );

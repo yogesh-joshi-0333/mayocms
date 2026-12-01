@@ -8,14 +8,11 @@
 
 import { randomUUID } from 'node:crypto';
 import { asc, count, eq } from 'drizzle-orm';
-import type { MayoDB } from '../../db/client.js';
+import { schemaFor, type MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
-import {
-  customFieldDefinitions,
-  customPostTypes,
-  posts,
-  type CustomFieldDefinitionRow,
-  type CustomPostTypeRow,
+import type {
+  CustomFieldDefinitionRow,
+  CustomPostTypeRow,
 } from '../../db/schema.js';
 
 export type FieldType = CustomFieldDefinitionRow['fieldType'];
@@ -54,6 +51,7 @@ const RESERVED_SLUGS = new Set([
 const BUILTIN_POST_TYPES = new Set(['post', 'page']);
 
 export async function listPostTypes(db: MayoDB): Promise<CustomPostTypeWithFields[]> {
+  const { customFieldDefinitions, customPostTypes, posts } = schemaFor(db);
   const types = await execAll(
     db
       .select()
@@ -91,6 +89,7 @@ export async function getPostTypeBySlug(
   db: MayoDB,
   slug: string
 ): Promise<CustomPostTypeWithFields | null> {
+  const { customFieldDefinitions, customPostTypes } = schemaFor(db);
   const cpt = await execGet(db.select().from(customPostTypes).where(eq(customPostTypes.slug, slug)));
   if (!cpt) return null;
 
@@ -121,6 +120,7 @@ export async function registerPostType(
     supportsCustomFields?: boolean;
   }
 ): Promise<CustomPostTypeWithFields> {
+  const { customPostTypes } = schemaFor(db);
   const slug = input.slug.trim().toLowerCase();
   if (RESERVED_SLUGS.has(slug)) {
     throw new SchemaError(
@@ -164,6 +164,7 @@ export async function registerPostType(
 }
 
 export async function deletePostType(db: MayoDB, id: string): Promise<void> {
+  const { customPostTypes } = schemaFor(db);
   const existing = await execGet(db.select().from(customPostTypes).where(eq(customPostTypes.id, id)));
   if (!existing) {
     throw new SchemaError('POST_TYPE_NOT_FOUND', 'Post type not found.', 404);
@@ -192,6 +193,7 @@ export async function addCustomField(
     sortOrder?: number;
   }
 ): Promise<CustomFieldDefinitionRow> {
+  const { customFieldDefinitions, customPostTypes } = schemaFor(db);
   const cpt = await execGet(db.select().from(customPostTypes).where(eq(customPostTypes.id, postTypeId)));
   if (!cpt) {
     throw new SchemaError('POST_TYPE_NOT_FOUND', 'Post type not found.', 404);
@@ -239,6 +241,7 @@ export async function addCustomField(
 }
 
 export async function deleteCustomField(db: MayoDB, fieldId: string): Promise<void> {
+  const { customFieldDefinitions } = schemaFor(db);
   const existing = await execGet(
     db.select().from(customFieldDefinitions).where(eq(customFieldDefinitions.id, fieldId))
   );
@@ -263,6 +266,7 @@ export type PostTypeUpdate = Partial<{
 
 /** Updates a post type's settings. The slug never changes because content and URLs depend on it. */
 export async function updatePostType(db: MayoDB, id: string, patch: PostTypeUpdate): Promise<CustomPostTypeWithFields> {
+  const { customPostTypes } = schemaFor(db);
   const existing = await execGet(db.select().from(customPostTypes).where(eq(customPostTypes.id, id)));
   if (!existing) throw new SchemaError('POST_TYPE_NOT_FOUND', 'Post type not found.', 404);
   if (Object.keys(patch).length > 0) {
@@ -280,6 +284,7 @@ export async function updateCustomField(
   fieldId: string,
   patch: Partial<{ fieldLabel: string; isRequired: boolean; options: string[]; defaultValue: string | null }>
 ): Promise<CustomFieldDefinitionRow> {
+  const { customFieldDefinitions } = schemaFor(db);
   const existing = await execGet(db.select().from(customFieldDefinitions).where(eq(customFieldDefinitions.id, fieldId)));
   if (!existing) throw new SchemaError('FIELD_NOT_FOUND', 'Custom field definition not found.', 404);
   const { options, ...rest } = patch;
@@ -293,6 +298,7 @@ export async function updateCustomField(
 
 /** Sets the field order of a post type. `fieldIds` must list exactly that post type's fields. */
 export async function reorderCustomFields(db: MayoDB, postTypeId: string, fieldIds: string[]): Promise<void> {
+  const { customFieldDefinitions } = schemaFor(db);
   const fields = await execAll(db.select().from(customFieldDefinitions).where(eq(customFieldDefinitions.postTypeId, postTypeId)));
   const known = new Set(fields.map((f) => f.id));
   if (fieldIds.length !== known.size || new Set(fieldIds).size !== known.size || !fieldIds.every((id) => known.has(id))) {

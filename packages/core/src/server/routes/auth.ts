@@ -25,12 +25,11 @@ import {
 } from '../services/auth/totp-service.js';
 import { getPublicSiteSettings } from '../services/content/public-content-service.js';
 import { eq, or } from 'drizzle-orm';
-import { siteSettings, users } from '../db/schema.js';
 import { execGet, execRun } from '../db/async-adapter.js';
 import { join } from 'node:path';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { getDatabase } from '../db/client.js';
+import { getDatabase, schemaFor } from '../db/client.js';
 import { requireAuth } from '../middleware/auth.js';
 import {
   AuthError,
@@ -299,6 +298,7 @@ export function authRouter(): Router {
     }
     try {
       const { db } = getDatabase(getDbPath());
+      const { users } = schemaFor(db);
       const userId = await redeemLoginTicket(db, parsed.data.mfaTicket, parsed.data.code);
       const user = await execGet(db.select().from(users).where(eq(users.id, userId)));
       if (!user || user.status !== 'active') {
@@ -685,6 +685,7 @@ export function authRouter(): Router {
     createRateLimiter({ name: 'register', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }),
     async (req: Request, res: Response) => {
       const { db } = getDatabase(getDbPath());
+      const { siteSettings, users } = schemaFor(db);
       const regSetting = await execGet(
         db.select().from(siteSettings).where(eq(siteSettings.key, 'registration_open'))
       );
@@ -854,6 +855,7 @@ export function authRouter(): Router {
     }
 
     const { db } = getDatabase(getDbPath());
+    const { users } = schemaFor(db);
     const userId = req.userSession!.user.id;
     const existing = await execGet(db.select().from(users).where(eq(users.id, userId)));
     if (!existing) {
