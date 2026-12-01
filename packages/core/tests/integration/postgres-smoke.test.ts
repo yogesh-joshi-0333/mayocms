@@ -29,7 +29,7 @@ describe.skipIf(!runPgSmoke)('PostgreSQL end-to-end smoke suite (P5)', () => {
     tempBaseDir = mkdtempSync(join(tmpdir(), 'mayo-pg-smoke-'));
     process.env.MAYO_SITE_DIR = tempBaseDir;
     resetRateLimiters();
-    const app = await createApp({ logger: pino({ level: 'silent' }) });
+    const app = await createApp({ logger: pino({ level: 'error' }) });
     server = app.listen(0);
     await new Promise<void>((r) => server.once('listening', () => r()));
     baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -61,13 +61,13 @@ describe.skipIf(!runPgSmoke)('PostgreSQL end-to-end smoke suite (P5)', () => {
       databaseUrl: dbUrl,
       branding: { brandName: 'Mayo PG', primaryColor: '#2563eb' },
     });
-    expect(install.status).toBe(200);
+    expect(install.status, await install.clone().text()).toBe(200);
 
     const login = await post('/api/v1/auth/login', {
       email: 'pgadmin',
       password: 'SuperSecret123!',
     });
-    expect(login.status).toBe(200);
+    expect(login.status, await login.clone().text()).toBe(200);
     cookie = (login.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
     expect(cookie.length).toBeGreaterThan(0);
 
@@ -77,7 +77,7 @@ describe.skipIf(!runPgSmoke)('PostgreSQL end-to-end smoke suite (P5)', () => {
       excerpt: 'Running Mayo on PostgreSQL',
       status: 'published',
     });
-    expect(createPost.status).toBe(201);
+    expect(createPost.status, await createPost.clone().text()).toBe(201);
 
     const searchRes = await fetch(`${baseUrl}/api/v1/search?q=Postgres`);
     expect(searchRes.status).toBe(200);
