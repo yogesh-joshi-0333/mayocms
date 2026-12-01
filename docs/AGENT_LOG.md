@@ -768,3 +768,14 @@ Seeding the owner's preview site, a `PATCH` that only changed a page's content u
 ### Verified by
 - Failing-first test `tests/integration/mcp-analysis.test.ts` (1 test covering all 4 tools).
 - `npm run lint` (0 errors), `npm run typecheck` (0 errors).
+
+---
+
+## 2026-12-01 — branch `feat/batch-e` (B10: Recurring scheduled-post job)
+
+### What was done
+- **B10 (Jobs, G8 remainder):** Replaced `setInterval` in `src/server/services/content/scheduler.ts` with `scheduleNextPublishJob()` enqueuing a recurring `post:publish-due` job in `background_jobs`, and updated `post:publish-due` in `src/server/services/jobs/builtin-jobs.ts` to schedule the next run on completion. Updated `framework-master-plan.md` G8.
+
+### Verified by
+- Failing-first test in `tests/integration/background-jobs.test.ts` (`B10: startPostScheduler schedules a recurring post:publish-due job that publishes due posts`).
+- `npm run lint` (0 errors), `npm run typecheck` (0 errors).
