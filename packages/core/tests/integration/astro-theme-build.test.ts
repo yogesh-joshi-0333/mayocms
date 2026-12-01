@@ -7,6 +7,7 @@ import {
   pruneThemeBuilds,
   ThemeBuildError,
 } from '../../src/server/services/themes/astro-theme-builder.js';
+import { runCli } from '../../src/server/cli.js';
 
 function createThemeFixture(root: string, slug: string, files: Record<string, string>): string {
   const dir = join(root, slug);
@@ -99,5 +100,48 @@ const x = fs.existsSync('.');
     pruneThemeBuilds('ok-theme', 2, siteDir);
     const remaining = readdirSync(join(siteDir, '.mayo', 'theme-builds', 'ok-theme'));
     expect(remaining).toHaveLength(2);
+  }, 180000);
+
+  it('built theme server chunks do not import better-sqlite3, pino, or sharp, and theme:build works outside the repo', async () => {
+    const cleanDir = createThemeFixture(themesSrcDir, 'clean-theme', {
+      'theme.json': JSON.stringify({ name: 'Clean', slug: 'clean-theme', version: '1.0.0', type: 'astro' }),
+      'templates/index.astro': `---
+import { getSite } from 'mayocms/theme';
+import MayoHead from 'mayocms/theme/components/MayoHead.astro';
+import MayoFooter from 'mayocms/theme/components/MayoFooter.astro';
+const site = await getSite();
+---
+<html><head><MayoHead title={site.title} /></head><body><h1>{site.title}</h1><MayoFooter /></body></html>
+`,
+    });
+
+    const built = await buildAstroTheme(cleanDir, 'clean-theme', { siteDir });
+    const serverDir = join(built.dir, 'dist', 'server');
+    const collectMjs = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+        const full = join(dir, e.name);
+        if (e.isDirectory()) return collectMjs(full);
+        return e.name.endsWith('.mjs') ? [full] : [];
+      });
+
+    const mjsFiles = collectMjs(serverDir);
+    expect(mjsFiles.length).toBeGreaterThan(0);
+    for (const file of mjsFiles) {
+      const code = readFileSync(file, 'utf8');
+      expect(code).not.toMatch(/from\s+['"](?:better-sqlite3|pino|pino-pretty|sharp)['"]/);
+    }
+
+    const outsideDir = mkdtempSync(join(tmpdir(), 'mayo-outside-cwd-'));
+    const prevCwd = process.cwd();
+    try {
+      process.chdir(outsideDir);
+      const outZip = join(outsideDir, 'clean-prebuilt.zip');
+      const cliOut = await runCli(['theme:build', cleanDir, '--out', outZip]);
+      expect(cliOut).toContain('clean-prebuilt.zip');
+      expect(existsSync(outZip)).toBe(true);
+    } finally {
+      process.chdir(prevCwd);
+      rmSync(outsideDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
   }, 180000);
 });

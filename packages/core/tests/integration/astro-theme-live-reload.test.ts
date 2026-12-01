@@ -115,9 +115,12 @@ describe('Astro theme live reload in development', () => {
       if (baseUrl) await post('/api/v1/themes/default/activate', {});
       server?.close();
       closeDatabase();
-      process.env.MAYO_SITE_DIR = prev.site;
-      process.env.DATABASE_PATH = prev.db;
-      process.env.NODE_ENV = prev.env;
+      if (prev.site === undefined) delete process.env.MAYO_SITE_DIR;
+      else process.env.MAYO_SITE_DIR = prev.site;
+      if (prev.db === undefined) delete process.env.DATABASE_PATH;
+      else process.env.DATABASE_PATH = prev.db;
+      if (prev.env === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = prev.env;
       rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     });
 
@@ -191,9 +194,12 @@ describe('Astro theme live reload in development', () => {
     afterAll(() => {
       server?.close();
       closeDatabase();
-      process.env.MAYO_SITE_DIR = prev.site;
-      process.env.DATABASE_PATH = prev.db;
-      process.env.NODE_ENV = prev.env;
+      if (prev.site === undefined) delete process.env.MAYO_SITE_DIR;
+      else process.env.MAYO_SITE_DIR = prev.site;
+      if (prev.db === undefined) delete process.env.DATABASE_PATH;
+      else process.env.DATABASE_PATH = prev.db;
+      if (prev.env === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = prev.env;
       rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     });
 

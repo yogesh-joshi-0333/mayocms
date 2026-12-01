@@ -1,6 +1,5 @@
 ---
-import { getPublicSiteSettings } from '../services/content/public-content-service.js';
-import { pluginEngine } from '../services/plugins/plugin-engine.js';
+import { applyThemeFilter, getDefaultSettings } from 'mayocms/theme';
 
 interface Props {
   title?: string;
@@ -12,9 +11,9 @@ interface Props {
   alternates?: Array<{ locale: string; href: string }>;
 }
 
-const settings = await getPublicSiteSettings();
+const settings = await getDefaultSettings();
 const currentPath = Astro.url.pathname;
-const wpHeadHtml = await pluginEngine.filters.apply('wp_head', '', { path: currentPath });
+const wpHeadHtml = await applyThemeFilter('wp_head', '', { path: currentPath });
 
 const {
   title = settings.siteTitle,

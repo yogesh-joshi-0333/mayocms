@@ -179,7 +179,18 @@ export async function buildAstroTheme(
       name: 'mayo-theme-import-guard',
       enforce: 'pre' as const,
       async resolveId(this: { resolve: (source: string, importer?: string, opts?: { skipSelf?: boolean }) => Promise<unknown> }, id: string, importer?: string) {
-        if (!importer) return null;
+        const isAstroRuntime =
+          id === 'astro' ||
+          id.startsWith('astro/') ||
+          id === '@astrojs/node' ||
+          id.startsWith('@astrojs/node/');
+
+        if (!importer) {
+          if (isAstroRuntime) {
+            return this.resolve(id, join(PACKAGE_DIR, 'package.json'), { skipSelf: true });
+          }
+          return null;
+        }
         const rawImporter = resolve(importer.split('?')[0]!);
         const cleanImporter = normPath(rawImporter);
         if (cleanImporter.startsWith(resolvedDefaultCopyDir) && (id.startsWith('./') || id.startsWith('../'))) {
@@ -192,20 +203,21 @@ export async function buildAstroTheme(
         if (id === 'mayocms/theme') {
           return { id, external: true };
         }
-        if (id === 'astro' || id.startsWith('astro/')) {
+        if (cleanImporter.startsWith(resolvedSrcDir) && !isAllowedImport(id)) {
+          forbiddenImportError = new ThemeBuildError(
+            'THEME_IMPORT_FORBIDDEN',
+            `Theme imports "${id}" — themes may only import relative files, "astro" and "mayocms/theme".`,
+            422,
+            `Forbidden import "${id}" in ${cleanImporter}`
+          );
+          throw forbiddenImportError;
+        }
+        if (isAstroRuntime) {
           const direct = await this.resolve(id, importer, { skipSelf: true });
           if (direct) return direct;
           return this.resolve(id, join(PACKAGE_DIR, 'package.json'), { skipSelf: true });
         }
-        if (!cleanImporter.startsWith(resolvedSrcDir)) return null;
-        if (isAllowedImport(id)) return null;
-        forbiddenImportError = new ThemeBuildError(
-          'THEME_IMPORT_FORBIDDEN',
-          `Theme imports "${id}" — themes may only import relative files, "astro" and "mayocms/theme".`,
-          422,
-          `Forbidden import "${id}" in ${cleanImporter}`
-        );
-        throw forbiddenImportError;
+        return null;
       },
     };
 

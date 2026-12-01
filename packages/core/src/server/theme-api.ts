@@ -13,7 +13,10 @@ import {
   type PublicCommentDTO,
   type PublicNavLink,
   type PublicPostDTO,
+  type PublicSiteSettings,
 } from './services/content/public-content-service.js';
+import { getFocalPointsForUrls } from './services/media/media-service.js';
+import { getFormByIdOrSlug } from '../plugins/form-builder/form-service.js';
 import { blocksToHtml, type TipTapNode } from './services/content/tiptap-html.js';
 import { sanitizePluginHtml } from './services/content/html-sanitizer.js';
 import { pluginEngine } from './services/plugins/plugin-engine.js';
@@ -146,3 +149,32 @@ export { resolveRoute };
 export function renderContent(post: ThemePost): string {
   return sanitizePluginHtml(post.html ?? '');
 }
+
+export async function getDefaultSettings(): Promise<PublicSiteSettings> {
+  return getPublicSiteSettings();
+}
+
+export async function applyThemeFilter(
+  name: 'wp_head' | 'wp_footer' | 'the_title' | 'the_content',
+  value: unknown,
+  ctx?: Record<string, unknown>
+): Promise<string> {
+  const result = await pluginEngine.filters.apply(name, value, ctx);
+  return typeof result === 'string' ? result : String(result ?? '');
+}
+
+export async function getFocalPoints(urls: string[]): Promise<Map<string, { x: number; y: number }>> {
+  if (urls.length === 0) return new Map();
+  const dbPath = process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db');
+  const { db } = getDatabase(dbPath);
+  return getFocalPointsForUrls(db, urls);
+}
+
+export async function getFormForBlock(formSlug: string) {
+  if (!formSlug) return null;
+  const dbPath = process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db');
+  const { db } = getDatabase(dbPath);
+  return getFormByIdOrSlug(db, formSlug);
+}
+
+export { sanitizePluginHtml as sanitizeHtml };
