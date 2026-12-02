@@ -14,6 +14,7 @@ import { searchPublishedFts } from './search-service.js';
 import { deserializeFieldValue } from '../schema/field-validator.js';
 import { getSiteDir } from '../../config/paths.js';
 import { isFontFamilyKey, type FontFamilyKey } from '../../../shared/fonts.js';
+import { getActivePreviewDraft } from '../themes/customizer-preview.js';
 
 export interface PublicSiteSettings {
   siteTitle: string;
@@ -117,6 +118,15 @@ export async function getPublicSiteSettings(): Promise<PublicSiteSettings> {
     map[row.key] = row.value;
   }
 
+  // Customiser preview: only set inside an authorised `?mayo_preview` admin request (app.ts).
+  const draft = getActivePreviewDraft();
+  if (draft) {
+    if (draft.siteTitle !== undefined) map.site_title = draft.siteTitle;
+    if (draft.siteTagline !== undefined) map.site_tagline = draft.siteTagline;
+    if (draft.primaryColor !== undefined) map.primary_color = draft.primaryColor;
+    if (draft.logoUrl !== undefined) map.logo_url = draft.logoUrl;
+  }
+
   return {
     siteTitle: map.site_title ?? 'mayo',
     siteTagline: map.site_tagline ?? '',
@@ -135,7 +145,13 @@ export async function getPublicNavigation(location: 'header' | 'footer' = 'heade
   const { db } = getDatabase(getDbPath());
   const { customPostTypes, menus } = schemaFor(db);
 
-  const menuRow = await execGet(db.select().from(menus).where(eq(menus.location, location)));
+  const draft = getActivePreviewDraft();
+  const previewHeader = location === 'header' && draft?.headerMenuId !== undefined;
+  const menuRow = previewHeader
+    ? draft?.headerMenuId
+      ? await execGet(db.select().from(menus).where(eq(menus.id, draft.headerMenuId)))
+      : undefined
+    : await execGet(db.select().from(menus).where(eq(menus.location, location)));
   if (menuRow) {
     try {
       const parsed = JSON.parse(menuRow.itemsJson) as StoredMenuItem[];

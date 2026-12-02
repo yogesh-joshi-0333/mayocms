@@ -1,7 +1,7 @@
 ---
 import ThemeLayout from '../layouts/ThemeLayout.astro';
 import BlockRenderer from '../components/blocks/BlockRenderer.astro';
-import { getComments } from 'mayocms/theme';
+import { getComments, getSlot } from 'mayocms/theme';
 import type {
   PublicPostDTO,
   PublicSiteSettings,
@@ -16,6 +16,7 @@ interface Props {
 const { post, settings, isMembersLocked = false } = Astro.props;
 const customFieldEntries = isMembersLocked ? [] : Object.entries(post.customFields ?? {});
 const approvedComments = await getComments(post.id);
+const afterContentHtml = await getSlot('post:after-content', { path: Astro.url.pathname, post: { ...post, locked: isMembersLocked } });
 ---
 
 <ThemeLayout
@@ -69,6 +70,7 @@ const approvedComments = await getComments(post.id);
     ) : (
       <BlockRenderer blocks={post.contentBlocks} accentColor={settings.primaryColor} />
     )}
+    {afterContentHtml && <div class="mayo-slot-after-content"><Fragment set:html={afterContentHtml} /></div>}
 
     {
       customFieldEntries.length > 0 && (

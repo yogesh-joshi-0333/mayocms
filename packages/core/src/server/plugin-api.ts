@@ -42,7 +42,18 @@ export type MayoPermission =
   | 'storage'
   | 'rest:register'
   | `http:fetch:${string}`
-  | 'admin:page';
+  | 'admin:page'
+  | 'site:render';
+
+/** Public-site places a plugin can render into with `ctx.site.render` (see docs/extension-api.md §1.7). */
+export type MayoSiteSlot = 'head' | 'body:start' | 'body:end' | 'post:after-content';
+
+/** What a slot handler is told about the page. `post` is set on single posts/pages (never the body). */
+export interface MayoSlotContext {
+  slot: MayoSiteSlot;
+  path: string;
+  post?: { id: string; type: string; slug: string; title: string };
+}
 
 export interface PluginSettingField {
   key: string;
@@ -108,6 +119,13 @@ export interface MayoPluginContext {
   filters: {
     /** Needs `hooks:<name>`. Return the (possibly changed) value; HTML results are sanitised. */
     on(name: MayoFilterName, handler: (value: string, context?: unknown) => string | Promise<string>): void;
+  };
+  site: {
+    /**
+     * Needs `site:render`. Return HTML for a public-site slot. It is sanitised: `head` keeps only
+     * `<meta name|property content>`, other slots keep the `the_content` allowlist (no scripts).
+     */
+    render(slot: MayoSiteSlot, handler: (context: MayoSlotContext) => string | Promise<string>): void;
   };
   /** Needs `rest:register`. */
   createRouter(): MayoRouter;

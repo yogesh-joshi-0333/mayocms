@@ -17,3 +17,5 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - Rate limiting on public endpoints, `TRUST_PROXY`, hardened passkey verification
 - Working `scaffold:theme` / `scaffold:plugin` starters and typed plugin API (`mayocms/plugin`)
 - Site data kept in its own folder (`site/` when running from the repo); CI tests a real `create-mayo` install on Windows, macOS and Linux
+- Live theme customiser (Admin → Customise): preview site title, tagline, colour, logo and header menu before publishing
+- Extension API: `site:render` permission and `ctx.site.render(slot, fn)` public-site slots (`head`, `body:start`, `body:end`, `post:after-content`); `getSlot()` in `mayocms/theme`
