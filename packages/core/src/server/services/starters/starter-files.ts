@@ -61,6 +61,49 @@ export function starterPluginFiles(slug: string): Record<string, string> {
   };
 }
 
+/** Controller for routes.ts (see docs/developer-guide.md). */
+export function starterControllerFile(name: string): string {
+  return `import type { ControllerContext } from 'mayocms';
+
+// Route it in routes.ts, e.g. { method: 'GET', path: '/hello', controller: '${name}.index' }
+export default class ${name} {
+  async index(ctx: ControllerContext) {
+    const posts = await ctx.theme.getPosts({ limit: 5, viewer: ctx.viewer });
+    return ctx.json({ posts: posts.map((p) => ({ title: p.title, url: p.url })) });
+  }
+}
+`;
+}
+
+/** Route middleware for routes.ts (see docs/developer-guide.md). */
+export function starterMiddlewareFile(name: string): string {
+  return `import type { ControllerContext } from 'mayocms';
+
+// Use it in routes.ts: middleware: ['${name}']. Call next() to continue, or respond to stop.
+export default async function ${name}(ctx: ControllerContext, next: () => Promise<void>) {
+  if (!ctx.user) return ctx.redirect(\`/login?next=\${encodeURIComponent(ctx.req.originalUrl)}\`);
+  await next();
+}
+`;
+}
+
+/** View template rendered with ctx.render() (see docs/developer-guide.md). */
+export function starterViewFile(name: string): string {
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{{title}}</title>
+  </head>
+  <body>
+    <!-- views/${name}.html: {{key}} is HTML-escaped, {{{key}}} is inserted as-is (only for trusted HTML). -->
+    <h1>{{title}}</h1>
+  </body>
+</html>
+`;
+}
+
 /** Working Astro source theme (see docs/extension-api.md, Astro themes). */
 export function starterAstroThemeFiles(slug: string): Record<string, string> {
   const manifest = {

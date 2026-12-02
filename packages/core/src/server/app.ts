@@ -40,6 +40,7 @@ import { ensureActiveThemeBuild, handleCustomThemeRequest } from './services/the
 import { startThemeLiveReload } from './services/themes/live-reload.js';
 import { registerBuiltinJobHandlers } from './services/jobs/builtin-jobs.js';
 import { registerWebhookEventBridge } from './services/webhooks/webhook-service.js';
+import { loadSiteRoutes } from './site-app.js';
 
 export interface AppConfig {
   logger: Logger;
@@ -116,7 +117,8 @@ export async function createApp(config: AppConfig): Promise<Express> {
   app.use(cookieParser());
 
   // CSRF Origin/Referer guard for cookie-authenticated state-changing API requests
-  app.use(['/api/v1', '/wp-json'], (req: Request, res: Response, next: NextFunction) => {
+  // Also guards developer routes from routes.ts (see site-app.ts).
+  const csrfOriginGuard = (req: Request, res: Response, next: NextFunction): void => {
     if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
       next();
       return;
@@ -193,7 +195,8 @@ export async function createApp(config: AppConfig): Promise<Express> {
       if (!validateOriginUrl(referer, 'Referer')) return;
     }
     next();
-  });
+  };
+  app.use(['/api/v1', '/wp-json'], csrfOriginGuard);
 
   // Parse JSON & URL-encoded bodies (tight 2MB limit; file uploads use multer)
   app.use(express.json({ limit: '2mb' }));
@@ -386,6 +389,13 @@ export async function createApp(config: AppConfig): Promise<Express> {
       else next();
     })().catch(next);
   });
+
+  // ---------------------------------------------------------------------------
+  // Developer routes from the site folder (routes.ts -> controllers/, middleware/, views/).
+  // After Mayo's own routes and security middleware, before the theme / Astro catch-all.
+  // ---------------------------------------------------------------------------
+  const siteRouter = await loadSiteRoutes(getSiteDir(), [csrfOriginGuard]);
+  if (siteRouter) app.use(siteRouter);
 
   // ---------------------------------------------------------------------------
   // Astro SSR Middleware (Fall-through for public routes)

@@ -6,9 +6,10 @@
  * Related: TASK-104, FR-INST-001, FR-INST-002, FR-INST-003, architecture/api-design.md
  */
 
+import { updateEnvFile } from '../config/env-file.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
 import { getEnvConfig } from '../config/env.js';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { Router, type NextFunction, type Request, type Response } from 'express';
@@ -66,14 +67,7 @@ const TestDbInputSchema = z.object({
 });
 
 function persistPostgresEnv(baseDir: string, databaseUrl: string): void {
-  const envPath = join(baseDir, '.env');
-  const existing = existsSync(envPath) ? readFileSync(envPath, 'utf8').split(/\r?\n/) : [];
-  const filtered = existing.filter(
-    (line) => !line.startsWith('DATABASE_CLIENT=') && !line.startsWith('DATABASE_URL=') && line.trim().length > 0
-  );
-  filtered.push('DATABASE_CLIENT=postgres');
-  filtered.push(`DATABASE_URL=${databaseUrl}`);
-  writeFileSync(envPath, `${filtered.join('\n')}\n`, 'utf8');
+  updateEnvFile(baseDir, { DATABASE_CLIENT: 'postgres', DATABASE_URL: databaseUrl });
 }
 
 function getBaseDir(): string {

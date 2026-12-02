@@ -993,6 +993,23 @@ PRs #22 and #24–#31 were merged overnight while the planned reviews were cut o
 
 ---
 
+## 2026-12-02 — branch `feat/framework-mvc` (F7 mayo.config, F9 generators, F10 MVC, F11 db:switch)
+
+### What was done
+- **F7:** `mayo.config.ts`/`.js`/`.mjs` in the site folder (`config/site-config.ts`), `defineConfig()` exported from the new `mayocms` root entry (`src/server/index.ts`). Options: `port`, `host`, `siteUrl`, `database { client, url, path }`, `uploadsDir`, `logLevel`; they only fill unset env vars (shell and `.env` win). Loaded by `startServer()` and by the CLI before any command (the CLI now also reads `.env`, so `migrate` uses the site's real database). Relative `DATABASE_PATH`/`UPLOADS_DIR` are resolved against the site folder. Invalid/unloadable file → `ConfigError` with the file name (startup-errors.ts). `.ts` loads via Node 26 native type stripping (verified; also proven by `e2e-install`, whose create-mayo site now has a `mayo.config.ts` importing `mayocms`). `create-mayo` writes a starter config.
+- **F10:** `site-app.ts`: `routes.ts` table → `controllers/` (class or object), built-in middleware `auth`, `member`, `role:<role>`, `rateLimit` plus `middleware/<name>`, `views/*.html` rendered with escaped `{{a.b}}` / raw `{{{x}}}` (own properties only). Typed `ControllerContext` (req/res/params/query/body, user, viewer, theme data API, json/html/redirect/render). Mounted in app.ts after redirects and all security middleware, before the theme/Astro catch-all; the CSRF origin guard (now a named `csrfOriginGuard`) runs on every developer route; reserved paths (`/api`, `/admin`, `/setup`, `/wp-json`, …) rejected at load and skipped at request time. Signed-in responses get `private, no-store`.
+- **F9:** `make:controller`, `make:middleware`, `make:view`, `make:migration` (name validation, no overwrite without `--force`). `db:migrate` (alias `migrate`) is dialect-aware and runs the site's `migrations/*.sql` once each in a transaction (`mayo_site_migrations`, created at runtime; no core migration added).
+- **F11:** `mayo db:switch --to postgres --url … | --to sqlite [--path …] [--force]` (`services/db/db-switch.ts`): migrates the target, refuses non-empty targets without `--force`, copies all 29 tables in FK order via both Drizzle schemas, verifies per-table row counts (+ SQLite FK check, FTS rebuild), then updates `.env` via new `config/env-file.ts` (also used by setup's `persistPostgresEnv`).
+- Docs: new `docs/developer-guide.md` (linked from README and extension-api.md), CHANGELOG, master plan F7 ✅, F9 ✅, F10 🟡, F11 🟡.
+
+### Verified by
+- New tests: `site-config`, `site-routes`, `make-generators`, `db-switch` (skipped unless `DATABASE_SWITCH_TEST_URL`), create-mayo updated. `rm -rf packages/core/dist && npm run build`, lint 0 errors, typecheck 0 errors, `npm test` **104 files / 300 tests passed (3 skipped)**.
+- `db-switch.test.ts` run with `DATABASE_SWITCH_TEST_URL=postgres://…@127.0.0.1:55432/mayo_switch`: SQLite → PostgreSQL → SQLite round trip, identical per-table counts, booleans preserved, search index rebuilt.
+- Real CLI run from `dist` on a temp site (config in `mayo.config.mjs`): migrate, seed, `make:migration` + `db:migrate`, `db:switch` to PostgreSQL (83 rows / 29 tables), `db:migrate` on PostgreSQL via `.env`, `db:switch` back to SQLite; users intact.
+- `node scripts/e2e-install.mjs` → `E2E_INSTALL_OK`.
+
+### Open
+- MySQL (needs a driver dependency: owner decision). `db:switch` is not in CI (the `postgres` job only runs the smoke test). `models/` is a convention only (no ORM models; see F12). No hot reload for site code. Views have no loops/partials.
 ## 2026-12-02 — branch `feat/admin-c17-g14` (live theme customiser C17, public-site plugin slots G14)
 
 ### What was done

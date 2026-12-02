@@ -133,6 +133,21 @@ async function main() {
     'utf8'
   );
 
+  writeFileSync(
+    join(targetDir, 'mayo.config.ts'),
+    [
+      "import { defineConfig } from 'mayocms';",
+      '',
+      '// Site settings. Values in .env or the environment win over this file.',
+      '// Options: port, host, siteUrl, database { client, url, path }, uploadsDir, logLevel.',
+      'export default defineConfig({',
+      "  // database: { client: 'sqlite', path: './data/mayo.db' },",
+      '});',
+      '',
+    ].join('\n'),
+    'utf8'
+  );
+
   for (const dir of ['data', 'uploads', 'themes', 'plugins']) {
     const full = join(targetDir, dir);
     mkdirSync(full, { recursive: true });

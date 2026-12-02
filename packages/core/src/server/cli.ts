@@ -16,15 +16,26 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import AdmZip from 'adm-zip';
 import { eq } from 'drizzle-orm';
-import { getDatabase, requireSqlite } from './db/client.js';
+import { closeDatabase, getDatabase, requireSqlite } from './db/client.js';
 import { execAll, execGet, execRun } from './db/async-adapter.js';
-import { runMigrations } from './db/migrate.js';
+import { runMigrations, runPostgresMigrations } from './db/migrate.js';
 import { customFieldDefinitions, customPostTypes, users } from './db/schema.js';
 import { startServer } from './server.js';
 import { parsePort } from './listen.js';
 import { hashPassword } from './services/auth/password.js';
 import { disableTotp } from './services/auth/totp-service.js';
-import { starterAstroThemeFiles, starterPluginFiles, starterThemeFiles } from './services/starters/starter-files.js';
+import {
+  starterAstroThemeFiles,
+  starterControllerFile,
+  starterMiddlewareFile,
+  starterPluginFiles,
+  starterThemeFiles,
+  starterViewFile,
+} from './services/starters/starter-files.js';
+import { switchDatabase, type SwitchTarget } from './services/db/db-switch.js';
+import { runSiteMigrations } from './services/db/site-migrations.js';
+import { updateEnvFile } from './config/env-file.js';
+import { loadSiteConfig } from './config/site-config.js';
 import { buildAstroTheme } from './services/themes/astro-theme-builder.js';
 import { addCustomField, registerPostType } from './services/schema/schema-service.js';
 import {
@@ -71,6 +82,46 @@ export function parseFieldSpecs(spec: string): FieldSpec[] {
   });
 }
 
+/** Value of `--name value` or `--name=value`. */
+function flagValue(args: string[], name: string): string | undefined {
+  const i = args.findIndex((a) => a === `--${name}` || a.startsWith(`--${name}=`));
+  if (i < 0) return undefined;
+  return args[i]!.includes('=') ? args[i]!.slice(args[i]!.indexOf('=') + 1) : args[i + 1];
+}
+
+/** make:controller / make:middleware / make:view / make:migration. Names are checked so nothing lands outside the site folder. */
+export function makeSiteFile(baseDir: string, command: string, name: string, force: boolean): string {
+  const rules: Record<string, { re: RegExp; hint: string }> = {
+    'make:controller': { re: /^[A-Z][A-Za-z0-9]*$/, hint: 'PascalCase, e.g. ProductController' },
+    'make:middleware': { re: /^[A-Za-z][A-Za-z0-9]*$/, hint: 'letters and numbers, e.g. requireMember' },
+    'make:view': { re: /^[a-z0-9][a-z0-9_-]*(\/[a-z0-9][a-z0-9_-]*)*$/, hint: 'lowercase path, e.g. product/show' },
+    'make:migration': { re: /^[a-z][a-z0-9_]*$/, hint: 'snake_case, e.g. create_orders' },
+  };
+  const rule = rules[command]!;
+  if (!rule.re.test(name)) throw new Error(`Invalid name '${name}'. Use ${rule.hint}.`);
+
+  let file: string;
+  let body: string;
+  if (command === 'make:controller') {
+    file = join(baseDir, 'controllers', `${name}.ts`);
+    body = starterControllerFile(name);
+  } else if (command === 'make:middleware') {
+    file = join(baseDir, 'middleware', `${name}.ts`);
+    body = starterMiddlewareFile(name);
+  } else if (command === 'make:view') {
+    file = join(baseDir, 'views', ...name.split('/')) + '.html';
+    body = starterViewFile(name);
+  } else {
+    const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
+    file = join(baseDir, 'migrations', `${stamp}_${name}.sql`);
+    body = `-- ${name}\n-- Runs once with "mayo db:migrate". Write SQL for your database engine (SQLite or PostgreSQL).\n`;
+  }
+  if (existsSync(file) && !force) throw new Error(`${file} already exists. Use --force to overwrite it.`);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, body, 'utf8');
+  return `Created ${file}`;
+}
+
 const titleCase = (s: string) => s.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
 export async function runCli(
@@ -88,12 +139,18 @@ export async function runCli(
       'Commands:',
       '  start                                         Run pending migrations and start server',
       '  start [--port <n>]                            Start the server (asks for another port if it is busy)',
-      '  migrate                                       Run pending SQLite migrations',
+      '  db:migrate (or migrate)                       Run pending Mayo migrations, then the site\'s migrations/*.sql',
+      '  db:switch --to postgres --url <url> [--force] Copy all data to PostgreSQL and switch the site to it',
+      '  db:switch --to sqlite [--path <file>] [--force]  Copy all data to SQLite and switch the site to it',
       '  user:create <login> <email> [--role=<role>]   Create user with generated password',
       '  user:reset-password <username> <newPassword>  Reset a user password',
       '  user:reset-2fa <username>                     Turn off two-factor login (lost phone)',
       '  make:model <slug> [--fields "price:number!,size:select(s|m|l)"] [--plural Products]\n                                                Create a content type (model) with fields',
       '  make:theme <slug> | make:plugin <slug>        Same as scaffold:theme / scaffold:plugin',
+      '  make:controller <Name> [--force]              Create controllers/<Name>.ts',
+      '  make:middleware <name> [--force]              Create middleware/<name>.ts',
+      '  make:view <path> [--force]                    Create views/<path>.html (e.g. product/show)',
+      '  make:migration <name>                         Create migrations/<timestamp>_<name>.sql (run with db:migrate)',
       '  scaffold:theme <slug> [--astro]               Create a new theme starter',
       '  theme:build <dir> [--out <file.zip>]          Build an Astro theme into an astro-ssr ZIP',
       '  scaffold:plugin <slug>                        Create a new plugin starter',
@@ -118,10 +175,54 @@ export async function runCli(
     return 'Server started';
   }
 
-  if (command === 'migrate') {
-    const { db } = getDatabase(dbPath);
-    runMigrations(db);
-    return `Migrations applied successfully to ${dbPath}`;
+  if (command === 'migrate' || command === 'db:migrate') {
+    const connection = getDatabase(dbPath);
+    if (connection.postgres) await runPostgresMigrations(connection.postgres.db);
+    else runMigrations(connection.db);
+    const site = await runSiteMigrations(connection, join(baseDir, 'migrations'));
+    return [
+      `Migrations applied successfully to ${connection.postgres ? 'PostgreSQL' : dbPath}`,
+      ...(site.length ? [`Site migrations applied: ${site.join(', ')}`] : []),
+    ].join('\n');
+  }
+
+  if (command === 'db:switch') {
+    const to = flagValue(args, 'to');
+    const force = args.includes('--force');
+    let target: SwitchTarget;
+    if (to === 'postgres') {
+      const url = flagValue(args, 'url');
+      if (!url) throw new Error('Usage: mayo db:switch --to postgres --url postgres://user:pass@host:5432/db [--force]');
+      target = { client: 'postgres', url };
+    } else if (to === 'sqlite') {
+      const path = flagValue(args, 'path');
+      target = { client: 'sqlite', path: path ? resolve(baseDir, path) : join(baseDir, 'data', 'mayo.db') };
+    } else {
+      throw new Error('Usage: mayo db:switch --to postgres --url <url> | --to sqlite [--path <file>] [--force]');
+    }
+    let counts: Record<string, number>;
+    try {
+      counts = await switchDatabase(getDatabase(dbPath), target, { force });
+    } finally {
+      closeDatabase();
+    }
+    updateEnvFile(
+      baseDir,
+      target.client === 'postgres'
+        ? { DATABASE_CLIENT: 'postgres', DATABASE_URL: target.url }
+        : { DATABASE_CLIENT: 'sqlite', DATABASE_URL: null, DATABASE_PATH: flagValue(args, 'path') ?? null }
+    );
+    const total = Object.values(counts).reduce((a, b) => a + b, 0);
+    return [
+      `Copied ${total} rows in ${Object.keys(counts).length} tables to ${target.client}; row counts match.`,
+      `Updated ${join(baseDir, '.env')}: the site now uses ${target.client}. Restart Mayo.`,
+      'Your own tables from migrations/ are not copied: run "mayo db:migrate" on the new database.',
+    ].join('\n');
+  }
+
+  if (command === 'make:controller' || command === 'make:middleware' || command === 'make:view' || command === 'make:migration') {
+    const name = args.find((a) => !a.startsWith('-')) ?? '';
+    return makeSiteFile(baseDir, command, name, args.includes('--force'));
   }
 
   if (command === 'user:create') {
@@ -421,7 +522,9 @@ const isDirectExecution =
   resolvedArgv1.endsWith('cli.js') || resolvedArgv1.endsWith('cli.ts');
 
 if (isDirectExecution) {
-  runCli(process.argv.slice(2))
+  // .env and mayo.config.* first, so commands use the site's database settings.
+  loadSiteConfig(getSiteDir())
+    .then(() => runCli(process.argv.slice(2)))
     .then((output) => {
       console.log(output);
     })

@@ -68,8 +68,12 @@ export type EnvConfig = z.infer<typeof EnvSchema>;
 
 /** Invalid settings; `issues` has one readable line per bad variable. */
 export class ConfigError extends Error {
-  constructor(public readonly issues: string[]) {
-    super(`Invalid environment configuration: ${issues.join('; ')}`);
+  /** `source`: the config file at fault (mayo.config.*); unset for environment variables. */
+  constructor(
+    public readonly issues: string[],
+    public readonly source?: string
+  ) {
+    super(`Invalid ${source ? `configuration in ${source}` : 'environment configuration'}: ${issues.join('; ')}`);
     this.name = 'ConfigError';
   }
 }
