@@ -4,8 +4,10 @@ import { execAll, execGet } from '../../db/async-adapter.js';
 import {
   customPostTypes,
   mediaAssets,
+  menus,
   plugins,
   postCustomFields,
+  postRevisions,
   posts,
   siteSettings,
   terms,
@@ -100,7 +102,7 @@ export async function runSeoAudit(db: MayoDB) {
 }
 
 export async function runUnusedMedia(db: MayoDB) {
-  const [allMedia, allPosts, allFields, allSettings] = await Promise.all([
+  const [allMedia, allPosts, allFields, allSettings, allMenus, allRevisions] = await Promise.all([
     execAll(db.select().from(mediaAssets)),
     execAll(
       db
@@ -113,6 +115,8 @@ export async function runUnusedMedia(db: MayoDB) {
     ),
     execAll(db.select({ fieldValue: postCustomFields.fieldValue }).from(postCustomFields)),
     execAll(db.select({ value: siteSettings.value }).from(siteSettings)),
+    execAll(db.select({ itemsJson: menus.itemsJson }).from(menus)),
+    execAll(db.select({ contentBlocks: postRevisions.contentBlocks }).from(postRevisions)),
   ]);
 
   const featuredIds = new Set<string>();
@@ -124,6 +128,9 @@ export async function runUnusedMedia(db: MayoDB) {
   }
   for (const f of allFields) if (f.fieldValue) haystackParts.push(f.fieldValue);
   for (const s of allSettings) haystackParts.push(s.value);
+  for (const m of allMenus) haystackParts.push(m.itemsJson);
+  // A file in an older revision is still needed to restore that revision.
+  for (const r of allRevisions) haystackParts.push(r.contentBlocks);
   const haystack = haystackParts.join('\n');
 
   const items = allMedia

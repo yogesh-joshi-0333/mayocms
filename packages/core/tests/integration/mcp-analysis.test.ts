@@ -150,4 +150,22 @@ describe('B9: MCP read-only analysis tools (AI2)', () => {
     expect(brokenHrefs).toContain('/post/does-not-exist');
     expect(brokenHrefs).not.toContain('/post/dup-1');
   });
+  it('unused_media counts files linked only from a menu as used', async () => {
+    const form = new FormData();
+    form.append('file', new Blob([TINY_PNG], { type: 'image/png' }), 'menu-only.png');
+    const media = ((await (await fetch(`${baseUrl}/api/v1/media/upload`, {
+      method: 'POST',
+      headers: { Origin: baseUrl, Cookie: cookie },
+      body: form,
+    })).json()) as { data: { id: string; url: string } }).data;
+    const menuRes = await send('POST', '/api/v1/menus', {
+      name: 'Downloads',
+      location: 'none',
+      items: [{ id: 'm1', label: 'Brochure', type: 'custom', url: media.url }],
+    });
+    expect(menuRes.status).toBeLessThan(300);
+
+    const unused = await callMcp('unused_media');
+    expect((unused.items as Array<{ id: string }>).map((m) => m.id)).not.toContain(media.id);
+  });
 });
