@@ -149,4 +149,28 @@ describe('B5: declarative plugin settings pages & failure counter (G14)', () => 
     const pluginJson = (await pluginRes.json()) as { greeting: string; mode: string };
     expect(pluginJson).toEqual({ greeting: 'Welcome aboard', mode: 'fast' });
   });
+  it('serves the settings page only once admin:page is approved, not merely declared', async () => {
+    const zip = new AdmZip();
+    const manifest = {
+      slug: 'unapproved-settings',
+      name: 'Unapproved Settings',
+      version: '1.0.0',
+      entry: 'index.cjs',
+      permissions: ['admin:page', 'options:own'],
+      settings: [{ key: 'greeting', label: 'Greeting', type: 'text', default: 'Hi' }],
+    };
+    zip.addFile('unapproved-settings/plugin.json', Buffer.from(JSON.stringify(manifest)));
+    zip.addFile('unapproved-settings/index.cjs', Buffer.from('module.exports = { register() {} };'));
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(zip.toBuffer())], { type: 'application/zip' }), 'unapproved-settings.zip');
+    const upRes = await fetch(`${baseUrl}/api/v1/plugins/upload`, { method: 'POST', headers: { Origin: baseUrl, Cookie: cookie }, body: form });
+    expect(upRes.status).toBe(201);
+
+    // Uploaded but never activated: nobody has approved its permissions yet.
+    expect((await send('GET', '/api/v1/plugins/unapproved-settings/settings')).status).toBe(400);
+    expect((await send('PUT', '/api/v1/plugins/unapproved-settings/settings', { greeting: 'x' })).status).toBe(400);
+
+    expect((await send('POST', '/api/v1/plugins/unapproved-settings/toggle', { grantedPermissions: manifest.permissions })).status).toBe(200);
+    expect((await send('GET', '/api/v1/plugins/unapproved-settings/settings')).status).toBe(200);
+  });
 });

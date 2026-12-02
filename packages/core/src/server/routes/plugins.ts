@@ -25,6 +25,7 @@ import {
   installPluginFromZip,
   PluginError,
   syncPluginsWithDatabase,
+  type DiscoveredPlugin,
 } from '../services/plugins/plugin-loader.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
 import {
@@ -36,6 +37,12 @@ import { getSiteDir } from '../config/paths.js';
 
 function getBaseDir(): string {
   return getSiteDir();
+}
+
+/** Permissions an admin actually approved: built-ins run with their manifest, others with the granted set. */
+function approvedPermissions(plugin: DiscoveredPlugin): string[] {
+  if (plugin.isBuiltin) return plugin.manifest.permissions ?? [];
+  return getRunningPluginPermissions(plugin.manifest.slug) ?? [];
 }
 
 function getDbPath(): string {
@@ -212,12 +219,12 @@ export function pluginsRouter(): Router {
     }
 
     const fields = plugin.manifest.settings ?? [];
-    if (!(plugin.manifest.permissions ?? []).includes('admin:page') || fields.length === 0) {
+    if (!approvedPermissions(plugin).includes('admin:page') || fields.length === 0) {
       res.status(400).json({
         success: false,
         error: {
           code: 'NO_SETTINGS_PAGE',
-          message: 'Plugin does not declare a settings page with admin:page permission.',
+          message: 'Plugin has no settings page, or its admin:page permission has not been approved.',
           httpStatus: 400,
         },
         meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
@@ -264,12 +271,12 @@ export function pluginsRouter(): Router {
     }
 
     const fields = plugin.manifest.settings ?? [];
-    if (!(plugin.manifest.permissions ?? []).includes('admin:page') || fields.length === 0) {
+    if (!approvedPermissions(plugin).includes('admin:page') || fields.length === 0) {
       res.status(400).json({
         success: false,
         error: {
           code: 'NO_SETTINGS_PAGE',
-          message: 'Plugin does not declare a settings page with admin:page permission.',
+          message: 'Plugin has no settings page, or its admin:page permission has not been approved.',
           httpStatus: 400,
         },
         meta: { timestamp: new Date().toISOString(), version: '1.0.0' },

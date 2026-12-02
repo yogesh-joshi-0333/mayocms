@@ -49,13 +49,33 @@ export function getRunningPluginPermissions(slug: string): string[] | undefined 
 }
 import { pluginEngine, type PluginEngine } from './plugin-engine.js';
 
-export const PluginSettingFieldSchema = z.object({
-  key: z.string().regex(/^[a-zA-Z0-9_-]+$/),
-  label: z.string().min(1).max(100),
-  type: z.enum(['text', 'textarea', 'number', 'boolean', 'select']),
-  options: z.array(z.string()).optional(),
-  default: z.union([z.string(), z.number(), z.boolean()]).optional(),
-});
+const FORBIDDEN_SETTING_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+export const PluginSettingFieldSchema = z
+  .object({
+    key: z
+      .string()
+      .regex(/^[a-zA-Z0-9_-]+$/)
+      .refine((k) => !FORBIDDEN_SETTING_KEYS.has(k), 'Reserved setting key.'),
+    label: z.string().min(1).max(100),
+    type: z.enum(['text', 'textarea', 'number', 'boolean', 'select']),
+    options: z.array(z.string()).optional(),
+    default: z.union([z.string(), z.number(), z.boolean()]).optional(),
+  })
+  .superRefine((field, ctx) => {
+    if (field.type === 'select' && !field.options?.length) {
+      ctx.addIssue({ code: 'custom', path: ['options'], message: 'Select fields need at least one option.' });
+    }
+    if (field.default === undefined) return;
+    const expected = field.type === 'number' ? 'number' : field.type === 'boolean' ? 'boolean' : 'string';
+    const ok =
+      typeof field.default === expected &&
+      (field.type !== 'number' || Number.isFinite(field.default)) &&
+      (field.type !== 'select' || (field.options ?? []).includes(field.default as string));
+    if (!ok) {
+      ctx.addIssue({ code: 'custom', path: ['default'], message: `Default does not fit a ${field.type} field.` });
+    }
+  });
 
 export type PluginSettingField = z.infer<typeof PluginSettingFieldSchema>;
 
@@ -71,7 +91,10 @@ export const PluginManifestSchema = z.object({
   adminPath: z.string().optional(),
   adminLabel: z.string().optional(),
   permissions: z.array(z.string()).optional().default([]),
-  settings: z.array(PluginSettingFieldSchema).optional(),
+  settings: z
+    .array(PluginSettingFieldSchema)
+    .refine((fields) => new Set(fields.map((f) => f.key)).size === fields.length, 'Setting keys must be unique.')
+    .optional(),
 });
 
 export type PluginManifest = z.infer<typeof PluginManifestSchema>;
