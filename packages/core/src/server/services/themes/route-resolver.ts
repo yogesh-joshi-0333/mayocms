@@ -32,17 +32,18 @@ export type ThemeRoute = {
 export interface ThemeViewer {
   cookie?: string | null;
   isMember?: boolean;
+  /** Signed-in user's role and permissions (set by controllers); otherwise read from the `cookie` session. Used for model read permissions. */
+  user?: { roleId: string; permissions: string[] } | null;
 }
 
-export async function isMemberViewer(viewer: ThemeViewer = {}): Promise<boolean> {
-  if (typeof viewer.isMember === 'boolean') return viewer.isMember;
+async function viewerSession(viewer: ThemeViewer) {
   const name = getSessionCookieName();
   const raw = (viewer.cookie ?? '')
     .split(';')
     .map((c) => c.trim())
     .find((c) => c.startsWith(`${name}=`))
     ?.slice(name.length + 1);
-  if (!raw) return false;
+  if (!raw) return null;
   let token = raw;
   try {
     token = decodeURIComponent(raw);
@@ -50,7 +51,18 @@ export async function isMemberViewer(viewer: ThemeViewer = {}): Promise<boolean>
     // keep the raw value
   }
   const dbPath = process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db');
-  return (await resolveSession(getDatabase(dbPath).db, token)) !== null;
+  return resolveSession(getDatabase(dbPath).db, token);
+}
+
+export async function isMemberViewer(viewer: ThemeViewer = {}): Promise<boolean> {
+  if (typeof viewer.isMember === 'boolean') return viewer.isMember;
+  return (await viewerSession(viewer)) !== null;
+}
+
+/** The viewer's role and permissions, or null when anonymous. */
+export async function viewerUser(viewer: ThemeViewer = {}): Promise<{ roleId: string; permissions: string[] } | null> {
+  if (viewer.user !== undefined) return viewer.user;
+  return (await viewerSession(viewer))?.user ?? null;
 }
 
 /** Strips body and custom fields from a members-only post the viewer may not read. */

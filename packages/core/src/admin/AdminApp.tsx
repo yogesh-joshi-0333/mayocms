@@ -4,6 +4,7 @@ import { AdminLayout } from './components/AdminLayout';
 import { LoginView } from './views/LoginView';
 import { ResetPasswordView } from './views/ResetPasswordView';
 import type { AdminUser, CustomPostType, SiteBrandingSettings } from './types';
+import type { AccessibleModel } from './views/model-types';
 
 // Signed-in screens load on demand, so the editor and other heavy views don't slow the first load.
 const DashboardView = lazy(() => import('./views/DashboardView').then((m) => ({ default: m.DashboardView })));
@@ -23,6 +24,8 @@ const MenusView = lazy(() => import('./views/MenusView').then((m) => ({ default:
 const ToolsView = lazy(() => import('./views/ToolsView').then((m) => ({ default: m.ToolsView })));
 const WebhooksView = lazy(() => import('./views/WebhooksView').then((m) => ({ default: m.WebhooksView })));
 const RedirectsView = lazy(() => import('./views/RedirectsView').then((m) => ({ default: m.RedirectsView })));
+const ModelsView = lazy(() => import('./views/ModelsView').then((m) => ({ default: m.ModelsView })));
+const ModelRecordsView = lazy(() => import('./views/ModelRecordsView').then((m) => ({ default: m.ModelRecordsView })));
 const MarketplaceView = lazy(() => import('./views/MarketplaceView').then((m) => ({ default: m.MarketplaceView })));
 
 // Admin pages that work without signing in.
@@ -45,6 +48,7 @@ export function AdminApp() {
   const [user, setUser] = useState<AdminUser | null>(null);
   const [settings, setSettings] = useState<SiteBrandingSettings>(DEFAULT_SETTINGS);
   const [postTypes, setPostTypes] = useState<CustomPostType[]>([]);
+  const [models, setModels] = useState<AccessibleModel[]>([]);
   const [booting, setBooting] = useState(true);
 
   const loadPostTypes = useCallback(async () => {
@@ -57,6 +61,12 @@ export function AdminApp() {
       if (json.success && json.data) {
         setPostTypes(json.data.items);
       }
+    }
+    // Model Builder models this user can read (sidebar "Data" section).
+    const modelsRes = await fetch('/api/v1/models');
+    if (modelsRes.ok) {
+      const json = (await modelsRes.json()) as { success: boolean; data?: { items: AccessibleModel[] } };
+      if (json.success && json.data) setModels(json.data.items);
     }
   }, []);
 
@@ -171,6 +181,8 @@ export function AdminApp() {
   const contentSlug = contentMatch?.[1] ?? null;
   const isNewPost = contentMatch?.[2] === 'new';
   const editPostId = contentMatch?.[3];
+  const dataMatch = currentPath.match(/^\/admin\/data\/([^/]+)(?:\/(new)|\/edit\/([^/]+))?$/);
+  const activeModel = dataMatch ? models.find((m) => m.slug === dataMatch[1]) ?? null : null;
   const activePostType = contentSlug
     ? postTypes.find((t) => t.slug === contentSlug) ?? null
     : null;
@@ -180,7 +192,8 @@ export function AdminApp() {
       user={user}
       settings={settings}
       postTypes={postTypes}
-      currentPath={contentSlug ? `/admin/content/${contentSlug}` : currentPath}
+      models={models}
+      currentPath={contentSlug ? `/admin/content/${contentSlug}` : activeModel ? `/admin/data/${activeModel.slug}` : currentPath}
       onNavigate={navigate}
       onLogout={handleLogout}
       onAdminColorChange={handleAdminColorChange}
@@ -227,6 +240,16 @@ export function AdminApp() {
           postTypes={postTypes}
           settings={settings}
           onSchemaChanged={loadPostTypes}
+        />
+      ) : currentPath === '/admin/models' ? (
+        <ModelsView settings={settings} onModelsChanged={() => void loadPostTypes()} onOpenRecords={(slug) => navigate(`/admin/data/${slug}`)} />
+      ) : activeModel && dataMatch ? (
+        <ModelRecordsView
+          key={activeModel.slug}
+          model={activeModel}
+          settings={settings}
+          mode={dataMatch[2] ?? dataMatch[3] ?? 'list'}
+          onNavigate={navigate}
         />
       ) : activePostType && (isNewPost || editPostId) ? (
         <PostEditorView

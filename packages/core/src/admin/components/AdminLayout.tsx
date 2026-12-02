@@ -28,13 +28,18 @@ import {
   ExternalLink,
   ChevronRight,
   SlidersHorizontal,
+  Database,
+  Table2,
 } from 'lucide-react';
 import type { AdminUser, CustomPostType, SiteBrandingSettings } from '../types';
+import type { AccessibleModel } from '../views/model-types';
 
 interface AdminLayoutProps {
   user: AdminUser;
   settings: SiteBrandingSettings;
   postTypes: CustomPostType[];
+  /** Model Builder models the user can read. */
+  models?: AccessibleModel[];
   currentPath: string;
   onNavigate: (path: string) => void;
   onLogout: () => Promise<void>;
@@ -66,6 +71,7 @@ const SYSTEM_NAV_ITEMS: NavItem[] = [
   { path: '/admin/users', label: 'Users', icon: Users, requiredPermission: 'users:manage' },
   { path: '/admin/tools', label: 'Tools', icon: Wrench, requiredPermission: 'settings:manage' },
   { path: '/admin/schema', label: 'Post Types & Fields', icon: Layers, requiredPermission: 'schema:manage' },
+  { path: '/admin/models', label: 'Models', icon: Database, requiredPermission: 'schema:manage' },
   {
     path: '/admin/settings',
     label: 'Settings',
@@ -91,6 +97,7 @@ const BREADCRUMB_LABELS: Record<string, string> = {
   '/admin/users': 'Users & Roles',
   '/admin/tools': 'Tools',
   '/admin/schema': 'Post Types & Fields',
+  '/admin/models': 'Models',
   '/admin/settings': 'Settings',
 };
 
@@ -98,6 +105,7 @@ export function AdminLayout({
   user,
   settings,
   postTypes,
+  models = [],
   currentPath,
   onNavigate,
   onLogout,
@@ -129,9 +137,10 @@ export function AdminLayout({
     hasPermission(item.requiredPermission)
   );
   const matchedPostType = postTypes.find((t) => `/admin/content/${t.slug}` === currentPath);
+  const matchedModel = models.find((m) => `/admin/data/${m.slug}` === currentPath);
   const pageTitle = matchedPostType
     ? matchedPostType.pluralName
-    : BREADCRUMB_LABELS[currentPath] ?? 'Dashboard';
+    : matchedModel?.label ?? BREADCRUMB_LABELS[currentPath] ?? 'Dashboard';
 
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
@@ -234,6 +243,13 @@ export function AdminLayout({
             <div className="space-y-1">
               <p className={`px-3.5 text-sm text-slate-400 ${labelCls}`}>Content</p>
               {postTypes.map((cpt) => navButton(`/admin/content/${cpt.slug}`, cpt.pluralName, postTypeIcon(cpt.icon)))}
+            </div>
+          )}
+
+          {models.length > 0 && (
+            <div className="space-y-1">
+              <p className={`px-3.5 text-sm text-slate-400 ${labelCls}`}>Data</p>
+              {models.map((m) => navButton(`/admin/data/${m.slug}`, m.label, Table2))}
             </div>
           )}
 

@@ -18,13 +18,22 @@ import {
 import { getFocalPointsForUrls } from './services/media/media-service.js';
 import { getFormByIdOrSlug } from '../plugins/form-builder/form-service.js';
 import { blocksToHtml, type TipTapNode } from './services/content/tiptap-html.js';
-import { sanitizePluginHtml } from './services/content/html-sanitizer.js';
+import { sanitizeHeadHtml, sanitizePluginHtml } from './services/content/html-sanitizer.js';
 import { pluginEngine } from './services/plugins/plugin-engine.js';
 import { renderSlot, type SlotPostInput } from './services/plugins/site-slots.js';
+import {
+  canAccessModel,
+  getModel,
+  getRecord,
+  listRecords,
+  type ListRecordsQuery,
+  type ModelRecord,
+} from './services/schema/model-service.js';
 import {
   isMemberViewer,
   lockForViewer,
   resolveRoute,
+  viewerUser,
   type ThemeRoute,
   type ThemeViewer,
 } from './services/themes/route-resolver.js';
@@ -161,6 +170,33 @@ export async function search(query: string, limit?: number, viewer?: ThemeViewer
   return Promise.all(items.slice(0, capped).map((dto) => toThemePost(dto, member)));
 }
 
+export type { ModelRecord };
+
+export interface GetModelRecordsQuery extends ListRecordsQuery {
+  /** Who is reading. Models without public read return nothing unless the viewer has `model:<slug>:read`. */
+  viewer?: ThemeViewer;
+}
+
+/**
+ * Records of a Model Builder model, read-only. Filters/sort/search/pagination as in the REST API.
+ * Returns [] when the model does not exist or the viewer may not read it.
+ */
+export async function getModelRecords(model: string, opts: GetModelRecordsQuery = {}): Promise<ModelRecord[]> {
+  const connection = getDatabase(process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db'));
+  const def = await getModel(connection, model);
+  if (!def || !canAccessModel(def, await viewerUser(opts.viewer), 'read')) return [];
+  const { viewer: _viewer, ...query } = opts;
+  return (await listRecords(connection, def.slug, query)).items;
+}
+
+/** One record by id or by its slug field; null when missing or not readable by the viewer. */
+export async function getModelRecord(model: string, idOrSlug: string, viewer?: ThemeViewer): Promise<ModelRecord | null> {
+  const connection = getDatabase(process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db'));
+  const def = await getModel(connection, model);
+  if (!def || !canAccessModel(def, await viewerUser(viewer), 'read')) return null;
+  return getRecord(connection, def.slug, idOrSlug, { withRelated: true });
+}
+
 export async function getComments(postId: string): Promise<ThemeComment[]> {
   return getApprovedCommentsForPost(postId);
 }
@@ -181,7 +217,11 @@ export async function applyThemeFilter(
   ctx?: Record<string, unknown>
 ): Promise<string> {
   const result = await pluginEngine.filters.apply(name, value, ctx);
-  return typeof result === 'string' ? result : String(result ?? '');
+  const text = typeof result === 'string' ? result : String(result ?? '');
+  // Themes print wp_head / wp_footer unescaped, so plugin output is cleaned here (extension-api §1.6).
+  if (name === 'wp_head') return sanitizeHeadHtml(text);
+  if (name === 'wp_footer') return sanitizePluginHtml(text);
+  return text;
 }
 
 export async function getFocalPoints(urls: string[]): Promise<Map<string, { x: number; y: number }>> {

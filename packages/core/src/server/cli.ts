@@ -38,6 +38,7 @@ import { updateEnvFile } from './config/env-file.js';
 import { loadSiteConfig } from './config/site-config.js';
 import { buildAstroTheme } from './services/themes/astro-theme-builder.js';
 import { addCustomField, registerPostType } from './services/schema/schema-service.js';
+import { createModel, listModels, MODEL_FIELD_TYPES, modelTypesSource } from './services/schema/model-service.js';
 import {
   createDatabaseBackup,
   getBackupsDir,
@@ -65,16 +66,21 @@ export interface FieldSpec {
 }
 
 /** Parses "price:number!,size:select(s|m|l)" → field specs. Throws a readable error on mistakes. */
-export function parseFieldSpecs(spec: string): FieldSpec[] {
+export function parseFieldSpecs(spec: string): FieldSpec[];
+export function parseFieldSpecs<T extends string>(spec: string, types: readonly T[]): Array<Omit<FieldSpec, 'fieldType'> & { fieldType: T }>;
+export function parseFieldSpecs(spec: string, types: readonly string[] = FIELD_TYPES): FieldSpec[] {
   if (!spec.trim()) return [];
   return spec.split(',').map((raw) => {
-    const m = /^\s*([a-z][a-z0-9_]*)\s*:\s*([a-z]+)\s*(?:\(([^)]*)\))?\s*(!)?\s*$/.exec(raw);
+    const m = /^\s*([a-z][a-z0-9_]*)\s*:\s*([a-zA-Z]+)\s*(?:\(([^)]*)\))?\s*(!)?\s*$/.exec(raw);
     if (!m) throw new Error(`Invalid field "${raw.trim()}". Use name:type, e.g. price:number or size:select(s|m|l).`);
     const [, fieldKey, type, opts, required] = m;
-    if (!(FIELD_TYPES as readonly string[]).includes(type!)) {
-      throw new Error(`Unknown field type "${type}" in "${raw.trim()}". Types: ${FIELD_TYPES.join(', ')}.`);
+    if (!types.includes(type!)) {
+      throw new Error(`Unknown field type "${type}" in "${raw.trim()}". Types: ${types.join(', ')}.`);
     }
     const options = opts?.split('|').map((o) => o.trim()).filter(Boolean);
+    if ((type === 'belongsTo' || type === 'manyToMany') && options?.length !== 1) {
+      throw new Error(`Relation "${fieldKey}" needs one target model, e.g. ${fieldKey}:${type}(category).`);
+    }
     if ((type === 'select' || type === 'multiselect') && !options?.length) {
       throw new Error(`Field "${fieldKey}" needs options, e.g. ${fieldKey}:${type}(a|b|c).`);
     }
@@ -146,6 +152,7 @@ export async function runCli(
       '  user:reset-password <username> <newPassword>  Reset a user password',
       '  user:reset-2fa <username>                     Turn off two-factor login (lost phone)',
       '  make:model <slug> [--fields "price:number!,size:select(s|m|l)"] [--plural Products]\n                                                Create a content type (model) with fields',
+      '  make:model <slug> --table [--fields "name:text!,price:decimal,category:belongsTo(category)"] [--public]\n                                                Create a Model Builder model with its own table',
       '  make:theme <slug> | make:plugin <slug>        Same as scaffold:theme / scaffold:plugin',
       '  make:controller <Name> [--force]              Create controllers/<Name>.ts',
       '  make:middleware <name> [--force]              Create middleware/<name>.ts',
@@ -154,7 +161,7 @@ export async function runCli(
       '  scaffold:theme <slug> [--astro]               Create a new theme starter',
       '  theme:build <dir> [--out <file.zip>]          Build an Astro theme into an astro-ssr ZIP',
       '  scaffold:plugin <slug>                        Create a new plugin starter',
-      '  generate:types                                Generate TS types for custom post types',
+      '  generate:types                                Generate TS types for post types and models',
       '  marketplace:keygen [keyId]                    Create an Ed25519 publisher keypair',
       '  marketplace:sign <zip> --key <private-key-file> Print the SHA-256 and signature for a package',
     ].join('\n');
@@ -280,6 +287,37 @@ export async function runCli(
 
   if (command === 'make:theme' || command === 'make:plugin') {
     return runCli([command === 'make:theme' ? 'scaffold:theme' : 'scaffold:plugin', ...args], options);
+  }
+
+  if (command === 'make:model' && args.includes('--table')) {
+    // Model Builder model: a real table, REST API and admin screens (not a post type).
+    const slug = (args[0] ?? '').trim().toLowerCase();
+    const fields = parseFieldSpecs(flagValue(args, 'fields') ?? '', MODEL_FIELD_TYPES);
+    if (!existsSync(join(baseDir, 'data', 'installed.lock'))) {
+      throw new Error('This site is not set up yet. Start Mayo and finish the setup wizard first.');
+    }
+    const model = await createModel(
+      getDatabase(dbPath),
+      {
+        slug,
+        label: flagValue(args, 'label') ?? titleCase(slug),
+        publicRead: args.includes('--public'),
+        fields: fields.map((f) => ({
+          name: f.fieldKey,
+          label: titleCase(f.fieldKey),
+          type: f.fieldType,
+          ...(f.isRequired ? { required: true } : {}),
+          ...(f.fieldType === 'select' ? { options: f.options } : {}),
+          ...(f.fieldType === 'belongsTo' || f.fieldType === 'manyToMany' ? { target: f.options![0]!.toLowerCase() } : {}),
+        })),
+      },
+      { actor: 'cli' }
+    );
+    return [
+      `Created model '${model.slug}' (table m_${model.slug}) with ${model.fields.length} field(s).`,
+      `Admin: /admin/data/${model.slug}   API: /api/v1/models/${model.slug}`,
+      'Run "generate:types" to refresh TypeScript types.',
+    ].join('\n');
   }
 
   if (command === 'make:model') {
@@ -453,7 +491,14 @@ export async function runCli(
     mkdirSync(outDir, { recursive: true });
     const outFile = join(outDir, 'mayo-content.d.ts');
     writeFileSync(outFile, lines.join('\n'), 'utf8');
-    return `Generated TypeScript definitions for ${cpts.length} post types at ${outFile}`;
+    const models = await listModels(getDatabase(dbPath));
+    const modelsFile = join(baseDir, 'models', 'mayo-models.d.ts');
+    mkdirSync(dirname(modelsFile), { recursive: true });
+    writeFileSync(modelsFile, modelTypesSource(models), 'utf8');
+    return [
+      `Generated TypeScript definitions for ${cpts.length} post types at ${outFile}`,
+      `Generated TypeScript definitions for ${models.length} models at ${modelsFile}`,
+    ].join('\n');
   }
 
   if (command === 'marketplace:keygen') {

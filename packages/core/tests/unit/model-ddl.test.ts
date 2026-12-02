@@ -1,0 +1,161 @@
+import { describe, expect, it } from 'vitest';
+import {
+  dialectDdl,
+  isValidIdentifier,
+  ModelInputSchema,
+  planModelChange,
+  type ModelDefinition,
+} from '../../src/server/services/schema/model-ddl.js';
+import { modelTypesSource, recordSchema } from '../../src/server/services/schema/model-service.js';
+
+const product: ModelDefinition = {
+  slug: 'product',
+  label: 'Product',
+  publicRead: false,
+  fields: [
+    { id: 'f1', name: 'name', label: 'Name', type: 'text', required: true, unique: true },
+    { id: 'f2', name: 'price', label: 'Price', type: 'decimal' },
+    { id: 'f3', name: 'active', label: 'Active', type: 'boolean' },
+    { id: 'f4', name: 'category', label: 'Category', type: 'belongsTo', target: 'category' },
+    { id: 'f5', name: 'tags', label: 'Tags', type: 'manyToMany', target: 'tag' },
+  ],
+};
+
+describe('F12 model DDL', () => {
+  it('accepts only safe identifiers (injection attempts, reserved words, length)', () => {
+    for (const ok of ['product', 'blog_post', 'a1', 'x'.repeat(24)]) expect(isValidIdentifier(ok)).toBe(true);
+    for (const bad of [
+      'x"; DROP TABLE users; --',
+      "a'b",
+      'a b',
+      'Product',
+      '1abc',
+      '_hidden',
+      'a__b',
+      'trailing_',
+      'a-b',
+      'x'.repeat(25),
+      'select',
+      'id',
+      'created_at',
+      'table',
+      'user',
+      'naïve',
+      'a;b',
+      '',
+    ]) {
+      expect(isValidIdentifier(bad), bad).toBe(false);
+    }
+    const bad = ModelInputSchema.safeParse({
+      slug: 'ok',
+      label: 'Ok',
+      fields: [{ name: 'x" TEXT); DROP TABLE users; --', label: 'X', type: 'text' }],
+    });
+    expect(bad.success).toBe(false);
+    expect(ModelInputSchema.safeParse({ slug: 'ok', label: 'Ok', fields: [{ name: 'c', label: 'C', type: 'belongsTo', target: 'users"--' }] }).success).toBe(false);
+    expect(() => dialectDdl('sqlite').quote('a"b')).toThrow(/Unsafe/);
+  });
+
+  it('validates field rules in the definition', () => {
+    const parse = (field: Record<string, unknown>) => ModelInputSchema.safeParse({ slug: 'm', label: 'M', fields: [{ name: 'f', label: 'F', ...field }] }).success;
+    expect(parse({ type: 'select' })).toBe(false); // needs options
+    expect(parse({ type: 'belongsTo' })).toBe(false); // needs target
+    expect(parse({ type: 'json', unique: true })).toBe(false);
+    expect(parse({ type: 'number', pattern: '^1' })).toBe(false);
+    expect(parse({ type: 'text', pattern: '([' })).toBe(false);
+    expect(parse({ type: 'text', min: 5, max: 2 })).toBe(false);
+    expect(parse({ type: 'text', pattern: '^[A-Z]+$', min: 1, max: 9, unique: true })).toBe(true);
+    expect(ModelInputSchema.safeParse({ slug: 'm', label: 'M', fields: [{ name: 'a', label: 'A', type: 'text' }, { name: 'a', label: 'B', type: 'text' }] }).success).toBe(false);
+  });
+
+  it('generates create and drop DDL for SQLite and PostgreSQL', () => {
+    const sqlite = planModelChange(null, product, 'sqlite').statements;
+    expect(sqlite[0]).toBe(
+      'CREATE TABLE "m_product" ("id" TEXT PRIMARY KEY, "created_at" TEXT NOT NULL, "updated_at" TEXT NOT NULL, "name" TEXT, "price" NUMERIC, "active" INTEGER, ' +
+        '"category" TEXT REFERENCES "m_category"("id") ON DELETE SET NULL)'
+    );
+    expect(sqlite).toContain(
+      'CREATE TABLE "m_product__tags" ("source_id" TEXT NOT NULL REFERENCES "m_product"("id") ON DELETE CASCADE, "target_id" TEXT NOT NULL REFERENCES "m_tag"("id") ON DELETE CASCADE, PRIMARY KEY ("source_id", "target_id"))'
+    );
+    expect(sqlite).toContain('CREATE UNIQUE INDEX "ux_m_product_name" ON "m_product" ("name")');
+    const pg = planModelChange(null, product, 'postgres').statements;
+    expect(pg[0]).toContain('"active" BOOLEAN');
+
+    const drop = planModelChange(product, null, 'sqlite');
+    expect(drop.statements).toEqual(['DROP TABLE "m_product__tags"', 'DROP TABLE "m_product"']);
+    expect(drop.destructive[0]!.kind).toBe('removeModel');
+  });
+
+  it('diffs by field id: add, rename, remove, unique toggles and model rename', () => {
+    const next: ModelDefinition = {
+      ...product,
+      slug: 'item',
+      fields: [
+        { ...product.fields[0]!, name: 'title' }, // rename, still unique
+        { ...product.fields[1]!, unique: true }, // now unique
+        { ...product.fields[3]! },
+        { ...product.fields[4]!, name: 'labels' }, // rename m2m
+        { id: 'f6', name: 'sku', label: 'SKU', type: 'text' }, // added
+        // f3 "active" removed
+      ],
+    };
+    const plan = planModelChange(product, next, 'postgres');
+    expect(plan.statements).toEqual([
+      'DROP INDEX IF EXISTS "ux_m_product_name"',
+      'ALTER TABLE "m_product" RENAME TO "m_item"',
+      'ALTER INDEX "m_product_pkey" RENAME TO "m_item_pkey"',
+      'ALTER TABLE "m_product__tags" RENAME TO "m_item__tags"',
+      'ALTER INDEX "m_product__tags_pkey" RENAME TO "m_item__tags_pkey"',
+      'ALTER TABLE "m_item" DROP COLUMN "active"',
+      'ALTER TABLE "m_item" RENAME COLUMN "name" TO "title"',
+      'ALTER TABLE "m_item__tags" RENAME TO "m_item__labels"',
+      'ALTER INDEX "m_item__tags_pkey" RENAME TO "m_item__labels_pkey"',
+      'ALTER TABLE "m_item" ADD COLUMN "sku" TEXT',
+      'CREATE UNIQUE INDEX "ux_m_item_title" ON "m_item" ("title")',
+      'CREATE UNIQUE INDEX "ux_m_item_price" ON "m_item" ("price")',
+    ]);
+    expect(plan.destructive.map((d) => d.kind)).toEqual(['renameModel', 'removeField', 'renameField', 'renameField']);
+    // Impact is counted on the tables as they are before the change.
+    expect(plan.destructive.find((d) => d.kind === 'removeField')).toMatchObject({ table: 'm_product', column: 'active' });
+
+    // Adding fields only is not destructive.
+    const additive = planModelChange(product, { ...product, fields: [...product.fields, { id: 'f9', name: 'note', label: 'Note', type: 'text' }] }, 'sqlite');
+    expect(additive.destructive).toEqual([]);
+    expect(additive.statements).toEqual(['ALTER TABLE "m_product" ADD COLUMN "note" TEXT']);
+
+    expect(() => planModelChange(product, { ...product, fields: [{ ...product.fields[1]!, type: 'text' }] }, 'sqlite')).toThrow(/cannot change type/);
+    expect(() => planModelChange(product, { ...product, fields: [{ ...product.fields[3]!, target: 'brand' }] }, 'sqlite')).toThrow(/target/);
+  });
+
+  it('builds record validation and TypeScript types from the fields', () => {
+    const schema = recordSchema({
+      ...product,
+      fields: [
+        { id: 'a', name: 'name', label: 'Name', type: 'text', required: true, min: 2, max: 5, pattern: '^[a-z]+$' },
+        { id: 'b', name: 'price', label: 'Price', type: 'decimal', min: 0 },
+        { id: 'c', name: 'mail', label: 'Mail', type: 'email' },
+        { id: 'd', name: 'when', label: 'When', type: 'datetime' },
+      ],
+    });
+    expect(schema.safeParse({ name: 'abc', price: '9.50', mail: '', when: '2026-01-02' }).data).toEqual({
+      name: 'abc',
+      price: '9.50',
+      mail: null,
+      when: '2026-01-02T00:00:00.000Z',
+    });
+    expect(schema.safeParse({}).success).toBe(false); // required
+    expect(schema.safeParse({ name: 'a' }).success).toBe(false); // min
+    expect(schema.safeParse({ name: 'abcdef' }).success).toBe(false); // max
+    expect(schema.safeParse({ name: 'ABC' }).success).toBe(false); // pattern
+    expect(schema.safeParse({ name: 'abc', price: -1 }).success).toBe(false);
+    expect(schema.safeParse({ name: 'abc', mail: 'nope' }).success).toBe(false);
+    expect(schema.safeParse({ name: 'abc', extra: 1 }).success).toBe(false); // unknown key
+
+    const types = modelTypesSource([product]);
+    expect(types).toContain('export interface Product {');
+    expect(types).toContain('  name: string;');
+    expect(types).toContain('  active: boolean | null;');
+    expect(types).toContain('  tags: string[];');
+    expect(types).toContain('  product: Product;');
+  });
+});

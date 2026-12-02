@@ -1065,6 +1065,39 @@ PRs #22 and #24–#31 were merged overnight while the planned reviews were cut o
 - Signatures cover the package bytes, not the catalog entry, so a compromised catalog can still offer an older package signed by the same publisher (downgrade). A signed catalog or version binding would fix it.
 - No attestation trust (certificate chains, FIDO MDS) on purpose.
 
+## 2026-12-02 — branch `fix/wp-head-sanitize`
+
+### What was done
+- `applyThemeFilter()` in `theme-api.ts` now cleans plugin output: `wp_head` through `sanitizeHeadHtml` (safe `<meta>` only), `wp_footer` through `sanitizePluginHtml`. Themes print both unescaped (`MayoHead`, `MayoFooter`, default `ThemeLayout`), so before this a plugin with `hooks:wp_head` could inject scripts. `the_content` was already cleaned at every call site.
+
+### Verified by
+- New `tests/unit/theme-filter-sanitize.test.ts` (fails without the fix); `npm run ci:local` with PostgreSQL.
+
+### Open / next
+- Plugins that relied on adding `<link>`/`<style>` through `wp_head` must now use static assets once plugin file serving exists.
+## 2026-12-02 — branch `feat/model-builder` (F12 Model Builder)
+
+### What was done
+- **Models with real tables** (`services/schema/model-ddl.ts` pure definitions/validation/DDL, `model-service.ts` I/O). Source of truth is the database: definitions as JSON in `mayo_models`, every generated DDL change in `mayo_model_changes` (statements, SHA-256, backup file, user). Both tables are created at runtime like `mayo_site_migrations`, so **no core migration** was added (no conflict with the parallel MySQL work). Tables `m_<slug>`, many-to-many join tables `m_<slug>__<field>`, unique indexes `ux_m_<slug>_<field>`. All engine-specific DDL/values sit in `dialectDdl(dialect)` (a `switch` over `'sqlite' | 'postgres'`; MySQL is one more case). Identifiers: `^[a-z](?:_?[a-z0-9])*$`, max 24, reserved-word list, and `quote()` re-checks; values are always parameters.
+- Field types: text, richtext (sanitised), number, decimal, boolean, datetime, select, media, json, slug, email, url, belongsTo (FK, `ON DELETE SET NULL`), manyToMany (join table); hasMany via `?include=related` / `getModelRecord`. Validation: required, min/max, pattern, unique, options, relation targets exist, unknown keys rejected (zod schema built from the fields). `field-validator.ts` was not reused: it serialises to strings for the post JSON column; the new validator is the zod schema per field.
+- **Changes**: `PUT /api/v1/schema/models/:slug` with the full definition; fields keep `id` (same id + new name = rename). Type/target changes refused. Renames/removals/model rename/delete → 409 `CONFIRMATION_REQUIRED` with `impact: [{ description, rowsAffected }]`; with `confirm` a backup is taken first (SQLite `createDatabaseBackup`; PostgreSQL JSON copy of the model's tables) and DDL + definition + permissions + audit row run in one transaction (failed DDL → 409 `SCHEMA_CHANGE_FAILED`, nothing changed). Model rename renames PG `_pkey` indexes, moves permissions and other models' relation targets.
+- **REST** `routes/models.ts` (`/api/v1/models`, `/:model`, `/:model/:id`): filters `field` / `field.op`, search, sort, pagination; `model:<slug>:read|create|update|delete` permissions are rows in `permissions` (so the roles editor shows them; granted to super-admin + admin); public read opt-in per model; anonymous requests rate limited; CSRF by the existing `/api/v1` origin guard. Management under `/api/v1/schema/models` (`schema:manage`).
+- **Admin**: `/admin/models` (ModelsView: create/edit/delete, field editor, impact confirmation dialog) and sidebar "Data" section `/admin/data/<slug>` (ModelRecordsView: search, select/boolean filters, pagination, generated form incl. relation pickers and media library).
+- **Theme/controllers**: `getModelRecords`/`getModelRecord` in `mayocms/theme`; `ThemeViewer.user`; `ctx.models.list/get` (uses the signed-in user's permissions).
+- **CLI**: `make:model <slug> --table --fields "name:text!,category:belongsTo(category)" [--public]` (old post-type behaviour unchanged without `--table`); `generate:types` also writes `models/mayo-models.d.ts`.
+- `SchemaError` got an optional `details`; `waitForForeignSqliteTx` is exported for raw SQLite calls.
+- Docs: developer-guide §4, extension-api §2.4 + §3.1, CHANGELOG, master plan F12 🟡. CI `postgres` job and `ci:local` also run `model-builder.test.ts`.
+
+### Verified by
+- `tests/unit/model-ddl.test.ts` (identifier/injection rules, definition rules, create/drop/diff DDL on both dialects, record schema, types) and `tests/integration/model-builder.test.ts` (injection names via API, create with all types, CRUD, validation, unique, relations, filters/sort/search/pagination, hasMany, permissions incl. custom role from the roles editor and CSRF, theme API, controller `ctx.models`, failed DDL rollback, confirm + backup + field remove/rename, model rename + delete, `make:model --table`, `generate:types`). The integration file runs on PostgreSQL with `DATABASE_CLIENT=postgres` (creates and drops its own database next to `DATABASE_URL`'s): 10/10 on SQLite and 10/10 on local PostgreSQL.
+- `rm -rf packages/core/dist && npm run build`, lint 0 errors, typecheck 0 errors, `npm test` 110 files passed / 2 skipped, 352 tests passed / 8 skipped. `CI_POSTGRES_URL=postgres://…@127.0.0.1:55432/mayo_models npm run ci:local` (fresh database): all 8 steps PASS (lint, build, typecheck, test, coverage, install, audit, postgres: postgres-smoke + model-builder 2 files / 12 tests).
+- Manual check in a browser on a built site: Models list, field editor, impact dialog → backup and apply, generated record form and list.
+
+### Open
+- `db:switch` does not copy model tables or `mayo_models`; no WP-style model endpoints, computed fields or `publish` permission; definitions are not loaded from `models/*.ts` files (database only).
+- PostgreSQL "backup" before destructive changes is a JSON copy of the affected model only (no full PG backup service exists); it is not listed in Tools → Backups.
+- SQLite stores `decimal` as a float (NUMERIC affinity). Relation columns in the admin list show ids. `media` fields are not checked against the media library.
+
 ## 2026-12-02 — branch `feat/mysql` (F11 MySQL / MariaDB)
 
 ### What was done

@@ -23,6 +23,16 @@ import {
   updatePostType,
 } from '../services/schema/schema-service.js';
 import { getSiteDir } from '../config/paths.js';
+import {
+  countRows,
+  createModel,
+  deleteModel,
+  getModel,
+  listModelChanges,
+  listModels,
+  updateModel,
+} from '../services/schema/model-service.js';
+import { sendSchemaError } from './models.js';
 
 const CreatePostTypeSchema = z.object({
   slug: z
@@ -325,6 +335,80 @@ export function schemaRouter(): Router {
         handleSchemaError(err, res, next);
       }
     }
+  );
+
+  // ---- Model Builder (real tables). Records live under /api/v1/models/:model. ----
+  const modelRoute =
+    (fn: (req: Request, res: Response) => Promise<void>) =>
+    (req: Request, res: Response, next: NextFunction): void => {
+      fn(req, res).catch((err: unknown) => sendSchemaError(err, res, next));
+    };
+  const ok = (res: Response, data: unknown, status = 200) =>
+    res.status(status).json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+  const actorOf = (req: Request) => req.userSession?.user.username;
+
+  /** GET /api/v1/schema/models: definitions with record counts. */
+  router.get(
+    '/models',
+    requirePermission('schema:manage'),
+    modelRoute(async (_req, res) => {
+      const connection = getDatabase();
+      const items = await listModels(connection);
+      ok(res, { items: await Promise.all(items.map(async (m) => ({ ...m, recordCount: await countRows(connection, m.slug) }))) });
+    })
+  );
+
+  router.get(
+    '/models/:slug',
+    requirePermission('schema:manage'),
+    modelRoute(async (req, res) => {
+      const model = await getModel(getDatabase(), String(req.params.slug));
+      if (!model) {
+        sendSchemaError(new SchemaError('MODEL_NOT_FOUND', 'Model not found.', 404), res, () => undefined);
+        return;
+      }
+      ok(res, model);
+    })
+  );
+
+  /** POST /api/v1/schema/models: create a model and its table. Body: { slug, label, publicRead, fields }. */
+  router.post(
+    '/models',
+    requirePermission('schema:manage'),
+    modelRoute(async (req, res) => {
+      ok(res, await createModel(getDatabase(), req.body, { actor: actorOf(req) }), 201);
+    })
+  );
+
+  /**
+   * PUT /api/v1/schema/models/:slug: the full new definition (fields keep their `id`).
+   * Renames and removals answer 409 CONFIRMATION_REQUIRED with the impact until `confirm: true` is sent.
+   */
+  router.put(
+    '/models/:slug',
+    requirePermission('schema:manage'),
+    modelRoute(async (req, res) => {
+      const { confirm, ...definition } = (req.body ?? {}) as Record<string, unknown>;
+      ok(res, await updateModel(getDatabase(), String(req.params.slug), definition, { confirm: confirm === true, actor: actorOf(req) }));
+    })
+  );
+
+  /** DELETE /api/v1/schema/models/:slug?confirm=true: drops the table after a backup. */
+  router.delete(
+    '/models/:slug',
+    requirePermission('schema:manage'),
+    modelRoute(async (req, res) => {
+      ok(res, await deleteModel(getDatabase(), String(req.params.slug), { confirm: req.query.confirm === 'true', actor: actorOf(req) }));
+    })
+  );
+
+  /** GET /api/v1/schema/models/:slug/changes: generated DDL history with SHA-256 hashes. */
+  router.get(
+    '/models/:slug/changes',
+    requirePermission('schema:manage'),
+    modelRoute(async (req, res) => {
+      ok(res, { items: await listModelChanges(getDatabase(), String(req.params.slug)) });
+    })
   );
 
   return router;
