@@ -96,5 +96,5 @@ jobs:
           DATABASE_CLIENT: postgres
           DATABASE_URL: postgres://mayo:mayo_test_password@127.0.0.1:5432/mayo_test
           MAYO_EXPERIMENTAL_POSTGRES: "1"
-        # model-builder creates and drops its own database next to DATABASE_URL's.
-        run: npm test --workspace=packages/core -- tests/integration/postgres-smoke.test.ts tests/integration/model-builder.test.ts
+        # model-builder and no-code-routes create and drop their own database next to DATABASE_URL's.
+        run: npm test --workspace=packages/core -- tests/integration/postgres-smoke.test.ts tests/integration/model-builder.test.ts tests/integration/no-code-routes.test.ts

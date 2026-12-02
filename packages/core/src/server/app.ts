@@ -41,6 +41,7 @@ import { startThemeLiveReload } from './services/themes/live-reload.js';
 import { registerBuiltinJobHandlers } from './services/jobs/builtin-jobs.js';
 import { registerWebhookEventBridge } from './services/webhooks/webhook-service.js';
 import { loadSiteRoutes } from './site-app.js';
+import { noCodeRoutesHandler } from './services/routes/no-code-routes.js';
 
 export interface AppConfig {
   logger: Logger;
@@ -396,6 +397,8 @@ export async function createApp(config: AppConfig): Promise<Express> {
   // ---------------------------------------------------------------------------
   const siteRouter = await loadSiteRoutes(getSiteDir(), [csrfOriginGuard]);
   if (siteRouter) app.use(siteRouter);
+  // No-code routes from Admin -> Routes (F13): rebuilt on save, so developer routes above always win.
+  app.use(noCodeRoutesHandler());
 
   // ---------------------------------------------------------------------------
   // Astro SSR Middleware (Fall-through for public routes)

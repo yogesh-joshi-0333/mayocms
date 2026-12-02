@@ -81,13 +81,22 @@ function lookup(data: Record<string, unknown>, path: string): unknown {
   return value;
 }
 
-/** Same `{{token}}` syntax as HTML-template themes, plus dotted paths and `{{{raw}}}`. */
-export function renderView(template: string, data: Record<string, unknown>): string {
+/**
+ * Same `{{token}}` syntax as HTML-template themes, plus dotted paths and `{{{raw}}}`.
+ * `allowRaw` limits which keys `{{{key}}}` may print unescaped (others are escaped); default all.
+ */
+export function renderView(template: string, data: Record<string, unknown>, allowRaw?: (key: string) => boolean): string {
   return template.replace(/\{\{\{\s*([\w.]+)\s*\}\}\}|\{\{\s*([\w.]+)\s*\}\}/g, (_m, raw?: string, escaped?: string) => {
     const value = lookup(data, (raw ?? escaped)!);
     const text = value === undefined || value === null ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value);
-    return raw ? text : escapeHtml(text);
+    return raw && (!allowRaw || allowRaw(raw)) ? text : escapeHtml(text);
   });
+}
+
+let siteRoutePatterns: Array<{ method: string; path: string }> = [];
+/** Method and path of every route loaded from the site's `routes.ts` (no-code routes must not shadow them). */
+export function getSiteRoutePatterns(): Array<{ method: string; path: string }> {
+  return siteRoutePatterns;
 }
 
 function unauthorized(ctx: ControllerContext): void {
@@ -184,6 +193,7 @@ function wrapMiddleware(fn: SiteMiddleware, name: string, viewsDir: string): Req
  * `guards` run before every developer route (the app passes its CSRF origin check).
  */
 export async function loadSiteRoutes(siteDir: string, guards: RequestHandler[] = []): Promise<Router | null> {
+  siteRoutePatterns = [];
   const routesFile = findSiteFile(siteDir, 'routes');
   if (!routesFile) return null;
   const fail = (msg: string): never => {
@@ -252,6 +262,7 @@ export async function loadSiteRoutes(siteDir: string, guards: RequestHandler[] =
 
     try {
       router[route.method.toLowerCase() as 'get'](route.path, ...guards, ...chain, action);
+      siteRoutePatterns.push({ method: route.method, path: route.path });
     } catch (err) {
       fail(`${where}: invalid path (${err instanceof Error ? err.message : String(err)}).`);
     }

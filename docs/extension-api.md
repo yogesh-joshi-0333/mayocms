@@ -237,6 +237,7 @@ All functions are read-only and return published content only (or a valid signed
 | Plugins | `/api/v1/<plugin-slug>/*` | Defined by the plugin |
 | MCP | `/api/v1/mcp` | App password; tools respect the user's permissions |
 | Model Builder records | `/api/v1/models/:model` | Same; per-model permissions (3.1) |
+| No-code routes (admin) | `/api/v1/routes` (`GET`, `POST`, `PUT /:id`, `DELETE /:id`, `GET /default-template?action=&model=`) | `settings:manage`, plus `model:<slug>:read`/`create` to publish a model; see developer-guide.md §5 |
 
 ### 3.1 Model Builder REST (`/api/v1/models`)
 

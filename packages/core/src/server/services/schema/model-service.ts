@@ -33,7 +33,7 @@ import {
 export * from './model-ddl.js';
 
 type Row = Record<string, unknown>;
-interface Sql {
+export interface Sql {
   all(text: string, params?: unknown[]): Promise<Row[]>;
   run(text: string, params?: unknown[]): Promise<void>;
 }
@@ -85,7 +85,7 @@ function pgSql(client: Pick<Pool, 'query'>): Sql {
   };
 }
 
-function sqlFor(conn: DatabaseConnection): Sql {
+export function sqlFor(conn: DatabaseConnection): Sql {
   return conn.sqlite ? sqliteSql(conn) : pgSql(conn.postgres!.pool as unknown as Pool);
 }
 
