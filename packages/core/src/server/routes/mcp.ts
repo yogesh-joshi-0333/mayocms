@@ -160,6 +160,12 @@ function hasPerm(req: Request, perm: string): boolean {
   return u.roleId === 'super-admin' || u.permissions.includes(perm);
 }
 
+/** Whole-site views (drafts, all media, settings) are for editors and up, not subscribers. */
+function canViewWholeSite(req: Request): boolean {
+  const roleId = req.userSession?.user.roleId ?? '';
+  return ['super-admin', 'admin', 'editor'].includes(roleId) || hasPerm(req, 'settings:manage');
+}
+
 export function mcpRouter(): Router {
   const router = Router();
 
@@ -219,6 +225,10 @@ export function mcpRouter(): Router {
     if (method === 'resources/read') {
       if (params.uri !== 'mayo://context') {
         res.status(404).json({ jsonrpc: '2.0', id: rpcId, error: { code: -32002, message: 'Unknown MCP resource' } });
+        return;
+      }
+      if (!canViewWholeSite(req)) {
+        res.status(403).json({ jsonrpc: '2.0', id: rpcId, error: { code: -32001, message: 'Forbidden: editor access required.' } });
         return;
       }
       res.status(200).json({
@@ -436,32 +446,36 @@ export function mcpRouter(): Router {
           }
           payload = { updated: true, id, status: nextStatus };
         } else if (toolName === 'list_media') {
+          if (!hasPerm(req, 'media:upload')) {
+            res.status(403).json({ jsonrpc: '2.0', id: rpcId, error: { code: -32001, message: 'Forbidden: media:upload required.' } });
+            return;
+          }
           const limit = Math.min(Math.max(Number(args.limit ?? 20), 1), 100);
           payload = await execAll(db.select().from(mediaAssets).limit(limit));
         } else if (toolName === 'get_site_settings') {
           const rows = await execAll(db.select().from(siteSettings).where(eq(siteSettings.isPublic, true)));
           payload = Object.fromEntries(rows.map((r) => [r.key, r.value]));
         } else if (toolName === 'site_summary') {
-          if (!hasPerm(req, 'posts:read')) {
-            res.status(403).json({ jsonrpc: '2.0', id: rpcId, error: { code: -32001, message: 'Forbidden: posts:read required.' } });
+          if (!canViewWholeSite(req)) {
+            res.status(403).json({ jsonrpc: '2.0', id: rpcId, error: { code: -32001, message: 'Forbidden: editor access required.' } });
             return;
           }
           payload = await runSiteSummary(db);
         } else if (toolName === 'seo_audit') {
-          if (!hasPerm(req, 'posts:read')) {
-            res.status(403).json({ jsonrpc: '2.0', id: rpcId, error: { code: -32001, message: 'Forbidden: posts:read required.' } });
+          if (!canViewWholeSite(req)) {
+            res.status(403).json({ jsonrpc: '2.0', id: rpcId, error: { code: -32001, message: 'Forbidden: editor access required.' } });
             return;
           }
           payload = await runSeoAudit(db);
         } else if (toolName === 'unused_media') {
-          if (!hasPerm(req, 'posts:read')) {
-            res.status(403).json({ jsonrpc: '2.0', id: rpcId, error: { code: -32001, message: 'Forbidden: posts:read required.' } });
+          if (!canViewWholeSite(req)) {
+            res.status(403).json({ jsonrpc: '2.0', id: rpcId, error: { code: -32001, message: 'Forbidden: editor access required.' } });
             return;
           }
           payload = await runUnusedMedia(db);
         } else if (toolName === 'broken_internal_links') {
-          if (!hasPerm(req, 'posts:read')) {
-            res.status(403).json({ jsonrpc: '2.0', id: rpcId, error: { code: -32001, message: 'Forbidden: posts:read required.' } });
+          if (!canViewWholeSite(req)) {
+            res.status(403).json({ jsonrpc: '2.0', id: rpcId, error: { code: -32001, message: 'Forbidden: editor access required.' } });
             return;
           }
           payload = await runBrokenInternalLinks(db);
