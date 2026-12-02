@@ -26,12 +26,15 @@ export interface CustomPostTypeWithFields extends CustomPostTypeRow {
 export class SchemaError extends Error {
   public readonly httpStatus: number;
   public readonly code: string;
+  /** Extra data for the client, e.g. per-field issues or the impact of a destructive change. */
+  public readonly details?: unknown;
 
-  constructor(code: string, message: string, httpStatus: number = 400) {
+  constructor(code: string, message: string, httpStatus: number = 400, details?: unknown) {
     super(message);
     this.name = 'SchemaError';
     this.code = code;
     this.httpStatus = httpStatus;
+    this.details = details;
   }
 }
 

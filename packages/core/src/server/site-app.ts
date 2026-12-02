@@ -43,6 +43,11 @@ export interface ControllerContext {
   viewer: themeApi.ThemeViewer;
   /** Read-only content API, the same one themes use (`mayocms/theme`). */
   theme: typeof themeApi;
+  /** Model Builder records, read-only, checked against this user's read permission (or the model's public read). */
+  models: {
+    list: (model: string, query?: Omit<themeApi.GetModelRecordsQuery, 'viewer'>) => Promise<themeApi.ModelRecord[]>;
+    get: (model: string, idOrSlug: string) => Promise<themeApi.ModelRecord | null>;
+  };
   json: (data: unknown, status?: number) => void;
   html: (body: string, status?: number) => void;
   redirect: (url: string, status?: number) => void;
@@ -139,8 +144,12 @@ function contextFor(req: Request, res: Response, viewsDir: string): ControllerCo
     query: req.query,
     body: req.body as unknown,
     user,
-    viewer: { isMember: user !== null },
+    viewer: { isMember: user !== null, user },
     theme: themeApi,
+    models: {
+      list: (model, query = {}) => themeApi.getModelRecords(model, { ...query, viewer: { user } }),
+      get: (model, idOrSlug) => themeApi.getModelRecord(model, idOrSlug, { user }),
+    },
     json: (data, status = 200) => void res.status(status).json(data),
     html: (body, status = 200) => void res.status(status).type('text/html; charset=utf-8').send(body),
     redirect: (url, status = 302) => res.redirect(status, url),

@@ -24,7 +24,7 @@ if (pgUrl?.startsWith('postgres')) {
   steps.push([
     'postgres',
     npm,
-    ['test', '--workspace=packages/core', '--', 'tests/integration/postgres-smoke.test.ts'],
+    ['test', '--workspace=packages/core', '--', 'tests/integration/postgres-smoke.test.ts', 'tests/integration/model-builder.test.ts'],
     () => Object.assign(process.env, { DATABASE_CLIENT: 'postgres', DATABASE_URL: pgUrl, MAYO_EXPERIMENTAL_POSTGRES: '1' }),
   ]);
 }

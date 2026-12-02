@@ -91,9 +91,10 @@ jobs:
           cache: "npm"
       - run: npm ci
       - run: npm run build
-      - name: Run PostgreSQL smoke suite
+      - name: Run PostgreSQL smoke and Model Builder suites
         env:
           DATABASE_CLIENT: postgres
           DATABASE_URL: postgres://mayo:mayo_test_password@127.0.0.1:5432/mayo_test
           MAYO_EXPERIMENTAL_POSTGRES: "1"
-        run: npm test --workspace=packages/core -- tests/integration/postgres-smoke.test.ts
+        # model-builder creates and drops its own database next to DATABASE_URL's.
+        run: npm test --workspace=packages/core -- tests/integration/postgres-smoke.test.ts tests/integration/model-builder.test.ts
