@@ -11,6 +11,8 @@ interface CatalogItem {
   description: string;
   author: string;
   permissions: string[];
+  /** Trusted publisher key the package claims to be signed by; verified again on install. */
+  signedBy: string | null;
 }
 
 interface UpdateItem {
@@ -62,12 +64,13 @@ export function MarketplaceView({ settings }: { settings: SiteBrandingSettings }
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ slug: item.slug, kind: item.kind }),
       });
-      const json = (await res.json()) as { data?: { version: string; requiresConsent: boolean }; error?: { message: string } };
+      const json = (await res.json()) as { data?: { version: string; requiresConsent: boolean; signedBy: string | null }; error?: { message: string } };
       if (!res.ok || !json.data) throw new Error(json.error?.message ?? 'Install failed.');
+      const signature = json.data.signedBy ? ` Signature verified (${json.data.signedBy}).` : ' The package was not signed.';
       setNotice(
         json.data.requiresConsent
-          ? `${item.name} ${json.data.version} installed. Turn it on in Plugins to review and approve what it may do.`
-          : `${item.name} ${json.data.version} installed.${item.kind === 'theme' ? ' Activate it in Themes.' : ''}`
+          ? `${item.name} ${json.data.version} installed.${signature} Turn it on in Plugins to review and approve what it may do.`
+          : `${item.name} ${json.data.version} installed.${signature}${item.kind === 'theme' ? ' Activate it in Themes.' : ''}`
       );
       await load();
     } catch (err) {
@@ -126,6 +129,7 @@ export function MarketplaceView({ settings }: { settings: SiteBrandingSettings }
                   <p className="text-xs text-slate-400">
                     Version {item.version} by {item.author}
                   </p>
+                  <p className="text-xs text-slate-400">{item.signedBy ? `Signed by ${item.signedBy}` : 'Unsigned'}</p>
                 </div>
                 <p className="text-sm text-slate-300 flex-1">{item.description}</p>
                 {item.permissions.length > 0 && (
