@@ -9,6 +9,7 @@
 import { createServer, type Server } from 'node:http';
 import { createApp } from './app.js';
 import { loadEnvConfig } from './config/env.js';
+import { loadSiteConfig } from './config/site-config.js';
 import { getDatabase } from './db/client.js';
 import { runMigrations, runPostgresMigrations } from './db/migrate.js';
 import { createLogger } from './logger.js';
@@ -25,7 +26,8 @@ import { startSessionCleanup } from './services/auth/auth-service.js';
 export async function startServer(): Promise<Server> {
   let env: ReturnType<typeof loadEnvConfig>;
   try {
-    env = loadEnvConfig();
+    await loadSiteConfig(getSiteDir());
+    env = loadEnvConfig(true);
   } catch (error) {
     process.stderr.write(`${formatStartupError(error, { siteDir: getSiteDir() })}\n`);
     process.exit(1);

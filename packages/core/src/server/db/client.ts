@@ -167,6 +167,9 @@ const PG_SCHEMA_MAP = {
   redirects: pgSchema.pgRedirects,
 } as unknown as typeof schema;
 
+/** Table keys in foreign-key order (parents first), for copying between databases. */
+export const TABLE_KEYS = Object.keys(PG_SCHEMA_MAP) as Array<keyof typeof schema>;
+
 /** Returns the dialect-matching Drizzle table definitions for SQLite or PostgreSQL. */
 export function schemaFor(db?: unknown): typeof schema {
   const isPg = db

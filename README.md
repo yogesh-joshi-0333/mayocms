@@ -29,8 +29,12 @@ After the first release, new sites will be created with `npm create mayo@latest 
 npm run cli -- make:model product --fields "price:number!,size:select(s|m|l)"   # content type + fields
 npm run cli -- make:theme my-theme        # working HTML template theme
 npm run cli -- make:plugin my-plugin      # sandboxed plugin starter (typed, with permissions)
+npm run cli -- make:controller ShopController   # MVC: controllers/, middleware/, views/, routes.ts
+npm run cli -- db:switch --to postgres --url postgres://…   # move a site's data to PostgreSQL (experimental)
 npm run cli -- --help                     # all commands
 ```
+
+Developers can add `mayo.config.ts`, a `routes.ts` route table, controllers, middleware, views and SQL migrations to the site folder: see [docs/developer-guide.md](docs/developer-guide.md).
 
 ## Features
 

@@ -24,6 +24,10 @@
     "mayo": "./dist/server/cli.js"
   },
   "exports": {
+    ".": {
+      "types": "./dist/server/index.d.ts",
+      "default": "./dist/server/index.js"
+    },
     "./plugin": {
       "types": "./dist/server/plugin-api.d.ts",
       "default": "./dist/server/plugin-api.js"

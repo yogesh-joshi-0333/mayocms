@@ -2,6 +2,8 @@
 
 **Status:** pre-release. This is the contract for plugin and theme authors. Until v1.0, breaking changes are allowed but must be listed in `CHANGELOG.md` under **Extension API**. From v1.0 this API follows semver.
 
+Site-folder developer code (`mayo.config.ts`, `routes.ts`, controllers, middleware, views, `make:*` and `db:*` commands) is documented in [developer-guide.md](developer-guide.md).
+
 Everything here is taken from the code: `services/plugins/*`, `services/shared/plugin-runner.cjs`, `services/themes/theme-service.ts`. If code and doc disagree, the code wins and this file must be fixed in the same PR.
 
 ---

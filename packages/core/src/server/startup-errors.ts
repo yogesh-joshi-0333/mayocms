@@ -11,9 +11,11 @@ import { isNativeModuleMismatch, NATIVE_MODULE_MISMATCH_MESSAGE } from './middle
 export function formatStartupError(err: unknown, ctx: { siteDir: string; port?: number }): string {
   if (err instanceof ConfigError) {
     return [
-      `Mayo could not start: some settings are invalid (check ${join(ctx.siteDir, '.env')} or your environment variables):`,
+      err.source
+        ? `Mayo could not start: ${err.source} is invalid:`
+        : `Mayo could not start: some settings are invalid (check ${join(ctx.siteDir, '.env')} or your environment variables):`,
       ...err.issues.map((i) => `  - ${i}`),
-      'Fix them and start Mayo again. All settings are listed in .env.example.',
+      err.source ? 'Fix it and start Mayo again. The options are listed in docs/developer-guide.md.' : 'Fix them and start Mayo again. All settings are listed in .env.example.',
       ...(err.issues.some((i) => i.startsWith('PORT:')) ? ['Tip: you can also pick the port when starting: npm start -- --port 5000'] : []),
     ].join('\n');
   }

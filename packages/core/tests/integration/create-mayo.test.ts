@@ -37,6 +37,7 @@ describe('create-mayo CLI', () => {
       '.gitignore',
       '.npmrc',
       'README.md',
+      'mayo.config.ts',
       'data/.gitkeep',
       'uploads/.gitkeep',
       'themes/.gitkeep',
@@ -53,6 +54,7 @@ describe('create-mayo CLI', () => {
     };
     expect(pkg.engines.node).toBe('>=26.13.0 <27');
     expect(readFileSync(join(siteA, '.npmrc'), 'utf8')).toContain('engine-strict=true');
+    expect(readFileSync(join(siteA, 'mayo.config.ts'), 'utf8')).toContain("import { defineConfig } from 'mayocms';");
     expect(pkg.private).toBe(true);
     expect(pkg.scripts.start).toBe('mayo start');
     expect(pkg.scripts.migrate).toBe('mayo migrate');
