@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { and, eq, lte } from 'drizzle-orm';
 import { getDatabase, type MayoDB } from '../../db/client.js';
 import { backgroundJobs, posts } from '../../db/schema.js';
-import { execAll, execGet, execRun } from '../../db/async-adapter.js';
+import { execAll, execGet } from '../../db/async-adapter.js';
 import { publicRouteCache } from '../cache/route-cache.js';
 import { pluginEngine } from '../plugins/plugin-engine.js';
 import { enqueueJob } from '../jobs/job-queue.js';
