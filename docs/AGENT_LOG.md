@@ -990,3 +990,21 @@ PRs #22 and #24–#31 were merged overnight while the planned reviews were cut o
 
 ### Open / next
 - B21 passkey registration verification (own PR). Breaking change for third-party Astro themes: pass the viewer to show members-only content to members.
+
+---
+
+## 2026-12-02 — branch `feat/security-b21-b12` (B21 passkey registration, B12/M2 marketplace signing)
+
+### What was done
+- **B21 passkey registration:** `POST /api/v1/auth/passkeys/register/verify` now takes `{ name, clientDataJSON, attestationObject }` (base64url, the browser's raw attestation response). The server checks `type === 'webauthn.create'`, consumes a challenge issued to **this** user (anonymous login challenges and other users' challenges are refused), checks the origin, decodes the attestation with a new strict minimal CBOR decoder (`services/auth/cbor.ts`: no indefinite lengths, tags, floats or duplicate keys; bounds checks; depth limit 16), then checks rpIdHash, UP, UV (when required) and AT, and takes the credential id and COSE public key from authData (ES256, RS256, EdDSA → SPKI). Client-supplied keys and ids are ignored. Attestation statements are not verified (any `fmt`, no attestation trust). Login verifies EdDSA keys too. Registration options now send `authenticatorSelection.userVerification` and `attestation: 'none'`. Admin Users screen sends the raw response.
+- **B12/M2 marketplace signing:** catalog items may have `signature` (base64 Ed25519 over the raw ZIP bytes) and `publisherKeyId`. `MAYO_MARKETPLACE_KEYS` (`keyId:base64,...`, zod-validated in `config/env.ts`) plus an empty built-in list. With keys set, installs need a valid signature (`SIGNATURE_REQUIRED`, `UNTRUSTED_PUBLISHER`, `INVALID_SIGNATURE`); without, hash-only as before with `signedBy: null`. CLI `marketplace:keygen [keyId]` and `marketplace:sign <zip> --key <pem>`. Admin Marketplace shows "Signed by <keyId>" / "Unsigned". Documented in extension-api.md §4.
+
+### Verified by
+- New tests failed before the change: `passkey-registration.test.ts` (14 tests: ES256/RS256/EdDSA register then log in, client-supplied key ignored, old payload rejected, wrong type/origin/rpIdHash, missing UP/UV/AT, reused challenge, other-user and login challenges, 7 malformed CBOR cases) all failed on the old code; the marketplace signing test failed with enforcement disabled.
+- `security-and-emdash.test.ts` passkey test now registers through the attestation path and still logs in.
+- lint 0 errors (8 old warnings, none in touched files), typecheck 0 errors, `npm test` **102 files passed, 1 skipped / 278 tests passed, 2 skipped**.
+
+### Open
+- **Breaking:** old registration payload (`credentialId`, `publicKeySpki`, `challenge`) now returns 400. Existing stored passkeys keep working.
+- Signatures cover the package bytes, not the catalog entry, so a compromised catalog can still offer an older package signed by the same publisher (downgrade). A signed catalog or version binding would fix it.
+- No attestation trust (certificate chains, FIDO MDS) on purpose.
