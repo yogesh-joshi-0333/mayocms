@@ -12,6 +12,7 @@ import { closeDatabase, getDatabase, requireSqlite } from '../../db/client.js';
 import { getSiteDir } from '../../config/paths.js';
 import { createLogger } from '../../logger.js';
 import { publicRouteCache } from '../cache/route-cache.js';
+import { holdsSingletonLease } from '../shared/shared-state.js';
 
 const backupLogger = createLogger();
 const SAFE_BACKUP_FILENAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*\.db$/;
@@ -216,13 +217,14 @@ export function startBackupScheduler(
       if (!existsSync(join(baseDir, 'data', 'installed.lock'))) return;
       const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
       const sqlite = requireSqlite(getDatabase(dbPath));
-      void createDatabaseBackup({
-        sqlite,
-        backupsDir: getBackupsDir(baseDir),
-        maxRetained,
-      }).catch((err: unknown) => {
-        backupLogger.error({ err }, 'Automated database backup failed');
-      });
+      // With several servers only the lease holder backs up.
+      void holdsSingletonLease()
+        .then((leader) =>
+          leader ? createDatabaseBackup({ sqlite, backupsDir: getBackupsDir(baseDir), maxRetained }) : undefined
+        )
+        .catch((err: unknown) => {
+          backupLogger.error({ err }, 'Automated database backup failed');
+        });
     } catch {
       // Ignore if DB is not yet initialized
     }

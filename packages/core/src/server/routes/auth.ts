@@ -57,6 +57,7 @@ import {
 } from '../services/auth/passkey-service.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
 import { getEnvConfig } from '../config/env.js';
+import { getSharedState, memorySharedState } from '../services/shared/shared-state.js';
 import { getSiteDir } from '../config/paths.js';
 
 const LoginInputSchema = z.object({
@@ -64,62 +65,30 @@ const LoginInputSchema = z.object({
   password: z.string().min(1, 'Password is required').max(200),
 });
 
-interface RateEntry {
-  count: number;
-  resetAt: number;
-}
-
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
-const MAX_RATE_ENTRIES = 10_000;
-const loginAttempts = new Map<string, RateEntry>();
 
 function getDbPath(): string {
   const baseDir = getSiteDir();
   return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
 }
 
-function pruneExpiredRateEntries(now: number): void {
-  for (const [key, entry] of loginAttempts.entries()) {
-    if (entry.resetAt <= now) {
-      loginAttempts.delete(key);
-    }
-  }
-  while (loginAttempts.size >= MAX_RATE_ENTRIES) {
-    const oldestKey = loginAttempts.keys().next().value;
-    if (oldestKey === undefined) break;
-    loginAttempts.delete(oldestKey);
-  }
+/** Counts a login attempt for `key`; false once it is over the limit (shared across servers in db mode). */
+async function consumeRateLimitKey(key: string, maxAttempts: number, now: number): Promise<boolean> {
+  const { count } = await getSharedState().hit('login', key, LOGIN_WINDOW_MS, now);
+  return count <= maxAttempts;
 }
 
-function consumeRateLimitKey(key: string, maxAttempts: number, now: number): boolean {
-  const entry = loginAttempts.get(key);
-  if (!entry || entry.resetAt <= now) {
-    if (loginAttempts.size >= MAX_RATE_ENTRIES) {
-      pruneExpiredRateEntries(now);
-    }
-    loginAttempts.set(key, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
-    return true;
-  }
-
-  if (entry.count >= maxAttempts) {
-    return false;
-  }
-
-  entry.count += 1;
-  return true;
-}
-
-function checkLoginRateLimit(ip: string, identifier?: string): boolean {
+async function checkLoginRateLimit(ip: string, identifier?: string): Promise<boolean> {
   const maxAttempts = getEnvConfig().LOGIN_RATE_LIMIT_MAX;
   if (maxAttempts <= 0) return true;
 
   const now = Date.now();
-  if (!consumeRateLimitKey(`ip:${ip}`, maxAttempts, now)) {
+  if (!(await consumeRateLimitKey(`ip:${ip}`, maxAttempts, now))) {
     return false;
   }
   if (identifier) {
     const normalized = identifier.trim().toLowerCase();
-    if (normalized && !consumeRateLimitKey(`acct:${normalized}`, maxAttempts, now)) {
+    if (normalized && !(await consumeRateLimitKey(`acct:${normalized}`, maxAttempts, now))) {
       return false;
     }
   }
@@ -127,7 +96,7 @@ function checkLoginRateLimit(ip: string, identifier?: string): boolean {
 }
 
 export function resetLoginRateLimits(): void {
-  loginAttempts.clear();
+  memorySharedState.clear('login');
 }
 
 /** Creates the session, sets the cookie, fires wp_login and sends the user payload. */
@@ -180,7 +149,7 @@ export function authRouter(): Router {
       req.body && typeof req.body === 'object' && typeof (req.body as { email?: unknown }).email === 'string'
         ? (req.body as { email: string }).email
         : undefined;
-    if (!checkLoginRateLimit(clientIp, rawIdentifier)) {
+    if (!(await checkLoginRateLimit(clientIp, rawIdentifier))) {
       res.status(429).json({
         success: false,
         error: {
@@ -216,14 +185,14 @@ export function authRouter(): Router {
       });
 
       // Reset rate limit counters on a correct password
-      loginAttempts.delete(`ip:${clientIp}`);
-      loginAttempts.delete(`acct:${parsed.data.email.trim().toLowerCase()}`);
+      await getSharedState().take('login', `ip:${clientIp}`);
+      await getSharedState().take('login', `acct:${parsed.data.email.trim().toLowerCase()}`);
 
       // Two-factor: no session until the authenticator code is verified.
       if (await isTotpEnabled(db, user.id)) {
         res.status(200).json({
           success: true,
-          data: { mfaRequired: true, mfaTicket: issueLoginTicket(user.id) },
+          data: { mfaRequired: true, mfaTicket: await issueLoginTicket(user.id) },
           meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
         });
         return;
@@ -495,9 +464,9 @@ export function authRouter(): Router {
     });
   });
 
-  router.post('/passkeys/register/options', requireAuth(), (req: Request, res: Response) => {
+  router.post('/passkeys/register/options', requireAuth(), async (req: Request, res: Response) => {
     const u = req.userSession!.user;
-    const challenge = createPasskeyChallenge(u.id);
+    const challenge = await createPasskeyChallenge(u.id);
     res.status(200).json({
       success: true,
       data: {
@@ -578,8 +547,8 @@ export function authRouter(): Router {
   });
 
   const passkeyLimiter = createRateLimiter({ name: 'passkeys', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 });
-  router.post('/passkeys/login/options', passkeyLimiter, (req: Request, res: Response) => {
-    const challenge = createPasskeyChallenge();
+  router.post('/passkeys/login/options', passkeyLimiter, async (req: Request, res: Response) => {
+    const challenge = await createPasskeyChallenge();
     res.status(200).json({
       success: true,
       data: {

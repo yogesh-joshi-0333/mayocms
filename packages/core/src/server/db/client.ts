@@ -165,6 +165,7 @@ const PG_SCHEMA_MAP = {
   passwordResetTokens: pgSchema.pgPasswordResetTokens,
   userTotp: pgSchema.pgUserTotp,
   redirects: pgSchema.pgRedirects,
+  sharedState: pgSchema.pgSharedState,
 } as unknown as typeof schema;
 
 /** Returns the dialect-matching Drizzle table definitions for SQLite or PostgreSQL. */

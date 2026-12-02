@@ -133,7 +133,7 @@ describe('passkey registration verification (B21)', () => {
   });
 
   it('rejects a challenge issued to another user or to an anonymous login', async () => {
-    for (const challenge of [createPasskeyChallenge('some-other-user'), createPasskeyChallenge()]) {
+    for (const challenge of [await createPasskeyChallenge('some-other-user'), await createPasskeyChallenge()]) {
       const res = await register(registrationPayload(createAuthenticator(), { challenge, origin: baseUrl, rpId }));
       expect(res).toMatchObject({ status: 400, code: 'INVALID_CHALLENGE' });
     }

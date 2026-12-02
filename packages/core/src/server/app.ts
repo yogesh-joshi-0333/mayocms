@@ -34,7 +34,7 @@ import { isSystemInstalled } from './services/installer/health-check.js';
 import { publicRouteCache } from './services/cache/route-cache.js';
 import { getDatabase } from './db/client.js';
 import { getPublishedPosts, getPublicSiteSettings } from './services/content/public-content-service.js';
-import { isReservedPath, matchAndRecordRedirect } from './services/content/redirect-service.js';
+import { invalidateRedirectCache, isReservedPath, matchAndRecordRedirect } from './services/content/redirect-service.js';
 import { ensureActiveThemeBuild, handleCustomThemeRequest } from './services/themes/theme-service.js';
 import { startThemeLiveReload } from './services/themes/live-reload.js';
 import { registerBuiltinJobHandlers } from './services/jobs/builtin-jobs.js';
@@ -313,6 +313,19 @@ export async function createApp(config: AppConfig): Promise<Express> {
       },
       meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
     });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Several servers on one database (MAYO_SHARED_STATE=db): drop cached pages and redirect
+  // rules when another server changed content. No-op in memory mode.
+  // ---------------------------------------------------------------------------
+  app.use(async (_req: Request, _res: Response, next: NextFunction) => {
+    try {
+      if (await publicRouteCache.syncShared()) invalidateRedirectCache();
+    } catch (err) {
+      config.logger.error({ err }, 'Shared page-cache version check failed');
+    }
+    next();
   });
 
   // ---------------------------------------------------------------------------

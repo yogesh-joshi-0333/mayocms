@@ -10,27 +10,15 @@ import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import { passkeys, roles, rolePermissions, sessions, users } from '../../db/schema.js';
 import { AuthError, getSessionTtlMs, hashSessionToken, type UserSession } from './auth-service.js';
 import { getEnvConfig } from '../../config/env.js';
+import { getSharedState, MAX_ENTRIES_PER_SPACE, memorySharedState, SharedStateFullError } from '../shared/shared-state.js';
 import { CborError, decodeCbor, decodeCborItem, type CborValue } from './cbor.js';
 
-interface ChallengeEntry {
-  challenge: string;
-  userId?: string;
-  expiresAt: number;
-}
-
-const challenges = new Map<string, ChallengeEntry>();
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
-export const MAX_PENDING_CHALLENGES = 10_000;
-
-function pruneExpiredChallenges(now: number = Date.now()): void {
-  for (const [key, entry] of challenges) {
-    if (entry.expiresAt < now) challenges.delete(key);
-  }
-}
+export const MAX_PENDING_CHALLENGES = MAX_ENTRIES_PER_SPACE;
 
 /** Test helper: number of challenges currently held in memory. */
 export function pendingChallengeCount(): number {
-  return challenges.size;
+  return memorySharedState.size('passkey');
 }
 
 export function getPasskeyUserVerification(): 'required' | 'preferred' | 'discouraged' {
@@ -60,29 +48,25 @@ export function getPasskeyRelyingParty(): { origins: string[]; rpId: string } {
   return { origins, rpId };
 }
 
-export function createPasskeyChallenge(userId?: string): string {
-  if (challenges.size >= MAX_PENDING_CHALLENGES) {
-    pruneExpiredChallenges();
-    if (challenges.size >= MAX_PENDING_CHALLENGES) {
+export async function createPasskeyChallenge(userId?: string): Promise<string> {
+  const challenge = randomBytes(32).toString('base64url');
+  try {
+    await getSharedState().put('passkey', challenge, userId ?? '', CHALLENGE_TTL_MS);
+  } catch (err) {
+    if (err instanceof SharedStateFullError) {
       throw new AuthError('TOO_MANY_CHALLENGES', 'Too many pending passkey requests. Try again shortly.', 429);
     }
+    throw err;
   }
-  const challenge = randomBytes(32).toString('base64url');
-  challenges.set(challenge, {
-    challenge,
-    userId,
-    expiresAt: Date.now() + CHALLENGE_TTL_MS,
-  });
   return challenge;
 }
 
-function consumeChallenge(challenge: string, expectedUserId?: string): boolean {
-  const entry = challenges.get(challenge);
-  if (!entry) return false;
-  challenges.delete(challenge);
-  if (entry.expiresAt < Date.now()) return false;
+/** One use only, even across servers: take() removes the challenge atomically. */
+async function consumeChallenge(challenge: string, expectedUserId?: string): Promise<boolean> {
+  const userId = await getSharedState().take('passkey', challenge);
+  if (userId === null) return false;
   // A registration challenge must have been issued to this exact user (not an anonymous login one).
-  if (expectedUserId !== undefined && entry.userId !== expectedUserId) return false;
+  if (expectedUserId !== undefined && userId !== expectedUserId) return false;
   return true;
 }
 
@@ -161,7 +145,7 @@ export async function registerPasskeyCredential(
   if (clientData === null || typeof clientData !== 'object' || clientData.type !== 'webauthn.create' || typeof clientData.challenge !== 'string') {
     throw regError('INVALID_PASSKEY', 'Invalid WebAuthn clientDataJSON.');
   }
-  if (!consumeChallenge(clientData.challenge, input.userId)) {
+  if (!(await consumeChallenge(clientData.challenge, input.userId))) {
     throw regError('INVALID_CHALLENGE', 'Passkey registration challenge expired or invalid.');
   }
   const rp = getPasskeyRelyingParty();
@@ -261,7 +245,7 @@ export async function verifyPasskeyLogin(
   if (clientData.type !== 'webauthn.get' || !clientData.challenge) {
     throw new AuthError('INVALID_PASSKEY', 'Invalid WebAuthn clientDataJSON.', 401);
   }
-  if (!consumeChallenge(clientData.challenge)) {
+  if (!(await consumeChallenge(clientData.challenge))) {
     throw new AuthError('INVALID_CHALLENGE', 'Passkey login challenge expired or invalid.', 401);
   }
 
