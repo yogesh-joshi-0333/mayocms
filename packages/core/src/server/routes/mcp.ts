@@ -373,6 +373,7 @@ export function mcpRouter(): Router {
             excerpt: typeof args.excerpt === 'string' ? args.excerpt : null,
             contentBlocks: JSON.stringify(blocks),
             status,
+            visibility: 'public',
           });
           publicRouteCache.invalidateAll();
           void pluginEngine.hooks.emit('save_post', { postId: id, postTypeSlug: postType, title, status, isNew: true });
@@ -428,6 +429,7 @@ export function mcpRouter(): Router {
             excerpt,
             contentBlocks: existing.contentBlocks,
             status: nextStatus,
+            visibility: existing.visibility,
           });
           publicRouteCache.invalidateAll();
           void pluginEngine.hooks.emit('save_post', { postId: id, postTypeSlug: existing.postTypeSlug, title, status: nextStatus, isNew: false });
