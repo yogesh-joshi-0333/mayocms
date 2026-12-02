@@ -7,12 +7,13 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { and, desc, eq, inArray, lte } from 'drizzle-orm';
+import { and, desc, eq, inArray, lt, lte } from 'drizzle-orm';
 import { getDatabase, type MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun, execTransaction } from '../../db/async-adapter.js';
 import { backgroundJobs } from '../../db/schema.js';
 import { getSiteDir } from '../../config/paths.js';
 import { createLogger } from '../../logger.js';
+import { scheduleNextPublishJob } from '../content/scheduler.js';
 
 const jobLogger = createLogger();
 
@@ -225,8 +226,25 @@ export async function drainJobQueue(db: MayoDB, maxJobs: number = 20): Promise<n
   return processed;
 }
 
+const PRUNE_EVERY_MS = 60 * 60 * 1000;
+const KEEP_COMPLETED_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Deletes completed jobs finished before `olderThanIso`. */
+export async function pruneCompletedJobs(db: MayoDB, olderThanIso: string): Promise<void> {
+  await execRun(db.delete(backgroundJobs)
+    .where(and(eq(backgroundJobs.status, 'completed'), lt(backgroundJobs.completedAt, olderThanIso))));
+}
+
+async function runWorkerCycle(db: MayoDB, prune: boolean): Promise<void> {
+  // Re-seed the recurring publish job if it was lost (e.g. it went dead before this fix).
+  await scheduleNextPublishJob(db);
+  if (prune) await pruneCompletedJobs(db, new Date(Date.now() - KEEP_COMPLETED_MS).toISOString());
+  await drainJobQueue(db);
+}
+
 export function startJobWorker(intervalMs: number = 5_000): () => void {
   let active = false;
+  let lastPruneAt = 0;
   const timer = setInterval(() => {
     if (active) return;
     try {
@@ -235,7 +253,9 @@ export function startJobWorker(intervalMs: number = 5_000): () => void {
       const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
       const { db } = getDatabase(dbPath);
       active = true;
-      void drainJobQueue(db)
+      const prune = Date.now() - lastPruneAt >= PRUNE_EVERY_MS;
+      if (prune) lastPruneAt = Date.now();
+      void runWorkerCycle(db, prune)
         .catch((err: unknown) => {
           jobLogger.error({ err }, 'Background job worker cycle failed');
         })
