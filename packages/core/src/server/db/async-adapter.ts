@@ -22,7 +22,8 @@ const txContext = new AsyncLocalStorage<{ inTx: true }>();
 let sqliteTxTail: Promise<void> = Promise.resolve();
 let sqliteTxActive: Promise<void> | null = null;
 
-async function waitForForeignSqliteTx(): Promise<void> {
+/** Lets raw SQLite calls outside the adapter wait for another caller's open transaction. */
+export async function waitForForeignSqliteTx(): Promise<void> {
   while (sqliteTxActive && !txContext.getStore()) {
     await sqliteTxActive;
   }

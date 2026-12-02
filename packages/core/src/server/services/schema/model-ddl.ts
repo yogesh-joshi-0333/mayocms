@@ -1,0 +1,329 @@
+/**
+ * @module services/schema/model-ddl.ts
+ * @description Model Builder definitions, identifier rules and DDL generation (pure functions, no I/O).
+ * Identifiers in generated SQL come only from names that passed `IDENTIFIER_RE` and the reserved-word
+ * list; values are never written into DDL.
+ */
+
+import { z } from 'zod';
+import type { DatabaseDialect } from '../../db/client.js';
+
+export const MODEL_FIELD_TYPES = [
+  'text',
+  'richtext',
+  'number',
+  'decimal',
+  'boolean',
+  'datetime',
+  'select',
+  'media',
+  'json',
+  'slug',
+  'email',
+  'url',
+  'belongsTo',
+  'manyToMany',
+] as const;
+export type ModelFieldType = (typeof MODEL_FIELD_TYPES)[number];
+
+export interface ModelField {
+  id: string;
+  name: string;
+  label: string;
+  type: ModelFieldType;
+  required?: boolean;
+  unique?: boolean;
+  /** Text: length. Number/decimal: value. */
+  min?: number;
+  max?: number;
+  pattern?: string;
+  options?: string[];
+  /** Target model slug of a relation. */
+  target?: string;
+}
+
+export interface ModelDefinition {
+  slug: string;
+  label: string;
+  /** Anyone may read records through the REST and theme APIs (no permission needed). */
+  publicRead: boolean;
+  fields: ModelField[];
+}
+
+/** Lowercase letter first, then letters, digits and single underscores; no trailing or double underscore. */
+export const IDENTIFIER_RE = /^[a-z](?:_?[a-z0-9])*$/;
+/** Keeps `m_<model>__<field>_pkey` under PostgreSQL's 63-byte identifier limit. */
+export const IDENTIFIER_MAX = 24;
+
+const RESERVED = new Set(
+  (
+    'id created_at updated_at source_id target_id ' +
+    'all alter and any as asc begin between by case cast check column commit constraint create cross current ' +
+    'current_date current_time current_timestamp current_user database default delete desc distinct drop else ' +
+    'end except exists false fetch for foreign from full grant group having in index inner insert intersect into ' +
+    'is join key left like limit natural not null offset on or order outer primary references returning revoke ' +
+    'right rollback row rows select session_user set some table then to transaction trigger true union unique ' +
+    'update user using values view when where with'
+  ).split(' ')
+);
+
+export function isValidIdentifier(name: string): boolean {
+  return name.length <= IDENTIFIER_MAX && IDENTIFIER_RE.test(name) && !RESERVED.has(name);
+}
+
+const identifier = z
+  .string()
+  .max(IDENTIFIER_MAX, `At most ${IDENTIFIER_MAX} characters.`)
+  .regex(IDENTIFIER_RE, 'Use lowercase letters, numbers and single underscores, starting with a letter.')
+  .refine((n) => !RESERVED.has(n), 'This name is reserved.');
+
+const TEXT_LIKE = new Set<ModelFieldType>(['text', 'richtext', 'slug', 'email', 'url']);
+const NO_UNIQUE = new Set<ModelFieldType>(['richtext', 'json', 'boolean', 'manyToMany']);
+
+const FieldInputSchema = z
+  .object({
+    id: z.string().regex(/^[a-zA-Z0-9-]{1,64}$/).optional(),
+    name: identifier,
+    label: z.string().trim().min(1).max(80),
+    type: z.enum(MODEL_FIELD_TYPES),
+    required: z.boolean().optional(),
+    unique: z.boolean().optional(),
+    min: z.number().finite().optional(),
+    max: z.number().finite().optional(),
+    pattern: z.string().min(1).max(200).optional(),
+    options: z.array(z.string().trim().min(1).max(100)).min(1).max(100).optional(),
+    target: identifier.optional(),
+  })
+  .strict()
+  .superRefine((f, ctx) => {
+    const issue = (message: string) => ctx.addIssue({ code: 'custom', message, path: [f.name] });
+    if (f.type === 'select' && !f.options?.length) issue(`Field "${f.name}" needs options.`);
+    if ((f.type === 'belongsTo' || f.type === 'manyToMany') && !f.target) issue(`Relation "${f.name}" needs a target model.`);
+    if (f.unique && NO_UNIQUE.has(f.type)) issue(`Field "${f.name}" (${f.type}) cannot be unique.`);
+    if (f.pattern !== undefined) {
+      if (!TEXT_LIKE.has(f.type)) issue(`Only text fields can have a pattern ("${f.name}").`);
+      try {
+        new RegExp(f.pattern);
+      } catch {
+        issue(`Pattern of "${f.name}" is not a valid regular expression.`);
+      }
+    }
+    if (f.min !== undefined && f.max !== undefined && f.min > f.max) issue(`Field "${f.name}": min is greater than max.`);
+  });
+
+export const ModelInputSchema = z
+  .object({
+    slug: identifier,
+    label: z.string().trim().min(1).max(80),
+    publicRead: z.boolean().default(false),
+    fields: z.array(FieldInputSchema).max(100),
+  })
+  .strict()
+  .superRefine((m, ctx) => {
+    const names = m.fields.map((f) => f.name);
+    if (new Set(names).size !== names.length) ctx.addIssue({ code: 'custom', message: 'Field names must be unique.', path: ['fields'] });
+    const ids = m.fields.flatMap((f) => (f.id ? [f.id] : []));
+    if (new Set(ids).size !== ids.length) ctx.addIssue({ code: 'custom', message: 'Field ids must be unique.', path: ['fields'] });
+  });
+export type ModelInput = z.input<typeof ModelInputSchema>;
+
+export const tableName = (slug: string) => `m_${slug}`;
+export const joinTableName = (slug: string, field: string) => `m_${slug}__${field}`;
+const uniqueIndexName = (slug: string, field: string) => `ux_m_${slug}_${field}`;
+
+/**
+ * Everything engine-specific in model DDL and values. A new engine is one more `case`
+ * (TypeScript reports the missing case once `DatabaseDialect` gains it).
+ */
+export function dialectDdl(dialect: DatabaseDialect) {
+  const quote = (name: string): string => {
+    if (!/^[a-z][a-z0-9_]*$/.test(name)) throw new Error(`Unsafe SQL identifier: ${name}`);
+    return `"${name}"`;
+  };
+  switch (dialect) {
+    case 'sqlite':
+      return {
+        quote,
+        types: { text: 'TEXT', number: 'REAL', decimal: 'NUMERIC', boolean: 'INTEGER' },
+        bool: (v: boolean): unknown => (v ? 1 : 0),
+        renameTable: (from: string, to: string) => [`ALTER TABLE ${quote(from)} RENAME TO ${quote(to)}`],
+      };
+    case 'postgres':
+      return {
+        quote,
+        types: { text: 'TEXT', number: 'DOUBLE PRECISION', decimal: 'NUMERIC', boolean: 'BOOLEAN' },
+        bool: (v: boolean): unknown => v,
+        // The primary-key index keeps its name on rename and index names are schema-wide.
+        renameTable: (from: string, to: string) => [
+          `ALTER TABLE ${quote(from)} RENAME TO ${quote(to)}`,
+          `ALTER INDEX ${quote(`${from}_pkey`)} RENAME TO ${quote(`${to}_pkey`)}`,
+        ],
+      };
+  }
+}
+
+function columnDef(field: ModelField, dialect: DatabaseDialect): string {
+  const d = dialectDdl(dialect);
+  const col = d.quote(field.name);
+  switch (field.type) {
+    case 'number':
+      return `${col} ${d.types.number}`;
+    case 'decimal':
+      return `${col} ${d.types.decimal}`;
+    case 'boolean':
+      return `${col} ${d.types.boolean}`;
+    case 'belongsTo':
+      return `${col} ${d.types.text} REFERENCES ${d.quote(tableName(field.target!))}(${d.quote('id')}) ON DELETE SET NULL`;
+    default:
+      return `${col} ${d.types.text}`;
+  }
+}
+
+function createJoinTable(slug: string, field: ModelField, dialect: DatabaseDialect): string {
+  const { quote, types } = dialectDdl(dialect);
+  return (
+    `CREATE TABLE ${quote(joinTableName(slug, field.name))} (` +
+    `${quote('source_id')} ${types.text} NOT NULL REFERENCES ${quote(tableName(slug))}(${quote('id')}) ON DELETE CASCADE, ` +
+    `${quote('target_id')} ${types.text} NOT NULL REFERENCES ${quote(tableName(field.target!))}(${quote('id')}) ON DELETE CASCADE, ` +
+    `PRIMARY KEY (${quote('source_id')}, ${quote('target_id')}))`
+  );
+}
+
+const createUnique = (slug: string, field: string, dialect: DatabaseDialect) => {
+  const { quote } = dialectDdl(dialect);
+  return `CREATE UNIQUE INDEX ${quote(uniqueIndexName(slug, field))} ON ${quote(tableName(slug))} (${quote(field)})`;
+};
+const dropUnique = (slug: string, field: string, dialect: DatabaseDialect) =>
+  `DROP INDEX IF EXISTS ${dialectDdl(dialect).quote(uniqueIndexName(slug, field))}`;
+
+export interface DestructiveChange {
+  kind: 'removeField' | 'renameField' | 'renameModel' | 'removeModel';
+  description: string;
+  /** Table whose rows are affected and the column (or join table) that holds the data. */
+  table: string;
+  column?: string;
+  joinTable?: string;
+}
+
+export interface ChangePlan {
+  statements: string[];
+  destructive: DestructiveChange[];
+}
+
+/**
+ * Plans the DDL that turns `prev` into `next` (either may be null: create / drop).
+ * Field identity is the field `id`: same id + new name is a rename. Changing a field's type or
+ * relation target is refused (remove the field and add a new one).
+ */
+export function planModelChange(prev: ModelDefinition | null, next: ModelDefinition | null, dialect: DatabaseDialect): ChangePlan {
+  const d = dialectDdl(dialect);
+  const statements: string[] = [];
+  const destructive: DestructiveChange[] = [];
+
+  if (!prev && next) {
+    const scalar = next.fields.filter((f) => f.type !== 'manyToMany');
+    statements.push(
+      `CREATE TABLE ${d.quote(tableName(next.slug))} (${[
+        `${d.quote('id')} ${d.types.text} PRIMARY KEY`,
+        `${d.quote('created_at')} ${d.types.text} NOT NULL`,
+        `${d.quote('updated_at')} ${d.types.text} NOT NULL`,
+        ...scalar.map((f) => columnDef(f, dialect)),
+      ].join(', ')})`
+    );
+    for (const f of next.fields) {
+      if (f.type === 'manyToMany') statements.push(createJoinTable(next.slug, f, dialect));
+      if (f.unique) statements.push(createUnique(next.slug, f.name, dialect));
+    }
+    return { statements, destructive };
+  }
+
+  if (prev && !next) {
+    for (const f of prev.fields) {
+      if (f.type === 'manyToMany') statements.push(`DROP TABLE ${d.quote(joinTableName(prev.slug, f.name))}`);
+    }
+    statements.push(`DROP TABLE ${d.quote(tableName(prev.slug))}`);
+    destructive.push({ kind: 'removeModel', description: `Delete model "${prev.slug}" and all its records`, table: tableName(prev.slug) });
+    return { statements, destructive };
+  }
+
+  if (!prev || !next) return { statements, destructive };
+
+  const renamedModel = prev.slug !== next.slug;
+  const nextById = new Map(next.fields.map((f) => [f.id, f]));
+  const prevById = new Map(prev.fields.map((f) => [f.id, f]));
+
+  for (const f of prev.fields) {
+    const n = nextById.get(f.id);
+    if (n && n.type !== f.type) {
+      throw new Error(`Field "${f.name}" cannot change type (${f.type} → ${n.type}). Remove it and add a new field.`);
+    }
+    if (n && (n.target ?? null) !== (f.target ?? null) && !(renamedModel && f.target === prev.slug && n.target === next.slug)) {
+      throw new Error(`Relation "${f.name}" cannot change its target model. Remove it and add a new field.`);
+    }
+  }
+
+  // 1. Unique indexes that go away or must be renamed are dropped first (before columns change).
+  for (const f of prev.fields) {
+    const n = nextById.get(f.id);
+    if (f.unique && (!n || !n.unique || n.name !== f.name || renamedModel)) statements.push(dropUnique(prev.slug, f.name, dialect));
+  }
+
+  // 2. Model rename (main table and its join tables).
+  if (renamedModel) {
+    statements.push(...d.renameTable(tableName(prev.slug), tableName(next.slug)));
+    for (const f of prev.fields) {
+      if (f.type === 'manyToMany' && nextById.has(f.id)) {
+        statements.push(...d.renameTable(joinTableName(prev.slug, f.name), joinTableName(next.slug, f.name)));
+      }
+    }
+    destructive.push({
+      kind: 'renameModel',
+      description: `Rename model "${prev.slug}" to "${next.slug}" (API paths and permissions change)`,
+      table: tableName(prev.slug),
+    });
+  }
+  const table = d.quote(tableName(next.slug));
+
+  // 3. Removed fields. Impact entries name the tables as they are before the change (counted first).
+  for (const f of prev.fields) {
+    if (nextById.has(f.id)) continue;
+    if (f.type === 'manyToMany') {
+      statements.push(`DROP TABLE ${d.quote(joinTableName(prev.slug, f.name))}`);
+      destructive.push({ kind: 'removeField', description: `Remove field "${f.name}"`, table: tableName(prev.slug), joinTable: joinTableName(prev.slug, f.name) });
+    } else {
+      statements.push(`ALTER TABLE ${table} DROP COLUMN ${d.quote(f.name)}`);
+      destructive.push({ kind: 'removeField', description: `Remove field "${f.name}"`, table: tableName(prev.slug), column: f.name });
+    }
+  }
+
+  // 4. Renamed fields.
+  for (const f of prev.fields) {
+    const n = nextById.get(f.id);
+    if (!n || n.name === f.name) continue;
+    if (f.type === 'manyToMany') {
+      statements.push(...d.renameTable(joinTableName(next.slug, f.name), joinTableName(next.slug, n.name)));
+    } else {
+      statements.push(`ALTER TABLE ${table} RENAME COLUMN ${d.quote(f.name)} TO ${d.quote(n.name)}`);
+    }
+    destructive.push({
+      kind: 'renameField',
+      description: `Rename field "${f.name}" to "${n.name}"`,
+      table: tableName(prev.slug),
+      ...(f.type === 'manyToMany' ? { joinTable: joinTableName(prev.slug, f.name) } : { column: f.name }),
+    });
+  }
+
+  // 5. Added fields.
+  for (const n of next.fields) {
+    if (prevById.has(n.id)) continue;
+    statements.push(n.type === 'manyToMany' ? createJoinTable(next.slug, n, dialect) : `ALTER TABLE ${table} ADD COLUMN ${columnDef(n, dialect)}`);
+  }
+
+  // 6. Unique indexes that are new or were dropped in step 1.
+  for (const n of next.fields) {
+    const f = prevById.get(n.id);
+    if (n.unique && (!f || !f.unique || f.name !== n.name || renamedModel)) statements.push(createUnique(next.slug, n.name, dialect));
+  }
+
+  return { statements, destructive };
+}

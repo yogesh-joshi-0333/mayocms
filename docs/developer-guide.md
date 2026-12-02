@@ -39,7 +39,7 @@ my-site/
   controllers/         # ProductController.ts
   middleware/          # requireVip.ts
   views/               # product/show.html
-  models/              # your own data-access modules; Mayo does not load this folder
+  models/              # mayo-models.d.ts from `mayo generate:types`; Model Builder models live in the database (§4)
   migrations/          # your own SQL, run by `mayo db:migrate`
 ```
 
@@ -103,6 +103,7 @@ export default class ProductController {
 | `req`, `res` | Express request and response |
 | `params`, `query`, `body` | route params, query string, parsed JSON/form body |
 | `user` | signed-in user (`id`, `username`, `email`, `roleId`, `permissions`, …) or `null` |
+| `models` | `list(model, query?)`, `get(model, idOrSlug)`: Model Builder records, read-only, checked against this user's read permission (§4) |
 | `viewer` | pass to `theme.*` calls so members-only posts unlock for signed-in users |
 | `theme` | the theme data API (`getSite`, `getMenu`, `getPosts`, `getPost`, `search`, `getComments`, …; see extension-api.md §2.4) |
 | `json(data, status?)`, `html(body, status?)`, `redirect(url, status?)` | responses |
@@ -132,7 +133,50 @@ Run with `npx mayo <command>` in an installed site, or `npm run cli -- <command>
 | `db:migrate` (or `migrate`) | Mayo's migrations, then pending `migrations/*.sql` in name order, each once in a transaction, recorded in `mayo_site_migrations` |
 | `db:switch --to postgres --url <url> [--force]` | copy all data to PostgreSQL, then point `.env` at it |
 | `db:switch --to sqlite [--path <file>] [--force]` | copy all data to SQLite (default `data/mayo.db`), then point `.env` at it |
+| `make:model <slug> --table [--fields "name:text!,price:decimal,category:belongsTo(category)"] [--public] [--label <Label>]` | Model Builder model with its own table (§4). Without `--table`, `make:model` still creates a post type |
+| `generate:types` | post-type types in `src/types/mayo-content.d.ts` and model types in `models/mayo-models.d.ts` |
 
-Generators never overwrite without `--force` and only accept names that stay inside their folder. `make:model`, `make:theme` and `make:plugin` are unchanged.
+Generators never overwrite without `--force` and only accept names that stay inside their folder. `make:model` without `--table`, `make:theme` and `make:plugin` are unchanged.
 
 **`db:switch`** migrates the target, copies every Mayo table through the Drizzle schemas of both engines, checks the row count of every table and (SQLite) the foreign keys, rebuilds the SQLite search index, and only then rewrites `DATABASE_CLIENT` / `DATABASE_URL` / `DATABASE_PATH` in `.env`. It refuses a target that already has Mayo data unless `--force` (which empties the target first). Stop Mayo before switching and restart it afterwards. The old database is left untouched as a fallback. Not copied: your own tables from `migrations/` (run `mayo db:migrate` on the new database to recreate them) and uploads (they stay in `uploads/`). PostgreSQL is still experimental; MySQL is not supported.
+
+## 4. Models (Model Builder)
+
+A model is a real table (`m_<slug>`) with typed columns, made in **Admin → Models** (`/admin/models`, needs `schema:manage`), by `POST /api/v1/schema/models`, or by `mayo make:model <slug> --table`. Records are edited under **Data → <Model>** in the admin sidebar (`/admin/data/<slug>`), through `/api/v1/models/<slug>` (extension-api.md §3.1), and read by themes and controllers.
+
+**Source of truth: the database.** Definitions are stored as JSON in `mayo_models`; there are no model files to keep in sync. `models/mayo-models.d.ts` (from `mayo generate:types`) is generated output: an interface per model plus `MayoModels`.
+
+| Field type | Column | Value |
+|---|---|---|
+| `text`, `slug`, `email`, `url`, `select`, `media`, `datetime` | TEXT | string (`datetime` stored as ISO UTC; `url` http/https only; `media` an id or URL) |
+| `richtext` | TEXT | HTML, sanitised on save |
+| `number` | REAL / DOUBLE PRECISION | number |
+| `decimal` | NUMERIC | string, e.g. `"49.90"` (SQLite keeps it as a float) |
+| `boolean` | INTEGER / BOOLEAN | boolean |
+| `json` | TEXT | any JSON |
+| `belongsTo` (`target`) | TEXT foreign key to `m_<target>.id`, `ON DELETE SET NULL` | id |
+| `manyToMany` (`target`) | join table `m_<slug>__<field>` (cascade on both sides) | array of ids |
+
+hasMany is the inverse side of `belongsTo`: `GET /api/v1/models/<target>/<id>?include=related` and `getModelRecord()` return the ids of records pointing at it.
+
+**Validation** (server side, always): `required`; `min`/`max` (length for text types, value for number/decimal); `pattern` (regular expression, text types); `unique` (unique index, plus a 409 with the field name); select options; relation targets must exist; unknown keys are rejected.
+
+**Names.** Model and field names: lowercase letter first, then lowercase letters, digits and single underscores, at most 24 characters, not a reserved SQL word or `id`/`created_at`/`updated_at`. They are the only identifiers that reach generated SQL; values are always parameters.
+
+**Changing a model.** `PUT /api/v1/schema/models/<slug>` takes the full definition. Fields keep their `id`: the same id with a new name is a rename, a missing id is a removal, a field without id is new. Type and relation target cannot change (remove and re-add). Renaming or removing a field, renaming a model (`slug`) and deleting a model (`DELETE …?confirm=true`) answer **409 `CONFIRMATION_REQUIRED`** with `details.impact: [{ description, rowsAffected }]` until the request repeats with `confirm: true`; then a backup is taken first (SQLite: full database backup in `data/backups`, listed in Tools; PostgreSQL: a JSON copy of the model's tables in `data/backups`), and the DDL runs in one transaction with the definition update, so a refused statement (for example a unique index over duplicates) changes nothing. A model that other models point at cannot be deleted. Renaming a model moves its permissions and updates other models' relations.
+
+**Audit.** Every generated change is stored in `mayo_model_changes` with its statements, SHA-256, backup file and user: `GET /api/v1/schema/models/<slug>/changes`. Both tables are created on first use; no core migration is involved.
+
+**Permissions.** Each model adds `model:<slug>:read|create|update|delete` to the roles editor (Users → Roles), granted to super-admin and admin. **Public read** (per model, off by default) lets anyone read through REST, `getModelRecords`/`getModelRecord` and `ctx.models`.
+
+```ts
+// controllers/ShopController.ts
+export default class ShopController {
+  async index(ctx) {
+    const products = await ctx.models.list('product', { filters: { 'price.lte': '50' }, sort: 'name', limit: 12 });
+    ctx.render('shop/index', { count: products.length });
+  }
+}
+```
+
+Not yet: models are not copied by `db:switch`; no WP-style endpoints, computed fields or `publish` permission for models; definitions are not loaded from files.

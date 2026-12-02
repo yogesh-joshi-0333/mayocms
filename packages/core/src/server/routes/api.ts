@@ -16,6 +16,7 @@ import { mcpRouter } from './mcp.js';
 import { marketplaceRouter } from './marketplace.js';
 import { mediaRouter } from './media.js';
 import { menusRouter } from './menus.js';
+import { modelsRouter } from './models.js';
 import { redirectsRouter } from './redirects.js';
 import { dynamicPluginApiDispatcher, pluginsRouter } from './plugins.js';
 import { schemaRouter } from './schema.js';
@@ -54,6 +55,7 @@ export function apiRouter(): Router {
   // Dynamic Schema & Content endpoints (Phase 3)
   router.use('/schema', schemaRouter());
   router.use('/content', contentDynamicRouter());
+  router.use('/models', modelsRouter());
   router.use('/taxonomies', taxonomiesRouter());
   router.use('/comments', commentsRouter());
   router.use('/menus', menusRouter());
