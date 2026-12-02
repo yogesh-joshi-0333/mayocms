@@ -15,6 +15,13 @@ import {
 } from '../plugins/plugin-loader.js';
 import { isPrivateOrReservedIp } from '../plugins/plugin-http.js';
 import { installThemeFromZip, listInstalledThemes } from '../themes/theme-service.js';
+import { getTrustedMarketplaceKeys, verifyPackageSignature } from './package-signing.js';
+
+/** The trusted key id an item claims to be signed by, or null when it would install unsigned. */
+export function claimedSigner(item: MarketplaceItem): string | null {
+  if (!item.signature || !item.publisherKeyId) return null;
+  return getTrustedMarketplaceKeys(getEnvConfig().MAYO_MARKETPLACE_KEYS).has(item.publisherKeyId) ? item.publisherKeyId : null;
+}
 
 export const MarketplaceItemSchema = z.object({
   slug: z.string().regex(/^[a-z0-9-]+$/),
@@ -25,6 +32,9 @@ export const MarketplaceItemSchema = z.object({
   author: z.string().optional().default('Community'),
   downloadUrl: z.string().url(),
   sha256: z.string().regex(/^[a-fA-F0-9]{64}$/).optional(),
+  // Base64 Ed25519 signature over the raw package bytes, by the key named in publisherKeyId.
+  signature: z.string().regex(/^[A-Za-z0-9+/]{86}==$/).optional(),
+  publisherKeyId: z.string().regex(/^[A-Za-z0-9._-]{1,64}$/).optional(),
   permissions: z.array(z.string()).optional().default([]),
 });
 
@@ -146,7 +156,7 @@ export async function installOrUpdateFromMarketplace(
   kind: 'plugin' | 'theme',
   baseDir: string,
   options: { registryUrl?: string; fetchFn?: typeof fetch } = {}
-): Promise<{ slug: string; kind: 'plugin' | 'theme'; version: string; requiresConsent: boolean }> {
+): Promise<{ slug: string; kind: 'plugin' | 'theme'; version: string; requiresConsent: boolean; signedBy: string | null }> {
   const catalog = await fetchMarketplaceCatalog(options);
   const item = catalog.find((entry) => entry.slug === slug && entry.kind === kind);
   if (!item) {
@@ -200,6 +210,24 @@ export async function installOrUpdateFromMarketplace(
     }
   }
 
+  // With trusted keys configured, every install needs a valid signature from one of them.
+  // Without any, installs stay hash-only and are reported as unsigned (signedBy: null).
+  const trustedKeys = getTrustedMarketplaceKeys(getEnvConfig().MAYO_MARKETPLACE_KEYS);
+  let signedBy: string | null = null;
+  if (trustedKeys.size > 0) {
+    if (!item.signature || !item.publisherKeyId) {
+      throw new MarketplaceError('SIGNATURE_REQUIRED', 'This site only installs signed marketplace packages.', 400);
+    }
+    const key = trustedKeys.get(item.publisherKeyId);
+    if (!key) {
+      throw new MarketplaceError('UNTRUSTED_PUBLISHER', `Publisher key '${item.publisherKeyId}' is not trusted by this site.`, 400);
+    }
+    if (!verifyPackageSignature(buf, item.signature, key)) {
+      throw new MarketplaceError('INVALID_SIGNATURE', 'Downloaded package failed signature verification.', 400);
+    }
+    signedBy = item.publisherKeyId;
+  }
+
   if (kind === 'plugin') {
     const installed = await installPluginFromZip(db, buf, baseDir);
     await deactivatePluginRuntime(installed.manifest.slug);
@@ -208,6 +236,7 @@ export async function installOrUpdateFromMarketplace(
       kind: 'plugin',
       version: installed.manifest.version,
       requiresConsent: true,
+      signedBy,
     };
   }
 
@@ -217,5 +246,6 @@ export async function installOrUpdateFromMarketplace(
     kind: 'theme',
     version: theme.version,
     requiresConsent: false,
+    signedBy,
   };
 }

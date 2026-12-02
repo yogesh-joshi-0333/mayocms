@@ -5,6 +5,7 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 ## [Unreleased]
 
 ### Added
+- `npm run ci:local`: runs the full CI check list (optionally PostgreSQL via `CI_POSTGRES_URL`) on your own machine
 - `mayocms` core package and `create-mayo` zero-dependency site scaffolder (`npm create mayo@latest`)
 - Express 5 + Astro 7 SSR + React admin dashboard + SQLite (`better-sqlite3` + Drizzle ORM)
 - Visual setup wizard (`/setup`) with Argon2id hashing and automatic migrations (`mayo start`)

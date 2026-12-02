@@ -11,6 +11,7 @@ import { requirePermission } from '../middleware/auth.js';
 import { getSiteDir } from '../config/paths.js';
 import {
   checkInstalledUpdates,
+  claimedSigner,
   fetchMarketplaceCatalog,
   installOrUpdateFromMarketplace,
   MarketplaceError,
@@ -34,7 +35,7 @@ export function marketplaceRouter(): Router {
 
   router.get('/catalog', requirePermission('plugins:manage'), async (_req: Request, res: Response, next: NextFunction) => {
     try {
-      const items = await fetchMarketplaceCatalog();
+      const items = (await fetchMarketplaceCatalog()).map((item) => ({ ...item, signedBy: claimedSigner(item) }));
       res.status(200).json({
         success: true,
         data: { items },

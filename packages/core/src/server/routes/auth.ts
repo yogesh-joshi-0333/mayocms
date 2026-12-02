@@ -479,8 +479,11 @@ export function authRouter(): Router {
         },
         pubKeyCredParams: [
           { type: 'public-key', alg: -7 },
+          { type: 'public-key', alg: -8 },
           { type: 'public-key', alg: -257 },
         ],
+        authenticatorSelection: { userVerification: getPasskeyUserVerification() },
+        attestation: 'none',
         timeout: 60000,
       },
       meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
@@ -490,10 +493,8 @@ export function authRouter(): Router {
   router.post('/passkeys/register/verify', requireAuth(), async (req: Request, res: Response) => {
     const schema = z.object({
       name: z.string().trim().min(1).max(100),
-      credentialId: z.string().min(1),
-      publicKeySpki: z.string().min(1),
-      algorithm: z.number().optional(),
-      challenge: z.string().min(1),
+      clientDataJSON: z.string().min(1).max(4096).regex(/^[A-Za-z0-9_-]+$/),
+      attestationObject: z.string().min(1).max(65536).regex(/^[A-Za-z0-9_-]+$/),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
@@ -510,10 +511,8 @@ export function authRouter(): Router {
       const created = await registerPasskeyCredential(db, {
         userId: req.userSession!.user.id,
         name: parsed.data.name,
-        credentialId: parsed.data.credentialId,
-        publicKeySpkiBase64Url: parsed.data.publicKeySpki,
-        algorithm: parsed.data.algorithm,
-        challenge: parsed.data.challenge,
+        clientDataJSON: parsed.data.clientDataJSON,
+        attestationObject: parsed.data.attestationObject,
       });
       res.status(201).json({
         success: true,
@@ -531,7 +530,7 @@ export function authRouter(): Router {
       }
       res.status(400).json({
         success: false,
-        error: { code: 'INVALID_PUBLIC_KEY', message: 'Invalid SPKI public key.', httpStatus: 400 },
+        error: { code: 'INVALID_PASSKEY', message: 'Invalid passkey registration.', httpStatus: 400 },
         meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
       });
     }
