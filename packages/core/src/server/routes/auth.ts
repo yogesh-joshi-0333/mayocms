@@ -24,7 +24,7 @@ import {
   redeemLoginTicket,
 } from '../services/auth/totp-service.js';
 import { getPublicSiteSettings } from '../services/content/public-content-service.js';
-import { and, eq, ne, or } from 'drizzle-orm';
+import { and, eq, ne } from 'drizzle-orm';
 import { execGet, execRun } from '../db/async-adapter.js';
 import { join } from 'node:path';
 import { Router, type NextFunction, type Request, type Response } from 'express';
@@ -728,41 +728,44 @@ export function authRouter(): Router {
         return;
       }
 
-      const normalizedEmail = parsed.data.email.toLowerCase();
-      const dup = await execGet(
-        db
-          .select({ id: users.id })
-          .from(users)
-          .where(or(eq(users.email, normalizedEmail), eq(users.username, parsed.data.username)))
-      );
-      if (dup) {
-        res.status(409).json({
-          success: false,
-          error: {
-            code: 'USER_ALREADY_EXISTS',
-            message: 'An account with that username or email already exists.',
-            httpStatus: 409,
-          },
+      // Same answer whether or not the email/username is taken, so sign-up cannot probe accounts.
+      const accepted = () =>
+        res.status(201).json({
+          success: true,
+          data: { message: 'Check your email to verify your account.' },
           meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
         });
+      const normalizedEmail = parsed.data.email.toLowerCase();
+      const nowIso = new Date().toISOString();
+      // Hash up front so every branch costs about the same.
+      const passwordHash = await hashPassword(parsed.data.password);
+      const sameEmail = await execGet(db.select().from(users).where(eq(users.email, normalizedEmail)));
+      const sameUsername = await execGet(
+        db.select({ id: users.id }).from(users).where(eq(users.username, parsed.data.username))
+      );
+      // A never-verified sign-up older than 24h no longer holds the email: the new sign-up takes it over.
+      // Only subscriber rows: an admin invite (also pending) keeps its role and is never repurposed.
+      const stale =
+        sameEmail?.status === 'pending' &&
+        sameEmail.roleId === 'subscriber' &&
+        Date.now() - new Date(sameEmail.createdAt).getTime() > 24 * 60 * 60 * 1000;
+      if ((sameEmail && !stale) || (sameUsername && sameUsername.id !== sameEmail?.id)) {
+        accepted();
         return;
       }
 
-      const id = randomUUID();
-      const nowIso = new Date().toISOString();
-      const passwordHash = await hashPassword(parsed.data.password);
+      const id = sameEmail?.id ?? randomUUID();
+      const fields = {
+        username: parsed.data.username,
+        passwordHash,
+        displayName: parsed.data.displayName,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
       await execRun(
-        db.insert(users).values({
-          id,
-          username: parsed.data.username,
-          email: normalizedEmail,
-          passwordHash,
-          displayName: parsed.data.displayName,
-          roleId: 'subscriber',
-          status: 'pending',
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        })
+        sameEmail
+          ? db.update(users).set(fields).where(eq(users.id, id))
+          : db.insert(users).values({ id, email: normalizedEmail, roleId: 'subscriber', status: 'pending', ...fields })
       );
 
       void pluginEngine.hooks.emit('user_register', {
@@ -775,22 +778,13 @@ export function authRouter(): Router {
       const siteTitle = (
         await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'site_title')))
       )?.value;
-      const { emailed } = await sendEmailVerification(
+      // Issues a fresh token and voids any earlier one for this account.
+      await sendEmailVerification(
         db,
         { id, email: normalizedEmail, displayName: parsed.data.displayName },
         { siteUrl: getEnvConfig().SITE_URL, siteName: siteTitle }
       );
-
-      res.status(201).json({
-        success: true,
-        data: {
-          message: emailed
-            ? 'Account created. Check your email for a verification link.'
-            : 'Account created and awaiting email verification.',
-          emailed,
-        },
-        meta: { timestamp: nowIso, version: '1.0.0' },
-      });
+      accepted();
     }
   );
 

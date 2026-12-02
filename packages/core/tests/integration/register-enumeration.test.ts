@@ -1,0 +1,110 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pino from 'pino';
+import { createApp } from '../../src/server/app.js';
+import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
+import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
+import { setMailTransport, type MailMessage } from '../../src/server/services/email/mailer.js';
+
+describe('registration does not reveal which emails or usernames exist', () => {
+  let tempBaseDir: string;
+  let server: Server;
+  let baseUrl: string;
+  let cookie = '';
+  const outbox: MailMessage[] = [];
+  const prev = { site: process.env.MAYO_SITE_DIR, db: process.env.DATABASE_PATH };
+  const send = (method: string, path: string, body?: unknown, auth = true) =>
+    fetch(`${baseUrl}${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', Origin: baseUrl, ...(auth && cookie ? { Cookie: cookie } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  const register = async (username: string, email: string, password = 'MemberPass123!') => {
+    resetRateLimiters();
+    const res = await send('POST', '/api/v1/auth/register', { username, email, displayName: username, password }, false);
+    return { status: res.status, body: ((await res.json()) as { data: unknown }).data };
+  };
+  const tokenFor = (email: string) => {
+    const mails = outbox.filter((m) => m.to === email);
+    return mails[mails.length - 1]?.text.match(/token=([a-zA-Z0-9_-]+)/)?.[1];
+  };
+
+  beforeAll(async () => {
+    tempBaseDir = mkdtempSync(join(tmpdir(), 'mayo-register-enum-'));
+    process.env.MAYO_SITE_DIR = tempBaseDir;
+    process.env.DATABASE_PATH = join(tempBaseDir, 'data', 'mayo.db');
+    resetRateLimiters();
+    setMailTransport(async (m) => {
+      outbox.push(m);
+      return { sent: true };
+    });
+    const app = await createApp({ logger: pino({ level: 'silent' }) });
+    server = app.listen(0);
+    await new Promise<void>((r) => server.once('listening', () => r()));
+    baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    await send('POST', '/api/v1/setup/install', {
+      siteTitle: 'Reg',
+      tagline: 't',
+      adminUsername: 'admin',
+      adminEmail: 'admin@example.com',
+      adminPassword: 'SuperSecret123!',
+      databaseType: 'sqlite',
+      branding: { brandName: 'Mayo', primaryColor: '#3b82f6' },
+    });
+    const login = await send('POST', '/api/v1/auth/login', { email: 'admin', password: 'SuperSecret123!' });
+    cookie = (login.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+    expect(
+      (await send('PUT', '/api/v1/settings', {
+        siteTitle: 'Reg',
+        siteTagline: 't',
+        brandName: 'Mayo',
+        primaryColor: '#2563eb',
+        registrationOpen: true,
+      })).status
+    ).toBe(200);
+  });
+
+  afterAll(() => {
+    setMailTransport(null);
+    server?.close();
+    closeDatabase();
+    process.env.MAYO_SITE_DIR = prev.site;
+    process.env.DATABASE_PATH = prev.db;
+    rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+
+  it('answers 201 the same way for new, taken, and verified accounts', async () => {
+    const fresh = await register('bob', 'bob@example.com');
+    expect(fresh.status).toBe(201);
+    expect(tokenFor('bob@example.com')).toBeTruthy();
+    const mailCount = outbox.length;
+
+    expect(await register('bobby', 'bob@example.com')).toEqual(fresh); // pending email, < 24h
+    expect(await register('bob', 'other@example.com')).toEqual(fresh); // taken username
+    expect(await register('newadmin', 'admin@example.com')).toEqual(fresh); // verified account
+    expect(outbox.length).toBe(mailCount);
+  });
+
+  it('replaces a never-verified account older than 24h with a fresh sign-up', async () => {
+    await register('carol', 'carol@example.com', 'SquatterPass123!');
+    const staleToken = tokenFor('carol@example.com');
+    const dayAgo = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
+    getDatabase(process.env.DATABASE_PATH!).sqlite!
+      .prepare('UPDATE users SET created_at = ? WHERE email = ?')
+      .run(dayAgo, 'carol@example.com');
+
+    expect((await register('carol2', 'carol@example.com', 'RealOwnerPass123!')).status).toBe(201);
+    const freshToken = tokenFor('carol@example.com');
+    expect(freshToken).toBeTruthy();
+    expect(freshToken).not.toBe(staleToken);
+    expect((await send('POST', '/api/v1/auth/verify-email', { token: staleToken }, false)).status).not.toBe(200);
+    expect((await send('POST', '/api/v1/auth/verify-email', { token: freshToken }, false)).status).toBe(200);
+    resetRateLimiters();
+    expect((await send('POST', '/api/v1/auth/login', { email: 'carol2', password: 'RealOwnerPass123!' }, false)).status).toBe(200);
+    expect((await send('POST', '/api/v1/auth/login', { email: 'carol', password: 'SquatterPass123!' }, false)).status).not.toBe(200);
+  });
+});
