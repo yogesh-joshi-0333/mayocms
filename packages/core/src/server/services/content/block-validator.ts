@@ -1,3 +1,8 @@
+import { sanitizeHref } from './tiptap-html.js';
+
+const MAX_DEPTH = 32;
+const MAX_NODES = 5000;
+
 const ALLOWED_BLOCK_TYPES = new Set([
   'paragraph',
   'heading',
@@ -23,23 +28,35 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
+// TipTap stores unset optional attributes as null, so null counts as "not set".
+function isUnset(v: unknown): v is null | undefined {
+  return v === undefined || v === null;
+}
+
 function isOptionalString(v: unknown): boolean {
-  return v === undefined || typeof v === 'string';
+  return isUnset(v) || typeof v === 'string';
 }
 
+// Same rule the renderer applies: anything it would turn into '#' is rejected.
 function isSafeUrl(url: string): boolean {
-  const trimmed = url.trim().toLowerCase();
-  if (!trimmed) return true;
-  if (trimmed.startsWith('javascript:') || trimmed.startsWith('data:') || trimmed.startsWith('vbscript:')) {
-    return false;
-  }
-  return true;
+  const trimmed = url.trim();
+  return !trimmed || trimmed === '#' || sanitizeHref(trimmed) !== '#';
 }
 
-export function validateContentBlocks(
-  blocks: unknown[]
-): { valid: true } | { valid: false; message: string } {
+type Result = { valid: true } | { valid: false; message: string };
+
+export function validateContentBlocks(blocks: unknown[]): Result {
+  return validateLevel(blocks, 1, { nodes: 0 });
+}
+
+function validateLevel(blocks: unknown[], depth: number, seen: { nodes: number }): Result {
+  if (depth > MAX_DEPTH) {
+    return { valid: false, message: `Content is nested more than ${MAX_DEPTH} levels deep.` };
+  }
   for (let i = 0; i < blocks.length; i++) {
+    if (++seen.nodes > MAX_NODES) {
+      return { valid: false, message: `Content has more than ${MAX_NODES} nodes.` };
+    }
     const node = blocks[i];
     if (!isRecord(node) || typeof node.type !== 'string') {
       return { valid: false, message: `Block at index ${i} must have a string "type".` };
@@ -49,11 +66,11 @@ export function validateContentBlocks(
     }
 
     const attrs = node.attrs;
-    if (attrs !== undefined && !isRecord(attrs)) {
+    if (!isUnset(attrs) && !isRecord(attrs)) {
       return { valid: false, message: `Block '${node.type}' attrs must be an object.` };
     }
 
-    if (node.type === 'heading' && attrs?.level !== undefined) {
+    if (node.type === 'heading' && !isUnset(attrs?.level)) {
       if (typeof attrs.level !== 'number' || !Number.isInteger(attrs.level) || attrs.level < 1 || attrs.level > 6) {
         return { valid: false, message: 'Heading level must be an integer between 1 and 6.' };
       }
@@ -82,7 +99,7 @@ export function validateContentBlocks(
       }
     }
 
-    if (node.type === 'gallery' && attrs?.images !== undefined) {
+    if (node.type === 'gallery' && !isUnset(attrs?.images)) {
       if (
         !Array.isArray(attrs.images) ||
         attrs.images.some((img) => !isRecord(img) || typeof img.url !== 'string' || !isOptionalString(img.alt))
@@ -96,11 +113,11 @@ export function validateContentBlocks(
     }
 
     if (node.type === 'columns') {
-      if (attrs?.columns !== undefined && attrs.columns !== 2 && attrs.columns !== 3) {
+      if (!isUnset(attrs?.columns) && attrs.columns !== 2 && attrs.columns !== 3) {
         return { valid: false, message: 'Columns block "columns" must be 2 or 3.' };
       }
       if (
-        attrs?.items !== undefined &&
+        !isUnset(attrs?.items) &&
         (!Array.isArray(attrs.items) || attrs.items.length > 3 || attrs.items.some((x) => typeof x !== 'string'))
       ) {
         return { valid: false, message: 'Columns block "items" must be an array of up to 3 strings.' };
@@ -108,14 +125,14 @@ export function validateContentBlocks(
     }
 
     if (node.type === 'button') {
-      if (attrs?.label !== undefined && typeof attrs.label !== 'string') {
+      if (!isOptionalString(attrs?.label)) {
         return { valid: false, message: 'Button block "label" must be a string.' };
       }
-      if (attrs?.url !== undefined && (typeof attrs.url !== 'string' || !isSafeUrl(attrs.url))) {
+      if (!isUnset(attrs?.url) && (typeof attrs.url !== 'string' || !isSafeUrl(attrs.url))) {
         return { valid: false, message: 'Button block "url" must be a safe URL string.' };
       }
       if (
-        attrs?.style !== undefined &&
+        !isUnset(attrs?.style) &&
         attrs.style !== 'primary' &&
         attrs.style !== 'secondary' &&
         attrs.style !== 'outline'
@@ -124,11 +141,11 @@ export function validateContentBlocks(
       }
     }
 
-    if (node.content !== undefined) {
+    if (!isUnset(node.content)) {
       if (!Array.isArray(node.content)) {
         return { valid: false, message: `Block '${node.type}' content must be an array.` };
       }
-      const childResult = validateContentBlocks(node.content);
+      const childResult = validateLevel(node.content, depth + 1, seen);
       if (!childResult.valid) return childResult;
     }
   }
