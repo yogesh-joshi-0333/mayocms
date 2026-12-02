@@ -1047,7 +1047,11 @@ export function contentDynamicRouter(): Router {
    */
   router.get('/:postType/:id/translations', optionalAuth(), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    const translations = await getPostTranslations(db, String(req.params.id ?? ''));
+    const all = await getPostTranslations(db, String(req.params.id ?? ''));
+    const user = req.userSession?.user;
+    const privileged =
+      user?.roleId === 'super-admin' || user?.permissions.includes('posts:update') || user?.permissions.includes('posts:create');
+    const translations = privileged ? all : all.filter((t) => t.status === 'published' && t.visibility === 'public');
     res.status(200).json({
       success: true,
       data: { items: translations },
