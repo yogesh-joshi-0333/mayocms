@@ -18,6 +18,7 @@ const PluginsView = lazy(() => import('./views/PluginsView').then((m) => ({ defa
 const ThemesView = lazy(() => import('./views/ThemesView').then((m) => ({ default: m.ThemesView })));
 const TaxonomiesView = lazy(() => import('./views/TaxonomiesView').then((m) => ({ default: m.TaxonomiesView })));
 const CommentsView = lazy(() => import('./views/CommentsView').then((m) => ({ default: m.CommentsView })));
+const CustomiseView = lazy(() => import('./views/CustomiseView').then((m) => ({ default: m.CustomiseView })));
 const MenusView = lazy(() => import('./views/MenusView').then((m) => ({ default: m.MenusView })));
 const ToolsView = lazy(() => import('./views/ToolsView').then((m) => ({ default: m.ToolsView })));
 const WebhooksView = lazy(() => import('./views/WebhooksView').then((m) => ({ default: m.WebhooksView })));
@@ -209,6 +210,8 @@ export function AdminApp() {
         <TaxonomiesView taxonomySlug="post_tag" settings={settings} />
       ) : currentPath === '/admin/comments' ? (
         <CommentsView />
+      ) : currentPath === '/admin/customise' ? (
+        <CustomiseView settings={settings} onSettingsUpdated={handleSettingsUpdated} />
       ) : currentPath === '/admin/menus' ? (
         <MenusView settings={settings} />
       ) : currentPath === '/admin/webhooks' ? (

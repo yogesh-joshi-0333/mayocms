@@ -1,9 +1,11 @@
 ---
-import { applyThemeFilter } from 'mayocms/theme';
+import { applyThemeFilter, getSlot } from 'mayocms/theme';
 
 const wpFooterHtml = await applyThemeFilter('wp_footer', '', {
   path: Astro.url.pathname,
 });
+const slotBodyEndHtml = await getSlot('body:end', { path: Astro.url.pathname });
 ---
 
+{slotBodyEndHtml && <Fragment set:html={slotBodyEndHtml} />}
 {wpFooterHtml && <Fragment set:html={wpFooterHtml} />}

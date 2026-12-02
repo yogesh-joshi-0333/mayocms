@@ -48,6 +48,19 @@ const ctx = Object.freeze({
       process.send({ type: 'register_filter', name });
     },
   }),
+  site: Object.freeze({
+    // Needs `site:render`. handler(context) returns HTML for one public-site slot.
+    render: (slot, handler) => {
+      const name = 'site_slot:' + String(slot);
+      const list = filterHandlers.get(name) || [];
+      list.push(async (val, context) => {
+        const out = await handler(context);
+        return String(val || '') + (typeof out === 'string' ? out : '');
+      });
+      filterHandlers.set(name, list);
+      if (list.length === 1) process.send({ type: 'register_slot', slot: String(slot) });
+    },
+  }),
   createRouter: () => {
     const routes = [];
     const registerRoute = (method, path, handler) => {

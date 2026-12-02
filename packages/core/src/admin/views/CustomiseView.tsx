@@ -1,0 +1,304 @@
+import { brandStyle, SITE_PRESETS } from '../ui';
+import { ColorPalette } from '../components/ColorPalette';
+import { MediaLibraryModal } from '../components/MediaLibraryModal';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Image as ImageIcon, Loader2, RotateCcw, Send, SlidersHorizontal, X } from 'lucide-react';
+import type { SiteBrandingSettings } from '../types';
+
+interface Draft {
+  siteTitle: string;
+  siteTagline: string;
+  primaryColor: string;
+  logoUrl: string;
+  headerMenuId: string | null;
+}
+
+interface MenuSummary {
+  id: string;
+  name: string;
+  location: 'header' | 'footer' | 'none';
+}
+
+interface CustomiseViewProps {
+  settings: SiteBrandingSettings;
+  onSettingsUpdated: (next: SiteBrandingSettings) => void;
+}
+
+const inputClass = 'w-full px-3.5 py-2.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm';
+
+/**
+ * Live theme customiser: changes are stored as a server-side draft for this session only and the
+ * preview frame reloads with `?mayo_preview=1`. Nothing is public until Publish.
+ */
+export function CustomiseView({ settings, onSettingsUpdated }: CustomiseViewProps) {
+  const [menus, setMenus] = useState<MenuSummary[]>([]);
+  const [saved, setSaved] = useState<Draft | null>(null);
+  const [form, setForm] = useState<Draft | null>(null);
+  const [previewSrc, setPreviewSrc] = useState('/?mayo_preview=1');
+  const [busy, setBusy] = useState<'publish' | 'discard' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [pickLogo, setPickLogo] = useState(false);
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const pending = useRef<Promise<boolean> | null>(null);
+
+  const reloadPreview = useCallback(() => {
+    let path = '/';
+    try {
+      path = frameRef.current?.contentWindow?.location.pathname || '/';
+    } catch {
+      // keep '/'
+    }
+    setPreviewSrc(`${path}?mayo_preview=1&v=${Date.now()}`);
+  }, []);
+
+  useEffect(() => {
+    void (async () => {
+      const menusJson = (await (await fetch('/api/v1/menus')).json().catch(() => null)) as {
+        data?: { items: MenuSummary[] };
+      } | null;
+      const items = menusJson?.data?.items ?? [];
+      setMenus(items);
+      const current: Draft = {
+        siteTitle: settings.siteTitle,
+        siteTagline: settings.siteTagline,
+        primaryColor: settings.primaryColor,
+        logoUrl: settings.logoUrl,
+        headerMenuId: items.find((m) => m.location === 'header')?.id ?? null,
+      };
+      setSaved(current);
+      // Pick up an unpublished draft from earlier in this session.
+      const draftJson = (await (await fetch('/api/v1/customizer/draft')).json().catch(() => null)) as {
+        data?: { draft: Partial<Draft> | null };
+      } | null;
+      setForm({ ...current, ...(draftJson?.data?.draft ?? {}) });
+    })();
+    // Initial values only: later settings changes come from Publish here.
+  }, []);
+
+  const sendDraft = useCallback(
+    async (next: Draft): Promise<boolean> => {
+      const res = await fetch('/api/v1/customizer/draft', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(next),
+      });
+      const json = (await res.json().catch(() => null)) as { error?: { message: string } } | null;
+      if (!res.ok) {
+        setError(json?.error?.message ?? 'The preview could not be updated.');
+        return false;
+      }
+      setError(null);
+      reloadPreview();
+      return true;
+    },
+    [reloadPreview]
+  );
+
+  const update = (patch: Partial<Draft>) => {
+    if (!form) return;
+    const next = { ...form, ...patch };
+    setForm(next);
+    setNotice(null);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      pending.current = sendDraft(next);
+    }, 350);
+  };
+
+  const publish = async () => {
+    if (!form) return;
+    setBusy('publish');
+    setNotice(null);
+    window.clearTimeout(timer.current);
+    try {
+      if (!(await sendDraft(form))) return;
+      const res = await fetch('/api/v1/customizer/publish', { method: 'POST' });
+      const json = (await res.json().catch(() => null)) as { error?: { message: string } } | null;
+      if (!res.ok) throw new Error(json?.error?.message ?? 'Publishing failed.');
+      setSaved(form);
+      onSettingsUpdated({
+        ...settings,
+        siteTitle: form.siteTitle,
+        siteTagline: form.siteTagline,
+        primaryColor: form.primaryColor,
+        logoUrl: form.logoUrl,
+      });
+      setNotice('Published. Visitors now see these changes.');
+      reloadPreview();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Publishing failed.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const discard = async () => {
+    if (!saved) return;
+    setBusy('discard');
+    window.clearTimeout(timer.current);
+    await pending.current?.catch(() => false);
+    try {
+      await fetch('/api/v1/customizer/draft', { method: 'DELETE' });
+      setForm(saved);
+      setError(null);
+      setNotice('Changes discarded.');
+      reloadPreview();
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const dirty = Boolean(form && saved && JSON.stringify(form) !== JSON.stringify(saved));
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-slate-100 flex items-center gap-2">
+          <SlidersHorizontal className="w-6 h-6" aria-hidden="true" /> Customise
+        </h1>
+        <p className="text-sm text-slate-400 mt-1">
+          Try colours, logo, title and menu on your live site. Only you see the preview until you publish.
+        </p>
+      </div>
+
+      {error && <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">{error}</div>}
+      {notice && <div role="status" className="p-3.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">{notice}</div>}
+
+      {!form ? (
+        <Loader2 className="w-6 h-6 animate-spin text-slate-400" aria-label="Loading" />
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-[340px_1fr] gap-5 items-start">
+          <form
+            className="rounded-3xl glass p-5 space-y-5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void publish();
+            }}
+          >
+            <div>
+              <label htmlFor="customise-site-title" className="block text-sm font-medium text-slate-200 mb-1.5">Site title</label>
+              <input
+                id="customise-site-title"
+                type="text"
+                required
+                maxLength={100}
+                value={form.siteTitle}
+                onChange={(e) => update({ siteTitle: e.target.value })}
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label htmlFor="customise-tagline" className="block text-sm font-medium text-slate-200 mb-1.5">Tagline</label>
+              <input
+                id="customise-tagline"
+                type="text"
+                maxLength={200}
+                value={form.siteTagline}
+                onChange={(e) => update({ siteTagline: e.target.value })}
+                className={inputClass}
+              />
+            </div>
+            <ColorPalette
+              label="Site colour"
+              value={form.primaryColor}
+              presets={SITE_PRESETS}
+              onChange={(v) => update({ primaryColor: v })}
+              help="Accent colour of the public website."
+            />
+            <div>
+              <label htmlFor="customise-logo" className="block text-sm font-medium text-slate-200 mb-1.5">Logo</label>
+              <div className="flex flex-wrap items-center gap-2 mb-2">
+                <button
+                  type="button"
+                  onClick={() => setPickLogo(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-slate-900 border border-slate-700 text-slate-200 hover:bg-slate-800 text-xs font-medium"
+                >
+                  <ImageIcon className="w-3.5 h-3.5" aria-hidden="true" /> Choose or upload logo
+                </button>
+                {form.logoUrl && (
+                  <>
+                    <img src={form.logoUrl} alt="Logo preview" className="h-8 w-8 rounded object-cover border border-slate-700" />
+                    <button
+                      type="button"
+                      onClick={() => update({ logoUrl: '' })}
+                      aria-label="Remove logo"
+                      className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+                    >
+                      <X className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                  </>
+                )}
+              </div>
+              <input
+                id="customise-logo"
+                type="text"
+                maxLength={500}
+                value={form.logoUrl}
+                onChange={(e) => update({ logoUrl: e.target.value })}
+                placeholder="Or paste a logo URL"
+                className={inputClass}
+              />
+            </div>
+            {menus.length > 0 && (
+              <div>
+                <label htmlFor="customise-header-menu" className="block text-sm font-medium text-slate-200 mb-1.5">Header menu</label>
+                <select
+                  id="customise-header-menu"
+                  value={form.headerMenuId ?? ''}
+                  onChange={(e) => update({ headerMenuId: e.target.value || null })}
+                  className={inputClass}
+                >
+                  <option value="">Default (home and post type archives)</option>
+                  {menus.map((m) => (
+                    <option key={m.id} value={m.id}>{m.name}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="submit"
+                disabled={busy !== null || !dirty}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-semibold disabled:opacity-50"
+                style={brandStyle(settings.adminColor)}
+              >
+                {busy === 'publish' ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Send className="w-4 h-4" aria-hidden="true" />}
+                Publish
+              </button>
+              <button
+                type="button"
+                disabled={busy !== null || !dirty}
+                onClick={() => void discard()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-semibold bg-slate-800 text-slate-100 disabled:opacity-50"
+              >
+                <RotateCcw className="w-4 h-4" aria-hidden="true" /> Discard
+              </button>
+              <span className="text-xs text-slate-400" aria-live="polite">{dirty ? 'Unpublished changes' : 'No changes'}</span>
+            </div>
+          </form>
+
+          <div className="rounded-3xl glass-strong p-2 overflow-hidden">
+            <iframe
+              ref={frameRef}
+              src={previewSrc}
+              title="Site preview with your unpublished changes"
+              className="w-full h-[75vh] rounded-2xl bg-white"
+            />
+          </div>
+        </div>
+      )}
+
+      <MediaLibraryModal
+        open={pickLogo}
+        settings={settings}
+        onClose={() => setPickLogo(false)}
+        onSelect={(asset) => {
+          update({ logoUrl: asset.url });
+          setPickLogo(false);
+        }}
+      />
+    </div>
+  );
+}

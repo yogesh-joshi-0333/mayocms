@@ -993,6 +993,23 @@ PRs #22 and #24–#31 were merged overnight while the planned reviews were cut o
 
 ---
 
+## 2026-12-02 — branch `feat/admin-c17-g14` (live theme customiser C17, public-site plugin slots G14)
+
+### What was done
+- **C17 customiser:** new Admin → Customise screen (`/admin/customise`, nav item under Themes, needs `settings:manage`): site title, tagline, site colour, logo (media picker or URL) and header menu on the left, live site in an iframe on the right. Every change is saved as a draft in server memory for **this admin session only** (`PUT/GET/DELETE /api/v1/customizer/draft`, `POST /api/v1/customizer/publish`, `routes/customizer.ts`), and the iframe reloads with `?mayo_preview=1`. A middleware in `app.ts` applies the draft (AsyncLocalStorage on `globalThis`, `services/themes/customizer-preview.ts`) only when the request's session owns it and has `settings:manage`; every `?mayo_preview` response is `private, no-store` + `noindex` and the page cache already skips it. For authorised preview requests only, `frame-ancestors 'none'` becomes `'self'` so the admin can frame it; all other pages keep `'none'`. `getPublicSiteSettings()`/`getPublicNavigation('header')` overlay the draft, so the default theme, HTML-template themes and Astro themes (via `getSite`/`getMenu`) all update. Publish writes `site_title`, `site_tagline`, `primary_color`, `logo_url` and moves the chosen menu to the header location; Discard drops the draft. No migration.
+- **G14 public-site slots:** new permission `site:render` (admin consent like the others) and `ctx.site.render(slot, handler)` in the sandbox runner. Slots `head`, `body:start`, `body:end`, `post:after-content` (`services/plugins/site-slots.ts`). Each plugin's output is sanitised separately on the host: `head` keeps only `<meta name|property content>` (new `sanitizeHeadHtml`), other slots use the existing `sanitizePluginHtml` allowlist. Rendered in the default theme (`ThemeLayout`, single post and page templates), HTML-template themes (injected into the page), `<MayoHead />`/`<MayoFooter />`, and exposed as `getSlot(name, context)` in `mayocms/theme`. Plugins get `{ slot, path, post?: { id, type, slug, title } }`, never the body; `post:after-content` is skipped for locked members-only posts. Same 1 s timeout/failure counter/crash backoff as other hooks. Plugin toggle now clears the page cache (activation never showed up on cached pages before).
+- Docs: `extension-api.md` §1.3, §1.4, new §1.7, §2.4 (`getSlot`, customiser preview); `plugin-api.ts` types (`MayoSiteSlot`, `MayoSlotContext`, `ctx.site`); CHANGELOG; master plan C17 ✅, G14 ✅.
+
+### Verified by
+- New tests: `tests/integration/customizer-preview.test.ts` (draft shown only to the owning admin session with `?mayo_preview`; not to anonymous visitors, another session of the same admin or an editor; `no-store`, never page-cached; HTML-template theme; discard keeps settings; publish persists settings + header menu), `tests/integration/plugin-site-slots.test.ts` (unapproved `site:render` → activation refused, nothing rendered; approved plugin renders in all four slots of the default theme and HTML themes; scripts/handlers/`http-equiv` stripped; locked members post gets no after-content; `getSlot()`; throwing and hanging plugin → page still 200, failure counted), `tests/unit/html-sanitizer.test.ts` (`sanitizeHeadHtml`). The HTML-theme preview test fails with the draft overlay removed.
+- `rm -rf packages/core/dist && npm run build`, lint 0 errors (8 old warnings), typecheck 0 errors, `npm test` **103 files / 274 tests passed** (1 file / 2 tests skipped: PostgreSQL, CI only).
+
+### Open
+- Links clicked inside the customiser preview frame go to the live page (no `mayo_preview` on them); the frame reloads on the next change.
+- HTML-template themes have no `{{logoUrl}}` placeholder, so the logo control only shows in themes that render the logo (default, Astro via `getSite`).
+- Plugin slots cannot load plugin-shipped scripts or stylesheets (plugin static files aren't served yet); output is limited to the sanitiser allowlist.
+- Existing `wp_head`/`wp_footer` filter output is not sanitised by `applyThemeFilter` even though §1.6 says it is. Not changed here; it needs its own fix.
+
 ## 2026-12-02 — branch `feat/multi-instance-b10` (B10 multi-server safety, G8 revisit)
 
 ### What was done
