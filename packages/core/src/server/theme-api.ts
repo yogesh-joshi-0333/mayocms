@@ -20,10 +20,16 @@ import { getFormByIdOrSlug } from '../plugins/form-builder/form-service.js';
 import { blocksToHtml, type TipTapNode } from './services/content/tiptap-html.js';
 import { sanitizePluginHtml } from './services/content/html-sanitizer.js';
 import { pluginEngine } from './services/plugins/plugin-engine.js';
-import { resolveRoute, type ThemeRoute } from './services/themes/route-resolver.js';
+import {
+  isMemberViewer,
+  lockForViewer,
+  resolveRoute,
+  type ThemeRoute,
+  type ThemeViewer,
+} from './services/themes/route-resolver.js';
 import type { TemplateRouteKind } from './services/themes/template-hierarchy.js';
 
-export type { ThemeRoute, TemplateRouteKind };
+export type { ThemeRoute, TemplateRouteKind, ThemeViewer };
 
 export interface ThemeSite {
   title: string;
@@ -50,6 +56,9 @@ export interface ThemePost {
   seoTitle: string | null;
   seoDescription: string | null;
   fields: Record<string, unknown>;
+  visibility: 'public' | 'members';
+  /** True when the post is members-only and the viewer is not signed in: `html` is '' and `fields` is {}. */
+  locked: boolean;
 }
 
 export type ThemeComment = PublicCommentDTO;
@@ -59,6 +68,8 @@ export interface GetPostsQuery {
   limit?: number;
   offset?: number;
   term?: { taxonomy: 'category' | 'post_tag'; slug: string };
+  /** Defaults to an anonymous viewer: members-only posts come back locked. */
+  viewer?: ThemeViewer;
 }
 
 function clampLimit(limit?: number, fallback = 20): number {
@@ -71,8 +82,12 @@ function clampOffset(offset?: number): number {
   return Math.max(n, 0);
 }
 
-async function toThemePost(dto: PublicPostDTO): Promise<ThemePost> {
-  const filtered = await pluginEngine.filters.apply('the_content', dto.contentBlocks, { post: dto });
+async function toThemePost(source: PublicPostDTO, isMember: boolean): Promise<ThemePost> {
+  const dto = lockForViewer(source, isMember);
+  const locked = dto.locked === true;
+  const filtered = locked
+    ? ''
+    : await pluginEngine.filters.apply('the_content', dto.contentBlocks, { post: dto });
   const rawHtml =
     typeof filtered === 'string'
       ? filtered
@@ -92,6 +107,8 @@ async function toThemePost(dto: PublicPostDTO): Promise<ThemePost> {
     seoTitle: dto.seoTitle,
     seoDescription: dto.seoDescription,
     fields: dto.customFields,
+    visibility: dto.visibility ?? 'public',
+    locked,
   };
 }
 
@@ -118,26 +135,29 @@ export async function getMenu(location: 'header' | 'footer' = 'header'): Promise
 export async function getPosts(q?: GetPostsQuery): Promise<ThemePost[]> {
   const limit = clampLimit(q?.limit, 20);
   const offset = clampOffset(q?.offset);
+  const member = await isMemberViewer(q?.viewer);
+  const convert = (dto: PublicPostDTO) => toThemePost(dto, member);
 
   if (q?.term) {
     const res = await getPublishedPostsByTerm(q.term.taxonomy, q.term.slug);
     const items = q.type ? res.items.filter((item) => item.postTypeSlug === q.type) : res.items;
-    return Promise.all(items.slice(offset, offset + limit).map(toThemePost));
+    return Promise.all(items.slice(offset, offset + limit).map(convert));
   }
 
   const items = await getPublishedPosts(q?.type, offset + limit);
-  return Promise.all(items.slice(offset, offset + limit).map(toThemePost));
+  return Promise.all(items.slice(offset, offset + limit).map(convert));
 }
 
-export async function getPost(type: string, slug: string): Promise<ThemePost | null> {
+export async function getPost(type: string, slug: string, viewer?: ThemeViewer): Promise<ThemePost | null> {
   const dto = await getPublishedPostBySlug(type, slug);
-  return dto ? toThemePost(dto) : null;
+  return dto ? toThemePost(dto, await isMemberViewer(viewer)) : null;
 }
 
-export async function search(query: string, limit?: number): Promise<ThemePost[]> {
+export async function search(query: string, limit?: number, viewer?: ThemeViewer): Promise<ThemePost[]> {
   const capped = clampLimit(limit, 20);
   const items = await searchPublishedPosts(query);
-  return Promise.all(items.slice(0, capped).map(toThemePost));
+  const member = await isMemberViewer(viewer);
+  return Promise.all(items.slice(0, capped).map((dto) => toThemePost(dto, member)));
 }
 
 export async function getComments(postId: string): Promise<ThemeComment[]> {

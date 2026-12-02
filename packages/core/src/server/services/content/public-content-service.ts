@@ -91,6 +91,8 @@ export interface PublicPostDTO {
   seoDescription: string | null;
   ogImage?: string | null;
   visibility?: 'public' | 'members';
+  /** Set by theme routing: true when a members-only body/fields were stripped for this viewer. */
+  locked?: boolean;
   featuredImageUrl?: string | null;
   customFields: Record<string, unknown>;
 }

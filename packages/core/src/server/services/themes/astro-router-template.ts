@@ -32,9 +32,14 @@ function getCandidates(kind: string, slugOrType?: string): string[] {
   }
 }
 
-const route = await resolveRoute(Astro.url);
+// Members-only posts come back locked (no body, no fields) unless the cookie holds a valid session.
+const route = await resolveRoute(Astro.url, { cookie: Astro.request.headers.get('cookie') });
 const site = await getSite();
 Astro.response.status = route.status;
+if (route.post?.visibility === 'members') {
+  Astro.response.headers.set('Cache-Control', 'private, no-store');
+}
+const isMembersLocked = route.post?.locked === true;
 
 const templateModules = import.meta.glob('../templates/*.astro');
 const candidates = [...getCandidates(route.kind, route.slugOrType), 'index'];
@@ -96,9 +101,9 @@ const fallbackSettings = {
   ) : route.kind === 'search' ? (
     <SearchTemplate query={route.query ?? ''} items={route.posts ?? []} settings={fallbackSettings} />
   ) : route.kind === 'page' && route.post ? (
-    <PageTemplate page={route.post} settings={fallbackSettings} isMembersLocked={false} />
+    <PageTemplate page={route.post} settings={fallbackSettings} isMembersLocked={isMembersLocked} />
   ) : route.kind === 'single' && route.post ? (
-    <SinglePostTemplate post={route.post} settings={fallbackSettings} isMembersLocked={false} />
+    <SinglePostTemplate post={route.post} settings={fallbackSettings} isMembersLocked={isMembersLocked} />
   ) : route.archive ? (
     <ArchiveTemplate archive={route.archive} items={route.posts ?? []} settings={fallbackSettings} />
   ) : (
