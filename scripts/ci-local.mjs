@@ -1,0 +1,44 @@
+#!/usr/bin/env node
+// Runs the same checks as .github/workflows/ci.yml on this machine, for when GitHub Actions is unavailable.
+// The PostgreSQL suite runs only when CI_POSTGRES_URL points at an empty PostgreSQL database.
+import { spawnSync } from 'node:child_process';
+import { rmSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+
+const steps = [
+  ['lint', npm, ['run', 'lint']],
+  ['build', npm, ['run', 'build'], () => rmSync(join(root, 'packages', 'core', 'dist'), { recursive: true, force: true })],
+  ['typecheck', npm, ['run', 'typecheck']],
+  ['test', npm, ['test']],
+  ['coverage', npm, ['run', 'test:coverage']],
+  ['install (create-mayo)', process.execPath, [join('scripts', 'e2e-install.mjs')]],
+  ['audit', npm, ['audit', '--omit=dev', '--audit-level=high']],
+];
+
+const pgUrl = process.env.CI_POSTGRES_URL;
+if (pgUrl?.startsWith('postgres')) {
+  steps.push([
+    'postgres',
+    npm,
+    ['test', '--workspace=packages/core', '--', 'tests/integration/postgres-smoke.test.ts'],
+    () => Object.assign(process.env, { DATABASE_CLIENT: 'postgres', DATABASE_URL: pgUrl, MAYO_EXPERIMENTAL_POSTGRES: '1' }),
+  ]);
+}
+
+const results = [];
+for (const [name, cmd, args, before] of steps) {
+  console.log(`\n=== ${name} ===`);
+  before?.();
+  const r = spawnSync(cmd, args, { cwd: root, stdio: 'inherit', shell: process.platform === 'win32' });
+  results.push([name, r.status === 0]);
+  if (r.status !== 0) break;
+}
+
+console.log('\n=== summary ===');
+for (const [name, ok] of results) console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`);
+if (!pgUrl) console.log('SKIP  postgres (set CI_POSTGRES_URL=postgres://... to an empty database to run it)');
+process.exit(results.every(([, ok]) => ok) && results.length === steps.length ? 0 : 1);

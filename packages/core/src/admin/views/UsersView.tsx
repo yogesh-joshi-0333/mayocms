@@ -612,6 +612,8 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                   rp: { name: string; id: string };
                   user: { id: string; name: string; displayName: string };
                   pubKeyCredParams: PublicKeyCredentialParameters[];
+                  authenticatorSelection: AuthenticatorSelectionCriteria;
+                  attestation: AttestationConveyancePreference;
                   timeout: number;
                 };
               };
@@ -627,24 +629,23 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                     displayName: optJson.data.user.displayName,
                   },
                   pubKeyCredParams: optJson.data.pubKeyCredParams,
+                  authenticatorSelection: optJson.data.authenticatorSelection,
+                  attestation: optJson.data.attestation,
                   timeout: optJson.data.timeout,
                 },
               })) as PublicKeyCredential | null;
 
               if (!cred) throw new Error('Passkey creation was cancelled.');
+              // The server verifies the raw attestation and extracts the key itself.
               const resp = cred.response as AuthenticatorAttestationResponse;
-              const spki = resp.getPublicKey?.();
-              if (!spki) throw new Error('Browser did not return SPKI public key.');
 
               const verifyRes = await fetch('/api/v1/auth/passkeys/register/verify', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                   name: passkeyName.trim(),
-                  credentialId: cred.id,
-                  publicKeySpki: toBase64Url(spki),
-                  algorithm: resp.getPublicKeyAlgorithm?.() ?? -7,
-                  challenge: optJson.data.challenge,
+                  clientDataJSON: toBase64Url(resp.clientDataJSON),
+                  attestationObject: toBase64Url(resp.attestationObject),
                 }),
               });
               if (!verifyRes.ok) throw new Error('Failed to register passkey.');

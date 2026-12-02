@@ -5,6 +5,7 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 ## [Unreleased]
 
 ### Added
+- `npm run ci:local`: runs the full CI check list (optionally PostgreSQL via `CI_POSTGRES_URL`) on your own machine
 - `mayocms` core package and `create-mayo` zero-dependency site scaffolder (`npm create mayo@latest`)
 - Express 5 + Astro 7 SSR + React admin dashboard + SQLite (`better-sqlite3` + Drizzle ORM)
 - Visual setup wizard (`/setup`) with Argon2id hashing and automatic migrations (`mayo start`)
@@ -21,3 +22,5 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - Developer MVC in the site folder: `routes.ts`, `controllers/`, `middleware/` (built-in `auth`, `member`, `role:<role>`, `rateLimit`), `views/` (see docs/developer-guide.md)
 - `make:controller`, `make:middleware`, `make:view`, `make:migration`; `db:migrate` also runs the site's `migrations/*.sql`
 - `db:switch` copies a site between SQLite and PostgreSQL (experimental) and updates `.env`
+- Live theme customiser (Admin → Customise): preview site title, tagline, colour, logo and header menu before publishing
+- Extension API: `site:render` permission and `ctx.site.render(slot, fn)` public-site slots (`head`, `body:start`, `body:end`, `post:after-content`); `getSlot()` in `mayocms/theme`

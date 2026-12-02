@@ -10,6 +10,7 @@ import { isAbsolute, join, resolve } from 'node:path';
 import dotenv from 'dotenv';
 import { z } from 'zod';
 import { getSiteDir } from './paths.js';
+import { parseMarketplaceKeys } from '../services/marketplace/package-signing.js';
 
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
@@ -29,6 +30,15 @@ const EnvSchema = z.object({
   S3_SECRET_ACCESS_KEY: z.string().trim().default(''),
   S3_PUBLIC_URL: z.string().trim().default(''),
   MARKETPLACE_URL: z.string().trim().default('https://mayo.devyogesh.com/api/marketplace/catalog.json'),
+  // Trusted marketplace publisher keys: "keyId:base64,..." (Ed25519, raw 32 bytes or SPKI).
+  // When set, marketplace installs must carry a valid signature from one of these keys.
+  MAYO_MARKETPLACE_KEYS: z.string().trim().default('').superRefine((raw, ctx) => {
+    try {
+      parseMarketplaceKeys(raw);
+    } catch (err) {
+      ctx.addIssue({ code: 'custom', message: (err as Error).message });
+    }
+  }),
   MAX_UPLOAD_SIZE_MB: z.coerce.number().int().min(1).max(100).default(10),
   SESSION_COOKIE_NAME: z.string().trim().min(1).default('mayo_session'),
   SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(7),
@@ -40,6 +50,10 @@ const EnvSchema = z.object({
   // Reverse proxy support: "" (off), "true", a hop count like "1", or an IP/CIDR list.
   // Without it, behind nginx/Caddy every visitor appears as the proxy's IP.
   TRUST_PROXY: z.string().trim().default(''),
+  // "db" when several Mayo servers share one database: rate limits, login challenges, the
+  // page-cache version and the background-work lease live in the database. "memory" (default)
+  // keeps them in this process, which is faster for a single server.
+  MAYO_SHARED_STATE: z.enum(['memory', 'db']).default('memory'),
   LOG_LEVEL: z
     .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
     .optional(),

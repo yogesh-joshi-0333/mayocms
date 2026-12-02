@@ -64,6 +64,7 @@ export interface InstalledTheme {
 
 import { ThemeError } from './theme-error.js';
 import { isMemberViewer } from './route-resolver.js';
+import { renderSlot } from '../plugins/site-slots.js';
 export { ThemeError };
 
 export function getThemesRootDir(baseDir: string = getSiteDir()): string {
@@ -673,7 +674,8 @@ export async function handleCustomThemeRequest(
         return `<article>${title}<p>${escapeHtml(post.excerpt ?? '')}</p><p><a href="${escapeHtml(signIn)}">Sign in to read</a></p></article>`;
       }
     }
-    return `<article>${title}${blocksToHtml(post.contentBlocks as TipTapNode[])}</article>`;
+    const after = await renderSlot('post:after-content', { path: req.path, post });
+    return `<article>${title}${blocksToHtml(post.contentBlocks as TipTapNode[])}</article>${after}`;
   };
 
   const segments = req.path.split('/').filter(Boolean);
@@ -733,7 +735,10 @@ export async function handleCustomThemeRequest(
   }
 
   const rawTpl = readFileSync(tplPath, 'utf8');
-  const html = renderTemplateTokens(rawTpl, {
+  const [slotHead, slotBodyStart, slotBodyEnd] = await Promise.all(
+    (['head', 'body:start', 'body:end'] as const).map((slot) => renderSlot(slot, { path: req.path }))
+  );
+  const html = injectSlots(renderTemplateTokens(rawTpl, {
     siteTitle: escapeHtml(site.siteTitle),
     siteTagline: escapeHtml(site.siteTagline),
     brandName: escapeHtml(site.brandName),
@@ -741,7 +746,17 @@ export async function handleCustomThemeRequest(
     pageTitle: escapeHtml(pageTitle),
     navigation: navHtml,
     content: contentHtml,
-  });
+  }), slotHead, slotBodyStart, slotBodyEnd);
 
   res.status(200).type('text/html; charset=utf-8').send(html);
+}
+
+// Function replacers: slot HTML may contain `$&`-style patterns.
+/** Places plugin slot HTML (already sanitised) into an HTML-template theme page. */
+function injectSlots(html: string, head: string, bodyStart: string, bodyEnd: string): string {
+  let out = html;
+  if (head) out = out.includes('</head>') ? out.replace('</head>', () => `${head}</head>`) : out;
+  if (bodyStart) out = out.replace(/<body\b[^>]*>/i, (tag) => `${tag}${bodyStart}`);
+  if (bodyEnd) out = out.includes('</body>') ? out.replace('</body>', () => `${bodyEnd}</body>`) : out + bodyEnd;
+  return out;
 }

@@ -50,6 +50,7 @@ my-plugin/
 | `rest:register` | `ctx.createRouter()` + `ctx.mountApiRouter()` |
 | `http:fetch:<host>` | `ctx.http.fetch(url)` to exactly that host (HTTPS only; private/loopback IPs blocked; no cross-host redirects) |
 | `admin:page` | Add an admin page |
+| `site:render` | `ctx.site.render(slot, fn)`: add sanitised HTML to public pages (see 1.7) |
 
 ### 1.4 Runtime and `ctx`
 
@@ -84,6 +85,7 @@ module.exports = {
 | `options.readCore(key)` | Promise | `options:read:<key>` |
 | `storage.get(key)`, `storage.set(key, value)` | Promise | `storage` |
 | `http.fetch(url)` | Promise `{ status, body }` | `http:fetch:<host>` |
+| `site.render(slot, fn)` | — | `site:render` |
 
 Limits: 5 s to start, 1 s per hook/filter/route call (the process is killed on timeout), 64 MB heap, crash backoff and auto-restart.
 
@@ -113,6 +115,28 @@ Limits: 5 s to start, 1 s per hook/filter/route call (the process is killed on t
 | `the_content` | HTML string | Result is sanitised (allowlist) |
 | `the_excerpt` | string | |
 | `wp_head`, `wp_footer` | HTML string | Result is sanitised; no inline scripts (CSP `script-src 'self'`) |
+
+### 1.7 Public-site slots (`site:render`)
+
+A plugin with the approved `site:render` permission can add output to public pages:
+
+```js
+ctx.site.render('post:after-content', (context) => `<p>Thanks for reading ${context.post.title}</p>`);
+ctx.site.render('head', () => '<meta name="example-verification" content="abc123">');
+```
+
+| Slot | Where | Allowed output |
+|---|---|---|
+| `head` | end of `<head>` | only `<meta name="…" content="…">` / `<meta property="…" content="…">` (no `http-equiv`, scripts, styles or links) |
+| `body:start` | first thing in `<body>` | the `the_content` allowlist: `p`, `a[href]`, `strong`, `em`, `code`, `ul`, `ol`, `li`, `br`, `span[class]`, `h1`–`h6`, `blockquote`, `pre`, `s` |
+| `body:end` | last thing in `<body>` | same allowlist |
+| `post:after-content` | after the body of a single post or page | same allowlist |
+
+- **Handler:** `(context: { slot, path, post? }) => string | Promise<string>`. `post` is `{ id, type, slug, title }` on single posts/pages; plugins never receive the body. For a members-only post the visitor cannot read, `post:after-content` is not called.
+- **Sanitising:** each plugin's output is sanitised on its own on the server, then joined in activation order. Scripts, event handlers, `style`, `iframe`, `img`, `form` etc. are removed (CSP stays `script-src 'self'`).
+- **Failures:** the same rules as other hooks: 1 s per call (the process is killed and the failure counted), a thrown error is logged and skipped, crash backoff and auto-deactivation after 3 crashes in 60 s. The page always renders.
+- **Where it renders:** the default theme, HTML-template themes (injected before `</head>`, after `<body…>`, before `</body>`, and after the post article) and Astro themes through `getSlot()` (2.4); `<MayoHead />` renders `head` and `<MayoFooter />` renders `body:end` for you.
+- Activating or deactivating a plugin clears the page cache.
 
 ---
 
@@ -176,7 +200,9 @@ my-theme/
 
 All functions are read-only and return published content only (or a valid signed draft preview via `resolveRoute`).
 
-**Members-only content.** Functions that return posts take an optional last argument `viewer: ThemeViewer = { cookie?: string | null; isMember?: boolean }`. Without a viewer the visitor is treated as anonymous. Pass the request cookie so signed-in members see members-only posts: `getPost(type, slug, { cookie: Astro.request.headers.get('cookie') })`. Every `ThemePost` has `visibility: 'public' | 'members'` and `locked: boolean`; a locked post has `html: ''` and `fields: {}` (the excerpt stays), so show the excerpt and a "Sign in to read" link to `/login?next=…`. The generated router passes the cookie for you and sends `Cache-Control: private, no-store` for members-only pages; a custom `pages/[...slug].astro` must do the same. Shipped Astro components: `<MayoHead />` (`mayocms/theme/components/MayoHead.astro`) and `<MayoFooter />` (`mayocms/theme/components/MayoFooter.astro`).
+**Members-only content.** Functions that return posts take an optional last argument `viewer: ThemeViewer = { cookie?: string | null; isMember?: boolean }`. Without a viewer the visitor is treated as anonymous. Pass the request cookie so signed-in members see members-only posts: `getPost(type, slug, { cookie: Astro.request.headers.get('cookie') })`. Every `ThemePost` has `visibility: 'public' | 'members'` and `locked: boolean`; a locked post has `html: ''` and `fields: {}` (the excerpt stays), so show the excerpt and a "Sign in to read" link to `/login?next=…`. The generated router passes the cookie for you and sends `Cache-Control: private, no-store` for members-only pages; a custom `pages/[...slug].astro` must do the same. Shipped Astro components: `<MayoHead />` (`mayocms/theme/components/MayoHead.astro`, includes the `head` plugin slot) and `<MayoFooter />` (`mayocms/theme/components/MayoFooter.astro`, includes the `body:end` plugin slot).
+
+**Customiser preview.** Admin → Customise previews unsaved site title, tagline, colour, logo and header menu by loading the site with `?mayo_preview=1`. For that admin's request only, `getSite()` and `getMenu('header')` return the draft values; themes that read these through the API update in the preview with no extra work.
 
 | Export | Signature / Purpose | Example (from starter) |
 |---|---|---|
@@ -188,6 +214,7 @@ All functions are read-only and return published content only (or a valid signed
 | `getComments` | `(postId: string) => Promise<ThemeComment[]>` | `const comments = await getComments(post.id);` |
 | `resolveRoute` | `(url: URL, viewer?: ThemeViewer) => Promise<ThemeRoute>` (locked posts come back with `contentBlocks: []`, `customFields: {}`, `locked: true`) | `const route = await resolveRoute(Astro.url);` |
 | `renderContent` | `(post: ThemePost) => string` (sanitised HTML + `the_content` filter) | `<div class="prose" set:html={renderContent(post)} />` |
+| `getSlot` | `(name: 'head' \| 'body:start' \| 'body:end' \| 'post:after-content', context?: { path?: string; post?: ThemePost }) => Promise<string>` (sanitised plugin output, see 1.7; `''` for a locked post's `post:after-content`) | `<Fragment set:html={await getSlot('post:after-content', { path: Astro.url.pathname, post })} />` |
 
 ### 2.5 Develop and ship
 
@@ -207,3 +234,34 @@ All functions are read-only and return published content only (or a valid signed
 | MCP | `/api/v1/mcp` | App password; tools respect the user's permissions |
 
 Errors always use `{ "success": false, "error": { "code", "message", "httpStatus" } }` on `/api/v1` and `{ "code", "message", "data": { "status" } }` on `/wp-json`.
+
+---
+
+## 4. Marketplace packages
+
+The admin Marketplace (`/api/v1/marketplace/*`, needs `plugins:manage`) reads a JSON catalog from `MARKETPLACE_URL`:
+
+```json
+{ "items": [ {
+  "slug": "my-plugin", "kind": "plugin", "name": "My Plugin", "version": "1.2.0",
+  "downloadUrl": "https://example.com/my-plugin-1.2.0.zip",
+  "sha256": "<hex SHA-256 of the ZIP>",
+  "signature": "<base64 Ed25519 signature over the raw ZIP bytes>",
+  "publisherKeyId": "acme-2026",
+  "permissions": ["hooks:wp_head"]
+} ] }
+```
+
+- **Signature format:** pure Ed25519 (RFC 8032) over the **raw bytes of the ZIP file** exactly as served from `downloadUrl`, base64-encoded (64 bytes). `publisherKeyId` names the key that signed it.
+- **Trusted keys:** `MAYO_MARKETPLACE_KEYS` = comma-separated `keyId:base64PublicKey` entries (the 32-byte raw Ed25519 public key, or its SPKI DER encoding). Mayo also has a built-in list (`BUILT_IN_MARKETPLACE_KEYS`, currently empty). A malformed value stops the server at startup.
+- **When trusted keys exist,** every marketplace install must have a `signature` from one of them; otherwise it fails with `SIGNATURE_REQUIRED`, `UNTRUSTED_PUBLISHER` or `INVALID_SIGNATURE`. `sha256`, when present, is checked as well (`CHECKSUM_MISMATCH`).
+- **When none are configured,** installs stay hash-only (as before) and the install result has `signedBy: null`; the admin shows the package as **Unsigned**. With a verified signature, `signedBy` is the key id.
+- The catalog response adds `signedBy` per item: the trusted key id the item claims, or `null`. The signature itself is checked on install.
+- The signature covers the package bytes only, not the catalog entry, so a compromised catalog could still offer an **older** package signed by the same publisher. ZIP uploads in Admin → Plugins/Themes are not affected by this setting.
+
+Publisher tools:
+
+```bash
+npm run cli -- marketplace:keygen [keyId]                    # prints the MAYO_MARKETPLACE_KEYS entry and a PKCS#8 PEM private key
+npm run cli -- marketplace:sign <file.zip> --key <key.pem>   # prints sha256 and signature for the catalog entry
+```

@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { fork, type ChildProcess } from 'node:child_process';
 import { Router, type Request, type Response } from 'express';
 import { PACKAGE_DIR } from '../../config/paths.js';
+import { isSiteSlot, sanitizeSlotHtml, slotFilterName } from '../plugins/site-slots.js';
 
 export interface SecurityFinding {
   file: string;
@@ -307,6 +308,28 @@ export async function activatePluginInWorkerSandbox(
             name,
             async (value: unknown, context?: unknown) => {
               return await callChild({ type: 'apply_filter', name, value, context });
+            },
+            10,
+            pluginSlug
+          );
+        } else if (msg.type === 'register_slot' && !isRestart) {
+          const slot = msg.slot;
+          if (!grantedSet.has('site:render') || !isSiteSlot(slot)) {
+            if (!settled) {
+              settled = true;
+              clearTimeout(initTimer);
+              if (!child.killed) child.kill('SIGKILL');
+              rejectReady(isSiteSlot(slot) ? denyPerm('site:render') : new Error(`Unknown site slot "${String(slot)}".`));
+            }
+            return;
+          }
+          const name = slotFilterName(slot);
+          filters.on(
+            name,
+            async (value: unknown, context?: unknown) => {
+              // Sanitised per plugin, then appended to what earlier plugins rendered.
+              const out = await callChild({ type: 'apply_filter', name, value: '', context });
+              return String(value ?? '') + sanitizeSlotHtml(slot, out);
             },
             10,
             pluginSlug

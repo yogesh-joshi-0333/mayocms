@@ -14,6 +14,7 @@ import { backgroundJobs } from '../../db/schema.js';
 import { getSiteDir } from '../../config/paths.js';
 import { createLogger } from '../../logger.js';
 import { scheduleNextPublishJob } from '../content/scheduler.js';
+import { getSharedState, holdsSingletonLease } from '../shared/shared-state.js';
 
 const jobLogger = createLogger();
 
@@ -235,10 +236,16 @@ export async function pruneCompletedJobs(db: MayoDB, olderThanIso: string): Prom
     .where(and(eq(backgroundJobs.status, 'completed'), lt(backgroundJobs.completedAt, olderThanIso))));
 }
 
-async function runWorkerCycle(db: MayoDB, prune: boolean): Promise<void> {
-  // Re-seed the recurring publish job if it was lost (e.g. it went dead before this fix).
-  await scheduleNextPublishJob(db);
-  if (prune) await pruneCompletedJobs(db, new Date(Date.now() - KEEP_COMPLETED_MS).toISOString());
+/** Every server drains the queue (claims are atomic); only the lease holder does the singleton chores. */
+export async function runWorkerCycle(db: MayoDB, prune: boolean): Promise<void> {
+  if (await holdsSingletonLease()) {
+    // Re-seed the recurring publish job if it was lost (e.g. it went dead before this fix).
+    await scheduleNextPublishJob(db);
+    if (prune) {
+      await pruneCompletedJobs(db, new Date(Date.now() - KEEP_COMPLETED_MS).toISOString());
+      await getSharedState().cleanup();
+    }
+  }
   await drainJobQueue(db);
 }
 

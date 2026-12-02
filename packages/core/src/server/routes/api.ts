@@ -11,6 +11,7 @@ import { getHealthReport } from '../services/system/system-info.js';
 import { authRouter } from './auth.js';
 import { commentsRouter } from './comments.js';
 import { contentDynamicRouter } from './content-dynamic.js';
+import { customizerRouter } from './customizer.js';
 import { mcpRouter } from './mcp.js';
 import { marketplaceRouter } from './marketplace.js';
 import { mediaRouter } from './media.js';
@@ -56,6 +57,7 @@ export function apiRouter(): Router {
   router.use('/taxonomies', taxonomiesRouter());
   router.use('/comments', commentsRouter());
   router.use('/menus', menusRouter());
+  router.use('/customizer', customizerRouter());
   router.use('/redirects', redirectsRouter());
   router.use('/tools', toolsRouter());
   router.use('/webhooks', webhooksRouter());

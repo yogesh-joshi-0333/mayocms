@@ -165,6 +165,7 @@ const PG_SCHEMA_MAP = {
   passwordResetTokens: pgSchema.pgPasswordResetTokens,
   userTotp: pgSchema.pgUserTotp,
   redirects: pgSchema.pgRedirects,
+  sharedState: pgSchema.pgSharedState,
 } as unknown as typeof schema;
 
 /** Table keys in foreign-key order (parents first), for copying between databases. */

@@ -34,6 +34,7 @@ import {
 } from '../services/plugins/plugin-permissions.js';
 import { ZipSecurityError } from '../services/shared/zip-utils.js';
 import { getSiteDir } from '../config/paths.js';
+import { publicRouteCache } from '../services/cache/route-cache.js';
 
 function getBaseDir(): string {
   return getSiteDir();
@@ -480,6 +481,8 @@ export function pluginsRouter(): Router {
         }
 
         await execRun(db.update(plugins).set({ isActive: nextState }).where(eq(plugins.slug, slug)));
+        // Plugins can change public pages (filters, site slots): drop cached HTML.
+        publicRouteCache.invalidateAll();
 
         void pluginEngine.hooks.emit(nextState ? 'activated_plugin' : 'deactivated_plugin', {
           slug,

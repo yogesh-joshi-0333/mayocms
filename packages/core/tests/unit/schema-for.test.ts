@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { getTableColumns, getTableName } from 'drizzle-orm';
@@ -14,10 +14,12 @@ describe('schemaFor dialect table mapping', () => {
     const snap0 = JSON.parse(
       readFileSync(join(PACKAGE_DIR, 'src', 'server', 'db', 'pg-migrations', 'meta', '0000_snapshot.json'), 'utf8')
     ) as { tables: Record<string, { columns: Record<string, unknown> }> };
-    const mig1 = readFileSync(
-      join(PACKAGE_DIR, 'src', 'server', 'db', 'pg-migrations', '0001_schema_parity.sql'),
-      'utf8'
-    );
+    // Every hand-written PostgreSQL migration after the 0000 snapshot.
+    const pgDir = join(PACKAGE_DIR, 'src', 'server', 'db', 'pg-migrations');
+    const mig1 = readdirSync(pgDir)
+      .filter((f) => f.endsWith('.sql') && !f.startsWith('0000_'))
+      .map((f) => readFileSync(join(pgDir, f), 'utf8'))
+      .join('\n');
 
     const mismatches: string[] = [];
 

@@ -5,7 +5,7 @@ import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
 import SEO from '../components/SEO.astro';
 import '../style.css';
-import { applyThemeFilter, getDefaultSettings, getMenu } from 'mayocms/theme';
+import { applyThemeFilter, getDefaultSettings, getMenu, getSlot } from 'mayocms/theme';
 
 interface Props {
   title?: string;
@@ -21,6 +21,9 @@ const navLinks = await getMenu();
 const currentPath = Astro.url.pathname;
 const wpHeadHtml = await applyThemeFilter('wp_head', '', { path: currentPath });
 const wpFooterHtml = await applyThemeFilter('wp_footer', '', { path: currentPath });
+const [slotHead, slotBodyStart, slotBodyEnd] = await Promise.all(
+  (['head', 'body:start', 'body:end'] as const).map((slot) => getSlot(slot, { path: currentPath }))
+);
 
 const {
   title = settings.siteTitle,
@@ -64,8 +67,10 @@ const fontStack = FONT_STACKS[settings.fontFamily] ?? FONT_STACKS.system;
       }
     </style>
     {wpHeadHtml && <Fragment set:html={wpHeadHtml} />}
+    {slotHead && <Fragment set:html={slotHead} />}
   </head>
   <body>
+    {slotBodyStart && <Fragment set:html={slotBodyStart} />}
     <Header settings={settings} navLinks={navLinks} currentPath={currentPath} />
     <main class="ap-main">
       <div class="ap-container">
@@ -74,5 +79,6 @@ const fontStack = FONT_STACKS[settings.fontFamily] ?? FONT_STACKS.system;
     </main>
     <Footer settings={settings} />
     {wpFooterHtml && <Fragment set:html={wpFooterHtml} />}
+    {slotBodyEnd && <Fragment set:html={slotBodyEnd} />}
   </body>
 </html>

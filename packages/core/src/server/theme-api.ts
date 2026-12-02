@@ -20,6 +20,7 @@ import { getFormByIdOrSlug } from '../plugins/form-builder/form-service.js';
 import { blocksToHtml, type TipTapNode } from './services/content/tiptap-html.js';
 import { sanitizePluginHtml } from './services/content/html-sanitizer.js';
 import { pluginEngine } from './services/plugins/plugin-engine.js';
+import { renderSlot, type SlotPostInput } from './services/plugins/site-slots.js';
 import {
   isMemberViewer,
   lockForViewer,
@@ -198,3 +199,14 @@ export async function getFormForBlock(formSlug: string) {
 }
 
 export { sanitizePluginHtml as sanitizeHtml };
+
+/**
+ * Sanitised HTML that plugins with `site:render` add to a slot ('head', 'body:start', 'body:end',
+ * 'post:after-content'). Returns '' for unknown slots, and for 'post:after-content' on a locked post.
+ */
+export async function getSlot(
+  name: string,
+  context?: { path?: string; post?: SlotPostInput | null }
+): Promise<string> {
+  return renderSlot(name, context);
+}

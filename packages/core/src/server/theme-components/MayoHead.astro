@@ -1,5 +1,5 @@
 ---
-import { applyThemeFilter, getDefaultSettings } from 'mayocms/theme';
+import { applyThemeFilter, getDefaultSettings, getSlot } from 'mayocms/theme';
 
 interface Props {
   title?: string;
@@ -14,6 +14,7 @@ interface Props {
 const settings = await getDefaultSettings();
 const currentPath = Astro.url.pathname;
 const wpHeadHtml = await applyThemeFilter('wp_head', '', { path: currentPath });
+const slotHeadHtml = await getSlot('head', { path: currentPath });
 
 const {
   title = settings.siteTitle,
@@ -82,3 +83,4 @@ const jsonLd =
 
 <script type="application/ld+json" set:html={JSON.stringify(jsonLd).replace(/</g, '\\u003c')} />
 {wpHeadHtml && <Fragment set:html={wpHeadHtml} />}
+{slotHeadHtml && <Fragment set:html={slotHeadHtml} />}

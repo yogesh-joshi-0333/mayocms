@@ -45,6 +45,7 @@ import {
   restoreDatabaseBackup,
 } from './services/db/backup-service.js';
 import { getSiteDir, PACKAGE_DIR } from './config/paths.js';
+import { generateMarketplaceKeypair, signMarketplacePackage } from './services/marketplace/package-signing.js';
 
 function validateSlug(slug: string): string {
   const clean = slug.trim().toLowerCase();
@@ -154,6 +155,8 @@ export async function runCli(
       '  theme:build <dir> [--out <file.zip>]          Build an Astro theme into an astro-ssr ZIP',
       '  scaffold:plugin <slug>                        Create a new plugin starter',
       '  generate:types                                Generate TS types for custom post types',
+      '  marketplace:keygen [keyId]                    Create an Ed25519 publisher keypair',
+      '  marketplace:sign <zip> --key <private-key-file> Print the SHA-256 and signature for a package',
     ].join('\n');
   }
 
@@ -452,6 +455,25 @@ export async function runCli(
     const outFile = join(outDir, 'mayo-content.d.ts');
     writeFileSync(outFile, lines.join('\n'), 'utf8');
     return `Generated TypeScript definitions for ${cpts.length} post types at ${outFile}`;
+  }
+
+  if (command === 'marketplace:keygen') {
+    const pair = generateMarketplaceKeypair(args[0]);
+    return [
+      `Key id: ${pair.keyId}`,
+      `Public key entry for MAYO_MARKETPLACE_KEYS: ${pair.keyId}:${pair.publicKey}`,
+      'Private key (save it to a file and keep it secret):',
+      pair.privateKeyPem.trimEnd(),
+    ].join('\n');
+  }
+
+  if (command === 'marketplace:sign') {
+    const keyIdx = args.indexOf('--key');
+    const keyFile = keyIdx >= 0 ? args[keyIdx + 1] : undefined;
+    const zipFile = args.find((a, i) => !a.startsWith('--') && i !== keyIdx + 1);
+    if (!zipFile || !keyFile) throw new Error('Usage: mayo marketplace:sign <zip> --key <private-key-file>');
+    const signed = signMarketplacePackage(readFileSync(resolve(zipFile)), readFileSync(resolve(keyFile), 'utf8'));
+    return [`sha256: ${signed.sha256}`, `signature: ${signed.signature}`].join('\n');
   }
 
   if (command === 'backup:create') {

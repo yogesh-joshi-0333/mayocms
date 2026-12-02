@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sanitizePluginHtml, stripAllTags } from '../../src/server/services/content/html-sanitizer.js';
+import { sanitizeHeadHtml, sanitizePluginHtml, stripAllTags } from '../../src/server/services/content/html-sanitizer.js';
 
 describe('TASK 4: Plugin Output HTML Allowlist Sanitizer', () => {
   it('allows safe formatting tags and http/https/mailto links while stripping XSS', () => {
@@ -32,5 +32,19 @@ describe('TASK 4: Plugin Output HTML Allowlist Sanitizer', () => {
 
   it('strips all tags from title/excerpt plain text', () => {
     expect(stripAllTags('<b>Title</b><script>bad()</script>')).toBe('Title');
+  });
+
+  it('keeps only name/property meta tags in plugin head output (site:render head slot)', () => {
+    const dirty = [
+      '<meta name="robots" content="noindex" onload="x()">',
+      "<meta property='og:locale' content='en_GB'>",
+      '<meta http-equiv="refresh" content="0;url=https://evil.test">',
+      '<meta name="bad name" content="x">',
+      '<meta name="q" content="a&quot;b"><script>alert(1)</script>',
+      '<link rel="stylesheet" href="https://evil.test/x.css"><style>body{}</style>',
+    ].join('');
+    expect(sanitizeHeadHtml(dirty)).toBe(
+      ['<meta name="robots" content="noindex" />', '<meta property="og:locale" content="en_GB" />', '<meta name="q" content="a&amp;quot;b" />'].join('\n')
+    );
   });
 });

@@ -89,6 +89,28 @@ export function sanitizePluginHtml(html: string): string {
   return cleaned;
 }
 
+/**
+ * Plugin output for the page <head>: only `<meta name|property="…" content="…">` survives
+ * (no http-equiv, scripts, styles or links), rebuilt with escaped attributes.
+ */
+export function sanitizeHeadHtml(html: string): string {
+  const out: string[] = [];
+  for (const m of html.matchAll(/<meta\b([^>]*)>/gi)) {
+    const attrs = m[1] ?? '';
+    const attr = (name: string): string | null => {
+      const hit = attrs.match(new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i'));
+      return hit ? (hit[1] ?? hit[2] ?? '') : null;
+    };
+    const content = attr('content');
+    const name = attr('name');
+    const property = name === null ? attr('property') : null;
+    const key = name ?? property;
+    if (content === null || key === null || !/^[a-zA-Z0-9:._-]{1,100}$/.test(key)) continue;
+    out.push(`<meta ${name !== null ? 'name' : 'property'}="${key}" content="${escapeAttr(content)}" />`);
+  }
+  return out.join('\n');
+}
+
 export function stripAllTags(raw: string): string {
   return raw
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')

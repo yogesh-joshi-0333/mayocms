@@ -28,13 +28,14 @@ import { activateInstalledPlugins, startPluginDevWatcher } from './routes/plugin
 import { wpJsonRouter } from './routes/wp-v2.js';
 import { pluginEngine } from './services/plugins/plugin-engine.js';
 import { getEnvConfig } from './config/env.js';
-import { getSessionCookieName } from './services/auth/auth-service.js';
+import { getSessionCookieName, resolveSession } from './services/auth/auth-service.js';
+import { draftKeyFor, readDraft, runWithPreviewDraft } from './services/themes/customizer-preview.js';
 import { getSiteDir, PACKAGE_DIR } from './config/paths.js';
 import { isSystemInstalled } from './services/installer/health-check.js';
 import { publicRouteCache } from './services/cache/route-cache.js';
 import { getDatabase } from './db/client.js';
 import { getPublishedPosts, getPublicSiteSettings } from './services/content/public-content-service.js';
-import { isReservedPath, matchAndRecordRedirect } from './services/content/redirect-service.js';
+import { invalidateRedirectCache, isReservedPath, matchAndRecordRedirect } from './services/content/redirect-service.js';
 import { ensureActiveThemeBuild, handleCustomThemeRequest } from './services/themes/theme-service.js';
 import { startThemeLiveReload } from './services/themes/live-reload.js';
 import { registerBuiltinJobHandlers } from './services/jobs/builtin-jobs.js';
@@ -319,6 +320,19 @@ export async function createApp(config: AppConfig): Promise<Express> {
   });
 
   // ---------------------------------------------------------------------------
+  // Several servers on one database (MAYO_SHARED_STATE=db): drop cached pages and redirect
+  // rules when another server changed content. No-op in memory mode.
+  // ---------------------------------------------------------------------------
+  app.use(async (_req: Request, _res: Response, next: NextFunction) => {
+    try {
+      if (await publicRouteCache.syncShared()) invalidateRedirectCache();
+    } catch (err) {
+      config.logger.error({ err }, 'Shared page-cache version check failed');
+    }
+    next();
+  });
+
+  // ---------------------------------------------------------------------------
   // URL Redirects Middleware (before page cache & Astro SSR)
   // ---------------------------------------------------------------------------
   app.use(async (req: Request, res: Response, next: NextFunction) => {
@@ -343,6 +357,37 @@ export async function createApp(config: AppConfig): Promise<Express> {
       config.logger.error({ err, path: req.path }, 'Redirect lookup failed');
     }
     next();
+  });
+
+  // ---------------------------------------------------------------------------
+  // Customiser preview (C17): `?mayo_preview=1` renders the caller's own unsaved draft.
+  // Only a session with settings:manage gets the draft; the response is never cached.
+  // ---------------------------------------------------------------------------
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (req.query.mayo_preview === undefined || (req.method !== 'GET' && req.method !== 'HEAD') || isReservedPath(req.path)) {
+      next();
+      return;
+    }
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    void (async () => {
+      const token = (req.cookies as Record<string, string | undefined> | undefined)?.[getSessionCookieName()];
+      const session = token ? await resolveSession(getDatabase().db, token) : null;
+      const canManage =
+        session && (session.user.roleId === 'super-admin' || session.user.permissions.includes('settings:manage'));
+      if (!canManage) {
+        next();
+        return;
+      }
+      // The admin customiser frames this page; allow same-origin framing for this response only.
+      const csp = res.getHeader('Content-Security-Policy');
+      if (typeof csp === 'string') {
+        res.setHeader('Content-Security-Policy', csp.replace("frame-ancestors 'none'", "frame-ancestors 'self'"));
+      }
+      const draft = readDraft(draftKeyFor(session));
+      if (draft) runWithPreviewDraft(draft, () => next());
+      else next();
+    })().catch(next);
   });
 
   // ---------------------------------------------------------------------------
