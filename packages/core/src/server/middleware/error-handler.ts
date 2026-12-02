@@ -39,6 +39,7 @@ export function globalErrorHandler(logger: Logger): ErrorRequestHandler {
       return;
     }
 
+    if (process.env.TMP_DEBUG_ERR) console.error("TMPDEBUG", req.method, req.originalUrl, err);
     const httpStatus = err.httpStatus ?? 500;
     const code = err.code ?? 'INTERNAL_SERVER_ERROR';
 

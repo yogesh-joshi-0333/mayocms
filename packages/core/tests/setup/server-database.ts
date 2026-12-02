@@ -1,0 +1,79 @@
+/**
+ * Vitest setup file. With DATABASE_CLIENT=postgres|mysql and DATABASE_URL set (`npm run test:postgres`,
+ * `npm run test:mysql`), every test file and every `createApp()` on a new site folder gets its own empty
+ * database `fs_*`, created next to DATABASE_URL's and dropped after the file. On SQLite it does nothing.
+ * The DATABASE_URL user needs CREATE DATABASE / DROP DATABASE.
+ */
+import { afterAll, vi } from 'vitest';
+import mysql from 'mysql2/promise';
+import pg from 'pg';
+import { closeDatabase } from '../../src/server/db/client.js';
+
+const baseUrl = process.env.DATABASE_URL;
+const created: string[] = [];
+let lastSite: string | undefined;
+
+function serverClient(): 'postgres' | 'mysql' | null {
+  const client = process.env.DATABASE_CLIENT;
+  return (client === 'postgres' || client === 'mysql') && baseUrl ? client : null;
+}
+
+async function adminQuery(client: 'postgres' | 'mysql', text: string): Promise<void> {
+  const url = new URL(baseUrl!);
+  if (client === 'mysql') {
+    url.protocol = 'mysql:';
+    url.pathname = '/';
+    const c = await mysql.createConnection({ uri: url.href });
+    await c.query(text).finally(() => c.end());
+    return;
+  }
+  const c = new pg.Client({ connectionString: url.href });
+  await c.connect();
+  await c.query(text).finally(() => c.end());
+}
+
+/** Creates an empty database and points DATABASE_URL at it. */
+async function freshDatabase(): Promise<void> {
+  const client = serverClient();
+  if (!client) return;
+  const name = `fs_${process.pid}_${Date.now().toString(36)}_${created.length}`;
+  await adminQuery(client, `CREATE DATABASE ${name}`);
+  created.push(name);
+  const url = new URL(baseUrl!);
+  url.pathname = `/${name}`;
+  process.env.DATABASE_URL = url.href;
+}
+
+// Every createApp() on a site folder not seen before starts on an empty database, like a new SQLite file;
+// a second createApp() on the same folder (a restart) keeps it.
+vi.mock('../../src/server/app.js', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('../../src/server/app.js')>();
+  return {
+    ...mod,
+    createApp: async (...args: Parameters<typeof mod.createApp>) => {
+      const site = process.env.MAYO_SITE_DIR;
+      if (serverClient() && site !== lastSite) {
+        lastSite = site;
+        closeDatabase();
+        await freshDatabase();
+      }
+      return mod.createApp(...args);
+    },
+  };
+});
+
+// Code that opens the database without createApp() (CLI, services) gets the file's own database.
+await freshDatabase();
+
+const fileClient = serverClient();
+
+afterAll(async () => {
+  const client = fileClient;
+  closeDatabase();
+  if (baseUrl === undefined) delete process.env.DATABASE_URL;
+  else process.env.DATABASE_URL = baseUrl;
+  if (!client) return;
+  for (const name of created) {
+    await adminQuery(client, `DROP DATABASE IF EXISTS ${name}${client === 'postgres' ? ' WITH (FORCE)' : ''}`).catch(() => undefined);
+  }
+});
