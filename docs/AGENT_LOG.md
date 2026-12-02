@@ -990,3 +990,27 @@ PRs #22 and #24–#31 were merged overnight while the planned reviews were cut o
 
 ### Open / next
 - B21 passkey registration verification (own PR). Breaking change for third-party Astro themes: pass the viewer to show members-only content to members.
+
+---
+
+## 2026-12-02 — branch `feat/multi-instance-b10` (B10 multi-server safety, G8 revisit)
+
+### What was done
+- **`MAYO_SHARED_STATE`** (`config/env.ts`, default `memory`). With `db`, state that used to live in one process goes to a new `shared_state` table (SQLite migration 0016, PostgreSQL `pg-migrations/0002_shared_state.sql`): one interface in `services/shared/shared-state.ts` with memory and DB implementations; callers use `getSharedState()`.
+  - Rate limits (`middleware/rate-limit.ts`) and the login limiter (`routes/auth.ts`): fixed-window counters, one atomic upsert per hit.
+  - Passkey challenges and 2FA login tickets: `take()` is `DELETE … RETURNING`, so a challenge works once even if two servers race.
+  - Singleton lease (30 s, renewed by the job worker every 5 s): only the holder seeds the post scheduler, prunes jobs, cleans expired shared rows and runs backups. Every server still drains the queue (claims were already atomic).
+  - Page cache: `invalidateAll()` bumps a DB version; every server checks it at most every 2 s (`RouteCache.syncShared`, middleware in `app.ts`) and clears its pages and redirect map.
+  - Before installation the memory store is used (no tables yet).
+- Setup limiters got separate names (`setup-test-db`, `setup-install`, `setup-logo`) so they keep separate budgets now that budgets are keyed by name.
+- **G8:** image sizes stay in-process (decision). The receiving server has the file, so it is already multi-server safe; queuing would return uploads without thumbnails, and the old `media:generate-variants` handler writes to local disk only (bypasses S3).
+- Docs: `.env.example`, SECURITY.md "Running more than one server" (sessions are already DB-only; files and plugins are not shared), README limitation line; master plan B10, G8.
+
+### Verified by
+- `tests/integration/shared-state.test.ts`: two stores on two connections to one SQLite file (and to PostgreSQL when `DATABASE_CLIENT=postgres`): shared rate limit, one-time challenge incl. race, lease handover after expiry, cache invalidation across instances, cleanup; plus app wiring in db mode (budget used by "server B" gives 429, challenge consumable from another connection once, lease, cached page dropped after another server's bump).
+- lint 0 errors, typecheck 0 errors, `npm test` 102 files passed / 1 skipped, 271 tests passed / 7 skipped (PG-only).
+- Local PostgreSQL: `postgres-smoke.test.ts` 2/2 passed (also with `MAYO_SHARED_STATE=db`); `shared-state.test.ts` 14/14 on PostgreSQL.
+
+### Open
+- Plugins are still per process: after activating a plugin, restart the other servers.
+- PostgreSQL migration number 0002 may collide with other parallel branches.

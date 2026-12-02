@@ -6,6 +6,7 @@
 
 import { sql } from 'drizzle-orm';
 import {
+  bigint,
   boolean,
   index,
   integer,
@@ -416,3 +417,14 @@ export const pgRedirects = pgTable('redirects', {
   hits: integer('hits').notNull().default(0),
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
 });
+
+export const pgSharedState = pgTable(
+  'shared_state',
+  {
+    key: text('key').primaryKey(),
+    value: text('value').notNull().default(''),
+    count: integer('count').notNull().default(0),
+    expiresAt: bigint('expires_at', { mode: 'number' }).notNull(),
+  },
+  (table) => [index('idx_shared_state_expires_at').on(table.expiresAt)]
+);

@@ -15,6 +15,7 @@ import { enqueueJob } from '../jobs/job-queue.js';
 import { syncPostToFts } from './search-service.js';
 import { getSiteDir } from '../../config/paths.js';
 import { createLogger } from '../../logger.js';
+import { holdsSingletonLease } from '../shared/shared-state.js';
 
 const schedulerLogger = createLogger();
 
@@ -98,9 +99,11 @@ export function startPostScheduler(intervalMs: number = 60_000): () => void {
     const baseDir = getSiteDir();
     const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
     const { db } = getDatabase(dbPath);
-    void scheduleNextPublishJob(db, intervalMs, Date.now()).catch((err: unknown) => {
-      schedulerLogger.error({ err }, 'Failed to enqueue recurring scheduled-post job');
-    });
+    void holdsSingletonLease()
+      .then((leader) => (leader ? scheduleNextPublishJob(db, intervalMs, Date.now()) : undefined))
+      .catch((err: unknown) => {
+        schedulerLogger.error({ err }, 'Failed to enqueue recurring scheduled-post job');
+      });
   } catch {
     // Ignore if DB is not yet initialized (pre-setup)
   }

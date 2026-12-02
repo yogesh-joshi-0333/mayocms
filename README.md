@@ -45,7 +45,7 @@ npm run cli -- --help                     # all commands
 ## Current Limitations (pre-release)
 
 - **Database:** SQLite is the default and recommended database. PostgreSQL is **experimental**: it installs and passes a smoke test in CI, but it has not been tested on real sites yet. Enable it in `/setup` with `MAYO_EXPERIMENTAL_POSTGRES=1`; backups and some tools still need SQLite. MySQL is not supported yet.
-- **Single instance:** run one Mayo process per site; multi-instance deployments aren't supported yet.
+- **Several servers:** one Mayo process per site by default. To run several against one database, set `MAYO_SHARED_STATE=db` (see `SECURITY.md`, "Running more than one server").
 - **Email:** configure SMTP (`SMTP_*` in `.env`) for password-reset emails; without it, reset passwords with the CLI (`npm run cli -- user:reset-password`).
 - **Not on npm yet:** run from a clone as shown above.
 - Behind a reverse proxy, set `TRUST_PROXY` (see `packages/core/.env.example` and `SECURITY.md`).

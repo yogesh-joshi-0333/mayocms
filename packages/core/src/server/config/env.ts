@@ -40,6 +40,10 @@ const EnvSchema = z.object({
   // Reverse proxy support: "" (off), "true", a hop count like "1", or an IP/CIDR list.
   // Without it, behind nginx/Caddy every visitor appears as the proxy's IP.
   TRUST_PROXY: z.string().trim().default(''),
+  // "db" when several Mayo servers share one database: rate limits, login challenges, the
+  // page-cache version and the background-work lease live in the database. "memory" (default)
+  // keeps them in this process, which is faster for a single server.
+  MAYO_SHARED_STATE: z.enum(['memory', 'db']).default('memory'),
   LOG_LEVEL: z
     .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
     .optional(),

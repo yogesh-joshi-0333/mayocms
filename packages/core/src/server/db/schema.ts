@@ -601,3 +601,20 @@ export const redirects = sqliteTable('redirects', {
     .notNull()
     .default(sql`CURRENT_TIMESTAMP`),
 });
+
+// -----------------------------------------------------------------------------
+// Shared state for running several servers on one database (B10, MAYO_SHARED_STATE=db):
+// rate-limit windows, one-time challenges, the singleton-work lease and cache versions.
+// See services/shared/shared-state.ts. expires_at is epoch milliseconds.
+// -----------------------------------------------------------------------------
+
+export const sharedState = sqliteTable(
+  'shared_state',
+  {
+    key: text('key').primaryKey(),
+    value: text('value').notNull().default(''),
+    count: integer('count').notNull().default(0),
+    expiresAt: integer('expires_at').notNull(),
+  },
+  (table) => [index('idx_shared_state_expires_at').on(table.expiresAt)]
+);
