@@ -23,6 +23,7 @@ const CustomiseView = lazy(() => import('./views/CustomiseView').then((m) => ({ 
 const MenusView = lazy(() => import('./views/MenusView').then((m) => ({ default: m.MenusView })));
 const ToolsView = lazy(() => import('./views/ToolsView').then((m) => ({ default: m.ToolsView })));
 const WebhooksView = lazy(() => import('./views/WebhooksView').then((m) => ({ default: m.WebhooksView })));
+const RoutesView = lazy(() => import('./views/RoutesView').then((m) => ({ default: m.RoutesView })));
 const RedirectsView = lazy(() => import('./views/RedirectsView').then((m) => ({ default: m.RedirectsView })));
 const ModelsView = lazy(() => import('./views/ModelsView').then((m) => ({ default: m.ModelsView })));
 const ModelRecordsView = lazy(() => import('./views/ModelRecordsView').then((m) => ({ default: m.ModelRecordsView })));
@@ -231,6 +232,8 @@ export function AdminApp() {
         <WebhooksView settings={settings} />
       ) : currentPath === '/admin/redirects' ? (
         <RedirectsView settings={settings} />
+      ) : currentPath === '/admin/routes' ? (
+        <RoutesView settings={settings} />
       ) : currentPath === '/admin/marketplace' ? (
         <MarketplaceView settings={settings} />
       ) : currentPath === '/admin/tools' ? (

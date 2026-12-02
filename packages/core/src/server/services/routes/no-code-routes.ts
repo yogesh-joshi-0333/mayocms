@@ -1,0 +1,703 @@
+/**
+ * @module services/routes/no-code-routes.ts
+ * @description F13 no-code routes: routes an admin defines in Admin → Routes (path + action + view + rules),
+ * stored as JSON in `mayo_routes` (created on first use, like `mayo_models`), validated at save time
+ * (reserved paths, duplicates, developer routes from routes.ts, models, views, roles, headers, CORS)
+ * and compiled into one Express router that is rebuilt after every save (no restart).
+ * With MAYO_SHARED_STATE=db a version counter tells the other servers to rebuild too.
+ */
+
+import { randomUUID } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join, resolve, sep } from 'node:path';
+import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
+import { z } from 'zod';
+import type { DatabaseConnection } from '../../db/client.js';
+import { getDatabase } from '../../db/client.js';
+import { getSiteDir } from '../../config/paths.js';
+import { optionalAuth } from '../../middleware/auth.js';
+import { createRateLimiter } from '../../middleware/rate-limit.js';
+import { getPost, renderContent } from '../../theme-api.js';
+import { getSiteRoutePatterns, renderView } from '../../site-app.js';
+import { createLogger } from '../../logger.js';
+import { isSystemInstalled } from '../installer/health-check.js';
+import { getDbSharedState } from '../shared/shared-state.js';
+import { isReservedPath, RedirectError, validateRedirectTarget } from '../content/redirect-service.js';
+import { sanitizePluginHtml } from '../content/html-sanitizer.js';
+import { escapeHtml } from '../content/tiptap-html.js';
+import { SchemaError } from '../schema/schema-service.js';
+import {
+  canAccessModel,
+  createRecord,
+  getModel,
+  getRecord,
+  listModels,
+  listRecords,
+  RESERVED_QUERY,
+  sqlFor,
+  type ModelActor,
+  type ModelDefinition,
+  type ModelRecord,
+} from '../schema/model-service.js';
+
+const logger = createLogger();
+
+export const ROUTE_ACTIONS = ['show', 'list', 'page', 'redirect', 'create', 'json'] as const;
+export type RouteAction = (typeof ROUTE_ACTIONS)[number];
+
+const SEGMENT = /^(?:[a-z0-9._~-]+|:[A-Za-z_][A-Za-z0-9_]*)$/;
+const VIEW_NAME = /^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/;
+const HEADER_NAME = /^[A-Za-z0-9-]{1,64}$/;
+/** Headers a route may not set: security headers from helmet/CORS, and ones Mayo or HTTP itself manages. */
+const BLOCKED_HEADERS = new Set([
+  'content-security-policy',
+  'content-security-policy-report-only',
+  'strict-transport-security',
+  'x-frame-options',
+  'x-content-type-options',
+  'x-xss-protection',
+  'x-dns-prefetch-control',
+  'x-download-options',
+  'x-permitted-cross-domain-policies',
+  'referrer-policy',
+  'permissions-policy',
+  'origin-agent-cluster',
+  'set-cookie',
+  'cache-control',
+  'content-type',
+  'content-length',
+  'content-encoding',
+  'location',
+  'transfer-encoding',
+  'connection',
+  'vary',
+  'host',
+  'refresh',
+  'clear-site-data',
+]);
+const BLOCKED_HEADER_PREFIXES = ['access-control-', 'cross-origin-', 'sec-', 'proxy-'];
+
+export const RouteInputSchema = z
+  .object({
+    method: z.enum(['GET', 'POST']),
+    path: z.string().trim().min(2).max(200),
+    action: z.enum(ROUTE_ACTIONS),
+    model: z.string().max(64).optional(),
+    /** Page slug (page), target URL (redirect), or where to go after a successful form post (create). */
+    target: z.string().trim().max(1000).optional(),
+    status: z.union([z.literal(301), z.literal(302)]).optional(),
+    /** `views/<view>.html` in the site folder; empty = generated from the model's fields. */
+    view: z.string().max(100).optional(),
+    title: z.string().max(200).optional(),
+    pageSize: z.number().int().min(1).max(100).optional(),
+    sort: z.string().max(70).optional(),
+    /** create: fields a visitor may fill (empty = all). */
+    fields: z.array(z.string().max(64)).max(100).optional(),
+    rules: z
+      .object({
+        login: z.boolean().default(false),
+        /** Send visitors who are not signed in to /login instead of answering 401. */
+        loginRedirect: z.boolean().default(false),
+        roles: z.array(z.string().max(64)).max(20).default([]),
+        /** Fields shown only to members (signed-in users). */
+        memberFields: z.array(z.string().max(64)).max(100).default([]),
+        /** Requests per minute per IP; 0 = off. */
+        rateLimit: z.number().int().min(0).max(10_000).default(0),
+        /** Seconds a browser or CDN may cache the response (only for responses that do not depend on the user). */
+        cacheTtl: z.number().int().min(0).max(31_536_000).default(0),
+        /** Origins allowed to read a JSON route cross-site (no "*"). */
+        cors: z.array(z.string().max(200)).max(20).default([]),
+        headers: z.array(z.object({ name: z.string().max(64), value: z.string().max(500) }).strict()).max(20).default([]),
+      })
+      .strict()
+      .default({ login: false, loginRedirect: false, roles: [], memberFields: [], rateLimit: 0, cacheTtl: 0, cors: [], headers: [] }),
+  })
+  .strict();
+
+export type RouteInput = z.input<typeof RouteInputSchema>;
+export type NoCodeRoute = z.output<typeof RouteInputSchema> & { id: string; createdAt: string; updatedAt: string };
+
+// ---------------------------------------------------------------------------------------------
+// Storage
+
+const ready = new WeakSet<DatabaseConnection>();
+async function table(conn: DatabaseConnection) {
+  const sql = sqlFor(conn);
+  if (!ready.has(conn)) {
+    // VARCHAR key: MySQL cannot use TEXT as a primary key.
+    await sql.run('CREATE TABLE IF NOT EXISTS mayo_routes (id VARCHAR(255) PRIMARY KEY, definition TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
+    ready.add(conn);
+  }
+  return sql;
+}
+
+export async function listNoCodeRoutes(conn: DatabaseConnection): Promise<NoCodeRoute[]> {
+  const rows = await (await table(conn)).all('SELECT id, definition, created_at, updated_at FROM mayo_routes ORDER BY created_at, id');
+  return rows.map((r) => ({
+    ...(JSON.parse(String(r.definition)) as z.output<typeof RouteInputSchema>),
+    id: String(r.id),
+    createdAt: String(r.created_at),
+    updatedAt: String(r.updated_at),
+  }));
+}
+
+const fail = (message: string, code = 'VALIDATION_ERROR', status = 400): never => {
+  throw new SchemaError(code, message, status);
+};
+
+const segments = (path: string) => path.split('/').slice(1);
+const params = (path: string) => segments(path).filter((s) => s.startsWith(':')).map((s) => s.slice(1));
+/** `/products/:slug` and `/products/:id` are the same route. */
+const shapeKey = (path: string) => segments(path).map((s) => (s.startsWith(':') ? ':' : s)).join('/');
+export const methodsOf = (r: Pick<NoCodeRoute, 'action'>): string[] => (r.action === 'create' ? ['GET', 'POST'] : ['GET']);
+
+/** True when both patterns can match one URL. shortcut: Express syntax other than `:param` (`*splat`, `{opt}`) counts as "matches the rest"; good enough to warn about developer routes. */
+export function patternsOverlap(a: string, b: string): boolean {
+  const sa = segments(a);
+  const sb = segments(b);
+  for (let i = 0; i < Math.max(sa.length, sb.length); i++) {
+    const x = sa[i];
+    const y = sb[i];
+    if ((x && /[*{(]/.test(x)) || (y && /[*{(]/.test(y))) return true;
+    if (x === undefined || y === undefined) return false;
+    if (!x.startsWith(':') && !y.startsWith(':') && x.toLowerCase() !== y.toLowerCase()) return false;
+  }
+  return true;
+}
+
+export function listViews(siteDir: string = getSiteDir()): string[] {
+  const dir = resolve(siteDir, 'views');
+  if (!existsSync(dir)) return [];
+  return (readdirSync(dir, { recursive: true }) as string[])
+    .filter((f) => f.endsWith('.html'))
+    .map((f) => f.slice(0, -'.html'.length).split(sep).join('/'))
+    .filter((v) => VIEW_NAME.test(v))
+    .sort();
+}
+
+function checkHeader(name: string, value: string): void {
+  const lower = name.toLowerCase();
+  if (!HEADER_NAME.test(name)) fail(`Header name "${name}" may only use letters, numbers and "-".`);
+  if (BLOCKED_HEADERS.has(lower) || BLOCKED_HEADER_PREFIXES.some((p) => lower.startsWith(p))) {
+    fail(`Header "${name}" is managed by Mayo and cannot be set by a route.`);
+  }
+  if (/[\u0000-\u001f\u007f]/.test(value)) fail(`Header "${name}" value must not contain line breaks or control characters.`);
+}
+
+function checkOrigin(origin: string): void {
+  let url: URL | null = null;
+  try {
+    url = new URL(origin);
+  } catch {
+    // reported below
+  }
+  if (!url || !['http:', 'https:'].includes(url.protocol) || url.origin !== origin) {
+    fail(`CORS origin "${origin}" must be a full origin like https://example.com (no "*", path or trailing slash).`);
+  }
+}
+
+/** Validates a route against the database, the site folder and the saving user. Returns the normalised definition. */
+async function validateRoute(conn: DatabaseConnection, input: unknown, actor: ModelActor, selfId?: string) {
+  const parsed = RouteInputSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new SchemaError(
+      'VALIDATION_ERROR',
+      parsed.error.issues[0]?.message ?? 'Invalid route.',
+      400,
+      parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }))
+    );
+  }
+  const r = parsed.data;
+  const segs = segments(r.path);
+  if (!r.path.startsWith('/') || segs.length > 10 || segs.some((s) => !SEGMENT.test(s) || s === '.' || s === '..')) {
+    fail('Path must look like /shop or /products/:slug: lowercase letters, numbers, "-", "_", "." and ":param" segments only.', 'INVALID_PATH');
+  }
+  if (new Set(params(r.path)).size !== params(r.path).length) fail('Each :param name may appear only once.', 'INVALID_PATH');
+  if (isReservedPath(r.path)) fail(`Path '${r.path}' is reserved by Mayo (/api, /admin, /setup, /wp-json, /uploads, …).`, 'RESERVED_PATH');
+  if ((r.action === 'create') !== (r.method === 'POST')) fail('Form (create) routes use POST; every other action uses GET.');
+
+  let model: ModelDefinition | null = null;
+  if (['show', 'list', 'create', 'json'].includes(r.action)) {
+    model = r.model ? await getModel(conn, r.model) : null;
+    if (!model) fail('Choose an existing model.');
+    // Publishing data through a route must not give away more than the saving admin can see or do.
+    const need = r.action === 'create' ? 'create' : 'read';
+    if (!canAccessModel(model!, actor, need)) fail(`You need model:${model!.slug}:${need} to publish this model.`, 'AUTH_FORBIDDEN', 403);
+  } else if (r.model) {
+    fail('Only show, list, create and JSON routes use a model.');
+  }
+  const names = new Set(model?.fields.map((f) => f.name) ?? []);
+  for (const f of [...r.rules.memberFields, ...(r.fields ?? [])]) if (!names.has(f)) fail(`Unknown field "${f}".`);
+
+  if (r.action === 'show' && params(r.path).length === 0) fail('A "show one record" route needs a :param in its path, e.g. /products/:slug.');
+  if (r.action === 'create' && params(r.path).length > 0) fail('A form route cannot have :params in its path.');
+  if (r.action === 'page' && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(r.target ?? '')) fail('Enter the slug of an existing page or post, e.g. about.');
+  if (r.action === 'redirect' && !r.target) fail('Enter where to redirect to.');
+  if ((r.action === 'redirect' || r.action === 'create') && r.target) {
+    try {
+      r.target = validateRedirectTarget(r.target);
+    } catch (err) {
+      if (err instanceof RedirectError) fail(err.message);
+      throw err;
+    }
+  }
+  if (r.sort) {
+    const name = r.sort.replace(/^-/, '');
+    const f = model?.fields.find((x) => x.name === name);
+    if (f ? ['manyToMany', 'json', 'richtext'].includes(f.type) : !['id', 'created_at', 'updated_at'].includes(name)) fail(`Cannot sort by "${name}".`);
+  }
+  if (r.view) {
+    if (!VIEW_NAME.test(r.view) || !listViews().includes(r.view)) fail(`View views/${r.view}.html not found in the site folder.`);
+  }
+  if (r.rules.cors.length > 0 && r.action !== 'json') fail('CORS applies to JSON routes only.');
+  for (const o of r.rules.cors) checkOrigin(o);
+  for (const h of r.rules.headers) checkHeader(h.name, h.value);
+  if (r.rules.roles.length > 0) {
+    const known = new Set((await sqlFor(conn).all('SELECT id FROM roles')).map((row) => String(row.id)));
+    for (const role of r.rules.roles) if (!known.has(role)) fail(`Unknown role "${role}".`);
+  }
+
+  // Conflicts: another saved route with the same method and path shape, or a developer route that would win.
+  for (const other of await listNoCodeRoutes(conn)) {
+    if (other.id === selfId) continue;
+    if (shapeKey(other.path) === shapeKey(r.path) && methodsOf(other).some((m) => methodsOf(r).includes(m))) {
+      fail(`Another route already answers ${r.method} ${other.path}.`, 'ROUTE_CONFLICT', 409);
+    }
+  }
+  for (const dev of getSiteRoutePatterns()) {
+    if (methodsOf(r).includes(dev.method) && patternsOverlap(dev.path, r.path)) {
+      fail(`The developer route ${dev.method} ${dev.path} (routes.ts) already answers this path.`, 'ROUTE_CONFLICT', 409);
+    }
+  }
+  return r;
+}
+
+export async function createNoCodeRoute(conn: DatabaseConnection, input: unknown, actor: ModelActor): Promise<NoCodeRoute> {
+  const def = await validateRoute(conn, input, actor);
+  const id = randomUUID();
+  const now = new Date().toISOString();
+  await (await table(conn)).run('INSERT INTO mayo_routes (id, definition, created_at, updated_at) VALUES (?, ?, ?, ?)', [id, JSON.stringify(def), now, now]);
+  return { ...def, id, createdAt: now, updatedAt: now };
+}
+
+export async function updateNoCodeRoute(conn: DatabaseConnection, id: string, input: unknown, actor: ModelActor): Promise<NoCodeRoute> {
+  const existing = (await listNoCodeRoutes(conn)).find((r) => r.id === id);
+  if (!existing) fail('Route not found.', 'ROUTE_NOT_FOUND', 404);
+  const def = await validateRoute(conn, input, actor, id);
+  const now = new Date().toISOString();
+  await (await table(conn)).run('UPDATE mayo_routes SET definition = ?, updated_at = ? WHERE id = ?', [JSON.stringify(def), now, id]);
+  return { ...def, id, createdAt: existing!.createdAt, updatedAt: now };
+}
+
+export async function deleteNoCodeRoute(conn: DatabaseConnection, id: string): Promise<boolean> {
+  const sql = await table(conn);
+  if ((await sql.all('SELECT id FROM mayo_routes WHERE id = ?', [id])).length === 0) return false;
+  await sql.run('DELETE FROM mayo_routes WHERE id = ?', [id]);
+  return true;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Generated templates and rendering
+
+/** Escapes text that goes into a template, including `{` so labels cannot become tokens. */
+const lit = (text: string) => escapeHtml(text).replace(/[{}]/g, (c) => (c === '{' ? '&#123;' : '&#125;'));
+const titleField = (m: ModelDefinition) => m.fields.find((f) => f.type === 'text' || f.type === 'slug')?.name ?? 'id';
+
+/** The template used when a route has no view: `{{field}}` tokens (escaped), `{{{field}}}` only for richtext. */
+export function defaultTemplate(action: RouteAction, model: ModelDefinition | null): string {
+  if (action === 'page') return '<article>\n  <h1>{{title}}</h1>\n  {{{html}}}\n</article>\n';
+  if (!model) return '';
+  const title = titleField(model);
+  const rows = (skipRich: boolean) =>
+    model.fields
+      .filter((f) => f.name !== title && !(skipRich && f.type === 'richtext'))
+      .map((f) => `    <dt>${lit(f.label)}</dt><dd>${f.type === 'richtext' ? `{{{${f.name}}}}` : `{{${f.name}}}`}</dd>`)
+      .join('\n');
+  if (action === 'list') {
+    return `<article class="mayo-item">\n  <h2><a href="{{_url}}">{{${title}}}</a></h2>\n  <dl>\n${rows(true)}\n  </dl>\n</article>\n`;
+  }
+  if (action === 'create') return '{{{form}}}\n';
+  return `<article class="mayo-record">\n  <h1>{{${title}}}</h1>\n  <dl>\n${rows(false)}\n  </dl>\n</article>\n`;
+}
+
+function page(title: string, body: string): string {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(title)}</title>
+<style>body{font-family:system-ui,sans-serif;max-width:56rem;margin:2rem auto;padding:0 1rem;line-height:1.5}dl{display:grid;grid-template-columns:max-content 1fr;gap:.25rem 1rem}dt{font-weight:600}.mayo-item{border-bottom:1px solid #ddd;padding:1rem 0}form label{display:block;margin-top:.75rem;font-weight:600}form input,form textarea,form select{width:100%;padding:.4rem}.mayo-note{padding:.75rem;background:#f4f4f5;border-radius:.5rem}</style>
+</head>
+<body>
+<main>
+${body}
+</main>
+</body>
+</html>`;
+}
+
+function readView(view: string): string {
+  const file = join(resolve(getSiteDir(), 'views'), ...view.split('/')) + '.html';
+  if (!existsSync(file)) throw new Error(`View not found: views/${view}.html`);
+  return readFileSync(file, 'utf8');
+}
+
+/** Record values ready for `{{tokens}}`: members-only fields emptied for visitors, richtext sanitised. */
+function viewData(model: ModelDefinition, rec: ModelRecord, hidden: Set<string>): Record<string, unknown> {
+  const out: Record<string, unknown> = { id: rec.id, created_at: rec.created_at, updated_at: rec.updated_at };
+  for (const f of model.fields) {
+    const v = rec[f.name];
+    if (hidden.has(f.name)) out[f.name] = '';
+    else if (f.type === 'richtext') out[f.name] = sanitizePluginHtml(String(v ?? ''));
+    else if (f.type === 'boolean') out[f.name] = v === null ? '' : v ? 'Yes' : 'No';
+    else if (Array.isArray(v)) out[f.name] = v.join(', ');
+    else out[f.name] = v;
+  }
+  return out;
+}
+
+function jsonRecord(rec: ModelRecord, hidden: Set<string>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(rec).filter(([k]) => !hidden.has(k) && k !== '_related'));
+}
+
+const meta = () => ({ timestamp: new Date().toISOString(), version: '1.0.0' });
+const jsonError = (res: Response, status: number, code: string, message: string, details?: unknown) =>
+  void res.status(status).json({ success: false, error: { code, message, httpStatus: status, ...(details ? { details } : {}) }, meta: meta() });
+
+function membersNote(req: Request): string {
+  return `<p class="mayo-note">Some details are for members only. <a href="/login?next=${escapeHtml(encodeURIComponent(req.originalUrl))}">Sign in</a> to see them.</p>`;
+}
+
+/** Strict same-origin check for public form posts: Origin (or Referer) must be this host, with or without a session. */
+function sameOriginOnly(req: Request, res: Response, next: NextFunction): void {
+  const site = req.get('sec-fetch-site');
+  const source = req.get('origin') ?? req.get('referer');
+  let host: string | null = null;
+  try {
+    host = source && source !== 'null' ? new URL(source).host : null;
+  } catch {
+    host = null;
+  }
+  if ((site && site !== 'same-origin') || !host || host !== req.get('host')) {
+    jsonError(res, 403, 'CSRF_ORIGIN_MISMATCH', 'Form posts must come from this site.');
+    return;
+  }
+  next();
+}
+
+/** Form fields arrive as strings; turn them into the types the model's zod schema expects. */
+function coerceForm(model: ModelDefinition, body: Record<string, unknown>, allowed: string[] | undefined): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...body };
+  for (const f of model.fields) {
+    const v = out[f.name];
+    if (f.type === 'boolean') {
+      // An unticked checkbox sends nothing.
+      if (v !== undefined) out[f.name] = ['on', 'true', '1'].includes(String(v));
+      else if (!allowed?.length || allowed.includes(f.name)) out[f.name] = false;
+    } else if (typeof v === 'string' && f.type === 'number' && v !== '') out[f.name] = Number(v);
+    else if (typeof v === 'string' && f.type === 'manyToMany') out[f.name] = v === '' ? [] : [v];
+  }
+  return out;
+}
+
+function formHtml(route: NoCodeRoute, model: ModelDefinition, values: Record<string, unknown>, errors: Array<{ path: string; message: string }>): string {
+  const allowed = route.fields?.length ? new Set(route.fields) : null;
+  const inputs = model.fields
+    .filter((f) => (!allowed || allowed.has(f.name)) && f.type !== 'manyToMany' && f.type !== 'media')
+    .map((f) => {
+      const id = `f-${f.name}`;
+      const req = f.required ? ' required' : '';
+      const val = values[f.name] === undefined || values[f.name] === null ? '' : escapeHtml(String(values[f.name]));
+      const label = `<label for="${id}">${escapeHtml(f.label)}</label>`;
+      if (f.type === 'boolean') return `<label for="${id}"><input type="checkbox" id="${id}" name="${f.name}" value="on"${val === 'on' || val === 'true' ? ' checked' : ''}> ${escapeHtml(f.label)}</label>`;
+      if (f.type === 'richtext' || f.type === 'json') return `${label}<textarea id="${id}" name="${f.name}" rows="5"${req}>${val}</textarea>`;
+      if (f.type === 'select') {
+        const opts = (f.options ?? []).map((o) => `<option${o === values[f.name] ? ' selected' : ''}>${escapeHtml(o)}</option>`).join('');
+        return `${label}<select id="${id}" name="${f.name}"${req}><option value=""></option>${opts}</select>`;
+      }
+      const type = ({ number: 'number', decimal: 'text', email: 'email', url: 'url', datetime: 'datetime-local' } as Record<string, string>)[f.type] ?? 'text';
+      return `${label}<input type="${type}" id="${id}" name="${f.name}" value="${val}"${type === 'number' ? ' step="any"' : ''}${req}>`;
+    })
+    .join('\n');
+  const errorList = errors.length
+    ? `<div role="alert"><p>Please fix:</p><ul>${errors.map((e) => `<li>${escapeHtml(e.path ? `${e.path}: ${e.message}` : e.message)}</li>`).join('')}</ul></div>`
+    : '';
+  return `${errorList}<form method="post" action="${escapeHtml(route.path)}">\n${inputs}\n<p><button type="submit">Send</button></p>\n</form>`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Compiling routes into a router
+
+/** Literal segments before params, so `/products/featured` wins over `/products/:slug`. */
+function specificity(a: NoCodeRoute, b: NoCodeRoute): number {
+  const sa = segments(a.path);
+  const sb = segments(b.path);
+  for (let i = 0; i < Math.min(sa.length, sb.length); i++) {
+    const d = Number(sa[i]!.startsWith(':')) - Number(sb[i]!.startsWith(':'));
+    if (d !== 0) return d;
+  }
+  return sb.length - sa.length;
+}
+
+function dependsOnUser(r: NoCodeRoute): boolean {
+  return r.rules.login || r.rules.loginRedirect || r.rules.roles.length > 0 || r.rules.memberFields.length > 0 || r.action === 'page' || r.action === 'create';
+}
+
+function rulesFor(r: NoCodeRoute): RequestHandler[] {
+  const chain: RequestHandler[] = [];
+  chain.push((req, res, next) => {
+    for (const h of r.rules.headers) res.setHeader(h.name, h.value);
+    // Never let a shared cache keep a response that depends on who asked.
+    if (dependsOnUser(r) || req.userSession) res.setHeader('Cache-Control', 'private, no-store');
+    else if (r.rules.cacheTtl > 0) res.setHeader('Cache-Control', `public, max-age=${r.rules.cacheTtl}`);
+    const origin = req.get('origin');
+    if (r.rules.cors.length > 0) {
+      res.vary('Origin');
+      // No Allow-Credentials (the global CORS middleware adds it): cross-site readers always get the anonymous view.
+      res.removeHeader('Access-Control-Allow-Credentials');
+      if (origin && r.rules.cors.includes(origin)) res.setHeader('Access-Control-Allow-Origin', origin);
+      else res.removeHeader('Access-Control-Allow-Origin');
+    }
+    next();
+  });
+  if (r.rules.rateLimit > 0) chain.push(createRateLimiter({ name: `route:${r.id}`, max: r.rules.rateLimit, windowMs: 60_000 }));
+  if (r.rules.login || r.rules.loginRedirect || r.rules.roles.length > 0) {
+    const html = r.action !== 'json';
+    chain.push((req, res, next) => {
+      const user = req.userSession?.user;
+      if (!user) {
+        if (r.rules.loginRedirect) return res.redirect(302, `/login?next=${encodeURIComponent(req.originalUrl)}`);
+        if (html) return void res.status(401).type('html').send(page('Sign in', `<p class="mayo-note">Please <a href="/login?next=${escapeHtml(encodeURIComponent(req.originalUrl))}">sign in</a> to see this page.</p>`));
+        return jsonError(res, 401, 'AUTH_UNAUTHORIZED', 'Authentication required. Please sign in.');
+      }
+      if (r.rules.roles.length > 0 && user.roleId !== 'super-admin' && !r.rules.roles.includes(user.roleId)) {
+        if (html) return void res.status(403).type('html').send(page('Forbidden', '<p class="mayo-note">You do not have access to this page.</p>'));
+        return jsonError(res, 403, 'AUTH_FORBIDDEN', 'Your role cannot open this route.');
+      }
+      next();
+    });
+  }
+  return chain;
+}
+
+function listQuery(req: Request, r: NoCodeRoute, model: ModelDefinition, hidden: Set<string>) {
+  const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
+  const filters: Record<string, string> = {};
+  for (const [key, value] of Object.entries(req.query)) {
+    if (!RESERVED_QUERY.has(key) && typeof value === 'string') filters[key] = value;
+  }
+  const sort = str(req.query.sort) ?? r.sort;
+  // Filtering, sorting or searching on a hidden field would leak its value to visitors.
+  const touchesHidden =
+    Object.keys(filters).some((k) => hidden.has(k.split('.')[0]!)) ||
+    (sort !== undefined && hidden.has(sort.replace(/^-/, ''))) ||
+    (str(req.query.search) !== undefined && model.fields.some((f) => hidden.has(f.name) && ['text', 'richtext', 'slug', 'email', 'url', 'select'].includes(f.type)));
+  if (touchesHidden) throw new SchemaError('VALIDATION_ERROR', 'Members-only fields cannot be used to filter, sort or search.', 400);
+  const pageSize = r.pageSize ?? 20;
+  return {
+    page: Number.parseInt(str(req.query.page) ?? '1', 10),
+    limit: Math.min(pageSize, Number.parseInt(str(req.query.limit) ?? String(pageSize), 10) || pageSize),
+    search: str(req.query.search),
+    sort,
+    filters,
+  };
+}
+
+function pagination(req: Request, page: number, totalPages: number): string {
+  if (totalPages <= 1) return '';
+  const link = (p: number, label: string) => {
+    const q = new URLSearchParams(Object.entries(req.query).filter(([, v]) => typeof v === 'string') as Array<[string, string]>);
+    q.set('page', String(p));
+    return `<a href="${escapeHtml(`${req.path}?${q.toString()}`)}" rel="${label === 'Previous' ? 'prev' : 'next'}">${label}</a>`;
+  };
+  return `<nav aria-label="Pagination"><p>${page > 1 ? link(page - 1, 'Previous') : ''} Page ${page} of ${totalPages} ${page < totalPages ? link(page + 1, 'Next') : ''}</p></nav>`;
+}
+
+function actionFor(r: NoCodeRoute, all: NoCodeRoute[]): RequestHandler[] {
+  const conn = () => getDatabase();
+  const param = params(r.path).at(-1);
+  // Detail links in generated list pages point at a show route for the same model, if there is one.
+  const detail = all.find((x) => x.action === 'show' && x.model === r.model && params(x.path).length === 1);
+  const handle = (fn: (req: Request, res: Response, next: NextFunction) => Promise<void>): RequestHandler => (req, res, next) => {
+    fn(req, res, next).catch((err: unknown) => {
+      if (err instanceof SchemaError && err.code === 'MODEL_NOT_FOUND') return next();
+      if (err instanceof SchemaError && !res.headersSent) {
+        if (r.action === 'json' || req.is('application/json')) return jsonError(res, err.httpStatus, err.code, err.message, err.details);
+        return void res.status(err.httpStatus).type('html').send(page('Error', `<p role="alert">${escapeHtml(err.message)}</p>`));
+      }
+      next(err);
+    });
+  };
+  const loadModel = async () => (await getModel(conn(), r.model ?? '')) ?? fail('Model not found.', 'MODEL_NOT_FOUND', 404);
+  const hiddenFor = (req: Request) => new Set(req.userSession ? [] : r.rules.memberFields);
+  const send = (res: Response, title: string, body: string, req: Request, hidden: Set<string>) =>
+    void res.type('html').send(page(title, `${hidden.size > 0 ? membersNote(req) : ''}${body}`));
+
+  switch (r.action) {
+    case 'redirect':
+      return [(_req, res) => res.redirect(r.status ?? 302, r.target!)];
+    case 'page':
+      return [
+        handle(async (req, res, next) => {
+          const viewer = { isMember: Boolean(req.userSession), user: req.userSession?.user ?? null };
+          const post = (await getPost('page', r.target!, viewer)) ?? (await getPost('post', r.target!, viewer));
+          if (!post) return next();
+          const data = { title: post.title, excerpt: post.excerpt ?? '', html: renderContent(post), slug: post.slug, published_at: post.publishedAt ?? '' };
+          const body = renderView(r.view ? readView(r.view) : defaultTemplate('page', null), data, (k) => k === 'html');
+          send(res, r.title || post.title, `${post.locked ? membersNote(req) : ''}${body}`, req, new Set());
+        }),
+      ];
+    case 'show':
+    case 'json':
+      if (r.action === 'show' || param) {
+        return [
+          handle(async (req, res, next) => {
+            const model = await loadModel();
+            const rec = await getRecord(conn(), model.slug, String(req.params[param!] ?? ''));
+            if (!rec) return r.action === 'json' ? jsonError(res, 404, 'RECORD_NOT_FOUND', 'Record not found.') : next();
+            const hidden = hiddenFor(req);
+            if (r.action === 'json') return void res.json({ success: true, data: jsonRecord(rec, hidden), meta: meta() });
+            const rich = new Set(model.fields.filter((f) => f.type === 'richtext').map((f) => f.name));
+            const body = renderView(r.view ? readView(r.view) : defaultTemplate('show', model), viewData(model, rec, hidden), (k) => rich.has(k));
+            send(res, r.title || String(rec[titleField(model)] ?? model.label), body, req, hidden);
+          }),
+        ];
+      }
+    // falls through: a JSON route without a :param lists records
+    case 'list':
+      return [
+        handle(async (req, res) => {
+          const model = await loadModel();
+          const hidden = hiddenFor(req);
+          const result = await listRecords(conn(), model.slug, listQuery(req, r, model, hidden));
+          const totalPages = Math.max(1, Math.ceil(result.total / result.limit));
+          if (r.action === 'json') {
+            return void res.json({
+              success: true,
+              data: { items: result.items.map((x) => jsonRecord(x, hidden)), pagination: { total: result.total, page: result.page, limit: result.limit, totalPages } },
+              meta: meta(),
+            });
+          }
+          const rich = new Set(model.fields.filter((f) => f.type === 'richtext').map((f) => f.name));
+          const template = r.view ? readView(r.view) : defaultTemplate('list', model);
+          const slugField = model.fields.find((f) => f.type === 'slug')?.name;
+          const items = result.items.map((rec) => {
+            const data = viewData(model, rec, hidden);
+            const key = String((slugField && rec[slugField]) || rec.id);
+            data._url = detail ? detail.path.replace(/:[A-Za-z_][A-Za-z0-9_]*/, encodeURIComponent(key)) : '';
+            return renderView(template, data, (k) => rich.has(k));
+          });
+          const title = r.title || model.label;
+          const body = `<h1>${escapeHtml(title)}</h1>\n${items.join('\n') || '<p>Nothing here yet.</p>'}\n${pagination(req, result.page, totalPages)}`;
+          send(res, title, body, req, hidden);
+        }),
+      ];
+    case 'create': {
+      const render = async (req: Request, res: Response, status: number, values: Record<string, unknown>, errors: Array<{ path: string; message: string }>) => {
+        const model = await loadModel();
+        const notice = req.query.sent === '1' && errors.length === 0 ? '<p role="status" class="mayo-note">Thank you, it was saved.</p>' : '';
+        const body = renderView(r.view ? readView(r.view) : defaultTemplate('create', model), { form: formHtml(r, model, values, errors) }, (k) => k === 'form');
+        res.status(status).type('html').send(page(r.title || model.label, `<h1>${escapeHtml(r.title || model.label)}</h1>\n${notice}${body}`));
+      };
+      return [
+        handle(async (req, res) => {
+          if (req.method !== 'POST') return render(req, res, 200, {}, []);
+          const model = await loadModel();
+          const isJson = req.is('application/json') === 'application/json';
+          const raw = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+          const body = isJson ? raw : coerceForm(model, raw, r.fields);
+          const extra = r.fields?.length ? Object.keys(body).filter((k) => !r.fields!.includes(k)) : [];
+          try {
+            if (extra.length > 0) throw new SchemaError('VALIDATION_ERROR', 'Some fields are invalid.', 400, extra.map((k) => ({ path: k, message: 'This field cannot be set here.' })));
+            const rec = await createRecord(conn(), model.slug, body);
+            if (isJson) return void res.status(201).json({ success: true, data: jsonRecord(rec, hiddenFor(req)), meta: meta() });
+            res.redirect(303, r.target ?? `${r.path}?sent=1`);
+          } catch (err) {
+            if (!(err instanceof SchemaError) || isJson) throw err;
+            const details = Array.isArray(err.details) ? (err.details as Array<{ path: string; message: string }>) : [{ path: '', message: err.message }];
+            await render(req, res, err.httpStatus, raw, details);
+          }
+        }),
+      ];
+    }
+  }
+}
+
+/** Builds the router for the saved routes. A route that no longer fits (e.g. its model was deleted) is skipped. */
+export function buildNoCodeRouter(routes: NoCodeRoute[]): Router {
+  const router = Router();
+  // A pattern like "/:section/x" must never answer for Mayo's own paths.
+  router.use((req, _res, next) => (isReservedPath(req.path) ? next('router') : next()));
+  router.use(optionalAuth());
+  for (const r of [...routes].sort(specificity)) {
+    try {
+      const chain = [...rulesFor(r), ...actionFor(r, routes)];
+      if (r.action === 'create') {
+        router.get(r.path, ...chain);
+        router.post(r.path, sameOriginOnly, ...chain);
+      } else {
+        router.get(r.path, ...chain);
+      }
+    } catch (err) {
+      logger.error({ err, path: r.path }, 'Skipped an invalid no-code route');
+    }
+  }
+  return router;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Hot reload
+
+const VERSION_NAME = 'no-code-routes';
+const VERSION_CHECK_MS = 2_000;
+let compiled: Promise<Router> | null = null;
+let seenVersion: number | null = null;
+let versionCheckedAt = 0;
+
+/** Rebuild on the next request, here and (MAYO_SHARED_STATE=db) on every other server. */
+export async function invalidateNoCodeRoutes(): Promise<void> {
+  compiled = null;
+  const shared = getDbSharedState();
+  if (!shared) return;
+  await shared.bumpVersion(VERSION_NAME);
+  seenVersion = await shared.getVersion(VERSION_NAME); // our own change needs no second rebuild
+
+}
+
+/** Drops the compiled router if another server saved routes since the last check. True when dropped. */
+export async function syncNoCodeRoutes(now: number = Date.now()): Promise<boolean> {
+  const shared = getDbSharedState();
+  if (!shared || now - versionCheckedAt < VERSION_CHECK_MS) return false;
+  versionCheckedAt = now;
+  const version = await shared.getVersion(VERSION_NAME);
+  const changed = seenVersion !== null && version !== seenVersion;
+  seenVersion = version;
+  if (changed) compiled = null;
+  return changed;
+}
+
+/** Mounted in app.ts after developer routes and before the theme. */
+export function noCodeRoutesHandler(): RequestHandler {
+  return (req, res, next) => {
+    if (!isSystemInstalled()) return next();
+    void (async () => {
+      await syncNoCodeRoutes();
+      if (!compiled) {
+        const build = listNoCodeRoutes(getDatabase()).then(buildNoCodeRouter);
+        compiled = build;
+        build.catch(() => {
+          if (compiled === build) compiled = null;
+        });
+      }
+      (await compiled)(req, res, next);
+    })().catch(next);
+  };
+}
+
+/** Models (with fields) the user can read, for the admin route editor. */
+export async function modelsFor(conn: DatabaseConnection, actor: ModelActor) {
+  return (await listModels(conn))
+    .filter((m) => canAccessModel(m, actor, 'read'))
+    .map((m) => ({ slug: m.slug, label: m.label, fields: m.fields.map((f) => ({ name: f.name, label: f.label, type: f.type })) }));
+}

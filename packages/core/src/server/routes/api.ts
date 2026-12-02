@@ -17,6 +17,7 @@ import { marketplaceRouter } from './marketplace.js';
 import { mediaRouter } from './media.js';
 import { menusRouter } from './menus.js';
 import { modelsRouter } from './models.js';
+import { noCodeRoutesRouter } from './no-code-routes.js';
 import { redirectsRouter } from './redirects.js';
 import { dynamicPluginApiDispatcher, pluginsRouter } from './plugins.js';
 import { schemaRouter } from './schema.js';
@@ -61,6 +62,7 @@ export function apiRouter(): Router {
   router.use('/menus', menusRouter());
   router.use('/customizer', customizerRouter());
   router.use('/redirects', redirectsRouter());
+  router.use('/routes', noCodeRoutesRouter());
   router.use('/tools', toolsRouter());
   router.use('/webhooks', webhooksRouter());
   router.use('/search', searchRouter());
