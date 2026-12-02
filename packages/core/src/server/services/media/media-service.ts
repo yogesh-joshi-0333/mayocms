@@ -8,8 +8,9 @@
 
 import { randomUUID } from 'node:crypto';
 import { posix } from 'node:path';
-import { desc, eq, inArray, like, or, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, inArray, like, or, sql, type SQL } from 'drizzle-orm';
 import sharp from 'sharp';
+import { getEnvConfig } from '../../config/env.js';
 import type { MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import { mediaAssets } from '../../db/schema.js';
@@ -328,11 +329,16 @@ export async function updateMediaAltText(
 export async function updateMediaMetadata(
   db: MayoDB,
   id: string,
-  patch: { altText?: string; focalPoint?: MediaFocalPoint | null }
+  patch: { altText?: string; focalPoint?: MediaFocalPoint | null },
+  /** When set, only this user's own uploads may be changed. */
+  ownerId?: string
 ): Promise<MediaAssetDTO> {
   const existing = await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, id)));
   if (!existing) {
     throw new MediaError('MEDIA_NOT_FOUND', 'Media asset not found.', 404);
+  }
+  if (ownerId !== undefined && existing.uploadedBy !== ownerId) {
+    throw new MediaError('MEDIA_FORBIDDEN', 'You can only edit media you uploaded.', 403);
   }
 
   let variants: MediaAssetVariants = {};
@@ -398,16 +404,19 @@ export async function cropMediaAsset(
   const width = Math.max(1, Math.min(imgW - left, Math.round(crop.width * imgW)));
   const height = Math.max(1, Math.min(imgH - top, Math.round(crop.height * imgH)));
 
-  const croppedPng = await sharp(sourceBuffer, { limitInputPixels: 40_000_000 })
+  const cropped = await sharp(sourceBuffer, { limitInputPixels: 40_000_000 })
     .rotate()
     .extract({ left, top, width, height })
-    .png()
+    .webp({ quality: 95 })
     .toBuffer();
+  if (cropped.length > getEnvConfig().MAX_UPLOAD_SIZE_MB * 1024 * 1024) {
+    throw new MediaError('FILE_TOO_LARGE', 'Cropped image exceeds the maximum upload size.', 413);
+  }
 
   const baseName = existing.originalName.replace(/\.[^.]+$/, '') || 'image';
   return processAndStoreMedia(db, {
-    buffer: croppedPng,
-    originalName: `${baseName}-crop.png`,
+    buffer: cropped,
+    originalName: `${baseName}-crop.webp`,
     altText: existing.altText ?? undefined,
     uploadedBy,
     uploadsDir,
@@ -415,14 +424,22 @@ export async function cropMediaAsset(
   });
 }
 
+/** Sets alt text on the given assets (only `ownerId`'s own when set); returns how many changed. */
 export async function bulkUpdateMediaAlt(
   db: MayoDB,
   ids: string[],
-  altText: string
+  altText: string,
+  ownerId?: string
 ): Promise<number> {
   if (ids.length === 0) return 0;
-  await execRun(db.update(mediaAssets).set({ altText }).where(inArray(mediaAssets.id, ids)));
-  return ids.length;
+  const where = and(
+    inArray(mediaAssets.id, ids),
+    ownerId !== undefined ? eq(mediaAssets.uploadedBy, ownerId) : undefined
+  );
+  const editable = await execAll(db.select({ id: mediaAssets.id }).from(mediaAssets).where(where));
+  if (editable.length === 0) return 0;
+  await execRun(db.update(mediaAssets).set({ altText }).where(inArray(mediaAssets.id, editable.map((r) => r.id))));
+  return editable.length;
 }
 
 export async function bulkDeleteMediaAssets(
@@ -448,8 +465,19 @@ export async function getFocalPointsForUrls(
   urls: string[]
 ): Promise<Map<string, MediaFocalPoint>> {
   const result = new Map<string, MediaFocalPoint>();
-  if (urls.length === 0) return result;
-  const rows = await execAll(db.select({ fileName: mediaAssets.fileName, variantsJson: mediaAssets.variantsJson }).from(mediaAssets));
+  // Every stored file is named <id>.<ext> or <id>-<variant>.<ext>, so the URL names its asset.
+  const ids = new Set<string>();
+  for (const url of urls) {
+    const m = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:-[a-z]+)?\.[a-z0-9]+(?:[?#].*)?$/i.exec(url);
+    if (m?.[1]) ids.add(m[1].toLowerCase());
+  }
+  if (ids.size === 0) return result;
+  const rows = await execAll(
+    db
+      .select({ fileName: mediaAssets.fileName, variantsJson: mediaAssets.variantsJson })
+      .from(mediaAssets)
+      .where(inArray(mediaAssets.id, [...ids]))
+  );
   for (const r of rows) {
     if (!r.variantsJson) continue;
     try {
@@ -488,6 +516,8 @@ export async function deleteMediaAsset(
       if (url) keys.push(`${dir}/${posix.basename(new URL(url, 'http://local').pathname)}`);
     }
   }
+  // Row first: if it can't be removed, the files must still be there for the asset that remains.
+  await execRun(db.delete(mediaAssets).where(eq(mediaAssets.id, id)));
   for (const key of keys) {
     try {
       await storage.deleteObject(key);
@@ -495,6 +525,4 @@ export async function deleteMediaAsset(
       // Keep going: one missing file must not leave the rest behind.
     }
   }
-
-  await execRun(db.delete(mediaAssets).where(eq(mediaAssets.id, id)));
 }
