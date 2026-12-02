@@ -1,10 +1,28 @@
-import type { MayoDB } from '../../db/client.js';
+import { inArray } from 'drizzle-orm';
+import { schemaFor, type MayoDB } from '../../db/client.js';
 import { execAll } from '../../db/async-adapter.js';
-import { comments, posts, postTerms, siteSettings, terms, users } from '../../db/schema.js';
 import { blocksToHtml } from '../content/tiptap-html.js';
 
+/** Mayo status -> WordPress post_status; `archived` has no WP equivalent and travels as `_mayo_status`. */
+export const MAYO_TO_WP_STATUS: Record<string, string> = {
+  published: 'publish',
+  scheduled: 'future',
+  pending: 'pending',
+  private: 'private',
+  draft: 'draft',
+  trash: 'trash',
+  archived: 'draft',
+};
+
+// Characters XML 1.0 forbids even inside CDATA.
+const XML_ILLEGAL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g;
+
+function stripIllegal(value: string): string {
+  return value.replace(XML_ILLEGAL_CHARS, '');
+}
+
 function escapeXml(value: string): string {
-  return value
+  return stripIllegal(value)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -12,8 +30,12 @@ function escapeXml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
+function postmeta(key: string, value: string): string {
+  return `    <wp:postmeta><wp:meta_key>${escapeXml(key)}</wp:meta_key><wp:meta_value>${cdata(value)}</wp:meta_value></wp:postmeta>`;
+}
+
 function cdata(value: string): string {
-  return `<![CDATA[${value.replace(/\]\]>/g, ']]]]><![CDATA[>')}]]>`;
+  return `<![CDATA[${stripIllegal(value).replace(/\]\]>/g, ']]]]><![CDATA[>')}]]>`;
 }
 
 /**
@@ -21,24 +43,32 @@ function cdata(value: string): string {
  * as WordPress WXR 1.2 XML.
  */
 export async function exportWxrXml(db: MayoDB, siteUrl: string = 'http://localhost:4444'): Promise<string> {
-  const [allSettings, allUsers, allTerms, allPosts, allPostTerms, allComments] = await Promise.all([
+  const { comments, posts, postTerms, siteSettings, terms, users } = schemaFor(db);
+  const [allSettings, allTerms, allPosts, allPostTerms, allComments] = await Promise.all([
     execAll(db.select().from(siteSettings)),
-    execAll(
-      db
-        .select({
-          id: users.id,
-          wpId: users.wpId,
-          username: users.username,
-          email: users.email,
-          displayName: users.displayName,
-        })
-        .from(users)
-    ),
     execAll(db.select().from(terms)),
     execAll(db.select().from(posts)),
     execAll(db.select().from(postTerms)),
-    execAll(db.select().from(comments)),
+    // Spam and trashed comments are not content; leave them (and their emails) out.
+    execAll(db.select().from(comments).where(inArray(comments.status, ['approved', 'pending']))),
   ]);
+  // Only people who authored an exported post; other accounts' emails stay private.
+  const authorIds = [...new Set(allPosts.map((p) => p.authorId))];
+  const allUsers =
+    authorIds.length === 0
+      ? []
+      : await execAll(
+          db
+            .select({
+              id: users.id,
+              wpId: users.wpId,
+              username: users.username,
+              email: users.email,
+              displayName: users.displayName,
+            })
+            .from(users)
+            .where(inArray(users.id, authorIds))
+        );
 
   const settingsMap = new Map(allSettings.map((s) => [s.key, s.value]));
   const siteTitle = settingsMap.get('site_title') ?? 'Mayo Site';
@@ -126,7 +156,7 @@ export async function exportWxrXml(db: MayoDB, siteUrl: string = 'http://localho
   allPosts.forEach((p, idx) => {
     const author = userById.get(p.authorId);
     const html = blocksToHtml(p.contentBlocks);
-    const wpStatus = p.status === 'published' ? 'publish' : p.status;
+    const wpStatus = MAYO_TO_WP_STATUS[p.status] ?? 'draft';
     const postLink = p.postTypeSlug === 'page' ? `${siteUrl}/${p.slug}` : `${siteUrl}/${p.postTypeSlug}/${p.slug}`;
     const postTermsList = termsByPost.get(p.id) ?? [];
     const postCommentsList = commentsByPost.get(p.id) ?? [];
@@ -144,6 +174,8 @@ export async function exportWxrXml(db: MayoDB, siteUrl: string = 'http://localho
       `    <wp:status>${cdata(wpStatus)}</wp:status>`,
       `    <wp:post_type>${cdata(p.postTypeSlug)}</wp:post_type>`
     );
+    if (p.visibility !== 'public') lines.push(postmeta('_mayo_visibility', p.visibility));
+    if (p.status === 'archived') lines.push(postmeta('_mayo_status', p.status));
 
     for (const t of postTermsList) {
       lines.push(

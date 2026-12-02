@@ -7,7 +7,14 @@ import { join } from 'node:path';
 import pino from 'pino';
 import sharp from 'sharp';
 import { createApp } from '../../src/server/app.js';
-import { closeDatabase } from '../../src/server/db/client.js';
+import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
+import { execGet } from '../../src/server/db/async-adapter.js';
+import { mediaAssets } from '../../src/server/db/schema.js';
+import { eq } from 'drizzle-orm';
+import {
+  deleteMediaAsset,
+  getFocalPointsForUrls,
+} from '../../src/server/services/media/media-service.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 
 describe('B7: media focal point, crop copy, and bulk actions (C18)', () => {
@@ -17,13 +24,13 @@ describe('B7: media focal point, crop copy, and bulk actions (C18)', () => {
   let cookie = '';
   const prev = { site: process.env.MAYO_SITE_DIR, db: process.env.DATABASE_PATH };
 
-  const send = (method: string, path: string, body?: unknown) =>
+  const send = (method: string, path: string, body?: unknown, as = cookie) =>
     fetch(`${baseUrl}${path}`, {
       method,
       headers: {
         'Content-Type': 'application/json',
         Origin: baseUrl,
-        ...(cookie ? { Cookie: cookie } : {}),
+        ...(as ? { Cookie: as } : {}),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -125,5 +132,81 @@ describe('B7: media focal point, crop copy, and bulk actions (C18)', () => {
       data: { items: unknown[] };
     };
     expect(listAfterDel.data.items.length).toBe(0);
+  });
+  it('lets only the uploader or a media:delete holder edit alt text and focal point', async () => {
+    const pngBuf = await sharp({ create: { width: 40, height: 40, channels: 3, background: { r: 1, g: 2, b: 3 } } })
+      .png()
+      .toBuffer();
+    const login = async (username: string) => {
+      await send('POST', '/api/v1/users', {
+        username,
+        email: `${username}@example.com`,
+        displayName: username,
+        password: 'UserSecret123!',
+        roleId: 'author',
+      });
+      const res = await send('POST', '/api/v1/auth/login', { email: username, password: 'UserSecret123!' }, '');
+      return (res.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+    };
+    const upload = async (as: string) => {
+      const form = new FormData();
+      form.append('file', new Blob([new Uint8Array(pngBuf)], { type: 'image/png' }), 'x.png');
+      const res = await fetch(`${baseUrl}/api/v1/media/upload`, { method: 'POST', headers: { Origin: baseUrl, Cookie: as }, body: form });
+      expect(res.status).toBe(201);
+      return ((await res.json()) as { data: { id: string } }).data.id;
+    };
+    const alice = await login('alice');
+    const bob = await login('bob');
+    const aliceAsset = await upload(alice);
+    const bobAsset = await upload(bob);
+
+    expect((await send('PATCH', `/api/v1/media/${aliceAsset}`, { altText: 'hijacked' }, bob)).status).toBe(403);
+    expect((await send('PATCH', `/api/v1/media/${aliceAsset}`, { focalPoint: { x: 0, y: 0 } }, bob)).status).toBe(403);
+    expect((await send('PATCH', `/api/v1/media/${bobAsset}`, { altText: 'mine' }, bob)).status).toBe(200);
+
+    const bulk = await send('POST', '/api/v1/media/bulk-alt', { ids: [aliceAsset, bobAsset, 'missing-id'], altText: 'bulk' }, bob);
+    expect(bulk.status).toBe(200);
+    expect(((await bulk.json()) as { data: { updated: number } }).data.updated).toBe(1);
+
+    // Admin holds media:delete and may edit anyone's asset.
+    expect((await send('PATCH', `/api/v1/media/${aliceAsset}`, { altText: 'by admin' })).status).toBe(200);
+
+    const { db } = getDatabase();
+    const aliceRow = await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, aliceAsset)));
+    expect(aliceRow?.altText).toBe('by admin');
+    const bobRow = await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, bobAsset)));
+    expect(bobRow?.altText).toBe('bulk');
+  });
+
+  it('crops to WebP, finds focal points by URL, and removes the DB row before the files', async () => {
+    const pngBuf = await sharp({ create: { width: 60, height: 60, channels: 3, background: { r: 9, g: 9, b: 9 } } })
+      .png()
+      .toBuffer();
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(pngBuf)], { type: 'image/png' }), 'pic.png');
+    const up = await fetch(`${baseUrl}/api/v1/media/upload`, { method: 'POST', headers: { Origin: baseUrl, Cookie: cookie }, body: form });
+    const asset = ((await up.json()) as { data: { id: string; url: string; variants: { thumbnail: string } } }).data;
+
+    const crop = await send('POST', `/api/v1/media/${asset.id}/crop`, { x: 0, y: 0, width: 0.5, height: 0.5 });
+    expect(crop.status).toBe(201);
+    const cropped = ((await crop.json()) as { data: { asset: { id: string; originalName: string; variants: { original: string } } } }).data.asset;
+    expect(cropped.originalName).toMatch(/-crop\.webp$/);
+    expect(cropped.variants.original).toMatch(/\.webp$/);
+
+    expect((await send('PATCH', `/api/v1/media/${asset.id}`, { focalPoint: { x: 0.1, y: 0.9 } })).status).toBe(200);
+    const { db } = getDatabase();
+    const focal = await getFocalPointsForUrls(db, [asset.variants.thumbnail, '/uploads/nope.webp']);
+    expect(focal.get(asset.variants.thumbnail)).toEqual({ x: 0.1, y: 0.9 });
+    expect(focal.size).toBe(1);
+
+    let rowPresentDuringFileDelete: boolean | null = null;
+    await deleteMediaAsset(db, cropped.id, join(tempBaseDir, 'uploads'), {
+      putObject: async () => '',
+      getPublicUrl: (k) => k,
+      deleteObject: async () => {
+        rowPresentDuringFileDelete ??= Boolean(await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, cropped.id))));
+      },
+    });
+    expect(rowPresentDuringFileDelete).toBe(false);
   });
 });

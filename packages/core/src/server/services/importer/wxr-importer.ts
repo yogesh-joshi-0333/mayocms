@@ -6,9 +6,9 @@
 
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
-import type { MayoDB } from '../../db/client.js';
+import { schemaFor, type MayoDB } from '../../db/client.js';
 import { execGet, execRun } from '../../db/async-adapter.js';
-import { customPostTypes, posts, postTerms, terms } from '../../db/schema.js';
+import type { posts as postsTable, terms as termsTable } from '../../db/schema.js';
 import { publicRouteCache } from '../cache/route-cache.js';
 import { parseGutenbergToTipTap } from './gutenberg-parser.js';
 
@@ -20,22 +20,54 @@ export interface ImportReport {
   errors: Array<{ item: string; error: string }>;
 }
 
-function stripCdata(raw: string): string {
-  return raw
-    .replace(/^<!\[CDATA\[/, '')
-    .replace(/\]\]>$/, '')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'");
+const XML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+
+function decodeEntities(text: string): string {
+  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, ent: string) => {
+    if (ent[0] === '#') {
+      const code = ent[1] === 'x' || ent[1] === 'X' ? Number.parseInt(ent.slice(2), 16) : Number.parseInt(ent.slice(1), 10);
+      return Number.isFinite(code) && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+    }
+    return XML_ENTITIES[ent] ?? whole;
+  });
+}
+
+/** XML text content: CDATA sections verbatim (adjacent ones joined), entities decoded only outside them. */
+function decodeXmlText(raw: string): string {
+  let out = '';
+  let last = 0;
+  const re = /<!\[CDATA\[([\s\S]*?)\]\]>/g;
+  for (let m = re.exec(raw); m; m = re.exec(raw)) {
+    out += decodeEntities(raw.slice(last, m.index)) + m[1];
+    last = re.lastIndex;
+  }
+  return out + decodeEntities(raw.slice(last));
+}
+
+/** Mayo post statuses that a WXR file may carry, by WordPress post_status. */
+const WP_TO_MAYO_STATUS: Record<string, MayoStatus> = {
+  publish: 'published',
+  future: 'scheduled',
+  pending: 'pending',
+  private: 'private',
+  draft: 'draft',
+  trash: 'trash',
+};
+type MayoStatus = 'draft' | 'pending' | 'published' | 'private' | 'scheduled' | 'archived' | 'trash';
+const MAYO_STATUSES = new Set<string>(['draft', 'pending', 'published', 'private', 'scheduled', 'archived', 'trash']);
+
+function postMeta(itemXml: string, key: string): string {
+  for (const block of itemXml.match(/<wp:postmeta>[\s\S]*?<\/wp:postmeta>/gi) ?? []) {
+    if (extractTag(block, 'wp:meta_key') === key) return extractTag(block, 'wp:meta_value');
+  }
+  return '';
 }
 
 function extractTag(block: string, tagName: string): string {
   const escaped = tagName.replace(/:/g, '\\:');
   const re = new RegExp(`<${escaped}[^>]*>([\\s\\S]*?)<\\/${escaped}>`, 'i');
   const m = block.match(re);
-  return m?.[1] ? stripCdata(m[1].trim()) : '';
+  return m?.[1] ? decodeXmlText(m[1].trim()) : '';
 }
 
 function stripHtmlTags(html: string): string {
@@ -64,6 +96,7 @@ export async function importWxrXml(
     throw new Error('Invalid WordPress WXR XML file (missing <rss> or WordPress export namespace).');
   }
 
+  const { posts, postTerms, terms } = schemaFor(db);
   const report: ImportReport = {
     importedTerms: 0,
     importedPosts: 0,
@@ -134,9 +167,16 @@ export async function importWxrXml(
         continue;
       }
 
-      const wpStatus = extractTag(itemXml, 'wp:status');
-      const status: 'published' | 'draft' | 'trash' =
-        wpStatus === 'publish' ? 'published' : wpStatus === 'trash' ? 'trash' : 'draft';
+      const mayoStatus = postMeta(itemXml, '_mayo_status');
+      const status: MayoStatus = MAYO_STATUSES.has(mayoStatus)
+        ? (mayoStatus as MayoStatus)
+        : WP_TO_MAYO_STATUS[extractTag(itemXml, 'wp:status')] ?? 'draft';
+      const visibility = postMeta(itemXml, '_mayo_visibility') === 'members' ? 'members' : 'public';
+      const postDate = Date.parse(extractTag(itemXml, 'wp:post_date'));
+      const publishedAt =
+        status === 'published' || status === 'scheduled'
+          ? Number.isFinite(postDate) ? new Date(postDate).toISOString() : nowIso
+          : null;
 
       let slug = extractTag(itemXml, 'wp:post_name') || slugify(title);
       const dup = await execGet(db
@@ -163,7 +203,8 @@ export async function importWxrXml(
           contentBlocks: JSON.stringify(contentBlocks),
           authorId: actorUserId,
           status,
-          publishedAt: status === 'published' ? nowIso : null,
+          visibility,
+          publishedAt,
           createdAt: nowIso,
           updatedAt: nowIso,
         }));
@@ -204,11 +245,12 @@ export async function importJsonExport(
   jsonContent: string,
   actorUserId: string
 ): Promise<ImportReport> {
+  const { customPostTypes, posts, terms } = schemaFor(db);
   const parsed = JSON.parse(jsonContent) as {
     data?: {
       postTypes?: Array<typeof customPostTypes.$inferInsert>;
-      terms?: Array<typeof terms.$inferInsert>;
-      posts?: Array<typeof posts.$inferInsert>;
+      terms?: Array<typeof termsTable.$inferInsert>;
+      posts?: Array<typeof postsTable.$inferInsert>;
     };
   };
 

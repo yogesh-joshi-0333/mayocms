@@ -34,7 +34,7 @@ import { isSystemInstalled } from './services/installer/health-check.js';
 import { publicRouteCache } from './services/cache/route-cache.js';
 import { getDatabase } from './db/client.js';
 import { getPublishedPosts, getPublicSiteSettings } from './services/content/public-content-service.js';
-import { matchAndRecordRedirect } from './services/content/redirect-service.js';
+import { isReservedPath, matchAndRecordRedirect } from './services/content/redirect-service.js';
 import { ensureActiveThemeBuild, handleCustomThemeRequest } from './services/themes/theme-service.js';
 import { startThemeLiveReload } from './services/themes/live-reload.js';
 import { registerBuiltinJobHandlers } from './services/jobs/builtin-jobs.js';
@@ -323,24 +323,21 @@ export async function createApp(config: AppConfig): Promise<Express> {
       next();
       return;
     }
-    if (
-      req.path.startsWith('/_astro') ||
-      req.path.startsWith('/api/') ||
-      req.path.startsWith('/admin') ||
-      req.path.startsWith('/setup')
-    ) {
+    if (isReservedPath(req.path)) {
       next();
       return;
     }
     try {
       const { db } = getDatabase();
-      const match = await matchAndRecordRedirect(db, req.path);
+      const match = await matchAndRecordRedirect(db, req.path, (err) =>
+        config.logger.warn({ err }, 'Failed to record redirect hit')
+      );
       if (match) {
         res.redirect(match.statusCode, match.toUrl);
         return;
       }
-    } catch {
-      // Ignore if DB is not yet initialized
+    } catch (err) {
+      config.logger.error({ err, path: req.path }, 'Redirect lookup failed');
     }
     next();
   });
