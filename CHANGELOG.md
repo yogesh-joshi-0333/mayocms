@@ -4,6 +4,9 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 
 ## [Unreleased]
 
+### Security
+- Plugin output from the `wp_head` / `wp_footer` filters is now sanitised before themes print it (it was documented as sanitised but was not)
+
 ### Added
 - `npm run ci:local`: runs the full CI check list (optionally PostgreSQL via `CI_POSTGRES_URL`) on your own machine
 - `mayocms` core package and `create-mayo` zero-dependency site scaffolder (`npm create mayo@latest`)
