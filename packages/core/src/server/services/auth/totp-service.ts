@@ -17,6 +17,7 @@ import type { MayoDB } from '../../db/client.js';
 import { userTotp } from '../../db/schema.js';
 import { execGet, execRun, execTransaction } from '../../db/async-adapter.js';
 import { AuthError } from './auth-service.js';
+import { getSharedState, SharedStateFullError } from '../shared/shared-state.js';
 
 const STEP_SECONDS = 30;
 const DIGITS = 6;
@@ -143,23 +144,29 @@ export async function disableTotp(db: MayoDB, userId: string): Promise<void> {
 }
 
 // -----------------------------------------------------------------------------
-// Login tickets: issued after a correct password when 2FA is on. In memory, bounded.
+// Login tickets: issued after a correct password when 2FA is on. Shared state, bounded in memory mode.
 // -----------------------------------------------------------------------------
 
 const TICKET_TTL_MS = 5 * 60 * 1000;
 const MAX_TICKET_ATTEMPTS = 5;
-const MAX_TICKETS = 10_000;
-const tickets = new Map<string, { userId: string; expiresAt: number; attempts: number }>();
 
-export function issueLoginTicket(userId: string, nowMs: number = Date.now()): string {
-  if (tickets.size >= MAX_TICKETS) {
-    for (const [k, t] of tickets) if (t.expiresAt <= nowMs) tickets.delete(k);
-    if (tickets.size >= MAX_TICKETS) {
+interface Ticket {
+  userId: string;
+  expiresAt: number;
+  attempts: number;
+}
+
+export async function issueLoginTicket(userId: string, nowMs: number = Date.now()): Promise<string> {
+  const ticket = randomBytes(32).toString('base64url');
+  const value: Ticket = { userId, expiresAt: nowMs + TICKET_TTL_MS, attempts: 0 };
+  try {
+    await getSharedState().put('mfa-ticket', ticket, JSON.stringify(value), TICKET_TTL_MS, nowMs);
+  } catch (err) {
+    if (err instanceof SharedStateFullError) {
       throw new AuthError('TOO_MANY_PENDING_LOGINS', 'Too many pending sign-ins. Try again shortly.', 429);
     }
+    throw err;
   }
-  const ticket = randomBytes(32).toString('base64url');
-  tickets.set(ticket, { userId, expiresAt: nowMs + TICKET_TTL_MS, attempts: 0 });
   return ticket;
 }
 
@@ -170,19 +177,19 @@ export async function redeemLoginTicket(
   code: string,
   nowMs: number = Date.now()
 ): Promise<string> {
-  const entry = tickets.get(ticket);
-  if (!entry || entry.expiresAt <= nowMs) {
-    tickets.delete(ticket);
+  // Taken atomically so two servers can't both redeem it; put back below after a wrong code.
+  const raw = await getSharedState().take('mfa-ticket', ticket, nowMs);
+  if (raw === null) {
     throw new AuthError('MFA_TICKET_INVALID', 'Your sign-in expired. Enter your password again.', 401);
   }
+  const entry = JSON.parse(raw) as Ticket;
   entry.attempts += 1;
   if (await verifyTotpForLogin(db, entry.userId, code, nowMs)) {
-    tickets.delete(ticket);
     return entry.userId;
   }
   if (entry.attempts >= MAX_TICKET_ATTEMPTS) {
-    tickets.delete(ticket);
     throw new AuthError('MFA_TICKET_INVALID', 'Too many wrong codes. Enter your password again.', 401);
   }
+  await getSharedState().put('mfa-ticket', ticket, JSON.stringify(entry), entry.expiresAt - nowMs, nowMs);
   throw new AuthError('INVALID_TOTP_CODE', 'That code is not valid.', 401);
 }

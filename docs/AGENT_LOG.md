@@ -1009,3 +1009,41 @@ PRs #22 and #24–#31 were merged overnight while the planned reviews were cut o
 - HTML-template themes have no `{{logoUrl}}` placeholder, so the logo control only shows in themes that render the logo (default, Astro via `getSite`).
 - Plugin slots cannot load plugin-shipped scripts or stylesheets (plugin static files aren't served yet); output is limited to the sanitiser allowlist.
 - Existing `wp_head`/`wp_footer` filter output is not sanitised by `applyThemeFilter` even though §1.6 says it is. Not changed here; it needs its own fix.
+
+## 2026-12-02 — branch `feat/multi-instance-b10` (B10 multi-server safety, G8 revisit)
+
+### What was done
+- **`MAYO_SHARED_STATE`** (`config/env.ts`, default `memory`). With `db`, state that used to live in one process goes to a new `shared_state` table (SQLite migration 0016, PostgreSQL `pg-migrations/0002_shared_state.sql`): one interface in `services/shared/shared-state.ts` with memory and DB implementations; callers use `getSharedState()`.
+  - Rate limits (`middleware/rate-limit.ts`) and the login limiter (`routes/auth.ts`): fixed-window counters, one atomic upsert per hit.
+  - Passkey challenges and 2FA login tickets: `take()` is `DELETE … RETURNING`, so a challenge works once even if two servers race.
+  - Singleton lease (30 s, renewed by the job worker every 5 s): only the holder seeds the post scheduler, prunes jobs, cleans expired shared rows and runs backups. Every server still drains the queue (claims were already atomic).
+  - Page cache: `invalidateAll()` bumps a DB version; every server checks it at most every 2 s (`RouteCache.syncShared`, middleware in `app.ts`) and clears its pages and redirect map.
+  - Before installation the memory store is used (no tables yet).
+- Setup limiters got separate names (`setup-test-db`, `setup-install`, `setup-logo`) so they keep separate budgets now that budgets are keyed by name.
+- **G8:** image sizes stay in-process (decision). The receiving server has the file, so it is already multi-server safe; queuing would return uploads without thumbnails, and the old `media:generate-variants` handler writes to local disk only (bypasses S3).
+- Docs: `.env.example`, SECURITY.md "Running more than one server" (sessions are already DB-only; files and plugins are not shared), README limitation line; master plan B10, G8.
+
+### Verified by
+- `tests/integration/shared-state.test.ts`: two stores on two connections to one SQLite file (and to PostgreSQL when `DATABASE_CLIENT=postgres`): shared rate limit, one-time challenge incl. race, lease handover after expiry, cache invalidation across instances, cleanup; plus app wiring in db mode (budget used by "server B" gives 429, challenge consumable from another connection once, lease, cached page dropped after another server's bump).
+- lint 0 errors, typecheck 0 errors, `npm test` 102 files passed / 1 skipped, 271 tests passed / 7 skipped (PG-only).
+- Local PostgreSQL: `postgres-smoke.test.ts` 2/2 passed (also with `MAYO_SHARED_STATE=db`); `shared-state.test.ts` 14/14 on PostgreSQL.
+
+### Open
+- Plugins are still per process: after activating a plugin, restart the other servers.
+- PostgreSQL migration number 0002 may collide with other parallel branches.
+
+## 2026-12-02 — branch `feat/security-b21-b12` (B21 passkey registration, B12/M2 marketplace signing)
+
+### What was done
+- **B21 passkey registration:** `POST /api/v1/auth/passkeys/register/verify` now takes `{ name, clientDataJSON, attestationObject }` (base64url, the browser's raw attestation response). The server checks `type === 'webauthn.create'`, consumes a challenge issued to **this** user (anonymous login challenges and other users' challenges are refused), checks the origin, decodes the attestation with a new strict minimal CBOR decoder (`services/auth/cbor.ts`: no indefinite lengths, tags, floats or duplicate keys; bounds checks; depth limit 16), then checks rpIdHash, UP, UV (when required) and AT, and takes the credential id and COSE public key from authData (ES256, RS256, EdDSA → SPKI). Client-supplied keys and ids are ignored. Attestation statements are not verified (any `fmt`, no attestation trust). Login verifies EdDSA keys too. Registration options now send `authenticatorSelection.userVerification` and `attestation: 'none'`. Admin Users screen sends the raw response.
+- **B12/M2 marketplace signing:** catalog items may have `signature` (base64 Ed25519 over the raw ZIP bytes) and `publisherKeyId`. `MAYO_MARKETPLACE_KEYS` (`keyId:base64,...`, zod-validated in `config/env.ts`) plus an empty built-in list. With keys set, installs need a valid signature (`SIGNATURE_REQUIRED`, `UNTRUSTED_PUBLISHER`, `INVALID_SIGNATURE`); without, hash-only as before with `signedBy: null`. CLI `marketplace:keygen [keyId]` and `marketplace:sign <zip> --key <pem>`. Admin Marketplace shows "Signed by <keyId>" / "Unsigned". Documented in extension-api.md §4.
+
+### Verified by
+- New tests failed before the change: `passkey-registration.test.ts` (14 tests: ES256/RS256/EdDSA register then log in, client-supplied key ignored, old payload rejected, wrong type/origin/rpIdHash, missing UP/UV/AT, reused challenge, other-user and login challenges, 7 malformed CBOR cases) all failed on the old code; the marketplace signing test failed with enforcement disabled.
+- `security-and-emdash.test.ts` passkey test now registers through the attestation path and still logs in.
+- lint 0 errors (8 old warnings, none in touched files), typecheck 0 errors, `npm test` **102 files passed, 1 skipped / 278 tests passed, 2 skipped**.
+
+### Open
+- **Breaking:** old registration payload (`credentialId`, `publicKeySpki`, `challenge`) now returns 400. Existing stored passkeys keep working.
+- Signatures cover the package bytes, not the catalog entry, so a compromised catalog can still offer an older package signed by the same publisher (downgrade). A signed catalog or version binding would fix it.
+- No attestation trust (certificate chains, FIDO MDS) on purpose.

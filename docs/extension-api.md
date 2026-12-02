@@ -232,3 +232,34 @@ All functions are read-only and return published content only (or a valid signed
 | MCP | `/api/v1/mcp` | App password; tools respect the user's permissions |
 
 Errors always use `{ "success": false, "error": { "code", "message", "httpStatus" } }` on `/api/v1` and `{ "code", "message", "data": { "status" } }` on `/wp-json`.
+
+---
+
+## 4. Marketplace packages
+
+The admin Marketplace (`/api/v1/marketplace/*`, needs `plugins:manage`) reads a JSON catalog from `MARKETPLACE_URL`:
+
+```json
+{ "items": [ {
+  "slug": "my-plugin", "kind": "plugin", "name": "My Plugin", "version": "1.2.0",
+  "downloadUrl": "https://example.com/my-plugin-1.2.0.zip",
+  "sha256": "<hex SHA-256 of the ZIP>",
+  "signature": "<base64 Ed25519 signature over the raw ZIP bytes>",
+  "publisherKeyId": "acme-2026",
+  "permissions": ["hooks:wp_head"]
+} ] }
+```
+
+- **Signature format:** pure Ed25519 (RFC 8032) over the **raw bytes of the ZIP file** exactly as served from `downloadUrl`, base64-encoded (64 bytes). `publisherKeyId` names the key that signed it.
+- **Trusted keys:** `MAYO_MARKETPLACE_KEYS` = comma-separated `keyId:base64PublicKey` entries (the 32-byte raw Ed25519 public key, or its SPKI DER encoding). Mayo also has a built-in list (`BUILT_IN_MARKETPLACE_KEYS`, currently empty). A malformed value stops the server at startup.
+- **When trusted keys exist,** every marketplace install must have a `signature` from one of them; otherwise it fails with `SIGNATURE_REQUIRED`, `UNTRUSTED_PUBLISHER` or `INVALID_SIGNATURE`. `sha256`, when present, is checked as well (`CHECKSUM_MISMATCH`).
+- **When none are configured,** installs stay hash-only (as before) and the install result has `signedBy: null`; the admin shows the package as **Unsigned**. With a verified signature, `signedBy` is the key id.
+- The catalog response adds `signedBy` per item: the trusted key id the item claims, or `null`. The signature itself is checked on install.
+- The signature covers the package bytes only, not the catalog entry, so a compromised catalog could still offer an **older** package signed by the same publisher. ZIP uploads in Admin → Plugins/Themes are not affected by this setting.
+
+Publisher tools:
+
+```bash
+npm run cli -- marketplace:keygen [keyId]                    # prints the MAYO_MARKETPLACE_KEYS entry and a PKCS#8 PEM private key
+npm run cli -- marketplace:sign <file.zip> --key <key.pem>   # prints sha256 and signature for the catalog entry
+```

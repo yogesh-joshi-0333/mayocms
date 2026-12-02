@@ -22,9 +22,9 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | B7 | Page cache key: path + allowlisted query params only (stop cache-busting evictions) | P1 | ✅ |
 | B8 | Docs honesty: PostgreSQL = foundation only; single instance only | P0 | ✅ |
 | B9 | Finish Phase 2 async data layer (167 sync DB calls in 22 files) | P1 | ✅ (167 → ~8 intentional raw `better-sqlite3` calls, all FTS5 search or backup) |
-| B10 | Multi-instance safety: shared rate limits, cache, challenges, job/backup leader election | P2 | ❌ |
+| B10 | Multi-instance safety: shared rate limits, cache, challenges, job/backup leader election | P2 | ✅ opt-in `MAYO_SHARED_STATE=db`: `shared_state` table (SQLite 0016, PG 0002) holds fixed-window rate-limit/login counters, passkey challenges and 2FA tickets (atomic one-time take), a 30 s singleton lease (scheduler seeding, job pruning, backups, cleanup) and a page-cache version (other servers clear pages + redirect map within 2 s). Default `memory` unchanged. Plugins still per process (restart others after activating) |
 | B11 | Document that `astro-ssr` themes run unsandboxed; warn on upload | P1 | ✅ (SECURITY.md + admin: 'Runs server code (not sandboxed)' badge and confirm before activating) |
-| B12 | Marketplace package signing (ed25519 publisher + registry keys) | P2 | ❌ |
+| B12 | Marketplace package signing (ed25519 publisher + registry keys) | P2 | ✅ (Ed25519 over the ZIP bytes; trusted keys via `MAYO_MARKETPLACE_KEYS`, required when set; `marketplace:keygen` / `marketplace:sign`; extension-api.md §4) |
 | B13 | Clear setup error when native modules were built for another Node version (`ERR_DLOPEN_FAILED` → "run `npm rebuild`") | P1 | ✅ |
 | B15 | `wp_logout` hook leaked the session token to plugins (now `{ userId }`) | P0 | ✅ |
 | B14 | Tests must not depend on the developer's local `.env` | P1 | ✅ (checked: tests already isolate env; the failures were a native-module ABI mismatch) |
@@ -33,7 +33,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | B18 | Public form `select` fields rendered as text boxes; options not validated; labels not linked | P1 | ✅ (dropdown, linked labels, server rejects unlisted options; test `form-select.test.ts`) |
 | B19 | `PATCH /content/:type/:id` with some fields reset the rest (status → draft, content emptied, sticky off, locale → en) because the update schema kept the create defaults | P0 | ✅ (update schema has no defaults; test `patch-keeps-fields.test.ts`) |
 | B20 | Review of the overnight merges (2026-12-02): members-only content leaked through non-default themes (Astro source + HTML template), custom fields, search (MCP edits, query-time), translations list; MCP analysis tools and `mayo://context` exposed draft titles to subscribers; redirects open redirect via `/\evil.com`; WXR round-trip made members posts public; authors could edit anyone's media; editor saves failed on images without alt; scheduled-publish job could die and skipped the search index | P0 | ✅ (25 fixes, each with a test that failed first; see AGENT_LOG 2026-12-02) |
-| B21 | Passkey **registration** verifies nothing (no attestation/clientData check) | P1 | ❌ (own PR next) |
+| B21 | Passkey **registration** verifies nothing (no attestation/clientData check) | P1 | ✅ (clientData type/challenge/origin, CBOR attestationObject, rpIdHash, UP/UV/AT; key and credential id taken from authData; ES256/RS256/EdDSA; no attestation trust) |
 
 ## B. Core CMS features
 
@@ -113,7 +113,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | ID | Item | Priority | Status |
 |---|---|---|---|
 | M1 | Marketplace client: catalog, update check, SHA-256 verified install, re-consent | — | ✅ |
-| M2 | Package signing + verified publishers (B12) | P2 | ❌ |
+| M2 | Package signing + verified publishers (B12) | P2 | ✅ (signing and trusted publisher keys done; publisher verification on the website is part of M3) |
 | M3 | Marketplace website on mayo.devyogesh.com (listings, checkout, licences) | P2 | ❌ |
 | M4 | First-party premium themes (fastest revenue) | P1 | ❌ |
 | M5 | Docker image + 1-click deploy (Railway/Render/Fly/DigitalOcean) | P0 | ⏭️ skipped by owner (2026-11-30) |
@@ -152,7 +152,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | G5 | Admin screens for built backends: webhooks (CRUD + delivery log), marketplace (browse/install/update) | P1 | ✅ (Webhooks: create with event picker, one-time secret, on/off, test, delivery log; Marketplace: browse, install, update) |
 | G6 | Post-type builder: icon and menu-position pickers (API already accepts them) | P2 | ✅ (15 icons, shown in the sidebar; menu order) |
 | G7 | Multilingual admin: language settings, translation switcher in the editor, `<link rel="alternate" hreflang>` tags | P1 | ✅ (Settings → Languages; editor language + translations + "add translation"; hreflang `<link>` tags and `<html lang>`; link route now needs `posts:update` + ownership instead of the non-existent `posts:write`) |
-| G8 | Jobs: run the post scheduler and image variants through the queue; jobs panel in Tools | P2 | 🟡 (Tools → Background jobs panel + recurring `post:publish-due` job in queue ✅; image sizes stay in-process on purpose for a single-server site — revisit with B10) |
+| G8 | Jobs: run the post scheduler and image variants through the queue; jobs panel in Tools | P2 | ✅ (Tools → Background jobs panel + recurring `post:publish-due` job in queue ✅; revisited with B10: image sizes stay in-process on purpose. The server that receives the upload already has the file, so it is multi-server safe; queuing would make uploads return without thumbnails and the old `media:generate-variants` handler bypasses the S3 storage provider) |
 | G9 | S3 storage end to end: delete objects in S3, write variants through the storage provider | P1 | ✅ (uploads already used the provider; delete now does too, so S3 objects are removed) |
 | G10 | Responsive images on public pages (`srcset` from the generated variants); keep the original upload | P1 | ✅ (image + gallery blocks get `srcset`/`sizes`; original kept as `<id>-original.<ext>`) |
 | G11 | Relation fields: return the linked posts (not raw IDs) with a circular-reference guard | P2 | ✅ (public side: published linked posts `{id,title,slug,url}`, one level deep so cycles can't loop; admin API keeps IDs) |

@@ -106,7 +106,7 @@ export function setupRouter(): Router {
    */
   router.post(
     '/test-db',
-    createRateLimiter({ name: 'setup', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }),
+    createRateLimiter({ name: 'setup-test-db', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }),
     async (req: Request, res: Response) => {
       const baseDir = getBaseDir();
       if (isSystemInstalled(baseDir)) {
@@ -205,7 +205,7 @@ export function setupRouter(): Router {
    * POST /api/v1/setup/install
    * Runs migrations, seeds RBAC + Super Admin + settings, and writes data/installed.lock.
    */
-  router.post('/install', createRateLimiter({ name: 'setup', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/install', createRateLimiter({ name: 'setup-install', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }), async (req: Request, res: Response, next: NextFunction) => {
     const baseDir = getBaseDir();
 
     if (isSystemInstalled(baseDir)) {
@@ -364,7 +364,7 @@ export function setupRouter(): Router {
    */
   router.post(
     '/logo',
-    createRateLimiter({ name: 'setup', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }),
+    createRateLimiter({ name: 'setup-logo', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }),
     upload.single('file'),
     async (req: Request, res: Response, next: NextFunction) => {
       const baseDir = getBaseDir();

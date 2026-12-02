@@ -37,4 +37,14 @@ Node.js's built-in Permission Model is explicitly documented by Node.js as a def
 
 ## Deployment Scope
 
-Mayo currently runs as a **single instance** (one Node.js process). Rate limits, the page cache, passkey challenges and the plugin process registry are held in memory, and the job worker and backup scheduler run in that process. Don't run several Mayo processes against the same database yet.
+By default Mayo runs as a **single instance** (one Node.js process): rate limits, the page cache and passkey/2FA challenges are held in memory, and the job worker and backup scheduler run in that process.
+
+### Running more than one server
+
+To run several Mayo processes against one database (PostgreSQL usually; SQLite works for several processes on one machine), set **`MAYO_SHARED_STATE=db`** on every server:
+
+- Rate-limit counters, passkey challenges and 2FA login tickets are stored in the `shared_state` table. A challenge or ticket is removed atomically when used, so it can't be used twice, even on two servers at once. Expired rows are deleted hourly.
+- Only one server (the holder of a 30-second lease that it renews) seeds the post scheduler, prunes old jobs, cleans up shared state and takes the daily backup. If it stops, another server takes over within about 30 seconds. Every server still processes queued jobs; each job is claimed by exactly one.
+- When content changes on one server, the others clear their page cache and redirect rules within about 2 seconds.
+- Sessions are always in the database, so a visitor stays signed in whichever server answers.
+- Not shared: files. Uploads, themes and plugins live in the site folder, so give every server the same site folder (shared disk) or use `STORAGE_PROVIDER=s3` for media. Plugins run inside each server process, so activating or deactivating a plugin takes effect on the other servers after they restart. The active theme is read from the database, so theme switches apply everywhere.

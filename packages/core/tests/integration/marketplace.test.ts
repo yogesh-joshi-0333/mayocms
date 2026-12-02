@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import AdmZip from 'adm-zip';
@@ -12,6 +12,7 @@ import { closeDatabase } from '../../src/server/db/client.js';
 import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
 import { publicRouteCache } from '../../src/server/services/cache/route-cache.js';
 import { compareSemver } from '../../src/server/services/marketplace/marketplace-service.js';
+import { runCli } from '../../src/server/cli.js';
 
 function extractCookie(setCookieHeader: string | null): string {
   if (!setCookieHeader) return '';
@@ -167,6 +168,8 @@ describe('Feature 7: Plugin Marketplace & Update Mechanism', () => {
     };
     expect(installBody.data.version).toBe('1.0.0');
     expect(installBody.data.requiresConsent).toBe(true);
+    // No trusted publisher keys configured: hash-only install, reported as unsigned.
+    expect((installBody.data as { signedBy?: unknown }).signedBy).toBeNull();
 
     // Publish v1.1.0 -> /updates should flag updateAvailable: true
     const zipV2 = buildPluginZip('1.1.0');
@@ -198,5 +201,88 @@ describe('Feature 7: Plugin Marketplace & Update Mechanism', () => {
       body: JSON.stringify({ slug: 'mkt-plugin', kind: 'plugin' }),
     });
     expect(badRes.status).toBe(400);
+  });
+  // B12/M2: Ed25519 package signatures from trusted publisher keys.
+  it('requires a valid signature from a trusted key once publisher keys are configured', async () => {
+    const keygen = async (id: string) => {
+      const out = await runCli(['marketplace:keygen', id]);
+      const entry = /MAYO_MARKETPLACE_KEYS: (\S+)/.exec(out)![1]!;
+      const keyFile = join(tempBaseDir, `${id}.pem`);
+      writeFileSync(keyFile, out.slice(out.indexOf('-----BEGIN')));
+      return { entry, keyFile };
+    };
+    const trusted = await keygen('trusted-pub');
+    const untrusted = await keygen('other-pub');
+    const zipFile = join(tempBaseDir, 'signed.zip');
+    const signWith = async (zip: Buffer, keyFile: string) => {
+      writeFileSync(zipFile, zip);
+      const out = await runCli(['marketplace:sign', zipFile, '--key', keyFile]);
+      return { sha256: /sha256: (\S+)/.exec(out)![1]!, signature: /signature: (\S+)/.exec(out)![1]! };
+    };
+    const install = async () => {
+      const res = await fetch(`${baseUrl}/api/v1/marketplace/install`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({ slug: 'mkt-plugin', kind: 'plugin' }),
+      });
+      const json = (await res.json()) as { data?: { signedBy: string | null }; error?: { code: string } };
+      return { status: res.status, code: json.error?.code, signedBy: json.data?.signedBy };
+    };
+    const publish = (zip: Buffer, extra: Record<string, unknown>) => {
+      currentZipBuffer = zip;
+      currentCatalogItems = [{
+        slug: 'mkt-plugin', kind: 'plugin', name: 'Marketplace Plugin', version: '2.0.0',
+        downloadUrl: `${registryUrl}/mkt-plugin.zip`, sha256: createHash('sha256').update(zip).digest('hex'),
+        permissions: ['hooks:wp_head'], ...extra,
+      }];
+    };
+
+    const prevKeys = process.env.MAYO_MARKETPLACE_KEYS;
+    process.env.MAYO_MARKETPLACE_KEYS = trusted.entry;
+    loadEnvConfig(true);
+    try {
+      const zip = buildPluginZip('2.0.0');
+      const good = await signWith(zip, trusted.keyFile);
+      expect(good.sha256).toBe(createHash('sha256').update(zip).digest('hex'));
+
+      // Missing signature
+      publish(zip, {});
+      expect(await install()).toMatchObject({ status: 400, code: 'SIGNATURE_REQUIRED' });
+
+      // Signed by a key this site does not trust
+      const other = await signWith(zip, untrusted.keyFile);
+      publish(zip, { signature: other.signature, publisherKeyId: 'other-pub' });
+      expect(await install()).toMatchObject({ status: 400, code: 'UNTRUSTED_PUBLISHER' });
+      // ...or claiming the trusted key id
+      publish(zip, { signature: other.signature, publisherKeyId: 'trusted-pub' });
+      expect(await install()).toMatchObject({ status: 400, code: 'INVALID_SIGNATURE' });
+
+      // Tampered package (catalog hash updated to match, signature is not)
+      publish(buildPluginZip('2.0.1'), { signature: good.signature, publisherKeyId: 'trusted-pub' });
+      expect(await install()).toMatchObject({ status: 400, code: 'INVALID_SIGNATURE' });
+
+      // Valid
+      publish(zip, { signature: good.signature, publisherKeyId: 'trusted-pub' });
+      const catRes = await fetch(`${baseUrl}/api/v1/marketplace/catalog`, { headers: { Cookie: adminCookie } });
+      const cat = (await catRes.json()) as { data: { items: Array<{ signedBy: string | null }> } };
+      expect(cat.data.items[0]?.signedBy).toBe('trusted-pub');
+      expect(await install()).toMatchObject({ status: 201, signedBy: 'trusted-pub' });
+    } finally {
+      if (prevKeys === undefined) delete process.env.MAYO_MARKETPLACE_KEYS;
+      else process.env.MAYO_MARKETPLACE_KEYS = prevKeys;
+      loadEnvConfig(true);
+    }
+  });
+
+  it('rejects a malformed MAYO_MARKETPLACE_KEYS value at startup', () => {
+    const prevKeys = process.env.MAYO_MARKETPLACE_KEYS;
+    process.env.MAYO_MARKETPLACE_KEYS = 'broken:AAAA';
+    try {
+      expect(() => loadEnvConfig(true)).toThrowError(/MAYO_MARKETPLACE_KEYS: key "broken" is not a valid Ed25519 public key/);
+    } finally {
+      if (prevKeys === undefined) delete process.env.MAYO_MARKETPLACE_KEYS;
+      else process.env.MAYO_MARKETPLACE_KEYS = prevKeys;
+      loadEnvConfig(true);
+    }
   });
 });
