@@ -5,6 +5,7 @@
  * list; values are never written into DDL.
  */
 
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { DatabaseDialect } from '../../db/client.js';
 
@@ -130,6 +131,12 @@ export type ModelInput = z.input<typeof ModelInputSchema>;
 export const tableName = (slug: string) => `m_${slug}`;
 export const joinTableName = (slug: string, field: string) => `m_${slug}__${field}`;
 const uniqueIndexName = (slug: string, field: string) => `ux_m_${slug}_${field}`;
+/**
+ * MySQL name of a belongsTo foreign key. Keyed by the field id so a field rename keeps it, and
+ * starting with `<table>_ibfk_` so MySQL renames it itself when the model's table is renamed.
+ */
+const mysqlFkName = (slug: string, field: ModelField) =>
+  `${tableName(slug)}_ibfk_${createHash('sha256').update(field.id).digest('hex').slice(0, 12)}`;
 
 /**
  * Everything engine-specific in model DDL and values. A new engine is one more `case`
@@ -138,53 +145,94 @@ const uniqueIndexName = (slug: string, field: string) => `ux_m_${slug}_${field}`
 export function dialectDdl(dialect: DatabaseDialect) {
   const quote = (name: string): string => {
     if (!/^[a-z][a-z0-9_]*$/.test(name)) throw new Error(`Unsafe SQL identifier: ${name}`);
-    return `"${name}"`;
+    return dialect === 'mysql' ? `\`${name}\`` : `"${name}"`;
   };
   switch (dialect) {
     case 'sqlite':
       return {
         quote,
-        types: { text: 'TEXT', number: 'REAL', decimal: 'NUMERIC', boolean: 'INTEGER' },
+        // `key`: ids, foreign keys and unique columns (MySQL cannot index TEXT).
+        types: { text: 'TEXT', key: 'TEXT', number: 'REAL', decimal: 'NUMERIC', boolean: 'INTEGER' },
+        tableOptions: '',
         bool: (v: boolean): unknown => (v ? 1 : 0),
         renameTable: (from: string, to: string) => [`ALTER TABLE ${quote(from)} RENAME TO ${quote(to)}`],
+        dropIndex: (_table: string, index: string) => `DROP INDEX IF EXISTS ${quote(index)}`,
       };
     case 'postgres':
       return {
         quote,
-        types: { text: 'TEXT', number: 'DOUBLE PRECISION', decimal: 'NUMERIC', boolean: 'BOOLEAN' },
+        types: { text: 'TEXT', key: 'TEXT', number: 'DOUBLE PRECISION', decimal: 'NUMERIC', boolean: 'BOOLEAN' },
+        tableOptions: '',
         bool: (v: boolean): unknown => v,
         // The primary-key index keeps its name on rename and index names are schema-wide.
         renameTable: (from: string, to: string) => [
           `ALTER TABLE ${quote(from)} RENAME TO ${quote(to)}`,
           `ALTER INDEX ${quote(`${from}_pkey`)} RENAME TO ${quote(`${to}_pkey`)}`,
         ],
+        dropIndex: (_table: string, index: string) => `DROP INDEX IF EXISTS ${quote(index)}`,
+      };
+    case 'mysql':
+      return {
+        quote,
+        // DECIMAL needs a scale on MySQL (plain NUMERIC is DECIMAL(10,0) and drops the cents).
+        types: { text: 'TEXT', key: 'VARCHAR(255)', number: 'DOUBLE', decimal: 'DECIMAL(38,10)', boolean: 'BOOLEAN' },
+        tableOptions: ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4',
+        bool: (v: boolean): unknown => v,
+        // MySQL index names are per table, and it renames `<table>_ibfk_*` foreign keys itself.
+        renameTable: (from: string, to: string) => [`RENAME TABLE ${quote(from)} TO ${quote(to)}`],
+        dropIndex: (table: string, index: string) => `DROP INDEX ${quote(index)} ON ${quote(table)}`,
       };
   }
 }
 
-function columnDef(field: ModelField, dialect: DatabaseDialect): string {
-  const d = dialectDdl(dialect);
-  const col = d.quote(field.name);
+/** Column type of a field: indexed ones (relations, unique) need a key type on MySQL. */
+function columnType(field: ModelField, dialect: DatabaseDialect): string {
+  const { types } = dialectDdl(dialect);
   switch (field.type) {
     case 'number':
-      return `${col} ${d.types.number}`;
+      return types.number;
     case 'decimal':
-      return `${col} ${d.types.decimal}`;
+      return types.decimal;
     case 'boolean':
-      return `${col} ${d.types.boolean}`;
+      return types.boolean;
     case 'belongsTo':
-      return `${col} ${d.types.text} REFERENCES ${d.quote(tableName(field.target!))}(${d.quote('id')}) ON DELETE SET NULL`;
+      return types.key;
     default:
-      return `${col} ${d.types.text}`;
+      return field.unique ? types.key : types.text;
   }
 }
 
+/** MySQL ignores inline REFERENCES, so its foreign keys are separate, named clauses. */
+function mysqlForeignKey(slug: string, field: ModelField): string {
+  const { quote } = dialectDdl('mysql');
+  return `CONSTRAINT ${quote(mysqlFkName(slug, field))} FOREIGN KEY (${quote(field.name)}) REFERENCES ${quote(tableName(field.target!))}(${quote('id')}) ON DELETE SET NULL`;
+}
+
+function columnDef(field: ModelField, dialect: DatabaseDialect): string {
+  const d = dialectDdl(dialect);
+  const col = `${d.quote(field.name)} ${columnType(field, dialect)}`;
+  if (field.type === 'belongsTo' && dialect !== 'mysql') {
+    return `${col} REFERENCES ${d.quote(tableName(field.target!))}(${d.quote('id')}) ON DELETE SET NULL`;
+  }
+  return col;
+}
+
 function createJoinTable(slug: string, field: ModelField, dialect: DatabaseDialect): string {
-  const { quote, types } = dialectDdl(dialect);
+  const { quote, types, tableOptions } = dialectDdl(dialect);
+  const ref = (target: string) => `REFERENCES ${quote(tableName(target))}(${quote('id')}) ON DELETE CASCADE`;
+  if (dialect === 'mysql') {
+    return (
+      `CREATE TABLE ${quote(joinTableName(slug, field.name))} (` +
+      `${quote('source_id')} ${types.key} NOT NULL, ${quote('target_id')} ${types.key} NOT NULL, ` +
+      `PRIMARY KEY (${quote('source_id')}, ${quote('target_id')}), ` +
+      `FOREIGN KEY (${quote('source_id')}) ${ref(slug)}, ` +
+      `FOREIGN KEY (${quote('target_id')}) ${ref(field.target!)})${tableOptions}`
+    );
+  }
   return (
     `CREATE TABLE ${quote(joinTableName(slug, field.name))} (` +
-    `${quote('source_id')} ${types.text} NOT NULL REFERENCES ${quote(tableName(slug))}(${quote('id')}) ON DELETE CASCADE, ` +
-    `${quote('target_id')} ${types.text} NOT NULL REFERENCES ${quote(tableName(field.target!))}(${quote('id')}) ON DELETE CASCADE, ` +
+    `${quote('source_id')} ${types.text} NOT NULL ${ref(slug)}, ` +
+    `${quote('target_id')} ${types.text} NOT NULL ${ref(field.target!)}, ` +
     `PRIMARY KEY (${quote('source_id')}, ${quote('target_id')}))`
   );
 }
@@ -194,7 +242,7 @@ const createUnique = (slug: string, field: string, dialect: DatabaseDialect) => 
   return `CREATE UNIQUE INDEX ${quote(uniqueIndexName(slug, field))} ON ${quote(tableName(slug))} (${quote(field)})`;
 };
 const dropUnique = (slug: string, field: string, dialect: DatabaseDialect) =>
-  `DROP INDEX IF EXISTS ${dialectDdl(dialect).quote(uniqueIndexName(slug, field))}`;
+  dialectDdl(dialect).dropIndex(tableName(slug), uniqueIndexName(slug, field));
 
 export interface DestructiveChange {
   kind: 'removeField' | 'renameField' | 'renameModel' | 'removeModel';
@@ -224,11 +272,12 @@ export function planModelChange(prev: ModelDefinition | null, next: ModelDefinit
     const scalar = next.fields.filter((f) => f.type !== 'manyToMany');
     statements.push(
       `CREATE TABLE ${d.quote(tableName(next.slug))} (${[
-        `${d.quote('id')} ${d.types.text} PRIMARY KEY`,
+        `${d.quote('id')} ${d.types.key} PRIMARY KEY`,
         `${d.quote('created_at')} ${d.types.text} NOT NULL`,
         `${d.quote('updated_at')} ${d.types.text} NOT NULL`,
         ...scalar.map((f) => columnDef(f, dialect)),
-      ].join(', ')})`
+        ...(dialect === 'mysql' ? scalar.filter((f) => f.type === 'belongsTo').map((f) => mysqlForeignKey(next.slug, f)) : []),
+      ].join(', ')})${d.tableOptions}`
     );
     for (const f of next.fields) {
       if (f.type === 'manyToMany') statements.push(createJoinTable(next.slug, f, dialect));
@@ -291,7 +340,9 @@ export function planModelChange(prev: ModelDefinition | null, next: ModelDefinit
       statements.push(`DROP TABLE ${d.quote(joinTableName(prev.slug, f.name))}`);
       destructive.push({ kind: 'removeField', description: `Remove field "${f.name}"`, table: tableName(prev.slug), joinTable: joinTableName(prev.slug, f.name) });
     } else {
-      statements.push(`ALTER TABLE ${table} DROP COLUMN ${d.quote(f.name)}`);
+      // MySQL refuses to drop a column that a foreign key still uses.
+      const dropFk = dialect === 'mysql' && f.type === 'belongsTo' ? `DROP FOREIGN KEY ${d.quote(mysqlFkName(next.slug, f))}, ` : '';
+      statements.push(`ALTER TABLE ${table} ${dropFk}DROP COLUMN ${d.quote(f.name)}`);
       destructive.push({ kind: 'removeField', description: `Remove field "${f.name}"`, table: tableName(prev.slug), column: f.name });
     }
   }
@@ -316,13 +367,21 @@ export function planModelChange(prev: ModelDefinition | null, next: ModelDefinit
   // 5. Added fields.
   for (const n of next.fields) {
     if (prevById.has(n.id)) continue;
-    statements.push(n.type === 'manyToMany' ? createJoinTable(next.slug, n, dialect) : `ALTER TABLE ${table} ADD COLUMN ${columnDef(n, dialect)}`);
+    if (n.type === 'manyToMany') statements.push(createJoinTable(next.slug, n, dialect));
+    else if (dialect === 'mysql' && n.type === 'belongsTo') statements.push(`ALTER TABLE ${table} ADD COLUMN ${columnDef(n, dialect)}, ADD ${mysqlForeignKey(next.slug, n)}`);
+    else statements.push(`ALTER TABLE ${table} ADD COLUMN ${columnDef(n, dialect)}`);
   }
 
   // 6. Unique indexes that are new or were dropped in step 1.
   for (const n of next.fields) {
     const f = prevById.get(n.id);
-    if (n.unique && (!f || !f.unique || f.name !== n.name || renamedModel)) statements.push(createUnique(next.slug, n.name, dialect));
+    if (n.unique && (!f || !f.unique || f.name !== n.name || renamedModel)) {
+      // An existing MySQL TEXT column becomes VARCHAR first (fails if a value is longer than 255).
+      if (f && !f.unique && dialect === 'mysql' && columnType(f, dialect) === d.types.text) {
+        statements.push(`ALTER TABLE ${table} MODIFY COLUMN ${d.quote(n.name)} ${d.types.key}`);
+      }
+      statements.push(createUnique(next.slug, n.name, dialect));
+    }
   }
 
   return { statements, destructive };

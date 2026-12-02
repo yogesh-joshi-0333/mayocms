@@ -160,13 +160,13 @@ A model is a real table (`m_<slug>`) with typed columns, made in **Admin → Mod
 
 | Field type | Column | Value |
 |---|---|---|
-| `text`, `slug`, `email`, `url`, `select`, `media`, `datetime` | TEXT | string (`datetime` stored as ISO UTC; `url` http/https only; `media` an id or URL) |
+| `text`, `slug`, `email`, `url`, `select`, `media`, `datetime` | TEXT (MySQL: VARCHAR(255) when unique) | string (`datetime` stored as ISO UTC; `url` http/https only; `media` an id or URL) |
 | `richtext` | TEXT | HTML, sanitised on save |
-| `number` | REAL / DOUBLE PRECISION | number |
-| `decimal` | NUMERIC | string, e.g. `"49.90"` (SQLite keeps it as a float) |
+| `number` | REAL / DOUBLE PRECISION / DOUBLE | number |
+| `decimal` | NUMERIC (MySQL: DECIMAL(38,10)) | string, e.g. `"49.90"` (SQLite keeps it as a float; MySQL drops trailing zeros: `"49.9"`) |
 | `boolean` | INTEGER / BOOLEAN | boolean |
 | `json` | TEXT | any JSON |
-| `belongsTo` (`target`) | TEXT foreign key to `m_<target>.id`, `ON DELETE SET NULL` | id |
+| `belongsTo` (`target`) | TEXT (MySQL: VARCHAR(255)) foreign key to `m_<target>.id`, `ON DELETE SET NULL` | id |
 | `manyToMany` (`target`) | join table `m_<slug>__<field>` (cascade on both sides) | array of ids |
 
 hasMany is the inverse side of `belongsTo`: `GET /api/v1/models/<target>/<id>?include=related` and `getModelRecord()` return the ids of records pointing at it.
@@ -175,7 +175,7 @@ hasMany is the inverse side of `belongsTo`: `GET /api/v1/models/<target>/<id>?in
 
 **Names.** Model and field names: lowercase letter first, then lowercase letters, digits and single underscores, at most 24 characters, not a reserved SQL word or `id`/`created_at`/`updated_at`. They are the only identifiers that reach generated SQL; values are always parameters.
 
-**Changing a model.** `PUT /api/v1/schema/models/<slug>` takes the full definition. Fields keep their `id`: the same id with a new name is a rename, a missing id is a removal, a field without id is new. Type and relation target cannot change (remove and re-add). Renaming or removing a field, renaming a model (`slug`) and deleting a model (`DELETE …?confirm=true`) answer **409 `CONFIRMATION_REQUIRED`** with `details.impact: [{ description, rowsAffected }]` until the request repeats with `confirm: true`; then a backup is taken first (SQLite: full database backup in `data/backups`, listed in Tools; PostgreSQL: a JSON copy of the model's tables in `data/backups`), and the DDL runs in one transaction with the definition update, so a refused statement (for example a unique index over duplicates) changes nothing. A model that other models point at cannot be deleted. Renaming a model moves its permissions and updates other models' relations.
+**Changing a model.** `PUT /api/v1/schema/models/<slug>` takes the full definition. Fields keep their `id`: the same id with a new name is a rename, a missing id is a removal, a field without id is new. Type and relation target cannot change (remove and re-add). Renaming or removing a field, renaming a model (`slug`) and deleting a model (`DELETE …?confirm=true`) answer **409 `CONFIRMATION_REQUIRED`** with `details.impact: [{ description, rowsAffected }]` until the request repeats with `confirm: true`; then a backup is taken first (SQLite: full database backup in `data/backups`, listed in Tools; PostgreSQL and MySQL: a JSON copy of the model's tables in `data/backups`), and the DDL runs in one transaction with the definition update, so a refused statement changes nothing. Making a field unique is checked for duplicate values before any DDL runs. **MySQL** commits each DDL statement on its own: there the DDL runs first and the definition is saved only after all of it succeeded; if a statement fails half-way (for example a value longer than 255 characters when a text field becomes unique), the error (`SCHEMA_CHANGE_FAILED`, `details.appliedStatements`) lists what was already applied, the stored definition is unchanged, and you restore from the backup or fix the table by hand. A model that other models point at cannot be deleted. Renaming a model moves its permissions and updates other models' relations.
 
 **Audit.** Every generated change is stored in `mayo_model_changes` with its statements, SHA-256, backup file and user: `GET /api/v1/schema/models/<slug>/changes`. Both tables are created on first use; no core migration is involved.
 

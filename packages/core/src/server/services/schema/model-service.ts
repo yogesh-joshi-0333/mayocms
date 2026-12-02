@@ -11,6 +11,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Pool as MysqlPool, PoolConnection as MysqlConnection } from 'mysql2/promise';
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import type { DatabaseConnection } from '../../db/client.js';
@@ -54,7 +55,7 @@ export function canAccessModel(model: ModelDefinition, actor: ModelActor | null 
 }
 
 // ---------------------------------------------------------------------------------------------
-// Raw SQL on either engine. SQL is written with `?` placeholders; PostgreSQL gets `$n`.
+// Raw SQL on any engine. SQL is written with `?` placeholders; PostgreSQL gets `$n`.
 
 function sqliteSql(conn: DatabaseConnection): Sql {
   const db = conn.sqlite!;
@@ -85,12 +86,39 @@ function pgSql(client: Pick<Pool, 'query'>): Sql {
   };
 }
 
+function mysqlSql(client: Pick<MysqlPool, 'query'>): Sql {
+  return {
+    async all(text, params = []) {
+      return (await client.query(text, params))[0] as Row[];
+    },
+    async run(text, params = []) {
+      await client.query(text, params);
+    },
+  };
+}
+
 function sqlFor(conn: DatabaseConnection): Sql {
-  return conn.sqlite ? sqliteSql(conn) : pgSql(conn.postgres!.pool as unknown as Pool);
+  if (conn.sqlite) return sqliteSql(conn);
+  if (conn.mysql) return mysqlSql(conn.mysql.pool);
+  return pgSql(conn.postgres!.pool as unknown as Pool);
 }
 
 async function inTransaction<T>(conn: DatabaseConnection, fn: (sql: Sql) => Promise<T>): Promise<T> {
   if (conn.sqlite) return execTransaction(conn.db, () => fn(sqliteSql(conn)));
+  if (conn.mysql) {
+    const client: MysqlConnection = await conn.mysql.pool.getConnection();
+    try {
+      await client.beginTransaction();
+      const result = await fn(mysqlSql(client));
+      await client.commit();
+      return result;
+    } catch (err) {
+      await client.rollback().catch(() => undefined);
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
   const client: PoolClient = await (conn.postgres!.pool as unknown as Pool).connect();
   try {
     await client.query('BEGIN');
@@ -109,9 +137,10 @@ const ready = new WeakSet<DatabaseConnection>();
 async function ensureTables(conn: DatabaseConnection): Promise<Sql> {
   const sql = sqlFor(conn);
   if (!ready.has(conn)) {
-    await sql.run('CREATE TABLE IF NOT EXISTS mayo_models (slug TEXT PRIMARY KEY, definition TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
+    // VARCHAR keys: MySQL cannot use TEXT as a primary key (SQLite and PostgreSQL accept either).
+    await sql.run('CREATE TABLE IF NOT EXISTS mayo_models (slug VARCHAR(255) PRIMARY KEY, definition TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
     await sql.run(
-      'CREATE TABLE IF NOT EXISTS mayo_model_changes (id TEXT PRIMARY KEY, model TEXT NOT NULL, statements TEXT NOT NULL, hash TEXT NOT NULL, backup TEXT, applied_by TEXT, applied_at TEXT NOT NULL)'
+      'CREATE TABLE IF NOT EXISTS mayo_model_changes (id VARCHAR(255) PRIMARY KEY, model TEXT NOT NULL, statements TEXT NOT NULL, hash TEXT NOT NULL, backup TEXT, applied_by TEXT, applied_at TEXT NOT NULL)'
     );
     ready.add(conn);
   }
@@ -189,12 +218,12 @@ async function measureImpact(conn: DatabaseConnection, changes: DestructiveChang
   return out;
 }
 
-/** Backs up before a destructive change: full SQLite backup, or a JSON copy of the model's tables on PostgreSQL. */
+/** Backs up before a destructive change: full SQLite backup, or a JSON copy of the model's tables on PostgreSQL/MySQL. */
 async function backupBefore(conn: DatabaseConnection, model: ModelDefinition): Promise<string> {
   if (conn.sqlite) {
     return (await createDatabaseBackup({ sqlite: conn.sqlite, prefix: `mayo-before-model-${model.slug.replace(/_/g, '-')}` })).fileName;
   }
-  // shortcut: PostgreSQL has no full-database backup service yet; this copies only the model's own tables.
+  // shortcut: PostgreSQL/MySQL have no full-database backup service yet; this copies only the model's own tables.
   const { quote } = dialectDdl(conn.dialect);
   const sql = sqlFor(conn);
   const tables: Record<string, Row[]> = { [tableName(model.slug)]: await sql.all(`SELECT * FROM ${quote(tableName(model.slug))}`) };
@@ -244,9 +273,33 @@ async function applyChange(
     backup = await backupBefore(conn, prev!);
   }
 
+  await refuseDuplicates(conn, prev, next);
+
+  // MySQL commits every DDL statement on its own, so there the DDL runs first and the definition
+  // is only written after all of it succeeded. Elsewhere DDL and definition share one transaction.
+  const ddlInTransaction = conn.dialect !== 'mysql';
+  if (!ddlInTransaction) {
+    let applied = 0;
+    try {
+      for (const statement of plan.statements) {
+        await sqlFor(conn).run(statement);
+        applied += 1;
+      }
+    } catch (err) {
+      const state =
+        applied === 0
+          ? 'nothing was changed'
+          : `MySQL had already applied ${applied} of ${plan.statements.length} statements (it cannot roll back schema changes); ` +
+            `the model definition was not changed${backup ? `. Backup: ${backup}` : ''}`;
+      throw new SchemaError('SCHEMA_CHANGE_FAILED', `The database refused the change, ${state}: ${err instanceof Error ? err.message : String(err)}`, 409, {
+        appliedStatements: plan.statements.slice(0, applied),
+      });
+    }
+  }
+
   const now = new Date().toISOString();
   const run = inTransaction(conn, async (sql) => {
-    for (const statement of plan.statements) await sql.run(statement);
+    if (ddlInTransaction) for (const statement of plan.statements) await sql.run(statement);
     if (prev && (!next || prev.slug !== next.slug)) await sql.run('DELETE FROM mayo_models WHERE slug = ?', [prev.slug]);
     if (next) {
       const definition = JSON.stringify(next);
@@ -266,40 +319,63 @@ async function applyChange(
       );
     }
   });
-  // Everything above runs in one transaction (DDL included), so a refused statement changes nothing.
+  // SQLite/PostgreSQL: one transaction (DDL included), so a refused statement changes nothing.
   await run.catch((err: unknown) => {
     throw new SchemaError(
       'SCHEMA_CHANGE_FAILED',
-      `The database refused the change, nothing was changed: ${err instanceof Error ? err.message : String(err)}`,
+      ddlInTransaction
+        ? `The database refused the change, nothing was changed: ${err instanceof Error ? err.message : String(err)}`
+        : `The schema change was applied but saving the model definition failed: ${err instanceof Error ? err.message : String(err)}`,
       409
     );
   });
   return { model: next, statements: plan.statements, backup };
 }
 
+/**
+ * A new unique index over duplicate values would fail half-way through the change on MySQL
+ * (no transactional DDL), so check the data first on every engine.
+ */
+async function refuseDuplicates(conn: DatabaseConnection, prev: ModelDefinition | null, next: ModelDefinition | null): Promise<void> {
+  if (!prev || !next) return;
+  const { quote } = dialectDdl(conn.dialect);
+  const before = new Map(prev.fields.map((f) => [f.id, f]));
+  for (const n of next.fields) {
+    const f = before.get(n.id);
+    if (!n.unique || !f || f.unique || f.type === 'manyToMany') continue;
+    const col = quote(f.name);
+    const [dup] = await sqlFor(conn).all(
+      `SELECT ${col} AS v FROM ${quote(tableName(prev.slug))} WHERE ${col} IS NOT NULL GROUP BY ${col} HAVING COUNT(*) > 1 LIMIT 1`
+    );
+    if (dup) {
+      throw new SchemaError('SCHEMA_CHANGE_FAILED', `The database refused the change, nothing was changed: field "${n.name}" has duplicate values, so it cannot be unique.`, 409);
+    }
+  }
+}
+
 /** Adds, renames or removes the model's four permissions; new ones go to the super-admin and admin roles. */
 async function syncPermissions(sql: Sql, prevSlug: string | null, nextSlug: string | null): Promise<void> {
   if (prevSlug === nextSlug) return;
+  // Plain SELECT-then-INSERT (no ON CONFLICT / INSERT IGNORE) so the same SQL runs on every engine;
+  // it runs inside the model change's transaction.
+  const grant = async (roleId: string, permissionId: string) => {
+    const [has] = await sql.all('SELECT 1 AS x FROM role_permissions WHERE role_id = ? AND permission_id = ?', [roleId, permissionId]);
+    if (!has) await sql.run('INSERT INTO role_permissions (role_id, permission_id) VALUES (?, ?)', [roleId, permissionId]);
+  };
   for (const action of MODEL_ACTIONS) {
     if (nextSlug) {
       const id = modelPermission(nextSlug, action);
-      await sql.run('INSERT INTO permissions (id, description) VALUES (?, ?) ON CONFLICT DO NOTHING', [
-        id,
-        `${action[0]!.toUpperCase()}${action.slice(1)} records of the "${nextSlug}" model`,
-      ]);
-      if (prevSlug) {
-        await sql.run('INSERT INTO role_permissions (role_id, permission_id) SELECT role_id, CAST(? AS TEXT) FROM role_permissions WHERE permission_id = ? ON CONFLICT DO NOTHING', [
+      const [exists] = await sql.all('SELECT 1 AS x FROM permissions WHERE id = ?', [id]);
+      if (!exists) {
+        await sql.run('INSERT INTO permissions (id, description) VALUES (?, ?)', [
           id,
-          modelPermission(prevSlug, action),
+          `${action[0]!.toUpperCase()}${action.slice(1)} records of the "${nextSlug}" model`,
         ]);
-      } else {
-        for (const role of ['super-admin', 'admin']) {
-          await sql.run(
-            'INSERT INTO role_permissions (role_id, permission_id) SELECT id, CAST(? AS TEXT) FROM roles WHERE id = ? ON CONFLICT DO NOTHING',
-            [id, role]
-          );
-        }
       }
+      const roles = prevSlug
+        ? await sql.all('SELECT role_id AS id FROM role_permissions WHERE permission_id = ?', [modelPermission(prevSlug, action)])
+        : await sql.all("SELECT id FROM roles WHERE id IN ('super-admin', 'admin')");
+      for (const role of roles) await grant(String(role.id), id);
     }
     if (prevSlug) {
       await sql.run('DELETE FROM role_permissions WHERE permission_id = ?', [modelPermission(prevSlug, action)]);
@@ -481,7 +557,7 @@ function toDb(f: ModelField, v: unknown, conn: DatabaseConnection): unknown {
   return v;
 }
 
-function fromDb(f: ModelField, v: unknown): unknown {
+function fromDb(f: ModelField, v: unknown, dialect: DatabaseConnection['dialect']): unknown {
   if (v === null || v === undefined) return null;
   switch (f.type) {
     case 'boolean':
@@ -489,7 +565,8 @@ function fromDb(f: ModelField, v: unknown): unknown {
     case 'number':
       return Number(v);
     case 'decimal':
-      return String(v);
+      // MySQL pads to the column scale (49.9000000000); drop the padding.
+      return dialect === 'mysql' ? String(v).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') : String(v);
     case 'json':
       return typeof v === 'string' ? (JSON.parse(v) as unknown) : v;
     default:
@@ -502,7 +579,7 @@ async function loadRecords(conn: DatabaseConnection, model: ModelDefinition, row
   const sql = sqlFor(conn);
   const records = rows.map((row) => {
     const rec: Row = { id: row.id, created_at: row.created_at, updated_at: row.updated_at };
-    for (const f of model.fields) if (f.type !== 'manyToMany') rec[f.name] = fromDb(f, row[f.name]);
+    for (const f of model.fields) if (f.type !== 'manyToMany') rec[f.name] = fromDb(f, row[f.name], conn.dialect);
     return rec as ModelRecord;
   });
   const ids = records.map((r) => r.id);
@@ -689,7 +766,7 @@ async function writeLinks(sql: Sql, conn: DatabaseConnection, model: ModelDefini
 
 function uniqueConflict(err: unknown): never {
   const e = err as { code?: string; message?: string };
-  if (e.code === '23505' || e.code === 'SQLITE_CONSTRAINT_UNIQUE' || e.code === 'SQLITE_CONSTRAINT_PRIMARYKEY') {
+  if (e.code === '23505' || e.code === 'ER_DUP_ENTRY' || e.code === 'SQLITE_CONSTRAINT_UNIQUE' || e.code === 'SQLITE_CONSTRAINT_PRIMARYKEY') {
     throw new SchemaError('UNIQUE_VIOLATION', 'A unique value is already used.', 409);
   }
   throw err;

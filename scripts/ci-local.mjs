@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Runs the same checks as .github/workflows/ci.yml on this machine, for when GitHub Actions is unavailable.
 // The PostgreSQL suite runs only when CI_POSTGRES_URL points at an empty PostgreSQL database,
-// the MySQL suites only when CI_MYSQL_URL points at an empty MySQL / MariaDB database
+// the MySQL suites only when CI_MYSQL_URL points at an empty MySQL / MariaDB database (its user needs
+// CREATE DATABASE: the model-builder suite makes its own)
 // (set DATABASE_SWITCH_MYSQL_URL as well to include the db:switch round trip).
 import { spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
@@ -36,7 +37,7 @@ if (mysqlUrl && /^(mysql|mariadb):/.test(mysqlUrl)) {
   steps.push([
     'mysql',
     npm,
-    ['test', '--workspace=packages/core', '--', '--no-file-parallelism', 'tests/integration/mysql-smoke.test.ts', 'tests/integration/shared-state.test.ts', 'tests/integration/db-switch.test.ts'],
+    ['test', '--workspace=packages/core', '--', '--no-file-parallelism', 'tests/integration/mysql-smoke.test.ts', 'tests/integration/shared-state.test.ts', 'tests/integration/db-switch.test.ts', 'tests/integration/model-builder.test.ts'],
     () => Object.assign(process.env, { DATABASE_CLIENT: 'mysql', DATABASE_URL: mysqlUrl, MAYO_EXPERIMENTAL_MYSQL: '1' }),
   ]);
 }
