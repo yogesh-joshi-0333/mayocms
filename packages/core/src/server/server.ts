@@ -11,7 +11,7 @@ import { createApp } from './app.js';
 import { loadEnvConfig } from './config/env.js';
 import { loadSiteConfig } from './config/site-config.js';
 import { getDatabase } from './db/client.js';
-import { runMigrations, runPostgresMigrations } from './db/migrate.js';
+import { runDialectMigrations } from './db/migrate.js';
 import { createLogger } from './logger.js';
 import { formatStartupError } from './startup-errors.js';
 import { listenWithPortPrompt } from './listen.js';
@@ -47,11 +47,7 @@ export async function startServer(): Promise<Server> {
 
   try {
     const connection = getDatabase(env.DATABASE_PATH);
-    if (connection.dialect === 'postgres') {
-      await runPostgresMigrations(connection.db as unknown as Parameters<typeof runPostgresMigrations>[0]);
-    } else {
-      runMigrations(connection.db);
-    }
+    await runDialectMigrations(connection);
 
     const app = await createApp({ logger });
 

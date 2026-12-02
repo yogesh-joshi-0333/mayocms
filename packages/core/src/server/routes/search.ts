@@ -8,7 +8,7 @@ import { getEnvConfig } from '../config/env.js';
 import { join } from 'node:path';
 import { Router, type Request, type Response } from 'express';
 import { getDatabase } from '../db/client.js';
-import { searchPublishedFts } from '../services/content/search-service.js';
+import { searchPublished } from '../services/content/search-service.js';
 import { getSiteDir } from '../config/paths.js';
 
 function getDbPath(): string {
@@ -23,9 +23,7 @@ export function searchRouter(): Router {
     const q = typeof req.query.q === 'string' ? req.query.q : '';
     const limit = Number.parseInt(String(req.query.limit ?? '20'), 10) || 20;
     const connection = getDatabase(getDbPath());
-    const items = connection.dialect === 'postgres'
-      ? await connection.postgres!.searchPostsTsvector(q, limit)
-      : searchPublishedFts(connection.sqlite!, q, limit);
+    const items = await searchPublished(connection, q, limit);
 
     res.status(200).json({
       success: true,

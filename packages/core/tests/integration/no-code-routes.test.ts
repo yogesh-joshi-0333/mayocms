@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import mysql from 'mysql2/promise';
 import pg from 'pg';
 import pino from 'pino';
 import { createApp } from '../../src/server/app.js';
@@ -13,15 +14,33 @@ import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 import { createNoCodeRoute, patternsOverlap, syncNoCodeRoutes } from '../../src/server/services/routes/no-code-routes.js';
 import { getSharedState } from '../../src/server/services/shared/shared-state.js';
 
-// Runs on SQLite by default, and on PostgreSQL when DATABASE_CLIENT=postgres and DATABASE_URL are set
+// Runs on SQLite by default, and on PostgreSQL or MySQL when DATABASE_CLIENT=postgres|mysql and DATABASE_URL are set
 // (a fresh database is created next to DATABASE_URL's and dropped afterwards). MAYO_SHARED_STATE=db so the
 // multi-server reload path is exercised.
-const onPostgres = process.env.DATABASE_CLIENT === 'postgres' && Boolean(process.env.DATABASE_URL);
+const serverEngine =
+  (process.env.DATABASE_CLIENT === 'postgres' || process.env.DATABASE_CLIENT === 'mysql') && process.env.DATABASE_URL
+    ? process.env.DATABASE_CLIENT
+    : null;
+const onMysql = serverEngine === 'mysql';
+
+/** Runs one statement on the server next to DATABASE_URL (no database selected). */
+async function adminQuery(adminUrl: URL, text: string): Promise<void> {
+  if (onMysql) {
+    const c = await mysql.createConnection({ uri: Object.assign(new URL(adminUrl.toString()), { pathname: '/' }).href });
+    await c.query(text.replace(/"/g, '`').replace(' WITH (FORCE)', ''));
+    await c.end();
+    return;
+  }
+  const c = new pg.Client({ connectionString: adminUrl.toString() });
+  await c.connect();
+  await c.query(text);
+  await c.end();
+}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- loosely typed API responses in assertions
 type Json = { success: boolean; data?: any; error?: { code: string; message: string; details?: any } };
 
-describe(`F13 no-code routes (${onPostgres ? 'PostgreSQL' : 'SQLite'})`, () => {
+describe(`F13 no-code routes (${serverEngine ?? 'sqlite'})`, () => {
   let site: string;
   let server: Server;
   let baseUrl: string;
@@ -29,7 +48,7 @@ describe(`F13 no-code routes (${onPostgres ? 'PostgreSQL' : 'SQLite'})`, () => {
   let member = '';
   let pgAdminUrl: URL | null = null;
   let pgDbName = '';
-  const prev = { site: process.env.MAYO_SITE_DIR, db: process.env.DATABASE_PATH, url: process.env.DATABASE_URL, mode: process.env.MAYO_SHARED_STATE };
+  const prev = { site: process.env.MAYO_SITE_DIR, db: process.env.DATABASE_PATH, url: process.env.DATABASE_URL, mode: process.env.MAYO_SHARED_STATE, mysqlFlag: process.env.MAYO_EXPERIMENTAL_MYSQL };
   const restore = (key: string, value: string | undefined) => {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
@@ -63,14 +82,12 @@ describe(`F13 no-code routes (${onPostgres ? 'PostgreSQL' : 'SQLite'})`, () => {
     process.env.MAYO_SHARED_STATE = 'db';
     loadEnvConfig(true);
     let databaseUrl: string | undefined;
-    if (onPostgres) {
+    if (serverEngine) {
       pgAdminUrl = new URL(process.env.DATABASE_URL!);
       pgDbName = `${pgAdminUrl.pathname.slice(1)}_routes_${process.pid}`;
-      const c = new pg.Client({ connectionString: pgAdminUrl.toString() });
-      await c.connect();
-      await c.query(`DROP DATABASE IF EXISTS "${pgDbName}"`);
-      await c.query(`CREATE DATABASE "${pgDbName}"`);
-      await c.end();
+      await adminQuery(pgAdminUrl, `DROP DATABASE IF EXISTS "${pgDbName}"`);
+      await adminQuery(pgAdminUrl, `CREATE DATABASE "${pgDbName}"`);
+      if (onMysql) process.env.MAYO_EXPERIMENTAL_MYSQL = '1';
       const url = new URL(pgAdminUrl.toString());
       url.pathname = `/${pgDbName}`;
       databaseUrl = url.toString();
@@ -102,7 +119,7 @@ describe(`F13 no-code routes (${onPostgres ? 'PostgreSQL' : 'SQLite'})`, () => {
         adminUsername: 'admin',
         adminEmail: 'admin@example.com',
         adminPassword: 'SuperSecret123!',
-        databaseType: onPostgres ? 'postgres' : 'sqlite',
+        databaseType: serverEngine ?? 'sqlite',
         ...(databaseUrl ? { databaseUrl } : {}),
         branding: { brandName: 'Mayo', primaryColor: '#2563eb' },
       },
@@ -125,13 +142,11 @@ describe(`F13 no-code routes (${onPostgres ? 'PostgreSQL' : 'SQLite'})`, () => {
     restore('DATABASE_PATH', prev.db);
     restore('DATABASE_URL', prev.url);
     restore('MAYO_SHARED_STATE', prev.mode);
+    restore('MAYO_EXPERIMENTAL_MYSQL', prev.mysqlFlag);
     loadEnvConfig(true);
     if (pgAdminUrl) {
       await new Promise((r) => setTimeout(r, 200));
-      const c = new pg.Client({ connectionString: pgAdminUrl.toString() });
-      await c.connect();
-      await c.query(`DROP DATABASE IF EXISTS "${pgDbName}" WITH (FORCE)`);
-      await c.end();
+      await adminQuery(pgAdminUrl, `DROP DATABASE IF EXISTS "${pgDbName}" WITH (FORCE)`);
     }
     rmSync(site, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });

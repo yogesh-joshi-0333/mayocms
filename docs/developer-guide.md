@@ -13,7 +13,7 @@ export default defineConfig({
   port: 5000,
   host: '0.0.0.0',
   siteUrl: 'https://example.com',
-  database: { client: 'sqlite', path: './data/mayo.db' }, // or { client: 'postgres', url: 'postgres://…' }
+  database: { client: 'sqlite', path: './data/mayo.db' }, // or { client: 'postgres' | 'mysql', url: 'postgres://…' | 'mysql://…' }
   uploadsDir: './uploads',
   logLevel: 'info',
 });
@@ -131,14 +131,26 @@ Run with `npx mayo <command>` in an installed site, or `npm run cli -- <command>
 | `make:view <path> [--force]` | `views/<path>.html`, e.g. `product/show` |
 | `make:migration <name>` | `migrations/<YYYYMMDDHHMMSS>_<name>.sql` (snake_case) |
 | `db:migrate` (or `migrate`) | Mayo's migrations, then pending `migrations/*.sql` in name order, each once in a transaction, recorded in `mayo_site_migrations` |
-| `db:switch --to postgres --url <url> [--force]` | copy all data to PostgreSQL, then point `.env` at it |
+| `db:switch --to postgres\|mysql --url <url> [--force]` | copy all data to PostgreSQL or MySQL / MariaDB, then point `.env` at it |
 | `db:switch --to sqlite [--path <file>] [--force]` | copy all data to SQLite (default `data/mayo.db`), then point `.env` at it |
 | `make:model <slug> --table [--fields "name:text!,price:decimal,category:belongsTo(category)"] [--public] [--label <Label>]` | Model Builder model with its own table (§4). Without `--table`, `make:model` still creates a post type |
 | `generate:types` | post-type types in `src/types/mayo-content.d.ts` and model types in `models/mayo-models.d.ts` |
 
 Generators never overwrite without `--force` and only accept names that stay inside their folder. `make:model` without `--table`, `make:theme` and `make:plugin` are unchanged.
 
-**`db:switch`** migrates the target, copies every Mayo table through the Drizzle schemas of both engines, checks the row count of every table and (SQLite) the foreign keys, rebuilds the SQLite search index, and only then rewrites `DATABASE_CLIENT` / `DATABASE_URL` / `DATABASE_PATH` in `.env`. It refuses a target that already has Mayo data unless `--force` (which empties the target first). Stop Mayo before switching and restart it afterwards. The old database is left untouched as a fallback. Not copied: your own tables from `migrations/` (run `mayo db:migrate` on the new database to recreate them) and uploads (they stay in `uploads/`). PostgreSQL is still experimental; MySQL is not supported.
+**`db:switch`** migrates the target, copies every Mayo table through the Drizzle schemas of both engines, checks the row count of every table and (SQLite) the foreign keys, rebuilds the SQLite search index, and only then rewrites `DATABASE_CLIENT` / `DATABASE_URL` / `DATABASE_PATH` in `.env`. It refuses a target that already has Mayo data unless `--force` (which empties the target first). Stop Mayo before switching and restart it afterwards. The old database is left untouched as a fallback. Not copied: your own tables from `migrations/` (run `mayo db:migrate` on the new database to recreate them) and uploads (they stay in `uploads/`). PostgreSQL and MySQL are still experimental.
+
+## Databases
+
+SQLite is the default. PostgreSQL (`DATABASE_CLIENT=postgres`, `DATABASE_URL=postgres://user:pass@host:5432/db`) and MySQL 8.0+ / MariaDB 10.6+ (`DATABASE_CLIENT=mysql`, `DATABASE_URL=mysql://user:pass@host:3306/db`, `mariadb://` also works) are experimental. The setup wizard offers them when `MAYO_EXPERIMENTAL_POSTGRES=1` / `MAYO_EXPERIMENTAL_MYSQL=1` is set; `mayo start` runs the right migrations (`pg-migrations/` or `mysql-migrations/`) on startup. Backups, restore and the raw database tools still need SQLite.
+
+MySQL / MariaDB notes:
+
+- Create the database first, with `utf8mb4` (`CREATE DATABASE mayo CHARACTER SET utf8mb4`). Mayo's tables are created as InnoDB `utf8mb4` and need no other server settings.
+- Text comparisons use the server's default case-insensitive collation: usernames, emails and slugs that differ only in case (or accents) count as duplicates, and `db:switch` from SQLite fails on such rows. Slugs, keys and other indexed columns are limited to 255 characters (redirect paths 768).
+- Search uses a FULLTEXT index on post title and excerpt (natural language mode). InnoDB ignores words shorter than 3 characters and its stopwords by default (`innodb_ft_min_token_size`).
+- MySQL commits schema changes immediately, so a failed migration (Mayo's or yours from `migrations/`) is not fully rolled back; restore from a database backup if that happens.
+- Write your own `migrations/*.sql` for the engine you use; a file may contain several statements.
 
 ## 4. Models (Model Builder)
 
@@ -148,13 +160,13 @@ A model is a real table (`m_<slug>`) with typed columns, made in **Admin → Mod
 
 | Field type | Column | Value |
 |---|---|---|
-| `text`, `slug`, `email`, `url`, `select`, `media`, `datetime` | TEXT | string (`datetime` stored as ISO UTC; `url` http/https only; `media` an id or URL) |
+| `text`, `slug`, `email`, `url`, `select`, `media`, `datetime` | TEXT (MySQL: VARCHAR(255) when unique) | string (`datetime` stored as ISO UTC; `url` http/https only; `media` an id or URL) |
 | `richtext` | TEXT | HTML, sanitised on save |
-| `number` | REAL / DOUBLE PRECISION | number |
-| `decimal` | NUMERIC | string, e.g. `"49.90"` (SQLite keeps it as a float) |
+| `number` | REAL / DOUBLE PRECISION / DOUBLE | number |
+| `decimal` | NUMERIC (MySQL: DECIMAL(38,10)) | string, e.g. `"49.90"` (SQLite keeps it as a float; MySQL drops trailing zeros: `"49.9"`) |
 | `boolean` | INTEGER / BOOLEAN | boolean |
 | `json` | TEXT | any JSON |
-| `belongsTo` (`target`) | TEXT foreign key to `m_<target>.id`, `ON DELETE SET NULL` | id |
+| `belongsTo` (`target`) | TEXT (MySQL: VARCHAR(255)) foreign key to `m_<target>.id`, `ON DELETE SET NULL` | id |
 | `manyToMany` (`target`) | join table `m_<slug>__<field>` (cascade on both sides) | array of ids |
 
 hasMany is the inverse side of `belongsTo`: `GET /api/v1/models/<target>/<id>?include=related` and `getModelRecord()` return the ids of records pointing at it.
@@ -163,7 +175,7 @@ hasMany is the inverse side of `belongsTo`: `GET /api/v1/models/<target>/<id>?in
 
 **Names.** Model and field names: lowercase letter first, then lowercase letters, digits and single underscores, at most 24 characters, not a reserved SQL word or `id`/`created_at`/`updated_at`. They are the only identifiers that reach generated SQL; values are always parameters.
 
-**Changing a model.** `PUT /api/v1/schema/models/<slug>` takes the full definition. Fields keep their `id`: the same id with a new name is a rename, a missing id is a removal, a field without id is new. Type and relation target cannot change (remove and re-add). Renaming or removing a field, renaming a model (`slug`) and deleting a model (`DELETE …?confirm=true`) answer **409 `CONFIRMATION_REQUIRED`** with `details.impact: [{ description, rowsAffected }]` until the request repeats with `confirm: true`; then a backup is taken first (SQLite: full database backup in `data/backups`, listed in Tools; PostgreSQL: a JSON copy of the model's tables in `data/backups`), and the DDL runs in one transaction with the definition update, so a refused statement (for example a unique index over duplicates) changes nothing. A model that other models point at cannot be deleted. Renaming a model moves its permissions and updates other models' relations.
+**Changing a model.** `PUT /api/v1/schema/models/<slug>` takes the full definition. Fields keep their `id`: the same id with a new name is a rename, a missing id is a removal, a field without id is new. Type and relation target cannot change (remove and re-add). Renaming or removing a field, renaming a model (`slug`) and deleting a model (`DELETE …?confirm=true`) answer **409 `CONFIRMATION_REQUIRED`** with `details.impact: [{ description, rowsAffected }]` until the request repeats with `confirm: true`; then a backup is taken first (SQLite: full database backup in `data/backups`, listed in Tools; PostgreSQL and MySQL: a JSON copy of the model's tables in `data/backups`), and the DDL runs in one transaction with the definition update, so a refused statement changes nothing. Making a field unique is checked for duplicate values before any DDL runs. **MySQL** commits each DDL statement on its own: there the DDL runs first and the definition is saved only after all of it succeeded; if a statement fails half-way (for example a value longer than 255 characters when a text field becomes unique), the error (`SCHEMA_CHANGE_FAILED`, `details.appliedStatements`) lists what was already applied, the stored definition is unchanged, and you restore from the backup or fix the table by hand. A model that other models point at cannot be deleted. Renaming a model moves its permissions and updates other models' relations.
 
 **Audit.** Every generated change is stored in `mayo_model_changes` with its statements, SHA-256, backup file and user: `GET /api/v1/schema/models/<slug>/changes`. Both tables are created on first use; no core migration is involved.
 

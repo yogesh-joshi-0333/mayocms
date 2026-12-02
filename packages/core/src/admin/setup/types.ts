@@ -3,6 +3,7 @@ export interface SystemHealthReport {
   nodeVersion: string;
   isNodeSupported: boolean;
   experimentalPostgres?: boolean;
+  experimentalMysql?: boolean;
   permissions: {
     dataDirectoryWritable: boolean;
     uploadsDirectoryWritable: boolean;

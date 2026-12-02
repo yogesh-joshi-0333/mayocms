@@ -124,7 +124,8 @@ const ready = new WeakSet<DatabaseConnection>();
 async function table(conn: DatabaseConnection) {
   const sql = sqlFor(conn);
   if (!ready.has(conn)) {
-    await sql.run('CREATE TABLE IF NOT EXISTS mayo_routes (id TEXT PRIMARY KEY, definition TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
+    // VARCHAR key: MySQL cannot use TEXT as a primary key.
+    await sql.run('CREATE TABLE IF NOT EXISTS mayo_routes (id VARCHAR(255) PRIMARY KEY, definition TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)');
     ready.add(conn);
   }
   return sql;

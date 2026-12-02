@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { and, asc, desc, eq, inArray, like, ne, or, type SQL } from 'drizzle-orm';
 import { getDatabase, schemaFor } from '../../db/client.js';
 import { execAll, execGet } from '../../db/async-adapter.js';
-import { searchPublishedFts } from './search-service.js';
+import { searchPublished } from './search-service.js';
 import { deserializeFieldValue } from '../schema/field-validator.js';
 import { getSiteDir } from '../../config/paths.js';
 import { isFontFamilyKey, type FontFamilyKey } from '../../../shared/fonts.js';
@@ -274,9 +274,7 @@ export async function searchPublishedPosts(query: string): Promise<PublicPostDTO
   const { db } = connection;
   const { posts, users } = schemaFor(db);
 
-  const ftsHits = connection.sqlite
-    ? searchPublishedFts(connection.sqlite, q, 30)
-    : await connection.postgres!.searchPostsTsvector(q, 30);
+  const ftsHits = await searchPublished(connection, q, 30);
   if (ftsHits.length > 0) {
     const hitIds = ftsHits.map((h) => h.id);
     const rows = await execAll(
