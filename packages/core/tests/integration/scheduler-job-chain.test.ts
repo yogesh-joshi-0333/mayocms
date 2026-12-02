@@ -51,6 +51,10 @@ describe('recurring scheduled-publish job keeps running', () => {
     rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
 
+  it('a fresh install seeds the recurring publish job on the chosen database', async () => {
+    expect((await listJobs(db(), { type: 'post:publish-due', status: 'pending' })).length).toBe(1);
+  });
+
   it('queues the next run even when publishing fails three times in a row', async () => {
     clearPublishJobs();
     await enqueueJob(db(), { type: 'post:publish-due', payload: { recurring: true, intervalMs: 60_000 } });
