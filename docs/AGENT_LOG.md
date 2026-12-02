@@ -20,6 +20,21 @@ Shared log for every agent (human or AI) working on Mayo.
 
 ---
 
+## ▶ Next tasks (start here, in order)
+
+Updated 2026-12-02. Pick the first task not marked as taken. Write `TAKEN by <agent>, branch <name>` next to it in your PR, one task per branch/PR, and follow `AGENTS.md` (a test that fails without the change, cross-platform paths, no new npm dependencies without asking the owner). Read `docs/planning/implementation/ai-native-framework-plan.md` first.
+
+1. **F10 MVC conventions (P1).** Load `models/`, `controllers/`, `middleware/`, `views/` and `routes.ts` from the site folder (`resolveSiteDir()`), with zod-validated route definitions, existing auth/RBAC on every route, and a `make:controller` / `make:middleware` CLI. Done when a scaffolded controller serves a route on all 3 OSes and the tests cover loading, auth and bad input.
+2. **F12 Model Builder (P1).** Build on F10 and the `make:model` content types: real per-model tables through new (never edited) migrations for SQLite and PostgreSQL, relations, validation, auto CRUD REST API with RBAC, and generated TS types. Admin screen to create and edit models.
+3. **AI5 prompt-injection defences + AI1 typed tool services (P2).** One typed service layer used by the admin, CLI, REST and MCP; content is always treated as data. Tests with injected instructions in post content.
+4. **AI6 site context.** Extend the `mayo://context` resource (PR #23) with `/api/v1/ai/context` and a generated `AGENTS.md` for sites.
+5. **AI3 proposals inbox + AI4 policies/audit/undo**, then **F13 declarative routes screen**, then **AI7 admin assistant**.
+6. **Waiting on the owner (do not start):** F24 (how to sell Astro themes safely), M11 (header branding), promoting PostgreSQL out of experimental, M3 marketplace website.
+
+Known gap: macOS CI often gets no GitHub runner; re-run the macOS job before merging when possible.
+
+---
+
 ## 2026-11-27 → 2026-11-29 — Claude (Opus 5.5), branch `fix/windows-node26-test-suite`
 
 ### Committed
