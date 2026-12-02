@@ -8,6 +8,7 @@ import pino from 'pino';
 import { createApp } from '../../src/server/app.js';
 import { closeDatabase } from '../../src/server/db/client.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
+import { getEnvConfig } from '../../src/server/config/env.js';
 
 const TINY_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
@@ -149,5 +150,42 @@ describe('B9: MCP read-only analysis tools (AI2)', () => {
     const brokenHrefs = (broken.items as Array<{ href: string }>).map((b) => b.href);
     expect(brokenHrefs).toContain('/post/does-not-exist');
     expect(brokenHrefs).not.toContain('/post/dup-1');
+  });
+  it('unused_media counts files linked only from a menu as used', async () => {
+    const form = new FormData();
+    form.append('file', new Blob([TINY_PNG], { type: 'image/png' }), 'menu-only.png');
+    const media = ((await (await fetch(`${baseUrl}/api/v1/media/upload`, {
+      method: 'POST',
+      headers: { Origin: baseUrl, Cookie: cookie },
+      body: form,
+    })).json()) as { data: { id: string; url: string } }).data;
+    const menuRes = await send('POST', '/api/v1/menus', {
+      name: 'Downloads',
+      location: 'none',
+      items: [{ id: 'm1', label: 'Brochure', type: 'custom', url: media.url }],
+    });
+    expect(menuRes.status).toBeLessThan(300);
+
+    const unused = await callMcp('unused_media');
+    expect((unused.items as Array<{ id: string }>).map((m) => m.id)).not.toContain(media.id);
+  });
+  it('broken_internal_links follows the public URL rules (bare slugs, locale prefixes, same-site absolute URLs)', async () => {
+    await send('PUT', '/api/v1/settings/locales', { defaultLocale: 'en', supportedLocales: ['en', 'hi'] });
+    await send('POST', '/api/v1/content/post', { title: 'Target', slug: 'link-target', status: 'published', contentBlocks: [] });
+    const site = getEnvConfig().SITE_URL.replace(/\/+$/, '');
+    const link = (href: string) => ({ type: 'text', text: href, marks: [{ type: 'link', attrs: { href } }] });
+    const good = ['/link-target', '/post/link-target', '/hi/link-target', `${site}/link-target`, '/sitemap.xml', '/hi/'];
+    const bad = ['/nope-404', `${site}/also-missing`, '/hi/missing-too'];
+    await send('POST', '/api/v1/content/post', {
+      title: 'Links',
+      slug: 'link-source',
+      status: 'published',
+      contentBlocks: [{ type: 'paragraph', content: [...good, ...bad, 'https://elsewhere.example/x'].map(link) }],
+    });
+
+    const result = await callMcp('broken_internal_links');
+    const hrefs = (result.items as Array<{ slug: string; href: string }>).filter((i) => i.slug === 'link-source').map((i) => i.href);
+    expect(hrefs.sort()).toEqual([...bad].sort());
+    expect(result.scannedPosts).toBeGreaterThan(0);
   });
 });

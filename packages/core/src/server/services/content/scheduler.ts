@@ -8,10 +8,11 @@ import { join } from 'node:path';
 import { and, eq, lte } from 'drizzle-orm';
 import { getDatabase, type MayoDB } from '../../db/client.js';
 import { backgroundJobs, posts } from '../../db/schema.js';
-import { execAll, execGet, execRun } from '../../db/async-adapter.js';
+import { execAll, execGet } from '../../db/async-adapter.js';
 import { publicRouteCache } from '../cache/route-cache.js';
 import { pluginEngine } from '../plugins/plugin-engine.js';
 import { enqueueJob } from '../jobs/job-queue.js';
+import { syncPostToFts } from './search-service.js';
 import { getSiteDir } from '../../config/paths.js';
 import { createLogger } from '../../logger.js';
 
@@ -22,27 +23,54 @@ export async function publishDueScheduledPosts(
   nowIso: string = new Date().toISOString()
 ): Promise<number> {
   const due = await execAll(db
-    .select({ id: posts.id, postTypeSlug: posts.postTypeSlug, title: posts.title })
+    .select({ id: posts.id })
     .from(posts)
     .where(and(eq(posts.status, 'scheduled'), lte(posts.publishedAt, nowIso))));
 
   if (due.length === 0) return 0;
 
+  const connection = getDatabase(process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db'));
+  let published = 0;
   for (const item of due) {
-    await execRun(db.update(posts)
+    // The status guard skips posts someone changed since the select (e.g. back to draft).
+    const row = await execGet(db.update(posts)
       .set({ status: 'published', updatedAt: nowIso })
-      .where(eq(posts.id, item.id)));
+      .where(and(eq(posts.id, item.id), eq(posts.status, 'scheduled')))
+      .returning());
+    if (!row) continue;
+    published += 1;
 
+    // PostgreSQL search reads the posts table directly; SQLite keeps a separate FTS index.
+    if (connection.dialect === 'sqlite') {
+      syncPostToFts(connection.sqlite!, {
+        id: row.id,
+        postTypeSlug: row.postTypeSlug,
+        slug: row.slug,
+        title: row.title,
+        excerpt: row.excerpt,
+        contentBlocks: row.contentBlocks,
+        status: row.status,
+        visibility: row.visibility,
+      });
+    }
+
+    await pluginEngine.hooks.emit('save_post', {
+      postId: row.id,
+      postTypeSlug: row.postTypeSlug,
+      title: row.title,
+      status: row.status,
+      isNew: false,
+    });
     await pluginEngine.hooks.emit('transition_post_status', {
-      postId: item.id,
-      postTypeSlug: item.postTypeSlug,
+      postId: row.id,
+      postTypeSlug: row.postTypeSlug,
       oldStatus: 'scheduled',
       newStatus: 'published',
     });
   }
 
-  publicRouteCache.invalidateAll();
-  return due.length;
+  if (published > 0) publicRouteCache.invalidateAll();
+  return published;
 }
 
 export async function scheduleNextPublishJob(
