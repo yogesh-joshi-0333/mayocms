@@ -23,6 +23,7 @@ export interface TranslationItem {
   title: string;
   postTypeSlug: string;
   status: string;
+  visibility: string;
 }
 
 export interface HreflangLink {
@@ -94,6 +95,7 @@ export async function getPostTranslations(db: MayoDB, postId: string): Promise<T
             title: post.title,
             postTypeSlug: post.postTypeSlug,
             status: post.status,
+            visibility: post.visibility,
           },
         ]
       : [];
@@ -108,6 +110,7 @@ export async function getPostTranslations(db: MayoDB, postId: string): Promise<T
         title: posts.title,
         postTypeSlug: posts.postTypeSlug,
         status: posts.status,
+        visibility: posts.visibility,
       })
       .from(posts)
       .where(eq(posts.translationGroupId, post.translationGroupId))

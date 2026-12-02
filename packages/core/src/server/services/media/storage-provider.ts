@@ -5,7 +5,7 @@
  */
 
 import { createHash, createHmac } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
 import { getEnvConfig } from '../../config/env.js';
 
@@ -34,24 +34,22 @@ export class LocalStorageProvider implements StorageProvider {
 
   async putObject(key: string, body: Buffer, _contentType: string): Promise<string> {
     const dest = this.resolveKeyPath(key);
-    mkdirSync(dirname(dest), { recursive: true });
-    writeFileSync(dest, body);
+    await mkdir(dirname(dest), { recursive: true });
+    await writeFile(dest, body);
     return this.getPublicUrl(key);
   }
 
   async getObject(key: string): Promise<Buffer> {
-    const src = this.resolveKeyPath(key);
-    if (!existsSync(src)) {
-      throw new Error(`Storage object '${key}' not found.`);
+    try {
+      return await readFile(this.resolveKeyPath(key));
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw new Error(`Storage object '${key}' not found.`);
+      throw err;
     }
-    return readFileSync(src);
   }
 
   async deleteObject(key: string): Promise<void> {
-    const target = this.resolveKeyPath(key);
-    if (existsSync(target)) {
-      rmSync(target, { force: true });
-    }
+    await rm(this.resolveKeyPath(key), { force: true });
   }
 
   getPublicUrl(key: string): string {

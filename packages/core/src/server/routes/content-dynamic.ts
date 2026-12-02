@@ -262,26 +262,26 @@ export function contentDynamicRouter(): Router {
       cpt.fields
     );
 
-    const items = rows.map((row) => ({
-      id: row.id,
-      postTypeSlug: row.postTypeSlug,
-      title: row.title,
-      slug: row.slug,
-      excerpt: row.excerpt,
-      contentBlocks:
-        row.visibility === 'members' && !req.userSession
-          ? []
-          : (JSON.parse(row.contentBlocks) as unknown[]),
-      parentId: row.parentId,
-      isSticky: row.isSticky,
-      status: row.status,
-      visibility: row.visibility,
-      author: { id: row.authorId, displayName: row.authorName },
-      publishedAt: row.publishedAt,
-      createdAt: row.createdAt,
-      updatedAt: row.updatedAt,
-      customFields: customFieldMap.get(row.id) ?? {},
-    }));
+    const items = rows.map((row) => {
+      const locked = row.visibility === 'members' && !req.userSession;
+      return {
+        id: row.id,
+        postTypeSlug: row.postTypeSlug,
+        title: row.title,
+        slug: row.slug,
+        excerpt: row.excerpt,
+        contentBlocks: locked ? [] : (JSON.parse(row.contentBlocks) as unknown[]),
+        parentId: row.parentId,
+        isSticky: row.isSticky,
+        status: row.status,
+        visibility: row.visibility,
+        author: { id: row.authorId, displayName: row.authorName },
+        publishedAt: row.publishedAt,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+        customFields: locked ? {} : (customFieldMap.get(row.id) ?? {}),
+      };
+    });
 
     res.status(200).json({
       success: true,
@@ -613,7 +613,7 @@ export function contentDynamicRouter(): Router {
           publishedAt: row.publishedAt,
           createdAt: row.createdAt,
           updatedAt: row.updatedAt,
-          customFields,
+          customFields: isMembersLocked ? {} : customFields,
           terms: postTermsRows,
         },
       },
@@ -1047,7 +1047,11 @@ export function contentDynamicRouter(): Router {
    */
   router.get('/:postType/:id/translations', optionalAuth(), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    const translations = await getPostTranslations(db, String(req.params.id ?? ''));
+    const all = await getPostTranslations(db, String(req.params.id ?? ''));
+    const user = req.userSession?.user;
+    const privileged =
+      user?.roleId === 'super-admin' || user?.permissions.includes('posts:update') || user?.permissions.includes('posts:create');
+    const translations = privileged ? all : all.filter((t) => t.status === 'published' && t.visibility === 'public');
     res.status(200).json({
       success: true,
       data: { items: translations },

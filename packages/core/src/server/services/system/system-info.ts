@@ -61,20 +61,31 @@ export interface UpdateCheck {
 const REGISTRY_URL = 'https://registry.npmjs.org/mayocms/latest';
 const CHANGELOG_URL = 'https://github.com/yogesh-joshi-0333/mayocms/blob/main/CHANGELOG.md';
 const UPDATE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const FAILED_CHECK_TTL_MS = 15 * 60 * 1000;
 const updateCheckCache = new Map<string, { expiresAt: number; value: UpdateCheck }>();
+const inFlightChecks = new Map<string, Promise<UpdateCheck>>();
 
 export function resetUpdateCheckCache(): void {
   updateCheckCache.clear();
+  inFlightChecks.clear();
 }
 
-/** Asks the npm registry for the latest mayocms version (5 s timeout, cached 24 h). Never throws. */
+/** Asks the npm registry for the latest mayocms version (5 s timeout, cached 24 h, failures 15 min). Never throws. */
 export async function checkForUpdate(registryUrl: string = REGISTRY_URL): Promise<UpdateCheck> {
-  const now = Date.now();
   const cached = updateCheckCache.get(registryUrl);
-  if (cached && cached.expiresAt > now) {
+  if (cached && cached.expiresAt > Date.now()) {
     return cached.value;
   }
+  // Concurrent dashboard loads share one registry request.
+  let pending = inFlightChecks.get(registryUrl);
+  if (!pending) {
+    pending = fetchUpdateCheck(registryUrl).finally(() => inFlightChecks.delete(registryUrl));
+    inFlightChecks.set(registryUrl, pending);
+  }
+  return pending;
+}
 
+async function fetchUpdateCheck(registryUrl: string): Promise<UpdateCheck> {
   const current = getMayoVersion();
   let result: UpdateCheck;
   try {
@@ -101,6 +112,7 @@ export async function checkForUpdate(registryUrl: string = REGISTRY_URL): Promis
     result = { current, latest: null, updateAvailable: false, note: 'Could not reach the npm registry.' };
   }
 
-  updateCheckCache.set(registryUrl, { expiresAt: now + UPDATE_CACHE_TTL_MS, value: result });
+  const ttl = result.latest === null ? FAILED_CHECK_TTL_MS : UPDATE_CACHE_TTL_MS;
+  updateCheckCache.set(registryUrl, { expiresAt: Date.now() + ttl, value: result });
   return result;
 }

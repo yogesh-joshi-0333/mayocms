@@ -168,4 +168,47 @@ describe('MCP tools follow the same content rules as the admin API', () => {
     const search = (await (await fetch(`${baseUrl}/api/v1/search?q=Zebrafish`)).json()) as { data: { items: Array<{ id: string }> } };
     expect(search.data.items.map((i) => i.id)).toContain(id);
   });
+  it('site analysis, context and media listing need editor-level access, not just a subscriber app password', async () => {
+    await fetch(`${baseUrl}/api/v1/users`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ username: 'sub1', email: 'sub1@example.com', displayName: 'Sub', password: 'Password123!', roleId: 'subscriber' }),
+    });
+    const loginSub = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'sub1', password: 'Password123!' }),
+    });
+    const subCookie = extractCookie(loginSub.headers.get('set-cookie'));
+    const created = (await (await fetch(`${baseUrl}/api/v1/auth/app-passwords`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: subCookie, Origin: baseUrl },
+      body: JSON.stringify({ name: 'agent' }),
+    })).json()) as { data: { token: string } };
+    const basic = `Basic ${Buffer.from(`sub1:${created.data.token}`).toString('base64')}`;
+
+    await mcp(adminCookie, 'create_post', { title: 'Secret unreleased draft', status: 'draft' });
+
+    const rpcAs = async (headers: Record<string, string>, method: string, params: Record<string, unknown>) => {
+      const res = await fetch(`${baseUrl}/api/v1/mcp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: baseUrl, ...headers },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+      });
+      return { status: res.status, text: await res.text() };
+    };
+
+    for (const name of ['site_summary', 'seo_audit', 'unused_media', 'broken_internal_links', 'list_media']) {
+      const sub = await rpcAs({ Authorization: basic }, 'tools/call', { name, arguments: {} });
+      expect(sub.text).not.toContain('Secret unreleased draft');
+      expect(sub.text, name).toMatch(/Forbidden/);
+      const ed = await rpcAs({ Cookie: editorCookie }, 'tools/call', { name, arguments: {} });
+      expect(ed.status, name).toBe(200);
+      expect(ed.text, name).not.toMatch(/Forbidden/);
+    }
+    const subCtx = await rpcAs({ Authorization: basic }, 'resources/read', { uri: 'mayo://context' });
+    expect(subCtx.text).toMatch(/Forbidden/);
+    const edCtx = await rpcAs({ Cookie: editorCookie }, 'resources/read', { uri: 'mayo://context' });
+    expect(edCtx.text).toContain('Roles Test');
+  });
 });

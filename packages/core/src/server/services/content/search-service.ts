@@ -99,7 +99,8 @@ export function syncPostToFts(
 ): void {
   ensureFtsIndex(sqlite);
   sqlite.prepare('DELETE FROM posts_fts WHERE post_id = ?').run(post.id);
-  if (post.status === 'published' && post.visibility !== 'members') {
+  // Only public posts are searchable; a caller that does not say is treated as not public.
+  if (post.status === 'published' && post.visibility === 'public') {
     sqlite
       .prepare(
         'INSERT INTO posts_fts (post_id, post_type, slug, title, excerpt, content_text) VALUES (?, ?, ?, ?, ?, ?)'
@@ -151,6 +152,7 @@ export function searchPublishedFts(
          bm25(posts_fts) as rank
        FROM posts_fts
        WHERE posts_fts MATCH ?
+         AND post_id IN (SELECT id FROM posts WHERE status = 'published' AND visibility = 'public')
        ORDER BY rank ASC
        LIMIT ?`
     )

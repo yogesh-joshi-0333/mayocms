@@ -67,6 +67,7 @@ export function createPostgresDatabase(
         `SELECT id, title, slug
          FROM posts
          WHERE status = 'published'
+           AND visibility = 'public'
            AND to_tsvector('english', coalesce(title, '') || ' ' || coalesce(excerpt, ''))
                @@ plainto_tsquery('english', $1)
          ORDER BY ts_rank(

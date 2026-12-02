@@ -19,6 +19,14 @@ interface DashboardViewProps {
   onNavigate: (path: string) => void;
 }
 
+function readDismissed(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
 export function DashboardView({ user, settings, onNavigate }: DashboardViewProps) {
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [draftTitle, setDraftTitle] = useState('');
@@ -33,10 +41,14 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
 
   useEffect(() => {
     void (async () => {
-      const res = await fetch('/api/v1/tools/dashboard-stats');
-      if (res.ok) {
-        const json = (await res.json()) as { success: boolean; data?: DashboardStats };
-        if (json.success && json.data) setStats(json.data);
+      try {
+        const res = await fetch('/api/v1/tools/dashboard-stats');
+        if (res.ok) {
+          const json = (await res.json()) as { success: boolean; data?: DashboardStats };
+          if (json.success && json.data) setStats(json.data);
+        }
+      } catch {
+        // Stats are optional; still run the update check below.
       }
 
       if (user.role === 'super-admin' || user.permissions.includes('settings:manage')) {
@@ -49,7 +61,7 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
             };
             if (updJson.success && updJson.data?.updateAvailable && updJson.data.latest) {
               const dismissedKey = `mayo.dismissedUpdate.${updJson.data.latest}`;
-              if (window.localStorage.getItem(dismissedKey) !== '1') {
+              if (readDismissed(dismissedKey) !== '1') {
                 setUpdateInfo({
                   current: updJson.data.current,
                   latest: updJson.data.latest,
@@ -117,7 +129,11 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
             type="button"
             aria-label="Dismiss update banner"
             onClick={() => {
-              window.localStorage.setItem(`mayo.dismissedUpdate.${updateInfo.latest}`, '1');
+              try {
+                window.localStorage.setItem(`mayo.dismissedUpdate.${updateInfo.latest}`, '1');
+              } catch {
+                // Storage blocked (private mode): the banner just returns next visit.
+              }
               setUpdateInfo(null);
             }}
             className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"

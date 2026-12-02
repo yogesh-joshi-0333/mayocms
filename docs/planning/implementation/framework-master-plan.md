@@ -32,6 +32,8 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | B17 | Expired sessions never deleted (lazy delete used the raw token, rows store its hash; cleanup never scheduled) | P1 | ✅ (fixed lookup + sweep every 6 h; test `session-cleanup.test.ts`) |
 | B18 | Public form `select` fields rendered as text boxes; options not validated; labels not linked | P1 | ✅ (dropdown, linked labels, server rejects unlisted options; test `form-select.test.ts`) |
 | B19 | `PATCH /content/:type/:id` with some fields reset the rest (status → draft, content emptied, sticky off, locale → en) because the update schema kept the create defaults | P0 | ✅ (update schema has no defaults; test `patch-keeps-fields.test.ts`) |
+| B20 | Review of the overnight merges (2026-12-02): members-only content leaked through non-default themes (Astro source + HTML template), custom fields, search (MCP edits, query-time), translations list; MCP analysis tools and `mayo://context` exposed draft titles to subscribers; redirects open redirect via `/\evil.com`; WXR round-trip made members posts public; authors could edit anyone's media; editor saves failed on images without alt; scheduled-publish job could die and skipped the search index | P0 | ✅ (25 fixes, each with a test that failed first; see AGENT_LOG 2026-12-02) |
+| B21 | Passkey **registration** verifies nothing (no attestation/clientData check) | P1 | ❌ (own PR next) |
 
 ## B. Core CMS features
 
@@ -82,7 +84,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | F11 | Multi-database: PostgreSQL end-to-end (dialect migrations, `DATABASE_URL`, wizard choice, `db:switch`), then MySQL | P1 / P2 | 🟡 (SQLite default; PostgreSQL runtime via `DATABASE_CLIENT=postgres` + `DATABASE_URL`, `pg-migrations`, `tsvector` search, and `/setup` wizard DB choice + Test Connection ✅; `db:switch` and MySQL still open) |
 | F12 | Model Builder: real per-model tables, relations, validation, auto CRUD/API/types/permissions | P1 | ❌ |
 | F13 | Declarative routes/views/rules screen (no-code routes, middleware rules, hot reload) | P2 | ❌ |
-| F14 | Background jobs, webhooks (HMAC), backups | — | 🟡 (backups ✅; job queue works but the post scheduler and image variants don't use it; webhooks have no admin screen — G5, G8) |
+| F14 | Background jobs, webhooks (HMAC), backups | — | ✅ (backups; job queue runs scheduled publishing as a self-healing recurring job and prunes old jobs; webhooks admin screen) |
 | F15 | Plugin local dev loop (watch + auto re-activate in sandbox) | P1 | ✅ (dev-only watcher: code change → restart; permission change → deactivate + re-approve) |
 | F16 | Theme/plugin SDK packages (`@mayo/plugin-sdk` types, starter repos) | P1 | ✅ (working starters via `scaffold:theme` / `scaffold:plugin` + typed API `mayocms/plugin`, both tested in CI; separate GitHub starter repos not needed — the scaffold commands are the starters) |
 | F17 | Config validation on boot with friendly errors | P1 | ✅ (readable startup errors for invalid settings, busy/forbidden port, native-module mismatch; `--port` flag and interactive port prompt) |
@@ -103,7 +105,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | AI3 | Proposals inbox (diff, approve/reject, transaction + backup) | P2 | ❌ |
 | AI4 | AI policies per site/role + audit log + undo | P2 | ❌ |
 | AI5 | Prompt-injection defences (content is data), with tests | P2 | ❌ |
-| AI6 | Generated site context (`AGENTS.md`, `/api/v1/ai/context`, `mayo://context`) + system prompt | P2 | ❌ |
+| AI6 | Generated site context (`AGENTS.md`, `/api/v1/ai/context`, `mayo://context`) + system prompt | P2 | 🟡 (`mayo://context` MCP resource + prompt ✅, editor-level access only; `/api/v1/ai/context` and a generated site `AGENTS.md` still missing) |
 | AI7 | Admin AI assistant + `mayo ai` CLI (bring your own key, encrypted server-side) | P3 | ❌ |
 
 ## E. Marketplace and business

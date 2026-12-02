@@ -963,3 +963,30 @@ Seeding the owner's preview site, a `PATCH` that only changed a page's content u
 - Premium themes (Business, Magazine, Portfolio, Landing) live in the private local repo `C:\xampp\htdocs\mayo-themes` (not pushed).
 - F24 (trust model for selling Astro themes) needs an owner decision.
 - Remaining master-plan items: MVC conventions (F10), Model Builder (F12), declarative routes (F13), AI layer (AI1, AI3–AI7), marketplace website (M3).
+
+---
+
+## 2026-12-02 — branch `fix/overnight-review` (review of the code merged overnight without review)
+
+### What happened
+PRs #22 and #24–#31 were merged overnight while the planned reviews were cut off by a usage limit. Three read-only reviews (members content; redirects/export/media/plugins; editor/MCP/scheduler/passkeys/banner) found real issues; the critical ones were spot-checked by hand. Three engineers then fixed them in parallel on separate branches (`fix/members-leaks`, `fix/redirects-export-media`, `fix/editor-mcp-scheduler`), merged here.
+
+### What was done
+- **Members-only content (critical):** Astro source themes and HTML-template themes served full members-only posts to anyone (and the page cache could store them). Theme data API now takes a `viewer` (cookie); locked posts return no body/fields; members pages are `private, no-store`. Custom fields hidden for locked posts (REST + theme). Search indexes only public published posts and filters at query time (SQLite + PostgreSQL); MCP edits no longer re-index members posts. Translations list shows only published public siblings to unprivileged callers.
+- **Accounts:** password change ends other sessions; registration always answers the same (no account enumeration) and stale unverified sign-ups older than 24 h can be replaced (no email squatting).
+- **Redirects:** `/\evil.com` and control characters rejected; reserved prefixes on segment boundaries (`/admin-old` works); own-site absolute URLs count for loop detection; decoded path matching; in-memory map; errors logged; dialect-aware tables.
+- **WXR:** visibility and statuses round-trip (`_mayo_visibility`, `_mayo_status`); CDATA decoding/rejoin fixed; only post authors and non-spam comments exported; illegal XML characters stripped; dialect-aware tables; imported posts keep their dates.
+- **Media:** alt text/focal point editable only by the uploader or `media:delete` holders (bulk skips others, returns the real count); DB row deleted before files; crops stored as WebP within the upload limit; focal-point lookup no longer scans the table.
+- **Plugin settings:** gated on approved (not declared) permissions; settings declaration validated (unique keys, no `__proto__`, select options, typed defaults).
+- **Editor:** null optional attributes accepted (pasted images without alt saved fine); depth 32 / 5000-node limits (400 instead of 500); button URLs checked with `sanitizeHref`.
+- **MCP:** analysis tools and `mayo://context` require editor-level access; `list_media` needs `media:upload`; `unused_media` also scans menus and revisions; `broken_internal_links` follows the public URL rules and is capped at 2000 posts.
+- **Jobs:** scheduled-publish job always re-queues and is re-seeded if missing; publishing updates the search index, emits `save_post`, and only touches rows still scheduled; install seeds the job on the chosen database; completed jobs older than 7 days pruned.
+- **Passkey login** uses the server's user-verification setting. **Update banner:** failures cached 15 min, concurrent checks shared, dashboard storage errors handled.
+- Docs: theme data API `viewer` argument (extension-api.md §2.4); master plan B20, B21, F14, AI6.
+
+### Verified by
+- Every new test failed before its fix (members-theme-lock, members-html-theme, members-search-index, members-custom-fields, translations-visibility, password-change-sessions, register-enumeration, redirects, wxr-export, media-editing, plugin-settings-page, plugin-setting-fields, block-validator, mcp-permissions, mcp-analysis, scheduler-job-chain, scheduled-publish-side-effects, admin-passkey-login, update-check-cache).
+- Combined branch: lint 0 errors, typecheck 0 errors, `npm test` **101 files / 262 tests** ✅ (PostgreSQL smoke tests run in CI only).
+
+### Open / next
+- B21 passkey registration verification (own PR). Breaking change for third-party Astro themes: pass the viewer to show members-only content to members.

@@ -13,7 +13,7 @@ interface Props {
 }
 
 const { page, settings, isMembersLocked = false } = Astro.props;
-const customFieldEntries = Object.entries(page.customFields ?? {});
+const customFieldEntries = isMembersLocked ? [] : Object.entries(page.customFields ?? {});
 ---
 
 <ThemeLayout

@@ -17,11 +17,15 @@ import { registerJobHandler } from './job-queue.js';
 
 export function registerBuiltinJobHandlers(): void {
   registerJobHandler('post:publish-due', async (payload, db) => {
-    await publishDueScheduledPosts(db);
     const opts = payload as { recurring?: boolean; intervalMs?: number } | null;
-    if (opts?.recurring) {
-      const intervalMs = typeof opts.intervalMs === 'number' && opts.intervalMs >= 1000 ? opts.intervalMs : 60_000;
-      await scheduleNextPublishJob(db, intervalMs, Date.now() + intervalMs);
+    try {
+      await publishDueScheduledPosts(db);
+    } finally {
+      // Queue the next run even if this one failed, or one bad run would stop scheduled publishing.
+      if (opts?.recurring) {
+        const intervalMs = typeof opts.intervalMs === 'number' && opts.intervalMs >= 1000 ? opts.intervalMs : 60_000;
+        await scheduleNextPublishJob(db, intervalMs, Date.now() + intervalMs);
+      }
     }
   });
 

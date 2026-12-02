@@ -172,17 +172,19 @@ my-theme/
 
 ### 2.4 Theme data API (`mayocms/theme`)
 
-All functions are read-only and return published content only (or a valid signed draft preview via `resolveRoute`). Shipped Astro components: `<MayoHead />` (`mayocms/theme/components/MayoHead.astro`) and `<MayoFooter />` (`mayocms/theme/components/MayoFooter.astro`).
+All functions are read-only and return published content only (or a valid signed draft preview via `resolveRoute`).
+
+**Members-only content.** Functions that return posts take an optional last argument `viewer: ThemeViewer = { cookie?: string | null; isMember?: boolean }`. Without a viewer the visitor is treated as anonymous. Pass the request cookie so signed-in members see members-only posts: `getPost(type, slug, { cookie: Astro.request.headers.get('cookie') })`. Every `ThemePost` has `visibility: 'public' | 'members'` and `locked: boolean`; a locked post has `html: ''` and `fields: {}` (the excerpt stays), so show the excerpt and a "Sign in to read" link to `/login?next=…`. The generated router passes the cookie for you and sends `Cache-Control: private, no-store` for members-only pages; a custom `pages/[...slug].astro` must do the same. Shipped Astro components: `<MayoHead />` (`mayocms/theme/components/MayoHead.astro`) and `<MayoFooter />` (`mayocms/theme/components/MayoFooter.astro`).
 
 | Export | Signature / Purpose | Example (from starter) |
 |---|---|---|
 | `getSite` | `() => Promise<ThemeSite>` (`title`, `tagline`, `brandName`, `color`, `logoUrl`, `locale`) | `const site = await getSite();` |
 | `getMenu` | `(location?: 'header' \| 'footer') => Promise<ThemeMenuItem[]>` | `const menu = await getMenu('header');` |
-| `getPosts` | `(q?: { type?, limit?, offset?, term? }) => Promise<ThemePost[]>` (`limit` clamped 1–100) | `const posts = await getPosts({ limit: 6 });` |
-| `getPost` | `(type: string, slug: string) => Promise<ThemePost \| null>` | `const post = await getPost('post', routePost.slug);` |
-| `search` | `(query: string, limit?: number) => Promise<ThemePost[]>` | `const hits = await search(query, 20);` |
+| `getPosts` | `(q?: { type?, limit?, offset?, term?, viewer? }) => Promise<ThemePost[]>` (`limit` clamped 1–100) | `const posts = await getPosts({ limit: 6 });` |
+| `getPost` | `(type: string, slug: string, viewer?: ThemeViewer) => Promise<ThemePost \| null>` | `const post = await getPost('post', routePost.slug);` |
+| `search` | `(query: string, limit?: number, viewer?: ThemeViewer) => Promise<ThemePost[]>` | `const hits = await search(query, 20);` |
 | `getComments` | `(postId: string) => Promise<ThemeComment[]>` | `const comments = await getComments(post.id);` |
-| `resolveRoute` | `(url: URL) => Promise<ThemeRoute>` | `const route = await resolveRoute(Astro.url);` |
+| `resolveRoute` | `(url: URL, viewer?: ThemeViewer) => Promise<ThemeRoute>` (locked posts come back with `contentBlocks: []`, `customFields: {}`, `locked: true`) | `const route = await resolveRoute(Astro.url);` |
 | `renderContent` | `(post: ThemePost) => string` (sanitised HTML + `the_content` filter) | `<div class="prose" set:html={renderContent(post)} />` |
 
 ### 2.5 Develop and ship

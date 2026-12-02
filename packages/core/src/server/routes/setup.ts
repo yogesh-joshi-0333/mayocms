@@ -26,6 +26,7 @@ import {
   isSystemInstalled,
 } from '../services/installer/health-check.js';
 import { seedInitialDatabase } from '../services/installer/seeder.js';
+import { scheduleNextPublishJob } from '../services/content/scheduler.js';
 import { getSiteDir } from '../config/paths.js';
 
 const InstallInputSchema = z.object({
@@ -323,6 +324,10 @@ export function setupRouter(): Router {
         ),
         { encoding: 'utf8', flag: 'wx' }
       );
+
+      // startPostScheduler() ran at boot before any database existed; seed the job on the one just chosen.
+      // Not fatal: the job worker re-seeds it too, and failing here must not undo a finished install.
+      await scheduleNextPublishJob(getDatabase(dbPath).db).catch(() => undefined);
 
       res.status(200).json({
         success: true,

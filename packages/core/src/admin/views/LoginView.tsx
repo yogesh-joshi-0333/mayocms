@@ -199,7 +199,12 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
                 });
                 const optJson = (await optRes.json()) as {
                   success: boolean;
-                  data?: { challenge: string; rpId: string; timeout: number };
+                  data?: {
+                    challenge: string;
+                    rpId: string;
+                    timeout: number;
+                    userVerification: UserVerificationRequirement;
+                  };
                 };
                 if (!optRes.ok || !optJson.data) throw new Error('Failed to start passkey login.');
 
@@ -208,7 +213,7 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
                     challenge: fromBase64Url(optJson.data.challenge),
                     rpId: optJson.data.rpId,
                     timeout: optJson.data.timeout,
-                    userVerification: 'preferred',
+                    userVerification: optJson.data.userVerification,
                   },
                 })) as PublicKeyCredential | null;
 

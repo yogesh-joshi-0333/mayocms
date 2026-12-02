@@ -8,6 +8,7 @@ import pino from 'pino';
 import { createApp } from '../../src/server/app.js';
 import { closeDatabase } from '../../src/server/db/client.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
+import { getEnvConfig } from '../../src/server/config/env.js';
 
 describe('B2: redirects manager (C21)', () => {
   let tempBaseDir: string;
@@ -120,5 +121,53 @@ describe('B2: redirects manager (C21)', () => {
     expect(
       (await send('POST', '/api/v1/redirects', { fromPath: '/bad2', toUrl: '//evil.com', statusCode: 301 })).status
     ).toBe(400);
+  });
+  it('rejects backslash and control-character targets that browsers treat as off-site', async () => {
+    const create = (fromPath: string, toUrl: string) =>
+      send('POST', '/api/v1/redirects', { fromPath, toUrl, statusCode: 302 });
+    expect((await create('/bs1', '/\\evil.com')).status).toBe(400);
+    expect((await create('/bs2', '/\\/evil.com')).status).toBe(400);
+    expect((await create('/bs3', '/\t/evil.com')).status).toBe(400);
+    expect((await create('/bs4', 'https://example.com/a\\b')).status).toBe(400);
+    expect((await create('/ok-rel', '/fine/path?x=1#y')).status).toBe(201);
+  });
+
+  it('reserves app prefixes on segment boundaries and still serves /admin-old', async () => {
+    const create = (fromPath: string) => send('POST', '/api/v1/redirects', { fromPath, toUrl: '/home', statusCode: 302 });
+    for (const reserved of ['/admin', '/admin/posts', '/api/v1/x', '/setup', '/uploads/a.png', '/wp-json/wp/v2', '/_astro/x.js', '/theme-assets/a.css', '/__mayo/x', '/robots.txt', '/sitemap.xml', '/%61dmin/x']) {
+      expect((await create(reserved)).status, reserved).toBe(400);
+    }
+    const okRes = await create('/admin-old');
+    expect(okRes.status).toBe(201);
+    const id = ((await okRes.json()) as { data: { id: string } }).data.id;
+    expect((await send('PATCH', `/api/v1/redirects/${id}`, { fromPath: '/admin/x' })).status).toBe(400);
+
+    const hit = await fetch(`${baseUrl}/admin-old`, { redirect: 'manual' });
+    expect(hit.status).toBe(302);
+    expect(hit.headers.get('location')).toBe('/home');
+  });
+
+  it('treats absolute URLs on the site host as local for loop detection', async () => {
+    const site = getEnvConfig().SITE_URL.replace(/\/+$/, '');
+    expect((await send('POST', '/api/v1/redirects', { fromPath: '/loop-x', toUrl: `${site}/loop-y`, statusCode: 301 })).status).toBe(201);
+    expect((await send('POST', '/api/v1/redirects', { fromPath: '/loop-y', toUrl: '/loop-x', statusCode: 301 })).status).toBe(400);
+    expect((await send('POST', '/api/v1/redirects', { fromPath: '/loop-z', toUrl: `${site}/loop-z/`, statusCode: 301 })).status).toBe(400);
+  });
+
+  it('matches non-ASCII source paths against the percent-encoded request path', async () => {
+    expect((await send('POST', '/api/v1/redirects', { fromPath: '/café', toUrl: '/coffee', statusCode: 301 })).status).toBe(201);
+    const res = await fetch(`${baseUrl}/caf%C3%A9`, { redirect: 'manual' });
+    expect(res.status).toBe(301);
+    expect(res.headers.get('location')).toBe('/coffee');
+  });
+
+  it('serves the updated target right after an edit and stops after delete', async () => {
+    const created = await send('POST', '/api/v1/redirects', { fromPath: '/moving', toUrl: '/first', statusCode: 302 });
+    const id = ((await created.json()) as { data: { id: string } }).data.id;
+    expect((await fetch(`${baseUrl}/moving`, { redirect: 'manual' })).headers.get('location')).toBe('/first');
+    expect((await send('PATCH', `/api/v1/redirects/${id}`, { toUrl: '/second' })).status).toBe(200);
+    expect((await fetch(`${baseUrl}/moving`, { redirect: 'manual' })).headers.get('location')).toBe('/second');
+    expect((await send('DELETE', `/api/v1/redirects/${id}`)).status).toBe(200);
+    expect((await fetch(`${baseUrl}/moving`, { redirect: 'manual' })).status).not.toBe(302);
   });
 });

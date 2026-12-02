@@ -15,7 +15,6 @@ import { resolveRoute } from '../../server/services/themes/route-resolver';
 import { getDatabase } from '../../server/db/client';
 import { getSiteDir } from '../../server/config/paths';
 import { join } from 'node:path';
-import { getSessionCookieName, resolveSession } from '../../server/services/auth/auth-service';
 import {
   buildHreflangLinks,
   getLocaleConfig,
@@ -27,7 +26,7 @@ const dbPath = process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db'
 const { db } = getDatabase(dbPath);
 const localeConfig = await getLocaleConfig(db);
 
-const route = await resolveRoute(Astro.url);
+const route = await resolveRoute(Astro.url, { cookie: Astro.request.headers.get('cookie') });
 const activeLocale = route.locale;
 let singlePost: PublicPostDTO | null = route.post ?? null;
 const archiveInfo = route.archive ?? null;
@@ -67,15 +66,11 @@ Astro.response.headers.set('X-Mayo-Template', resolvedTemplate.templateName);
 
 await pluginEngine.hooks.emit('pre_get_posts', { path: Astro.url.pathname, isSearch });
 
-let isMembersLocked = false;
+// resolveRoute already stripped the body and fields when the viewer has no valid session.
+const isMembersLocked = singlePost?.locked === true;
 if (singlePost) {
   if (singlePost.visibility === 'members') {
     Astro.response.headers.set('Cache-Control', 'private, no-store');
-    const cookieToken = Astro.cookies.get(getSessionCookieName())?.value ?? '';
-    const viewerSession = cookieToken ? await resolveSession(db, cookieToken) : null;
-    if (!viewerSession) {
-      isMembersLocked = true;
-    }
   }
   const filteredTitle = stripAllTags(
     await pluginEngine.filters.apply('the_title', singlePost.title, { post: singlePost })

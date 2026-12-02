@@ -153,7 +153,8 @@ describe('Feature 2: Background Job Infrastructure', () => {
     });
     expect(procRes.status).toBe(200);
     const procBody = (await procRes.json()) as { data: { processed: number } };
-    expect(procBody.data.processed).toBe(2);
+    // Two enqueued here plus the recurring publish job seeded by the install.
+    expect(procBody.data.processed).toBe(3);
 
     const postRow = db.select().from(posts).where(eq(posts.id, createdPost.data.post.id)).get();
     expect(postRow?.status).toBe('published');

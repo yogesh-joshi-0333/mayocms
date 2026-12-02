@@ -129,4 +129,78 @@ describe('B3: WXR 1.2 XML export & round-trip import (C24)', () => {
     expect(reimported?.title).toBe('Exported Story');
     expect(reimported?.status).toBe('published');
   });
+  it('round-trips visibility, statuses and tricky text, and exports only what is needed', async () => {
+    await send('POST', '/api/v1/users', {
+      username: 'lurker',
+      email: 'lurker@example.com',
+      displayName: 'Lurker',
+      password: 'UserSecret123!',
+      roleId: 'editor',
+    });
+
+    const tricky = 'a < b and <b>not bold</b> and ]]> end';
+    const make = async (slug: string, extra: Record<string, unknown>) => {
+      const res = await send('POST', '/api/v1/content/post', {
+        title: `T ${slug}`,
+        slug,
+        contentBlocks: [{ type: 'paragraph', content: [{ type: 'text', text: tricky }] }],
+        ...extra,
+      });
+      expect(res.status, await res.clone().text()).toBe(201);
+      return ((await res.json()) as { data: { post: { id: string } } }).data.post.id;
+    };
+    const ids = [
+      await make('rt-members', { title: 'Edge ]]> Title', status: 'published', visibility: 'members', excerpt: 'bad\u0001char' }),
+      await make('rt-pending', { status: 'pending' }),
+      await make('rt-private', { status: 'private' }),
+      await make('rt-scheduled', { status: 'scheduled', publishedAt: '2030-01-01T00:00:00.000Z' }),
+      await make('rt-archived', { status: 'archived' }),
+    ];
+
+    await send('POST', '/api/v1/comments', { postId: ids[0], authorName: 'Spammer', authorEmail: 'spam@example.com', content: 'Buy pills' }, false);
+    const allComments = (await (await send('GET', '/api/v1/comments')).json()) as {
+      data: { items: Array<{ id: string; content: string }> };
+    };
+    const spamId = allComments.data.items.find((c) => c.content === 'Buy pills')!.id;
+    expect((await send('PATCH', `/api/v1/comments/${spamId}`, { status: 'spam' })).status).toBe(200);
+
+    const xml = await (await send('GET', '/api/v1/tools/export?format=wxr')).text();
+    expect(xml).not.toContain('lurker');
+    expect(xml).not.toContain('Buy pills');
+    expect(xml).not.toContain('spam@example.com');
+    expect(xml).not.toMatch(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/);
+    expect(xml).toContain('<wp:meta_key>_mayo_visibility</wp:meta_key>');
+    expect(xml).toContain('<wp:status><![CDATA[future]]></wp:status>');
+
+    for (const id of ids) await send('DELETE', `/api/v1/content/post/${id}?force=true`);
+
+    const form = new FormData();
+    form.append('file', new Blob([xml], { type: 'application/xml' }), 'export.xml');
+    const importRes = await fetch(`${baseUrl}/api/v1/tools/import`, {
+      method: 'POST',
+      headers: { Origin: baseUrl, Cookie: cookie },
+      body: form,
+    });
+    expect(importRes.status).toBe(200);
+
+    const list = (await (await send('GET', '/api/v1/content/post?status=all&limit=100')).json()) as {
+      data: { items: Array<{ slug: string; title: string; status: string; visibility: string; publishedAt: string | null; contentBlocks: unknown; excerpt: string | null }> };
+    };
+    const bySlug = new Map(list.data.items.map((p) => [p.slug, p]));
+    const members = bySlug.get('rt-members');
+    expect(members?.visibility).toBe('members');
+    expect(members?.title).toBe('Edge ]]> Title');
+    expect(members?.excerpt).toBe('badchar');
+    expect(bySlug.get('rt-pending')?.status).toBe('pending');
+    expect(bySlug.get('rt-private')?.status).toBe('private');
+    expect(bySlug.get('rt-scheduled')?.status).toBe('scheduled');
+    expect(bySlug.get('rt-scheduled')?.publishedAt).toBe('2030-01-01T00:00:00.000Z');
+    expect(bySlug.get('rt-archived')?.status).toBe('archived');
+    expect(bySlug.get('rt-pending')?.visibility).toBe('public');
+
+    const blocks = typeof members!.contentBlocks === 'string' ? JSON.parse(members!.contentBlocks) : members!.contentBlocks;
+    const text = JSON.stringify(blocks);
+    expect(text).toContain(JSON.stringify(tricky).slice(1, -1));
+    expect(text).not.toContain('"bold"');
+  });
 });

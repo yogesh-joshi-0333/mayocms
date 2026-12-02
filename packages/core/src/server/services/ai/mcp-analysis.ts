@@ -1,16 +1,19 @@
-import { eq, ne } from 'drizzle-orm';
+import { desc, eq, ne } from 'drizzle-orm';
 import type { MayoDB } from '../../db/client.js';
 import { execAll, execGet } from '../../db/async-adapter.js';
 import {
   customPostTypes,
   mediaAssets,
+  menus,
   plugins,
   postCustomFields,
+  postRevisions,
   posts,
   siteSettings,
   terms,
 } from '../../db/schema.js';
 import { getLocaleConfig } from '../content/i18n-service.js';
+import { getEnvConfig } from '../../config/env.js';
 
 export async function runSiteSummary(db: MayoDB) {
   const [allPosts, allPlugins, themeRow, languages] = await Promise.all([
@@ -100,7 +103,7 @@ export async function runSeoAudit(db: MayoDB) {
 }
 
 export async function runUnusedMedia(db: MayoDB) {
-  const [allMedia, allPosts, allFields, allSettings] = await Promise.all([
+  const [allMedia, allPosts, allFields, allSettings, allMenus, allRevisions] = await Promise.all([
     execAll(db.select().from(mediaAssets)),
     execAll(
       db
@@ -113,6 +116,8 @@ export async function runUnusedMedia(db: MayoDB) {
     ),
     execAll(db.select({ fieldValue: postCustomFields.fieldValue }).from(postCustomFields)),
     execAll(db.select({ value: siteSettings.value }).from(siteSettings)),
+    execAll(db.select({ itemsJson: menus.itemsJson }).from(menus)),
+    execAll(db.select({ contentBlocks: postRevisions.contentBlocks }).from(postRevisions)),
   ]);
 
   const featuredIds = new Set<string>();
@@ -124,6 +129,9 @@ export async function runUnusedMedia(db: MayoDB) {
   }
   for (const f of allFields) if (f.fieldValue) haystackParts.push(f.fieldValue);
   for (const s of allSettings) haystackParts.push(s.value);
+  for (const m of allMenus) haystackParts.push(m.itemsJson);
+  // A file in an older revision is still needed to restore that revision.
+  for (const r of allRevisions) haystackParts.push(r.contentBlocks);
   const haystack = haystackParts.join('\n');
 
   const items = allMedia
@@ -165,49 +173,76 @@ function collectInternalHrefs(node: unknown, out: string[]): void {
   if (Array.isArray(rec.content)) collectInternalHrefs(rec.content, out);
 }
 
-const SYSTEM_PATHS = new Set(['/', '/search', '/login', '/register', '/account']);
+// Paths served outside the theme router (see app.ts and the public auth pages).
+const SYSTEM_PATHS = new Set(['/search', '/login', '/register', '/account', '/sitemap.xml', '/robots.txt']);
+const MAX_SCANNED_POSTS = 2000;
 
 export async function runBrokenInternalLinks(db: MayoDB) {
-  const [allPosts, cpts, allTerms, locales] = await Promise.all([
+  const [published, scanned, cpts, allTerms, locales] = await Promise.all([
     execAll(
       db
-        .select({
-          id: posts.id,
-          postTypeSlug: posts.postTypeSlug,
-          title: posts.title,
-          slug: posts.slug,
-          status: posts.status,
-          locale: posts.locale,
-          contentBlocks: posts.contentBlocks,
-        })
+        .select({ postTypeSlug: posts.postTypeSlug, slug: posts.slug })
+        .from(posts)
+        .where(eq(posts.status, 'published'))
+    ),
+    execAll(
+      db
+        .select({ id: posts.id, title: posts.title, slug: posts.slug, contentBlocks: posts.contentBlocks })
         .from(posts)
         .where(ne(posts.status, 'trash'))
+        .orderBy(desc(posts.updatedAt))
+        .limit(MAX_SCANNED_POSTS + 1)
     ),
     execAll(db.select({ slug: customPostTypes.slug, hasArchive: customPostTypes.hasArchive }).from(customPostTypes)),
     execAll(db.select({ taxonomySlug: terms.taxonomySlug, slug: terms.slug }).from(terms)),
     getLocaleConfig(db),
   ]);
+  const truncated = scanned.length > MAX_SCANNED_POSTS;
+  if (truncated) scanned.length = MAX_SCANNED_POSTS;
 
-  const validPaths = new Set<string>(SYSTEM_PATHS);
-  for (const cpt of cpts) {
-    if (cpt.hasArchive) validPaths.add(`/${cpt.slug}`);
-  }
+  // Mirrors services/themes/route-resolver.ts: '/', '/<page-or-post-slug>', '/<archive>',
+  // '/category|tag/<slug>' and '/<type>/<slug>', optionally behind a non-default locale prefix.
+  const validPaths = new Set<string>(['/', ...SYSTEM_PATHS]);
+  for (const cpt of cpts) if (cpt.hasArchive) validPaths.add(`/${cpt.slug}`);
   for (const t of allTerms) {
     if (t.taxonomySlug === 'category') validPaths.add(`/category/${t.slug}`);
     else if (t.taxonomySlug === 'post_tag') validPaths.add(`/tag/${t.slug}`);
   }
-  for (const p of allPosts) {
-    if (p.status !== 'published') continue;
-    const basePath = p.postTypeSlug === 'page' ? `/${p.slug}` : `/${p.postTypeSlug}/${p.slug}`;
-    if (p.locale && p.locale !== locales.defaultLocale) {
-      validPaths.add(`/${p.locale}${basePath}`);
-    } else {
-      validPaths.add(basePath);
-    }
+  for (const p of published) {
+    validPaths.add(`/${p.postTypeSlug}/${p.slug}`);
+    if (p.postTypeSlug === 'page' || p.postTypeSlug === 'post') validPaths.add(`/${p.slug}`);
   }
+  const prefixLocales = new Set(locales.supportedLocales.filter((l) => l !== locales.defaultLocale));
+  const siteOrigin = (() => {
+    try {
+      return new URL(getEnvConfig().SITE_URL).origin;
+    } catch {
+      return null;
+    }
+  })();
+
+  /** Site-relative path for an internal link, or null when the link is external or not a page. */
+  const toSitePath = (rawHref: string): string | null => {
+    let href = rawHref.trim();
+    if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('//')) {
+      let url: URL;
+      try {
+        url = new URL(href, 'http://invalid.local');
+      } catch {
+        return null;
+      }
+      if (!siteOrigin || url.origin !== siteOrigin) return null;
+      href = url.pathname;
+    }
+    if (!href.startsWith('/')) return null;
+    if (href.startsWith('/uploads/') || href.startsWith('/api/') || href.startsWith('/admin')) return null;
+    const segments = (href.split(/[?#]/)[0] ?? '').split('/').filter(Boolean);
+    if (segments.length > 0 && prefixLocales.has(segments[0]!)) segments.shift();
+    return `/${segments.join('/')}`;
+  };
 
   const broken: Array<{ postId: string; title: string; slug: string; href: string }> = [];
-  for (const p of allPosts) {
+  for (const p of scanned) {
     let blocks: unknown[] = [];
     try {
       blocks = JSON.parse(p.contentBlocks) as unknown[];
@@ -217,21 +252,18 @@ export async function runBrokenInternalLinks(db: MayoDB) {
     const hrefs: string[] = [];
     collectInternalHrefs(blocks, hrefs);
     for (const rawHref of hrefs) {
-      if (!rawHref.startsWith('/') || rawHref.startsWith('//')) continue;
-      if (
-        rawHref.startsWith('/uploads/') ||
-        rawHref.startsWith('/api/') ||
-        rawHref.startsWith('/admin') ||
-        rawHref === '#'
-      ) {
-        continue;
-      }
-      const cleanPath = (rawHref.split(/[?#]/)[0] ?? '/').replace(/\/+$/, '') || '/';
-      if (!validPaths.has(cleanPath)) {
+      const path = toSitePath(rawHref);
+      if (path !== null && !validPaths.has(path)) {
         broken.push({ postId: p.id, title: p.title, slug: p.slug, href: rawHref });
       }
     }
   }
 
-  return { count: broken.length, items: broken };
+  return {
+    count: broken.length,
+    items: broken,
+    scannedPosts: scanned.length,
+    truncated,
+    ...(truncated ? { note: `Only the ${MAX_SCANNED_POSTS} most recently updated posts were scanned.` } : {}),
+  };
 }

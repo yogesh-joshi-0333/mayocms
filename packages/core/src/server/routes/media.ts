@@ -64,6 +64,12 @@ function getUploadsDir(): string {
   return getEnvConfig().UPLOADS_DIR;
 }
 
+/** Uploader-only restriction for callers without media:delete; undefined means "any asset". */
+function editableOwnerId(req: Request): string | undefined {
+  const user = req.userSession!.user;
+  return user.roleId === 'super-admin' || user.permissions.includes('media:delete') ? undefined : user.id;
+}
+
 function handleMediaError(err: unknown, res: Response, next: NextFunction): void {
   if (err instanceof MediaError) {
     res.status(err.httpStatus).json({
@@ -181,7 +187,7 @@ export function mediaRouter(): Router {
 
       try {
         const { db } = getDatabase(getDbPath());
-        const asset = await updateMediaMetadata(db, String(req.params.id), parsed.data);
+        const asset = await updateMediaMetadata(db, String(req.params.id), parsed.data, editableOwnerId(req));
         res.status(200).json({
           success: true,
           data: { asset },
@@ -252,7 +258,7 @@ export function mediaRouter(): Router {
         return;
       }
       const { db } = getDatabase(getDbPath());
-      const updated = await bulkUpdateMediaAlt(db, parsed.data.ids, parsed.data.altText);
+      const updated = await bulkUpdateMediaAlt(db, parsed.data.ids, parsed.data.altText, editableOwnerId(req));
       res.status(200).json({
         success: true,
         data: { updated },

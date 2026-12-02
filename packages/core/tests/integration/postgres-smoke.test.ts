@@ -91,4 +91,38 @@ describe.skipIf(!runPgSmoke)('PostgreSQL end-to-end smoke suite (P5)', () => {
     const healthRes = await fetch(`${baseUrl}/api/v1/health`);
     expect(healthRes.status).toBe(200);
   });
+
+  it('creates and serves redirects, and round-trips a WXR export on PostgreSQL', async () => {
+    const redirect = await post('/api/v1/redirects', { fromPath: '/pg-old', toUrl: '/pg-new', statusCode: 301 });
+    expect(redirect.status, await redirect.clone().text()).toBe(201);
+    const hit = await fetch(`${baseUrl}/pg-old`, { redirect: 'manual' });
+    expect(hit.status).toBe(301);
+    expect(hit.headers.get('location')).toBe('/pg-new');
+
+    const members = await post('/api/v1/content/post', {
+      title: 'PG Members Post',
+      slug: 'pg-members',
+      status: 'published',
+      visibility: 'members',
+    });
+    expect(members.status, await members.clone().text()).toBe(201);
+
+    const exportRes = await fetch(`${baseUrl}/api/v1/tools/export?format=wxr`, { headers: { Cookie: cookie } });
+    expect(exportRes.status, await exportRes.clone().text()).toBe(200);
+    const xml = await exportRes.text();
+    expect(xml).toContain('PG Members Post');
+    expect(xml).toContain('_mayo_visibility');
+
+    const form = new FormData();
+    form.append('file', new Blob([xml], { type: 'application/xml' }), 'export.xml');
+    const importRes = await fetch(`${baseUrl}/api/v1/tools/import`, {
+      method: 'POST',
+      headers: { Origin: baseUrl, Cookie: cookie },
+      body: form,
+    });
+    expect(importRes.status, await importRes.clone().text()).toBe(200);
+    const report = ((await importRes.json()) as { data: { importedPosts: number; errors: unknown[] } }).data;
+    expect(report.errors).toEqual([]);
+    expect(report.importedPosts).toBeGreaterThan(0);
+  });
 });

@@ -173,7 +173,10 @@ const { post: routePost, route } = Astro.props as {
   post?: { slug: string; postTypeSlug?: string; title?: string };
   route?: { slugOrType?: string };
 };
-const post = routePost ? await getPost(routePost.postTypeSlug ?? route?.slugOrType ?? 'post', routePost.slug) : null;
+// Pass the cookie so signed-in members get the full post; everyone else gets it locked.
+const viewer = { cookie: Astro.request.headers.get('cookie') };
+const post = routePost ? await getPost(routePost.postTypeSlug ?? route?.slugOrType ?? 'post', routePost.slug, viewer) : null;
+const signIn = \`/login?next=\${encodeURIComponent(Astro.url.pathname)}\`;
 ---
 <Base
   title={post?.seoTitle || post?.title || 'Post'}
@@ -186,7 +189,14 @@ const post = routePost ? await getPost(routePost.postTypeSlug ?? route?.slugOrTy
     <article class="single-post">
       <h1>{post.title}</h1>
       {post.publishedAt && <time datetime={post.publishedAt}>{new Date(post.publishedAt).toLocaleDateString()}</time>}
-      <div class="prose" set:html={renderContent(post)} />
+      {post.locked ? (
+        <div class="members-lock">
+          {post.excerpt && <p>{post.excerpt}</p>}
+          <p><a href={signIn}>Sign in to read</a></p>
+        </div>
+      ) : (
+        <div class="prose" set:html={renderContent(post)} />
+      )}
     </article>
   ) : (
     <p>Post not found.</p>
@@ -198,7 +208,8 @@ import { getPost, renderContent } from 'mayocms/theme';
 import Base from '../layouts/Base.astro';
 
 const { post: routePage } = Astro.props as { post?: { slug: string } };
-const page = routePage ? await getPost('page', routePage.slug) : null;
+const page = routePage ? await getPost('page', routePage.slug, { cookie: Astro.request.headers.get('cookie') }) : null;
+const signIn = \`/login?next=\${encodeURIComponent(Astro.url.pathname)}\`;
 ---
 <Base
   title={page?.seoTitle || page?.title || 'Page'}
@@ -207,7 +218,14 @@ const page = routePage ? await getPost('page', routePage.slug) : null;
   {page ? (
     <article class="single-page">
       <h1>{page.title}</h1>
-      <div class="prose" set:html={renderContent(page)} />
+      {page.locked ? (
+        <div class="members-lock">
+          {page.excerpt && <p>{page.excerpt}</p>}
+          <p><a href={signIn}>Sign in to read</a></p>
+        </div>
+      ) : (
+        <div class="prose" set:html={renderContent(page)} />
+      )}
     </article>
   ) : (
     <p>Page not found.</p>
@@ -356,12 +374,16 @@ An Astro source theme for Mayo.
 |---|---|
 | \`getSite()\` | Site title, tagline, brandName, color, logoUrl, locale |
 | \`getMenu(location)\` | Nested header/footer menu items |
-| \`getPosts(query)\` | Published posts (limit clamped 1–100) |
-| \`getPost(type, slug)\` | Single published post or page |
-| \`search(query, limit)\` | Full-text search |
+| \`getPosts(query)\` | Published posts (limit clamped 1–100; pass \`viewer\` to unlock members posts) |
+| \`getPost(type, slug, viewer?)\` | Single published post or page |
+| \`search(query, limit, viewer?)\` | Full-text search |
 | \`getComments(postId)\` | Approved comments |
-| \`resolveRoute(url)\` | Route resolution for custom routers |
+| \`resolveRoute(url, viewer?)\` | Route resolution for custom routers |
 | \`renderContent(post)\` | Sanitised HTML content |
+
+Members-only posts come back with \`locked: true\`, \`html: ''\` and \`fields: {}\` unless \`viewer\` is
+\`{ cookie: Astro.request.headers.get('cookie') }\` from a signed-in member (or \`{ isMember: true }\`).
+Show the excerpt and a sign-in link when \`post.locked\` is true.
 
 ## Development & Shipping
 
