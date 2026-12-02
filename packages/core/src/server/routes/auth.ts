@@ -24,7 +24,7 @@ import {
   redeemLoginTicket,
 } from '../services/auth/totp-service.js';
 import { getPublicSiteSettings } from '../services/content/public-content-service.js';
-import { eq, or } from 'drizzle-orm';
+import { and, eq, ne, or } from 'drizzle-orm';
 import { execGet, execRun } from '../db/async-adapter.js';
 import { join } from 'node:path';
 import { Router, type NextFunction, type Request, type Response } from 'express';
@@ -35,6 +35,7 @@ import {
   AuthError,
   getSessionCookieName,
   getSessionTtlMs,
+  hashSessionToken,
   createUserSession,
   verifyCredentials,
   resolveSession,
@@ -884,6 +885,14 @@ export function authRouter(): Router {
     }
 
     await execRun(db.update(users).set(updates).where(eq(users.id, userId)));
+    if (updates.passwordHash) {
+      // Sign out everywhere else; keep this browser's session and the user's app passwords.
+      const { sessions } = schemaFor(db);
+      const current = (req.cookies as Record<string, string | undefined> | undefined)?.[getSessionCookieName()] ?? '';
+      await execRun(
+        db.delete(sessions).where(and(eq(sessions.userId, userId), ne(sessions.id, hashSessionToken(current))))
+      );
+    }
     const updated = await execGet(
       db
         .select({
