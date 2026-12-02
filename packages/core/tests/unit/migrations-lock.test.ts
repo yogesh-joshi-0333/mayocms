@@ -4,8 +4,8 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 describe('database migration immutability (migrations.lock.json)', () => {
-  it('verifies no existing migration file has been modified compared to migrations.lock.json', () => {
-    const migrationsDir = resolve(process.cwd(), 'src', 'server', 'db', 'migrations');
+  it.each(['migrations', 'mysql-migrations'])('verifies no existing %s file has been modified compared to migrations.lock.json', (folder) => {
+    const migrationsDir = resolve(process.cwd(), 'src', 'server', 'db', folder);
     const lockPath = join(migrationsDir, 'migrations.lock.json');
     expect(existsSync(lockPath)).toBe(true);
 

@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import mysql from 'mysql2/promise';
 import pg from 'pg';
 import pino from 'pino';
 import { createApp } from '../../src/server/app.js';
@@ -13,14 +14,33 @@ import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 import { runCli } from '../../src/server/cli.js';
 import { getModelRecord, getModelRecords } from '../../src/server/theme-api.js';
 
-// Runs on SQLite by default, and on PostgreSQL when DATABASE_CLIENT=postgres and DATABASE_URL are set
-// (a fresh database is created next to DATABASE_URL's and dropped afterwards).
-const onPostgres = process.env.DATABASE_CLIENT === 'postgres' && Boolean(process.env.DATABASE_URL);
+// Runs on SQLite by default, and on PostgreSQL or MySQL when DATABASE_CLIENT=postgres|mysql and DATABASE_URL
+// are set (a fresh database is created next to DATABASE_URL's and dropped afterwards; the user needs CREATE DATABASE).
+const serverEngine =
+  (process.env.DATABASE_CLIENT === 'postgres' || process.env.DATABASE_CLIENT === 'mysql') && process.env.DATABASE_URL
+    ? process.env.DATABASE_CLIENT
+    : null;
+const onPostgres = serverEngine === 'postgres';
+const onMysql = serverEngine === 'mysql';
+
+/** Runs one statement on the server next to DATABASE_URL (no database selected). */
+async function adminQuery(adminUrl: URL, text: string): Promise<void> {
+  if (onMysql) {
+    const c = await mysql.createConnection({ uri: Object.assign(new URL(adminUrl.toString()), { pathname: '/' }).href });
+    await c.query(text.replace(/"/g, '`').replace(' WITH (FORCE)', ''));
+    await c.end();
+    return;
+  }
+  const c = new pg.Client({ connectionString: adminUrl.toString() });
+  await c.connect();
+  await c.query(text);
+  await c.end();
+}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- loosely typed API responses in assertions
 type Json = { success: boolean; data?: any; error?: { code: string; message: string; details?: any } };
 
-describe(`F12 Model Builder (${onPostgres ? 'PostgreSQL' : 'SQLite'})`, () => {
+describe(`F12 Model Builder (${onPostgres ? 'PostgreSQL' : onMysql ? 'MySQL' : 'SQLite'})`, () => {
   let site: string;
   let server: Server;
   let baseUrl: string;
@@ -28,7 +48,7 @@ describe(`F12 Model Builder (${onPostgres ? 'PostgreSQL' : 'SQLite'})`, () => {
   let reader = '';
   let pgAdminUrl: URL | null = null;
   let pgDbName = '';
-  const prev = { site: process.env.MAYO_SITE_DIR, db: process.env.DATABASE_PATH, url: process.env.DATABASE_URL };
+  const prev = { site: process.env.MAYO_SITE_DIR, db: process.env.DATABASE_PATH, url: process.env.DATABASE_URL, mysqlFlag: process.env.MAYO_EXPERIMENTAL_MYSQL };
 
   const send = async (method: string, path: string, body?: unknown, cookie = admin) => {
     const res = await fetch(`${baseUrl}${path}`, {
@@ -51,14 +71,12 @@ describe(`F12 Model Builder (${onPostgres ? 'PostgreSQL' : 'SQLite'})`, () => {
     site = mkdtempSync(join(tmpdir(), 'mayo-models-'));
     process.env.MAYO_SITE_DIR = site;
     let databaseUrl: string | undefined;
-    if (onPostgres) {
+    if (serverEngine) {
       pgAdminUrl = new URL(process.env.DATABASE_URL!);
       pgDbName = `${pgAdminUrl.pathname.slice(1)}_models_${process.pid}`;
-      const c = new pg.Client({ connectionString: pgAdminUrl.toString() });
-      await c.connect();
-      await c.query(`DROP DATABASE IF EXISTS "${pgDbName}"`);
-      await c.query(`CREATE DATABASE "${pgDbName}"`);
-      await c.end();
+      await adminQuery(pgAdminUrl, `DROP DATABASE IF EXISTS "${pgDbName}"`);
+      await adminQuery(pgAdminUrl, `CREATE DATABASE "${pgDbName}"`);
+      if (onMysql) process.env.MAYO_EXPERIMENTAL_MYSQL = '1';
       const url = new URL(pgAdminUrl.toString());
       url.pathname = `/${pgDbName}`;
       databaseUrl = url.toString();
@@ -93,7 +111,7 @@ describe(`F12 Model Builder (${onPostgres ? 'PostgreSQL' : 'SQLite'})`, () => {
         adminUsername: 'admin',
         adminEmail: 'admin@example.com',
         adminPassword: 'SuperSecret123!',
-        databaseType: onPostgres ? 'postgres' : 'sqlite',
+        databaseType: serverEngine ?? 'sqlite',
         ...(databaseUrl ? { databaseUrl } : {}),
         branding: { brandName: 'Mayo', primaryColor: '#2563eb' },
       },
@@ -112,12 +130,11 @@ describe(`F12 Model Builder (${onPostgres ? 'PostgreSQL' : 'SQLite'})`, () => {
     else process.env.DATABASE_PATH = prev.db;
     if (prev.url === undefined) delete process.env.DATABASE_URL;
     else process.env.DATABASE_URL = prev.url;
+    if (prev.mysqlFlag === undefined) delete process.env.MAYO_EXPERIMENTAL_MYSQL;
+    else process.env.MAYO_EXPERIMENTAL_MYSQL = prev.mysqlFlag;
     if (pgAdminUrl) {
       await new Promise((r) => setTimeout(r, 200));
-      const c = new pg.Client({ connectionString: pgAdminUrl.toString() });
-      await c.connect();
-      await c.query(`DROP DATABASE IF EXISTS "${pgDbName}" WITH (FORCE)`);
-      await c.end();
+      await adminQuery(pgAdminUrl, `DROP DATABASE IF EXISTS "${pgDbName}" WITH (FORCE)`);
     }
     rmSync(site, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
@@ -192,7 +209,7 @@ describe(`F12 Model Builder (${onPostgres ? 'PostgreSQL' : 'SQLite'})`, () => {
     const changes = await send('GET', '/api/v1/schema/models/product/changes');
     expect(changes.json.data.items).toHaveLength(1);
     const change = changes.json.data.items[0];
-    expect(change.statements).toContain('CREATE TABLE "m_product"');
+    expect(change.statements).toContain(onMysql ? 'CREATE TABLE `m_product`' : 'CREATE TABLE "m_product"');
     expect(change.hash).toBe(createHash('sha256').update(change.statements).digest('hex'));
     expect(change.appliedBy).toBe('admin');
   });
@@ -381,9 +398,9 @@ describe(`F12 Model Builder (${onPostgres ? 'PostgreSQL' : 'SQLite'})`, () => {
 
     const done = await send('PUT', '/api/v1/schema/models/product', { ...next, confirm: true });
     expect(done.status, JSON.stringify(done.json)).toBe(200);
-    expect(done.json.data.backup).toMatch(onPostgres ? /^mayo-before-model-product-.*\.json$/ : /^mayo-before-model-product-.*\.db$/);
+    expect(done.json.data.backup).toMatch(serverEngine ? /^mayo-before-model-product-.*\.json$/ : /^mayo-before-model-product-.*\.db$/);
     expect(existsSync(join(site, 'data', 'backups', done.json.data.backup))).toBe(true);
-    if (onPostgres) {
+    if (serverEngine) {
       const dump = JSON.parse(readFileSync(join(site, 'data', 'backups', done.json.data.backup), 'utf8'));
       expect(dump.tables.m_product).toHaveLength(3);
     }
@@ -444,5 +461,24 @@ describe(`F12 Model Builder (${onPostgres ? 'PostgreSQL' : 'SQLite'})`, () => {
     expect(dts).toContain('  country: "de" | "fr" | null;');
     expect(dts).toContain('  tags: string[];');
     expect(dts).toContain('  brand: Brand;');
+  });
+
+  // MySQL commits schema changes immediately: a statement that fails half-way leaves the earlier ones applied.
+  it.skipIf(!onMysql)('MySQL: a half-applied change keeps the old definition and says what was applied', async () => {
+    expect((await send('POST', '/api/v1/schema/models', { slug: 'note', label: 'Note', fields: [{ name: 'body', label: 'Body', type: 'text' }] })).status).toBe(201);
+    expect((await send('POST', '/api/v1/models/note', { body: 'x'.repeat(300) })).status).toBe(201);
+    const def = (await send('GET', '/api/v1/schema/models/note')).json.data;
+    // New column first, then TEXT -> VARCHAR(255) for the unique index fails on the 300-character value.
+    const res = await send('PUT', '/api/v1/schema/models/note', {
+      ...def,
+      fields: [{ ...def.fields[0], unique: true }, { name: 'extra', label: 'Extra', type: 'text' }],
+    });
+    expect(res.status).toBe(409);
+    expect(res.json.error!.code).toBe('SCHEMA_CHANGE_FAILED');
+    expect(res.json.error!.message).toMatch(/already applied 1 of 3 statements.*definition was not changed/);
+    expect(res.json.error!.details.appliedStatements).toEqual(['ALTER TABLE `m_note` ADD COLUMN `extra` TEXT']);
+    const after = (await send('GET', '/api/v1/schema/models/note')).json.data;
+    expect(after.fields.map((f: { name: string }) => f.name)).toEqual(['body']);
+    expect((await send('GET', '/api/v1/models/note')).json.data.pagination.total).toBe(1);
   });
 });

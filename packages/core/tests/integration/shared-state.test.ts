@@ -7,7 +7,8 @@ import { join } from 'node:path';
 import pino from 'pino';
 import { createDatabase, closeDatabase, type MayoDB } from '../../src/server/db/client.js';
 import { createPostgresDatabase } from '../../src/server/db/postgres-client.js';
-import { runMigrations, runPostgresMigrations } from '../../src/server/db/migrate.js';
+import { createMysqlDatabase } from '../../src/server/db/mysql-client.js';
+import { runMigrations, runMysqlMigrations, runPostgresMigrations } from '../../src/server/db/migrate.js';
 import { DbSharedState, holdsSingletonLease, type SharedState } from '../../src/server/services/shared/shared-state.js';
 import { RouteCache } from '../../src/server/services/cache/route-cache.js';
 import { loadEnvConfig } from '../../src/server/config/env.js';
@@ -54,10 +55,28 @@ async function postgresPair(url: string): Promise<Pair> {
   };
 }
 
+async function mysqlPair(url: string): Promise<Pair> {
+  const one = createMysqlDatabase(url);
+  await runMysqlMigrations(one.db);
+  await one.pool.query('DELETE FROM shared_state');
+  const two = createMysqlDatabase(url);
+  return {
+    a: new DbSharedState(one.db as unknown as MayoDB),
+    b: new DbSharedState(two.db as unknown as MayoDB),
+    rows: async () => Number(((await one.pool.query('SELECT count(*) AS n FROM shared_state'))[0] as Array<{ n: number }>)[0]!.n),
+    close: async () => {
+      await one.close();
+      await two.close();
+    },
+  };
+}
+
 const pgUrl = process.env.DATABASE_CLIENT === 'postgres' ? process.env.DATABASE_URL : undefined;
+const mysqlUrl = process.env.DATABASE_CLIENT === 'mysql' ? process.env.DATABASE_URL : undefined;
 const backends: Array<[string, (dir: string) => Promise<Pair>, boolean]> = [
   ['SQLite', sqlitePair, false],
   ['PostgreSQL', () => postgresPair(pgUrl!), !pgUrl],
+  ['MySQL', () => mysqlPair(mysqlUrl!), !mysqlUrl],
 ];
 
 describe.each(backends)('B10 shared state across two servers (%s)', (_name, open, skip) => {

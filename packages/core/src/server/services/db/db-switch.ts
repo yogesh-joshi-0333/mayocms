@@ -1,18 +1,17 @@
 /**
  * @module services/db/db-switch.ts
  * @description `mayo db:switch`: copies every Mayo table from the current database to another
- * engine (SQLite <-> PostgreSQL) table by table through the Drizzle schemas of both dialects,
+ * engine (SQLite, PostgreSQL, MySQL) table by table through the Drizzle schemas of both dialects,
  * then checks that the row counts match. The caller updates `.env` only after this succeeds.
  */
 
 import { count } from 'drizzle-orm';
-import { createDatabase, schemaFor, TABLE_KEYS, type DatabaseConnection } from '../../db/client.js';
-import { runMigrations, runPostgresMigrations } from '../../db/migrate.js';
-import { createPostgresDatabase } from '../../db/postgres-client.js';
+import { createDatabase, createServerDatabase, schemaFor, TABLE_KEYS, type DatabaseConnection, type ServerDialect } from '../../db/client.js';
+import { runDialectMigrations } from '../../db/migrate.js';
 import { execAll, execRun } from '../../db/async-adapter.js';
 import { ensureFtsIndex } from '../content/search-service.js';
 
-export type SwitchTarget = { client: 'sqlite'; path: string } | { client: 'postgres'; url: string };
+export type SwitchTarget = { client: 'sqlite'; path: string } | { client: ServerDialect; url: string };
 
 // Drizzle's per-dialect builder types don't unify; the copy only needs these calls.
 type LooseDb = {
@@ -35,20 +34,14 @@ export async function switchDatabase(
   options: { force?: boolean } = {}
 ): Promise<Record<string, number>> {
   if (source.dialect === target.client) {
-    throw new Error(`The site already uses ${target.client}. db:switch moves data between SQLite and PostgreSQL.`);
+    throw new Error(`The site already uses ${target.client}. db:switch moves data between SQLite, PostgreSQL and MySQL.`);
   }
 
   const dest: DatabaseConnection =
-    target.client === 'sqlite'
-      ? createDatabase(target.path)
-      : (() => {
-          const postgres = createPostgresDatabase(target.url);
-          return { db: postgres.db as unknown as DatabaseConnection['db'], dialect: 'postgres' as const, postgres, close: () => postgres.close() };
-        })();
+    target.client === 'sqlite' ? createDatabase(target.path) : createServerDatabase(target.client, target.url);
 
   try {
-    if (dest.sqlite) runMigrations(dest.db);
-    else await runPostgresMigrations(dest.postgres!.db);
+    await runDialectMigrations(dest);
 
     const src = source.db as unknown as LooseDb;
     const dst = dest.db as unknown as LooseDb;

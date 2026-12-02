@@ -8,8 +8,12 @@
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import Database from 'better-sqlite3';
+import { is } from 'drizzle-orm';
 import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
+import { MySqlDialect } from 'drizzle-orm/mysql-core';
 import { getSiteDir } from '../config/paths.js';
+import { createMysqlDatabase, type MysqlDatabaseConnection } from './mysql-client.js';
+import * as mysqlSchema from './mysql-schema.js';
 import { createPostgresDatabase, type PostgresDatabaseConnection } from './postgres-client.js';
 import * as pgSchema from './pg-schema.js';
 import * as schema from './schema.js';
@@ -21,6 +25,7 @@ export interface DatabaseConnection {
   dialect: DatabaseDialect;
   sqlite?: Database.Database;
   postgres?: PostgresDatabaseConnection;
+  mysql?: MysqlDatabaseConnection;
   close: () => void | Promise<void>;
 }
 
@@ -82,37 +87,43 @@ export function createDatabase(dbPath: string = process.env.DATABASE_PATH ?? get
  */
 export function getDatabase(dbPath?: string): DatabaseConnection {
   if (store[SINGLETON_KEY]) return store[SINGLETON_KEY];
-  if (detectDatabaseDialect() === 'sqlite') {
+  const dialect = detectDatabaseDialect();
+  if (dialect === 'sqlite') {
     return (store[SINGLETON_KEY] = createDatabase(dbPath));
   }
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl) {
-    throw new Error('DATABASE_URL is required when DATABASE_CLIENT=postgres.');
+    throw new Error(`DATABASE_URL is required when DATABASE_CLIENT=${dialect}.`);
   }
-  const postgres = createPostgresDatabase(databaseUrl);
-  // Existing services migrate progressively through the async adapter. Keeping the
-  // public connection shape stable avoids a flag day for SQLite callers.
-  return (store[SINGLETON_KEY] = {
-    db: postgres.db as unknown as MayoDB,
-    dialect: 'postgres',
-    postgres,
-    close: () => postgres.close(),
-  });
+  return (store[SINGLETON_KEY] = createServerDatabase(dialect, databaseUrl));
 }
 
-export type DatabaseDialect = 'sqlite' | 'postgres';
+/**
+ * Opens a PostgreSQL or MySQL database. Services migrate progressively through the async
+ * adapter; keeping the public connection shape (`db` typed as the SQLite db) avoids a flag day.
+ */
+export function createServerDatabase(dialect: ServerDialect, databaseUrl: string): DatabaseConnection {
+  if (dialect === 'mysql') {
+    const mysql = createMysqlDatabase(databaseUrl);
+    return { db: mysql.db as unknown as MayoDB, dialect, mysql, close: () => mysql.close() };
+  }
+  const postgres = createPostgresDatabase(databaseUrl);
+  return { db: postgres.db as unknown as MayoDB, dialect, postgres, close: () => postgres.close() };
+}
+
+export type DatabaseDialect = 'sqlite' | 'postgres' | 'mysql';
+export type ServerDialect = Exclude<DatabaseDialect, 'sqlite'>;
 
 /**
  * Resolves active database dialect from environment configuration.
- * SQLite remains the zero-config default unless DATABASE_CLIENT=postgres or a postgres:// DATABASE_URL is set.
+ * SQLite remains the zero-config default unless DATABASE_CLIENT or the DATABASE_URL scheme says otherwise.
  */
 export function detectDatabaseDialect(
   env: { DATABASE_CLIENT?: string; DATABASE_URL?: string } = process.env
 ): DatabaseDialect {
-  if (env.DATABASE_CLIENT === 'postgres') return 'postgres';
-  if (env.DATABASE_URL && /^postgres(ql)?:\/\//i.test(env.DATABASE_URL)) {
-    return 'postgres';
-  }
+  if (env.DATABASE_CLIENT === 'postgres' || env.DATABASE_CLIENT === 'mysql') return env.DATABASE_CLIENT;
+  if (env.DATABASE_URL && /^postgres(ql)?:\/\//i.test(env.DATABASE_URL)) return 'postgres';
+  if (env.DATABASE_URL && /^(mysql|mariadb):\/\//i.test(env.DATABASE_URL)) return 'mysql';
   return 'sqlite';
 }
 
@@ -127,7 +138,7 @@ export function closeDatabase(): void {
   store[SINGLETON_KEY] = null;
 }
 
-/** SQLite-only features (backups, FTS5 index, raw tools) need the raw handle; fail clearly on PostgreSQL. */
+/** SQLite-only features (backups, FTS5 index, raw tools) need the raw handle; fail clearly on other engines. */
 export function requireSqlite(connection: DatabaseConnection): Database.Database {
   if (!connection.sqlite) {
     throw new Error(`This feature needs SQLite; the active database is ${connection.dialect}.`);
@@ -168,13 +179,56 @@ const PG_SCHEMA_MAP = {
   sharedState: pgSchema.pgSharedState,
 } as unknown as typeof schema;
 
+const MYSQL_SCHEMA_MAP = {
+  roles: mysqlSchema.myRoles,
+  permissions: mysqlSchema.myPermissions,
+  rolePermissions: mysqlSchema.myRolePermissions,
+  users: mysqlSchema.myUsers,
+  sessions: mysqlSchema.mySessions,
+  siteSettings: mysqlSchema.mySiteSettings,
+  customPostTypes: mysqlSchema.myCustomPostTypes,
+  customFieldDefinitions: mysqlSchema.myCustomFieldDefinitions,
+  mediaAssets: mysqlSchema.myMediaAssets,
+  posts: mysqlSchema.myPosts,
+  postCustomFields: mysqlSchema.myPostCustomFields,
+  postRevisions: mysqlSchema.myPostRevisions,
+  plugins: mysqlSchema.myPlugins,
+  forms: mysqlSchema.myForms,
+  formSubmissions: mysqlSchema.myFormSubmissions,
+  taxonomies: mysqlSchema.myTaxonomies,
+  terms: mysqlSchema.myTerms,
+  postTerms: mysqlSchema.myPostTerms,
+  comments: mysqlSchema.myComments,
+  menus: mysqlSchema.myMenus,
+  applicationPasswords: mysqlSchema.myApplicationPasswords,
+  passkeys: mysqlSchema.myPasskeys,
+  wpIdSequences: mysqlSchema.myWpIdSequences,
+  backgroundJobs: mysqlSchema.myBackgroundJobs,
+  webhooks: mysqlSchema.myWebhooks,
+  webhookDeliveries: mysqlSchema.myWebhookDeliveries,
+  passwordResetTokens: mysqlSchema.myPasswordResetTokens,
+  userTotp: mysqlSchema.myUserTotp,
+  redirects: mysqlSchema.myRedirects,
+  sharedState: mysqlSchema.mySharedState,
+} as unknown as typeof schema;
+
 /** Table keys in foreign-key order (parents first), for copying between databases. */
 export const TABLE_KEYS = Object.keys(PG_SCHEMA_MAP) as Array<keyof typeof schema>;
 
-/** Returns the dialect-matching Drizzle table definitions for SQLite or PostgreSQL. */
+/** Which engine a Drizzle db (or transaction) talks to; without one, the configured engine. */
+export function dialectOf(db?: unknown): DatabaseDialect {
+  if (!db) return detectDatabaseDialect();
+  if (typeof (db as { run?: unknown }).run === 'function') return 'sqlite'; // better-sqlite3
+  return is((db as { dialect?: unknown }).dialect, MySqlDialect) ? 'mysql' : 'postgres';
+}
+
+const SCHEMAS: Record<DatabaseDialect, typeof schema> = {
+  sqlite: schema,
+  postgres: PG_SCHEMA_MAP,
+  mysql: MYSQL_SCHEMA_MAP,
+};
+
+/** Returns the dialect-matching Drizzle table definitions for SQLite, PostgreSQL or MySQL. */
 export function schemaFor(db?: unknown): typeof schema {
-  const isPg = db
-    ? typeof (db as { run?: unknown }).run !== 'function'
-    : detectDatabaseDialect() === 'postgres';
-  return isPg ? PG_SCHEMA_MAP : schema;
+  return SCHEMAS[dialectOf(db)];
 }

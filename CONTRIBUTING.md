@@ -25,9 +25,11 @@ Before merging a pull request, run the full CI check list locally:
 npm run ci:local
 # add the PostgreSQL suite with an empty PostgreSQL database:
 CI_POSTGRES_URL=postgres://user:pass@127.0.0.1:5432/mayo_test npm run ci:local
+# and/or the MySQL suites (the user needs CREATE DATABASE; add DATABASE_SWITCH_MYSQL_URL for the db:switch round trip; it drops and recreates that database):
+CI_MYSQL_URL=mysql://user:pass@127.0.0.1:3306/mayo_test npm run ci:local
 ```
 
-It runs the same steps as `.github/workflows/ci.yml` (lint, build, typecheck, tests, coverage, the `create-mayo` install test, `npm audit`, and optionally PostgreSQL) on your own OS. Use it when GitHub Actions is unavailable; it cannot cover the other operating systems.
+It runs the same steps as `.github/workflows/ci.yml` (lint, build, typecheck, tests, coverage, the `create-mayo` install test, `npm audit`, and optionally PostgreSQL and MySQL) on your own OS. Use it when GitHub Actions is unavailable; it cannot cover the other operating systems.
 
 ## Commit Style
 

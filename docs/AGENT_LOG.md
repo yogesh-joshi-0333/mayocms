@@ -1097,3 +1097,36 @@ PRs #22 and #24–#31 were merged overnight while the planned reviews were cut o
 - `db:switch` does not copy model tables or `mayo_models`; no WP-style model endpoints, computed fields or `publish` permission; definitions are not loaded from `models/*.ts` files (database only).
 - PostgreSQL "backup" before destructive changes is a JSON copy of the affected model only (no full PG backup service exists); it is not listed in Tools → Backups.
 - SQLite stores `decimal` as a float (NUMERIC affinity). Relation columns in the admin list show ids. `media` fields are not checked against the media library.
+
+## 2026-12-02 — branch `feat/mysql` (F11 MySQL / MariaDB)
+
+### What was done
+- New dependency `mysql2` (^3.24.6, owner-approved) in `packages/core`; Drizzle's `mysql2` driver.
+- `db/mysql-schema.ts`: same tables, columns and JS keys as `schema.ts` (keys/indexed columns `varchar(255)`, redirect paths, passkey credential ids and shared-state keys `varchar(768)`, free text/JSON `longtext`, booleans `tinyint(1)`, timestamps as UTC strings with `DEFAULT (UTC_TIMESTAMP())`).
+- `db/mysql-migrations/0000_baseline.sql` (+ `meta/_journal.json`, `migrations.lock.json` checked by `migrations-lock.test.ts`): whole current schema incl. `shared_state`, InnoDB `utf8mb4`, FULLTEXT index on `posts(title, excerpt)`.
+- `db/mysql-client.ts`: pool, URL validation (`mysql://`, `mariadb://`), FULLTEXT search (`MATCH … AGAINST` natural language, published + public only, same as SQLite/PostgreSQL). Maps `onConflictDoNothing`/`onConflictDoUpdate` onto `ON DUPLICATE KEY UPDATE` once (prototype shim) so services stay dialect-neutral; `setWhere` throws on MySQL.
+- `db/client.ts`: dialect `mysql` (from `DATABASE_CLIENT` or the URL scheme), `createServerDatabase(dialect, url)`, `dialectOf(db)`, `schemaFor` table per dialect. `db/migrate.ts`: `runMysqlMigrations`, `runDialectMigrations(connection)` now used by server start, CLI `db:migrate`, setup and `db:switch`.
+- No `RETURNING` on MySQL: `execUpdateReturning()` in `async-adapter.ts` (job claim, scheduled publish); `DbSharedState` uses a transaction (rate-limit hit, lease) or the affected-row count (one-time `take`) on MySQL.
+- Search: `searchPublished(connection, …)` in `search-service.ts` dispatches per engine (route + public search).
+- Setup wizard: "MySQL / MariaDB" option + Test Connection behind `MAYO_EXPERIMENTAL_MYSQL=1` (health report `experimentalMysql`); setup route generalised with a `SERVER_DATABASES` table (PostgreSQL flag unchanged). Test Connection now runs `SELECT 1` through Drizzle for both engines.
+- `db:switch --to mysql --url …` (and back to SQLite). Site `migrations/*.sql` on MySQL run on their own multi-statement connection; `mayo_site_migrations` is now created with `VARCHAR` columns (works on all three).
+- `mayo.config` `database.client: 'mysql'`, `DATABASE_CLIENT=mysql` in env schema.
+- CI: new `mysql` job (mysql:8.0 service) running `mysql-smoke`, `shared-state` and `db-switch` suites one file at a time; `ci:local` takes `CI_MYSQL_URL` (and passes `DATABASE_SWITCH_MYSQL_URL` through).
+- Docs: README, developer-guide (new "Databases" section with MySQL notes), `.env.example`, SECURITY.md, CONTRIBUTING.md, CHANGELOG, master plan F11/W3.
+
+- **After merging main (F12 Model Builder), MySQL for models:** `dialectDdl('mysql')` in `model-ddl.ts` (backticks, `VARCHAR(255)` for ids/foreign keys/unique columns, `TEXT` otherwise, `DOUBLE`, `DECIMAL(38,10)`, `ENGINE=InnoDB utf8mb4`, `RENAME TABLE`, `DROP INDEX … ON`, table-level foreign keys named `m_<slug>_ibfk_<hash of field id>` so MySQL renames them with the table and a field rename keeps them; dropping a belongsTo column drops its foreign key first; a TEXT field that becomes unique is `MODIFY`d to VARCHAR first). `model-service.ts`: MySQL raw-SQL runner and transactions; bookkeeping tables use `VARCHAR(255)` keys; permission sync is plain SELECT-then-INSERT (no `ON CONFLICT`/`CAST AS TEXT`) on every engine; `ER_DUP_ENTRY` → 409; decimal padding trimmed; JSON-copy backup as on PostgreSQL. New unique fields are checked for duplicates before any DDL (all engines). On MySQL the DDL runs first and the definition/permissions/audit row are written in a transaction only after every statement succeeded; a half-way failure returns `SCHEMA_CHANGE_FAILED` with the applied statements in `details.appliedStatements` and the stored definition unchanged.
+
+### Verified by
+- `model-builder.test.ts` runs on MySQL (`DATABASE_CLIENT=mysql`, user needs CREATE DATABASE) incl. a MySQL-only half-applied-change test; `model-ddl.test.ts` has a MySQL DDL case. Both added to the CI `mysql` job and the `ci:local` mysql step (CI now uses root for MySQL).
+- New tests: `tests/integration/mysql-smoke.test.ts` (install via wizard API, login, posts, utf8mb4 round trip, FULLTEXT search excluding members-only, redirects, WXR export/import, scheduled publish + job claim), MySQL backend in `shared-state.test.ts`, MySQL target in `db-switch.test.ts` (`DATABASE_SWITCH_MYSQL_URL`), `tests/unit/mysql-adapter.test.ts`, MySQL parity case in `schema-for.test.ts`, mysql folder in `migrations-lock.test.ts`.
+- Against a local MySQL 8.0.46: mysql-smoke 3/3, shared-state 14 passed (5 PG skipped), db:switch SQLite → MySQL → SQLite passed. Against local PostgreSQL: postgres-smoke 2/2, shared-state 14/14 on PG, db:switch PG round trip still passes.
+- `rm -rf packages/core/dist && npm run build`, lint 0 errors (8 old warnings), typecheck 0 errors, `npm test` **109 files passed, 3 skipped / 342 tests passed, 17 skipped**.
+- `CI_POSTGRES_URL=… CI_MYSQL_URL=… DATABASE_SWITCH_MYSQL_URL=… npm run ci:local`: all 9 steps PASS (lint, build, typecheck, test, coverage, create-mayo install, audit, postgres, mysql; mysql step 3 files / 18 tests passed).
+- After the main merge + Model Builder on MySQL, `ci:local` again with fresh PostgreSQL and MySQL databases: all 9 steps PASS; `npm test` 113 files passed, 2 skipped / 361 tests passed, 17 skipped; postgres step 2 files / 12 passed (1 MySQL-only skipped); mysql step 4 files / 29 passed (6 PostgreSQL-only skipped).
+
+### Open
+- MariaDB is a target but not tested (no MariaDB in CI or locally). Expression defaults and FULLTEXT should work on 10.6+.
+- Case-insensitive collation: usernames/emails/slugs differing only in case or accents collide (db:switch from SQLite fails on such rows).
+- MySQL DDL is not transactional: a failed migration or model change can be half-applied (model changes report what was applied; nothing is undone automatically).
+- Full test suite still runs on SQLite only; PostgreSQL/MySQL run the smoke, shared-state and db:switch suites.
+- The SQLite `wp_id` triggers have no PostgreSQL/MySQL equivalent (new rows keep `wp_id` NULL there, as before on PostgreSQL).

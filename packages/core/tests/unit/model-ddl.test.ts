@@ -127,6 +127,51 @@ describe('F12 model DDL', () => {
     expect(() => planModelChange(product, { ...product, fields: [{ ...product.fields[3]!, target: 'brand' }] }, 'sqlite')).toThrow(/target/);
   });
 
+  it('generates MySQL DDL: backticks, VARCHAR keys, named foreign keys, RENAME TABLE', () => {
+    const create = planModelChange(null, product, 'mysql').statements;
+    expect(create[0]).toBe(
+      'CREATE TABLE `m_product` (`id` VARCHAR(255) PRIMARY KEY, `created_at` TEXT NOT NULL, `updated_at` TEXT NOT NULL, `name` VARCHAR(255), `price` DECIMAL(38,10), `active` BOOLEAN, ' +
+        '`category` VARCHAR(255), CONSTRAINT `m_product_ibfk_608cdb524384` FOREIGN KEY (`category`) REFERENCES `m_category`(`id`) ON DELETE SET NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'
+    );
+    expect(create).toContain(
+      'CREATE TABLE `m_product__tags` (`source_id` VARCHAR(255) NOT NULL, `target_id` VARCHAR(255) NOT NULL, PRIMARY KEY (`source_id`, `target_id`), ' +
+        'FOREIGN KEY (`source_id`) REFERENCES `m_product`(`id`) ON DELETE CASCADE, FOREIGN KEY (`target_id`) REFERENCES `m_tag`(`id`) ON DELETE CASCADE) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'
+    );
+
+    const next: ModelDefinition = {
+      ...product,
+      slug: 'item',
+      fields: [
+        { ...product.fields[0]!, name: 'title' },
+        { ...product.fields[1]!, unique: true }, // decimal: indexable as is
+        { ...product.fields[2]! },
+        { id: 'f6', name: 'sku', label: 'SKU', type: 'text' },
+        { id: 'f7', name: 'brand', label: 'Brand', type: 'belongsTo', target: 'brand' },
+        // f4 "category" (belongsTo) and f5 "tags" (manyToMany) removed
+      ],
+    };
+    expect(planModelChange(product, next, 'mysql').statements).toEqual([
+      'DROP INDEX `ux_m_product_name` ON `m_product`',
+      'RENAME TABLE `m_product` TO `m_item`',
+      // The foreign key followed the table rename (its name starts with "<table>_ibfk_").
+      'ALTER TABLE `m_item` DROP FOREIGN KEY `m_item_ibfk_608cdb524384`, DROP COLUMN `category`',
+      'DROP TABLE `m_product__tags`',
+      'ALTER TABLE `m_item` RENAME COLUMN `name` TO `title`',
+      'ALTER TABLE `m_item` ADD COLUMN `sku` TEXT',
+      'ALTER TABLE `m_item` ADD COLUMN `brand` VARCHAR(255), ADD CONSTRAINT `m_item_ibfk_9327ca99aaea` FOREIGN KEY (`brand`) REFERENCES `m_brand`(`id`) ON DELETE SET NULL',
+      'CREATE UNIQUE INDEX `ux_m_item_title` ON `m_item` (`title`)',
+      'CREATE UNIQUE INDEX `ux_m_item_price` ON `m_item` (`price`)',
+    ]);
+
+    // A TEXT column that becomes unique is turned into VARCHAR first.
+    const unique = planModelChange(next, { ...next, fields: next.fields.map((f) => (f.name === 'sku' ? { ...f, unique: true } : f)) }, 'mysql');
+    expect(unique.statements).toEqual([
+      'ALTER TABLE `m_item` MODIFY COLUMN `sku` VARCHAR(255)',
+      'CREATE UNIQUE INDEX `ux_m_item_sku` ON `m_item` (`sku`)',
+    ]);
+    expect(dialectDdl('mysql').quote('m_item')).toBe('`m_item`');
+  });
+
   it('builds record validation and TypeScript types from the fields', () => {
     const schema = recordSchema({
       ...product,

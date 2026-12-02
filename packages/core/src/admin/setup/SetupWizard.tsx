@@ -87,12 +87,15 @@ export function SetupWizard() {
       }
     }
 
-    if (step === 2 && formData.databaseType === 'postgres') {
+    if (step === 2 && formData.databaseType !== 'sqlite') {
       const url = formData.databaseUrl.trim();
+      const isPg = formData.databaseType === 'postgres';
       if (!url) {
-        nextErrors.databaseUrl = 'PostgreSQL connection URL is required.';
-      } else if (!/^postgres(?:ql)?:\/\//i.test(url)) {
-        nextErrors.databaseUrl = 'URL must start with postgres:// or postgresql://.';
+        nextErrors.databaseUrl = `${isPg ? 'PostgreSQL' : 'MySQL'} connection URL is required.`;
+      } else if (!(isPg ? /^postgres(?:ql)?:\/\//i : /^(?:mysql|mariadb):\/\//i).test(url)) {
+        nextErrors.databaseUrl = isPg
+          ? 'URL must start with postgres:// or postgresql://.'
+          : 'URL must start with mysql:// or mariadb://.';
       }
     }
 
@@ -163,7 +166,7 @@ export function SetupWizard() {
           adminEmail: formData.adminEmail.trim(),
           adminPassword: formData.adminPassword,
           databaseType: formData.databaseType,
-          ...(formData.databaseType === 'postgres' ? { databaseUrl: formData.databaseUrl.trim() } : {}),
+          ...(formData.databaseType !== 'sqlite' ? { databaseUrl: formData.databaseUrl.trim() } : {}),
           branding: {
             brandName: formData.brandName.trim() || formData.siteTitle.trim(),
             primaryColor: formData.primaryColor,
@@ -300,6 +303,7 @@ export function SetupWizard() {
               onChange={updateForm}
               errors={errors}
               experimentalPostgres={Boolean(health?.experimentalPostgres)}
+              experimentalMysql={Boolean(health?.experimentalMysql)}
             />
           )}
           {step === 3 && (

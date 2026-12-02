@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
+import mysql from 'mysql2/promise';
 import pg from 'pg';
 import pino from 'pino';
 import { createApp } from '../../src/server/app.js';
@@ -12,9 +13,58 @@ import { runCli } from '../../src/server/cli.js';
 import { closeDatabase } from '../../src/server/db/client.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 
-// Needs a throwaway PostgreSQL database it may wipe, e.g.
+// Each needs a throwaway database it may wipe, e.g.
 // DATABASE_SWITCH_TEST_URL=postgres://mayo:pass@127.0.0.1:5432/mayo_switch
-const pgUrl = process.env.DATABASE_SWITCH_TEST_URL;
+// DATABASE_SWITCH_MYSQL_URL=mysql://mayo:pass@127.0.0.1:3306/mayo_switch (the user needs CREATE/DROP DATABASE)
+interface Target {
+  /** Drops and recreates the target database. */
+  reset: (url: string) => Promise<void>;
+  /** Runs one query on the target and returns its rows. */
+  query: (url: string, text: string) => Promise<Array<Record<string, unknown>>>;
+}
+
+const postgresTarget: Target = {
+  reset: async (url) => {
+    const dbName = new URL(url).pathname.slice(1);
+    const admin = new pg.Client({ connectionString: Object.assign(new URL(url), { pathname: '/postgres' }).href });
+    await admin.connect();
+    await admin.query(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`);
+    await admin.query(`CREATE DATABASE "${dbName}"`);
+    await admin.end();
+  },
+  query: async (url, text) => {
+    const client = new pg.Client({ connectionString: url });
+    await client.connect();
+    try {
+      return (await client.query(text)).rows;
+    } finally {
+      await client.end();
+    }
+  },
+};
+
+const mysqlTarget: Target = {
+  reset: async (url) => {
+    const dbName = new URL(url).pathname.slice(1);
+    const admin = await mysql.createConnection({ uri: Object.assign(new URL(url), { pathname: '/' }).href });
+    await admin.query(`DROP DATABASE IF EXISTS \`${dbName}\``);
+    await admin.query(`CREATE DATABASE \`${dbName}\` CHARACTER SET utf8mb4`);
+    await admin.end();
+  },
+  query: async (url, text) => {
+    const client = await mysql.createConnection({ uri: url });
+    try {
+      return (await client.query(text.replace(/"/g, '`')))[0] as Array<Record<string, unknown>>;
+    } finally {
+      await client.end();
+    }
+  },
+};
+
+const targets: Array<[string, 'postgres' | 'mysql', string | undefined, Target]> = [
+  ['PostgreSQL', 'postgres', process.env.DATABASE_SWITCH_TEST_URL, postgresTarget],
+  ['MySQL', 'mysql', process.env.DATABASE_SWITCH_MYSQL_URL, mysqlTarget],
+];
 
 function sqliteCounts(file: string): Record<string, number> {
   const db = new Database(file, { readonly: true });
@@ -24,20 +74,16 @@ function sqliteCounts(file: string): Record<string, number> {
   return counts;
 }
 
-describe.skipIf(!pgUrl)('F11: mayo db:switch SQLite -> PostgreSQL -> SQLite', () => {
+describe.each(targets)('F11: mayo db:switch SQLite -> %s -> SQLite', (_name, client, url, target) => {
+  const serverUrl = url!;
   let siteDir: string;
   let dbPath: string;
   const prev = { site: process.env.MAYO_SITE_DIR, db: process.env.DATABASE_PATH, client: process.env.DATABASE_CLIENT, url: process.env.DATABASE_URL };
 
   beforeAll(async () => {
+    if (!url) return;
     // Start from an empty target database.
-    const target = new URL(pgUrl!);
-    const dbName = target.pathname.slice(1);
-    const admin = new pg.Client({ connectionString: Object.assign(new URL(pgUrl!), { pathname: '/postgres' }).href });
-    await admin.connect();
-    await admin.query(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`);
-    await admin.query(`CREATE DATABASE "${dbName}"`);
-    await admin.end();
+    await target.reset(serverUrl);
 
     siteDir = mkdtempSync(join(tmpdir(), 'mayo-switch-'));
     dbPath = join(siteDir, 'data', 'mayo.db');
@@ -74,6 +120,7 @@ describe.skipIf(!pgUrl)('F11: mayo db:switch SQLite -> PostgreSQL -> SQLite', ()
   });
 
   afterAll(() => {
+    if (!url) return;
     closeDatabase();
     for (const [key, value] of Object.entries({ MAYO_SITE_DIR: prev.site, DATABASE_PATH: prev.db, DATABASE_CLIENT: prev.client, DATABASE_URL: prev.url })) {
       if (value === undefined) delete process.env[key];
@@ -82,32 +129,29 @@ describe.skipIf(!pgUrl)('F11: mayo db:switch SQLite -> PostgreSQL -> SQLite', ()
     rmSync(siteDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
 
-  it('copies everything, verifies counts, rewrites .env and refuses a non-empty target', async () => {
+  it.skipIf(!url)('copies everything, verifies counts, rewrites .env and refuses a non-empty target', async () => {
     const before = sqliteCounts(dbPath);
     expect(before.posts).toBeGreaterThan(0);
 
-    const toPg = await runCli(['db:switch', '--to', 'postgres', '--url', pgUrl!], { baseDir: siteDir, dbPath });
-    expect(toPg).toMatch(/row counts match/);
+    const toServer = await runCli(['db:switch', '--to', client, '--url', serverUrl], { baseDir: siteDir, dbPath });
+    expect(toServer).toMatch(/row counts match/);
     const env = readFileSync(join(siteDir, '.env'), 'utf8');
-    expect(env).toContain('DATABASE_CLIENT=postgres\n');
-    expect(env).toContain(`DATABASE_URL=${pgUrl}\n`);
+    expect(env).toContain(`DATABASE_CLIENT=${client}\n`);
+    expect(env).toContain(`DATABASE_URL=${serverUrl}\n`);
 
-    const client = new pg.Client({ connectionString: pgUrl });
-    await client.connect();
     for (const [table, n] of Object.entries(before)) {
       if (table === 'mayo_site_migrations') continue;
-      const res = await client.query<{ n: string }>(`SELECT count(*) AS n FROM "${table}"`);
-      expect(Number(res.rows[0]!.n), table).toBe(n);
+      const rows = await target.query(serverUrl, `SELECT count(*) AS n FROM "${table}"`);
+      expect(Number(rows[0]!.n), table).toBe(n);
     }
-    const role = await client.query<{ is_system: boolean }>("SELECT is_system FROM roles WHERE id = 'super-admin'");
-    expect(role.rows[0]?.is_system).toBe(true);
-    await client.end();
+    const role = await target.query(serverUrl, "SELECT is_system FROM roles WHERE id = 'super-admin'");
+    expect(Boolean(role[0]?.is_system)).toBe(true);
 
-    await expect(runCli(['db:switch', '--to', 'postgres', '--url', pgUrl!], { baseDir: siteDir, dbPath })).rejects.toThrow(/already has Mayo data. Use --force/);
+    await expect(runCli(['db:switch', '--to', client, '--url', serverUrl], { baseDir: siteDir, dbPath })).rejects.toThrow(/already has Mayo data. Use --force/);
 
-    // Back to SQLite, now running on PostgreSQL.
-    process.env.DATABASE_CLIENT = 'postgres';
-    process.env.DATABASE_URL = pgUrl;
+    // Back to SQLite, now running on the server database.
+    process.env.DATABASE_CLIENT = client;
+    process.env.DATABASE_URL = serverUrl;
     const backPath = join(siteDir, 'data', 'back.db');
     const toSqlite = await runCli(['db:switch', '--to', 'sqlite', '--path', 'data/back.db'], { baseDir: siteDir, dbPath });
     expect(toSqlite).toMatch(/row counts match/);

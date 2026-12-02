@@ -11,11 +11,11 @@
 
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { eq, lte, sql } from 'drizzle-orm';
+import { and, eq, lte, or, sql } from 'drizzle-orm';
 import { getEnvConfig } from '../../config/env.js';
 import { getSiteDir } from '../../config/paths.js';
-import { getDatabase, schemaFor, type MayoDB } from '../../db/client.js';
-import { execGet, execRun } from '../../db/async-adapter.js';
+import { dialectOf, getDatabase, schemaFor, type MayoDB } from '../../db/client.js';
+import { execGet, execRun, execTransaction } from '../../db/async-adapter.js';
 import { isSystemInstalled } from '../installer/health-check.js';
 
 export interface SharedState {
@@ -134,9 +134,17 @@ export class MemorySharedState implements SharedState {
   }
 }
 
-/** Works on SQLite and PostgreSQL: every write is a single atomic statement (upsert / DELETE … RETURNING). */
+/**
+ * SQLite and PostgreSQL: every write is a single atomic statement (upsert / DELETE … RETURNING).
+ * MySQL has no RETURNING, so the few reads-after-write run in a transaction (the upsert's row
+ * lock holds other servers off until commit) or check the affected row count.
+ */
 export class DbSharedState implements SharedState {
-  constructor(private readonly db: MayoDB) {}
+  private readonly mysql: boolean;
+
+  constructor(private readonly db: MayoDB) {
+    this.mysql = dialectOf(db) === 'mysql';
+  }
 
   private get table() {
     return schemaFor(this.db).sharedState;
@@ -144,20 +152,25 @@ export class DbSharedState implements SharedState {
 
   async hit(space: string, key: string, windowMs: number, now: number = Date.now()) {
     const t = this.table;
+    const k = `${space}:${key}`;
     const expired = sql`${t.expiresAt} <= ${now}`;
-    const row = await execGet(
-      this.db
+    const upsert = (db: MayoDB) =>
+      db
         .insert(t)
-        .values({ key: `${space}:${key}`, count: 1, expiresAt: now + windowMs })
+        .values({ key: k, count: 1, expiresAt: now + windowMs })
         .onConflictDoUpdate({
           target: t.key,
           set: {
             count: sql`CASE WHEN ${expired} THEN 1 ELSE ${t.count} + 1 END`,
             expiresAt: sql`CASE WHEN ${expired} THEN ${now + windowMs} ELSE ${t.expiresAt} END`,
           },
+        });
+    const row = this.mysql
+      ? await execTransaction(this.db, async (tx) => {
+          await execRun(upsert(tx));
+          return execGet(tx.select({ count: t.count, expiresAt: t.expiresAt }).from(t).where(eq(t.key, k)));
         })
-        .returning({ count: t.count, expiresAt: t.expiresAt })
-    );
+      : await execGet(upsert(this.db).returning({ count: t.count, expiresAt: t.expiresAt }));
     return { count: Number(row?.count ?? 1), resetAt: Number(row?.expiresAt ?? now + windowMs) };
   }
 
@@ -173,14 +186,37 @@ export class DbSharedState implements SharedState {
 
   async take(space: string, key: string, now: number = Date.now()) {
     const t = this.table;
-    const row = await execGet(
-      this.db.delete(t).where(eq(t.key, `${space}:${key}`)).returning({ value: t.value, expiresAt: t.expiresAt })
-    );
+    const k = `${space}:${key}`;
+    let row: { value: string; expiresAt: number } | undefined;
+    if (this.mysql) {
+      // Whoever deletes the row wins; a racing server sees 0 affected rows.
+      row = await execGet(this.db.select({ value: t.value, expiresAt: t.expiresAt }).from(t).where(eq(t.key, k)));
+      if (row) {
+        const [res] = (await this.db.delete(t).where(and(eq(t.key, k), eq(t.value, row.value)))) as unknown as [{ affectedRows: number }];
+        if (res.affectedRows !== 1) row = undefined;
+      }
+    } else {
+      row = await execGet(this.db.delete(t).where(eq(t.key, k)).returning({ value: t.value, expiresAt: t.expiresAt }));
+    }
     return row && Number(row.expiresAt) > now ? row.value : null;
   }
 
   async acquireLease(name: string, holder: string, ttlMs: number, now: number = Date.now()) {
     const t = this.table;
+    if (this.mysql) {
+      const k = `lease:${name}`;
+      const row = await execTransaction(this.db, async (tx) => {
+        await execRun(tx.insert(t).values({ key: k, value: holder, expiresAt: now + ttlMs }).onConflictDoNothing());
+        await execRun(
+          tx
+            .update(t)
+            .set({ value: holder, expiresAt: now + ttlMs })
+            .where(and(eq(t.key, k), or(eq(t.value, holder), lte(t.expiresAt, now))))
+        );
+        return execGet(tx.select({ value: t.value }).from(t).where(eq(t.key, k)));
+      });
+      return row?.value === holder;
+    }
     const row = await execGet(
       this.db
         .insert(t)

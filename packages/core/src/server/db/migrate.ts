@@ -9,9 +9,11 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+import { migrate as migrateMysql } from 'drizzle-orm/mysql2/migrator';
 import { migrate as migratePostgres } from 'drizzle-orm/node-postgres/migrator';
 import { PACKAGE_DIR } from '../config/paths.js';
-import type { MayoDB } from './client.js';
+import type { DatabaseConnection, MayoDB } from './client.js';
+import type { MayoMysqlDB } from './mysql-client.js';
 import type { MayoPgDB } from './postgres-client.js';
 
 const DIST_MIGRATIONS_FOLDER = join(PACKAGE_DIR, 'dist', 'server', 'db', 'migrations');
@@ -19,11 +21,13 @@ const SRC_MIGRATIONS_FOLDER = join(PACKAGE_DIR, 'src', 'server', 'db', 'migratio
 const DEFAULT_MIGRATIONS_FOLDER = existsSync(DIST_MIGRATIONS_FOLDER)
   ? DIST_MIGRATIONS_FOLDER
   : SRC_MIGRATIONS_FOLDER;
-const DIST_PG_MIGRATIONS_FOLDER = join(PACKAGE_DIR, 'dist', 'server', 'db', 'pg-migrations');
-const SRC_PG_MIGRATIONS_FOLDER = join(PACKAGE_DIR, 'src', 'server', 'db', 'pg-migrations');
-const DEFAULT_PG_MIGRATIONS_FOLDER = existsSync(DIST_PG_MIGRATIONS_FOLDER)
-  ? DIST_PG_MIGRATIONS_FOLDER
-  : SRC_PG_MIGRATIONS_FOLDER;
+/** `dist` copy when built, otherwise the source folder (tests, tsx). */
+function migrationsFolder(name: string): string {
+  const dist = join(PACKAGE_DIR, 'dist', 'server', 'db', name);
+  return existsSync(dist) ? dist : join(PACKAGE_DIR, 'src', 'server', 'db', name);
+}
+const DEFAULT_PG_MIGRATIONS_FOLDER = migrationsFolder('pg-migrations');
+const DEFAULT_MYSQL_MIGRATIONS_FOLDER = migrationsFolder('mysql-migrations');
 
 /**
  * Runs all pending SQLite migrations inside Drizzle's transactional migrator.
@@ -41,4 +45,22 @@ export async function runPostgresMigrations(
   migrationsFolder: string = DEFAULT_PG_MIGRATIONS_FOLDER
 ): Promise<void> {
   await migratePostgres(db, { migrationsFolder });
+}
+
+/**
+ * Runs MySQL / MariaDB migrations. MySQL commits DDL implicitly, so a failed migration can
+ * leave earlier statements of it applied (no transactional DDL as on SQLite/PostgreSQL).
+ */
+export async function runMysqlMigrations(
+  db: MayoMysqlDB,
+  migrationsFolder: string = DEFAULT_MYSQL_MIGRATIONS_FOLDER
+): Promise<void> {
+  await migrateMysql(db, { migrationsFolder });
+}
+
+/** Runs Mayo's own migrations for whichever engine `connection` uses. */
+export async function runDialectMigrations(connection: DatabaseConnection): Promise<void> {
+  if (connection.mysql) await runMysqlMigrations(connection.mysql.db);
+  else if (connection.postgres) await runPostgresMigrations(connection.postgres.db);
+  else runMigrations(connection.db);
 }

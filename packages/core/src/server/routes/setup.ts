@@ -18,9 +18,11 @@ import sharp from 'sharp';
 import { z } from 'zod';
 import { detectMimeFromMagicBytes } from '../services/media/media-service.js';
 import { getStorageProvider } from '../services/media/storage-provider.js';
-import { closeDatabase, getDatabase } from '../db/client.js';
-import { createPostgresDatabase, validatePostgresUrl } from '../db/postgres-client.js';
-import { runMigrations, runPostgresMigrations } from '../db/migrate.js';
+import { sql } from 'drizzle-orm';
+import { closeDatabase, createServerDatabase, getDatabase, type ServerDialect } from '../db/client.js';
+import { validateMysqlUrl } from '../db/mysql-client.js';
+import { validatePostgresUrl } from '../db/postgres-client.js';
+import { runDialectMigrations } from '../db/migrate.js';
 import {
   checkSystemHealth,
   getLockFilePath,
@@ -62,12 +64,24 @@ const InstallInputSchema = z.object({
 });
 
 const TestDbInputSchema = z.object({
-  databaseType: z.enum(['sqlite', 'postgres']).default('sqlite'),
+  databaseType: z.enum(['sqlite', 'postgres', 'mysql']).default('sqlite'),
   databaseUrl: z.string().trim().optional(),
 });
 
-function persistPostgresEnv(baseDir: string, databaseUrl: string): void {
-  updateEnvFile(baseDir, { DATABASE_CLIENT: 'postgres', DATABASE_URL: databaseUrl });
+/** Database servers the wizard offers; each is experimental and needs its own opt-in env flag. */
+const SERVER_DATABASES: Record<ServerDialect, { label: string; flag: string; validateUrl: (url: string) => URL }> = {
+  postgres: { label: 'PostgreSQL', flag: 'MAYO_EXPERIMENTAL_POSTGRES', validateUrl: validatePostgresUrl },
+  mysql: { label: 'MySQL', flag: 'MAYO_EXPERIMENTAL_MYSQL', validateUrl: validateMysqlUrl },
+};
+
+/** Null when the engine is enabled, otherwise the message to show. */
+function serverDatabaseDisabled(type: ServerDialect): string | null {
+  const { label, flag } = SERVER_DATABASES[type];
+  return process.env[flag] === '1' ? null : `${label} support is experimental. Set ${flag}=1 to enable it.`;
+}
+
+function persistDatabaseEnv(baseDir: string, client: ServerDialect, databaseUrl: string): void {
+  updateEnvFile(baseDir, { DATABASE_CLIENT: client, DATABASE_URL: databaseUrl });
 }
 
 function getBaseDir(): string {
@@ -96,7 +110,7 @@ export function setupRouter(): Router {
 
   /**
    * POST /api/v1/setup/test-db
-   * Validates SQLite or tests a PostgreSQL connection URL before installation.
+   * Validates SQLite or tests a PostgreSQL / MySQL connection URL before installation.
    */
   router.post(
     '/test-db',
@@ -139,14 +153,13 @@ export function setupRouter(): Router {
         return;
       }
 
-      if (process.env.MAYO_EXPERIMENTAL_POSTGRES !== '1') {
+      const type = parsed.data.databaseType;
+      const { label, validateUrl } = SERVER_DATABASES[type];
+      const disabled = serverDatabaseDisabled(type);
+      if (disabled) {
         res.status(400).json({
           success: false,
-          error: {
-            code: 'UNSUPPORTED_DATABASE_TYPE',
-            message: 'PostgreSQL support is experimental. Set MAYO_EXPERIMENTAL_POSTGRES=1 to enable it.',
-            httpStatus: 400,
-          },
+          error: { code: 'UNSUPPORTED_DATABASE_TYPE', message: disabled, httpStatus: 400 },
           meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
         });
         return;
@@ -154,13 +167,13 @@ export function setupRouter(): Router {
 
       const dbUrl = (parsed.data.databaseUrl ?? '').trim();
       try {
-        validatePostgresUrl(dbUrl);
+        validateUrl(dbUrl);
       } catch (err) {
         res.status(400).json({
           success: false,
           error: {
             code: 'INVALID_DATABASE_URL',
-            message: err instanceof Error ? err.message : 'Invalid PostgreSQL URL.',
+            message: err instanceof Error ? err.message : `Invalid ${label} URL.`,
             httpStatus: 400,
           },
           meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
@@ -168,15 +181,12 @@ export function setupRouter(): Router {
         return;
       }
 
-      const pgConn = createPostgresDatabase(dbUrl);
+      const conn = createServerDatabase(type, dbUrl);
       try {
-        const ok = await pgConn.healthCheck();
-        if (!ok) {
-          throw new Error('Database health check returned no rows.');
-        }
+        await (conn.db as unknown as { execute: (q: ReturnType<typeof sql>) => Promise<unknown> }).execute(sql`SELECT 1`);
         res.status(200).json({
           success: true,
-          data: { ok: true, dialect: 'postgres', message: 'PostgreSQL connection succeeded.' },
+          data: { ok: true, dialect: type, message: `${label} connection succeeded.` },
           meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
         });
       } catch (err) {
@@ -184,13 +194,13 @@ export function setupRouter(): Router {
           success: false,
           error: {
             code: 'DB_CONNECTION_FAILED',
-            message: err instanceof Error ? err.message : 'Unable to connect to PostgreSQL.',
+            message: err instanceof Error ? err.message : `Unable to connect to ${label}.`,
             httpStatus: 400,
           },
           meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
         });
       } finally {
-        await pgConn.close();
+        await conn.close();
       }
     }
   );
@@ -234,20 +244,12 @@ export function setupRouter(): Router {
     }
 
     const input = parsed.data;
-    if (
-      input.databaseType !== 'sqlite' &&
-      !(input.databaseType === 'postgres' && process.env.MAYO_EXPERIMENTAL_POSTGRES === '1')
-    ) {
+    const serverType = input.databaseType === 'sqlite' ? null : input.databaseType;
+    const disabled = serverType && serverDatabaseDisabled(serverType);
+    if (disabled) {
       res.status(400).json({
         success: false,
-        error: {
-          code: 'UNSUPPORTED_DATABASE_TYPE',
-          message:
-            input.databaseType === 'postgres'
-              ? 'PostgreSQL support is experimental. Set MAYO_EXPERIMENTAL_POSTGRES=1 to enable it.'
-              : 'Only SQLite (and experimental PostgreSQL with MAYO_EXPERIMENTAL_POSTGRES=1) is supported.',
-          httpStatus: 400,
-        },
+        error: { code: 'UNSUPPORTED_DATABASE_TYPE', message: disabled, httpStatus: 400 },
         meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
       });
       return;
@@ -257,32 +259,32 @@ export function setupRouter(): Router {
     const hadExistingDb = existsSync(dbPath);
     const lockPath = getLockFilePath(baseDir);
 
-    if (input.databaseType === 'postgres') {
-      const pgUrl = (input.databaseUrl ?? process.env.DATABASE_URL ?? '').trim();
+    if (serverType) {
+      const dbUrl = (input.databaseUrl ?? process.env.DATABASE_URL ?? '').trim();
       try {
-        validatePostgresUrl(pgUrl);
+        SERVER_DATABASES[serverType].validateUrl(dbUrl);
       } catch (err) {
         res.status(400).json({
           success: false,
           error: {
             code: 'VALIDATION_ERROR',
-            message: err instanceof Error ? err.message : 'Valid PostgreSQL URL is required.',
+            message: err instanceof Error ? err.message : `Valid ${SERVER_DATABASES[serverType].label} URL is required.`,
             httpStatus: 400,
           },
           meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
         });
         return;
       }
-      process.env.DATABASE_CLIENT = 'postgres';
-      process.env.DATABASE_URL = pgUrl;
-      persistPostgresEnv(baseDir, pgUrl);
+      process.env.DATABASE_CLIENT = serverType;
+      process.env.DATABASE_URL = dbUrl;
+      persistDatabaseEnv(baseDir, serverType, dbUrl);
     }
 
     try {
-      if (input.databaseType === 'postgres') {
+      if (serverType) {
         closeDatabase();
         const conn = getDatabase();
-        await runPostgresMigrations(conn.postgres!.db);
+        await runDialectMigrations(conn);
         await seedInitialDatabase(conn.db, {
           siteTitle: input.siteTitle,
           tagline: input.tagline,
@@ -292,8 +294,9 @@ export function setupRouter(): Router {
           branding: input.branding,
         });
       } else {
-        const { db } = getDatabase(dbPath);
-        runMigrations(db);
+        const conn = getDatabase(dbPath);
+        await runDialectMigrations(conn);
+        const { db } = conn;
         await seedInitialDatabase(db, {
           siteTitle: input.siteTitle,
           tagline: input.tagline,

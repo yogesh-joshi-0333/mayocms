@@ -18,7 +18,7 @@ import AdmZip from 'adm-zip';
 import { eq } from 'drizzle-orm';
 import { closeDatabase, getDatabase, requireSqlite } from './db/client.js';
 import { execAll, execGet, execRun } from './db/async-adapter.js';
-import { runMigrations, runPostgresMigrations } from './db/migrate.js';
+import { runDialectMigrations } from './db/migrate.js';
 import { customFieldDefinitions, customPostTypes, users } from './db/schema.js';
 import { startServer } from './server.js';
 import { parsePort } from './listen.js';
@@ -120,7 +120,7 @@ export function makeSiteFile(baseDir: string, command: string, name: string, for
   } else {
     const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
     file = join(baseDir, 'migrations', `${stamp}_${name}.sql`);
-    body = `-- ${name}\n-- Runs once with "mayo db:migrate". Write SQL for your database engine (SQLite or PostgreSQL).\n`;
+    body = `-- ${name}\n-- Runs once with "mayo db:migrate". Write SQL for your database engine (SQLite, PostgreSQL or MySQL).\n`;
   }
   if (existsSync(file) && !force) throw new Error(`${file} already exists. Use --force to overwrite it.`);
   mkdirSync(dirname(file), { recursive: true });
@@ -146,7 +146,7 @@ export async function runCli(
       '  start                                         Run pending migrations and start server',
       '  start [--port <n>]                            Start the server (asks for another port if it is busy)',
       '  db:migrate (or migrate)                       Run pending Mayo migrations, then the site\'s migrations/*.sql',
-      '  db:switch --to postgres --url <url> [--force] Copy all data to PostgreSQL and switch the site to it',
+      '  db:switch --to postgres|mysql --url <url> [--force]  Copy all data to PostgreSQL or MySQL and switch the site to it',
       '  db:switch --to sqlite [--path <file>] [--force]  Copy all data to SQLite and switch the site to it',
       '  user:create <login> <email> [--role=<role>]   Create user with generated password',
       '  user:reset-password <username> <newPassword>  Reset a user password',
@@ -184,11 +184,10 @@ export async function runCli(
 
   if (command === 'migrate' || command === 'db:migrate') {
     const connection = getDatabase(dbPath);
-    if (connection.postgres) await runPostgresMigrations(connection.postgres.db);
-    else runMigrations(connection.db);
+    await runDialectMigrations(connection);
     const site = await runSiteMigrations(connection, join(baseDir, 'migrations'));
     return [
-      `Migrations applied successfully to ${connection.postgres ? 'PostgreSQL' : dbPath}`,
+      `Migrations applied successfully to ${connection.sqlite ? dbPath : connection.dialect}`,
       ...(site.length ? [`Site migrations applied: ${site.join(', ')}`] : []),
     ].join('\n');
   }
@@ -197,15 +196,15 @@ export async function runCli(
     const to = flagValue(args, 'to');
     const force = args.includes('--force');
     let target: SwitchTarget;
-    if (to === 'postgres') {
+    if (to === 'postgres' || to === 'mysql') {
       const url = flagValue(args, 'url');
-      if (!url) throw new Error('Usage: mayo db:switch --to postgres --url postgres://user:pass@host:5432/db [--force]');
-      target = { client: 'postgres', url };
+      if (!url) throw new Error(`Usage: mayo db:switch --to ${to} --url ${to === 'mysql' ? 'mysql://user:pass@host:3306/db' : 'postgres://user:pass@host:5432/db'} [--force]`);
+      target = { client: to, url };
     } else if (to === 'sqlite') {
       const path = flagValue(args, 'path');
       target = { client: 'sqlite', path: path ? resolve(baseDir, path) : join(baseDir, 'data', 'mayo.db') };
     } else {
-      throw new Error('Usage: mayo db:switch --to postgres --url <url> | --to sqlite [--path <file>] [--force]');
+      throw new Error('Usage: mayo db:switch --to postgres|mysql --url <url> | --to sqlite [--path <file>] [--force]');
     }
     let counts: Record<string, number>;
     try {
@@ -215,8 +214,8 @@ export async function runCli(
     }
     updateEnvFile(
       baseDir,
-      target.client === 'postgres'
-        ? { DATABASE_CLIENT: 'postgres', DATABASE_URL: target.url }
+      target.client !== 'sqlite'
+        ? { DATABASE_CLIENT: target.client, DATABASE_URL: target.url }
         : { DATABASE_CLIENT: 'sqlite', DATABASE_URL: null, DATABASE_PATH: flagValue(args, 'path') ?? null }
     );
     const total = Object.values(counts).reduce((a, b) => a + b, 0);
