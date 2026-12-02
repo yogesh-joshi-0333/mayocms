@@ -12,6 +12,7 @@ import {
 } from '../content/public-content-service.js';
 import { verifyPreviewToken } from '../content/preview-service.js';
 import { getLocaleConfig } from '../content/i18n-service.js';
+import { getSessionCookieName, resolveSession } from '../auth/auth-service.js';
 import type { TemplateRouteKind } from './template-hierarchy.js';
 
 export type ThemeRoute = {
@@ -27,7 +28,48 @@ export type ThemeRoute = {
   preview?: boolean;
 };
 
-export async function resolveRoute(url: URL): Promise<ThemeRoute> {
+/** Who is looking. `isMember` wins; otherwise a valid session in the raw `cookie` header counts. Default: anonymous. */
+export interface ThemeViewer {
+  cookie?: string | null;
+  isMember?: boolean;
+}
+
+export async function isMemberViewer(viewer: ThemeViewer = {}): Promise<boolean> {
+  if (typeof viewer.isMember === 'boolean') return viewer.isMember;
+  const name = getSessionCookieName();
+  const raw = (viewer.cookie ?? '')
+    .split(';')
+    .map((c) => c.trim())
+    .find((c) => c.startsWith(`${name}=`))
+    ?.slice(name.length + 1);
+  if (!raw) return false;
+  let token = raw;
+  try {
+    token = decodeURIComponent(raw);
+  } catch {
+    // keep the raw value
+  }
+  const dbPath = process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db');
+  return (await resolveSession(getDatabase(dbPath).db, token)) !== null;
+}
+
+/** Strips body and custom fields from a members-only post the viewer may not read. */
+export function lockForViewer(post: PublicPostDTO, isMember: boolean): PublicPostDTO {
+  if (post.visibility !== 'members' || isMember) return { ...post, locked: false };
+  return { ...post, contentBlocks: [], customFields: {}, locked: true };
+}
+
+export async function resolveRoute(url: URL, viewer: ThemeViewer = {}): Promise<ThemeRoute> {
+  const route = await resolveRouteData(url);
+  const member = await isMemberViewer(viewer);
+  return {
+    ...route,
+    ...(route.post ? { post: lockForViewer(route.post, member) } : {}),
+    ...(route.posts ? { posts: route.posts.map((p) => lockForViewer(p, member)) } : {}),
+  };
+}
+
+async function resolveRouteData(url: URL): Promise<ThemeRoute> {
   const rawSegments = url.pathname.split('/').filter(Boolean);
   const dbPath = process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db');
   const { db } = getDatabase(dbPath);

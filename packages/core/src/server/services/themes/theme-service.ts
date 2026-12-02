@@ -22,6 +22,7 @@ import {
   getPublicSiteSettings,
   getPublishedPostBySlug,
   getPublishedPosts,
+  type PublicPostDTO,
 } from '../content/public-content-service.js';
 import { extractPackageZip } from '../shared/zip-utils.js';
 import { scanPackageSecurity, type SecurityScanReport } from '../shared/security-scanner.js';
@@ -62,6 +63,7 @@ export interface InstalledTheme {
 }
 
 import { ThemeError } from './theme-error.js';
+import { isMemberViewer } from './route-resolver.js';
 export { ThemeError };
 
 export function getThemesRootDir(baseDir: string = getSiteDir()): string {
@@ -661,6 +663,19 @@ export async function handleCustomThemeRequest(
     .map((n) => `<a href="${escapeHtml(n.href)}">${escapeHtml(n.label)}</a>`)
     .join(' ');
 
+  const postArticleHtml = async (post: PublicPostDTO): Promise<string> => {
+    const title = `<h1>${escapeHtml(post.title)}</h1>`;
+    if (post.visibility === 'members') {
+      // Members pages differ per viewer: keep them out of every cache.
+      res.setHeader('Cache-Control', 'private, no-store');
+      if (!(await isMemberViewer({ cookie: req.headers.cookie }))) {
+        const signIn = `/login?next=${encodeURIComponent(req.path)}`;
+        return `<article>${title}<p>${escapeHtml(post.excerpt ?? '')}</p><p><a href="${escapeHtml(signIn)}">Sign in to read</a></p></article>`;
+      }
+    }
+    return `<article>${title}${blocksToHtml(post.contentBlocks as TipTapNode[])}</article>`;
+  };
+
   const segments = req.path.split('/').filter(Boolean);
   let templateFile = 'index.html';
   let pageTitle = site.siteTitle;
@@ -680,7 +695,7 @@ export async function handleCustomThemeRequest(
     if (post) {
       templateFile = existsSync(join(theme.directory, 'post.html')) ? 'post.html' : 'index.html';
       pageTitle = post.title;
-      contentHtml = `<article><h1>${escapeHtml(post.title)}</h1>${blocksToHtml(post.contentBlocks as TipTapNode[])}</article>`;
+      contentHtml = await postArticleHtml(post);
     } else {
       const archive = await getArchivePostType(seg);
       if (archive) {
@@ -708,7 +723,7 @@ export async function handleCustomThemeRequest(
     }
     templateFile = existsSync(join(theme.directory, 'post.html')) ? 'post.html' : 'index.html';
     pageTitle = post.title;
-    contentHtml = `<article><h1>${escapeHtml(post.title)}</h1>${blocksToHtml(post.contentBlocks as TipTapNode[])}</article>`;
+    contentHtml = await postArticleHtml(post);
   }
 
   const tplPath = join(theme.directory, templateFile);

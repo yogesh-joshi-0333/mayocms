@@ -14,7 +14,7 @@ interface Props {
 }
 
 const { post, settings, isMembersLocked = false } = Astro.props;
-const customFieldEntries = Object.entries(post.customFields ?? {});
+const customFieldEntries = isMembersLocked ? [] : Object.entries(post.customFields ?? {});
 const approvedComments = await getComments(post.id);
 ---
 
