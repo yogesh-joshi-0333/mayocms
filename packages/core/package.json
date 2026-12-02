@@ -66,6 +66,7 @@
     "@astrojs/node": "^11.1.14",
     "@tiptap/extension-image": "^3.35.0",
     "@tiptap/extension-placeholder": "^3.35.0",
+    "@tiptap/extension-table": "3.35.0",
     "@tiptap/pm": "^3.35.0",
     "@tiptap/react": "^3.35.0",
     "@tiptap/starter-kit": "^3.35.0",
@@ -92,6 +93,8 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.65.2",
     "@types/adm-zip": "^0.5.8",
     "@types/better-sqlite3": "^9.6.0",
     "@types/cookie-parser": "^1.4.8",
@@ -105,6 +108,7 @@
     "@vitejs/plugin-react": "^6.3.0",
     "@vitest/coverage-v8": "^5.1.2",
     "autoprefixer": "^10.7.0",
+    "axe-core": "^4.14.1",
     "drizzle-kit": "^0.31.11",
     "eslint": "^9.17.0",
     "eslint-plugin-astro": "^1.3.1",

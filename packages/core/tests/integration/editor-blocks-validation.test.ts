@@ -103,4 +103,50 @@ describe('B6: block validation, Columns/Button blocks, and post OG image (G4)', 
     expect(html).toContain('href="/docs"');
     expect(html).toContain('/uploads/social-share.webp');
   });
+
+  it('Table block: rejects bad tables, round-trips through the REST API and renders on the site, WP API and export', async () => {
+    const badSpan = await send('POST', '/api/v1/content/post', {
+      title: 'Bad Table',
+      contentBlocks: [
+        { type: 'table', content: [{ type: 'tableRow', content: [{ type: 'tableCell', attrs: { colspan: 99 }, content: [{ type: 'paragraph' }] }] }] },
+      ],
+    });
+    expect(badSpan.status).toBe(400);
+
+    const cell = (type: string, text: string) => ({
+      type,
+      attrs: { colspan: 1, rowspan: 1, colwidth: null },
+      content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+    });
+    const contentBlocks = [
+      {
+        type: 'table',
+        content: [
+          { type: 'tableRow', content: [cell('tableHeader', 'Plan'), cell('tableHeader', 'Cost')] },
+          { type: 'tableRow', content: [cell('tableCell', 'Pro'), cell('tableCell', '<script>alert(1)</script>')] },
+        ],
+      },
+    ];
+    const created = await send('POST', '/api/v1/content/post', { title: 'Table Post', slug: 'table-post', status: 'published', contentBlocks });
+    expect(created.status).toBe(201);
+    const { data } = (await created.json()) as { data: { post: { id: string } } };
+
+    const fetched = (await (await send('GET', `/api/v1/content/post/${data.post.id}`)).json()) as {
+      data: { post: { contentBlocks: unknown } };
+    };
+    expect(fetched.data.post.contentBlocks).toEqual(contentBlocks);
+
+    const html = await (await fetch(`${baseUrl}/post/table-post`)).text();
+    expect(html).toMatch(/<div class="ap-table-wrap" role="region" aria-label="Table 1: Plan, Cost" tabindex="0"[^>]*>/);
+    expect(html).toContain('<thead><tr><th scope="col">Plan</th><th scope="col">Cost</th></tr></thead>');
+    expect(html).toContain('<td>&lt;script&gt;alert(1)&lt;/script&gt;</td>');
+    expect(html).not.toContain('<script>alert(1)</script>');
+
+    const wp = (await (await fetch(`${baseUrl}/wp-json/wp/v2/posts?slug=table-post`)).json()) as Array<{ content: { rendered: string } }>;
+    expect(wp[0]?.content.rendered).toContain('<th scope="col">Plan</th>');
+    expect(wp[0]?.content.rendered).toContain('&lt;script&gt;');
+
+    const wxr = await (await send('GET', '/api/v1/tools/export?format=wxr')).text();
+    expect(wxr).toContain('<th scope="col">Plan</th>');
+  });
 });
