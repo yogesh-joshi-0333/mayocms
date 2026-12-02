@@ -1065,6 +1065,16 @@ PRs #22 and #24–#31 were merged overnight while the planned reviews were cut o
 - Signatures cover the package bytes, not the catalog entry, so a compromised catalog can still offer an older package signed by the same publisher (downgrade). A signed catalog or version binding would fix it.
 - No attestation trust (certificate chains, FIDO MDS) on purpose.
 
+## 2026-12-02 — branch `fix/wp-head-sanitize`
+
+### What was done
+- `applyThemeFilter()` in `theme-api.ts` now cleans plugin output: `wp_head` through `sanitizeHeadHtml` (safe `<meta>` only), `wp_footer` through `sanitizePluginHtml`. Themes print both unescaped (`MayoHead`, `MayoFooter`, default `ThemeLayout`), so before this a plugin with `hooks:wp_head` could inject scripts. `the_content` was already cleaned at every call site.
+
+### Verified by
+- New `tests/unit/theme-filter-sanitize.test.ts` (fails without the fix); `npm run ci:local` with PostgreSQL.
+
+### Open / next
+- Plugins that relied on adding `<link>`/`<style>` through `wp_head` must now use static assets once plugin file serving exists.
 ## 2026-12-02 — branch `feat/model-builder` (F12 Model Builder)
 
 ### What was done

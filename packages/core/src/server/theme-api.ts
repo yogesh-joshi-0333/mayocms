@@ -18,7 +18,7 @@ import {
 import { getFocalPointsForUrls } from './services/media/media-service.js';
 import { getFormByIdOrSlug } from '../plugins/form-builder/form-service.js';
 import { blocksToHtml, type TipTapNode } from './services/content/tiptap-html.js';
-import { sanitizePluginHtml } from './services/content/html-sanitizer.js';
+import { sanitizeHeadHtml, sanitizePluginHtml } from './services/content/html-sanitizer.js';
 import { pluginEngine } from './services/plugins/plugin-engine.js';
 import { renderSlot, type SlotPostInput } from './services/plugins/site-slots.js';
 import {
@@ -217,7 +217,11 @@ export async function applyThemeFilter(
   ctx?: Record<string, unknown>
 ): Promise<string> {
   const result = await pluginEngine.filters.apply(name, value, ctx);
-  return typeof result === 'string' ? result : String(result ?? '');
+  const text = typeof result === 'string' ? result : String(result ?? '');
+  // Themes print wp_head / wp_footer unescaped, so plugin output is cleaned here (extension-api §1.6).
+  if (name === 'wp_head') return sanitizeHeadHtml(text);
+  if (name === 'wp_footer') return sanitizePluginHtml(text);
+  return text;
 }
 
 export async function getFocalPoints(urls: string[]): Promise<Map<string, { x: number; y: number }>> {
