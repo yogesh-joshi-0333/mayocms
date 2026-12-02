@@ -1145,7 +1145,7 @@ PRs #22 and #24–#31 were merged overnight while the planned reviews were cut o
 ### Verified by
 - `tests/integration/no-code-routes.test.ts` (9 tests): acceptance (Products model via Model Builder API + list + detail + members-only price, anonymous vs member), hot reload on save/update/delete, pick-up of another server's save via the shared version, page/JSON/CORS/TTL/headers, login/role/redirect rules, rate limit 429, form route (no Origin / foreign Origin / cross-site → 403, zod + allowlist validation, 303 on success, JSON errors), invalid/reserved/traversal/duplicate/developer-route conflicts, header injection, CORS wildcard, admin API permissions. Passes on SQLite, local PostgreSQL and local MySQL.
 - Manual check on a built site: created a route in the admin screen, `/shop` and `/products/:slug` render, price hidden for visitors.
-- lint 0 errors, typecheck 0, `npm test`, and `npm run ci:local` with fresh PostgreSQL + MySQL databases (see final report).
+- After merging main: `CI_POSTGRES_URL=… CI_MYSQL_URL=… DATABASE_SWITCH_MYSQL_URL=… npm run ci:local` with fresh databases: all 9 steps PASS (lint 0 errors / 8 old warnings, build, typecheck, test 114 files passed / 2 skipped, 370 tests passed / 17 skipped, coverage, install, audit, postgres 3 files / 21 tests, mysql 5 files / 38 tests).
 
 ### Open
 - Plugin-provided actions and the "custom code → plugin skeleton" escape hatch; conditions other than signed-in/role; PUT/PATCH/DELETE routes; views still have no loops (list views are per-item).
