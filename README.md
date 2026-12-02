@@ -31,6 +31,7 @@ npm run cli -- make:theme my-theme        # working HTML template theme
 npm run cli -- make:plugin my-plugin      # sandboxed plugin starter (typed, with permissions)
 npm run cli -- make:controller ShopController   # MVC: controllers/, middleware/, views/, routes.ts
 npm run cli -- db:switch --to postgres --url postgres://…   # move a site's data to PostgreSQL (experimental)
+npm run cli -- db:switch --to mysql --url mysql://…         # or to MySQL / MariaDB (experimental)
 npm run cli -- --help                     # all commands
 ```
 
@@ -48,7 +49,7 @@ Developers can add `mayo.config.ts`, a `routes.ts` route table, controllers, mid
 
 ## Current Limitations (pre-release)
 
-- **Database:** SQLite is the default and recommended database. PostgreSQL is **experimental**: it installs and passes a smoke test in CI, but it has not been tested on real sites yet. Enable it in `/setup` with `MAYO_EXPERIMENTAL_POSTGRES=1`; backups and some tools still need SQLite. MySQL is not supported yet.
+- **Database:** SQLite is the default and recommended database. PostgreSQL and MySQL 8.0+ / MariaDB 10.6+ are **experimental**: they install and pass smoke tests in CI, but they have not been tested on real sites yet. Enable them in `/setup` with `MAYO_EXPERIMENTAL_POSTGRES=1` or `MAYO_EXPERIMENTAL_MYSQL=1` (or set `DATABASE_CLIENT` + `DATABASE_URL`); backups and some tools still need SQLite. See [docs/developer-guide.md](docs/developer-guide.md#databases) for MySQL notes.
 - **Several servers:** one Mayo process per site by default. To run several against one database, set `MAYO_SHARED_STATE=db` (see `SECURITY.md`, "Running more than one server").
 - **Email:** configure SMTP (`SMTP_*` in `.env`) for password-reset emails; without it, reset passwords with the CLI (`npm run cli -- user:reset-password`).
 - **Not on npm yet:** run from a clone as shown above.

@@ -9,7 +9,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { and, desc, eq, inArray, lt, lte } from 'drizzle-orm';
 import { getDatabase, type MayoDB } from '../../db/client.js';
-import { execAll, execGet, execRun, execTransaction } from '../../db/async-adapter.js';
+import { execAll, execGet, execRun, execTransaction, execUpdateReturning } from '../../db/async-adapter.js';
 import { backgroundJobs } from '../../db/schema.js';
 import { getSiteDir } from '../../config/paths.js';
 import { createLogger } from '../../logger.js';
@@ -153,7 +153,7 @@ export async function processNextJob(
 
     if (!candidate) return null;
 
-    const updated = await execGet(tx
+    const updated = await execUpdateReturning(tx
       .update(backgroundJobs)
       .set({
         status: 'running',
@@ -165,8 +165,8 @@ export async function processNextJob(
           eq(backgroundJobs.id, candidate.id),
           inArray(backgroundJobs.status, ['pending', 'failed'])
         )
-      )
-      .returning());
+      ),
+      () => tx.select().from(backgroundJobs).where(eq(backgroundJobs.id, candidate.id)));
 
     return updated ?? null;
   });

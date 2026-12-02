@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { and, eq, lte } from 'drizzle-orm';
 import { getDatabase, type MayoDB } from '../../db/client.js';
 import { backgroundJobs, posts } from '../../db/schema.js';
-import { execAll, execGet } from '../../db/async-adapter.js';
+import { execAll, execGet, execUpdateReturning } from '../../db/async-adapter.js';
 import { publicRouteCache } from '../cache/route-cache.js';
 import { pluginEngine } from '../plugins/plugin-engine.js';
 import { enqueueJob } from '../jobs/job-queue.js';
@@ -34,14 +34,16 @@ export async function publishDueScheduledPosts(
   let published = 0;
   for (const item of due) {
     // The status guard skips posts someone changed since the select (e.g. back to draft).
-    const row = await execGet(db.update(posts)
-      .set({ status: 'published', updatedAt: nowIso })
-      .where(and(eq(posts.id, item.id), eq(posts.status, 'scheduled')))
-      .returning());
+    const row = await execUpdateReturning(
+      db.update(posts)
+        .set({ status: 'published', updatedAt: nowIso })
+        .where(and(eq(posts.id, item.id), eq(posts.status, 'scheduled'))),
+      () => db.select().from(posts).where(eq(posts.id, item.id))
+    );
     if (!row) continue;
     published += 1;
 
-    // PostgreSQL search reads the posts table directly; SQLite keeps a separate FTS index.
+    // PostgreSQL and MySQL search read the posts table directly; SQLite keeps a separate FTS index.
     if (connection.dialect === 'sqlite') {
       syncPostToFts(connection.sqlite!, {
         id: row.id,

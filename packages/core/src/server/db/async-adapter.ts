@@ -66,7 +66,22 @@ export async function execRun(
 }
 
 /**
- * Runs an async transaction callback on either SQLite (better-sqlite3) or PostgreSQL (node-postgres).
+ * `UPDATE … RETURNING` for one row. MySQL has no RETURNING: there the update runs and, if it
+ * matched a row, `reread` fetches it (run both in one transaction when that must be atomic).
+ */
+export async function execUpdateReturning<T>(
+  update: PromiseLike<unknown> & { returning?: () => unknown },
+  reread: () => PromiseLike<T[]> | { get: () => T | undefined }
+): Promise<T | undefined> {
+  if (typeof update.returning === 'function') {
+    return await execGet(update.returning() as PromiseLike<T[]> | { get: () => T | undefined });
+  }
+  const [result] = (await update) as [{ affectedRows: number }];
+  return result.affectedRows > 0 ? await execGet(reread()) : undefined;
+}
+
+/**
+ * Runs an async transaction callback on SQLite (better-sqlite3), PostgreSQL (node-postgres) or MySQL (mysql2).
  */
 export async function execTransaction<TDB extends { transaction: unknown; run?: unknown; $client?: unknown }, TResult>(
   db: TDB,

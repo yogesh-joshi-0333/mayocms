@@ -4,6 +4,7 @@
  */
 
 import type Database from 'better-sqlite3';
+import type { DatabaseConnection } from '../../db/client.js';
 
 export interface FtsSearchHit {
   id: string;
@@ -13,6 +14,20 @@ export interface FtsSearchHit {
   excerpt: string | null;
   snippet: string;
   rank: number;
+}
+
+/**
+ * Published, public posts matching `query` on the active engine: SQLite FTS5, PostgreSQL
+ * `tsvector` or MySQL FULLTEXT. Members-only and unpublished posts never match.
+ */
+export async function searchPublished(
+  connection: DatabaseConnection,
+  query: string,
+  limit: number
+): Promise<Array<{ id: string; title: string; slug: string }>> {
+  if (connection.sqlite) return searchPublishedFts(connection.sqlite, query, limit);
+  if (connection.mysql) return connection.mysql.searchPostsFulltext(query, limit);
+  return connection.postgres!.searchPostsTsvector(query, limit);
 }
 
 export function extractPlainTextFromBlocks(contentBlocksJson: string): string {

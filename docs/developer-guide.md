@@ -13,7 +13,7 @@ export default defineConfig({
   port: 5000,
   host: '0.0.0.0',
   siteUrl: 'https://example.com',
-  database: { client: 'sqlite', path: './data/mayo.db' }, // or { client: 'postgres', url: 'postgres://…' }
+  database: { client: 'sqlite', path: './data/mayo.db' }, // or { client: 'postgres' | 'mysql', url: 'postgres://…' | 'mysql://…' }
   uploadsDir: './uploads',
   logLevel: 'info',
 });
@@ -130,9 +130,21 @@ Run with `npx mayo <command>` in an installed site, or `npm run cli -- <command>
 | `make:view <path> [--force]` | `views/<path>.html`, e.g. `product/show` |
 | `make:migration <name>` | `migrations/<YYYYMMDDHHMMSS>_<name>.sql` (snake_case) |
 | `db:migrate` (or `migrate`) | Mayo's migrations, then pending `migrations/*.sql` in name order, each once in a transaction, recorded in `mayo_site_migrations` |
-| `db:switch --to postgres --url <url> [--force]` | copy all data to PostgreSQL, then point `.env` at it |
+| `db:switch --to postgres\|mysql --url <url> [--force]` | copy all data to PostgreSQL or MySQL / MariaDB, then point `.env` at it |
 | `db:switch --to sqlite [--path <file>] [--force]` | copy all data to SQLite (default `data/mayo.db`), then point `.env` at it |
 
 Generators never overwrite without `--force` and only accept names that stay inside their folder. `make:model`, `make:theme` and `make:plugin` are unchanged.
 
-**`db:switch`** migrates the target, copies every Mayo table through the Drizzle schemas of both engines, checks the row count of every table and (SQLite) the foreign keys, rebuilds the SQLite search index, and only then rewrites `DATABASE_CLIENT` / `DATABASE_URL` / `DATABASE_PATH` in `.env`. It refuses a target that already has Mayo data unless `--force` (which empties the target first). Stop Mayo before switching and restart it afterwards. The old database is left untouched as a fallback. Not copied: your own tables from `migrations/` (run `mayo db:migrate` on the new database to recreate them) and uploads (they stay in `uploads/`). PostgreSQL is still experimental; MySQL is not supported.
+**`db:switch`** migrates the target, copies every Mayo table through the Drizzle schemas of both engines, checks the row count of every table and (SQLite) the foreign keys, rebuilds the SQLite search index, and only then rewrites `DATABASE_CLIENT` / `DATABASE_URL` / `DATABASE_PATH` in `.env`. It refuses a target that already has Mayo data unless `--force` (which empties the target first). Stop Mayo before switching and restart it afterwards. The old database is left untouched as a fallback. Not copied: your own tables from `migrations/` (run `mayo db:migrate` on the new database to recreate them) and uploads (they stay in `uploads/`). PostgreSQL and MySQL are still experimental.
+
+## Databases
+
+SQLite is the default. PostgreSQL (`DATABASE_CLIENT=postgres`, `DATABASE_URL=postgres://user:pass@host:5432/db`) and MySQL 8.0+ / MariaDB 10.6+ (`DATABASE_CLIENT=mysql`, `DATABASE_URL=mysql://user:pass@host:3306/db`, `mariadb://` also works) are experimental. The setup wizard offers them when `MAYO_EXPERIMENTAL_POSTGRES=1` / `MAYO_EXPERIMENTAL_MYSQL=1` is set; `mayo start` runs the right migrations (`pg-migrations/` or `mysql-migrations/`) on startup. Backups, restore and the raw database tools still need SQLite.
+
+MySQL / MariaDB notes:
+
+- Create the database first, with `utf8mb4` (`CREATE DATABASE mayo CHARACTER SET utf8mb4`). Mayo's tables are created as InnoDB `utf8mb4` and need no other server settings.
+- Text comparisons use the server's default case-insensitive collation: usernames, emails and slugs that differ only in case (or accents) count as duplicates, and `db:switch` from SQLite fails on such rows. Slugs, keys and other indexed columns are limited to 255 characters (redirect paths 768).
+- Search uses a FULLTEXT index on post title and excerpt (natural language mode). InnoDB ignores words shorter than 3 characters and its stopwords by default (`innodb_ft_min_token_size`).
+- MySQL commits schema changes immediately, so a failed migration (Mayo's or yours from `migrations/`) is not fully rolled back; restore from a database backup if that happens.
+- Write your own `migrations/*.sql` for the engine you use; a file may contain several statements.

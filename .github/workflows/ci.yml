@@ -97,3 +97,34 @@ jobs:
           DATABASE_URL: postgres://mayo:mayo_test_password@127.0.0.1:5432/mayo_test
           MAYO_EXPERIMENTAL_POSTGRES: "1"
         run: npm test --workspace=packages/core -- tests/integration/postgres-smoke.test.ts
+
+  mysql:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: mayo_root_password
+          MYSQL_DATABASE: mayo_test
+          MYSQL_USER: mayo
+          MYSQL_PASSWORD: mayo_test_password
+        ports:
+          - 3306:3306
+        options: --health-cmd "mysqladmin ping -h 127.0.0.1 -pmayo_root_password" --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+          cache: "npm"
+      - run: npm ci
+      - run: npm run build
+      - name: Run MySQL smoke, shared-state and db:switch suites
+        env:
+          DATABASE_CLIENT: mysql
+          DATABASE_URL: mysql://mayo:mayo_test_password@127.0.0.1:3306/mayo_test
+          MAYO_EXPERIMENTAL_MYSQL: "1"
+          # db:switch drops and recreates its own database, so it needs root.
+          DATABASE_SWITCH_MYSQL_URL: mysql://root:mayo_root_password@127.0.0.1:3306/mayo_switch
+        # One file at a time: the suites share one database.
+        run: npm test --workspace=packages/core -- --no-file-parallelism tests/integration/mysql-smoke.test.ts tests/integration/shared-state.test.ts tests/integration/db-switch.test.ts

@@ -19,7 +19,7 @@ const SiteConfigSchema = z
     siteUrl: z.url().optional(),
     database: z
       .object({
-        client: z.enum(['sqlite', 'postgres']).optional(),
+        client: z.enum(['sqlite', 'postgres', 'mysql']).optional(),
         url: z.string().trim().min(1).optional(),
         path: z.string().trim().min(1).optional(),
       })

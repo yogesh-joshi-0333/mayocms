@@ -2,7 +2,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { getTableColumns, getTableName } from 'drizzle-orm';
-import { schemaFor } from '../../src/server/db/client.js';
+import { MySqlDialect } from 'drizzle-orm/mysql-core';
+import { dialectOf, schemaFor, TABLE_KEYS } from '../../src/server/db/client.js';
 import * as sqliteSchema from '../../src/server/db/schema.js';
 import { PACKAGE_DIR } from '../../src/server/config/paths.js';
 
@@ -59,5 +60,52 @@ describe('schemaFor dialect table mapping', () => {
     }
 
     expect(mismatches).toEqual([]);
+  });
+
+  it('maps every SQLite table and column to a matching MySQL table created by mysql-migrations', () => {
+    const fakeMysqlDb = { dialect: new MySqlDialect() };
+    expect(dialectOf(fakeMysqlDb)).toBe('mysql');
+    expect(dialectOf({})).toBe('postgres');
+    expect(dialectOf({ run: () => undefined })).toBe('sqlite');
+    const mysql = schemaFor(fakeMysqlDb) as Record<string, unknown>;
+
+    const myDir = join(PACKAGE_DIR, 'src', 'server', 'db', 'mysql-migrations');
+    const migrationSql = readdirSync(myDir)
+      .filter((f) => f.endsWith('.sql'))
+      .map((f) => readFileSync(join(myDir, f), 'utf8'))
+      .join('\n');
+    // `CREATE TABLE \`name\` (...)` blocks from the hand-written MySQL migrations.
+    const created = new Map(
+      [...migrationSql.matchAll(/CREATE TABLE `([a-z_]+)` \(([\s\S]*?)\n\) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;/g)].map((m) => [m[1]!, m[2]!])
+    );
+
+    const mismatches: string[] = [];
+    for (const key of TABLE_KEYS) {
+      const sqliteTable = (sqliteSchema as Record<string, unknown>)[key];
+      const myTable = mysql[key];
+      const sqlName = getTableName(sqliteTable as never);
+      expect(myTable, `mysql.${key}`).toBeDefined();
+      expect(getTableName(myTable as never), `mysql.${key} table name`).toBe(sqlName);
+      const body = created.get(sqlName) ?? '';
+      if (!body) mismatches.push(`${sqlName} not created in mysql-migrations`);
+      const myCols = getTableColumns(myTable as never);
+      for (const [colKey, colDef] of Object.entries(getTableColumns(sqliteTable as never))) {
+        const colSqlName = (colDef as { name: string }).name;
+        if (!(colKey in myCols)) mismatches.push(`${key}.${colKey} missing in mysql-schema`);
+        else if ((myCols[colKey] as { name: string }).name !== colSqlName) mismatches.push(`${key}.${colKey} has another SQL name`);
+        if (body && !body.includes(`\`${colSqlName}\` `)) mismatches.push(`${sqlName}.${colSqlName} missing in mysql-migrations`);
+      }
+    }
+    // Every SQLite table is copied by db:switch.
+    for (const [key, table] of Object.entries(sqliteSchema)) {
+      try {
+        getTableName(table as never);
+      } catch {
+        continue;
+      }
+      if (!TABLE_KEYS.includes(key as never)) mismatches.push(`${key} missing from TABLE_KEYS`);
+    }
+    expect(mismatches).toEqual([]);
+    expect(migrationSql).toContain('CREATE FULLTEXT INDEX `ft_posts_title_excerpt` ON `posts` (`title`,`excerpt`)');
   });
 });

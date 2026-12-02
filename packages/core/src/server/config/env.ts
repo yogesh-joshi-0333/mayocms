@@ -18,7 +18,7 @@ const EnvSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(4444),
   SITE_URL: z.string().trim().default('http://localhost:4444'),
   CORS_ORIGIN: z.string().trim().default(''),
-  DATABASE_CLIENT: z.enum(['sqlite', 'postgres']).default('sqlite'),
+  DATABASE_CLIENT: z.enum(['sqlite', 'postgres', 'mysql']).default('sqlite'),
   DATABASE_URL: z.string().trim().default(''),
   DATABASE_PATH: z.string().trim().default('./data/mayo.db'),
   UPLOADS_DIR: z.string().trim().default('./uploads'),
