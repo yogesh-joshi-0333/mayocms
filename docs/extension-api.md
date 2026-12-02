@@ -114,7 +114,7 @@ Limits: 5 s to start, 1 s per hook/filter/route call (the process is killed on t
 | `the_title` | string | Tags are stripped from the result |
 | `the_content` | HTML string | Result is sanitised (allowlist) |
 | `the_excerpt` | string | |
-| `wp_head`, `wp_footer` | HTML string | Result is sanitised; no inline scripts (CSP `script-src 'self'`) |
+| `wp_head`, `wp_footer` | HTML string | Result is sanitised: `wp_head` keeps only `<meta name/property content>` tags; `wp_footer` uses the content allowlist (no scripts, no event handlers) |
 
 ### 1.7 Public-site slots (`site:render`)
 
