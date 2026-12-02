@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createServer, type Server } from 'node:http';
-import { createHash, generateKeyPairSync, sign } from 'node:crypto';
+import { createHash, sign } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,6 +11,7 @@ import { closeDatabase } from '../../src/server/db/client.js';
 import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
 import { publicRouteCache } from '../../src/server/services/cache/route-cache.js';
 import { runCli } from '../../src/server/cli.js';
+import { createAuthenticator, registrationPayload } from './webauthn-helpers.js';
 
 function extractCookie(setCookieHeader: string | null): string {
   if (!setCookieHeader) return '';
@@ -249,9 +250,10 @@ describe('Phase 10: Plugin/Theme Security Sandbox + EmDash Features (MCP, FTS5, 
   });
 
   it('supports Passkey (WebAuthn) registration and cryptographic login', async () => {
-    const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-    const spkiDer = publicKey.export({ format: 'der', type: 'spki' }) as Buffer;
-    const credentialId = 'cred-test-p256-1';
+    process.env.PASSKEY_ORIGINS = baseUrl;
+    const authenticator = createAuthenticator('es256');
+    const privateKey = authenticator.privateKey;
+    const credentialId = authenticator.credentialId.toString('base64url');
 
     const regOptRes = await fetch(`${baseUrl}/api/v1/auth/passkeys/register/options`, {
       method: 'POST',
@@ -264,16 +266,16 @@ describe('Phase 10: Plugin/Theme Security Sandbox + EmDash Features (MCP, FTS5, 
       headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
       body: JSON.stringify({
         name: 'Test YubiKey',
-        credentialId,
-        publicKeySpki: spkiDer.toString('base64url'),
-        algorithm: -7,
-        challenge: regOpt.data.challenge,
+        ...registrationPayload(authenticator, {
+          challenge: regOpt.data.challenge,
+          origin: new URL(baseUrl).origin,
+          rpId: new URL(baseUrl).hostname,
+        }),
       }),
     });
     expect(regVerifyRes.status).toBe(201);
 
     // Login via Passkey (real WebAuthn authenticatorData: rpIdHash | flags | signCount)
-    process.env.PASSKEY_ORIGINS = baseUrl;
     const rpId = new URL(baseUrl).hostname;
     const authData = (opts: { rpId?: string; flags?: number; counter: number }) => {
       const buf = Buffer.alloc(37);

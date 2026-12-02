@@ -1,0 +1,160 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { createServer, type Server } from 'node:http';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pino from 'pino';
+import { createApp } from '../../src/server/app.js';
+import { closeDatabase } from '../../src/server/db/client.js';
+import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
+import { createPasskeyChallenge } from '../../src/server/services/auth/passkey-service.js';
+import { assertionPayload, createAuthenticator, encodeCbor, registrationPayload, type SoftAuthenticator } from './webauthn-helpers.js';
+
+// B21: registration must verify the authenticator's attestation, never trust a client-supplied key.
+describe('passkey registration verification (B21)', () => {
+  let server: Server;
+  let baseUrl: string;
+  let rpId: string;
+  let tempBaseDir: string;
+  let adminCookie: string;
+  const prev = { site: process.env.MAYO_SITE_DIR, db: process.env.DATABASE_PATH, origins: process.env.PASSKEY_ORIGINS };
+
+  beforeAll(async () => {
+    tempBaseDir = mkdtempSync(join(tmpdir(), 'mayo-passkey-reg-'));
+    process.env.MAYO_SITE_DIR = tempBaseDir;
+    process.env.DATABASE_PATH = join(tempBaseDir, 'data', 'mayo.db');
+    resetLoginRateLimits();
+    server = createServer(await createApp({ logger: pino({ level: 'silent' }) }));
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address();
+    if (!addr || typeof addr === 'string') throw new Error('Failed to bind ephemeral port');
+    baseUrl = `http://127.0.0.1:${addr.port}`;
+    rpId = '127.0.0.1';
+    process.env.PASSKEY_ORIGINS = baseUrl;
+
+    await fetch(`${baseUrl}/api/v1/setup/install`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ siteTitle: 'Passkey Site', adminUsername: 'admin', adminEmail: 'admin@example.com', adminPassword: 'Password123!' }),
+    });
+    const loginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'admin', password: 'Password123!' }),
+    });
+    adminCookie = (loginRes.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    closeDatabase();
+    for (const [key, value] of [['MAYO_SITE_DIR', prev.site], ['DATABASE_PATH', prev.db], ['PASSKEY_ORIGINS', prev.origins]] as const) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+
+  async function newChallenge(): Promise<string> {
+    const res = await fetch(`${baseUrl}/api/v1/auth/passkeys/register/options`, { method: 'POST', headers: { Cookie: adminCookie } });
+    return ((await res.json()) as { data: { challenge: string } }).data.challenge;
+  }
+
+  async function register(body: Record<string, unknown>): Promise<{ status: number; code?: string; data?: { credentialId: string } }> {
+    const res = await fetch(`${baseUrl}/api/v1/auth/passkeys/register/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ name: 'Key', ...body }),
+    });
+    const json = (await res.json()) as { data?: { credentialId: string }; error?: { code: string } };
+    return { status: res.status, code: json.error?.code, data: json.data };
+  }
+
+  async function login(auth: SoftAuthenticator, counter: number): Promise<number> {
+    const opt = await fetch(`${baseUrl}/api/v1/auth/passkeys/login/options`, { method: 'POST' });
+    const { challenge } = ((await opt.json()) as { data: { challenge: string } }).data;
+    const res = await fetch(`${baseUrl}/api/v1/auth/passkeys/login/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(assertionPayload(auth, { challenge, origin: baseUrl, rpId, counter })),
+    });
+    return res.status;
+  }
+
+  for (const kind of ['es256', 'rs256', 'ed25519'] as const) {
+    it(`registers a ${kind} credential from the attestation and can log in with it`, async () => {
+      const auth = createAuthenticator(kind);
+      const res = await register(registrationPayload(auth, { challenge: await newChallenge(), origin: baseUrl, rpId }));
+      expect(res.status).toBe(201);
+      expect(res.data?.credentialId).toBe(auth.credentialId.toString('base64url'));
+      expect(await login(auth, 1)).toBe(200);
+    });
+  }
+
+  it('ignores a client-supplied public key and credential id', async () => {
+    const auth = createAuthenticator();
+    const attacker = createAuthenticator();
+    const res = await register({
+      ...registrationPayload(auth, { challenge: await newChallenge(), origin: baseUrl, rpId }),
+      credentialId: attacker.credentialId.toString('base64url'),
+      publicKeySpki: 'AAAA',
+    });
+    expect(res.status).toBe(201);
+    expect(res.data?.credentialId).toBe(auth.credentialId.toString('base64url'));
+    expect(await login(attacker, 1)).toBe(401);
+  });
+
+  it('rejects the old payload without an attestation', async () => {
+    const res = await register({ credentialId: 'abc', publicKeySpki: 'abc', challenge: await newChallenge() });
+    expect(res).toMatchObject({ status: 400, code: 'VALIDATION_ERROR' });
+  });
+
+  const rejections: Array<[string, Partial<Parameters<typeof registrationPayload>[1]>, string]> = [
+    ['wrong clientData type', { type: 'webauthn.get' }, 'INVALID_PASSKEY'],
+    ['wrong origin', { origin: 'https://evil.example' }, 'INVALID_ORIGIN'],
+    ['wrong rpIdHash', { rpId: 'evil.example' }, 'INVALID_RP_ID'],
+    ['missing user presence', { flags: 0x44 }, 'USER_NOT_PRESENT'],
+    ['missing user verification', { flags: 0x41 }, 'USER_NOT_VERIFIED'],
+    ['missing attested credential data', { flags: 0x05 }, 'INVALID_ATTESTATION'],
+  ];
+  for (const [label, override, code] of rejections) {
+    it(`rejects ${label}`, async () => {
+      const auth = createAuthenticator();
+      const res = await register(registrationPayload(auth, { challenge: await newChallenge(), origin: baseUrl, rpId, ...override }));
+      expect(res).toMatchObject({ status: 400, code });
+    });
+  }
+
+  it('rejects a reused challenge', async () => {
+    const challenge = await newChallenge();
+    expect((await register(registrationPayload(createAuthenticator(), { challenge, origin: baseUrl, rpId }))).status).toBe(201);
+    const again = await register(registrationPayload(createAuthenticator(), { challenge, origin: baseUrl, rpId }));
+    expect(again).toMatchObject({ status: 400, code: 'INVALID_CHALLENGE' });
+  });
+
+  it('rejects a challenge issued to another user or to an anonymous login', async () => {
+    for (const challenge of [createPasskeyChallenge('some-other-user'), createPasskeyChallenge()]) {
+      const res = await register(registrationPayload(createAuthenticator(), { challenge, origin: baseUrl, rpId }));
+      expect(res).toMatchObject({ status: 400, code: 'INVALID_CHALLENGE' });
+    }
+  });
+
+  it('rejects malformed CBOR attestation objects', async () => {
+    const good = registrationPayload(createAuthenticator(), { challenge: 'x', origin: baseUrl, rpId });
+    const goodBytes = Buffer.from(good.attestationObject, 'base64url');
+    const deep = Buffer.concat([Buffer.alloc(40, 0x81), Buffer.from([0x00])]); // 40 nested arrays
+    const bad = [
+      goodBytes.subarray(0, goodBytes.length - 5), // truncated
+      Buffer.concat([goodBytes, Buffer.from([0x00])]), // trailing byte
+      Buffer.from([0xbf, 0xff]), // indefinite-length map
+      Buffer.from([0x9b, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]), // absurd array length
+      deep,
+      Buffer.concat([Buffer.from([0xa2]), encodeCbor('fmt'), encodeCbor('none'), encodeCbor('fmt'), encodeCbor('none')]), // duplicate key
+      encodeCbor(new Map([['fmt', 'none'], ['attStmt', new Map()], ['authData', 'not-bytes']])),
+    ];
+    for (const attestationObject of bad) {
+      const res = await register({ clientDataJSON: registrationPayload(createAuthenticator(), { challenge: await newChallenge(), origin: baseUrl, rpId }).clientDataJSON, attestationObject: attestationObject.toString('base64url') });
+      expect(res).toMatchObject({ status: 400, code: 'INVALID_ATTESTATION' });
+    }
+  });
+});
