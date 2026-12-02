@@ -8,6 +8,7 @@ import pino from 'pino';
 import { createApp } from '../../src/server/app.js';
 import { closeDatabase } from '../../src/server/db/client.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
+import { getEnvConfig } from '../../src/server/config/env.js';
 
 const TINY_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
@@ -167,5 +168,24 @@ describe('B9: MCP read-only analysis tools (AI2)', () => {
 
     const unused = await callMcp('unused_media');
     expect((unused.items as Array<{ id: string }>).map((m) => m.id)).not.toContain(media.id);
+  });
+  it('broken_internal_links follows the public URL rules (bare slugs, locale prefixes, same-site absolute URLs)', async () => {
+    await send('PUT', '/api/v1/settings/locales', { defaultLocale: 'en', supportedLocales: ['en', 'hi'] });
+    await send('POST', '/api/v1/content/post', { title: 'Target', slug: 'link-target', status: 'published', contentBlocks: [] });
+    const site = getEnvConfig().SITE_URL.replace(/\/+$/, '');
+    const link = (href: string) => ({ type: 'text', text: href, marks: [{ type: 'link', attrs: { href } }] });
+    const good = ['/link-target', '/post/link-target', '/hi/link-target', `${site}/link-target`, '/sitemap.xml', '/hi/'];
+    const bad = ['/nope-404', `${site}/also-missing`, '/hi/missing-too'];
+    await send('POST', '/api/v1/content/post', {
+      title: 'Links',
+      slug: 'link-source',
+      status: 'published',
+      contentBlocks: [{ type: 'paragraph', content: [...good, ...bad, 'https://elsewhere.example/x'].map(link) }],
+    });
+
+    const result = await callMcp('broken_internal_links');
+    const hrefs = (result.items as Array<{ slug: string; href: string }>).filter((i) => i.slug === 'link-source').map((i) => i.href);
+    expect(hrefs.sort()).toEqual([...bad].sort());
+    expect(result.scannedPosts).toBeGreaterThan(0);
   });
 });
