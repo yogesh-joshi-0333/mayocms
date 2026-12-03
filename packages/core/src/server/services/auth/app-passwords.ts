@@ -126,7 +126,7 @@ export async function verifyBasicAuthAppPassword(
   };
 }
 
-/** An application password named "AI …" (e.g. "AI: Claude desktop") marks its caller as an AI client. */
+/** An application password named "AI …" (e.g. "AI: desktop assistant") marks its caller as an AI client. */
 export function isAiAppPasswordName(name: string): boolean {
   return /^ai\b/i.test(name.trim());
 }

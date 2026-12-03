@@ -139,6 +139,8 @@ Run with `npx mayo <command>` in an installed site, or `npm run cli -- <command>
 | `dev [--port <n>]` | `start` with `NODE_ENV=development` (hot reload) |
 | `generate:types` | post-type types in `src/types/mayo-content.d.ts` and model types in `models/mayo-models.d.ts` |
 | `ai:context` | writes `AGENTS.md` (site context for AI tools, see below) into the site folder |
+| `ai:tool` | lists the AI tools (name, kind, permission, description) |
+| `ai:tool <name> [--json '{…}'] [--user <login>] [--ai]` | runs one AI tool and prints the JSON result; as `--user` (default: the first super admin), with that user's permissions. `--ai` runs it as an AI client: the AI policy applies and write tools create a proposal (extension-api.md §3.4) |
 
 Generators never overwrite without `--force` and only accept names that stay inside their folder. `make:model` without `--table`, `make:theme` and `make:plugin` are unchanged.
 

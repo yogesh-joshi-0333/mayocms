@@ -4,6 +4,18 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 
 ## [Unreleased]
 
+### Added
+- AI tool registry: one typed set of tools (zod input/output schemas, read or write, required permission) used by MCP, the new `GET /api/v1/ai/tools` / `POST /api/v1/ai/tools/:name`, the CLI (`mayo ai:tool`) and the admin. New write tools `update_site_settings` and `create_model`
+- AI Proposals: write tools called by an AI client (MCP, `X-Mayo-AI: 1`, an application password named "AI …", `mayo ai:tool --ai`) create a proposal with a before/after diff instead of writing. Admin → AI Proposals approves (re-checks the approver's permissions, refuses stale targets, backs up before schema changes, applies in a transaction), rejects with a note or undoes an applied change when the target has not changed since
+- AI policy per site and per role (off, read only, proposals, direct writes for low-risk tools; default proposals) and an audit log of every AI tool call and review, in Admin → AI Policy & Log and `/api/v1/ai/policy`, `/api/v1/ai/audit`
+- Prompt-injection defences: site content reaches an AI only as data (JSON results with an untrusted-data notice; the context, AGENTS.md and system prompt neutralise injection markers, cap sizes and quote site data after the rules); stored content is unchanged
+
+### Changed
+- AI clients (see above) can no longer write through other API endpoints (403 `AI_WRITE_REFUSED`); MCP write tools create proposals unless the AI policy is set to direct
+
+### Fixed
+- The AI site context showed an empty tagline (it read the wrong setting)
+
 ### Fixed
 - Uploading a damaged image (or one over the pixel limit) now returns 400 `INVALID_IMAGE` instead of a 500 error
 - Admin sidebar brand button: its accessible name now contains its visible text (WCAG 2.5.3 Label in Name)
