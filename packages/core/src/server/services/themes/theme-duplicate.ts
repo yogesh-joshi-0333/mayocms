@@ -3,16 +3,18 @@
  * @description Admin → Themes → Duplicate: copies an uploaded theme's source into a new theme with its
  * own slug and name, so it can be edited and changed without touching the original.
  *
- * Rules: the source must be an uploaded `template` or `astro` theme (not the built-in default, and not a
- * prebuilt `astro-ssr` theme, which has no source); the new slug must be free; node_modules, build output
- * and hidden folders are not copied; the copy is security-scanned like an upload.
+ * Rules: the source must be an uploaded `template` or `astro` theme, or the built-in default (whose copy
+ * is the portable starter Astro theme, because Mayo Default uses Mayo's internal code); not a prebuilt
+ * `astro-ssr` theme, which has no source. The new slug must be free; node_modules, build output and
+ * hidden folders are not copied; the copy is security-scanned like an upload.
  */
 
-import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { getSiteDir } from '../../config/paths.js';
 import type { MayoDB } from '../../db/client.js';
 import { scanPackageSecurity } from '../shared/security-scanner.js';
+import { starterAstroThemeFiles } from '../starters/starter-files.js';
 import { ThemeError } from './theme-error.js';
 import { getActiveThemeSlug, getThemesRootDir, ThemeManifestSchema, type InstalledTheme } from './theme-service.js';
 
@@ -31,11 +33,26 @@ export async function duplicateTheme(
   }
   const name = (newName ?? '').trim();
   if (name.length === 0 || name.length > 80) throw new ThemeError('INVALID_THEME_NAME', 'The new theme needs a name (at most 80 characters).', 400);
-  if (!SLUG.test(sourceSlug) || sourceSlug === 'default') {
-    throw new ThemeError('THEME_NOT_DUPLICABLE', 'The built-in default theme cannot be duplicated. Download the starter Astro theme instead.', 400);
-  }
+  if (!SLUG.test(sourceSlug)) throw new ThemeError('THEME_NOT_FOUND', `Theme '${sourceSlug}' does not exist.`, 404);
 
   const root = getThemesRootDir(baseDir);
+
+  // Mayo Default is part of Mayo itself (its files use Mayo's internal code), so its "copy" is the
+  // portable starter Astro theme: same template structure, only the public mayocms/theme API.
+  if (sourceSlug === 'default') {
+    const target = join(root, newSlug);
+    if (existsSync(target)) throw new ThemeError('THEME_EXISTS', `A theme with the slug '${newSlug}' already exists.`, 409);
+    for (const [file, body] of Object.entries(starterAstroThemeFiles(newSlug))) {
+      mkdirSync(dirname(join(target, file)), { recursive: true });
+      writeFileSync(join(target, file), body);
+    }
+    const manifest = { ...JSON.parse(readFileSync(join(target, 'theme.json'), 'utf8')), slug: newSlug, name, description: 'Editable theme based on Mayo Default (starter).' };
+    writeFileSync(join(target, 'theme.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+    const security = scanPackageSecurity(target, 'theme');
+    const parsedNew = ThemeManifestSchema.parse(manifest);
+    const activeSlug = await getActiveThemeSlug(db);
+    return { ...parsedNew, isActive: activeSlug === newSlug, directory: target, security };
+  }
   const source = join(root, sourceSlug);
   if (!existsSync(join(source, 'theme.json'))) throw new ThemeError('THEME_NOT_FOUND', `Theme '${sourceSlug}' is not an uploaded theme.`, 404);
   const parsed = ThemeManifestSchema.safeParse(JSON.parse(readFileSync(join(source, 'theme.json'), 'utf8')));

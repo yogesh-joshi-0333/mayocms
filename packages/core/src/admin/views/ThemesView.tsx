@@ -443,10 +443,18 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
                 )}
 
                 <div className="flex items-center gap-1">
-                  {canEditFiles && !theme.bundled && (theme.type === 'template' || theme.type === 'astro') && (
+                  {canEditFiles && !theme.bundled && (theme.type === 'template' || theme.type === 'astro' || theme.slug === 'default') && (
                     <button
                       type="button"
-                      onClick={() => setEditing({ slug: theme.slug, name: theme.name, type: theme.type })}
+                      onClick={() => {
+                        if (theme.slug === 'default') {
+                          if (window.confirm('Mayo Default is part of Mayo and cannot be edited directly (updates would overwrite it). Make an editable copy now?')) {
+                            void handleDuplicate(theme);
+                          }
+                          return;
+                        }
+                        setEditing({ slug: theme.slug, name: theme.name, type: theme.type });
+                      }}
                       className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
                       aria-label={`Edit files of ${theme.name}`}
                       title="Edit files"
@@ -454,7 +462,7 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
                       <FileCode2 className="w-4 h-4" />
                     </button>
                   )}
-                  {!theme.bundled && (theme.type === 'template' || theme.type === 'astro') && (
+                  {!theme.bundled && (theme.type === 'template' || theme.type === 'astro' || theme.slug === 'default') && (
                     <button
                       type="button"
                       onClick={() => void handleDuplicate(theme)}

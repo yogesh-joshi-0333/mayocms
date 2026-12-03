@@ -353,7 +353,7 @@ export function themesRouter(): Router {
       const { db } = getDatabase(getDbPath());
       const sourceList = await listInstalledThemes(db, getBaseDir());
       const source = sourceList.find((t) => t.slug === String(req.params.slug));
-      if (source?.type === 'astro' && user.roleId !== 'super-admin' && !user.permissions.includes('plugins:manage')) {
+      if ((source?.type === 'astro' || source?.slug === 'default') && user.roleId !== 'super-admin' && !user.permissions.includes('plugins:manage')) {
         res.status(403).json({
           success: false,
           error: { code: 'AUTH_FORBIDDEN', message: 'Duplicating an Astro theme requires plugins:manage permission.', httpStatus: 403 },

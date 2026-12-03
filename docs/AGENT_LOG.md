@@ -53,6 +53,8 @@ Updated 2026-12-03 by the owner's request. Pick the first open task, write `TAKE
     - Missing plugin APIs these need (add to the core first, with tests): settings pages, scheduled jobs for plugins, admin dashboard widgets, editor blocks from plugins, shortcodes.
 15. ~~Theme file editor + build (task 9)~~: basic version done 2026-12-03.
 
+16. **Port Mayo Default to the public theme API.** `packages/core/themes/default` imports Mayo internals (`src/server/services/content/public-content-service`, `src/shared/*`), so it cannot be copied as a standalone theme; "Duplicate" on Mayo Default currently creates the starter Astro theme instead (similar structure, not identical look). Rewrite Default to use only `mayocms/theme` (+ `mayocms/theme/components/*`) with the standard template names, then make Duplicate copy it exactly. Keep the zero-JS output, JSON-LD and block rendering identical (snapshot tests).
+
 **D. Waiting on the owner (do not start):** F24 (selling Astro themes safely), M11 (header branding), promoting PostgreSQL/MySQL out of experimental, payment provider (task 7), M10 trademark check.
 
 Known gap: macOS CI often gets no GitHub runner; re-run the macOS job before merging when possible.
@@ -1428,3 +1430,4 @@ PRs #22 and #24–#31 were merged overnight while the planned reviews were cut o
 - Duplicate (`theme-duplicate.ts`) and Download (`theme-download.ts`) APIs with tests.
 - Marketplace: catalog items have `price` (default free), `tags`, `screenshotUrl`; Free badge in Admin → Marketplace. Published 5 free source themes (MAC, Business, Landing, Magazine, Portfolio; the last four from the owner's `mayo-themes` folder, at the owner's request). Studio, Journal and Launch (`premium-themes/`, commercial licence) are not in the catalog: ask the owner.
 - Open: theme screenshots for the catalog (none exist for Business/Landing/Magazine/Portfolio).
+- Mayo Default: Edit offers to make an editable copy; Duplicate creates an editable Astro theme from the starter (Default uses Mayo internals; exact copy = Next tasks 16). Duplicating Default needs plugins:manage like other Astro themes.

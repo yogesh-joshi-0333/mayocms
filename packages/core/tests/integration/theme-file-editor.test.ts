@@ -215,7 +215,11 @@ describe('theme file editor', () => {
 
     expect((await call('owner', 'POST', '/api/v1/themes/editable/duplicate', { slug: 'editable-copy', name: 'Again' })).status).toBe(409);
     expect((await call('owner', 'POST', '/api/v1/themes/editable/duplicate', { slug: '../evil', name: 'Evil' })).status).toBe(400);
-    expect((await call('owner', 'POST', '/api/v1/themes/default/duplicate', { slug: 'default-copy', name: 'Copy' })).status).toBe(400);
+    // Mayo Default's copy is the portable starter Astro theme, editable like any uploaded theme.
+    expect((await call('owner', 'POST', '/api/v1/themes/default/duplicate', { slug: 'default-copy', name: 'My default' })).status).toBe(201);
+    const copy = JSON.parse(readFileSync(join(siteDir, 'themes', 'default-copy', 'theme.json'), 'utf8')) as { slug: string; type: string; name: string };
+    expect(copy).toMatchObject({ slug: 'default-copy', type: 'astro', name: 'My default' });
+    expect((await call('owner', 'GET', '/api/v1/themes/default-copy/files')).status).toBe(200);
     expect((await call('owner', 'POST', '/api/v1/themes/not-installed/duplicate', { slug: 'x-copy', name: 'Copy' })).status).toBe(404);
   });
 
