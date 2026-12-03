@@ -26,6 +26,9 @@ import { blocksToHtml, escapeHtml, renderInlineHtml, type TipTapNode } from '../
 import { MediaError, processAndStoreMedia } from '../services/media/media-service.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
 import { getSiteDir } from '../config/paths.js';
+import { createRateLimiter } from '../middleware/rate-limit.js';
+import { canAccessModel, getModel, getRecord, listRecords, WP_RESERVED_SLUGS, type ModelDefinition, type ModelRecord } from '../services/schema/model-service.js';
+import { SchemaError } from '../services/schema/schema-service.js';
 
 function getDbPath(): string {
   const baseDir = getSiteDir();
@@ -1010,6 +1013,86 @@ export function wpJsonRouter(): Router {
 
   mountPostTypeEndpoints('posts', 'post');
   mountPostTypeEndpoints('pages', 'page');
+
+  // Model Builder records, WordPress-shaped (read only). Registered last and never for a core WP name,
+  // so they cannot shadow core routes; slugs that are WP names are refused when a model is created.
+  const toWpRecord = (model: ModelDefinition, r: ModelRecord) => {
+    const slugField = model.fields.find((f) => f.type === 'slug');
+    const titleField = model.fields.find((f) => f.name === 'title') ?? model.fields.find((f) => f.name === 'name');
+    const { id, created_at, updated_at, ...fields } = r;
+    return {
+      id,
+      date: created_at,
+      date_gmt: created_at,
+      modified: updated_at,
+      modified_gmt: updated_at,
+      ...(slugField ? { slug: r[slugField.name] ?? '' } : {}),
+      ...(titleField ? { title: { rendered: escapeHtml(String(r[titleField.name] ?? '')) } } : {}),
+      type: model.slug,
+      fields,
+    };
+  };
+  const modelLimiter = createRateLimiter({ name: 'wp-models', max: getEnvConfig().SEARCH_RATE_LIMIT_MAX, windowMs: 60_000 });
+  /** Loads a model the caller may read; otherwise answers (401/403) or passes on (unknown name). */
+  const readableModel = async (req: Request, res: Response): Promise<ModelDefinition | null | 'next'> => {
+    const slug = String(req.params.model);
+    const model = WP_RESERVED_SLUGS.has(slug) ? null : await getModel(getDatabase(), slug);
+    if (!model) return 'next';
+    if (!canAccessModel(model, req.userSession?.user, 'read')) {
+      if (req.userSession) wpError(res, 403, 'rest_forbidden', 'Sorry, you are not allowed to read these records.');
+      else wpError(res, 401, 'rest_forbidden', 'Sorry, you are not allowed to read these records.');
+      return null;
+    }
+    return model;
+  };
+  const modelRoute =
+    (fn: (req: Request, res: Response, model: ModelDefinition) => Promise<void>) =>
+    (req: Request, res: Response, next: (err?: unknown) => void): void => {
+      void (async () => {
+        const model = await readableModel(req, res);
+        if (model === 'next') return next();
+        if (model) await fn(req, res, model);
+      })().catch((err: unknown) => {
+        if (err instanceof SchemaError && err.httpStatus === 400) wpError(res, 400, 'rest_invalid_param', err.message);
+        else next(err);
+      });
+    };
+  const anonLimit = (req: Request, res: Response, next: () => void) => (req.userSession ? next() : modelLimiter(req, res, next));
+
+  v2.get(
+    '/:model',
+    optionalAuth(),
+    anonLimit,
+    modelRoute(async (req, res, model) => {
+      const perPage = Math.min(Math.max(Number(req.query.per_page ?? 10) || 10, 1), 100);
+      const page = Math.max(Number(req.query.page ?? 1) || 1, 1);
+      const result = await listRecords(getDatabase(), model.slug, {
+        page,
+        limit: perPage,
+        search: typeof req.query.search === 'string' ? req.query.search : undefined,
+        sort: req.query.order === 'asc' ? 'created_at' : '-created_at',
+      });
+      res.setHeader('X-WP-Total', String(result.total));
+      res.setHeader('X-WP-TotalPages', String(Math.ceil(result.total / perPage)));
+      if (!model.publicRead) res.setHeader('Cache-Control', 'private, no-store');
+      res.status(200).json(result.items.map((r) => toWpRecord(model, r)));
+    })
+  );
+
+  v2.get(
+    '/:model/:id',
+    optionalAuth(),
+    anonLimit,
+    modelRoute(async (req, res, model) => {
+      const record = await getRecord(getDatabase(), model.slug, String(req.params.id));
+      if (!record) {
+        wpError(res, 404, 'rest_post_invalid_id', 'Invalid record ID.');
+        return;
+      }
+      if (!model.publicRead) res.setHeader('Cache-Control', 'private, no-store');
+      res.status(200).json(toWpRecord(model, record));
+    })
+  );
 
   router.use('/wp/v2', v2);
   return router;

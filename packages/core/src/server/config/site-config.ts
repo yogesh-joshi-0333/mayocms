@@ -5,7 +5,7 @@
  * Node 26 strips TypeScript types natively, so `.ts` loads without a build step.
  */
 
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import dotenv from 'dotenv';
@@ -46,9 +46,13 @@ export function findSiteFile(dir: string, base: string): string | null {
   return null;
 }
 
-/** Imports a site module (trusted developer code) by absolute path. */
+/**
+ * Imports a site module (trusted developer code) by absolute path. The `?v=<mtime>` query makes an
+ * edited file load fresh in dev hot reload (Node caches ES modules by URL).
+ * shortcut: files the module itself imports stay cached; restart after editing shared helpers.
+ */
 export async function importSiteModule(file: string): Promise<Record<string, unknown>> {
-  return (await import(pathToFileURL(file).href)) as Record<string, unknown>;
+  return (await import(`${pathToFileURL(file).href}?v=${statSync(file, { bigint: true }).mtimeNs}`)) as Record<string, unknown>;
 }
 
 /** Relative paths are relative to the site folder (as in env.ts), not to the current directory. */

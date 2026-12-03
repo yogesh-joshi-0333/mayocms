@@ -49,6 +49,8 @@ export interface ModelDefinition {
   /** Anyone may read records through the REST and theme APIs (no permission needed). */
   publicRead: boolean;
   fields: ModelField[];
+  /** Set for models defined in the site's `models/` folder (code-owned, read-only in the admin): the file's path relative to the site folder. */
+  file?: string;
 }
 
 /** Lowercase letter first, then letters, digits and single underscores; no trailing or double underscore. */
@@ -127,6 +129,24 @@ export const ModelInputSchema = z
     if (new Set(ids).size !== ids.length) ctx.addIssue({ code: 'custom', message: 'Field ids must be unique.', path: ['fields'] });
   });
 export type ModelInput = z.input<typeof ModelInputSchema>;
+
+/** Typed helper for `models/<name>.ts`: `export default defineModel({ slug: 'product', label: 'Products', fields: [...] })`. */
+export function defineModel(model: ModelInput): ModelInput {
+  return model;
+}
+
+/**
+ * Collection names of the WordPress REST API (`/wp-json/wp/v2/<name>`). Model slugs may not use them,
+ * so the WordPress-style model endpoints never shadow a core route.
+ */
+export const WP_RESERVED_SLUGS = new Set(
+  (
+    'post posts page pages media attachment users comments categories tags taxonomies types statuses settings search ' +
+    'blocks block_types block_renderer block_directory revisions autosaves themes plugins menus menu_items menu_locations ' +
+    'navigation sidebars widgets widget_types templates template_parts global_styles font_families font_collections pattern_directory ' +
+    'block_patterns'
+  ).split(' ')
+);
 
 export const tableName = (slug: string) => `m_${slug}`;
 export const joinTableName = (slug: string, field: string) => `m_${slug}__${field}`;
