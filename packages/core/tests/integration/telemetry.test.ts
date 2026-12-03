@@ -212,3 +212,12 @@ describe('M8: opt-in anonymous telemetry', () => {
     }
   });
 });
+
+describe('MAYO_TELEMETRY_URL', () => {
+  it('treats an empty value as the default endpoint instead of failing startup', async () => {
+    const { EnvSchema } = await import('../../src/server/config/env.js');
+    const parsed = EnvSchema.safeParse({ MAYO_TELEMETRY_URL: '' });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) expect(parsed.data.MAYO_TELEMETRY_URL).toBe('https://mayo.devyogesh.com/api/telemetry');
+  });
+});
