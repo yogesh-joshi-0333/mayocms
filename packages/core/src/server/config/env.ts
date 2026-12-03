@@ -12,7 +12,7 @@ import { z } from 'zod';
 import { getSiteDir } from './paths.js';
 import { parseMarketplaceKeys } from '../services/marketplace/package-signing.js';
 
-const EnvSchema = z.object({
+export const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   HOST: z.string().trim().min(1).default('0.0.0.0'),
   PORT: z.coerce.number().int().min(1).max(65535).default(4444),
@@ -53,6 +53,10 @@ const EnvSchema = z.object({
   // "db" when several Mayo servers share one database: rate limits, login challenges, the
   // page-cache version and the background-work lease live in the database. "memory" (default)
   // keeps them in this process, which is faster for a single server.
+  // Opt-in anonymous telemetry (off until an admin opts in). "off" forces it off and hides the toggle.
+  MAYO_TELEMETRY: z.string().trim().default(''),
+  // An empty MAYO_TELEMETRY_URL= line means "use the default", not a startup error.
+  MAYO_TELEMETRY_URL: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? undefined : v), z.string().trim().url().default('https://mayo.devyogesh.com/api/telemetry')),
   MAYO_SHARED_STATE: z.enum(['memory', 'db']).default('memory'),
   LOG_LEVEL: z
     .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])

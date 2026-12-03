@@ -5,6 +5,16 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 ## [Unreleased]
 
 ### Added
+- AI tool registry: one typed set of tools (zod input/output schemas, read or write, required permission) used by MCP, the new `GET /api/v1/ai/tools` / `POST /api/v1/ai/tools/:name`, the CLI (`mayo ai:tool`) and the admin. New write tools `update_site_settings` and `create_model`
+- AI Proposals: write tools called by an AI client (MCP, `X-Mayo-AI: 1`, an application password named "AI …", `mayo ai:tool --ai`) create a proposal with a before/after diff instead of writing. Admin → AI Proposals approves (re-checks the approver's permissions, refuses stale targets, backs up before schema changes, applies in a transaction), rejects with a note or undoes an applied change when the target has not changed since
+- AI policy per site and per role (off, read only, proposals, direct writes for low-risk tools; default proposals) and an audit log of every AI tool call and review, in Admin → AI Policy & Log and `/api/v1/ai/policy`, `/api/v1/ai/audit`
+- Prompt-injection defences: site content reaches an AI only as data (JSON results with an untrusted-data notice; the context, AGENTS.md and system prompt neutralise injection markers, cap sizes and quote site data after the rules); stored content is unchanged
+
+### Changed
+- AI clients (see above) can no longer write through other API endpoints (403 `AI_WRITE_REFUSED`); MCP write tools create proposals unless the AI policy is set to direct
+
+### Fixed
+- The AI site context showed an empty tagline (it read the wrong setting)
 - First-party premium themes for the marketplace in `premium-themes/` (commercial licence, not MIT, not in the npm package): **Studio** (agency/portfolio), **Journal** (magazine/blog), **Launch** (product/SaaS landing with pricing). `npm run themes:pack [-- <slug>…] [--key <pem>]` builds each into an `astro-ssr` ZIP in `premium-themes/dist/`, prints its sha256 and, with a key, its marketplace signature
 - Theme API (`mayocms/theme`): `getTerms(taxonomy, { postId? })`, `getAlternates(postId, origin)`, `ThemePost.blocks` and `ThemePost.featuredImageUrl`, and the block rendering, contrast and font helpers themes need to render stored blocks themselves
 - Astro themes using the generated router now get `<html lang>` (`Astro.locals.mayoLang`), hreflang alternates in `<MayoHead />` and the `Link` / `Content-Language` headers, like the default theme
@@ -22,6 +32,7 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - PostgreSQL and MySQL / MariaDB: new users, posts, terms and media got no WordPress id (`wp_id`), so `/wp-json/wp/v2` could not find them; new migrations backfill existing rows and assign ids on insert (PostgreSQL trigger, MySQL `AUTO_INCREMENT`)
 
 ### Added
+- Opt-in anonymous install telemetry (off by default): checkbox in the setup wizard and Settings → Privacy with the exact JSON preview; weekly from the lease-holding server only; coarse, anonymous data (versions, OS, database, bucketed counts, theme type, feature flags); `MAYO_TELEMETRY=off` forces it off, `MAYO_TELEMETRY_URL` sets the endpoint. See SECURITY.md, "Telemetry"
 - Model Builder computed fields (`type: 'computed'`, `expression`): a small safe expression language (field names, arithmetic, comparisons, `&&`/`||`/`!`, `a ? b : c`, `concat`, `upper`, `lower`, `round`, `min`, `max`, `len`, `coalesce`, `if`), checked when the model is saved (unknown fields, cycles, type errors → 400) and evaluated on every read (REST, WP endpoints, theme API, `ctx.models`, no-code routes, admin); read only and not filterable/sortable; typed in `generate:types`
 - Model `publish` permission (`model:<slug>:publish`, granted to super-admin, admin and editor; added to existing models on the next start) and **Publishable** models with a built-in `draft`/`published` status: only publishers can publish or unpublish, and readers without update permission see published records only on every read surface
 - Full backups on PostgreSQL and MySQL: logical `*.json.gz` backups (every core, Model Builder, no-code route and model table, manifest with dialect, migration count, row counts and sha256) in Tools → Backups, the backup API, the scheduler and `mayo backup` / `backup:restore`; restore works into any engine, checks the counts and runs in one transaction on SQLite and PostgreSQL. The Model Builder's pre-change backup on PostgreSQL/MySQL is now such a full backup (was a JSON copy of the model's own tables)

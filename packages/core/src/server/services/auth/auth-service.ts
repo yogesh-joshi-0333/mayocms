@@ -40,6 +40,8 @@ export interface UserSession {
   sessionId: string;
   user: AuthenticatedUser;
   expiresAt: Date;
+  /** An AI client: `X-Mayo-AI` header or an application password named "AI …". */
+  aiClient?: boolean;
 }
 
 export class AuthError extends Error {

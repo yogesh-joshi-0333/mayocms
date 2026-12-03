@@ -53,6 +53,7 @@ Developers can add `mayo.config.ts`, a `routes.ts` route table, controllers, mid
 - **Several servers:** one Mayo process per site by default. To run several against one database, set `MAYO_SHARED_STATE=db` (see `SECURITY.md`, "Running more than one server").
 - **Email:** configure SMTP (`SMTP_*` in `.env`) for password-reset emails; without it, reset passwords with the CLI (`npm run cli -- user:reset-password`).
 - **Not on npm yet:** run from a clone as shown above.
+- **Telemetry:** off by default. If you opt in (setup wizard or Settings → Privacy), Mayo sends a small anonymous report once a week; `MAYO_TELEMETRY=off` forces it off. What is sent: `SECURITY.md`, "Telemetry".
 - Behind a reverse proxy, set `TRUST_PROXY` (see `packages/core/.env.example` and `SECURITY.md`).
 
 ## Troubleshooting

@@ -6,9 +6,10 @@ interface StepBrandingProps {
   formData: SetupFormData;
   onChange: (patch: Partial<SetupFormData>) => void;
   errors: Record<string, string>;
+  telemetryAvailable?: boolean;
 }
 
-export function StepBranding({ formData, onChange, errors }: StepBrandingProps) {
+export function StepBranding({ formData, onChange, errors, telemetryAvailable }: StepBrandingProps) {
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -156,6 +157,25 @@ export function StepBranding({ formData, onChange, errors }: StepBrandingProps) 
             Primary Button
           </span>
         </div>
+
+        {telemetryAvailable && (
+          <div>
+            <label className="flex items-start gap-2.5 text-sm text-slate-200 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={formData.telemetry}
+                onChange={(e) => onChange({ telemetry: e.target.checked })}
+                aria-describedby="telemetry-help"
+                className="mt-0.5"
+              />
+              Send anonymous usage statistics once a week (optional)
+            </label>
+            <p id="telemetry-help" className="text-xs text-slate-400 mt-1 ml-6">
+              Versions, OS, database type, rough counts and enabled features only. No URLs, emails, names or content.
+              You can see the exact data and turn it off any time in Settings → Privacy.
+            </p>
+          </div>
+        )}
       </div>
     </div>
   );
