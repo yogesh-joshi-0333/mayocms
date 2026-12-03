@@ -1,3 +1,4 @@
+import { resolveDesignLayout } from './services/content/design-layout.js';
 import { renderDesignBlock, type DesignBlockAttrs } from './services/content/design-sanitizer.js';
 import { join } from 'node:path';
 import { getSiteDir } from './config/paths.js';
@@ -91,6 +92,11 @@ export interface ThemePost {
   blocks: TipTapNode[];
   /** True when the post is members-only and the viewer is not signed in: `html` is '' and `fields` is {}. */
   locked: boolean;
+  /**
+   * True when the visual editor's layout (Theme Builder template or this post's own design) is in `html`:
+   * it already contains the title, meta and content the design shows, so skip the theme's own title/meta.
+   */
+  designLayout?: boolean;
 }
 
 export type ThemeComment = PublicCommentDTO;
@@ -135,7 +141,7 @@ function blocksToThemeHtml(blocks: TipTapNode[]): string {
   return parts.join(' ');
 }
 
-async function toThemePost(source: PublicPostDTO, isMember: boolean): Promise<ThemePost> {
+async function toThemePost(source: PublicPostDTO, isMember: boolean, withLayout = false): Promise<ThemePost> {
   const dto = lockForViewer(source, isMember);
   const locked = dto.locked === true;
   const filtered = locked
@@ -148,6 +154,17 @@ async function toThemePost(source: PublicPostDTO, isMember: boolean): Promise<Th
       ? sanitizePluginHtml(filtered)
       : blocksToThemeHtml((Array.isArray(filtered) ? filtered : dto.contentBlocks) as TipTapNode[]);
 
+  // Single-post requests: the visual layout replaces the post's article area.
+  let finalHtml = html;
+  let designLayout = false;
+  if (withLayout && !locked && typeof filtered !== 'string') {
+    const layout = await resolveDesignLayout({ ...dto, contentBlocks: (Array.isArray(filtered) ? filtered : dto.contentBlocks) as Array<Record<string, unknown>> });
+    if (layout) {
+      finalHtml = `${layout.before}${layout.hasContentSlot ? blocksToThemeHtml(layout.contentBlocks as TipTapNode[]) : ''}${layout.after}`;
+      designLayout = true;
+    }
+  }
+
   const post: ThemePost = {
     id: dto.id,
     type: dto.postTypeSlug,
@@ -155,7 +172,8 @@ async function toThemePost(source: PublicPostDTO, isMember: boolean): Promise<Th
     slug: dto.slug,
     url: dto.postTypeSlug === 'page' ? `/${dto.slug}` : `/${dto.postTypeSlug}/${dto.slug}`,
     excerpt: dto.excerpt,
-    html,
+    html: finalHtml,
+    ...(designLayout ? { designLayout: true } : {}),
     publishedAt: dto.publishedAt,
     updatedAt: dto.updatedAt,
     author: dto.authorName,
@@ -209,7 +227,7 @@ export async function getPosts(q?: GetPostsQuery): Promise<ThemePost[]> {
 
 export async function getPost(type: string, slug: string, viewer?: ThemeViewer): Promise<ThemePost | null> {
   const dto = await getPublishedPostBySlug(type, slug);
-  return dto ? toThemePost(dto, await isMemberViewer(viewer)) : null;
+  return dto ? toThemePost(dto, await isMemberViewer(viewer), true) : null;
 }
 
 export async function search(query: string, limit?: number, viewer?: ThemeViewer): Promise<ThemePost[]> {
@@ -267,6 +285,24 @@ export async function getComments(postId: string): Promise<ThemeComment[]> {
 }
 
 export { resolveRoute };
+
+/**
+ * The visual-editor layout for a single post or page (Theme Builder template for its type, or its own
+ * design), as finished, sanitised HTML with the post's content filled in, or null when it has none.
+ * Works with a ThemePost or the route's post (`Astro.props.post`). Locked (members-only) posts: null.
+ */
+export async function getDesignLayout(post: { id: string } & Partial<PublicPostDTO> & { type?: string; blocks?: TipTapNode[]; locked?: boolean }): Promise<string | null> {
+  if (!post || post.locked) return null;
+  const dto = {
+    ...(post as PublicPostDTO),
+    postTypeSlug: post.postTypeSlug ?? post.type ?? 'post',
+    contentBlocks: (post.contentBlocks ?? post.blocks ?? []) as Array<Record<string, unknown>>,
+    authorName: post.authorName ?? (post as { author?: string }).author ?? '',
+  } as PublicPostDTO;
+  const layout = await resolveDesignLayout(dto);
+  if (!layout) return null;
+  return `${layout.before}${layout.hasContentSlot ? blocksToThemeHtml(layout.contentBlocks as TipTapNode[]) : ''}${layout.after}`;
+}
 
 export function renderContent(post: ThemePost): string {
   // Posts built by Mayo (toThemePost) already have cleaned HTML, including visual designs with their

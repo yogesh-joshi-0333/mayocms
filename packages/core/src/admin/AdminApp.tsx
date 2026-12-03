@@ -7,6 +7,7 @@ import type { AdminUser, CustomPostType, SiteBrandingSettings } from './types';
 import type { AccessibleModel } from './views/model-types';
 import { setDialogAccent } from './components/Dialog';
 import { VisualDesignPage } from './views/VisualDesignPage';
+import { ThemeBuilderView } from './views/ThemeBuilderView';
 
 // Signed-in screens load on demand, so the editor and other heavy views don't slow the first load.
 const DashboardView = lazy(() => import('./views/DashboardView').then((m) => ({ default: m.DashboardView })));
@@ -236,6 +237,8 @@ export function AdminApp() {
         <TaxonomiesView taxonomySlug="post_tag" settings={settings} />
       ) : currentPath === '/admin/comments' ? (
         <CommentsView />
+      ) : currentPath === '/admin/theme-builder' ? (
+        <ThemeBuilderView settings={settings} postTypes={postTypes} />
       ) : currentPath === '/admin/customise' ? (
         <CustomiseView settings={settings} onSettingsUpdated={handleSettingsUpdated} />
       ) : currentPath === '/admin/menus' ? (

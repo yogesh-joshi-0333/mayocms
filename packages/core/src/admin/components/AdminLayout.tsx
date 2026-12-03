@@ -34,6 +34,7 @@ import {
   Sparkles,
   ScrollText,
   Bot,
+  LayoutTemplate,
 } from 'lucide-react';
 import type { AdminUser, CustomPostType, SiteBrandingSettings } from '../types';
 import type { AccessibleModel } from '../views/model-types';
@@ -66,6 +67,7 @@ const SYSTEM_NAV_ITEMS: NavItem[] = [
   { path: '/admin/comments', label: 'Comments', icon: MessageSquare, requiredPermission: 'posts:update' },
   { path: '/admin/forms', label: 'Forms', icon: ClipboardList, requiredPermission: 'posts:read' },
   { path: '/admin/themes', label: 'Themes', icon: Paintbrush, requiredPermission: 'settings:manage' },
+  { path: '/admin/theme-builder', label: 'Theme Builder', icon: LayoutTemplate, requiredPermission: 'settings:manage' },
   { path: '/admin/customise', label: 'Customise', icon: SlidersHorizontal, requiredPermission: 'settings:manage' },
   { path: '/admin/menus', label: 'Menus', icon: MenuIcon, requiredPermission: 'settings:manage' },
   { path: '/admin/redirects', label: 'Redirects', icon: ArrowRightLeft, requiredPermission: 'settings:manage' },
@@ -96,6 +98,7 @@ const BREADCRUMB_LABELS: Record<string, string> = {
   '/admin/comments': 'Comments',
   '/admin/forms': 'Form Builder',
   '/admin/themes': 'Themes',
+  '/admin/theme-builder': 'Theme Builder',
   '/admin/customise': 'Customise',
   '/admin/menus': 'Menus',
   '/admin/redirects': 'Redirects',

@@ -27,6 +27,7 @@ const ALLOWED_TAGS = new Set([
   'ul', 'ol', 'li', 'dl', 'dt', 'dd',
   'img', 'picture', 'source',
   'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'caption',
+  'details', 'summary',
 ]);
 const VOID_TAGS = new Set(['br', 'hr', 'img', 'source']);
 
@@ -38,6 +39,7 @@ const TAG_ATTRS: Record<string, ReadonlySet<string>> = {
   td: new Set(['colspan', 'rowspan']),
   th: new Set(['colspan', 'rowspan', 'scope']),
   ol: new Set(['start', 'reversed']),
+  details: new Set(['open']),
 };
 
 function escapeText(text: string): string {

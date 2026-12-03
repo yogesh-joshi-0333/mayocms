@@ -205,6 +205,9 @@ function validateLevel(blocks: unknown[], depth: number, seen: { nodes: number }
       if (!isUnset(attrs.css) && (typeof attrs.css !== 'string' || attrs.css.length > 200_000)) {
         return { valid: false, message: 'Design block "css" must be a string of at most 200,000 characters.' };
       }
+      if (!isUnset(attrs.layout) && attrs.layout !== 'full') {
+        return { valid: false, message: 'Design block "layout" must be "full" or unset.' };
+      }
       if (!isUnset(attrs.project) && (!isRecord(attrs.project) || JSON.stringify(attrs.project).length > 2_000_000)) {
         return { valid: false, message: 'Design block "project" must be an object of at most 2 MB.' };
       }

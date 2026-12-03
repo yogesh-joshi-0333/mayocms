@@ -11,9 +11,11 @@ interface Props {
   page: PublicPostDTO;
   settings: PublicSiteSettings;
   isMembersLocked?: boolean;
+  /** Visual-editor layout (Theme Builder template or this post's own design), from design-layout.ts. */
+  design?: { before: string; after: string; hasContentSlot: boolean; contentBlocks: Array<Record<string, unknown>> } | null;
 }
 
-const { page, settings, isMembersLocked = false } = Astro.props;
+const { page, settings, isMembersLocked = false, design = null } = Astro.props;
 const customFieldEntries = isMembersLocked ? [] : Object.entries(page.customFields ?? {});
 const afterContentHtml = await getSlot('post:after-content', { path: Astro.url.pathname, post: { ...page, locked: isMembersLocked } });
 ---
@@ -24,6 +26,13 @@ const afterContentHtml = await getSlot('post:after-content', { path: Astro.url.p
   type="website"
   image={page.ogImage || page.featuredImageUrl}
 >
+  {design ? (
+    <div class="mayo-designed">
+      <Fragment set:html={design.before} />
+      {design.hasContentSlot && <BlockRenderer blocks={design.contentBlocks} accentColor={settings.primaryColor} />}
+      <Fragment set:html={design.after} />
+    </div>
+  ) : (
   <article class="ap-card" style="padding: 2rem;">
     <header style="margin-bottom: 1.5rem;">
       <h1 style="font-size: 2.2rem; font-weight: 800; color: #0f172a;">{page.title}</h1>
@@ -67,4 +76,5 @@ const afterContentHtml = await getSlot('post:after-content', { path: Astro.url.p
       )
     }
   </article>
+  )}
 </ThemeLayout>
