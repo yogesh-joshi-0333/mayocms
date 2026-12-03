@@ -138,10 +138,17 @@ Run with `npx mayo <command>` in an installed site, or `npm run cli -- <command>
 | `models:sync [--confirm]` | apply `models/*` now; `--confirm` also applies field removals/renames and deletes models whose file is gone (backup first) |
 | `dev [--port <n>]` | `start` with `NODE_ENV=development` (hot reload) |
 | `generate:types` | post-type types in `src/types/mayo-content.d.ts` and model types in `models/mayo-models.d.ts` |
+| `ai:context` | writes `AGENTS.md` (site context for AI tools, see below) into the site folder |
 
 Generators never overwrite without `--force` and only accept names that stay inside their folder. `make:model` without `--table`, `make:theme` and `make:plugin` are unchanged.
 
 **`db:switch`** migrates the target, copies every Mayo table through the Drizzle schemas of both engines, checks the row count of every table and (SQLite) the foreign keys, rebuilds the SQLite search index, and only then rewrites `DATABASE_CLIENT` / `DATABASE_URL` / `DATABASE_PATH` in `.env`. Model Builder data (`mayo_models`, `mayo_model_changes`, every `m_<slug>` table and join table) and no-code routes (`mayo_routes`) are copied too: model tables are created on the target with that engine's model DDL (first without relation fields, then rows, then relation columns and join tables, so relations between models never block the copy), and their row counts are checked the same way. It refuses a target that already has Mayo data unless `--force` (which empties the target first, including its model tables). Stop Mayo before switching and restart it afterwards. The old database is left untouched as a fallback. Not copied: your own tables from `migrations/` (run `mayo db:migrate` on the new database to recreate them) and uploads (they stay in `uploads/`). PostgreSQL and MySQL are still experimental.
+
+### `AGENTS.md` for AI tools
+
+`npx mayo ai:context` writes `AGENTS.md` in the site folder: the generated site context (the same as `GET /api/v1/ai/context?format=markdown`, see extension-api.md §3.3: rules for AI assistants, post types, models, taxonomies, menus, theme and template hierarchy, plugins and permissions, developer and no-code routes, APIs, MCP tools) plus a short "How to work on this site" section (folders, commands, `make:*` generators, checks). Coding assistants that read `AGENTS.md` pick it up automatically.
+
+The first line is a marker comment. While it is there, Mayo refreshes the file by itself after a successful change to models, post types, no-code routes, plugins or themes through the API (and after `make:model`). Mayo never overwrites an `AGENTS.md` without the marker: delete the marker line to keep your own version (`ai:context` then refuses to touch it), and a missing file is not recreated until you run `ai:context` again. The file has no secrets, user emails or content titles, but it describes your site's structure; decide yourself whether to commit it.
 
 ## Databases
 

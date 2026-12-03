@@ -130,7 +130,7 @@ export class PluginError extends Error {
   }
 }
 
-function scanDirectoryForManifests(
+export function scanDirectoryForManifests(
   dir: string,
   isBuiltin: boolean
 ): Array<{ manifest: PluginManifest; directory: string; isBuiltin: boolean }> {

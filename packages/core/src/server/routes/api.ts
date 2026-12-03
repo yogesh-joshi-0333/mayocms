@@ -13,6 +13,7 @@ import { commentsRouter } from './comments.js';
 import { contentDynamicRouter } from './content-dynamic.js';
 import { customizerRouter } from './customizer.js';
 import { mcpRouter } from './mcp.js';
+import { aiRouter, refreshAgentsAfterChange } from './ai.js';
 import { marketplaceRouter } from './marketplace.js';
 import { mediaRouter } from './media.js';
 import { menusRouter } from './menus.js';
@@ -54,6 +55,8 @@ export function apiRouter(): Router {
   router.use('/users', usersRouter());
 
   // Dynamic Schema & Content endpoints (Phase 3)
+  // Keeps a generated site AGENTS.md in step with models, post types, routes, plugins and themes.
+  router.use(['/schema', '/routes', '/plugins', '/themes'], refreshAgentsAfterChange());
   router.use('/schema', schemaRouter());
   router.use('/content', contentDynamicRouter());
   router.use('/models', modelsRouter());
@@ -67,6 +70,7 @@ export function apiRouter(): Router {
   router.use('/webhooks', webhooksRouter());
   router.use('/search', searchRouter());
   router.use('/mcp', mcpRouter());
+  router.use('/ai', aiRouter());
 
   // Media Library endpoints (Phase 4)
   router.use('/media', mediaRouter());

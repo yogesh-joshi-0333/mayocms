@@ -22,6 +22,8 @@ import {
   users,
 } from '../db/schema.js';
 import { requirePermission } from '../middleware/auth.js';
+import { runAccessibilityAudit } from '../services/ai/a11y-audit.js';
+import { canViewWholeSite } from './mcp.js';
 import { checkSystemHealth } from '../services/installer/health-check.js';
 import { importJsonExport, importWxrXml } from '../services/importer/wxr-importer.js';
 import { exportWxrXml } from '../services/importer/wxr-exporter.js';
@@ -64,6 +66,17 @@ export function toolsRouter(): Router {
    * GET /api/v1/tools/dashboard-stats
    * WordPress "At a Glance" widget stats.
    */
+  /**
+   * GET /api/v1/tools/accessibility-audit?page=&limit=
+   * Same analysis as the `accessibility_audit` MCP tool: editors see all published content, authors
+   * and contributors only their own.
+   */
+  router.get('/accessibility-audit', requirePermission('posts:update'), async (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const data = await runAccessibilityAudit(db, { id: req.userSession!.user.id, wholeSite: canViewWholeSite(req) }, req.query);
+    res.json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+  });
+
   router.get('/dashboard-stats', requirePermission('posts:read'), async (_req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
 

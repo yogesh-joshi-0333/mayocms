@@ -11,7 +11,7 @@ import { Router, type Request, type Response } from 'express';
 import { and, desc, eq, or } from 'drizzle-orm';
 import { getDatabase } from '../db/client.js';
 import { execAll, execGet, execRun, execTransaction } from '../db/async-adapter.js';
-import { customPostTypes, mediaAssets, plugins, posts, siteSettings } from '../db/schema.js';
+import { mediaAssets, posts, siteSettings } from '../db/schema.js';
 import { requireAuth } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import { getSiteDir } from '../config/paths.js';
@@ -25,143 +25,23 @@ import {
   runSiteSummary,
   runUnusedMedia,
 } from '../services/ai/mcp-analysis.js';
+import { runAccessibilityAudit } from '../services/ai/a11y-audit.js';
+import { MCP_PROMPTS, MCP_RESOURCES, MCP_TOOLS } from '../services/ai/mcp-catalog.js';
+import { buildSiteContext, systemPromptText } from '../services/ai/site-context.js';
 
 function getDbPath(): string {
   const baseDir = getSiteDir();
   return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
 }
 
-const MCP_TOOLS = [
-  {
-    name: 'list_posts',
-    description: 'List posts or pages in Mayo.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        postType: { type: 'string', default: 'post' },
-        status: { type: 'string', default: 'published' },
-        limit: { type: 'number', default: 20 },
-      },
-    },
-  },
-  {
-    name: 'get_post',
-    description: 'Get a single post or page by ID or slug.',
-    inputSchema: {
-      type: 'object',
-      required: ['idOrSlug'],
-      properties: {
-        postType: { type: 'string', default: 'post' },
-        idOrSlug: { type: 'string' },
-      },
-    },
-  },
-  {
-    name: 'create_post',
-    description: 'Create a new post or page (requires posts:create).',
-    inputSchema: {
-      type: 'object',
-      required: ['title'],
-      properties: {
-        postType: { type: 'string', default: 'post' },
-        title: { type: 'string' },
-        slug: { type: 'string' },
-        excerpt: { type: 'string' },
-        status: { type: 'string', enum: ['draft', 'published', 'scheduled'], default: 'draft' },
-        contentText: { type: 'string' },
-      },
-    },
-  },
-  {
-    name: 'update_post',
-    description: 'Update an existing post or page by ID (requires posts:update).',
-    inputSchema: {
-      type: 'object',
-      required: ['id'],
-      properties: {
-        id: { type: 'string' },
-        title: { type: 'string' },
-        excerpt: { type: 'string' },
-        status: { type: 'string', enum: ['draft', 'published', 'scheduled', 'archived'] },
-      },
-    },
-  },
-  {
-    name: 'list_media',
-    description: 'List uploaded media assets.',
-    inputSchema: {
-      type: 'object',
-      properties: { limit: { type: 'number', default: 20 } },
-    },
-  },
-  {
-    name: 'get_site_settings',
-    description: 'Read public site settings (title, tagline, active theme, colors).',
-    inputSchema: { type: 'object', properties: {} },
-  },
-  {
-    name: 'site_summary',
-    description: 'Read-only site summary (post counts by type/status, languages, plugins, active theme).',
-    inputSchema: { type: 'object', properties: {} },
-  },
-  {
-    name: 'seo_audit',
-    description: 'Read-only SEO audit (missing SEO titles/descriptions, duplicate titles, images missing alt text).',
-    inputSchema: { type: 'object', properties: {} },
-  },
-  {
-    name: 'unused_media',
-    description: 'List uploaded media assets not referenced by any post, custom field, or setting.',
-    inputSchema: { type: 'object', properties: {} },
-  },
-  {
-    name: 'broken_internal_links',
-    description: 'Find internal links in post content pointing to missing or unpublished URLs.',
-    inputSchema: { type: 'object', properties: {} },
-  },
-];
-
-const MCP_RESOURCES = [
-  {
-    uri: 'mayo://context',
-    name: 'Mayo site context',
-    description: 'Site models, routes, active theme, and installed plugins for an AI assistant.',
-    mimeType: 'application/json',
-  },
-] as const;
-
-const MCP_PROMPTS = [
-  {
-    name: 'site_content_brief',
-    description: 'Create a concise brief for content that fits this Mayo site.',
-    arguments: [{ name: 'topic', description: 'The content topic', required: true }],
-  },
-] as const;
-
-async function readSiteContext(): Promise<string> {
-  const { db } = getDatabase(getDbPath());
-  const [settings, models, installedPlugins] = await Promise.all([
-    execAll(db.select({ key: siteSettings.key, value: siteSettings.value }).from(siteSettings)),
-    execAll(db.select({ slug: customPostTypes.slug, singularName: customPostTypes.singularName, pluralName: customPostTypes.pluralName }).from(customPostTypes)),
-    execAll(db.select({ slug: plugins.slug, name: plugins.name, version: plugins.version, isActive: plugins.isActive }).from(plugins)),
-  ]);
-  const values = Object.fromEntries(settings.map(({ key, value }) => [key, value]));
-  return JSON.stringify({
-    site: { title: values.site_title ?? '', tagline: values.tagline ?? '', activeTheme: values.active_theme ?? 'default' },
-    models,
-    routes: ['/api/v1', '/wp-json/wp/v2', '/api/v1/mcp'],
-    plugins: installedPlugins,
-  });
-}
-
-function hasPerm(req: Request, perm: string): boolean {
+export function hasPerm(req: Request, perm: string): boolean {
   const u = req.userSession?.user;
   if (!u) return false;
   return u.roleId === 'super-admin' || u.permissions.includes(perm);
 }
 
 /** Whole-site views (drafts, all media, settings) are for editors and up, not subscribers. */
-function canViewWholeSite(req: Request): boolean {
+export function canViewWholeSite(req: Request): boolean {
   const roleId = req.userSession?.user.roleId ?? '';
   return ['super-admin', 'admin', 'editor'].includes(roleId) || hasPerm(req, 'settings:manage');
 }
@@ -233,7 +113,7 @@ export function mcpRouter(): Router {
       }
       res.status(200).json({
         jsonrpc: '2.0', id: rpcId,
-        result: { contents: [{ uri: 'mayo://context', mimeType: 'application/json', text: await readSiteContext() }] },
+        result: { contents: [{ uri: 'mayo://context', mimeType: 'application/json', text: JSON.stringify(await buildSiteContext(getDatabase(getDbPath()), getSiteDir())) }] },
       });
       return;
     }
@@ -244,6 +124,19 @@ export function mcpRouter(): Router {
     }
 
     if (method === 'prompts/get') {
+      if (params.name === 'mayo_system_prompt') {
+        // Embeds the whole-site context, so the same editor-level access as mayo://context.
+        if (!canViewWholeSite(req)) {
+          res.status(403).json({ jsonrpc: '2.0', id: rpcId, error: { code: -32001, message: 'Forbidden: editor access required.' } });
+          return;
+        }
+        const text = systemPromptText(await buildSiteContext(getDatabase(getDbPath()), getSiteDir()));
+        res.status(200).json({
+          jsonrpc: '2.0', id: rpcId,
+          result: { description: 'Mayo system prompt (rules + site context)', messages: [{ role: 'user', content: { type: 'text', text } }] },
+        });
+        return;
+      }
       if (params.name !== 'site_content_brief') {
         res.status(404).json({ jsonrpc: '2.0', id: rpcId, error: { code: -32003, message: 'Unknown MCP prompt' } });
         return;
@@ -481,6 +374,13 @@ export function mcpRouter(): Router {
             return;
           }
           payload = await runBrokenInternalLinks(db);
+        } else if (toolName === 'accessibility_audit') {
+          const wholeSite = canViewWholeSite(req);
+          if (!wholeSite && !hasPerm(req, 'posts:update')) {
+            res.status(403).json({ jsonrpc: '2.0', id: rpcId, error: { code: -32001, message: 'Forbidden: posts:update required.' } });
+            return;
+          }
+          payload = await runAccessibilityAudit(db, { id: req.userSession!.user.id, wholeSite }, args);
         } else {
           res.status(400).json({
             jsonrpc: '2.0',
