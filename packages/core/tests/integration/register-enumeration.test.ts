@@ -5,8 +5,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
+import { rawQuery } from '../helpers/dialect.js';
 import { createApp } from '../../src/server/app.js';
-import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
+import { closeDatabase } from '../../src/server/db/client.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 import { setMailTransport, type MailMessage } from '../../src/server/services/email/mailer.js';
 
@@ -93,9 +94,7 @@ describe('registration does not reveal which emails or usernames exist', () => {
     await register('carol', 'carol@example.com', 'SquatterPass123!');
     const staleToken = tokenFor('carol@example.com');
     const dayAgo = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
-    getDatabase(process.env.DATABASE_PATH!).sqlite!
-      .prepare('UPDATE users SET created_at = ? WHERE email = ?')
-      .run(dayAgo, 'carol@example.com');
+    await rawQuery('UPDATE users SET created_at = ? WHERE email = ?', [dayAgo, 'carol@example.com']);
 
     expect((await register('carol2', 'carol@example.com', 'RealOwnerPass123!')).status).toBe(201);
     const freshToken = tokenFor('carol@example.com');

@@ -4,6 +4,7 @@
  * for larger multi-instance deployments (`DATABASE_CLIENT=postgres`).
  */
 
+import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import {
   bigint,
@@ -191,7 +192,8 @@ export const pgPosts = pgTable(
 export const pgPostCustomFields = pgTable(
   'post_custom_fields',
   {
-    id: text('id').primaryKey(),
+    // Only PostgreSQL has this column (SQLite and MySQL key on post + field); services never set it.
+    id: text('id').primaryKey().$defaultFn(() => randomUUID()),
     postId: text('post_id')
       .notNull()
       .references(() => pgPosts.id, { onDelete: 'cascade' }),

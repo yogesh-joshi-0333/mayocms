@@ -6,9 +6,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import AdmZip from 'adm-zip';
 import pino from 'pino';
+import { onSqlite } from '../helpers/dialect.js';
 import { createApp } from '../../src/server/app.js';
-import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
-import { sessions } from '../../src/server/db/schema.js';
+import { closeDatabase, getDatabase, schemaFor } from '../../src/server/db/client.js';
+import { execGet } from '../../src/server/db/async-adapter.js';
 import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
 import { publicRouteCache } from '../../src/server/services/cache/route-cache.js';
 import { pluginEngine } from '../../src/server/services/plugins/plugin-engine.js';
@@ -92,8 +93,9 @@ describe('Phase 11: Strict Security & Anti-Hacking Verification Suite', () => {
     const expectedHash = createHash('sha256').update(rawToken).digest('hex');
 
     const { db } = getDatabase(dbPath);
-    const rawMatch = db.select().from(sessions).where(eq(sessions.id, rawToken)).get();
-    const hashMatch = db.select().from(sessions).where(eq(sessions.id, expectedHash)).get();
+    const { sessions } = schemaFor(db);
+    const rawMatch = await execGet(db.select().from(sessions).where(eq(sessions.id, rawToken)));
+    const hashMatch = await execGet(db.select().from(sessions).where(eq(sessions.id, expectedHash)));
 
     expect(rawMatch).toBeUndefined();
     expect(hashMatch).toBeDefined();
@@ -425,7 +427,7 @@ describe('Phase 11: Strict Security & Anti-Hacking Verification Suite', () => {
       }),
     });
     expect(setupRes.status).toBe(403);
-    expect(existsSync(dbPath)).toBe(true);
+    if (onSqlite) expect(existsSync(dbPath)).toBe(true); // the SQLite file; server databases have none
   });
 
   const nodeMajor = Number(process.versions.node.split('.')[0]);

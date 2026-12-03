@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { it, expect, beforeAll, afterAll } from 'vitest';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -9,8 +9,10 @@ import { createApp } from '../../src/server/app.js';
 import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 import { syncPostToFts } from '../../src/server/services/content/search-service.js';
+import { describeSqliteOnly } from '../helpers/dialect.js';
 
-describe('search never indexes or returns members-only posts', () => {
+// SQLite only: checks the FTS5 index table directly (PostgreSQL/MySQL search is covered by their smoke suites).
+describeSqliteOnly('search never indexes or returns members-only posts', () => {
   let tempBaseDir: string;
   let server: Server;
   let baseUrl: string;

@@ -111,13 +111,11 @@ jobs:
           cache: "npm"
       - run: npm ci
       - run: npm run build
-      - name: Run PostgreSQL smoke and Model Builder suites
+      # The whole suite; every test file gets its own database next to DATABASE_URL's (tests/setup/server-database.ts).
+      - name: Run the full test suite on PostgreSQL
         env:
-          DATABASE_CLIENT: postgres
           DATABASE_URL: postgres://mayo:mayo_test_password@127.0.0.1:5432/mayo_test
-          MAYO_EXPERIMENTAL_POSTGRES: "1"
-        # model-builder and no-code-routes create and drop their own database next to DATABASE_URL's.
-        run: npm test --workspace=packages/core -- tests/integration/postgres-smoke.test.ts tests/integration/model-builder.test.ts tests/integration/no-code-routes.test.ts
+        run: npm run test:postgres
 
   mysql:
     runs-on: ubuntu-latest
@@ -140,13 +138,35 @@ jobs:
           cache: "npm"
       - run: npm ci
       - run: npm run build
-      - name: Run MySQL smoke, shared-state, db:switch and model-builder suites
+      - name: Run the full test suite on MySQL
         env:
-          DATABASE_CLIENT: mysql
-          # root: model-builder and no-code-routes create and drop their own database next to this one.
+          # root: every test file creates and drops its own database next to this one.
           DATABASE_URL: mysql://root:mayo_root_password@127.0.0.1:3306/mayo_test
-          MAYO_EXPERIMENTAL_MYSQL: "1"
           # db:switch drops and recreates its own database, so it needs root.
           DATABASE_SWITCH_MYSQL_URL: mysql://root:mayo_root_password@127.0.0.1:3306/mayo_switch
-        # One file at a time: the suites share one database.
-        run: npm test --workspace=packages/core -- --no-file-parallelism tests/integration/mysql-smoke.test.ts tests/integration/shared-state.test.ts tests/integration/db-switch.test.ts tests/integration/model-builder.test.ts tests/integration/no-code-routes.test.ts
+        run: npm run test:mysql
+
+  mariadb:
+    runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: mayo_root_password
+          MARIADB_DATABASE: mayo_test
+        ports:
+          - 3306:3306
+        options: --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+          cache: "npm"
+      - run: npm ci
+      - run: npm run build
+      - name: Run the full test suite on MariaDB
+        env:
+          DATABASE_URL: mariadb://root:mayo_root_password@127.0.0.1:3306/mayo_test
+          DATABASE_SWITCH_MYSQL_URL: mariadb://root:mayo_root_password@127.0.0.1:3306/mayo_switch
+        run: npm run test:mysql

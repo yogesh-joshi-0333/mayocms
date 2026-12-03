@@ -6,6 +6,8 @@ export default defineConfig({
   test: {
     testTimeout: 30_000,
     hookTimeout: 60_000,
+    // Gives each test file / app its own PostgreSQL or MySQL database under test:postgres / test:mysql.
+    setupFiles: ['tests/setup/server-database.ts'],
     coverage: {
       include: ['src/server/**/*.ts'],
       reporter: ['text-summary', 'text'],

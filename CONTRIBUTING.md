@@ -17,15 +17,18 @@ npm run dev
 ```bash
 npm run typecheck
 npm test
+# the same suite on PostgreSQL or MySQL / MariaDB (DATABASE_URL = a server whose user can CREATE DATABASE):
+DATABASE_URL=postgres://user:pass@127.0.0.1:5432/mayo_test npm run test:postgres
+DATABASE_URL=mysql://user:pass@127.0.0.1:3306/mayo_test npm run test:mysql
 ```
 
 Before merging a pull request, run the full CI check list locally:
 
 ```bash
 npm run ci:local
-# add the PostgreSQL suite with an empty PostgreSQL database:
+# add the full suite on PostgreSQL and/or MySQL / MariaDB (the users need CREATE DATABASE: every test file
+# gets its own database next to the URL's; add DATABASE_SWITCH_MYSQL_URL for the db:switch round trip, it drops and recreates that database):
 CI_POSTGRES_URL=postgres://user:pass@127.0.0.1:5432/mayo_test npm run ci:local
-# and/or the MySQL suites (the user needs CREATE DATABASE; add DATABASE_SWITCH_MYSQL_URL for the db:switch round trip; it drops and recreates that database):
 CI_MYSQL_URL=mysql://user:pass@127.0.0.1:3306/mayo_test npm run ci:local
 # and/or the Playwright browser tests:
 CI_E2E=1 npm run ci:local

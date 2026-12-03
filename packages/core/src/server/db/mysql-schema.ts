@@ -56,7 +56,7 @@ export const myUsers = mysqlTable(
   'users',
   {
     id: id('id').primaryKey(),
-    wpId: int('wp_id'),
+    wpId: int('wp_id').autoincrement(), // mysql-migrations/0001
     username: str('username').notNull().unique(),
     email: str('email').notNull().unique(),
     passwordHash: longtext('password_hash').notNull(),
@@ -135,7 +135,7 @@ export const myMediaAssets = mysqlTable(
   'media_assets',
   {
     id: id('id').primaryKey(),
-    wpId: int('wp_id'),
+    wpId: int('wp_id').autoincrement(), // mysql-migrations/0001
     fileName: longtext('file_name').notNull(),
     originalName: longtext('original_name').notNull(),
     mimeType: str('mime_type').notNull(),
@@ -156,7 +156,7 @@ export const myPosts = mysqlTable(
   'posts',
   {
     id: id('id').primaryKey(),
-    wpId: int('wp_id'),
+    wpId: int('wp_id').autoincrement(), // mysql-migrations/0001
     postTypeSlug: str('post_type_slug')
       .notNull()
       .references(() => myCustomPostTypes.slug, { onDelete: 'cascade' }),
@@ -269,7 +269,7 @@ export const myTerms = mysqlTable(
   'terms',
   {
     id: id('id').primaryKey(),
-    wpId: int('wp_id'),
+    wpId: int('wp_id').autoincrement(), // mysql-migrations/0001
     taxonomySlug: str('taxonomy_slug')
       .notNull()
       .references(() => myTaxonomies.slug, { onDelete: 'cascade' }),

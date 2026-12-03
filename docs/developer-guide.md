@@ -162,6 +162,8 @@ MySQL / MariaDB notes:
 - MySQL commits schema changes immediately, so a failed migration (Mayo's or yours from `migrations/`) is not fully rolled back; restore from a database backup if that happens.
 - Write your own `migrations/*.sql` for the engine you use; a file may contain several statements.
 
+Testing on every engine: `npm test` runs the whole suite on SQLite; `npm run test:postgres` and `npm run test:mysql` run the same suite on PostgreSQL and on MySQL / MariaDB. Set `DATABASE_URL` to the server (defaults: the CI services, `postgres://mayo:mayo_test_password@127.0.0.1:5432/mayo_test` and `mysql://root:mayo_root_password@127.0.0.1:3306/mayo_test`; `mariadb://` works too). Its user needs CREATE DATABASE and DROP DATABASE: `tests/setup/server-database.ts` gives every test file, and every `createApp()` on a new site folder, its own empty `fs_*` database next to `DATABASE_URL`'s and drops them afterwards. Tests of SQLite-only internals (FTS5 rows, SQLite file backups) use `itSqliteOnly` / `describeSqliteOnly` from `tests/helpers/dialect.ts` with a one-line reason; for raw SQL in tests use `rawQuery()` from the same file, which works on all three engines. CI runs the full suite on PostgreSQL 16, MySQL 8.0 and MariaDB 11.4.
+
 ## 4. Models (Model Builder)
 
 A model is a real table (`m_<slug>`) with typed columns, made in **Admin → Models** (`/admin/models`, needs `schema:manage`), by `POST /api/v1/schema/models`, or by `mayo make:model <slug> --table`. Records are edited under **Data → <Model>** in the admin sidebar (`/admin/data/<slug>`), through `/api/v1/models/<slug>` (extension-api.md §3.1), and read by themes and controllers.
