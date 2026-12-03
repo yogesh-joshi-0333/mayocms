@@ -1,7 +1,7 @@
 /**
  * @module routes/ai.ts
- * @description AI endpoints (/api/v1/ai): the generated site context, the same data as the
- * `mayo://context` MCP resource. Editor-level access, like the resource.
+ * @description AI endpoints (/api/v1/ai): the generated site context (same data as the `mayo://context`
+ * MCP resource, editor-level access) and the AI tool registry (`/tools`, `/tools/:name`).
  */
 
 import { join } from 'node:path';
@@ -10,7 +10,19 @@ import { getDatabase } from '../db/client.js';
 import { getSiteDir } from '../config/paths.js';
 import { requireAuth } from '../middleware/auth.js';
 import { buildSiteContext, scheduleAgentsRefresh, siteContextMarkdown } from '../services/ai/site-context.js';
-import { canViewWholeSite } from './mcp.js';
+import { describeTool, listTools, runTool, ToolError } from '../services/ai/tool-registry.js';
+import '../services/ai/builtin-tools.js';
+import { canViewWholeSite, toolContext } from './mcp.js';
+
+const meta = () => ({ timestamp: new Date().toISOString(), version: '1.0.0' });
+
+export function sendError(res: Response, err: unknown): void {
+  if (err instanceof ToolError) {
+    res.status(err.httpStatus).json({ success: false, error: { code: err.code, message: err.message, httpStatus: err.httpStatus }, meta: meta() });
+    return;
+  }
+  throw err;
+}
 
 const dbPath = () => process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db');
 
@@ -33,6 +45,21 @@ export function aiRouter(): Router {
       return;
     }
     res.json({ success: true, data: ctx, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+  });
+
+  /** GET /api/v1/ai/tools: every tool with its schemas, kind and required permission. */
+  router.get('/tools', requireAuth(), (_req: Request, res: Response) => {
+    res.json({ success: true, data: { items: listTools().map(describeTool) }, meta: meta() });
+  });
+
+  /** POST /api/v1/ai/tools/:name with the tool input as the JSON body. */
+  router.post('/tools/:name', requireAuth(), async (req: Request, res: Response) => {
+    try {
+      const data = await runTool(toolContext(req, 'rest'), String(req.params.name), req.body ?? {});
+      res.json({ success: true, data, meta: meta() });
+    } catch (err) {
+      sendError(res, err);
+    }
   });
 
   return router;
