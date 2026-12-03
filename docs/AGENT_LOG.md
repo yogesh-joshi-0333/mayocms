@@ -1307,3 +1307,24 @@ PRs #22 and #24–#31 were merged overnight while the planned reviews were cut o
 - Output schemas are documentation (JSON Schema in the listing); results are not validated against them at runtime.
 - No rate limit specific to AI tool calls; no admin e2e/axe test of the two new screens.
 - `main` gained the telemetry PR after this branch was created; merge main before the PR.
+
+## 2026-12-03 — branch `feat/ai-assistant` (AI7 admin AI assistant + `mayo ai`, bring your own key)
+
+### What was done
+- `services/ai/secret-box.ts`: AES-256-GCM (`v1:iv:tag:data`, base64url), key = HKDF-SHA256 of `MAYO_SECRET_KEY` (≥ 32 chars, read from the site `.env`; not in `EnvSchema` on purpose, because `ConfigError` prints bad values). Missing/short secret → 503 `SECRET_KEY_MISSING` with instructions, never echoing the value. No existing server secret was available to reuse.
+- `services/ai/assistant-config.ts`: settings in `mayo_ai_settings` (`name = 'assistant'`): provider `openai` (any OpenAI-compatible chat completions, configurable base URL, key optional for local servers) or `anthropic` (Messages API), model, limits, encrypted key + last 4. `GET/PUT /api/v1/ai/assistant/settings` (`settings:manage`). Startup (`app.ts`) logs an error when a key is stored but `MAYO_SECRET_KEY` is missing.
+- `services/ai/assistant.ts` `runAssistant`: editor-level only, policy `off` refuses, per-user rate limit through shared state (`rl:ai-assistant`), system = assistant rules + `mayo_system_prompt`, tools = registry (read tools only under `read`), plain `fetch` with `AbortSignal.timeout`, server-side loop via `invokeTool` (`ai: true`, `via: 'assistant'`), tool results with the untrusted notice, stop at `maxSteps`, provider errors 502 with the key masked, timeout 504. `setAssistantFetchForTests` swaps the HTTP call. `POST /api/v1/ai/assistant/chat`; AI-flagged callers are refused by the existing `AI_WRITE_REFUSED` guard.
+- CLI `mayo ai "<prompt>" [--user] [--json]` (shares the user lookup with `ai:tool`).
+- Admin: `/admin/ai/assistant` (AiAssistantView: chat log `role="log"`, loading state, tools used, proposal links; nav for `posts:publish`) and an Assistant card in AI Policy & Log (write-only key field, remove option, limits, MAYO_SECRET_KEY warning); audit filter gains `assistant`.
+- Docs: extension-api §3 table + §3.5, developer-guide CLI table, SECURITY.md "AI assistant keys", `.env.example` `MAYO_SECRET_KEY`, CHANGELOG, master plan AI7 ✅.
+
+### Verified by
+- New `tests/integration/ai-assistant.test.ts` (no network, fetch mocked): secret box round trip/fresh IV/tamper/wrong secret/missing and short secret; settings permissions, URL validation, key never in API responses, DB row, context, AGENTS.md or logs (pino at trace captured); 503 without the secret; OpenAI-format and Anthropic-format tool call → result → answer round trips (URLs, auth headers, system prompt, tools, tool result shape and notice); default policy makes a proposal and writes nothing; read-only policy hides and refuses write tools, `off` refuses chat; injected post content that makes the model try to publish only yields a proposal; step limit, provider 401 with the key masked, per-user rate limit 429; contributor 403, anonymous 401, empty messages 400, AI app password refused; CLI text and `--json`, contributor refused. 9 tests pass.
+- `rm -rf packages/core/dist && npm run build`, `npm run lint` (0 errors, 8 old warnings), `npm run typecheck` (0). `ai-tools` and `ai-proposals` tests still pass. Full suite not run (owner's instruction).
+
+### Open
+- No streaming; one request per turn. History lives in the browser only (lost on reload).
+- The two admin screens were not opened in a browser or scanned with axe.
+- The startup warning for a stored key without `MAYO_SECRET_KEY` has no automated test.
+- No key rotation command (changing `MAYO_SECRET_KEY` means entering the API key again). No per-site cost/token accounting.
+- Chat is limited to editor level (`canViewWholeSite`) instead of a new `ai:use` permission (would need a seeded permission).

@@ -139,6 +139,7 @@ Run with `npx mayo <command>` in an installed site, or `npm run cli -- <command>
 | `dev [--port <n>]` | `start` with `NODE_ENV=development` (hot reload) |
 | `generate:types` | post-type types in `src/types/mayo-content.d.ts` and model types in `models/mayo-models.d.ts` |
 | `ai:context` | writes `AGENTS.md` (site context for AI tools, see below) into the site folder |
+| `ai "<prompt>" [--user <login>] [--json]` | asks the built-in AI assistant (provider, model and key from Admin → AI Policy & Log → Assistant; the key is read from the database and decrypted with `MAYO_SECRET_KEY`), as `--user` (default: the first super admin; editor level needed). Prints the answer and any proposal ids; `--json` prints `{ answer, steps, proposals, stoppedAtLimit }`. Tools run on the server under the AI policy (extension-api.md §3.5) |
 | `ai:tool` | lists the AI tools (name, kind, permission, description) |
 | `ai:tool <name> [--json '{…}'] [--user <login>] [--ai]` | runs one AI tool and prints the JSON result; as `--user` (default: the first super admin), with that user's permissions. `--ai` runs it as an AI client: the AI policy applies and write tools create a proposal (extension-api.md §3.4) |
 

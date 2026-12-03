@@ -49,6 +49,15 @@ To run several Mayo processes against one database (PostgreSQL or MySQL usually;
 - Sessions are always in the database, so a visitor stays signed in whichever server answers.
 - Not shared: files. Uploads, themes and plugins live in the site folder, so give every server the same site folder (shared disk) or use `STORAGE_PROVIDER=s3` for media. Plugins run inside each server process, so activating or deactivating a plugin takes effect on the other servers after they restart. The active theme is read from the database, so theme switches apply everywhere.
 
+## AI assistant keys (bring your own key)
+
+The built-in AI assistant (Admin → AI Assistant, `mayo ai`) calls the provider an admin configures (an OpenAI-compatible endpoint or the Anthropic Messages API) with that admin's API key.
+
+- **At rest:** the key is encrypted with AES-256-GCM (random 12-byte IV per save, authentication tag checked on read) in the `mayo_ai_settings` table. The encryption key is derived with HKDF-SHA256 from `MAYO_SECRET_KEY` in the site `.env` (at least 32 characters), which is not in the database, so a database file or backup alone does not reveal the API key. Without `MAYO_SECRET_KEY` a key cannot be saved (503 with instructions), and if a key is stored but the secret is missing Mayo logs an error at startup. Changing `MAYO_SECRET_KEY` makes the stored key unreadable: enter it again.
+- **Never sent out:** the API never returns the key (only its last 4 characters); it is not logged, not in error messages (provider errors have the key masked), not in `AGENTS.md`, the AI context or telemetry. Only the server sends it, to the configured base URL.
+- **Who:** only `settings:manage` can change the settings; editors and up (and super admins) can chat. AI-flagged callers (MCP, AI application passwords) cannot use the chat endpoint. The tools the model calls run on the server with the chatting user's permissions, under the AI policy (proposals by default) and the audit log; limits per turn (tool steps, tokens, timeout) and a per-user rate limit apply.
+- **Base URL:** an admin can point it at any http(s) URL, including a local model server; the server will make requests there.
+
 ## Telemetry (opt-in, anonymous)
 
 Mayo sends **nothing** unless an admin opts in: the checkbox in the setup wizard (unchecked by default) or **Settings → Privacy**, which also has **Show exactly what is sent** (the exact JSON).
