@@ -5,6 +5,11 @@
  */
 
 import { Router, type Request, type Response } from 'express';
+import { eq } from 'drizzle-orm';
+import { join } from 'node:path';
+import { getSiteDir } from '../config/paths.js';
+import { execGet } from '../db/async-adapter.js';
+import { getDatabase, schemaFor } from '../db/client.js';
 import { requirePermission } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import {
@@ -82,7 +87,17 @@ export function designRouter(): Router {
     const type = String(req.params.postType);
     if (!POST_TYPE.test(type)) return fail(res, 400, 'INVALID_POST_TYPE', 'Invalid post type.');
     const id = typeof req.query.id === 'string' ? req.query.id : '';
-    let post: PublicPostDTO | null = id ? await getPostForPreview(id) : null;
+    let post: PublicPostDTO | null = null;
+    if (id) {
+      // Same rule as the content APIs: editors and up preview any post; others only published posts
+      // or their own (no peeking at other people's drafts through the preview).
+      const user = req.userSession!.user;
+      const editorLevel = ['super-admin', 'admin', 'editor'].includes(user.roleId);
+      const { db } = getDatabase(process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db'));
+      const { posts } = schemaFor(db);
+      const row = await execGet(db.select({ authorId: posts.authorId, status: posts.status }).from(posts).where(eq(posts.id, id)));
+      if (row && (editorLevel || row.status === 'published' || row.authorId === user.id)) post = await getPostForPreview(id);
+    }
     if (post && post.postTypeSlug !== type) post = null;
     if (!post) post = (await getPublishedPosts(type, 1))[0] ?? null;
     const used = post ?? SAMPLE_POST(type);

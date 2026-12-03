@@ -142,4 +142,15 @@ describe('visual design layouts (Theme Builder)', () => {
     for (const key of ['_header', '_footer', '_archive']) expect((await put(key, '', false)).status).toBe(200);
     expect(await page('/')).not.toContain('HDR-DESIGN');
   });
+
+  it("the editor preview never shows another user's draft to an author", async () => {
+    const draft = await call('owner', 'POST', '/api/v1/content/post', { title: 'OWNER-SECRET-DRAFT', slug: 'owner-draft', status: 'draft', contentBlocks: [] });
+    expect(draft.status).toBe(201);
+    const id = draft.json?.data.post.id as string;
+    const asWriter = await call('writer', 'GET', `/api/v1/design/preview/post?id=${id}`);
+    expect(asWriter.status).toBe(200);
+    expect(JSON.stringify(asWriter.json)).not.toContain('OWNER-SECRET-DRAFT');
+    const asOwner = await call('owner', 'GET', `/api/v1/design/preview/post?id=${id}`);
+    expect(JSON.stringify(asOwner.json)).toContain('OWNER-SECRET-DRAFT');
+  });
 });
