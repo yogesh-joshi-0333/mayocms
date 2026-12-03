@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { BetaNotice } from '../BetaNotice';
 import { ArrowLeft, ArrowRight, CheckCircle2, Loader2, Rocket } from 'lucide-react';
 import { StepHealth } from './StepHealth';
 import { StepDatabase } from './StepDatabase';
@@ -249,6 +250,10 @@ export function SetupWizard() {
               <p className="text-xs text-slate-400">Step {step} of {STEPS.length}</p>
             </div>
           </div>
+        </div>
+
+        <div className="px-6 pt-4">
+          <BetaNotice />
         </div>
 
         {/* Stepper */}

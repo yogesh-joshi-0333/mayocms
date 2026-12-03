@@ -103,6 +103,23 @@ describe('theme file editor', () => {
     expect((await call('owner', 'PUT', '/api/v1/themes/editable/files/content', { path: 'assets/extra.css', content: 'a{}' })).status).toBe(200);
   });
 
+  it('lists older versions of a file and restores one (as a new, backed-up save)', async () => {
+    const list = await call('owner', 'GET', '/api/v1/themes/editable/files/backups?path=index.html');
+    expect(list.status).toBe(200);
+    const items = list.json?.data.items as Array<{ id: string; wasNew: boolean }>;
+    expect(items.length).toBeGreaterThan(0);
+    const restore = await call('owner', 'POST', '/api/v1/themes/editable/files/restore', { path: 'index.html', backup: items[0]!.id });
+    expect(restore.status).toBe(200);
+    expect(readFileSync(join(siteDir, 'themes', 'editable', 'index.html'), 'utf8')).toContain('ORIGINAL');
+    // The restore was itself backed up, so the edited version can come back too.
+    const after = (await call('owner', 'GET', '/api/v1/themes/editable/files/backups?path=index.html')).json?.data.items as unknown[];
+    expect(after.length).toBe(items.length + 1);
+
+    // Only listed backup ids are accepted: no paths.
+    expect((await call('owner', 'POST', '/api/v1/themes/editable/files/restore', { path: 'index.html', backup: '../../data/mayo.db' })).status).toBe(404);
+    expect((await call('admin', 'GET', '/api/v1/themes/editable/files/backups?path=index.html')).status).toBe(403);
+  });
+
   it('refuses everyone but super-admins', async () => {
     expect((await call('admin', 'GET', '/api/v1/themes/editable/files')).status).toBe(403);
     expect((await call('admin', 'PUT', '/api/v1/themes/editable/files/content', { path: 'index.html', content: 'x' })).status).toBe(403);
@@ -154,6 +171,35 @@ describe('theme file editor', () => {
     const items = (Array.isArray(list.json?.data) ? list.json?.data : list.json?.data.items) as Array<{ slug: string; needsBuild?: boolean }>;
     expect(items.find((t) => t.slug === 'astro-edit')?.needsBuild).toBe(true);
     expect(items.find((t) => t.slug === 'editable')?.needsBuild).toBeUndefined();
+  });
+
+  it('warns on upload when a theme cannot show posts and pages, and refuses an HTML theme without index.html', async () => {
+    const upload = async (files: Record<string, string>) => {
+      const zip = new AdmZip();
+      for (const [name, body] of Object.entries(files)) zip.addFile(name, Buffer.from(body));
+      const form = new FormData();
+      form.append('file', new Blob([new Uint8Array(zip.toBuffer())], { type: 'application/zip' }), 't.zip');
+      const res = await fetch(`${baseUrl}/api/v1/themes/upload`, { method: 'POST', headers: { Cookie: cookies.owner!, Origin: baseUrl }, body: form });
+      return { status: res.status, json: (await res.json()) as { data?: { theme?: { warnings?: string[] } }; error?: { code: string } } };
+    };
+
+    // A plain HTML page that was not made for Mayo: installed, with warnings.
+    const plain = await upload({ 'theme.json': JSON.stringify({ slug: 'plain-html', name: 'Plain', version: '1.0.0' }), 'index.html': '<html><body><h1>Static</h1></body></html>' });
+    expect(plain.status).toBe(201);
+    const warnings = plain.json.data?.theme?.warnings ?? [];
+    expect(warnings.some((w) => w.includes('{{content}}'))).toBe(true);
+    expect(warnings.some((w) => w.includes('{{navigation}}'))).toBe(true);
+
+    // A Mayo-ready HTML theme gets no content warnings.
+    const ready = await upload({ 'theme.json': JSON.stringify({ slug: 'ready-html', name: 'Ready', version: '1.0.0' }), 'index.html': '<nav>{{navigation}}</nav><main>{{content}}</main>', 'post.html': '{{navigation}}{{content}}' });
+    expect(ready.status).toBe(201);
+    expect(ready.json.data?.theme?.warnings).toBeUndefined();
+
+    // No index.html: refused, nothing left behind.
+    const broken = await upload({ 'theme.json': JSON.stringify({ slug: 'no-index', name: 'No index', version: '1.0.0' }), 'about.html': '<p>x</p>' });
+    expect(broken.status).toBe(400);
+    expect(broken.json.error?.code).toBe('INVALID_THEME_PACKAGE');
+    expect(existsSync(join(siteDir, 'themes', 'no-index'))).toBe(false);
   });
 
   it('is turned off by MAYO_DISABLE_FILE_EDIT=1', async () => {

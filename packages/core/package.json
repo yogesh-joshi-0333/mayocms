@@ -42,7 +42,6 @@
   "files": [
     "dist",
     "themes/default",
-    "themes/mac",
     "README.md",
     "LICENSE"
   ],

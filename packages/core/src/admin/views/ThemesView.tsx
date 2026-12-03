@@ -58,6 +58,7 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
   const [buildingSlug, setBuildingSlug] = useState<string | null>(null);
   const [buildError, setBuildError] = useState<{ slug: string; message: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [uploadWarnings, setUploadWarnings] = useState<{ name: string; items: string[] } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -102,6 +103,7 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
 
     setUploading(true);
     setError(null);
+    setUploadWarnings(null);
     try {
       const form = new FormData();
       form.append('file', file);
@@ -111,11 +113,14 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
       });
       const json = (await res.json()) as {
         success: boolean;
+        data?: { theme?: { name: string; warnings?: string[] } };
         error?: { message: string };
       };
       if (!res.ok || !json.success) {
         throw new Error(json.error?.message ?? 'Theme upload failed.');
       }
+      const uploaded = json.data?.theme;
+      if (uploaded?.warnings?.length) setUploadWarnings({ name: uploaded.name, items: uploaded.warnings });
       await loadThemes();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to upload theme ZIP.');
@@ -275,6 +280,25 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
           <pre className="max-h-48 overflow-auto text-xs bg-slate-950/80 p-3 rounded border border-red-500/30 whitespace-pre-wrap">
             {buildError.message}
           </pre>
+        </div>
+      )}
+
+      {uploadWarnings && (
+        <div role="status" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-slate-100">
+          <div className="flex items-start justify-between gap-3">
+            <p className="font-semibold">
+              "{uploadWarnings.name}" was installed, but it may not show your content correctly:
+            </p>
+            <button type="button" onClick={() => setUploadWarnings(null)} className="text-xs text-slate-400 hover:text-slate-100">
+              Dismiss
+            </button>
+          </div>
+          <ul className="mt-2 list-disc pl-5 space-y-1 text-xs">
+            {uploadWarnings.items.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+          <p className="mt-2 text-xs text-slate-400">Fix it with Edit files, or see the theme docs.</p>
         </div>
       )}
 

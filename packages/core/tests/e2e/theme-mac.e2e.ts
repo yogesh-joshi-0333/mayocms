@@ -1,9 +1,9 @@
-import { existsSync, mkdirSync, symlinkSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, symlinkSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { test, expect, request, type APIRequestContext } from '@playwright/test';
 
-// The free MAC theme ships inside the mayocms package (themes/mac): it is listed in the theme API
-// without an upload, builds on activation, and renders home, a post, a page and 404.
+// The free MAC theme (free-themes/mac in the repo, offered as a source ZIP in the marketplace) installs
+// into the site's themes folder like an upload, builds on activation, and renders home, a post, a page and 404.
 
 let api: APIRequestContext;
 
@@ -30,9 +30,11 @@ test.beforeAll(async () => {
   await ok(await api.post('/api/v1/content/post', { data: { title: 'MAC test post', slug: 'mac-test-post', excerpt: 'A post.', status: 'published', contentBlocks: [text('MAC-POST-BODY')] } }), 'post');
   await ok(await api.post('/api/v1/content/page', { data: { title: 'MAC test page', slug: 'mac-test-page', status: 'published', contentBlocks: [text('MAC-PAGE-BODY'), { type: 'columns', attrs: { columns: 2, items: ['One', 'Two'] } }] } }), 'page');
 
-  const list = (await ok(await api.get('/api/v1/themes'), 'list themes')) as { data: Array<{ slug: string; bundled?: boolean }> | { items: Array<{ slug: string; bundled?: boolean }> } };
+  // Install the theme source into the site's themes folder (what a marketplace install of the source ZIP does).
+  cpSync(resolve(import.meta.dirname, '..', '..', '..', '..', 'free-themes', 'mac'), join(dirname(process.env.MAYO_E2E_STATE!), 'themes', 'mac'), { recursive: true });
+  const list = (await ok(await api.get('/api/v1/themes'), 'list themes')) as { data: Array<{ slug: string; type?: string }> | { items: Array<{ slug: string; type?: string }> } };
   const items = Array.isArray(list.data) ? list.data : list.data.items;
-  expect(items.find((t) => t.slug === 'mac')?.bundled).toBe(true);
+  expect(items.find((t) => t.slug === 'mac')?.type).toBe('astro');
   await ok(await api.post('/api/v1/themes/mac/activate', { data: {} }), 'activate mac');
 });
 

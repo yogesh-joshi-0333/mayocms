@@ -213,3 +213,50 @@ export async function saveThemeFile(
 
   return { path: relPath, size: Buffer.byteLength(content, 'utf8'), backup, needsBuild, security };
 }
+
+export interface ThemeFileBackup {
+  id: string;
+  createdAt: string;
+  /** The file did not exist before that save (restoring deletes nothing; it is listed for history only). */
+  wasNew: boolean;
+}
+
+function backupDirFor(slug: string, baseDir: string): string {
+  return join(baseDir, 'data', 'theme-edits', slug);
+}
+
+/** Backups of one file, newest first. */
+export function listThemeFileBackups(slug: string, relPath: string, baseDir: string = getSiteDir()): ThemeFileBackup[] {
+  assertEnabled();
+  const { dir } = editableThemeDir(slug, baseDir);
+  resolveInside(dir, relPath, false); // validates the path
+  const suffix = `__${relPath.replace(/[\/]+/g, '__')}`;
+  const folder = backupDirFor(slug, baseDir);
+  if (!existsSync(folder)) return [];
+  return readdirSync(folder)
+    .filter((name) => name.endsWith(suffix) || name.endsWith(`${suffix}.new`))
+    .map((name) => {
+      const stamp = name.slice(0, name.indexOf('__'));
+      // 2026-12-03T17-23-19-911Z -> 2026-12-03T17:23:19.911Z
+      const createdAt = stamp.replace(/^(\d{4}-\d{2}-\d{2}T\d{2})-(\d{2})-(\d{2})-(\d{3})Z$/, '$1:$2:$3.$4Z');
+      return { id: name, createdAt, wasNew: name.endsWith('.new') };
+    })
+    .sort((a, b) => b.id.localeCompare(a.id));
+}
+
+/** Puts a backup's content back through saveThemeFile (so it is backed up and security-scanned again). */
+export async function restoreThemeFileBackup(
+  db: MayoDB,
+  slug: string,
+  relPath: string,
+  backupId: string,
+  baseDir: string = getSiteDir()
+): Promise<SaveThemeFileResult> {
+  assertEnabled();
+  const backups = listThemeFileBackups(slug, relPath, baseDir);
+  const match = backups.find((b) => b.id === backupId);
+  if (!match) throw new ThemeError('BACKUP_NOT_FOUND', 'That backup does not exist for this file.', 404);
+  if (match.wasNew) throw new ThemeError('BACKUP_EMPTY', 'The file did not exist before that save; there is no older content to restore.', 400);
+  const content = readFileSync(join(backupDirFor(slug, baseDir), match.id), 'utf8');
+  return saveThemeFile(db, slug, relPath, content, baseDir);
+}

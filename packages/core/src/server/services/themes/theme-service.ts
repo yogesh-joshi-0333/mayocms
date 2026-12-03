@@ -64,6 +64,36 @@ export interface InstalledTheme {
   bundled?: boolean;
   /** Astro theme whose files were edited since its last successful build. */
   needsBuild?: boolean;
+  /** Upload result only: why posts or pages may not show as expected (not errors). */
+  warnings?: string[];
+}
+
+/**
+ * Checks an uploaded theme for what Mayo needs to show posts and pages, so a theme that was not
+ * built for Mayo is reported on upload instead of silently showing no content.
+ */
+export function themeCompatibilityWarnings(dir: string, type: string): string[] {
+  const warnings: string[] = [];
+  if (type === 'template') {
+    const htmlFiles = ['index.html', 'post.html', 'archive.html'].filter((f) => existsSync(join(dir, f)));
+    const html = htmlFiles.map((f) => readFileSync(join(dir, f), 'utf8')).join(' ');
+    if (!html.includes('{{content}}')) {
+      warnings.push('No {{content}} placeholder found: posts and pages will not show their text. Add {{content}} where the main content goes.');
+    }
+    if (!html.includes('{{navigation}}')) {
+      warnings.push('No {{navigation}} placeholder found: the site menu will not show. Add {{navigation}} in the header.');
+    }
+    if (!existsSync(join(dir, 'post.html'))) {
+      warnings.push('No post.html: single posts and pages use index.html.');
+    }
+  } else if (type === 'astro') {
+    const has = (p: string) => existsSync(join(dir, p));
+    if (!has('pages/[...slug].astro')) {
+      if (!has('templates/single.astro')) warnings.push("No templates/single.astro: single posts use the default theme's template.");
+      if (!has('templates/page.astro')) warnings.push("No templates/page.astro: pages use the default theme's template.");
+    }
+  }
+  return warnings;
 }
 
 /** Free source Astro themes shipped with Mayo besides `default` (e.g. `mac`); a site theme with the same slug wins. */
@@ -213,6 +243,11 @@ export async function installThemeFromZip(
     );
   }
 
+  if ((parsedManifest!.type ?? 'template') === 'template' && !existsSync(join(targetDir, 'index.html'))) {
+    rmSync(targetDir, { recursive: true, force: true });
+    throw new ThemeError('INVALID_THEME_PACKAGE', 'An HTML template theme must contain index.html.', 400);
+  }
+
   if (parsedManifest!.type === 'astro') {
     const hasTemplateIndex = existsSync(join(targetDir, 'templates', 'index.astro'));
     const hasPageIndex = existsSync(join(targetDir, 'pages', 'index.astro'));
@@ -227,11 +262,13 @@ export async function installThemeFromZip(
   }
 
   const activeSlug = await getActiveThemeSlug(db);
+  const warnings = themeCompatibilityWarnings(targetDir, parsedManifest!.type ?? 'template');
   return {
     ...parsedManifest!,
     isActive: activeSlug === parsedManifest!.slug,
     directory: targetDir,
     security,
+    ...(warnings.length ? { warnings } : {}),
   };
 }
 

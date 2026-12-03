@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { FileCode2, Hammer, Loader2, Save, X } from 'lucide-react';
+import { FileCode2, Hammer, History, Loader2, Save, X } from 'lucide-react';
 import { brandStyle } from '../ui';
 
 interface ThemeFile {
@@ -27,6 +27,7 @@ export function ThemeFileEditor({ slug, name, type, adminColor, onClose }: Theme
   const [building, setBuilding] = useState(false);
   const [needsBuild, setNeedsBuild] = useState(false);
   const isAstro = type === 'astro';
+  const [backups, setBackups] = useState<Array<{ id: string; createdAt: string; wasNew: boolean }> | null>(null);
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string; log?: string } | null>(null);
   const dirty = current !== null && content !== saved;
 
@@ -56,6 +57,7 @@ export function ThemeFileEditor({ slug, name, type, adminColor, onClose }: Theme
       const json = await res.json();
       if (!res.ok) throw new Error(json.error?.message ?? 'Could not open the file.');
       setCurrent(path);
+      setBackups(null);
       setContent(json.data.content);
       setSaved(json.data.content);
     } catch (err) {
@@ -111,6 +113,45 @@ export function ThemeFileEditor({ slug, name, type, adminColor, onClose }: Theme
       setMessage({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
     } finally {
       setBuilding(false);
+    }
+  };
+
+  const toggleBackups = async () => {
+    if (!current) return;
+    if (backups) {
+      setBackups(null);
+      return;
+    }
+    try {
+      const res = await fetch(`/api/v1/themes/${slug}/files/backups?path=${encodeURIComponent(current)}`);
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error?.message ?? 'Could not load older versions.');
+      setBackups(json.data.items);
+    } catch (err) {
+      setMessage({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
+    }
+  };
+
+  const restore = async (backupId: string, createdAt: string) => {
+    if (!current) return;
+    if (!window.confirm(`Put back the version saved before ${new Date(createdAt).toLocaleString()}? The current version is backed up first.`)) return;
+    try {
+      const res = await fetch(`/api/v1/themes/${slug}/files/restore`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: current, backup: backupId }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error?.message ?? 'Restore failed.');
+      const again = await fetch(`/api/v1/themes/${slug}/files/content?path=${encodeURIComponent(current)}`);
+      const againJson = await again.json();
+      setContent(againJson.data.content);
+      setSaved(againJson.data.content);
+      setBackups(null);
+      if (json.data.needsBuild) setNeedsBuild(true);
+      setMessage({ kind: 'ok', text: json.data.needsBuild ? 'Older version restored. Click Build to apply it.' : 'Older version restored and live.' });
+    } catch (err) {
+      setMessage({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
     }
   };
 
@@ -188,10 +229,32 @@ export function ThemeFileEditor({ slug, name, type, adminColor, onClose }: Theme
           <div className="flex-1 min-w-0 flex flex-col">
             {current ? (
               <>
-                <div className="px-3 py-1.5 text-[11px] font-mono text-slate-400 border-b border-slate-800">
-                  {current}
-                  {dirty && <span className="ml-2 text-amber-300">● unsaved</span>}
+                <div className="flex items-center justify-between gap-2 px-3 py-1.5 text-[11px] font-mono text-slate-400 border-b border-slate-800">
+                  <span>
+                    {current}
+                    {dirty && <span className="ml-2 text-amber-300">● unsaved</span>}
+                  </span>
+                  <button type="button" onClick={() => void toggleBackups()} className="inline-flex items-center gap-1 font-sans text-slate-300 hover:text-white">
+                    <History className="w-3.5 h-3.5" aria-hidden="true" /> {backups ? 'Hide older versions' : 'Older versions'}
+                  </button>
                 </div>
+                {backups && (
+                  <ul className="max-h-40 overflow-auto border-b border-slate-800 text-xs" aria-label="Older versions">
+                    {backups.length === 0 && <li className="px-3 py-2 text-slate-500">No older versions of this file yet.</li>}
+                    {backups.map((b) => (
+                      <li key={b.id} className="flex items-center justify-between gap-2 px-3 py-1.5 text-slate-300">
+                        <span>Before the save of {new Date(b.createdAt).toLocaleString()}</span>
+                        {b.wasNew ? (
+                          <span className="text-slate-500">file was created then</span>
+                        ) : (
+                          <button type="button" onClick={() => void restore(b.id, b.createdAt)} className="text-slate-100 underline">
+                            Restore
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 <textarea
                   value={content}
                   onChange={(e) => setContent(e.target.value)}

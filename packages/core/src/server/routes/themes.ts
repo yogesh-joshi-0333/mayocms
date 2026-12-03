@@ -20,7 +20,7 @@ import {
   ThemeError,
 } from '../services/themes/theme-service.js';
 import { ThemeBuildError } from '../services/themes/astro-theme-builder.js';
-import { listThemeFiles, readThemeFile, saveThemeFile } from '../services/themes/theme-file-editor.js';
+import { listThemeFileBackups, listThemeFiles, readThemeFile, restoreThemeFileBackup, saveThemeFile } from '../services/themes/theme-file-editor.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
 import { getSiteDir } from '../config/paths.js';
 
@@ -284,6 +284,36 @@ export function themesRouter(): Router {
       }
       const { db } = getDatabase(getDbPath());
       const result = await saveThemeFile(db, String(req.params.slug), body.path, body.content, getBaseDir());
+      res.status(200).json({ success: true, data: result, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+    } catch (err) {
+      handleThemeError(err, res, next);
+    }
+  });
+
+  /** GET /api/v1/themes/:slug/files/backups?path=…  backups of one file, newest first. */
+  router.get('/:slug/files/backups', requirePermission('settings:manage'), requireSuperAdmin, (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const items = listThemeFileBackups(String(req.params.slug), String(req.query.path ?? ''), getBaseDir());
+      res.status(200).json({ success: true, data: { items }, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+    } catch (err) {
+      handleThemeError(err, res, next);
+    }
+  });
+
+  /** POST /api/v1/themes/:slug/files/restore  { path, backup } puts an older version back (as a new save). */
+  router.post('/:slug/files/restore', requirePermission('settings:manage'), requireSuperAdmin, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const body = (req.body ?? {}) as { path?: unknown; backup?: unknown };
+      if (typeof body.path !== 'string' || typeof body.backup !== 'string') {
+        res.status(400).json({
+          success: false,
+          error: { code: 'VALIDATION_ERROR', message: 'Body must be { path: string, backup: string }.', httpStatus: 400 },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+      const { db } = getDatabase(getDbPath());
+      const result = await restoreThemeFileBackup(db, String(req.params.slug), body.path, body.backup, getBaseDir());
       res.status(200).json({ success: true, data: result, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
     } catch (err) {
       handleThemeError(err, res, next);
