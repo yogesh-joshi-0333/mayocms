@@ -1,0 +1,12 @@
+{
+  "slug": "mac",
+  "name": "MAC",
+  "version": "1.0.0",
+  "description": "Free agency landing-page theme: hero, case-study slider, testimonials, FAQ, blog cards and a dark mode. Based on the MIT-licensed MAC template by Hummingbird UI.",
+  "author": "Mayo (design: Shahab Aslam Paracha, Hummingbird UI)",
+  "type": "astro",
+  "mayo": ">=0.1.0",
+  "license": "MIT",
+  "tags": ["agency", "marketing", "landing-page", "dark-mode", "accessible", "free"],
+  "screenshots": ["screenshots/home.png", "screenshots/mobile.png", "screenshots/post.png"]
+}

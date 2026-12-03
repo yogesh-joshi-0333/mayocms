@@ -1,0 +1,56 @@
+---
+// Testimonial slider. Without JavaScript all quotes are listed one after another; mac.js stacks
+// them, shows the previous/next buttons and supports the arrow keys.
+import Icon from '../Icon.astro';
+import { initials } from '../lib';
+
+interface Props {
+  items: Array<{ quote: string; name: string; role: string; avatar: string }>;
+}
+const { items } = Astro.props;
+const pad = (n: number) => String(n).padStart(2, '0');
+---
+
+<section
+  id="testimonials"
+  class="mx-auto max-w-(--container-page) px-5 py-16 md:px-10 lg:pt-[6.25rem] lg:pb-24 xl:px-20"
+  aria-roledescription="carousel"
+  aria-labelledby="testimonials-title"
+  data-testimonials
+>
+  <h2 id="testimonials-title" class="sr-only">What our clients say</h2>
+  <div class="mac-slides" data-slides>
+    {items.map((t, i) => (
+      <figure class="mac-slide mb-0 transition-opacity duration-500" role="group" aria-roledescription="slide" aria-label={`${i + 1} of ${items.length}`} data-slide>
+        <blockquote class="mb-0 text-[clamp(1.5rem,1rem+1.65vw,2.5rem)] leading-[1.45] font-medium tracking-[-0.06em]">“{t.quote}”</blockquote>
+        <figcaption class="mt-10 flex items-center gap-6 lg:mt-[3.25rem]">
+          {t.avatar ? (
+            <img src={t.avatar} alt="" width="140" height="140" loading="lazy" class="size-[4.375rem] rounded-full object-cover" />
+          ) : (
+            <span class="mac-initials size-[4.375rem] rounded-full" aria-hidden="true">{initials(t.name)}</span>
+          )}
+          <span>
+            <span class="block text-lg font-semibold tracking-[-0.02em]">{t.name}</span>
+            {t.role && <span class="mt-1.5 block text-base text-subtle">{t.role}</span>}
+          </span>
+        </figcaption>
+      </figure>
+    ))}
+  </div>
+
+  {items.length > 1 && (
+    <div class="mt-8 flex items-center justify-center gap-8 sm:-mt-[3.875rem] sm:justify-end sm:ps-80 lg:gap-[3.25rem]" hidden data-controls>
+      <button type="button" class="btn btn-arrow btn-outline-neutral" data-prev aria-label="Previous testimonial">
+        <Icon name="arrow-left" size={24} />
+      </button>
+      <p class="mb-0 text-base text-subtle tabular-nums" aria-live="polite">
+        <span class="sr-only">Testimonial</span>
+        <span class="text-default underline underline-offset-4" data-current>01</span>
+        <span aria-hidden="true">/</span><span class="sr-only">of</span>{pad(items.length)}
+      </p>
+      <button type="button" class="btn btn-arrow btn-neutral" data-next aria-label="Next testimonial">
+        <Icon name="arrow-right" size={24} />
+      </button>
+    </div>
+  )}
+</section>

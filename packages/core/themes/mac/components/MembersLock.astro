@@ -1,0 +1,17 @@
+---
+// Shown instead of the body of a members-only post when the visitor is not signed in
+// (the router already stripped the body: see ThemePost.locked).
+import { getDefaultSettings } from 'mayocms/theme';
+import { signInHref } from './lib';
+
+const settings = await getDefaultSettings();
+---
+
+<section class="members-lock panel-dark bg-[url(/images/bg-2.png)]" aria-labelledby="members-lock-title">
+  <h2 id="members-lock-title" class="heading">This post is for members</h2>
+  <p>Sign in to keep reading{settings.registrationOpen ? ', or create a free account' : ''}.</p>
+  <p class="members-lock-actions">
+    <a class="btn btn-light" href={signInHref(Astro.url.pathname)}>Sign in to read</a>
+    {settings.registrationOpen && <a class="btn btn-outline-light" href="/register">Create account</a>}
+  </p>
+</section>

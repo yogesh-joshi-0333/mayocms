@@ -1,0 +1,23 @@
+---
+// Site logo (Settings → logo) or the MAC mark with the site title.
+import { getSite } from 'mayocms/theme';
+
+interface Props {
+  size?: 'md' | 'lg';
+}
+const { size = 'md' } = Astro.props;
+const site = await getSite();
+const lg = size === 'lg';
+const name = site.title || site.brandName;
+---
+
+<a href="/" class:list={['mac-logo flex items-center no-underline text-default hover:text-default', lg ? 'gap-2.5' : 'gap-1.5']}>
+  {site.logoUrl ? (
+    <img src={site.logoUrl} alt={name} class="mac-logo-img" height={lg ? 50 : 36} />
+  ) : (
+    <>
+      <img src="/mac/images/logo-icon.svg" alt="" width="33" height="33" class={lg ? 'size-[3.125rem]' : 'size-[2.0625rem]'} />
+      <span class:list={['font-semibold tracking-[-0.06em]', lg ? 'text-[2.25rem]' : 'text-2xl']}>{name}</span>
+    </>
+  )}
+</a>

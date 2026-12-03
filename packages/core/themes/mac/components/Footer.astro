@@ -1,0 +1,88 @@
+---
+// Footer: logo, tagline, newsletter form (when the site has a form with slug `newsletter`),
+// the footer menu as link columns (parents with children become their own column), search,
+// and Settings → footer text.
+import { getDefaultSettings, getFormForBlock, getMenu, getSite } from 'mayocms/theme';
+import Logo from './Logo.astro';
+import Icon from './Icon.astro';
+import { demo } from './demo';
+
+const [site, settings, footerMenu, headerMenu, newsletter] = await Promise.all([
+  getSite(),
+  getDefaultSettings(),
+  getMenu('footer'),
+  getMenu('header'),
+  getFormForBlock('newsletter'),
+]);
+const menu = footerMenu.length > 0 ? footerMenu : headerMenu;
+const plain = menu.filter((i) => !i.children?.length);
+const columns = [
+  ...(plain.length ? [{ title: footerMenu.length > 0 ? 'Links' : 'Navigation', links: plain }] : []),
+  ...menu.filter((i) => i.children?.length).map((i) => ({ title: i.label, links: i.children! })),
+];
+const emailField = newsletter?.fields.find((f) => f.type === 'email');
+const year = new Date().getFullYear();
+---
+
+<footer class="mac-footer mx-auto max-w-(--container-page) px-5 pt-16 pb-8 md:px-10 lg:pt-[5.3125rem] xl:px-20">
+  <div class="grid gap-14 xl:grid-cols-[minmax(0,20rem)_minmax(0,1fr)] xl:gap-16 2xl:grid-cols-[minmax(0,22.5rem)_minmax(0,1fr)] 2xl:gap-20">
+    <div class="md:max-xl:grid md:max-xl:grid-cols-2 md:max-xl:gap-x-12">
+      <div>
+        <Logo size="lg" />
+        <p class="mt-6 mb-0 text-[0.9375rem] leading-[1.6] text-subtle">{site.tagline || demo.footerAbout}</p>
+      </div>
+      {newsletter && emailField && (
+        <form class="relative mt-7 max-w-[22.5rem] md:max-xl:mt-0 md:max-xl:max-w-none" data-mayo-form={newsletter.slug}>
+          <label for="newsletter-email" class="mb-2.5 block text-sm font-semibold">{newsletter.name}</label>
+          <div class="visually-hidden-trap" aria-hidden="true">
+            <label for="newsletter-hp">Leave this empty</label>
+            <input id="newsletter-hp" type="text" name="_hp" tabindex="-1" autocomplete="off" />
+          </div>
+          <div class="relative">
+            <input
+              type="email"
+              id="newsletter-email"
+              name={emailField.key}
+              required
+              autocomplete="email"
+              placeholder="Your email address"
+              class="mac-newsletter-input form-control h-13 rounded-full border-transparent bg-white ps-5 pe-15 text-[0.9375rem]"
+            />
+            <button type="submit" class="btn btn-circle btn-neutral absolute top-1.5 right-1.5 size-10" aria-label="Subscribe">
+              <Icon name="arrow-right" size={18} />
+            </button>
+          </div>
+          <p class="form-status mt-2 mb-0 text-sm" role="status" aria-live="polite"></p>
+        </form>
+      )}
+    </div>
+
+    <div class="grid grid-cols-2 gap-x-8 gap-y-10 sm:grid-cols-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)_minmax(0,1fr)_minmax(0,1.6fr)] xl:gap-x-6">
+      {columns.map((col) => (
+        <nav aria-label={col.title}>
+          <h2 class="mb-0 text-lg font-semibold">{col.title}</h2>
+          <ul class="mt-6 mb-0 list-none space-y-3.5 ps-0">
+            {col.links.map((link) => (
+              <li>
+                <a href={link.href} class="text-subtle no-underline transition-colors hover:text-default">{link.label}</a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      ))}
+      <div class="col-span-2 sm:col-span-3 xl:col-span-1">
+        <h2 class="mb-0 text-lg font-semibold">Search</h2>
+        <form class="mac-search mt-6" action="/search" method="get" role="search">
+          <label class="sr-only" for="footer-search">Search the site</label>
+          <input id="footer-search" type="search" name="q" placeholder="Search…" autocomplete="off" />
+          <button type="submit" class="btn btn-circle btn-neutral" aria-label="Search"><Icon name="search" size={18} /></button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="mt-14 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-t border-muted pt-6 text-sm text-subtle">
+    <p class="mb-0">{settings.footerText || `© ${year} ${site.title}`}</p>
+    <p class="mb-0">Theme MAC · design by Shahab Aslam Paracha</p>
+  </div>
+</footer>

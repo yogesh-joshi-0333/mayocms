@@ -1,0 +1,23 @@
+---
+import Icon from '../Icon.astro';
+
+interface Props {
+  title: string;
+  href: string | null;
+}
+const { title, href } = Astro.props;
+---
+
+<section id="contact" class="px-2 pt-2 sm:px-4 sm:pt-4" aria-labelledby="cta-title">
+  <div
+    class="panel-dark mx-auto flex max-w-(--container-panel) flex-wrap items-center justify-between gap-8 rounded-[2rem] bg-[url(/images/bg-3.jpg)] bg-center px-6 py-14 md:px-10 lg:min-h-[14.625rem] lg:pe-[6.3rem] lg:ps-16"
+    data-reveal
+  >
+    <h2 id="cta-title" class="display mb-0 text-[clamp(2.75rem,1.4rem+4.4vw,5.75rem)] font-medium">{title}</h2>
+    {href && (
+      <a href={href} class="btn btn-light w-[13.6875rem] justify-between px-[1.375rem]">
+        Get Started <Icon name="arrow-right" size={24} />
+      </a>
+    )}
+  </div>
+</section>

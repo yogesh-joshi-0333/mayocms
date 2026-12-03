@@ -1,0 +1,40 @@
+---
+// FAQ accordion on native <details>/<summary>: works with keyboard and without JavaScript.
+// mac.js only keeps one answer open at a time, like the template.
+import Icon from '../Icon.astro';
+
+interface Props {
+  title: string;
+  text: string;
+  items: Array<{ q: string; a: string }>;
+  cta: string | null;
+  hasBlog: boolean;
+}
+const { title, text, items, cta, hasBlog } = Astro.props;
+---
+
+<section id="faq" class="px-2 py-2 sm:px-4 sm:py-4" aria-labelledby="faq-title">
+  <div class="mac-faq-panel mx-auto grid max-w-(--container-panel) gap-12 rounded-[2rem] bg-white px-5 py-14 md:px-10 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:gap-14 xl:grid-cols-[minmax(0,1fr)_39.25rem] lg:pt-12 lg:pb-14 xl:px-20">
+    <div data-reveal>
+      <h2 id="faq-title" class="heading mb-0 text-[clamp(2.25rem,1.5rem+2vw,3.125rem)]">{title}</h2>
+      <p class="mt-7 mb-0 max-w-[33rem] text-base leading-[1.8] text-subtle">{text}</p>
+      <div class="mt-10 flex flex-wrap items-center gap-x-12 gap-y-5">
+        {hasBlog && <a href="#blog" class="btn btn-outline-neutral w-[11rem] px-0">Read the blog</a>}
+        {cta && <a href={cta} class="link-underline text-default">Contact Us</a>}
+      </div>
+    </div>
+
+    <div class="mac-faq lg:mt-[1.125rem]" data-reveal data-faq>
+      {items.map((faq, i) => (
+        <details class="mac-faq-item" open={i === 0}>
+          <summary class="mac-faq-q">
+            <span>{faq.q}</span>
+            <Icon name="plus" size={28} strokeWidth={1.5} class="mac-faq-plus" />
+            <Icon name="minus" size={28} strokeWidth={1.5} class="mac-faq-minus" />
+          </summary>
+          <div class="mac-faq-a">{faq.a}</div>
+        </details>
+      ))}
+    </div>
+  </div>
+</section>

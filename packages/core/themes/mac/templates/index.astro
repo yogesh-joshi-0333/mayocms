@@ -1,0 +1,90 @@
+---
+// Landing page. Content mapping (see README): page `home`, models `case_study` / `testimonial` /
+// `faq`, posts; each section falls back to the template's demo content.
+import Base from '../layouts/Base.astro';
+import Hero from '../components/home/Hero.astro';
+import About from '../components/home/About.astro';
+import CaseStudies from '../components/home/CaseStudies.astro';
+import Testimonials from '../components/home/Testimonials.astro';
+import Faq from '../components/home/Faq.astro';
+import Blog from '../components/home/Blog.astro';
+import Cta from '../components/home/Cta.astro';
+import { demo, type CaseItem } from '../components/demo';
+import { contactHref, coverOf, field, formatDate, readingMinutes, viewerOf } from '../components/lib';
+import { getModelRecords, getPost, getPosts, getSite, getTerms, sanitizeHref } from 'mayocms/theme';
+
+const viewer = viewerOf(Astro.request);
+const [site, home, contact, caseRecords, testimonialRecords, faqRecords, latest] = await Promise.all([
+  getSite(),
+  getPost('page', 'home', viewer),
+  contactHref(),
+  getModelRecords('case_study', { limit: 12, viewer }),
+  getModelRecords('testimonial', { limit: 8, viewer }),
+  getModelRecords('faq', { limit: 8, viewer }),
+  getPosts({ type: 'post', limit: 3, viewer }),
+]);
+const f = (home && !home.locked ? home.fields : {}) as Record<string, unknown>;
+const cta = contact ?? '#contact';
+
+// Case studies: `case_study` model, else posts in category case-studies/work, else latest posts.
+let cases: CaseItem[] = caseRecords.map((r) => {
+  const img = field(r, 'image', 'cover', 'thumbnail');
+  return {
+    title: field(r, 'title', 'name') || 'Untitled',
+    client: field(r, 'client'),
+    year: field(r, 'year'),
+    category: field(r, 'category'),
+    href: field(r, 'url', 'link') ? sanitizeHref(field(r, 'url', 'link')) : '',
+    image: img ? { src: sanitizeHref(img), alt: '' } : null,
+  };
+});
+if (cases.length === 0) {
+  let posts = await getPosts({ term: { taxonomy: 'category', slug: 'case-studies' }, limit: 8, viewer });
+  if (posts.length === 0) posts = await getPosts({ term: { taxonomy: 'category', slug: 'work' }, limit: 8, viewer });
+  if (posts.length === 0) posts = await getPosts({ type: 'post', limit: 6, viewer });
+  cases = await Promise.all(posts.map(async (p) => ({
+    title: p.title,
+    client: '',
+    year: p.publishedAt ? p.publishedAt.slice(0, 4) : '',
+    category: (await getTerms('category', { postId: p.id }))[0]?.name ?? '',
+    href: p.url,
+    image: coverOf(p),
+  })));
+}
+if (cases.length === 0) cases = demo.cases;
+
+const testimonials = testimonialRecords.length
+  ? testimonialRecords.map((r) => ({ quote: field(r, 'quote', 'text', 'body'), name: field(r, 'author', 'name'), role: field(r, 'role', 'company'), avatar: field(r, 'avatar', 'photo') ? sanitizeHref(field(r, 'avatar', 'photo')) : '' }))
+  : demo.testimonials;
+const faqs = faqRecords.length ? faqRecords.map((r) => ({ q: field(r, 'question', 'q', 'title'), a: field(r, 'answer', 'a', 'body') })) : demo.faqs;
+const posts = latest.length
+  ? latest.map((p) => ({ title: p.title, excerpt: p.excerpt ?? '', meta: p.locked ? formatDate(p.publishedAt, site.locale) : `${readingMinutes(p.blocks)} min read`, href: p.url, members: p.visibility === 'members' }))
+  : demo.posts.map((p) => ({ ...p, meta: `${p.minutes} min read` }));
+---
+
+<Base title={site.title} description={site.tagline} home>
+  <Hero
+    title={home?.title || demo.hero.title}
+    lead={home?.excerpt || site.tagline || demo.hero.lead}
+    stat={field(f, 'stat') || demo.hero.stat}
+    statLabel={field(f, 'stat_label') || demo.hero.statLabel}
+    card={field(f, 'card_title') || demo.hero.card}
+    cardKicker={field(f, 'card_kicker') || demo.hero.cardKicker}
+    showBrands={!home}
+    cta={cta}
+    hasWork={cases.length > 0}
+  />
+  <About
+    title={home ? field(f, 'about_title') || `About ${site.title}` : demo.about.title}
+    blocks={home && !home.locked ? home.blocks : []}
+    projects={field(f, 'projects') || demo.about.projects}
+    projectsLabel={field(f, 'projects_label') || demo.about.projectsLabel}
+    video={sanitizeHref(field(f, 'video_url') || demo.video)}
+  />
+  <CaseStudies title={field(f, 'cases_title') || demo.casesTitle} items={cases} />
+  <Testimonials items={testimonials} />
+  <Faq title={demo.faqTitle} text={demo.faqText} items={faqs} cta={contact} hasBlog={posts.length > 0} />
+  <Blog title={demo.blogTitle} text={demo.blogText} more={null} posts={posts} />
+  <Cta title={field(f, 'cta_title') || demo.cta} href={contact} />
+  <div class="h-4"></div>
+</Base>

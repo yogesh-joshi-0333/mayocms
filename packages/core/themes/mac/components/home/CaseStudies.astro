@@ -1,0 +1,72 @@
+---
+// Case-study slider with category filter. Without JavaScript every item shows in a scrollable row;
+// mac.js adds the filter buttons' behaviour, the featured circle and mouse drag-to-scroll.
+import type { CaseItem } from '../demo';
+
+interface Props {
+  title: string;
+  items: CaseItem[];
+}
+const { title, items } = Astro.props;
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'other';
+const categories = [...new Set(items.map((i) => i.category).filter(Boolean))];
+const filters = categories.length > 1
+  ? [{ id: 'all', label: 'All Work', count: items.length }, ...categories.map((c) => ({ id: slug(c), label: c, count: items.filter((i) => i.category === c).length }))]
+  : [];
+---
+
+<section id="work" class="px-2 py-2 sm:px-4 sm:py-4" aria-labelledby="work-title">
+  <div
+    class="panel-dark mx-auto max-w-(--container-panel) overflow-hidden rounded-[2rem] bg-[url(/images/bg-2.png)] bg-size-[100%_100%] py-16 lg:pt-[4.25rem] lg:pb-[6.375rem]"
+    data-cases
+  >
+    <div class="px-4 text-center" data-reveal>
+      <h2 id="work-title" class="heading mx-auto mb-0 max-w-[80rem] text-[clamp(2rem,1.4rem+2vw,3.4375rem)] text-white">{title}</h2>
+      {filters.length > 0 && (
+        <div class="mac-filters mt-10 flex flex-wrap justify-center gap-3 lg:mt-12 lg:gap-6" role="group" aria-label="Filter case studies" hidden data-filters>
+          {filters.map((f, i) => (
+            <button type="button" class:list={['btn btn-sm btn-outline-light font-medium lg:w-[14.6875rem]', { active: i === 0 }]} aria-pressed={i === 0 ? 'true' : 'false'} data-filter={f.id}>
+              {f.label} [{f.count}]
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+
+    <ul
+      class="mt-14 mb-0 flex list-none snap-x snap-mandatory gap-8 overflow-x-auto scroll-ps-4 px-4 py-3 [scrollbar-width:none] sm:scroll-ps-16 sm:px-16 lg:mt-[3.75rem] lg:gap-14 [&::-webkit-scrollbar]:hidden mac-cases"
+      data-cases-track
+      tabindex="0"
+      aria-label="Case studies (scroll sideways)"
+    >
+      {items.map((item) => {
+        const Tag = item.href ? 'a' : 'div';
+        return (
+          <li class="group/case w-[min(28.75rem,80vw)] shrink-0 snap-start" data-category={slug(item.category)}>
+            <Tag
+              href={item.href || undefined}
+              class="relative block aspect-square overflow-hidden rounded-3xl text-white no-underline ring-[0.625rem] ring-white/30 transition-[border-radius] duration-500 group-data-featured/case:rounded-full group-data-featured/case:ring-white/40"
+              data-case-link
+            >
+              {item.image ? (
+                <img src={item.image.src} srcset={item.image.srcset} sizes="28.75rem" alt={item.image.alt} loading="lazy" decoding="async" draggable="false" class="size-full object-cover transition-transform duration-700 group-hover/case:scale-105" />
+              ) : (
+                <span class="mac-case-placeholder size-full bg-[url(/images/bg-1.png)]" aria-hidden="true"></span>
+              )}
+              <span class="absolute inset-0 bg-linear-to-b from-ink/55 via-transparent to-ink/75 transition-opacity group-data-featured/case:opacity-0" aria-hidden="true"></span>
+              <span class="absolute inset-x-8 top-8 flex items-center gap-4 text-base tracking-[-0.02em] group-data-featured/case:hidden" aria-hidden="true">
+                <span class="h-px w-[3.25rem] bg-white"></span>
+                {[item.client, item.year].filter(Boolean).join('. ')}
+              </span>
+              <span class="absolute inset-x-8 bottom-8 text-[1.625rem] leading-tight font-medium tracking-[-0.04em] group-data-featured/case:hidden" aria-hidden="true">{item.title}</span>
+              <span class="absolute top-1/2 left-1/2 hidden size-[10.1875rem] -translate-1/2 place-items-center rounded-full bg-primary text-lg font-semibold tracking-[-0.03em] mac-on-primary transition-[top,left] duration-300 ease-out group-data-featured/case:grid" aria-hidden="true" data-case-cursor>
+                See Details
+              </span>
+              <span class="sr-only">{[item.title, item.client, item.year].filter(Boolean).join(', ')}</span>
+            </Tag>
+          </li>
+        );
+      })}
+    </ul>
+  </div>
+</section>

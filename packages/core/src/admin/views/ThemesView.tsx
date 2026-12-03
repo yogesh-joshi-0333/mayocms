@@ -17,6 +17,7 @@ interface ThemeItem {
   author: string;
   type: 'builtin' | 'astro' | 'astro-ssr' | 'template';
   isActive: boolean;
+  bundled?: boolean;
   security?: SecurityReport;
 }
 
@@ -306,7 +307,7 @@ export function ThemesView({ settings }: ThemesViewProps) {
                 </div>
                 <p className="text-xs text-slate-400 mt-1.5">{theme.description}</p>
                 <p className="text-[11px] text-slate-400 mt-2 font-mono">
-                  slug: {theme.slug} • type: {theme.type} • folder: themes/{theme.slug}/ • by {theme.author}
+                  slug: {theme.slug} • type: {theme.type} • folder: {theme.bundled ? "ships with Mayo" : `themes/${theme.slug}/`} • by {theme.author}
                 </p>
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {(theme.type === 'astro' || theme.type === 'astro-ssr') && (
@@ -377,7 +378,7 @@ export function ThemesView({ settings }: ThemesViewProps) {
                   </div>
                 )}
 
-                {theme.slug !== 'default' && !theme.isActive && (
+                {theme.slug !== 'default' && !theme.bundled && !theme.isActive && (
                   <button
                     type="button"
                     onClick={() => void handleDelete(theme.slug)}
