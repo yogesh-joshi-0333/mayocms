@@ -238,7 +238,7 @@ All functions are read-only and return published content only (or a valid signed
 | `getModelRecords` | `(model: string, opts?: { page?, limit?, search?, sort?, filters?, viewer? }) => Promise<ModelRecord[]>` (Model Builder records, same query rules as `GET /api/v1/models/:model`; `[]` if the model is unknown or the viewer may not read it) | `const shoes = await getModelRecords('product', { filters: { category: id }, sort: 'name' });` |
 | `getModelRecord` | `(model: string, idOrSlug: string, viewer?: ThemeViewer) => Promise<ModelRecord \| null>` (by id or the model's first `slug` field; includes `_related` hasMany ids) | `const cat = await getModelRecord('category', 'shoes');` |
 
-**Model read permission.** A model with **public read** is readable by everyone. Otherwise the viewer needs `model:<slug>:read` (or super-admin): pass `{ cookie }` as above, or `{ user: { roleId, permissions } }` (controllers get this through `ctx.models`, see developer-guide.md §4).
+**Model read permission.** A model with **public read** is readable by everyone; on a publishable model, viewers without `model:<slug>:update` get published records only. Otherwise the viewer needs `model:<slug>:read` (or super-admin): pass `{ cookie }` as above, or `{ user: { roleId, permissions } }` (controllers get this through `ctx.models`, see developer-guide.md §4).
 
 ### 2.5 Develop and ship
 
@@ -266,14 +266,14 @@ All functions are read-only and return published content only (or a valid signed
 
 | Method | Path | Permission | Notes |
 |---|---|---|---|
-| `GET` | `/api/v1/models` | any | Models the caller can read, with fields and `can: { create, update, delete }` |
+| `GET` | `/api/v1/models` | any | Models the caller can read, with fields and `can: { create, update, delete, publish }` |
 | `GET` | `/api/v1/models/:model` | `model:<slug>:read`, or none if the model has public read | `?page`, `?limit` (1–100, default 20), `?search` (text fields), `?sort=field` / `-field` (default `-created_at`), filters `?field=value` or `?field.op=value` with `op` = `eq ne gt gte lt lte like`; many-to-many fields filter by one target id. Returns `{ items, pagination: { total, page, limit, totalPages } }` |
 | `GET` | `/api/v1/models/:model/:idOrSlug` | read | `?include=related` adds `_related: { <model>: { <belongsTo field>: [ids] } }` (hasMany) |
-| `POST` | `/api/v1/models/:model` | `model:<slug>:create` | Body: the fields (unknown keys rejected). 201 |
-| `PATCH`/`PUT` | `/api/v1/models/:model/:id` | `model:<slug>:update` | Partial update; `null` clears an optional field |
+| `POST` | `/api/v1/models/:model` | `model:<slug>:create` | Body: the fields (unknown keys and computed fields rejected). 201. Publishable models: `status` (`draft` default, `published` needs `model:<slug>:publish`) |
+| `PATCH`/`PUT` | `/api/v1/models/:model/:id` | `model:<slug>:update` | Partial update; `null` clears an optional field. Changing `status` to or from `published` needs `model:<slug>:publish` (403) |
 | `DELETE` | `/api/v1/models/:model/:id` | `model:<slug>:delete` | Join rows cascade; belongsTo values pointing at it become `null` |
 
-Records are `{ id, created_at, updated_at, ...fields }`; `decimal` comes back as a string, `manyToMany` as an array of ids, `json` as parsed JSON. Validation errors are 400 `VALIDATION_ERROR` with `error.details: [{ path, message }]`; duplicate unique values are 409 `UNIQUE_VIOLATION`. Anonymous requests share the `SEARCH_RATE_LIMIT_MAX` per-minute budget. Model definitions are managed under `/api/v1/schema/models` (`schema:manage`, see developer-guide.md §4).
+Records are `{ id, created_at, updated_at, status? (publishable models), ...fields }`; `decimal` comes back as a string, `manyToMany` as an array of ids, `json` as parsed JSON, computed fields as their computed value (number, string, boolean or `null`; read only, not filterable or sortable). On publishable models, callers without `model:<slug>:update` get only `status: 'published'` records from every read endpoint (lists, single records: 404 for a draft), also through the WordPress-shaped endpoints, `getModelRecords`/`getModelRecord`, `ctx.models` and no-code routes. Validation errors are 400 `VALIDATION_ERROR` with `error.details: [{ path, message }]`; duplicate unique values are 409 `UNIQUE_VIOLATION`. Anonymous requests share the `SEARCH_RATE_LIMIT_MAX` per-minute budget. Model definitions are managed under `/api/v1/schema/models` (`schema:manage`, see developer-guide.md §4).
 
 ### 3.2 Model records in WordPress shape (`/wp-json/wp/v2/<model>`)
 
