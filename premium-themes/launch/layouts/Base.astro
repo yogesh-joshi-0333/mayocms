@@ -1,0 +1,55 @@
+---
+import Document from '../components/shared/Document.astro';
+import Nav from '../components/shared/Nav.astro';
+import ThemeToggle from '../components/shared/ThemeToggle.astro';
+import { getDefaultSettings, getMenu, getSite } from 'mayocms/theme';
+
+interface Props {
+  title?: string;
+  description?: string;
+  type?: 'website' | 'article';
+  publishedAt?: string | null;
+  authorName?: string;
+  image?: string | null;
+}
+
+const [site, settings, footerMenu] = await Promise.all([getSite(), getDefaultSettings(), getMenu('footer')]);
+---
+
+<Document theme="launch" paper="#fbfbfa" ink="#0b0d10" {...Astro.props}>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="/">
+        {site.logoUrl ? (
+          <img class="brand-logo" src={site.logoUrl} alt={site.title} />
+        ) : (
+          <>
+            <span class="brand-mark" aria-hidden="true"></span>
+            <span>{site.title}</span>
+          </>
+        )}
+      </a>
+      <Nav location="header" />
+      <div class="topbar-tools">
+        <a class="topbar-search" href="/search">Search</a>
+        <ThemeToggle />
+        {settings.registrationOpen && <a class="btn btn-primary btn-small" href="/register">Get started</a>}
+      </div>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <slot />
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <div class="footer-brand">
+        <p class="brand"><span class="brand-mark" aria-hidden="true"></span>{site.title}</p>
+        {site.tagline && <p class="muted">{site.tagline}</p>}
+      </div>
+      {footerMenu.length > 0 && <Nav location="footer" label="Footer" />}
+      <p class="muted footer-note">{settings.footerText || `© ${new Date().getFullYear()} ${site.title}`}</p>
+    </div>
+  </footer>
+</Document>

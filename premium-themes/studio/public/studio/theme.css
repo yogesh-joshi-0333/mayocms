@@ -43,6 +43,8 @@ main:focus { outline: none; }
 .masthead-tools { display: flex; align-items: center; gap: 0.6rem; }
 @media (max-width: 960px) { .masthead .search-compact { display: none; } .masthead .search-link { display: inline-block; color: inherit; font-weight: 600; padding: 0.6rem 0; } }
 @media (max-width: 760px) {
+  .masthead-inner { gap: 0.5rem; }
+  .masthead-tools { gap: 0.5rem; }
   .masthead .menu { position: static; margin-left: auto; order: 2; }
   .masthead-tools { order: 3; }
 }
@@ -158,3 +160,6 @@ main:focus { outline: none; }
 
 .btn { border-radius: 999px; }
 .btn-outline { border-width: 1px; }
+@media (max-width: 420px) {
+  .brand-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}

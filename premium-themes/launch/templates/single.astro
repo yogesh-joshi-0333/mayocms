@@ -1,0 +1,56 @@
+---
+import Base from '../layouts/Base.astro';
+import Blocks from '../components/shared/Blocks.astro';
+import Comments from '../components/shared/Comments.astro';
+import MembersLock from '../components/shared/MembersLock.astro';
+import PostList from '../components/PostList.astro';
+import { coverOf, formatDate, fromRoute, readingMinutes, viewerOf, withoutCover, type RoutePost } from '../components/shared/lib';
+import { getPosts, getSite, getSlot, getTerms } from 'mayocms/theme';
+
+const viewer = viewerOf(Astro.request);
+const site = await getSite();
+const post = fromRoute(Astro.props.post as RoutePost);
+const cover = coverOf(post);
+const [cats, after, more] = await Promise.all([
+  getTerms('category', { postId: post.id }),
+  getSlot('post:after-content', { path: Astro.url.pathname, post }),
+  getPosts({ type: post.type, limit: 4, viewer }),
+]);
+---
+
+<Base
+  title={post.seoTitle || post.title}
+  description={post.seoDescription || post.excerpt || undefined}
+  type="article"
+  publishedAt={post.publishedAt}
+  authorName={post.author}
+  image={post.featuredImageUrl}
+>
+  <article class="wrap doc" aria-labelledby="doc-title">
+    <header class="doc-head">
+      <p class="mono eyebrow">
+        <a href={`/${post.type}`}>{post.type === 'post' ? 'Changelog' : post.type}</a>
+        {cats[0] && <> / <a href={`/category/${cats[0].slug}`}>{cats[0].name}</a></>}
+      </p>
+      <h1 id="doc-title">{post.title}</h1>
+      {post.excerpt && <p class="doc-lede">{post.excerpt}</p>}
+      <p class="mono doc-meta">
+        <span>{post.author}</span>
+        {post.publishedAt && <time datetime={post.publishedAt}>{formatDate(post.publishedAt, site.locale)}</time>}
+        {!post.locked && <span>{readingMinutes(post.blocks)} min read</span>}
+        {post.visibility === 'members' && <span class="badge-members">Members</span>}
+      </p>
+    </header>
+    {cover && !post.locked && <figure class="doc-cover"><img src={cover.src} alt={cover.alt} fetchpriority="high" /></figure>}
+    {post.locked ? <MembersLock /> : <Blocks blocks={withoutCover(post.blocks, cover)} class="prose" />}
+    {after && <div class="slot-after-content" set:html={after} />}
+    <Comments postId={post.id} locale={site.locale} />
+  </article>
+
+  {more.filter((p) => p.id !== post.id).length > 0 && (
+    <section class="wrap band" aria-labelledby="more-title">
+      <h2 id="more-title" class="band-title">More updates</h2>
+      <PostList posts={more.filter((p) => p.id !== post.id).slice(0, 3)} locale={site.locale} />
+    </section>
+  )}
+</Base>

@@ -273,6 +273,16 @@ for (const slug of slugs) {
       await context.close();
     });
 
+    test('320 px width has no horizontal scroll (WCAG reflow)', async ({ browser }) => {
+      const context = await browser.newContext({ viewport: { width: 320, height: 640 } });
+      const page = await context.newPage();
+      for (const path of ['/', '/post/harbour-museum', '/everything']) {
+        await page.goto(path);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(320);
+      }
+      await context.close();
+    });
+
     test('members-only post is locked for visitors and open for signed-in members', async ({ page, browser }) => {
       await page.goto('/post/members-playbook');
       await expect(page.locator('main')).not.toContainText('SECRET-MEMBERS-BODY');

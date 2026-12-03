@@ -1,0 +1,23 @@
+---
+import Base from '../layouts/Base.astro';
+import PostList from '../components/PostList.astro';
+import SearchForm from '../components/shared/SearchForm.astro';
+import { viewerOf } from '../components/shared/lib';
+import { getSite, search } from 'mayocms/theme';
+
+const { query = '' } = Astro.props as { query?: string };
+const site = await getSite();
+const results = query.trim() ? await search(query, 30, viewerOf(Astro.request)) : [];
+---
+
+<Base title={query ? `Search: ${query}` : 'Search'}>
+  <section class="wrap doc" aria-labelledby="doc-title">
+    <header class="doc-head">
+      <p class="mono eyebrow">Search</p>
+      <h1 id="doc-title">{query ? <>Results for “{query}”</> : 'Search'}</h1>
+    </header>
+    <SearchForm id="search-page" value={query} label="Search pages and updates" />
+    <p class="mono search-count" role="status">{query ? `${results.length} ${results.length === 1 ? 'result' : 'results'}` : 'Type a word and press Search.'}</p>
+    {results.length > 0 && <PostList posts={results} locale={site.locale} level={2} />}
+  </section>
+</Base>
