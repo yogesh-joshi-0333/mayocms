@@ -8,8 +8,27 @@
 
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify, type KeyObject } from 'node:crypto';
 
-/** Publisher keys shipped with Mayo. Empty until the official marketplace publishes one. */
-export const BUILT_IN_MARKETPLACE_KEYS: Readonly<Record<string, string>> = {};
+/** Mayo's official marketplace catalog (the default MARKETPLACE_URL). */
+export const OFFICIAL_MARKETPLACE_URL = 'https://mayo.devyogesh.com/api/marketplace/catalog.json';
+
+/**
+ * Publisher keys shipped with Mayo. They apply to the official catalog only: every package from
+ * OFFICIAL_MARKETPLACE_URL must be signed by one of them (themes are reviewed, then signed with the
+ * private key, which is never in the repo). A custom MARKETPLACE_URL uses MAYO_MARKETPLACE_KEYS only.
+ */
+export const BUILT_IN_MARKETPLACE_KEYS: Readonly<Record<string, string>> = {
+  'mayo-2026': 'P21n3ydpx90+8mJRCtSJKNLiq4NCynEiejuxYO6ge1s=',
+};
+
+export function isOfficialMarketplace(registryUrl: string): boolean {
+  try {
+    const a = new URL(registryUrl);
+    const b = new URL(OFFICIAL_MARKETPLACE_URL);
+    return a.protocol === b.protocol && a.host === b.host && a.pathname === b.pathname;
+  } catch {
+    return false;
+  }
+}
 
 const KEY_ID = /^[A-Za-z0-9._-]{1,64}$/;
 
@@ -40,8 +59,9 @@ export function parseMarketplaceKeys(raw: string): Map<string, KeyObject> {
   return keys;
 }
 
-export function getTrustedMarketplaceKeys(configured: string): Map<string, KeyObject> {
+export function getTrustedMarketplaceKeys(configured: string, registryUrl: string = OFFICIAL_MARKETPLACE_URL): Map<string, KeyObject> {
   const keys = parseMarketplaceKeys(configured);
+  if (!isOfficialMarketplace(registryUrl)) return keys;
   for (const [keyId, b64] of Object.entries(BUILT_IN_MARKETPLACE_KEYS)) {
     if (!keys.has(keyId)) keys.set(keyId, ed25519PublicKey(b64));
   }

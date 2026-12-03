@@ -6,6 +6,7 @@
  */
 
 import { existsSync } from 'node:fs';
+import { OFFICIAL_MARKETPLACE_URL } from '../services/marketplace/package-signing.js';
 import { isAbsolute, join, resolve } from 'node:path';
 import dotenv from 'dotenv';
 import { z } from 'zod';
@@ -29,7 +30,7 @@ export const EnvSchema = z.object({
   S3_ACCESS_KEY_ID: z.string().trim().default(''),
   S3_SECRET_ACCESS_KEY: z.string().trim().default(''),
   S3_PUBLIC_URL: z.string().trim().default(''),
-  MARKETPLACE_URL: z.string().trim().default('https://mayo.devyogesh.com/api/marketplace/catalog.json'),
+  MARKETPLACE_URL: z.string().trim().default(OFFICIAL_MARKETPLACE_URL),
   // Trusted marketplace publisher keys: "keyId:base64,..." (Ed25519, raw 32 bytes or SPKI).
   // When set, marketplace installs must carry a valid signature from one of these keys.
   MAYO_MARKETPLACE_KEYS: z.string().trim().default('').superRefine((raw, ctx) => {

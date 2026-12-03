@@ -20,7 +20,8 @@ import { getTrustedMarketplaceKeys, verifyPackageSignature } from './package-sig
 /** The trusted key id an item claims to be signed by, or null when it would install unsigned. */
 export function claimedSigner(item: MarketplaceItem): string | null {
   if (!item.signature || !item.publisherKeyId) return null;
-  return getTrustedMarketplaceKeys(getEnvConfig().MAYO_MARKETPLACE_KEYS).has(item.publisherKeyId) ? item.publisherKeyId : null;
+  const env = getEnvConfig();
+  return getTrustedMarketplaceKeys(env.MAYO_MARKETPLACE_KEYS, env.MARKETPLACE_URL).has(item.publisherKeyId) ? item.publisherKeyId : null;
 }
 
 export const MarketplaceItemSchema = z.object({
@@ -236,9 +237,10 @@ export async function installOrUpdateFromMarketplace(
     }
   }
 
-  // With trusted keys configured, every install needs a valid signature from one of them.
-  // Without any, installs stay hash-only and are reported as unsigned (signedBy: null).
-  const trustedKeys = getTrustedMarketplaceKeys(getEnvConfig().MAYO_MARKETPLACE_KEYS);
+  // With trusted keys, every install needs a valid signature from one of them. The official Mayo
+  // catalog always has Mayo's built-in key; a custom catalog without MAYO_MARKETPLACE_KEYS stays
+  // hash-only and is reported as unsigned (signedBy: null).
+  const trustedKeys = getTrustedMarketplaceKeys(getEnvConfig().MAYO_MARKETPLACE_KEYS, registryUrl);
   let signedBy: string | null = null;
   if (trustedKeys.size > 0) {
     if (!item.signature || !item.publisherKeyId) {

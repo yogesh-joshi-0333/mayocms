@@ -14,8 +14,11 @@
       "tags": [
         "free",
         "astro",
-        "editable"
-      ]
+        "editable",
+        "signed"
+      ],
+      "signature": "psvZzpG3Opullc/qw3K2DRJ2P0r0tVQCNzKF5o0iDEpWciNoihZiVtYEZHdkV2YXDIDr6+gxjAtQ5ZQm3UP7Ag==",
+      "publisherKeyId": "mayo-2026"
     },
     {
       "slug": "business",
@@ -31,8 +34,11 @@
       "tags": [
         "free",
         "astro",
-        "editable"
-      ]
+        "editable",
+        "signed"
+      ],
+      "signature": "DkXThLVOymNQwyYQ9tZLk/OTiJnoe2QVNPTxUjtfptqAjlT/6n1U0HF+YyB2igtK390/emxLeGBS5lGUvngPAA==",
+      "publisherKeyId": "mayo-2026"
     },
     {
       "slug": "landing",
@@ -48,8 +54,11 @@
       "tags": [
         "free",
         "astro",
-        "editable"
-      ]
+        "editable",
+        "signed"
+      ],
+      "signature": "jXG9JM3iNPSX6EXyci+xKz8d7K2mQgNqjTsrXO23SlFRhEtUE0WonW1SLwz/TGjRV/8wjESb4hgfJ061NJh4AA==",
+      "publisherKeyId": "mayo-2026"
     },
     {
       "slug": "magazine",
@@ -65,8 +74,11 @@
       "tags": [
         "free",
         "astro",
-        "editable"
-      ]
+        "editable",
+        "signed"
+      ],
+      "signature": "cZ9YNHUYwmB1nc0uYuUbExSisagF/C0J1vAWNG8qtWvJRjJIfdZCvVKBn05qLB4Jf8Igxc3udfNhsACm9i+ADw==",
+      "publisherKeyId": "mayo-2026"
     },
     {
       "slug": "portfolio",
@@ -82,8 +94,11 @@
       "tags": [
         "free",
         "astro",
-        "editable"
-      ]
+        "editable",
+        "signed"
+      ],
+      "signature": "UhrRFGXwaKUVKFYzZInyrSTp/M84xEVtzrBSdUCG5P5D/BJUB4GazsnljnTF1+5XRmt4inSPmxWXNh5bmRpwAA==",
+      "publisherKeyId": "mayo-2026"
     }
   ]
 }
