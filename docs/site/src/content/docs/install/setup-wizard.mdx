@@ -1,0 +1,32 @@
+---
+title: The setup wizard
+description: The five steps of /setup, which runs once when you install Mayo.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+The first time you start Mayo, every page sends you to **`/setup`**. The wizard runs once. When it finishes, Mayo writes `data/installed.lock` in your site folder and `/setup` is closed for good.
+
+<Steps>
+
+1. **Health.** Mayo checks that it can run: the Node.js version (26.13 or newer), and that the `data/` and `uploads/` folders are writable. Fix anything marked red before you continue.
+
+2. **Database.** SQLite is selected and needs no settings. PostgreSQL and MySQL / MariaDB appear here only when you start Mayo with `MAYO_EXPERIMENTAL_POSTGRES=1` or `MAYO_EXPERIMENTAL_MYSQL=1`. See [Databases](/docs/develop/databases/).
+
+3. **Site info.** Your site title and tagline. You can change them later in the admin.
+
+4. **Admin.** The first user: username, email and password. This user is the **super-admin**. Passwords are hashed with Argon2id.
+
+5. **Branding.** The name, colour and logo the admin shows. Agencies use this to white-label the admin for a client.
+
+</Steps>
+
+When the wizard is done, sign in at **`/admin`**.
+
+:::tip[Forgot the admin password?]
+Without email (SMTP) configured, reset it from the command line:
+
+```sh
+npm run cli -- user:reset-password <username> <newPassword>
+```
+:::

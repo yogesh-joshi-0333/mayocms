@@ -1,0 +1,42 @@
+---
+title: Plugins overview
+description: How Mayo plugins work, and why they cannot harm your site.
+---
+
+import { LinkCard } from '@astrojs/starlight/components';
+
+Plugins add features to Mayo with **hooks and filters**, like WordPress plugins. The difference is how they run.
+
+## The sandbox
+
+A third-party plugin never runs inside Mayo. It runs in **its own Node.js process**, started with Node's permission model:
+
+- **No file writes**, and read access only to its own folder.
+- **No network**, unless an admin approved a specific host (`http:fetch:<host>`).
+- **No child processes, workers or native add-ons.**
+- **Limits:** 5 seconds to start, 1 second per hook call, 64 MB of memory. A plugin that crashes 3 times in 60 seconds is turned off.
+
+Everything a plugin does goes through `ctx`, and Mayo checks every call against the permissions the plugin was granted.
+
+## Permissions and consent
+
+A plugin lists the permissions it needs in `plugin.json`, for example:
+
+```json
+"permissions": ["hooks:save_post", "posts:read", "rest:register"]
+```
+
+When you upload it in **Admin → Plugins**, Mayo shows those permissions and the plugin stays inactive until an admin approves them. If a new version asks for different permissions, it must be approved again. Undeclared capabilities are always denied.
+
+Every upload is also scanned for unsafe code before it is installed.
+
+## Install a plugin
+
+- **Upload a ZIP** in Admin → Plugins, review the permissions, approve and activate.
+- **Marketplace:** Admin → Marketplace.
+
+Built-in plugins (such as the form builder) ship with Mayo and run inside it.
+
+<LinkCard title="Build a plugin" href="/docs/plugins/build/" />
+<LinkCard title="Hooks and filters" href="/docs/plugins/hooks-and-filters/" />
+<LinkCard title="Plugin API reference" href="/docs/reference/plugin-api/" />

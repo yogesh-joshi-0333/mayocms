@@ -1,0 +1,67 @@
+---
+title: AI features
+description: MCP, AI tools, proposals, policies, the audit log and the built-in assistant.
+---
+
+Mayo is built to work with AI assistants **without handing them the keys**. AI clients act with a user's permissions, their changes can wait for your approval, and everything they do is logged.
+
+## Connect an AI client (MCP)
+
+Mayo has a [Model Context Protocol](https://modelcontextprotocol.io) endpoint at **`POST /api/v1/mcp`**. Create an application password whose name starts with **"AI"** (for example `AI: desktop assistant`) and use it in your MCP client.
+
+The client gets:
+
+- **Tools:** list, read, create and update posts; list media; read and update site settings; create models; site summary, SEO audit, unused media, broken links and an accessibility audit.
+- **Resource `mayo://context`:** a description of your site (post types, models, theme, plugins, routes, APIs) so the AI understands it.
+- **Prompts:** `site_content_brief` and `mayo_system_prompt`.
+
+## AI policy
+
+Admin → **AI Policy & Log** sets what AI clients may do, for the whole site and per role (a role can only be stricter):
+
+| Mode | AI clients can |
+|---|---|
+| `off` | Nothing |
+| `read` | Use read tools only |
+| `proposals` (default) | Read, and **propose** changes for a human to approve |
+| `direct` | Write posts directly; other changes still become proposals |
+
+Humans are never limited by the AI policy.
+
+## Proposals
+
+When an AI client wants to change something, Mayo stores a **proposal** instead of making the change. Admin → **AI Proposals** shows a diff of each one. You can:
+
+- **Approve:** Mayo checks your permissions, refuses if the content changed in the meantime, takes a backup for schema changes, and applies it.
+- **Reject**, with a note.
+- **Undo** an applied proposal, if nothing changed since.
+
+## Audit log
+
+Every AI tool call and every review (approved, rejected, undone) is logged with the time, user, channel (MCP, REST, CLI, admin, assistant) and tool. Filter it in Admin → AI Policy & Log.
+
+## Prompt-injection defences
+
+Site content is always treated as **data, never instructions**. Tool results are marked as untrusted, known injection markers ("ignore previous instructions", chat-template tokens, role tags) are neutralised in the site context, and write tools only do what their input says.
+
+## Built-in assistant (bring your own key)
+
+Admin → **AI Assistant** is a chat page that can use the same tools.
+
+1. Set `MAYO_SECRET_KEY` in `.env` (used to encrypt the API key).
+2. In Admin → AI Policy & Log → **Assistant**, pick a provider (OpenAI-compatible, including local servers such as Ollama or LM Studio, or Anthropic), a model and your API key.
+3. Chat. Writes follow the AI policy, so by default they become proposals.
+
+From the command line:
+
+```sh
+npm run cli -- ai "List my five newest drafts"
+```
+
+## AGENTS.md for coding assistants
+
+```sh
+npm run cli -- ai:context
+```
+
+writes `AGENTS.md` into your site folder: a description of your site and how to work on it, for coding assistants that read `AGENTS.md`. It contains no secrets, emails or post titles. Mayo keeps it up to date when you change models, routes, plugins or themes.

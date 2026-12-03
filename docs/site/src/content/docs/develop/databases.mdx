@@ -1,0 +1,48 @@
+---
+title: Databases
+description: SQLite by default; experimental PostgreSQL and MySQL / MariaDB; switching between them.
+---
+
+## SQLite (default)
+
+SQLite needs no setup. The database is one file, `data/mayo.db`, in your site folder. It is the recommended choice for most sites.
+
+## PostgreSQL and MySQL (experimental)
+
+:::caution[Experimental]
+PostgreSQL and MySQL / MariaDB pass Mayo's full test suite in CI but have not been tested on real sites yet.
+:::
+
+| Engine | Settings |
+|---|---|
+| PostgreSQL | `DATABASE_CLIENT=postgres`, `DATABASE_URL=postgres://user:pass@host:5432/db` |
+| MySQL 8.0+ / MariaDB 10.6+ | `DATABASE_CLIENT=mysql`, `DATABASE_URL=mysql://user:pass@host:3306/db` |
+
+The setup wizard offers them when you start Mayo with `MAYO_EXPERIMENTAL_POSTGRES=1` or `MAYO_EXPERIMENTAL_MYSQL=1`.
+
+For MySQL, create the database with `utf8mb4` first:
+
+```sql
+CREATE DATABASE mayo CHARACTER SET utf8mb4;
+```
+
+## Switch databases
+
+`db:switch` copies all your data to another engine, checks every table's row count, and only then updates `.env`:
+
+```sh
+npm run cli -- db:switch --to postgres --url postgres://user:pass@host:5432/mayo
+npm run cli -- db:switch --to sqlite
+```
+
+Stop Mayo before switching and start it again afterwards. The old database is left untouched. Uploads stay in `uploads/`. Tables from your own `migrations/` are not copied; run `db:migrate` on the new database.
+
+## Your own migrations
+
+```sh
+npm run cli -- make:migration add_orders_table
+# edit migrations/<timestamp>_add_orders_table.sql
+npm run cli -- db:migrate
+```
+
+Each migration runs once, in name order, inside a transaction.

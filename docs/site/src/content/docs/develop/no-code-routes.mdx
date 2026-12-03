@@ -1,0 +1,52 @@
+---
+title: No-code routes
+description: Publish pages, forms and small JSON APIs from the admin, without writing code.
+---
+
+**Admin → Routes** (needs `settings:manage`) lets you add public pages and small APIs without code. Changes are live immediately, with no restart.
+
+A route has a **path**, an **action**, an optional **view** and **rules**.
+
+## Paths
+
+For example `/shop`, `/products/:slug` or `/feeds/featured`: lowercase letters, numbers, `-`, `_`, `.` and `:param` segments. Mayo's own paths (`/admin`, `/api`, `/wp-json`, …) are refused, and routes from `routes.ts` win over no-code routes.
+
+## Actions
+
+| Action | Method | Does |
+|---|---|---|
+| `list` | GET | Lists a model's records, with paging, search, sorting and filters |
+| `show` | GET | One record, by id or slug |
+| `page` | GET | An existing page or post |
+| `redirect` | GET | Sends visitors to another path or URL (301 or 302) |
+| `create` | GET shows a form, POST saves it | Creates a record from a generated form |
+| `json` | GET | JSON for a model: a list, or one record |
+| `update` | PUT / PATCH | Updates one record (JSON) |
+| `delete` | DELETE | Deletes one record (JSON) |
+| `plugin` | GET / POST | Runs a plugin's [route action](/docs/plugins/hooks-and-filters/#route-actions) |
+
+A route publishes data on purpose, so the model does not need public read. To save a route for a model you must be allowed to read it (and to create, update or delete for those actions). `update` and `delete` routes must have a sign-in or role rule.
+
+## Views
+
+Without a view, Mayo generates a template from the model's fields. Copy it to `views/<name>.html` to customise it. `{{field}}` is escaped; `{{{field}}}` prints raw HTML only for rich-text fields.
+
+## Rules
+
+| Rule | Effect |
+|---|---|
+| Signed-in only | Visitors get 401 |
+| Send to login | Visitors are redirected to `/login` |
+| Roles | 403 unless the user has one of the roles |
+| Members-only fields | Hidden from visitors |
+| Rate limit | Requests per minute per IP |
+| Cache TTL | Public caching, only when the answer cannot depend on the user |
+| CORS (JSON only) | Exact allowed origins; no `*` |
+| Redirect if | Redirect when signed in, not signed in, in a role, or a query parameter matches |
+| Custom headers | Your own response headers; security headers cannot be changed |
+
+Every write needs a request from your own site (`Origin` check), even without a session.
+
+## Custom code
+
+Each route has a button that downloads a plugin skeleton for it: a sandboxed plugin with one handler and only the `routes:action` permission. Upload it in **Admin → Plugins**, approve it, then set the route's action to **Plugin action**. Mayo never runs code typed into the admin.

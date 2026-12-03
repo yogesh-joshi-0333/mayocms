@@ -1,0 +1,111 @@
+---
+title: Routes and controllers
+description: Add your own pages and APIs with routes.ts, controllers, middleware and views.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+Mayo has MVC-style folders for your own code. They live in the [site folder](/docs/basics/project-structure/) and are all optional.
+
+Code files can be `.ts`, `.js` or `.mjs`. TypeScript needs no build step: Node 26 strips the types. Use only TypeScript that can simply be erased (no `enum`, no `namespace`, no `constructor(private x)`).
+
+## A first route
+
+<Steps>
+
+1. Create a controller and a view:
+
+   ```sh
+   npm run cli -- make:controller ProductController
+   npm run cli -- make:view product/show
+   ```
+
+2. Add the route:
+
+   ```ts title="routes.ts"
+   import type { RouteDefinition } from 'mayocms';
+
+   export default [
+     { method: 'GET', path: '/products/:slug', controller: 'ProductController.show' },
+     { method: 'POST', path: '/orders', controller: 'OrderController.create', middleware: ['auth', 'rateLimit'] },
+   ] satisfies RouteDefinition[];
+   ```
+
+3. Start Mayo in development mode so it reloads your code on save:
+
+   ```sh
+   npm run cli -- dev
+   ```
+
+</Steps>
+
+## `routes.ts`
+
+- `method`: `GET`, `POST`, `PUT`, `PATCH` or `DELETE`.
+- `path`: Express syntax, with `:param` segments.
+- `controller`: `<file in controllers/>.<function>`.
+- `middleware`: optional list of names.
+
+Mayo's own paths are reserved and refused: `/admin`, `/api`, `/setup`, `/wp-json`, `/uploads`, `/_astro`, `/theme-assets`, `/__mayo`, `/robots.txt`, `/sitemap.xml`.
+
+Your routes run after Mayo's security checks (CSP, install guard, CSRF origin check) and before the theme. A controller that sends nothing falls through to the theme.
+
+## Controllers
+
+```ts title="controllers/ProductController.ts"
+import type { ControllerContext } from 'mayocms';
+
+export default class ProductController {
+  async show(ctx: ControllerContext) {
+    const post = await ctx.theme.getPost('product', ctx.params.slug, ctx.viewer);
+    if (!post) return ctx.html('<h1>Not found</h1>', 404);
+    ctx.render('product/show', { post });
+  }
+}
+```
+
+| `ctx.` | |
+|---|---|
+| `req`, `res` | Express request and response |
+| `params`, `query`, `body` | Route params, query string, parsed body |
+| `user` | The signed-in user, or `null` |
+| `viewer` | Pass to `theme.*` calls so members-only posts unlock |
+| `theme` | The [theme data API](/docs/themes/data-api/) |
+| `models` | `list(model, query?)` and `get(model, idOrSlug)` for [models](/docs/develop/models/), read-only, with this user's permissions |
+| `json(data, status?)`, `html(body, status?)`, `redirect(url, status?)` | Responses |
+| `render(view, data?, status?)` | Renders `views/<view>.html` |
+
+Returning a string sends HTML; returning any other value sends JSON.
+
+## Middleware
+
+| Built in | Effect |
+|---|---|
+| `auth` | 401 unless signed in |
+| `member` | Redirect to `/login?next=…` unless signed in |
+| `role:<role>` | 403 unless the user has that role |
+| `rateLimit` | Limits requests per minute per IP |
+
+Any other name loads `middleware/<name>.ts`:
+
+```ts title="middleware/requireVip.ts"
+import type { ControllerContext } from 'mayocms';
+
+export default async function requireVip(ctx: ControllerContext, next: () => Promise<void>) {
+  if (ctx.req.get('x-vip') !== 'yes') return ctx.json({ error: 'not vip' }, 403);
+  await next();
+}
+```
+
+## Views
+
+Plain HTML files in `views/`:
+
+- `{{post.title}}`: a value, HTML-escaped.
+- `{{{post.html}}}`: inserted as-is. Use only for trusted, already sanitised HTML.
+- No loops or conditions: build lists in the controller.
+- No inline `<script>`: the CSP blocks it. Load scripts from files.
+
+## Reloading
+
+In development (`mayo dev`, or any `NODE_ENV` other than `production`), Mayo watches `routes.*`, `controllers/`, `middleware/`, `views/` and `models/` and swaps in the new code between requests. If the new code fails to load, the old version keeps running and the error is logged. In production, **restart Mayo** after changing code.

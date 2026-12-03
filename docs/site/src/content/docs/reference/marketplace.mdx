@@ -1,0 +1,47 @@
+---
+title: Marketplace packages
+description: Package, sign and publish themes and plugins for the Mayo marketplace.
+---
+
+The admin **Marketplace** (needs `plugins:manage`) reads a JSON catalog from `MARKETPLACE_URL` and installs packages from it.
+
+## Catalog entry
+
+```json
+{ "items": [ {
+  "slug": "my-plugin", "kind": "plugin", "name": "My Plugin", "version": "1.2.0",
+  "downloadUrl": "https://example.com/my-plugin-1.2.0.zip",
+  "sha256": "<hex SHA-256 of the ZIP>",
+  "signature": "<base64 Ed25519 signature over the ZIP bytes>",
+  "publisherKeyId": "acme-2026",
+  "permissions": ["hooks:wp_head"]
+} ] }
+```
+
+## Sign your packages
+
+```sh
+# once: create a key pair; keep the private key secret
+npm run cli -- marketplace:keygen acme-2026
+
+# for each release
+npm run cli -- marketplace:sign my-plugin-1.2.0.zip --key acme-2026.pem
+```
+
+`marketplace:sign` prints the `sha256` and `signature` for the catalog entry. The signature is Ed25519 over the exact bytes of the ZIP.
+
+## Trusted publishers
+
+Sites list the publisher keys they trust in `MAYO_MARKETPLACE_KEYS` (comma-separated `keyId:base64PublicKey`).
+
+- **With trusted keys:** every marketplace install must be signed by one of them, or it fails (`SIGNATURE_REQUIRED`, `UNTRUSTED_PUBLISHER`, `INVALID_SIGNATURE`).
+- **Without trusted keys:** installs are checked by SHA-256 only and shown as **Unsigned**.
+
+ZIP uploads in Admin → Plugins and Admin → Themes are not affected by this setting.
+
+## Packaging checklist
+
+- `plugin.json` or `theme.json` at the top of the ZIP (or inside one folder).
+- A semver `version`, raised for every release.
+- Only the permissions the package really uses.
+- For Astro themes, tell buyers that they run trusted server code.

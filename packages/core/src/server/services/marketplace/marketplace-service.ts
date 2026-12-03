@@ -86,10 +86,20 @@ export async function fetchMarketplaceCatalog(
   const url = options.registryUrl ?? getEnvConfig().MARKETPLACE_URL;
   const fetchImpl = options.fetchFn ?? fetch;
 
-  const res = await fetchImpl(url, {
-    headers: { Accept: 'application/json', 'User-Agent': 'Mayo-Marketplace/1.0' },
-    signal: AbortSignal.timeout(10_000),
-  });
+  let res: Response;
+  try {
+    res = await fetchImpl(url, {
+      headers: { Accept: 'application/json', 'User-Agent': 'Mayo-Marketplace/1.0' },
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    // DNS failure, offline, refused connection or timeout: not a server bug.
+    throw new MarketplaceError(
+      'MARKETPLACE_UNAVAILABLE',
+      'The marketplace could not be reached. Check the internet connection and MARKETPLACE_URL, then try again.',
+      502
+    );
+  }
   if (!res.ok) {
     throw new MarketplaceError(
       'MARKETPLACE_UNAVAILABLE',
@@ -98,7 +108,12 @@ export async function fetchMarketplaceCatalog(
     );
   }
 
-  const raw = (await res.json()) as unknown;
+  let raw: unknown;
+  try {
+    raw = await res.json();
+  } catch {
+    throw new MarketplaceError('INVALID_CATALOG', 'Invalid marketplace catalog response.', 502);
+  }
   const parsed = MarketplaceCatalogSchema.safeParse(raw);
   if (!parsed.success) {
     throw new MarketplaceError('INVALID_CATALOG', 'Invalid marketplace catalog response.', 502);
@@ -185,11 +200,16 @@ export async function installOrUpdateFromMarketplace(
   }
 
   const fetchImpl = options.fetchFn ?? fetch;
-  const res = await fetchImpl(item.downloadUrl, {
-    headers: { 'User-Agent': 'Mayo-Marketplace/1.0' },
-    redirect: 'error',
-    signal: AbortSignal.timeout(30_000),
-  });
+  let res: Response;
+  try {
+    res = await fetchImpl(item.downloadUrl, {
+      headers: { 'User-Agent': 'Mayo-Marketplace/1.0' },
+      redirect: 'error',
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch {
+    throw new MarketplaceError('DOWNLOAD_FAILED', 'Failed to download package (network error or redirect).', 502);
+  }
   if (!res.ok) {
     throw new MarketplaceError('DOWNLOAD_FAILED', `Failed to download package (HTTP ${res.status}).`, 502);
   }

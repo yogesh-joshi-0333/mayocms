@@ -1,0 +1,49 @@
+---
+title: Users and roles
+description: The six roles, permissions, passkeys, two-factor login and application passwords.
+---
+
+## Roles
+
+Mayo has the same six roles as WordPress:
+
+| Role | Can |
+|---|---|
+| **super-admin** | Everything. Always passes every permission check. |
+| **admin** | Manage the site: settings, users, themes, plugins, models. |
+| **editor** | Publish and manage everyone's posts and pages. |
+| **author** | Write and publish their own posts. Sees only their own drafts. |
+| **contributor** | Write their own posts but not publish them. |
+| **subscriber** | Read members-only content and manage their own profile. |
+
+Change what a role may do in **Users → Roles**. Models add their own permissions (`model:<slug>:read`, `create`, `update`, `delete`, `publish`).
+
+## Signing in
+
+- **Passwords** are hashed with Argon2id.
+- **Passkeys** (Face ID, Touch ID, Windows Hello, security keys) can be added in your profile.
+- **Two-factor login** with an authenticator app. If someone loses their phone, an admin can turn it off from the CLI:
+
+  ```sh
+  npm run cli -- user:reset-2fa <username>
+  ```
+
+- **Password reset by email** needs SMTP settings (`SMTP_*` in `.env`). Without email, use `npm run cli -- user:reset-password <username> <newPassword>`.
+
+## Application passwords
+
+For scripts, apps and WordPress tools, create an **application password** in your profile and send it with HTTP Basic auth:
+
+```sh
+curl -u "admin:abcd efgh ijkl mnop" https://example.com/wp-json/wp/v2/posts?status=draft
+```
+
+An application password acts with your permissions. An application password whose name starts with **"AI"** marks the caller as an AI client, so the [AI policy](/docs/ai/) applies to it.
+
+## Create users from the CLI
+
+```sh
+npm run cli -- user:create jane jane@example.com --role=editor
+```
+
+Mayo prints a generated password.

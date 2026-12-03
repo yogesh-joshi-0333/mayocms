@@ -1,0 +1,96 @@
+---
+title: Install Mayo
+description: Requirements and the commands to install and start Mayo on Windows, macOS or Linux.
+---
+
+import { Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+
+Mayo works the same on **Windows, macOS and Linux**. There are no OS-specific steps.
+
+## Requirements
+
+- **Node.js 26** (`>=26.13.0 <27`). Check with `node -v`.
+- **Git**, to clone the repository.
+- A terminal: PowerShell or Windows Terminal on Windows, Terminal on macOS, any shell on Linux.
+
+If you use [nvm](https://github.com/nvm-sh/nvm) (or nvm-windows), the repository has an `.nvmrc`:
+
+```sh
+nvm install 26
+nvm use 26
+```
+
+## Install from GitHub
+
+Mayo is not on npm yet. Install it from a clone:
+
+<Steps>
+
+1. Clone the repository and go into it:
+
+   ```sh
+   git clone https://github.com/yogesh-joshi-0333/mayocms.git
+   cd mayocms
+   ```
+
+2. Install the dependencies:
+
+   ```sh
+   npm install
+   ```
+
+3. Build the admin, the public site and the server:
+
+   ```sh
+   npm run build
+   ```
+
+4. Start Mayo:
+
+   ```sh
+   npm start
+   ```
+
+5. Open **http://localhost:4444/setup** in your browser and finish the [setup wizard](/docs/install/setup-wizard/).
+
+</Steps>
+
+## Use another port
+
+<Tabs>
+  <TabItem label="Command line">
+    ```sh
+    npm start -- --port 5000
+    ```
+  </TabItem>
+  <TabItem label=".env file">
+    ```ini
+    PORT=5000
+    ```
+  </TabItem>
+</Tabs>
+
+If the port is busy and you started Mayo from a terminal, Mayo asks you for another one.
+
+## Where your data goes
+
+When you run Mayo from the repository, all site data (the SQLite database, uploads, uploaded themes and plugins, `.env`) goes into the **`site/`** folder at the repository root. Git ignores it. Set `MAYO_SITE_DIR` to use another folder. See [Project structure](/docs/basics/project-structure/).
+
+## After the first release
+
+Once Mayo is published to npm, new sites will be created with one command:
+
+```sh
+npm create mayo@latest my-site
+cd my-site
+npm start
+```
+
+## Troubleshooting
+
+| You see | Fix |
+|---|---|
+| `npm error engine Unsupported engine … Required: {"node":">=26.13.0 <27"}` | You are on an older Node.js. Install Node 26, then run `npm install` again. |
+| `A native module was built for a different Node.js version` | You switched Node versions after installing. Run `npm rebuild` with Node 26. |
+| `port 4444 is already in use` | `npm start -- --port 5000`, or set `PORT` in `.env`. |
+| Strange errors from the public site after updating | Delete `packages/core/dist` and run `npm run build` again. |

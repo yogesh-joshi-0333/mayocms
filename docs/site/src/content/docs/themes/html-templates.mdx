@@ -1,0 +1,59 @@
+---
+title: HTML template themes
+description: The simplest kind of Mayo theme, plain HTML with placeholders.
+---
+
+import { FileTree } from '@astrojs/starlight/components';
+
+A template theme is a folder of HTML files. It cannot run code, so it is safe to upload from anyone.
+
+<FileTree>
+- my-theme/
+  - theme.json
+  - index.html required
+  - post.html single posts and pages
+  - archive.html categories, tags and lists
+  - assets/ served at /theme-assets/
+    - style.css
+</FileTree>
+
+```json title="theme.json"
+{ "slug": "my-theme", "name": "My Theme", "version": "1.0.0" }
+```
+
+## Placeholders
+
+| Placeholder | Value |
+|---|---|
+| `{{siteTitle}}` | Site title |
+| `{{siteTagline}}` | Tagline |
+| `{{brandName}}` | Brand name |
+| `{{primaryColor}}` | Brand colour, for example `#c99600` |
+| `{{pageTitle}}` | Title of the current page |
+| `{{navigation}}` | The header menu |
+| `{{content}}` | The page content (the full post body on single posts) |
+
+Values are HTML-escaped.
+
+```html title="index.html"
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>{{pageTitle}} · {{siteTitle}}</title>
+    <link rel="stylesheet" href="/theme-assets/style.css" />
+  </head>
+  <body>
+    <header><a href="/">{{siteTitle}}</a> {{navigation}}</header>
+    <main>{{content}}</main>
+  </body>
+</html>
+```
+
+:::note[No inline scripts]
+Mayo's Content Security Policy only allows scripts from your own site (`script-src 'self'`). Put JavaScript in a file under `assets/` and load it with `<script src="/theme-assets/app.js"></script>`.
+:::
+
+## Package it
+
+Zip the folder (with `theme.json` at the top or inside one folder) and upload it in **Admin → Themes**.

@@ -22,14 +22,27 @@ Shared log for every agent (human or AI) working on Mayo.
 
 ## ▶ Next tasks (start here, in order)
 
-Updated 2026-12-02. Pick the first task not marked as taken. Write `TAKEN by <agent>, branch <name>` next to it in your PR, one task per branch/PR, and follow `AGENTS.md` (a test that fails without the change, cross-platform paths, no new npm dependencies without asking the owner). Read `docs/planning/implementation/ai-native-framework-plan.md` first.
+Updated 2026-12-03 by the owner's request. Pick the first open task, write `TAKEN by <agent>, branch <name>` in your PR, one task per branch/PR, follow `AGENTS.md` (a test that fails without the change, cross-platform paths, no new npm dependencies without asking). Done earlier: F10, F12, F13, AI1–AI7, M4, MAC theme.
 
-1. **F10 MVC conventions (P1).** Load `models/`, `controllers/`, `middleware/`, `views/` and `routes.ts` from the site folder (`resolveSiteDir()`), with zod-validated route definitions, existing auth/RBAC on every route, and a `make:controller` / `make:middleware` CLI. Done when a scaffolded controller serves a route on all 3 OSes and the tests cover loading, auth and bad input.
-2. ~~**F12 Model Builder (P1).**~~ Done 2026-12-03 (incl. computed fields, publish permission, PostgreSQL/MySQL backups). Build on F10 and the `make:model` content types: real per-model tables through new (never edited) migrations for SQLite and PostgreSQL, relations, validation, auto CRUD REST API with RBAC, and generated TS types. Admin screen to create and edit models.
-3. **AI5 prompt-injection defences + AI1 typed tool services (P2).** One typed service layer used by the admin, CLI, REST and MCP; content is always treated as data. Tests with injected instructions in post content.
-4. **AI6 site context.** Extend the `mayo://context` resource (PR #23) with `/api/v1/ai/context` and a generated `AGENTS.md` for sites.
-5. **AI3 proposals inbox + AI4 policies/audit/undo**, then **F13 declarative routes screen**, then **AI7 admin assistant**.
-6. **Waiting on the owner (do not start):** F24 (how to sell Astro themes safely), M11 (header branding), promoting PostgreSQL out of experimental, M3 marketplace website.
+**A. Unblock (do first)**
+1. **CI was broken on `main`** since the full-suite-DB work: `ci.yml` lost the `audit:` job name, so GitHub rejected the file and no CI ran for PRs #4x–#55 (fixed in branch `feat/marketplace-themes`). After it merges, fix every job that is red; nothing after cc20873 was CI-verified.
+2. **Local Vitest: "Vitest failed to find the current suite"** at `afterAll` in `tests/setup/server-database.ts` (owner's Windows PC, 2026-12-03). Even a one-line setup file with `afterAll` failed. Check whether CI shows it too; fix the setup file (Vitest 5 setupFiles hooks) so `npm test` works locally.
+
+**B. Beta and marketplace**
+3. **Beta notice in the product:** a dismissible "Beta, still in development" notice in the admin dashboard and the setup wizard (README, docs site and homepage already have it).
+4. **Marketplace error:** a network/DNS failure or non-JSON catalog gave a generic 500 (fixed with `tests/unit/marketplace-offline.test.ts`). The admin should show the message ("marketplace could not be reached") instead of "internal server error".
+5. **Only one bundled theme:** ship only `default` in the core package; move `packages/core/themes/mac` out (e.g. `free-themes/mac`), pack it as a ZIP and list it in the marketplace **Themes** section. Update `theme-mac.e2e.ts` to install it from a ZIP.
+6. **Hosted catalog:** publish `catalog.json` + signed ZIPs at `https://mayo.devyogesh.com/api/marketplace/catalog.json` (the default `MARKETPLACE_URL`; static files on the owner's shared hosting), add the publisher public key to `BUILT_IN_MARKETPLACE_KEYS`, theme screenshots and a preview/demo link in the catalog.
+7. **Paid items (needs owner decision on Lemon Squeezy / Paddle / Razorpay):** licence key entry in Admin → Marketplace, authenticated downloads, and listing pages + checkout on mayo.devyogesh.com.
+
+**C. Themes: gaps found 2026-12-03**
+8. **Any uploaded theme must show posts and pages without editing code.** Today only themes built for Mayo work (HTML with `{{content}}`/`{{navigation}}` placeholders, or Astro themes using `mayocms/theme`). Add: (a) an upload check that warns when a theme lacks `index` / `single` / `page` templates or the content placeholder; (b) a fallback so a missing template uses the default theme's one inside the theme's layout; (c) a guided "convert an HTML theme" step that marks where the menu, title and content go.
+9. **Theme file editor** (Admin → Themes → Edit files, like WordPress's theme editor): browse and edit theme files with syntax highlighting, validation and a backup/undo per save; rebuild Astro themes on save. Security: super-admin only, every save security-scanned, can be turned off with an env setting (like WordPress `DISALLOW_FILE_EDIT`), never for files outside the theme folder.
+10. **Visual theme editor** for themes that follow Mayo's conventions: themes declare sections and settings in `theme.json` (e.g. hero, features, colours, fonts, which posts to show); the admin edits them visually with live preview; values are stored as data, never code. Extend Admin → Customise.
+11. **Missing theme features** compared with WordPress: theme screenshots in Admin → Themes, preview before activating, per-page template choice in the editor (page templates), theme-declared menu locations, demo/starter content import with a theme, child themes, sidebar/widget areas.
+12. **Free theme collection:** port free themes listed at astro.build/themes (price: free) to Mayo themes, **only those with MIT or another permissive licence**, keeping the original licence and author credit in each theme. Check each licence first; skip themes without one. Ship them through the marketplace (task 6), not in the core package.
+
+**D. Waiting on the owner (do not start):** F24 (selling Astro themes safely), M11 (header branding), promoting PostgreSQL/MySQL out of experimental, payment provider (task 7), M10 trademark check.
 
 Known gap: macOS CI often gets no GitHub runner; re-run the macOS job before merging when possible.
 
@@ -1364,3 +1377,19 @@ PRs #22 and #24–#31 were merged overnight while the planned reviews were cut o
 - No dark mode, no case-study filter/drag JS (filter buttons stay hidden; the row scrolls natively), no video modal (the play button links out to YouTube: CSP has no third-party frame-src), no search/archive/category templates (they fall back to the landing template), no screenshots, no axe / 320 px tests. Not checked visually in a browser.
 - Same limitation as all built Astro themes: needs `mayocms` resolvable from the site folder (`<site>/node_modules/mayocms`).
 - Plus Jakarta Sans is not bundled (the template used Google Fonts); MAC falls back to the system font.
+
+## 2026-12-03 — branch `feat/marketplace-themes` (CI fix, marketplace error, beta notices, docs site)
+
+### What was done
+- **CI:** `.github/workflows/ci.yml` had lost the `audit:` job name (its `runs-on`/`steps` were duplicated into `e2e`), so GitHub rejected the workflow and every run on `main` failed in 0 s. Restored the job name.
+- **Marketplace 500:** `fetchMarketplaceCatalog` let a network/DNS error or a non-JSON body escape as a generic 500 (seen in Admin → Marketplace when the catalog host is unreachable). Now 502 `MARKETPLACE_UNAVAILABLE` / `INVALID_CATALOG`; package downloads give `DOWNLOAD_FAILED`. Test: `tests/unit/marketplace-offline.test.ts`.
+- **Beta notices:** README warning + limitations, docs site banner on every page, homepage banner.
+- **Docs site** `docs/site/` (Starlight, own package, not a workspace; dependencies approved by the owner) and a static homepage `docs/site/homepage/`. Live: https://mayo.devyogesh.com (homepage) and https://mayo.devyogesh.com/docs/ (Hostinger, `~/domains/devyogesh.com/public_html/mayo/`, SSH port 65002). To update: `cd docs/site && npm install && npm run build`, upload `dist/*` to `mayo/docs/` and `homepage/*` to `mayo/`.
+- **Next tasks** rewritten with the owner's new requests (themes gaps, file editor, visual editor, free theme collection, marketplace).
+
+### Verified
+- Docs build: 28 pages, no broken internal links; live pages return 200 with the beta banner.
+- **Not verified locally:** Vitest on the owner's PC fails every test file with "Vitest failed to find the current suite" (setup file `afterAll`), also for unchanged tests, so the new test could not be run here. CI is the check (Next tasks A1/A2).
+
+### Open
+- See Next tasks A–D.

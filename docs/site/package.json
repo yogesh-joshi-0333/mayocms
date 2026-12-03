@@ -1,0 +1,16 @@
+{
+  "name": "mayo-docs",
+  "private": true,
+  "type": "module",
+  "description": "Documentation site for Mayo (mayo.devyogesh.com/docs). Not part of the npm workspaces.",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "^0.43.2",
+    "astro": "^7.4.14",
+    "sharp": "^0.35.6"
+  }
+}

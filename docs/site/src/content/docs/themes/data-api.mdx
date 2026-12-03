@@ -1,0 +1,60 @@
+---
+title: Theme data API
+description: Reference for mayocms/theme, the read-only API Astro themes use to load content.
+---
+
+Astro themes read content through `mayocms/theme`. Every function is **read-only** and returns **published** content only (or a signed draft preview).
+
+```astro
+---
+import { getSite, getMenu, getPosts } from 'mayocms/theme';
+
+const site = await getSite();
+const menu = await getMenu('header');
+const posts = await getPosts({ limit: 6 });
+---
+```
+
+## Functions
+
+| Function | Returns |
+|---|---|
+| `getSite()` | `{ title, tagline, brandName, color, logoUrl, locale }` |
+| `getMenu(location?)` | Menu items for `'header'` or `'footer'` |
+| `getPosts({ type?, limit?, offset?, term?, viewer? })` | Posts (`limit` 1–100) |
+| `getPost(type, slug, viewer?)` | One post, or `null` |
+| `search(query, limit?, viewer?)` | Search results |
+| `getComments(postId)` | Approved comments of a post |
+| `resolveRoute(url, viewer?)` | What the URL points to: kind, post, posts, archive, term, locale, status |
+| `renderContent(post)` | Sanitised HTML of the post body (with the `the_content` filter) |
+| `getSlot(name, { path?, post? })` | Sanitised plugin output for `head`, `body:start`, `body:end` or `post:after-content` |
+| `getTerms(taxonomy, { postId? })` | Categories (`'category'`) or tags (`'post_tag'`) |
+| `getAlternates(postId, origin)` | hreflang links to a post's translations |
+| `getModelRecords(model, { page?, limit?, search?, sort?, filters?, viewer? })` | [Model Builder](/docs/develop/models/) records |
+| `getModelRecord(model, idOrSlug, viewer?)` | One record, or `null` |
+
+## Members-only content
+
+Functions that return posts take an optional last argument, the **viewer**. Without it the visitor is anonymous. Pass the request cookie so signed-in members can read members-only posts:
+
+```ts
+const post = await getPost('post', slug, { cookie: Astro.request.headers.get('cookie') });
+```
+
+Every post has `visibility` (`'public'` or `'members'`) and `locked`. A locked post has an empty `html` and `fields` but keeps its excerpt, so show the excerpt and a "Sign in to read" link to `/login?next=…`.
+
+The generated router passes the cookie for you and sends `Cache-Control: private, no-store` for members-only pages. A custom `pages/[...slug].astro` must do the same.
+
+## Post fields worth knowing
+
+- `featuredImageUrl`: the featured or social image.
+- `blocks`: the stored editor blocks, if you want to render images, galleries, forms or tables yourself. Helpers such as `renderInlineHtml`, `renderTableHtml`, `mediaSrcset`, `escapeHtml` and `sanitizeHtml` are exported too.
+- `seoTitle`, `seoDescription`, `excerpt`, `publishedAt`, `author`.
+
+## Language
+
+The generated router sets `Astro.locals.mayoLang` (use it for `<html lang>`) and, for a post with translations, `Astro.locals.mayoAlternates`, which `<MayoHead />` prints.
+
+## Customiser preview
+
+**Admin → Customise** previews unsaved changes by loading your site with `?mayo_preview=1`. For that admin only, `getSite()` and `getMenu('header')` return the draft values, so a theme that reads them through this API updates in the preview with no extra work.

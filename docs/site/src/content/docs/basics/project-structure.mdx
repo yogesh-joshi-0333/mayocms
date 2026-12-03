@@ -1,0 +1,62 @@
+---
+title: Project structure
+description: The repository layout and the site folder where your data and code live.
+---
+
+import { FileTree } from '@astrojs/starlight/components';
+
+Mayo keeps **its own code** and **your site** apart. Updating Mayo never touches your content.
+
+## The repository
+
+<FileTree>
+- mayocms/
+  - packages/
+    - core/ the CMS itself (package `mayocms`)
+      - src/
+        - admin/ the React admin and the setup wizard
+        - client/ the public site (Astro)
+        - server/ Express server, REST API, services, CLI
+      - themes/ themes shipped with Mayo (default, MAC, …)
+    - create-mayo/ the site generator used after the npm release
+  - site/ **your site** when you run from the repository (git-ignored)
+  - docs/
+</FileTree>
+
+## The site folder
+
+Everything that belongs to one site lives in one folder:
+
+- the folder in `MAYO_SITE_DIR`, if it is set;
+- otherwise the folder Mayo runs from, for a site made with `create-mayo`;
+- otherwise `<repository>/site/` when you run Mayo from the repository.
+
+<FileTree>
+- my-site/
+  - .env settings and secrets (never commit it)
+  - mayo.config.ts optional typed configuration
+  - data/
+    - mayo.db the SQLite database
+    - installed.lock written when setup finishes
+    - backups/
+  - uploads/ media files
+  - themes/ uploaded themes
+  - plugins/ uploaded plugins
+  - routes.ts optional: your own routes
+  - controllers/
+  - middleware/
+  - views/
+  - models/
+  - migrations/ your own SQL migrations
+  - AGENTS.md optional: site context for AI coding tools
+</FileTree>
+
+Only `.env` and `data/` are created for you. The developer folders (`routes.ts`, `controllers/`, …) are optional; see [Routes and controllers](/docs/develop/routes-and-controllers/).
+
+:::note
+Older versions stored data in `packages/core/data` and `packages/core/uploads`. Mayo prints a warning if it finds data there; move those folders into `site/`.
+:::
+
+## Back up a site
+
+Copy the whole site folder, or use the built-in [backups](/docs/guides/backups/). The database backup does not include `uploads/` or `.env`, so keep a copy of those too.

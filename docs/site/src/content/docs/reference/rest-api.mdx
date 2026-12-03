@@ -1,0 +1,78 @@
+---
+title: REST API
+description: Mayo's own API, the WordPress-compatible API, models, MCP and AI endpoints.
+---
+
+## APIs at a glance
+
+| API | Base | Auth |
+|---|---|---|
+| Mayo | `/api/v1/*` | Session cookie, or HTTP Basic with an application password |
+| WordPress-compatible | `/wp-json/wp/v2/*` | Same |
+| Plugins | `/api/v1/<plugin-slug>/*` | Defined by the plugin |
+| Models | `/api/v1/models/:model` | Per-model permissions |
+| Models, WordPress shape | `/wp-json/wp/v2/:model` | Read only |
+| MCP | `POST /api/v1/mcp` | Application password |
+| AI context | `GET /api/v1/ai/context` (`?format=markdown`) | Editor level |
+| AI tools | `GET /api/v1/ai/tools`, `POST /api/v1/ai/tools/:name` | Signed in; each tool checks its own permission |
+| AI policy, proposals, audit | `/api/v1/ai/policy`, `/api/v1/ai/proposals`, `/api/v1/ai/audit` | `settings:manage` |
+| No-code routes | `/api/v1/routes` | `settings:manage` |
+
+## Authentication
+
+From a browser, the admin's session cookie is used, and every `POST`, `PUT`, `PATCH` and `DELETE` must come from your own site (an `Origin` check against CSRF).
+
+From scripts, use an [application password](/docs/basics/users-and-roles/#application-passwords):
+
+```sh
+curl -u "admin:abcd efgh ijkl mnop" https://example.com/api/v1/models/product
+```
+
+## WordPress-compatible API
+
+`/wp-json/wp/v2` follows WordPress: integer `id`s, WordPress field names, and the `X-WP-Total`, `X-WP-TotalPages` and `Link` headers. Tools and clients built for WordPress can read and write Mayo content.
+
+```sh
+curl https://example.com/wp-json/wp/v2/posts?per_page=5
+```
+
+Like WordPress, authors and contributors see only their own drafts.
+
+## Models
+
+| Method | Path | Permission |
+|---|---|---|
+| `GET` | `/api/v1/models` | Any: the models you can read |
+| `GET` | `/api/v1/models/:model` | `model:<slug>:read`, or none with public read |
+| `GET` | `/api/v1/models/:model/:idOrSlug` | Read. `?include=related` adds records that point at it |
+| `POST` | `/api/v1/models/:model` | `model:<slug>:create` |
+| `PATCH` / `PUT` | `/api/v1/models/:model/:id` | `model:<slug>:update` |
+| `DELETE` | `/api/v1/models/:model/:id` | `model:<slug>:delete` |
+
+List options:
+
+- `?page`, `?limit` (1–100, default 20), `?search`
+- `?sort=field` or `?sort=-field` (default `-created_at`)
+- Filters: `?field=value` or `?field.op=value` with `op` one of `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `like`
+
+```sh
+curl "https://example.com/api/v1/models/product?price.lte=50&sort=name&limit=12"
+```
+
+Lists return `{ items, pagination: { total, page, limit, totalPages } }`.
+
+## Errors
+
+Mayo's API:
+
+```json
+{ "success": false, "error": { "code": "VALIDATION_ERROR", "message": "…", "httpStatus": 400 } }
+```
+
+The WordPress API:
+
+```json
+{ "code": "rest_forbidden", "message": "…", "data": { "status": 403 } }
+```
+
+Common codes: `VALIDATION_ERROR` (400, with `details`), `UNIQUE_VIOLATION` (409), `CONFIRMATION_REQUIRED` (409), `RATE_LIMITED` (429).

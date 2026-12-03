@@ -1,0 +1,77 @@
+---
+title: Hooks and filters
+description: The actions, filters and page slots a Mayo plugin can use.
+---
+
+Each hook or filter needs the permission `hooks:<name>` in `plugin.json`.
+
+## Actions (hooks)
+
+Run code when something happens:
+
+```js
+ctx.hooks.on('transition_post_status', async ({ postId, oldStatus, newStatus }) => {
+  if (newStatus === 'published') { /* … */ }
+});
+```
+
+| Hook | Payload |
+|---|---|
+| `init` | `{ version }` |
+| `rest_api_init` | `{ namespaces }` |
+| `save_post` | `{ postId, postTypeSlug, title, status, isNew }` |
+| `transition_post_status` | `{ postId, postTypeSlug, oldStatus, newStatus }` |
+| `deleted_post` | `{ postId, postTypeSlug }` |
+| `user_register` | `{ userId, username, email, roleId }` |
+| `wp_login` | `{ userId, username, ipAddress }` |
+| `wp_logout` | `{ userId }` |
+| `add_attachment` | `{ mediaId, fileName, mimeType, uploadedBy }` |
+| `switch_theme` | `{ slug, name }` |
+| `pre_get_posts` | `{ path, isSearch }` |
+
+## Filters
+
+Change a value and return it:
+
+```js
+ctx.filters.on('the_content', async (html) => html + '<p>Thanks for reading!</p>');
+```
+
+| Filter | Value | Notes |
+|---|---|---|
+| `the_title` | text | HTML tags are removed from the result |
+| `the_content` | HTML | The result is sanitised |
+| `the_excerpt` | text | |
+| `wp_head` | HTML | Only `<meta>` tags are kept |
+| `wp_footer` | HTML | Sanitised: no scripts, no event handlers |
+
+## Page slots
+
+With the `site:render` permission, a plugin can add HTML to public pages:
+
+```js
+ctx.site.render('post:after-content', (context) => `<p>Thanks for reading ${context.post.title}</p>`);
+ctx.site.render('head', () => '<meta name="example-verification" content="abc123">');
+```
+
+| Slot | Where | Allowed output |
+|---|---|---|
+| `head` | End of `<head>` | Only `<meta>` tags with `name` or `property` and `content` |
+| `body:start` | Start of `<body>` | Simple text HTML: `p`, `a`, `strong`, `em`, lists, headings, … |
+| `body:end` | End of `<body>` | Same |
+| `post:after-content` | After a single post or page | Same |
+
+Output is always sanitised on the server: scripts, event handlers, styles, iframes, images and forms are removed. A plugin never receives the post body, and `post:after-content` is not called for a members-only post the visitor cannot read. If a plugin fails or is too slow, the page still renders without its output.
+
+## Route actions
+
+With `routes:action`, a plugin provides actions for [no-code routes](/docs/develop/no-code-routes/):
+
+```js
+ctx.routes.action('hello', async (request) => {
+  // request: { method, path, params, query, body, viewer: { isMember, roleId } }
+  return { html: '<h1>Hello</h1>' }; // or { status: 201, json: {...} } or { redirect: '/thanks' }
+});
+```
+
+The action never sees cookies, headers or tokens.

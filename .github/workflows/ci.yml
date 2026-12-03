@@ -80,6 +80,8 @@ jobs:
           path: packages/core/test-results/
           retention-days: 7
 
+  # Dependency audit of production packages.
+  audit:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
