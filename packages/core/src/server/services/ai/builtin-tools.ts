@@ -488,7 +488,8 @@ const createModelTool = defineTool({
     if ((await countRows(ctx.conn, output.slug)) > 0) {
       throw new ToolError('UNDO_REFUSED', `Model '${output.slug}' has records now; delete them first or remove the model in the Models screen.`, 409);
     }
-    await deleteModel(ctx.conn, output.slug, { actor: ctx.user.id }).catch(toToolError);
+    // Empty table (checked above); deleteModel still takes its own backup first.
+    await deleteModel(ctx.conn, output.slug, { actor: ctx.user.id, confirm: true }).catch(toToolError);
   },
   async run(ctx, args) {
     await createModelTool.check!(ctx, args);

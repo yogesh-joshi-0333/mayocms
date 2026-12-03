@@ -5,6 +5,7 @@
  * allows a direct write of a low-risk tool.
  */
 
+import { randomUUID } from 'node:crypto';
 import type { DatabaseConnection } from '../../db/client.js';
 import { aiTables, createProposal, type Proposal } from './proposals.js';
 import { prepareTool, ToolError, type ToolContext } from './tool-registry.js';
@@ -63,21 +64,100 @@ export interface ProposalResult {
   message: string;
 }
 
-/** Runs a tool for MCP, REST or the CLI. AI clients go through the AI policy and proposals. */
-export async function invokeTool(ctx: ToolContext, name: string, rawInput: unknown): Promise<unknown> {
-  const { tool, input } = prepareTool(ctx, name, rawInput);
-  if (!ctx.ai) return tool.run(ctx, input);
+export type AuditOutcome = 'ok' | 'proposal' | 'denied' | 'error' | 'approved' | 'rejected' | 'undone';
 
-  const mode = effectiveMode(await getAiPolicy(ctx.conn), ctx.user.roleId);
-  if (mode === 'off') throw new ToolError('AI_DISABLED', 'AI tools are turned off for this site or your role (Admin → AI → Policy).', 403, true);
-  if (tool.kind === 'read') return tool.run(ctx, input);
-  if (mode === 'read') throw new ToolError('AI_READ_ONLY', 'The AI policy allows read tools only (Admin → AI → Policy).', 403, true);
-  if (mode === 'direct' && tool.lowRisk) return tool.run(ctx, input);
+export interface AuditEntry {
+  id: string;
+  createdAt: string;
+  userId: string;
+  username: string | null;
+  via: string;
+  tool: string;
+  inputSummary: string | null;
+  outcome: AuditOutcome;
+  detail: string | null;
+  proposalId: string | null;
+}
 
-  const p = await createProposal(ctx, tool, input);
-  const result: ProposalResult = {
-    proposal: { id: p.id, status: p.status, tool: p.tool, target: p.target, diff: p.diff },
-    message: `Nothing was changed yet: proposal ${p.id} waits for a human to approve it in Admin → AI Proposals.`,
+export async function recordAudit(
+  conn: DatabaseConnection,
+  e: { user: { id: string; username: string }; via: string; tool: string; input?: unknown; outcome: AuditOutcome; detail?: string; proposalId?: string }
+): Promise<void> {
+  const sql = await aiTables(conn);
+  const input = e.input === undefined ? null : (JSON.stringify(e.input) ?? '').slice(0, 500);
+  await sql.run(
+    'INSERT INTO mayo_ai_audit (id, created_at, user_id, username, via, tool, input_summary, outcome, detail, proposal_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [randomUUID(), new Date().toISOString(), e.user.id, e.user.username, e.via, e.tool.slice(0, 100), input, e.outcome, e.detail?.slice(0, 1000) ?? null, e.proposalId ?? null]
+  );
+}
+
+export async function listAudit(
+  conn: DatabaseConnection,
+  q: { tool?: string; user?: string; outcome?: string; via?: string; page?: number; limit?: number } = {}
+): Promise<{ items: AuditEntry[]; total: number; page: number; limit: number }> {
+  const sql = await aiTables(conn);
+  const where: string[] = [];
+  const params: unknown[] = [];
+  for (const [column, value] of [['tool', q.tool], ['username', q.user], ['outcome', q.outcome], ['via', q.via]] as const) {
+    if (!value) continue;
+    where.push(`${column} = ?`);
+    params.push(value);
+  }
+  const clause = where.length ? ` WHERE ${where.join(' AND ')}` : '';
+  const limit = Math.min(Math.max(Math.trunc(q.limit ?? 50) || 50, 1), 200);
+  const page = Math.max(Math.trunc(q.page ?? 1) || 1, 1);
+  const [count] = await sql.all(`SELECT COUNT(*) AS n FROM mayo_ai_audit${clause}`, params);
+  const rows = await sql.all(`SELECT * FROM mayo_ai_audit${clause} ORDER BY created_at DESC, id LIMIT ${limit} OFFSET ${(page - 1) * limit}`, params);
+  const str = (v: unknown) => (v == null ? null : String(v));
+  return {
+    items: rows.map((r) => ({
+      id: String(r.id),
+      createdAt: String(r.created_at),
+      userId: String(r.user_id),
+      username: str(r.username),
+      via: String(r.via),
+      tool: String(r.tool),
+      inputSummary: str(r.input_summary),
+      outcome: String(r.outcome) as AuditOutcome,
+      detail: str(r.detail),
+      proposalId: str(r.proposal_id),
+    })),
+    total: Number(count?.n ?? 0),
+    page,
+    limit,
   };
+}
+
+/** Runs a tool for MCP, REST or the CLI. AI clients go through the AI policy and proposals, and every AI call is audited. */
+export async function invokeTool(ctx: ToolContext, name: string, rawInput: unknown): Promise<unknown> {
+  if (!ctx.ai) {
+    const { tool, input } = prepareTool(ctx, name, rawInput);
+    return tool.run(ctx, input);
+  }
+  const audit = (outcome: AuditOutcome, detail?: string, proposalId?: string) =>
+    recordAudit(ctx.conn, { user: ctx.user, via: ctx.via, tool: name, input: rawInput, outcome, detail, proposalId });
+  let result: unknown;
+  try {
+    const { tool, input } = prepareTool(ctx, name, rawInput);
+    const mode = effectiveMode(await getAiPolicy(ctx.conn), ctx.user.roleId);
+    if (mode === 'off') throw new ToolError('AI_DISABLED', 'AI tools are turned off for this site or your role (Admin → AI Policy & Log).', 403, true);
+    if (tool.kind === 'write' && mode === 'read') throw new ToolError('AI_READ_ONLY', 'The AI policy allows read tools only (Admin → AI Policy & Log).', 403, true);
+    if (tool.kind === 'read' || (mode === 'direct' && tool.lowRisk)) {
+      result = await tool.run(ctx, input);
+    } else {
+      const p = await createProposal(ctx, tool, input);
+      await audit('proposal', undefined, p.id);
+      const proposal: ProposalResult = {
+        proposal: { id: p.id, status: p.status, tool: p.tool, target: p.target, diff: p.diff },
+        message: `Nothing was changed yet: proposal ${p.id} waits for a human to approve it in Admin → AI Proposals.`,
+      };
+      return proposal;
+    }
+  } catch (err) {
+    const denied = err instanceof ToolError && err.httpStatus === 403;
+    await audit(denied ? 'denied' : 'error', err instanceof Error ? err.message : String(err));
+    throw err;
+  }
+  await audit('ok');
   return result;
 }

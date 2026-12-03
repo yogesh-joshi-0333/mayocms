@@ -12,7 +12,7 @@ import { requireAuth, requirePermission } from '../middleware/auth.js';
 import { buildSiteContext, scheduleAgentsRefresh, siteContextMarkdown } from '../services/ai/site-context.js';
 import { UNTRUSTED_NOTICE } from '../services/ai/untrusted.js';
 import { describeTool, getTool, listTools, ToolError } from '../services/ai/tool-registry.js';
-import { getAiPolicy, invokeTool, POLICY_MODES, setAiPolicy } from '../services/ai/ai-gateway.js';
+import { getAiPolicy, invokeTool, listAudit, POLICY_MODES, recordAudit, setAiPolicy } from '../services/ai/ai-gateway.js';
 import { approveProposal, getProposal, listProposals, rejectProposal, undoProposal } from '../services/ai/proposals.js';
 import { execAll } from '../db/async-adapter.js';
 import { roles } from '../db/schema.js';
@@ -102,14 +102,30 @@ export function aiRouter(): Router {
     if (!p || (!hasPerm(req, 'settings:manage') && p.authorId !== req.userSession!.user.id)) throw new ToolError('NOT_FOUND', 'Proposal not found.', 404);
     res.json({ success: true, data: p, meta: meta() });
   }));
-  router.post('/proposals/:id/approve', requirePermission('settings:manage'), handle(async (req, res) => {
-    res.json({ success: true, data: await approveProposal(conn(), getSiteDir(), req.userSession!.user, String(req.params.id), note(req)), meta: meta() });
-  }));
-  router.post('/proposals/:id/undo', requirePermission('settings:manage'), handle(async (req, res) => {
-    res.json({ success: true, data: await undoProposal(conn(), getSiteDir(), req.userSession!.user, String(req.params.id)), meta: meta() });
-  }));
-  router.post('/proposals/:id/reject', requirePermission('settings:manage'), handle(async (req, res) => {
-    res.json({ success: true, data: await rejectProposal(conn(), req.userSession!.user, String(req.params.id), note(req)), meta: meta() });
+  /** Approve, undo or reject; each review is written to the AI audit log too. */
+  const review = (action: 'approve' | 'undo' | 'reject') =>
+    handle(async (req, res) => {
+      const c = conn();
+      const id = String(req.params.id);
+      const user = req.userSession!.user;
+      const p =
+        action === 'approve'
+          ? await approveProposal(c, getSiteDir(), user, id, note(req))
+          : action === 'undo'
+            ? await undoProposal(c, getSiteDir(), user, id)
+            : await rejectProposal(c, user, id, note(req));
+      await recordAudit(c, { user, via: 'admin', tool: p.tool, outcome: action === 'approve' ? 'approved' : action === 'undo' ? 'undone' : 'rejected', detail: p.note ?? undefined, proposalId: p.id });
+      res.json({ success: true, data: p, meta: meta() });
+    });
+  router.post('/proposals/:id/approve', requirePermission('settings:manage'), review('approve'));
+  router.post('/proposals/:id/undo', requirePermission('settings:manage'), review('undo'));
+  router.post('/proposals/:id/reject', requirePermission('settings:manage'), review('reject'));
+
+  /** AI audit log with filters: ?tool=&user=&outcome=&via=&page=&limit= */
+  router.get('/audit', requirePermission('settings:manage'), handle(async (req, res) => {
+    const q = (k: string) => (typeof req.query[k] === 'string' && req.query[k] ? String(req.query[k]) : undefined);
+    const data = await listAudit(conn(), { tool: q('tool'), user: q('user'), outcome: q('outcome'), via: q('via'), page: Number(q('page') ?? 1), limit: Number(q('limit') ?? 50) });
+    res.json({ success: true, data, meta: meta() });
   }));
 
   return router;

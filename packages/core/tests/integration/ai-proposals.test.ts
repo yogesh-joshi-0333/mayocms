@@ -194,4 +194,86 @@ describe('AI proposals, policy, audit log and undo', () => {
     const out = JSON.parse(await runCli(['ai:tool', 'create_post', '--json', '{"title":"CLI AI"}', '--ai'], { baseDir: dir })) as { proposal: Proposal };
     expect(out.proposal.status).toBe('pending');
   });
+
+  it('undo puts back the snapshot, and refuses when the target changed since', async () => {
+    const created = (await send('admin', 'POST', '/api/v1/ai/tools/create_post', { title: 'Before AI' })).json.data as { id: string };
+    const p = proposalOf((await mcp('editor1', 'update_post', { id: created.id, title: 'After AI', excerpt: 'AI excerpt' })).data);
+    await send('admin', 'POST', `/api/v1/ai/proposals/${p.id}/approve`, {});
+    expect((await post(created.id))?.title).toBe('After AI');
+    const undone = await send('admin', 'POST', `/api/v1/ai/proposals/${p.id}/undo`, {});
+    expect(undone.status).toBe(200);
+    expect((undone.json.data as Proposal).status).toBe('undone');
+    expect((await post(created.id))?.title).toBe('Before AI');
+    expect((await send('admin', 'POST', `/api/v1/ai/proposals/${p.id}/undo`, {})).json.error?.code).toBe('NOT_APPLIED');
+
+    // Edited by a human after the AI change: undo would lose that edit, so it is refused.
+    const p2 = proposalOf((await mcp('editor1', 'update_post', { id: created.id, title: 'AI again' })).data);
+    await send('admin', 'POST', `/api/v1/ai/proposals/${p2.id}/approve`, {});
+    await send('admin', 'POST', '/api/v1/ai/tools/update_post', { id: created.id, title: 'Human fix' });
+    const refused = await send('admin', 'POST', `/api/v1/ai/proposals/${p2.id}/undo`, {});
+    expect(refused.status).toBe(409);
+    expect(refused.json.error?.message).toMatch(/changed after this proposal was applied/);
+    expect((await getProposal(p2.id)).status).toBe('applied');
+    expect((await post(created.id))?.title).toBe('Human fix');
+
+    // Created records are removed again (a post, and a model while it has no records).
+    const all = (await send('admin', 'GET', '/api/v1/ai/proposals?status=applied&limit=100')).json.data as { items: Proposal[] };
+    const draft = all.items.find((x) => x.tool === 'create_post')!;
+    expect((await send('admin', 'POST', `/api/v1/ai/proposals/${draft.id}/undo`, {})).status).toBe(200);
+    expect(await post(draft.result!.id!)).toBeUndefined();
+    const model = all.items.find((x) => x.tool === 'create_model')!;
+    const undoModel = await send('admin', 'POST', `/api/v1/ai/proposals/${model.id}/undo`, {});
+    expect(undoModel.status).toBe(200);
+    expect((await send('admin', 'GET', '/api/v1/schema/models/books')).status).toBe(404);
+  });
+
+  it('policy per site and per role: off, read only, proposals, direct for low-risk tools', async () => {
+    expect((await send('admin', 'PUT', '/api/v1/ai/policy', { site: 'everything' })).status).toBe(400);
+    expect((await send('editor1', 'PUT', '/api/v1/ai/policy', { site: 'direct' })).status).toBe(403);
+    const got = (await send('admin', 'GET', '/api/v1/ai/policy')).json.data as { policy: { site: string }; roles: Array<{ id: string }> };
+    expect(got.policy.site).toBe('proposals');
+    expect(got.roles.map((r) => r.id)).toEqual(expect.arrayContaining(['editor', 'contributor']));
+
+    await send('admin', 'PUT', '/api/v1/ai/policy', { site: 'direct', roles: { contributor: 'read', author: 'off', editor: '' } });
+    // Direct: a low-risk tool writes at once; a settings change still becomes a proposal.
+    const direct = await mcp('editor1', 'create_post', { title: 'Direct AI post' });
+    expect((direct.data as { id?: string }).id).toBeTruthy();
+    const settings = await mcp('admin', 'update_site_settings', { footerText: 'AI footer' });
+    expect(proposalOf(settings.data).status).toBe('pending');
+    // Read only for contributors: reads work, writes are refused.
+    expect((await mcp('contrib1', 'list_posts', {})).isError).toBe(false);
+    const ro = await mcp('contrib1', 'create_post', { title: 'x' });
+    expect(ro.text).toMatch(/read tools only/);
+    // A role cannot be looser than the site.
+    await send('admin', 'PUT', '/api/v1/ai/policy', { site: 'read', roles: { editor: 'direct' } });
+    expect((await mcp('editor1', 'create_post', { title: 'y' })).text).toMatch(/read tools only/);
+    // Off: no tools, no context.
+    await send('admin', 'PUT', '/api/v1/ai/policy', { site: 'off' });
+    expect((await mcp('admin', 'list_posts', {})).text).toMatch(/turned off/);
+    const ctx = await send('admin', 'POST', '/api/v1/mcp', { jsonrpc: '2.0', id: 1, method: 'resources/read', params: { uri: 'mayo://context' } });
+    expect(ctx.status).toBe(403);
+    // Humans are not affected by the AI policy.
+    expect((await send('admin', 'POST', '/api/v1/ai/tools/list_posts', {})).status).toBe(200);
+    await send('admin', 'PUT', '/api/v1/ai/policy', { site: 'proposals' });
+  });
+
+  it('every AI tool call and review is in the audit log, with filters', async () => {
+    expect((await send('editor1', 'GET', '/api/v1/ai/audit')).status).toBe(403);
+    const log = async (qs: string) => (await send('admin', 'GET', `/api/v1/ai/audit?${qs}`)).json.data as { items: Array<{ tool: string; username: string; outcome: string; via: string; inputSummary: string; proposalId: string | null; detail: string | null }>; total: number };
+
+    const proposals = await log('tool=create_post&outcome=proposal');
+    expect(proposals.items.length).toBeGreaterThanOrEqual(3);
+    expect(proposals.items.every((e) => e.tool === 'create_post' && e.outcome === 'proposal' && e.proposalId)).toBe(true);
+    expect(proposals.items.map((e) => e.via)).toEqual(expect.arrayContaining(['mcp', 'rest', 'cli']));
+    expect(proposals.items.find((e) => e.via === 'mcp')?.inputSummary).toContain('AI draft');
+
+    const denied = await log('outcome=denied&user=contrib1');
+    expect(denied.items.map((e) => e.detail)).toEqual(expect.arrayContaining([expect.stringMatching(/cannot publish/), expect.stringMatching(/read tools only/)]));
+    expect((await log('outcome=ok&user=editor1')).items.map((e) => e.tool)).toContain('create_post');
+    expect((await log('outcome=approved')).items.length).toBeGreaterThanOrEqual(4);
+    expect((await log('outcome=undone')).total).toBe(3);
+    expect((await log('outcome=rejected')).items[0]?.detail).toBe('Not now');
+    // Human tool calls are not AI calls.
+    expect((await log('user=admin&via=rest&outcome=ok')).total).toBe(0);
+  });
 });
