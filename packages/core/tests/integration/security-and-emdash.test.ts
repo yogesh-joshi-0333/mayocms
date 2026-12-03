@@ -220,6 +220,13 @@ describe('Phase 10: Plugin/Theme Security Sandbox + EmDash Features (MCP, FTS5, 
     };
     expect(listToolsJson.result.tools.some((t) => t.name === 'create_post')).toBe(true);
 
+    // AI writes become proposals by default; this site lets low-risk AI writes run directly.
+    await fetch(`${baseUrl}/api/v1/ai/policy`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ site: 'direct' }),
+    });
+
     // Create a published post via MCP tool
     const callRes = await fetch(`${baseUrl}/api/v1/mcp`, {
       method: 'POST',

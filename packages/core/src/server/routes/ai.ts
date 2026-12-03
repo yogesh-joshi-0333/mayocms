@@ -8,12 +8,16 @@ import { join } from 'node:path';
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import { getDatabase } from '../db/client.js';
 import { getSiteDir } from '../config/paths.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requirePermission } from '../middleware/auth.js';
 import { buildSiteContext, scheduleAgentsRefresh, siteContextMarkdown } from '../services/ai/site-context.js';
 import { UNTRUSTED_NOTICE } from '../services/ai/untrusted.js';
-import { describeTool, getTool, listTools, runTool, ToolError } from '../services/ai/tool-registry.js';
+import { describeTool, getTool, listTools, ToolError } from '../services/ai/tool-registry.js';
+import { getAiPolicy, invokeTool, POLICY_MODES, setAiPolicy } from '../services/ai/ai-gateway.js';
+import { approveProposal, getProposal, listProposals, rejectProposal, undoProposal } from '../services/ai/proposals.js';
+import { execAll } from '../db/async-adapter.js';
+import { roles } from '../db/schema.js';
 import '../services/ai/builtin-tools.js';
-import { canViewWholeSite, toolContext } from './mcp.js';
+import { canViewWholeSite, hasPerm, toolContext } from './mcp.js';
 
 const meta = () => ({ timestamp: new Date().toISOString(), version: '1.0.0' });
 
@@ -57,13 +61,56 @@ export function aiRouter(): Router {
   router.post('/tools/:name', requireAuth(), async (req: Request, res: Response) => {
     try {
       const name = String(req.params.name);
-      const data = await runTool(toolContext(req, 'rest'), name, req.body ?? {});
+      const data = await invokeTool(toolContext(req, 'rest'), name, req.body ?? {});
       const untrusted = getTool(name)?.siteContent ? { untrustedContent: true, notice: UNTRUSTED_NOTICE } : {};
       res.json({ success: true, data, meta: { ...meta(), ...untrusted } });
     } catch (err) {
       sendError(res, err);
     }
   });
+
+  const conn = () => getDatabase(dbPath());
+  const note = (req: Request) => (typeof (req.body as { note?: unknown } | undefined)?.note === 'string' ? (req.body as { note: string }).note : '');
+  const handle =
+    (fn: (req: Request, res: Response) => Promise<void>) =>
+    (req: Request, res: Response): Promise<void> =>
+      fn(req, res).catch((err: unknown) => sendError(res, err));
+
+  /** AI policy (Admin → AI → Policy). */
+  router.get('/policy', requirePermission('settings:manage'), handle(async (_req, res) => {
+    const c = conn();
+    const roleRows = await execAll(c.db.select({ id: roles.id, name: roles.name }).from(roles));
+    res.json({ success: true, data: { policy: await getAiPolicy(c), modes: POLICY_MODES, roles: roleRows }, meta: meta() });
+  }));
+  router.put('/policy', requirePermission('settings:manage'), handle(async (req, res) => {
+    res.json({ success: true, data: { policy: await setAiPolicy(conn(), req.body) }, meta: meta() });
+  }));
+
+  /** AI Proposals inbox: admins see all, other users only their own. */
+  router.get('/proposals', requireAuth(), handle(async (req, res) => {
+    const manager = hasPerm(req, 'settings:manage');
+    const data = await listProposals(conn(), {
+      status: typeof req.query.status === 'string' && req.query.status ? req.query.status : undefined,
+      authorId: manager ? undefined : req.userSession!.user.id,
+      page: Number(req.query.page ?? 1),
+      limit: Number(req.query.limit ?? 20),
+    });
+    res.json({ success: true, data, meta: meta() });
+  }));
+  router.get('/proposals/:id', requireAuth(), handle(async (req, res) => {
+    const p = await getProposal(conn(), String(req.params.id));
+    if (!p || (!hasPerm(req, 'settings:manage') && p.authorId !== req.userSession!.user.id)) throw new ToolError('NOT_FOUND', 'Proposal not found.', 404);
+    res.json({ success: true, data: p, meta: meta() });
+  }));
+  router.post('/proposals/:id/approve', requirePermission('settings:manage'), handle(async (req, res) => {
+    res.json({ success: true, data: await approveProposal(conn(), getSiteDir(), req.userSession!.user, String(req.params.id), note(req)), meta: meta() });
+  }));
+  router.post('/proposals/:id/undo', requirePermission('settings:manage'), handle(async (req, res) => {
+    res.json({ success: true, data: await undoProposal(conn(), getSiteDir(), req.userSession!.user, String(req.params.id)), meta: meta() });
+  }));
+  router.post('/proposals/:id/reject', requirePermission('settings:manage'), handle(async (req, res) => {
+    res.json({ success: true, data: await rejectProposal(conn(), req.userSession!.user, String(req.params.id), note(req)), meta: meta() });
+  }));
 
   return router;
 }

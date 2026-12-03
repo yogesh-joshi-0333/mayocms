@@ -13,7 +13,8 @@ import { getSiteDir } from '../config/paths.js';
 import { MCP_PROMPTS, MCP_RESOURCES, MCP_TOOLS } from '../services/ai/mcp-catalog.js';
 import { buildSiteContext, systemPromptText } from '../services/ai/site-context.js';
 import { quoteUntrusted, toolResultText, UNTRUSTED_NOTICE } from '../services/ai/untrusted.js';
-import { canViewWholeSiteUser, getTool, runTool, ToolError, userHas, type ToolContext, type ToolVia } from '../services/ai/tool-registry.js';
+import { effectiveMode, getAiPolicy, invokeTool } from '../services/ai/ai-gateway.js';
+import { canViewWholeSiteUser, getTool, ToolError, userHas, type ToolContext, type ToolVia } from '../services/ai/tool-registry.js';
 
 function getDbPath(): string {
   const baseDir = getSiteDir();
@@ -34,7 +35,7 @@ export function canViewWholeSite(req: Request): boolean {
 /** Tool context for a signed-in request. */
 export function toolContext(req: Request, via: ToolVia): ToolContext {
   const conn = getDatabase(getDbPath());
-  return { conn, db: conn.db, user: req.userSession!.user, siteDir: getSiteDir(), ai: via === 'mcp', via };
+  return { conn, db: conn.db, user: req.userSession!.user, siteDir: getSiteDir(), ai: via === 'mcp' || Boolean(req.userSession!.aiClient), via };
 }
 
 export function mcpRouter(): Router {
@@ -93,6 +94,11 @@ export function mcpRouter(): Router {
       return;
     }
 
+    if ((method === 'resources/read' || method === 'prompts/get') && effectiveMode(await getAiPolicy(getDatabase(getDbPath())), req.userSession!.user.roleId) === 'off') {
+      res.status(403).json({ jsonrpc: '2.0', id: rpcId, error: { code: -32001, message: 'AI tools are turned off for this site or your role.' } });
+      return;
+    }
+
     if (method === 'resources/read') {
       if (params.uri !== 'mayo://context') {
         res.status(404).json({ jsonrpc: '2.0', id: rpcId, error: { code: -32002, message: 'Unknown MCP resource' } });
@@ -143,7 +149,7 @@ export function mcpRouter(): Router {
     if (method === 'tools/call') {
       const toolName = String(params.name ?? '');
       try {
-        const payload = await runTool(toolContext(req, 'mcp'), toolName, params.arguments ?? {});
+        const payload = await invokeTool(toolContext(req, 'mcp'), toolName, params.arguments ?? {});
         res.status(200).json({
           jsonrpc: '2.0',
           id: rpcId,

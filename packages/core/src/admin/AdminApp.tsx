@@ -27,6 +27,7 @@ const RoutesView = lazy(() => import('./views/RoutesView').then((m) => ({ defaul
 const RedirectsView = lazy(() => import('./views/RedirectsView').then((m) => ({ default: m.RedirectsView })));
 const ModelsView = lazy(() => import('./views/ModelsView').then((m) => ({ default: m.ModelsView })));
 const ModelRecordsView = lazy(() => import('./views/ModelRecordsView').then((m) => ({ default: m.ModelRecordsView })));
+const AiProposalsView = lazy(() => import('./views/AiProposalsView').then((m) => ({ default: m.AiProposalsView })));
 const MarketplaceView = lazy(() => import('./views/MarketplaceView').then((m) => ({ default: m.MarketplaceView })));
 
 // Admin pages that work without signing in.
@@ -236,6 +237,8 @@ export function AdminApp() {
         <RoutesView settings={settings} />
       ) : currentPath === '/admin/marketplace' ? (
         <MarketplaceView settings={settings} />
+      ) : currentPath === '/admin/ai/proposals' ? (
+        <AiProposalsView settings={settings} />
       ) : currentPath === '/admin/tools' ? (
         <ToolsView settings={settings} />
       ) : currentPath === '/admin/schema' ? (

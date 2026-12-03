@@ -74,7 +74,7 @@ export async function revokeApplicationPassword(db: MayoDB, userId: string, id: 
 export async function verifyBasicAuthAppPassword(
   db: MayoDB,
   authHeader: string | undefined
-): Promise<AuthenticatedUser | null> {
+): Promise<(AuthenticatedUser & { appPasswordName: string }) | null> {
   if (!authHeader || !authHeader.startsWith('Basic ')) return null;
   let decoded = '';
   try {
@@ -95,7 +95,7 @@ export async function verifyBasicAuthAppPassword(
   const tokenHash = sha256(token);
   const match = await execGet(
     db
-      .select({ id: applicationPasswords.id })
+      .select({ id: applicationPasswords.id, name: applicationPasswords.name })
       .from(applicationPasswords)
       .where(
         and(
@@ -122,5 +122,11 @@ export async function verifyBasicAuthAppPassword(
     avatarUrl: user.avatarUrl ?? null,
     roleId: user.roleId,
     permissions: await getPermissionsForRole(db, user.roleId),
+    appPasswordName: match.name,
   };
+}
+
+/** An application password named "AI …" (e.g. "AI: Claude desktop") marks its caller as an AI client. */
+export function isAiAppPasswordName(name: string): boolean {
+  return /^ai\b/i.test(name.trim());
 }

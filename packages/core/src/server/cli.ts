@@ -45,7 +45,8 @@ import { createSiteBackup, restoreSiteBackup } from './services/db/logical-backu
 import { getSiteDir, PACKAGE_DIR } from './config/paths.js';
 import { generateMarketplaceKeypair, signMarketplacePackage } from './services/marketplace/package-signing.js';
 import { writeSiteAgentsFile } from './services/ai/site-context.js';
-import { listTools, runTool } from './services/ai/tool-registry.js';
+import { listTools } from './services/ai/tool-registry.js';
+import { invokeTool } from './services/ai/ai-gateway.js';
 import './services/ai/builtin-tools.js';
 import { getPermissionsForRole } from './services/auth/auth-service.js';
 
@@ -582,7 +583,7 @@ export async function runCli(
       throw new Error('--json must be valid JSON, e.g. --json \'{"limit":5}\'');
     }
     const user = { id: row.id, username: row.username, email: row.email, displayName: row.displayName, avatarUrl: row.avatarUrl ?? null, roleId: row.roleId, permissions: await getPermissionsForRole(conn.db, row.roleId) };
-    const result = await runTool({ conn, db: conn.db, user, siteDir: baseDir, ai: args.includes('--ai'), via: 'cli' }, name, input);
+    const result = await invokeTool({ conn, db: conn.db, user, siteDir: baseDir, ai: args.includes('--ai'), via: 'cli' }, name, input);
     return JSON.stringify(result, null, 2);
   }
 

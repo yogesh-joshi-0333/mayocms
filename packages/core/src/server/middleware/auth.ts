@@ -11,9 +11,10 @@ import { getDatabase } from '../db/client.js';
 import {
   getSessionCookieName,
   resolveSession,
+  type AuthenticatedUser,
   type UserSession,
 } from '../services/auth/auth-service.js';
-import { verifyBasicAuthAppPassword } from '../services/auth/app-passwords.js';
+import { isAiAppPasswordName, verifyBasicAuthAppPassword } from '../services/auth/app-passwords.js';
 import { getSiteDir } from '../config/paths.js';
 
 declare global {
@@ -27,6 +28,34 @@ declare global {
 function getDbPath(): string {
   const baseDir = getSiteDir();
   return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
+}
+
+const aiHeader = (req: Request) => /^(1|true|yes)$/i.test(String(req.headers['x-mayo-ai'] ?? '').trim());
+
+function appPasswordSession(req: Request, basicUser: AuthenticatedUser & { appPasswordName: string }): UserSession {
+  const { appPasswordName, ...user } = basicUser;
+  return {
+    sessionId: 'app-password',
+    user,
+    expiresAt: new Date(Date.now() + 3600_000),
+    ...(aiHeader(req) || isAiAppPasswordName(appPasswordName) ? { aiClient: true } : {}),
+  };
+}
+
+/**
+ * AI clients change the site only through the AI tools (MCP or /api/v1/ai/tools), where the AI
+ * policy, proposals and the audit log apply. Other write endpoints refuse them.
+ */
+function refuseAiWrite(req: Request, res: Response): boolean {
+  if (!req.userSession?.aiClient || req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return false;
+  const path = req.originalUrl.split('?')[0] ?? '';
+  if (/^\/api\/v1\/mcp\/?$/.test(path) || path.startsWith('/api/v1/ai/tools/')) return false;
+  res.status(403).json({
+    success: false,
+    error: { code: 'AI_WRITE_REFUSED', message: 'AI clients change the site through the AI tools (MCP or POST /api/v1/ai/tools/:name).', httpStatus: 403 },
+    meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+  });
+  return true;
 }
 
 function extractSessionCookie(req: Request): string | undefined {
@@ -54,13 +83,7 @@ export function optionalAuth(): RequestHandler {
       if (req.headers.authorization?.startsWith('Basic ')) {
         const { db } = getDatabase(getDbPath());
         const basicUser = await verifyBasicAuthAppPassword(db, req.headers.authorization);
-        if (basicUser) {
-          req.userSession = {
-            sessionId: 'app-password',
-            user: basicUser,
-            expiresAt: new Date(Date.now() + 3600_000),
-          };
-        }
+        if (basicUser) req.userSession = appPasswordSession(req, basicUser);
       }
       next();
     })().catch(next);
@@ -78,11 +101,8 @@ export function requireAuth(): RequestHandler {
         const { db } = getDatabase(getDbPath());
         const basicUser = await verifyBasicAuthAppPassword(db, authHeader);
         if (basicUser) {
-          req.userSession = {
-            sessionId: 'app-password',
-            user: basicUser,
-            expiresAt: new Date(Date.now() + 3600_000),
-          };
+          req.userSession = appPasswordSession(req, basicUser);
+          if (refuseAiWrite(req, res)) return;
           next();
           return;
         }
@@ -128,7 +148,8 @@ export function requireAuth(): RequestHandler {
         return;
       }
 
-      req.userSession = session;
+      req.userSession = aiHeader(req) ? { ...session, aiClient: true } : session;
+      if (refuseAiWrite(req, res)) return;
       next();
     })().catch(next);
   };
