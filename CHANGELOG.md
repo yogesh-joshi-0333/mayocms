@@ -9,6 +9,8 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - Plugin output from the `wp_head` / `wp_footer` filters is now sanitised before themes print it (it was documented as sanitised but was not)
 
 ### Added
+- MCP `accessibility_audit` tool and `GET /api/v1/tools/accessibility-audit`: WCAG 2.2 checks of published content without a browser (alt text, heading order, link/button names, table headers, frame titles, form labels, brand colour contrast, site language), per post with WCAG criterion, severity and fix, paginated; editors see everything, authors and contributors their own posts
+- Generated site context for AI tools: `GET /api/v1/ai/context` (JSON or `?format=markdown`), the richer `mayo://context` MCP resource and a new `mayo_system_prompt` MCP prompt from one builder; `mayo ai:context` writes the site's `AGENTS.md` and Mayo keeps a generated one up to date after model, post type, route, plugin or theme changes (never overwriting a hand-written file)
 - `npm run ci:local`: runs the full CI check list (optionally PostgreSQL via `CI_POSTGRES_URL` and MySQL via `CI_MYSQL_URL`) on your own machine
 - `mayocms` core package and `create-mayo` zero-dependency site scaffolder (`npm create mayo@latest`)
 - Express 5 + Astro 7 SSR + React admin dashboard + SQLite (`better-sqlite3` + Drizzle ORM)

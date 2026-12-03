@@ -270,3 +270,19 @@ export async function loadSiteRoutes(siteDir: string, guards: RequestHandler[] =
   return router;
 }
 
+
+/** The developer routes in `routes.ts` (valid entries only), for the generated AI context. Empty when there is none. */
+export async function listSiteRoutes(siteDir: string): Promise<RouteDefinition[]> {
+  const routesFile = findSiteFile(siteDir, 'routes');
+  if (!routesFile) return [];
+  try {
+    const table = (await importSiteModule(routesFile)).default;
+    if (!Array.isArray(table)) return [];
+    return table.flatMap((entry) => {
+      const parsed = RouteSchema.safeParse(entry);
+      return parsed.success ? [parsed.data] : [];
+    });
+  } catch {
+    return [];
+  }
+}

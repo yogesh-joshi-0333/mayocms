@@ -101,11 +101,11 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | ID | Feature | Priority | Status |
 |---|---|---|---|
 | AI1 | Typed tool services shared by admin/CLI/REST/MCP | P2 | ❌ |
-| AI2 | MCP tools: read/analyse (site summary, SEO audit, accessibility, unused media) | P1 | 🟡 (`site_summary`, `seo_audit`, `unused_media`, `broken_internal_links` tools in `routes/mcp.ts` (`mcp-analysis.test.ts`) ✅; `mayo://context` resource and `site_content_brief` prompt ✅; accessibility analysis still open) |
+| AI2 | MCP tools: read/analyse (site summary, SEO audit, accessibility, unused media) | P1 | ✅ (`site_summary`, `seo_audit`, `unused_media`, `broken_internal_links` (`mcp-analysis.test.ts`); `accessibility_audit` tool + `GET /api/v1/tools/accessibility-audit` in `services/ai/a11y-audit.ts`, no browser, visibility per role (`a11y-audit.test.ts`, `ai-context.test.ts`); `mayo://context` resource and prompts) |
 | AI3 | Proposals inbox (diff, approve/reject, transaction + backup) | P2 | ❌ |
 | AI4 | AI policies per site/role + audit log + undo | P2 | ❌ |
 | AI5 | Prompt-injection defences (content is data), with tests | P2 | ❌ |
-| AI6 | Generated site context (`AGENTS.md`, `/api/v1/ai/context`, `mayo://context`) + system prompt | P2 | 🟡 (`mayo://context` MCP resource + prompt ✅, editor-level access only; `/api/v1/ai/context` and a generated site `AGENTS.md` still missing) |
+| AI6 | Generated site context (`AGENTS.md`, `/api/v1/ai/context`, `mayo://context`) + system prompt | P2 | ✅ (one builder `services/ai/site-context.ts` behind `mayo://context`, `GET /api/v1/ai/context` (JSON/Markdown) and the `mayo_system_prompt` MCP prompt, editor-level; `mayo ai:context` writes the site `AGENTS.md` with a marker line, refreshed after model/post type/route/plugin/theme changes, hand-written files never overwritten (`ai-context.test.ts`). Not yet: tool JSON schemas/examples in the Markdown, a repo-versioned `system-prompt.md`, evals) |
 | AI7 | Admin AI assistant + `mayo ai` CLI (bring your own key, encrypted server-side) | P3 | ❌ |
 
 ## E. Marketplace and business
