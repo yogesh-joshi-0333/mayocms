@@ -131,6 +131,9 @@ async function table(conn: DatabaseConnection) {
   return sql;
 }
 
+/** Creates `mayo_routes` when missing (db:switch prepares the target with it). */
+export const ensureRoutesTable = table;
+
 export async function listNoCodeRoutes(conn: DatabaseConnection): Promise<NoCodeRoute[]> {
   const rows = await (await table(conn)).all('SELECT id, definition, created_at, updated_at FROM mayo_routes ORDER BY created_at, id');
   return rows.map((r) => ({

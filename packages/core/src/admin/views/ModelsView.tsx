@@ -190,17 +190,26 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
                   <p className="text-xs text-slate-400">
                     {m.fields.length} fields · {m.recordCount} records · {m.publicRead ? 'public read' : 'private'}
                   </p>
+                  {m.file && (
+                    <p className="text-xs text-amber-300">
+                      Defined in <span className="font-mono">{m.file}</span>: read-only here, edit the file to change it.
+                    </p>
+                  )}
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button type="button" onClick={() => onOpenRecords(m.slug)} className="px-3 py-1.5 rounded text-sm text-slate-200 hover:bg-slate-800">
                     Records
                   </button>
-                  <button type="button" onClick={() => edit(m)} aria-label={`Edit model ${m.label}`} className="p-1.5 rounded text-slate-300 hover:bg-slate-800">
-                    <Pencil className="w-4 h-4" aria-hidden="true" />
-                  </button>
-                  <button type="button" onClick={() => void remove(m)} aria-label={`Delete model ${m.label}`} className="p-1.5 rounded text-red-400 hover:bg-red-500/10">
-                    <Trash2 className="w-4 h-4" aria-hidden="true" />
-                  </button>
+                  {!m.file && (
+                    <>
+                      <button type="button" onClick={() => edit(m)} aria-label={`Edit model ${m.label}`} className="p-1.5 rounded text-slate-300 hover:bg-slate-800">
+                        <Pencil className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                      <button type="button" onClick={() => void remove(m)} aria-label={`Delete model ${m.label}`} className="p-1.5 rounded text-red-400 hover:bg-red-500/10">
+                        <Trash2 className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                    </>
+                  )}
                 </div>
               </li>
             ))}
