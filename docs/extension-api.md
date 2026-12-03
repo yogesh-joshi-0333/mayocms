@@ -261,6 +261,7 @@ Admin → Themes → **Edit files** edits an uploaded theme's files in the brows
 - **Which files:** `.astro .html .htm .css .js .mjs .cjs .ts .json .md .txt .svg .xml`, at most 512 KB, theme-relative paths only (no absolute paths, drive letters, `..`, hidden files, `node_modules`, `dist`; real paths are checked so symlinks cannot escape). New files may be created.
 - **Saving:** the previous version is kept in `data/theme-edits/<slug>/`; the whole theme is security-scanned again (403 `SECURITY_VIOLATION` puts the old file back); `theme.json` must stay valid and keep its slug and type; HTML template themes are live at once. **Astro themes are not rebuilt on each save**: the theme is marked `needsBuild: true` (shown in `GET /api/v1/themes` and as "Edited: build to apply" in the admin); edit as many files as needed, then build once with the editor's **Build** button (`POST /api/v1/themes/:slug/rebuild`), which clears the flag. A failed build keeps the previous build live and returns the build `log`.
 - **API:** `GET /api/v1/themes/:slug/files` → `{ items: [{ path, size }] }`; `GET /api/v1/themes/:slug/files/content?path=` → `{ path, content }`; `PUT /api/v1/themes/:slug/files/content` `{ path, content }` → `{ path, size, backup, needsBuild, security }`. Older versions: `GET /api/v1/themes/:slug/files/backups?path=` → `{ items: [{ id, createdAt, wasNew }] }` (newest first); `POST /api/v1/themes/:slug/files/restore` `{ path, backup }` puts one back as a normal save (backed up and scanned again; only listed ids are accepted).
+- **Duplicate:** `POST /api/v1/themes/:slug/duplicate` `{ slug, name }` copies an uploaded `template`/`astro` theme's source to a new theme (409 if the slug is taken; not `default` or `astro-ssr`; Astro needs `plugins:manage`). **Download:** `GET /api/v1/themes/:slug/download` returns the theme folder as a ZIP (`settings:manage`; not `default`).
 - **Upload checks:** an HTML template theme without `index.html` is refused (400 `INVALID_THEME_PACKAGE`). The upload result has `warnings` when a theme was not made for Mayo: no `{{content}}` or `{{navigation}}` placeholder, no `post.html`, or (Astro) no `templates/single.astro` / `templates/page.astro` (the default theme's templates are used).
 
 ---
@@ -356,9 +357,15 @@ The admin Marketplace (`/api/v1/marketplace/*`, needs `plugins:manage`) reads a 
   "sha256": "<hex SHA-256 of the ZIP>",
   "signature": "<base64 Ed25519 signature over the raw ZIP bytes>",
   "publisherKeyId": "acme-2026",
-  "permissions": ["hooks:wp_head"]
+  "permissions": ["hooks:wp_head"],
+  "price": "free",
+  "tags": ["free", "astro"],
+  "screenshotUrl": "https://example.com/my-plugin.png"
 } ] }
 ```
+
+- `price` (default `"free"`) is shown as a **Free** badge or the price text; `tags` (up to 10) and `screenshotUrl` (https) are shown on the card. Paid items cannot be installed yet (no licence keys).
+- Mayo's own catalog is https://mayo.devyogesh.com/api/marketplace/catalog.json (source: `docs/site/marketplace/catalog.json`). Themes are published as **source** ZIPs so an installed theme can be edited and duplicated.
 
 - **Signature format:** pure Ed25519 (RFC 8032) over the **raw bytes of the ZIP file** exactly as served from `downloadUrl`, base64-encoded (64 bytes). `publisherKeyId` names the key that signed it.
 - **Trusted keys:** `MAYO_MARKETPLACE_KEYS` = comma-separated `keyId:base64PublicKey` entries (the 32-byte raw Ed25519 public key, or its SPKI DER encoding). Mayo also has a built-in list (`BUILT_IN_MARKETPLACE_KEYS`, currently empty). A malformed value stops the server at startup.

@@ -22,3 +22,17 @@ describe('marketplace catalog when the registry is unreachable or broken', () =>
     expect(err).toMatchObject({ code: 'INVALID_CATALOG', httpStatus: 502 });
   });
 });
+
+describe('marketplace catalog price and tags', () => {
+  it('defaults price to "free" and keeps tags and screenshotUrl', async () => {
+    const item = { slug: 'mac', kind: 'theme', name: 'MAC', version: '1.0.0', downloadUrl: 'https://example.test/mac.zip' };
+    const fetchFn = (async () =>
+      new Response(JSON.stringify({ items: [item, { ...item, slug: 'pro', price: '$29', tags: ['free', 'astro'], screenshotUrl: 'https://example.test/s.png' }] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })) as typeof fetch;
+    const items = await fetchMarketplaceCatalog({ registryUrl: 'https://example.test/catalog.json', fetchFn });
+    expect(items[0]).toMatchObject({ price: 'free', tags: [] });
+    expect(items[1]).toMatchObject({ price: '$29', tags: ['free', 'astro'], screenshotUrl: 'https://example.test/s.png' });
+  });
+});

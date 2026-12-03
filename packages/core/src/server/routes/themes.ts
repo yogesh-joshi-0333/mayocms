@@ -20,6 +20,8 @@ import {
   ThemeError,
 } from '../services/themes/theme-service.js';
 import { ThemeBuildError } from '../services/themes/astro-theme-builder.js';
+import { duplicateTheme } from '../services/themes/theme-duplicate.js';
+import { themeZip } from '../services/themes/theme-download.js';
 import { listThemeFileBackups, listThemeFiles, readThemeFile, restoreThemeFileBackup, saveThemeFile } from '../services/themes/theme-file-editor.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
 import { getSiteDir } from '../config/paths.js';
@@ -315,6 +317,52 @@ export function themesRouter(): Router {
       const { db } = getDatabase(getDbPath());
       const result = await restoreThemeFileBackup(db, String(req.params.slug), body.path, body.backup, getBaseDir());
       res.status(200).json({ success: true, data: result, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+    } catch (err) {
+      handleThemeError(err, res, next);
+    }
+  });
+
+  /** GET /api/v1/themes/:slug/download  the theme's files as a ZIP (uploaded themes; not the built-in default). */
+  router.get('/:slug/download', requirePermission('settings:manage'), (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const slug = String(req.params.slug);
+      const zip = themeZip(slug, getBaseDir());
+      res.setHeader('Content-Disposition', `attachment; filename="${slug}.zip"`);
+      res.status(200).type('application/zip').send(zip);
+    } catch (err) {
+      handleThemeError(err, res, next);
+    }
+  });
+
+  /**
+   * POST /api/v1/themes/:slug/duplicate  { slug, name } copies an uploaded theme's source into a new theme.
+   * Copying an Astro theme creates server code, so it needs the same right as uploading one (plugins:manage).
+   */
+  router.post('/:slug/duplicate', requirePermission('settings:manage'), async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const body = (req.body ?? {}) as { slug?: unknown; name?: unknown };
+      if (typeof body.slug !== 'string' || typeof body.name !== 'string') {
+        res.status(400).json({
+          success: false,
+          error: { code: 'VALIDATION_ERROR', message: 'Body must be { slug: string, name: string }.', httpStatus: 400 },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+      const user = req.userSession!.user;
+      const { db } = getDatabase(getDbPath());
+      const sourceList = await listInstalledThemes(db, getBaseDir());
+      const source = sourceList.find((t) => t.slug === String(req.params.slug));
+      if (source?.type === 'astro' && user.roleId !== 'super-admin' && !user.permissions.includes('plugins:manage')) {
+        res.status(403).json({
+          success: false,
+          error: { code: 'AUTH_FORBIDDEN', message: 'Duplicating an Astro theme requires plugins:manage permission.', httpStatus: 403 },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+      const theme = await duplicateTheme(db, String(req.params.slug), body.slug, body.name, getBaseDir());
+      res.status(201).json({ success: true, data: { theme }, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
     } catch (err) {
       handleThemeError(err, res, next);
     }

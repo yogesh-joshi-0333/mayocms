@@ -1423,3 +1423,8 @@ PRs #22 and #24–#31 were merged overnight while the planned reviews were cut o
 - Editor: Astro themes are marked `needsBuild` on save and built once with the Build button (no rebuild per save); older versions list + restore (`/files/backups`, `/files/restore`).
 - Upload: HTML theme without `index.html` refused; `warnings` when a theme lacks `{{content}}`/`{{navigation}}`/`post.html` or Astro single/page templates; shown in Admin → Themes.
 - Beta notice in the admin dashboard (dismissible) and the setup wizard.
+
+- Themes screen: active theme listed first; "Are you sure?" before activating and deleting; icon buttons Edit files / Duplicate / Download / Delete; one "Download starter theme" (Astro); security warnings expand to show file and reason (e.g. MAC `public/mac/mac.js` uses browser `fetch` to post forms to the site's own API: harmless).
+- Duplicate (`theme-duplicate.ts`) and Download (`theme-download.ts`) APIs with tests.
+- Marketplace: catalog items have `price` (default free), `tags`, `screenshotUrl`; Free badge in Admin → Marketplace. Published 5 free source themes (MAC, Business, Landing, Magazine, Portfolio; the last four from the owner's `mayo-themes` folder, at the owner's request). Studio, Journal and Launch (`premium-themes/`, commercial licence) are not in the catalog: ask the owner.
+- Open: theme screenshots for the catalog (none exist for Business/Landing/Magazine/Portfolio).

@@ -5,11 +5,85 @@
       "kind": "theme",
       "name": "MAC",
       "version": "1.0.0",
-      "description": "Free agency landing-page theme: hero, case-study slider, testimonials, FAQ and blog cards. Based on the MIT-licensed MAC template by Hummingbird UI.",
-      "author": "Mayo (design: Hummingbird UI)",
+      "description": "Free agency landing-page theme: hero, case-study slider, testimonials, FAQ, blog cards and a dark mode. Based on the MIT-licensed MAC template by Hummingbird UI.",
+      "author": "Mayo (design: Shahab Aslam Paracha, Hummingbird UI)",
       "downloadUrl": "https://mayo.devyogesh.com/marketplace/themes/mac-1.0.0-src.zip",
-      "sha256": "25161fed6561127f9dfd8f0f1b6dd296f36290eb72930b5629cf76ee4c7a3b11",
-      "permissions": []
+      "sha256": "b2bba2cb5bb4570238e0731dd8d5ca93e3fb7670d6745f2d9edb669a59ef3e1a",
+      "permissions": [],
+      "price": "free",
+      "tags": [
+        "free",
+        "astro",
+        "editable"
+      ]
+    },
+    {
+      "slug": "business",
+      "kind": "theme",
+      "name": "Business",
+      "version": "1.0.0",
+      "description": "Company and agency Astro theme with hero, services, testimonials, and blog.",
+      "author": "Mayo",
+      "downloadUrl": "https://mayo.devyogesh.com/marketplace/themes/business-1.0.0-src.zip",
+      "sha256": "e6b501f2d234e21c223477d55b5dde00ca622cdd1e2dc93acb19c7ce57402de0",
+      "permissions": [],
+      "price": "free",
+      "tags": [
+        "free",
+        "astro",
+        "editable"
+      ]
+    },
+    {
+      "slug": "landing",
+      "kind": "theme",
+      "name": "Store-ready Landing",
+      "version": "1.0.0",
+      "description": "High-converting product landing Astro theme with features, pricing tiers, accessible FAQ, and CTA.",
+      "author": "Mayo",
+      "downloadUrl": "https://mayo.devyogesh.com/marketplace/themes/landing-1.0.0-src.zip",
+      "sha256": "bc55d83e38718ee2a34337ef679cde1466205dbd95200eadefcd807b7a9118ab",
+      "permissions": [],
+      "price": "free",
+      "tags": [
+        "free",
+        "astro",
+        "editable"
+      ]
+    },
+    {
+      "slug": "magazine",
+      "kind": "theme",
+      "name": "Magazine",
+      "version": "1.0.0",
+      "description": "Editorial news and blog Astro theme with featured grid, category sections, and author pages.",
+      "author": "Mayo",
+      "downloadUrl": "https://mayo.devyogesh.com/marketplace/themes/magazine-1.0.0-src.zip",
+      "sha256": "55eec52a5ca8d5bb86cacafd630002d9597f18c97209715c6f98d7ea750ec95f",
+      "permissions": [],
+      "price": "free",
+      "tags": [
+        "free",
+        "astro",
+        "editable"
+      ]
+    },
+    {
+      "slug": "portfolio",
+      "kind": "theme",
+      "name": "Portfolio",
+      "version": "1.0.0",
+      "description": "Minimalist creative portfolio Astro theme with project grid, case-study single view, and contact section.",
+      "author": "Mayo",
+      "downloadUrl": "https://mayo.devyogesh.com/marketplace/themes/portfolio-1.0.0-src.zip",
+      "sha256": "842e6320c7dd13e87dd0198e5bd29046cae10c66c0fc2f98e5aecc940fd94a68",
+      "permissions": [],
+      "price": "free",
+      "tags": [
+        "free",
+        "astro",
+        "editable"
+      ]
     }
   ]
 }

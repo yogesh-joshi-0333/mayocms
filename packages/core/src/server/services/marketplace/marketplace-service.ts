@@ -36,6 +36,12 @@ export const MarketplaceItemSchema = z.object({
   signature: z.string().regex(/^[A-Za-z0-9+/]{86}==$/).optional(),
   publisherKeyId: z.string().regex(/^[A-Za-z0-9._-]{1,64}$/).optional(),
   permissions: z.array(z.string()).optional().default([]),
+  /** 'free' or a display price such as '$29'. Paid items cannot be installed yet (no licence keys). */
+  price: z.string().max(20).optional().default('free'),
+  /** Short labels shown on the card, e.g. ['free', 'astro', 'business']. */
+  tags: z.array(z.string().max(30)).max(10).optional().default([]),
+  /** Optional preview image (https) shown on the card. */
+  screenshotUrl: z.string().url().optional(),
 });
 
 export const MarketplaceCatalogSchema = z.object({

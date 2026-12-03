@@ -202,6 +202,35 @@ describe('theme file editor', () => {
     expect(existsSync(join(siteDir, 'themes', 'no-index'))).toBe(false);
   });
 
+  it('duplicates an uploaded theme under a new slug and name, without touching the original', async () => {
+    const dup = await call('owner', 'POST', '/api/v1/themes/editable/duplicate', { slug: 'editable-copy', name: 'Editable copy' });
+    expect(dup.status).toBe(201);
+    const manifest = JSON.parse(readFileSync(join(siteDir, 'themes', 'editable-copy', 'theme.json'), 'utf8')) as { slug: string; name: string };
+    expect(manifest).toMatchObject({ slug: 'editable-copy', name: 'Editable copy' });
+    expect(readFileSync(join(siteDir, 'themes', 'editable-copy', 'index.html'), 'utf8')).toBe(readFileSync(join(siteDir, 'themes', 'editable', 'index.html'), 'utf8'));
+    expect(JSON.parse(readFileSync(join(siteDir, 'themes', 'editable', 'theme.json'), 'utf8')).slug).toBe('editable');
+    // The copy is editable on its own.
+    expect((await call('owner', 'PUT', '/api/v1/themes/editable-copy/files/content', { path: 'assets/style.css', content: 'body{color:red}' })).status).toBe(200);
+    expect(readFileSync(join(siteDir, 'themes', 'editable', 'assets', 'style.css'), 'utf8')).not.toContain('red');
+
+    expect((await call('owner', 'POST', '/api/v1/themes/editable/duplicate', { slug: 'editable-copy', name: 'Again' })).status).toBe(409);
+    expect((await call('owner', 'POST', '/api/v1/themes/editable/duplicate', { slug: '../evil', name: 'Evil' })).status).toBe(400);
+    expect((await call('owner', 'POST', '/api/v1/themes/default/duplicate', { slug: 'default-copy', name: 'Copy' })).status).toBe(400);
+    expect((await call('owner', 'POST', '/api/v1/themes/not-installed/duplicate', { slug: 'x-copy', name: 'Copy' })).status).toBe(404);
+  });
+
+  it('downloads an uploaded theme as a re-uploadable ZIP', async () => {
+    const res = await fetch(`${baseUrl}/api/v1/themes/editable/download`, { headers: { Cookie: cookies.owner! } });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('application/zip');
+    const names = new AdmZip(Buffer.from(await res.arrayBuffer())).getEntries().map((e) => e.entryName).sort();
+    expect(names).toContain('editable/theme.json');
+    expect(names).toContain('editable/index.html');
+    expect(names.every((n) => n.startsWith('editable/') && !n.includes('..'))).toBe(true);
+    expect((await fetch(`${baseUrl}/api/v1/themes/default/download`, { headers: { Cookie: cookies.owner! } })).status).toBe(400);
+    expect((await fetch(`${baseUrl}/api/v1/themes/editable/download`)).status).toBe(401);
+  });
+
   it('is turned off by MAYO_DISABLE_FILE_EDIT=1', async () => {
     process.env.MAYO_DISABLE_FILE_EDIT = '1';
     try {
