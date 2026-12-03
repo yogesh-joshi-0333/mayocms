@@ -34,6 +34,8 @@ import { getSiteDir, PACKAGE_DIR } from './config/paths.js';
 import { isSystemInstalled } from './services/installer/health-check.js';
 import { publicRouteCache } from './services/cache/route-cache.js';
 import { getDatabase } from './db/client.js';
+import { assistantKeyWithoutSecret } from './services/ai/assistant-config.js';
+import { SECRET_KEY_HELP } from './services/ai/secret-box.js';
 import { getPublishedPosts, getPublicSiteSettings } from './services/content/public-content-service.js';
 import { invalidateRedirectCache, isReservedPath, matchAndRecordRedirect } from './services/content/redirect-service.js';
 import { ensureActiveThemeBuild, handleCustomThemeRequest } from './services/themes/theme-service.js';
@@ -265,6 +267,9 @@ export async function createApp(config: AppConfig): Promise<Express> {
     const baseDir = getSiteDir();
     const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
     const { db } = getDatabase(dbPath);
+    if (await assistantKeyWithoutSecret(getDatabase(dbPath))) {
+      config.logger.error(`An AI assistant API key is stored but MAYO_SECRET_KEY is missing or too short, so the assistant cannot run. ${SECRET_KEY_HELP}`);
+    }
     const outcome = await ensureActiveThemeBuild(db, baseDir);
     if (outcome === 'rebuilt') {
       config.logger.info('Rebuilt active Astro theme at startup');

@@ -15,6 +15,8 @@ import { describeTool, getTool, listTools, ToolError } from '../services/ai/tool
 import { getAiPolicy, invokeTool, listAudit, POLICY_MODES, recordAudit, setAiPolicy } from '../services/ai/ai-gateway.js';
 import { approveProposal, getProposal, listProposals, rejectProposal, undoProposal } from '../services/ai/proposals.js';
 import { execAll } from '../db/async-adapter.js';
+import { getAssistantSettings, setAssistantSettings } from '../services/ai/assistant-config.js';
+import { runAssistant } from '../services/ai/assistant.js';
 import { roles } from '../db/schema.js';
 import '../services/ai/builtin-tools.js';
 import { canViewWholeSite, hasPerm, toolContext } from './mcp.js';
@@ -120,6 +122,21 @@ export function aiRouter(): Router {
   router.post('/proposals/:id/approve', requirePermission('settings:manage'), review('approve'));
   router.post('/proposals/:id/undo', requirePermission('settings:manage'), review('undo'));
   router.post('/proposals/:id/reject', requirePermission('settings:manage'), review('reject'));
+
+  /** Built-in assistant settings (bring your own key; the key is never sent back, only its last 4 characters). */
+  router.get('/assistant/settings', requirePermission('settings:manage'), handle(async (_req, res) => {
+    res.json({ success: true, data: await getAssistantSettings(conn()), meta: meta() });
+  }));
+  router.put('/assistant/settings', requirePermission('settings:manage'), handle(async (req, res) => {
+    res.json({ success: true, data: await setAssistantSettings(conn(), req.body), meta: meta() });
+  }));
+
+  /** POST /api/v1/ai/assistant/chat { messages: [{ role, content }] }: one assistant turn, tools run server-side. */
+  router.post('/assistant/chat', requireAuth(), handle(async (req, res) => {
+    const messages = (req.body as { messages?: unknown } | undefined)?.messages;
+    const data = await runAssistant(conn(), getSiteDir(), req.userSession!.user, messages);
+    res.json({ success: true, data, meta: meta() });
+  }));
 
   /** AI audit log with filters: ?tool=&user=&outcome=&via=&page=&limit= */
   router.get('/audit', requirePermission('settings:manage'), handle(async (req, res) => {

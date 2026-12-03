@@ -5,6 +5,8 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 ## [Unreleased]
 
 ### Added
+- Built-in AI assistant, bring your own key: Admin → AI Assistant chat and `mayo ai "<prompt>"`, with any OpenAI-compatible chat-completions endpoint (configurable base URL, works with local servers) or the Anthropic Messages API, via plain `fetch`. The model gets the site's system prompt and the AI tools; the tool loop runs on the server through the AI policy, proposals and audit log. Limits per turn (tool steps, tokens, timeout) and per user per minute. Settings in Admin → AI Policy & Log → Assistant
+- `MAYO_SECRET_KEY`: secret in `.env` used to encrypt stored secrets (the assistant's API key, AES-256-GCM); the key is never returned (last 4 characters only), logged or put into the AI context
 - AI tool registry: one typed set of tools (zod input/output schemas, read or write, required permission) used by MCP, the new `GET /api/v1/ai/tools` / `POST /api/v1/ai/tools/:name`, the CLI (`mayo ai:tool`) and the admin. New write tools `update_site_settings` and `create_model`
 - AI Proposals: write tools called by an AI client (MCP, `X-Mayo-AI: 1`, an application password named "AI …", `mayo ai:tool --ai`) create a proposal with a before/after diff instead of writing. Admin → AI Proposals approves (re-checks the approver's permissions, refuses stale targets, backs up before schema changes, applies in a transaction), rejects with a note or undoes an applied change when the target has not changed since
 - AI policy per site and per role (off, read only, proposals, direct writes for low-risk tools; default proposals) and an audit log of every AI tool call and review, in Admin → AI Policy & Log and `/api/v1/ai/policy`, `/api/v1/ai/audit`

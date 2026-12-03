@@ -106,7 +106,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | AI4 | AI policies per site/role + audit log + undo | P2 | ✅ (`services/ai/ai-gateway.ts`, Admin → AI Policy & Log, `/api/v1/ai/policy`, `/api/v1/ai/audit`, `POST /api/v1/ai/proposals/:id/undo`; `ai-proposals.test.ts`) |
 | AI5 | Prompt-injection defences (content is data), with tests | P2 | ✅ (`services/ai/untrusted.ts`; `ai-injection.test.ts`) |
 | AI6 | Generated site context (`AGENTS.md`, `/api/v1/ai/context`, `mayo://context`) + system prompt | P2 | ✅ (one builder `services/ai/site-context.ts` behind `mayo://context`, `GET /api/v1/ai/context` (JSON/Markdown) and the `mayo_system_prompt` MCP prompt, editor-level; `mayo ai:context` writes the site `AGENTS.md` with a marker line, refreshed after model/post type/route/plugin/theme changes, hand-written files never overwritten (`ai-context.test.ts`). Not yet: tool JSON schemas/examples in the Markdown, a repo-versioned `system-prompt.md`, evals) |
-| AI7 | Admin AI assistant + `mayo ai` CLI (bring your own key, encrypted server-side) | P3 | ❌ |
+| AI7 | Admin AI assistant + `mayo ai` CLI (bring your own key, encrypted server-side) | P3 | ✅ (`services/ai/assistant.ts`, `assistant-config.ts`, `secret-box.ts`; Admin → AI Assistant, `/api/v1/ai/assistant/*`, `mayo ai`; `ai-assistant.test.ts`) |
 
 ## E. Marketplace and business
 
