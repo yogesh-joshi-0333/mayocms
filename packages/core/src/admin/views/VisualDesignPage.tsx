@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ExternalLink, Loader2 } from 'lucide-react';
-import { BLOCK_CSS, DesignEditor, TEMPLATE_STARTER, type DesignValue } from '../editor/DesignEditor';
+import { BLOCK_CSS, DesignEditor, PART_STARTERS, TEMPLATE_STARTER, type DesignValue } from '../editor/DesignEditor';
 import { confirmDialog } from '../components/Dialog';
 import type { SiteBrandingSettings } from '../types';
 
@@ -30,6 +30,9 @@ function newDesignId(): string {
 const isOwnLayout = (b: Block) => b.type === 'design' && b.attrs?.layout === 'full';
 
 function labels(postType: string) {
+  if (postType === '_header') return { one: 'header', all: 'the site header' };
+  if (postType === '_footer') return { one: 'footer', all: 'the site footer' };
+  if (postType === '_archive') return { one: 'archive', all: 'the blog, category and tag pages' };
   if (postType === 'post') return { one: 'post', all: 'all blog posts' };
   if (postType === 'page') return { one: 'page', all: 'all pages' };
   return { one: postType, all: `all ${postType} items` };
@@ -111,7 +114,7 @@ export function VisualDesignPage({ postType, postId, settings }: Props) {
   // The design shown for the current mode.
   useEffect(() => {
     if (!ready || !blocks) return;
-    const starter = (): DesignValue => ({ id: newDesignId(), html: TEMPLATE_STARTER, css: BLOCK_CSS, project: null });
+    const starter = (): DesignValue => ({ id: newDesignId(), html: PART_STARTERS[postType] ?? TEMPLATE_STARTER, css: BLOCK_CSS, project: null });
     if (mode === 'template') {
       const t = template;
       setValue(t && (t.html || t.project) ? { id: `tpl-${postType}`, html: t.html, css: t.css, project: t.project } : { ...starter(), id: `tpl-${postType}` });
@@ -171,7 +174,7 @@ export function VisualDesignPage({ postType, postId, settings }: Props) {
   };
 
   const toggleTemplate = async (enabled: boolean) => {
-    const t = template ?? { enabled, html: TEMPLATE_STARTER, css: BLOCK_CSS, project: null };
+    const t = template ?? { enabled, html: PART_STARTERS[postType] ?? TEMPLATE_STARTER, css: BLOCK_CSS, project: null };
     const body = { ...t, enabled };
     const res = await fetch(`/api/v1/design/templates/${encodeURIComponent(postType)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     if (res.ok) {
@@ -257,7 +260,7 @@ export function VisualDesignPage({ postType, postId, settings }: Props) {
     </>
   );
 
-  const heading = mode === 'template' ? `Template: ${L.all}` : `Only this ${L.one}: ${postTitle}`;
+  const heading = postType.startsWith('_') ? `Design: ${L.all}` : mode === 'template' ? `Template: ${L.all}` : `Only this ${L.one}: ${postTitle}`;
 
   return (
     <>

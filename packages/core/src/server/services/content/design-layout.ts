@@ -52,6 +52,8 @@ export const WIDGETS = [
   'site-logo',
   'site-menu',
   'recent-posts',
+  'archive-title',
+  'posts-grid',
 ] as const;
 export type WidgetName = (typeof WIDGETS)[number];
 
@@ -138,6 +140,9 @@ function postUrl(p: { postTypeSlug: string; slug: string }): string {
 
 export interface WidgetContext {
   post: PublicPostDTO;
+  /** Archive pages: the listed posts and the archive's title. */
+  items?: PublicPostDTO[];
+  archiveTitle?: string;
   site: { title: string; tagline: string; logoUrl: string };
   categories: Array<{ name: string; slug: string }>;
   tags: Array<{ name: string; slug: string }>;
@@ -193,6 +198,17 @@ export function widgetHtml(name: string, ctx: WidgetContext): string {
       return `<ul>${ctx.recent.map((r) => `<li><a href="${safeHref(r.url)}">${esc(r.title)}</a></li>`).join('')}</ul>`;
     case 'post-content':
       return CONTENT_MARK;
+    case 'archive-title':
+      return esc(ctx.archiveTitle ?? 'Blog');
+    case 'posts-grid':
+      return (ctx.items ?? [])
+        .map((item) => {
+          const url = safeHref(postUrl(item));
+          const img = item.featuredImageUrl || item.ogImage;
+          const date = item.publishedAt ? new Date(item.publishedAt).toLocaleDateString('en', { year: 'numeric', month: 'short', day: 'numeric' }) : '';
+          return `<article class="mayo-card">${img ? `<a href="${url}"><img src="${safeHref(img)}" alt="${esc(item.title)}" loading="lazy" /></a>` : ''}<h3><a href="${url}">${esc(item.title)}</a></h3>${item.excerpt ? `<p>${esc(item.excerpt)}</p>` : ''}${date ? `<p class="mayo-card-date">${esc(date)}</p>` : ''}</article>`;
+        })
+        .join('');
     default:
       return '';
   }
@@ -257,6 +273,8 @@ export async function widgetPreview(post: PublicPostDTO): Promise<Record<WidgetN
   const ctx = await buildWidgetContext(post);
   const out = {} as Record<WidgetName, string>;
   for (const w of WIDGETS) out[w] = widgetHtml(w, ctx);
+  out['archive-title'] = 'Blog';
+  out['posts-grid'] = widgetHtml('posts-grid', { ...ctx, items: await getPublishedPosts('post', 6).catch(() => []) });
   // The editor shows the post's real content (text blocks, as the strict allowlist renders them).
   const text = contentWithoutLayout(post.contentBlocks).filter((b) => b.type !== 'design');
   out['post-content'] = text.length
@@ -265,4 +283,43 @@ export async function widgetPreview(post: PublicPostDTO): Promise<Record<WidgetN
   // The featured image widget is an <img>: preview its URL (empty = no image).
   out['post-featured-image'] = post.featuredImageUrl || post.ogImage || '';
   return out;
+}
+
+/** Site-wide design parts made in the Theme Builder (stored like templates, under these keys). */
+export const DESIGN_PARTS = { header: '_header', footer: '_footer', archive: '_archive' } as const;
+
+const SAMPLE_POST: PublicPostDTO = {
+  id: 'site',
+  postTypeSlug: 'page',
+  title: '',
+  slug: '',
+  excerpt: null,
+  contentBlocks: [],
+  authorName: '',
+  publishedAt: null,
+  updatedAt: new Date(0).toISOString(),
+  seoTitle: null,
+  seoDescription: null,
+  customFields: {},
+};
+
+async function renderPart(key: string, ctx: WidgetContext): Promise<string | null> {
+  const tpl = await getDesignTemplate(key).catch(() => null);
+  if (!tpl?.enabled || !tpl.html.trim()) return null;
+  return fillWidgets(renderDesignBlock({ id: key.replace(/^_/, 'part-'), html: tpl.html, css: tpl.css }), ctx).split(CONTENT_MARK).join('');
+}
+
+/** The designed site header or footer (finished HTML), or null when the theme's own is used. */
+export async function resolveDesignPart(part: 'header' | 'footer'): Promise<string | null> {
+  const tpl = await getDesignTemplate(DESIGN_PARTS[part]).catch(() => null);
+  if (!tpl?.enabled || !tpl.html.trim()) return null;
+  return renderPart(DESIGN_PARTS[part], await buildWidgetContext(SAMPLE_POST));
+}
+
+/** The designed blog / category / tag archive (finished HTML), or null when the theme's own is used. */
+export async function resolveArchiveLayout(items: PublicPostDTO[], archiveTitle: string): Promise<string | null> {
+  const tpl = await getDesignTemplate(DESIGN_PARTS.archive).catch(() => null);
+  if (!tpl?.enabled || !tpl.html.trim()) return null;
+  const ctx = { ...(await buildWidgetContext(SAMPLE_POST)), items, archiveTitle };
+  return renderPart(DESIGN_PARTS.archive, ctx);
 }

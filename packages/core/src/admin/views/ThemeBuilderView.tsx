@@ -47,6 +47,9 @@ export function ThemeBuilderView({ settings, postTypes }: Props) {
   }, [load]);
 
   const types = [
+    { slug: '_header', name: 'Header', one: 'page' },
+    { slug: '_footer', name: 'Footer', one: 'page' },
+    { slug: '_archive', name: 'Blog archive', one: 'blog, category and tag page' },
     { slug: 'post', name: 'Blog posts', one: 'blog post' },
     { slug: 'page', name: 'Pages', one: 'page' },
     ...postTypes.filter((t) => t.slug !== 'post' && t.slug !== 'page').map((t) => ({ slug: t.slug, name: t.pluralName, one: t.singularName.toLowerCase() })),
@@ -55,7 +58,9 @@ export function ThemeBuilderView({ settings, postTypes }: Props) {
   const open = async (slug: string, name: string) => {
     const ok = await confirmDialog({
       title: `Open the visual editor for ${name.toLowerCase()}?`,
-      message: `It opens full screen in a new tab. The design you make is used for every ${name.toLowerCase().replace(/s$/, '')} that does not have its own design.`,
+      message: slug.startsWith('_')
+        ? `It opens full screen in a new tab. The ${name.toLowerCase()} you design replaces the theme's ${name.toLowerCase()} on the site (default theme and themes that support the Theme Builder).`
+        : `It opens full screen in a new tab. The design you make is used for every ${name.toLowerCase().replace(/s$/, '')} that does not have its own design.`,
       confirmText: 'Open visual editor',
     });
     if (ok) window.open(`/admin/visual/${encodeURIComponent(slug)}/template`, '_blank');
@@ -108,9 +113,13 @@ export function ThemeBuilderView({ settings, postTypes }: Props) {
                   </span>
                 </div>
                 <p className="text-xs text-slate-400">
-                  {has
+                  {t.slug.startsWith('_') && !has
+                    ? `Uses the active theme's ${t.name.toLowerCase()}. Create a design to replace it on every page.`
+                    : has
                     ? s.enabled
-                      ? `Every ${t.one} uses your design (except ${t.one}s with their own design).`
+                      ? t.slug.startsWith('_')
+                        ? `Your ${t.name.toLowerCase()} design is used on every ${t.one}.`
+                        : `Every ${t.one} uses your design (except ${t.one}s with their own design).`
                       : `Your design is saved but switched off: ${t.name.toLowerCase()} use the theme's layout.`
                     : `${t.name} use the active theme's layout. Create a design to change how all of them look.`}
                 </p>

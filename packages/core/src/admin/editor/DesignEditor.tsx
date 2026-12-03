@@ -97,6 +97,10 @@ export const BLOCKS: BlockDef[] = [
   { id: 'w-logo', label: 'Site logo', category: 'Site', media: I.image, content: '<div data-mayo-widget="site-logo"></div>' },
   { id: 'w-menu', label: 'Menu', category: 'Site', media: I.list, content: '<nav class="m-menu" data-mayo-widget="site-menu"></nav>' },
   { id: 'w-recent', label: 'Recent posts', category: 'Site', media: I.list, content: '<div class="m-recent" data-mayo-widget="recent-posts"></div>' },
+  { id: 'w-header', label: 'Header bar', category: 'Site', media: I.section, content: '<header class="m-header"><div data-mayo-widget="site-logo"></div><nav class="m-menu" data-mayo-widget="site-menu"></nav></header>' },
+  { id: 'w-footer', label: 'Footer bar', category: 'Site', media: I.section, content: '<footer class="m-footer"><p data-mayo-widget="site-title"></p><nav class="m-menu" data-mayo-widget="site-menu"></nav><p>© Your company. All rights reserved.</p></footer>' },
+  { id: 'w-archive-title', label: 'Archive title', category: 'Archive', media: I.heading, content: '<h1 data-mayo-widget="archive-title"></h1>' },
+  { id: 'w-posts-grid', label: 'Posts grid', category: 'Archive', media: I.cols3, content: '<div class="m-grid" data-mayo-widget="posts-grid"></div>' },
 ];
 
 export const BLOCK_CSS = `
@@ -126,7 +130,24 @@ export const BLOCK_CSS = `
 .m-menu a{margin-right:16px;text-decoration:none}
 .m-recent ul{padding-left:18px;line-height:1.9}
 img{max-width:100%;height:auto}
+.m-header{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:18px 32px;border-bottom:1px solid #e4e4e7;background:#fff}
+.m-header img{max-height:44px;width:auto}
+.m-footer{padding:40px 32px;text-align:center;background:#111113;color:#e4e4e7}
+.m-footer a{color:#e4e4e7}
+.m-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:24px}
+.mayo-card{border:1px solid #e4e4e7;border-radius:14px;overflow:hidden;background:#fff;padding-bottom:16px}
+.mayo-card img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block}
+.mayo-card h3,.mayo-card p{margin:12px 16px 0}
+.mayo-card h3 a{text-decoration:none;color:inherit}
+.mayo-card-date{color:#71717a;font-size:13px}
 `;
+
+/** Starting layouts for the site-wide Theme Builder parts. */
+export const PART_STARTERS: Record<string, string> = {
+  _header: '<header class="m-header"><div data-mayo-widget="site-logo"></div><nav class="m-menu" data-mayo-widget="site-menu"></nav></header>',
+  _footer: '<footer class="m-footer"><p data-mayo-widget="site-title"></p><nav class="m-menu" data-mayo-widget="site-menu"></nav><p>© Your company. All rights reserved.</p></footer>',
+  _archive: '<section class="m-section"><h1 data-mayo-widget="archive-title"></h1><div class="m-grid" data-mayo-widget="posts-grid"></div></section>',
+};
 
 /** Default layout for a new single-post / page template. */
 export const TEMPLATE_STARTER = `<section class="m-section"><div data-mayo-widget="post-categories" class="m-meta"></div><h1 data-mayo-widget="post-title"></h1><p class="m-meta">By <span data-mayo-widget="post-author"></span> · <span data-mayo-widget="post-date"></span></p><img data-mayo-widget="post-featured-image" class="m-rounded" alt=""><div data-mayo-widget="post-content"></div></section>`;

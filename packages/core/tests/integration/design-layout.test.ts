@@ -126,4 +126,20 @@ describe('visual design layouts (Theme Builder)', () => {
     expect(preview.json?.data.widgets['post-title']).toMatch(/^Title /);
     expect(preview.json?.data.widgets['site-title']).toBe('Design');
   });
+
+  it('replaces the site header, footer and blog archive with Theme Builder designs, and back', async () => {
+    const put = (key: string, html: string, enabled = true) => call('owner', 'PUT', `/api/v1/design/templates/${key}`, { enabled, html, css: '', project: null });
+    expect((await put('_header', '<header><p>HDR-DESIGN</p><nav data-mayo-widget="site-menu"></nav></header>')).status).toBe(200);
+    expect((await put('_footer', '<footer><p>FTR-DESIGN</p><p data-mayo-widget="site-title"></p></footer>')).status).toBe(200);
+    expect((await put('_archive', '<section><h1 data-mayo-widget="archive-title"></h1><div data-mayo-widget="posts-grid"></div></section>')).status).toBe(200);
+    const home = await page('/');
+    expect(home).toContain('HDR-DESIGN');
+    expect(home).toContain('FTR-DESIGN');
+    expect(home).toContain('<p data-mayo-widget="site-title">Design</p>');
+    const archive = await page('/post');
+    expect(archive).toContain('class="mayo-card"');
+    expect(archive).toContain('Title second-post');
+    for (const key of ['_header', '_footer', '_archive']) expect((await put(key, '', false)).status).toBe(200);
+    expect(await page('/')).not.toContain('HDR-DESIGN');
+  });
 });

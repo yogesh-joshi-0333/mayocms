@@ -1,4 +1,4 @@
-import { resolveDesignLayout } from './services/content/design-layout.js';
+import { resolveArchiveLayout, resolveDesignLayout, resolveDesignPart } from './services/content/design-layout.js';
 import { renderDesignBlock, type DesignBlockAttrs } from './services/content/design-sanitizer.js';
 import { join } from 'node:path';
 import { getSiteDir } from './config/paths.js';
@@ -302,6 +302,34 @@ export async function getDesignLayout(post: { id: string } & Partial<PublicPostD
   const layout = await resolveDesignLayout(dto);
   if (!layout) return null;
   return `${layout.before}${layout.hasContentSlot ? blocksToThemeHtml(layout.contentBlocks as TipTapNode[]) : ''}${layout.after}`;
+}
+
+/** The Theme Builder's site header or footer (finished, sanitised HTML), or null to use the theme's own. */
+export async function getDesignPart(part: 'header' | 'footer'): Promise<string | null> {
+  return resolveDesignPart(part);
+}
+
+/**
+ * The Theme Builder's blog / category / tag archive layout (finished HTML with the posts grid filled),
+ * or null to use the theme's own list. `items` are ThemePosts or the route's posts.
+ */
+export async function getArchiveLayout(
+  items: Array<Partial<PublicPostDTO> & Partial<ThemePost>>,
+  title: string
+): Promise<string | null> {
+  const dtos = items.map(
+    (p) =>
+      ({
+        ...p,
+        postTypeSlug: p.postTypeSlug ?? p.type ?? 'post',
+        title: p.title ?? '',
+        slug: p.slug ?? '',
+        excerpt: p.excerpt ?? null,
+        publishedAt: p.publishedAt ?? null,
+        featuredImageUrl: p.featuredImageUrl ?? null,
+      }) as PublicPostDTO
+  );
+  return resolveArchiveLayout(dtos, title);
 }
 
 export function renderContent(post: ThemePost): string {

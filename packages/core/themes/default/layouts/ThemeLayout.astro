@@ -5,7 +5,7 @@ import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
 import SEO from '../components/SEO.astro';
 import '../style.css';
-import { applyThemeFilter, getDefaultSettings, getMenu, getSlot } from 'mayocms/theme';
+import { applyThemeFilter, getDefaultSettings, getDesignPart, getMenu, getSlot } from 'mayocms/theme';
 
 interface Props {
   title?: string;
@@ -19,6 +19,8 @@ interface Props {
 const settings = await getDefaultSettings();
 const navLinks = await getMenu();
 const currentPath = Astro.url.pathname;
+// Theme Builder header / footer (Admin → Theme Builder), when switched on.
+const [designHeader, designFooter] = await Promise.all([getDesignPart('header'), getDesignPart('footer')]);
 const wpHeadHtml = await applyThemeFilter('wp_head', '', { path: currentPath });
 const wpFooterHtml = await applyThemeFilter('wp_footer', '', { path: currentPath });
 const [slotHead, slotBodyStart, slotBodyEnd] = await Promise.all(
@@ -71,13 +73,13 @@ const fontStack = FONT_STACKS[settings.fontFamily] ?? FONT_STACKS.system;
   </head>
   <body>
     {slotBodyStart && <Fragment set:html={slotBodyStart} />}
-    <Header settings={settings} navLinks={navLinks} currentPath={currentPath} />
+    {designHeader ? <Fragment set:html={designHeader} /> : <Header settings={settings} navLinks={navLinks} currentPath={currentPath} />}
     <main class="ap-main">
       <div class="ap-container">
         <slot />
       </div>
     </main>
-    <Footer settings={settings} />
+    {designFooter ? <Fragment set:html={designFooter} /> : <Footer settings={settings} />}
     {wpFooterHtml && <Fragment set:html={wpFooterHtml} />}
     {slotBodyEnd && <Fragment set:html={slotBodyEnd} />}
   </body>
