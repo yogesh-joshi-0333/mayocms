@@ -1130,3 +1130,24 @@ PRs #22 and #24–#31 were merged overnight while the planned reviews were cut o
 - MySQL DDL is not transactional: a failed migration or model change can be half-applied (model changes report what was applied; nothing is undone automatically).
 - Full test suite still runs on SQLite only; PostgreSQL/MySQL run the smoke, shared-state and db:switch suites.
 - The SQLite `wp_id` triggers have no PostgreSQL/MySQL equivalent (new rows keep `wp_id` NULL there, as before on PostgreSQL).
+
+## 2026-12-02 — branch `feat/routes-builder` (F13 no-code routes)
+
+### What was done
+- **Admin → Routes** (`/admin/routes`, `settings:manage`; `admin/views/RoutesView.tsx`): create/edit/delete routes with path pattern, action, template, rules. Admin API `/api/v1/routes` (`routes/no-code-routes.ts`). Publishing a model also needs the saver's `model:<slug>:read` (`create` for forms), so `settings:manage` alone cannot leak model data.
+- **Actions** (`services/routes/no-code-routes.ts`): list (filters/sort/search/pagination from the query, page size), show (last `:param`, id or slug), page (existing page/post by slug, members-only posts stay locked), redirect (same target checks as Redirects), create (GET generated form, POST validated by the model's zod schema, field allowlist, strict same-origin check even without a session), JSON (list or one). Plugin-provided actions not done (needs a sandboxed action API).
+- **Views**: generated template from the model fields (shown in the editor) or `views/<name>.html` via `renderView` from site-app.ts, which got an `allowRaw` option: `{{{x}}}` is raw only for richtext fields (re-sanitised), everything else escaped. List views are per-item templates; Mayo adds title + pagination.
+- **Rules**: signed-in only (401), login redirect, roles (super-admin passes), members-only fields (removed from HTML and JSON for visitors; filter/sort/search on them refused), rate limit (`createRateLimiter`, bucket `route:<id>`), cache TTL (public only when the answer cannot depend on the user; otherwise `private, no-store`), CORS for JSON routes (exact origins, no `*`, Allow-Credentials removed), custom headers (name/value validated, security and managed headers refused).
+- **Storage/runtime**: `mayo_routes` (id VARCHAR(255), JSON definition) created on first use through the model-service `sqlFor` helper (now exported); plain parameterised SQL, works on SQLite/PostgreSQL/MySQL. Compiled router mounted in app.ts after developer routes (`routes.ts` wins) and before the theme; reserved paths are skipped at runtime too. Rebuilt on the next request after a save; with `MAYO_SHARED_STATE=db` a `no-code-routes` version in shared state makes other servers rebuild (checked every 2 s). Save-time conflicts: invalid patterns, `.`/`..`, reserved paths, duplicate method + path shape, overlap with `routes.ts` routes (`getSiteRoutePatterns()` new in site-app.ts).
+- Merged main (MySQL, PR #42); test added to the CI `postgres` and `mysql` jobs and both `ci:local` steps.
+- Docs: developer-guide §5, extension-api §3 table row, CHANGELOG, master plan F13 🟡.
+
+### Verified by
+- `tests/integration/no-code-routes.test.ts` (9 tests): acceptance (Products model via Model Builder API + list + detail + members-only price, anonymous vs member), hot reload on save/update/delete, pick-up of another server's save via the shared version, page/JSON/CORS/TTL/headers, login/role/redirect rules, rate limit 429, form route (no Origin / foreign Origin / cross-site → 403, zod + allowlist validation, 303 on success, JSON errors), invalid/reserved/traversal/duplicate/developer-route conflicts, header injection, CORS wildcard, admin API permissions. Passes on SQLite, local PostgreSQL and local MySQL.
+- Manual check on a built site: created a route in the admin screen, `/shop` and `/products/:slug` render, price hidden for visitors.
+- After merging main: `CI_POSTGRES_URL=… CI_MYSQL_URL=… DATABASE_SWITCH_MYSQL_URL=… npm run ci:local` with fresh databases: all 9 steps PASS (lint 0 errors / 8 old warnings, build, typecheck, test 114 files passed / 2 skipped, 370 tests passed / 17 skipped, coverage, install, audit, postgres 3 files / 21 tests, mysql 5 files / 38 tests).
+
+### Open
+- Plugin-provided actions and the "custom code → plugin skeleton" escape hatch; conditions other than signed-in/role; PUT/PATCH/DELETE routes; views still have no loops (list views are per-item).
+- Developer-route overlap check is segment-based (Express `*splat`/`{opt}` count as "matches anything").
+- `db:switch` does not copy `mayo_routes` (same as `mayo_models`).

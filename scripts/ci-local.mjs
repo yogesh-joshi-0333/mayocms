@@ -27,7 +27,7 @@ if (pgUrl?.startsWith('postgres')) {
   steps.push([
     'postgres',
     npm,
-    ['test', '--workspace=packages/core', '--', 'tests/integration/postgres-smoke.test.ts', 'tests/integration/model-builder.test.ts'],
+    ['test', '--workspace=packages/core', '--', 'tests/integration/postgres-smoke.test.ts', 'tests/integration/model-builder.test.ts', 'tests/integration/no-code-routes.test.ts'],
     () => Object.assign(process.env, { DATABASE_CLIENT: 'postgres', DATABASE_URL: pgUrl, MAYO_EXPERIMENTAL_POSTGRES: '1' }),
   ]);
 }
@@ -37,7 +37,7 @@ if (mysqlUrl && /^(mysql|mariadb):/.test(mysqlUrl)) {
   steps.push([
     'mysql',
     npm,
-    ['test', '--workspace=packages/core', '--', '--no-file-parallelism', 'tests/integration/mysql-smoke.test.ts', 'tests/integration/shared-state.test.ts', 'tests/integration/db-switch.test.ts', 'tests/integration/model-builder.test.ts'],
+    ['test', '--workspace=packages/core', '--', '--no-file-parallelism', 'tests/integration/mysql-smoke.test.ts', 'tests/integration/shared-state.test.ts', 'tests/integration/db-switch.test.ts', 'tests/integration/model-builder.test.ts', 'tests/integration/no-code-routes.test.ts'],
     () => Object.assign(process.env, { DATABASE_CLIENT: 'mysql', DATABASE_URL: mysqlUrl, MAYO_EXPERIMENTAL_MYSQL: '1' }),
   ]);
 }

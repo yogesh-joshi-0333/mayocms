@@ -1,6 +1,6 @@
 # Mayo Developer Guide: site config, MVC folders, CLI
 
-**Status:** pre-release (v0.1). Code: `config/site-config.ts`, `site-app.ts`, `cli.ts`, `services/db/db-switch.ts`, `services/db/site-migrations.ts`. If code and doc disagree, the code wins and this file must be fixed in the same PR.
+**Status:** pre-release (v0.1). Code: `config/site-config.ts`, `site-app.ts`, `services/routes/no-code-routes.ts`, `cli.ts`, `services/db/db-switch.ts`, `services/db/site-migrations.ts`. If code and doc disagree, the code wins and this file must be fixed in the same PR.
 
 All files below live in the **site folder** (`MAYO_SITE_DIR`; an installed site's own folder; `<repo>/site/` when running from the repo). Each code file can be `.ts`, `.js` or `.mjs`. `.ts` needs no build step: Node 26 strips the types. Only use TypeScript syntax that can simply be erased: no `enum`, no `namespace`, no constructor parameter properties (`constructor(private x)`). Site code is loaded once at startup; **restart Mayo after changing it**.
 
@@ -192,3 +192,43 @@ export default class ShopController {
 ```
 
 Not yet: models are not copied by `db:switch`; no WP-style endpoints, computed fields or `publish` permission for models; definitions are not loaded from files.
+
+## 5. No-code routes (Admin → Routes)
+
+Admin → **Routes** (`/admin/routes`, needs `settings:manage`) adds public pages and small APIs without code. Code: `services/routes/no-code-routes.ts` (storage, validation, compiler), `routes/no-code-routes.ts` (admin API `/api/v1/routes`), `admin/views/RoutesView.tsx`.
+
+A route is a **path** (`/shop`, `/products/:slug`, `/feeds/featured`; lowercase letters, digits, `-`, `_`, `.` and `:param` segments, at most 10), an **action**, an optional **view** and **rules**:
+
+| Action | Method | Does |
+|---|---|---|
+| `list` | GET | Lists a model's records. `?page`, `?limit` (up to the route's page size), `?search`, `?sort`, filters `?field=value` / `?field.op=value` as in the models REST API; default sort per route |
+| `show` | GET | One record by the last `:param`, matched on id or the model's slug field. Not found → the theme's 404 |
+| `page` | GET | An existing page (or post) by slug, members-only posts stay locked for visitors |
+| `redirect` | GET | 301/302 to a site path or http(s) URL (same checks as Redirects) |
+| `create` | GET shows a generated form, POST saves | Creates a record. Validated by the model's zod schema; only the ticked fields may be sent. Form posts redirect (303) to the route's target or back with a thank-you; errors re-show the form (400). JSON bodies get JSON answers |
+| `json` | GET | JSON for a model: list without a `:param`, one record with one. Same shape as `/api/v1/models` |
+
+**Data access.** A route publishes data on purpose, so it does not need the model's public read. To stop a `settings:manage` user from publishing data they cannot see, saving a model route needs `model:<slug>:read` (`create` for forms).
+
+**Views.** Without a view, a template is generated from the model's fields (the editor shows it; copy it to `views/<name>.html` to customise). With a view, it is rendered with the same `{{token}}` renderer as developer views (§2), with these limits: `{{field}}` is escaped; `{{{field}}}` prints raw **only for rich-text fields** (sanitised again on output), anything else is escaped. For `list`, the view is the template of **one record** (with `{{_url}}`, the link to the model's `show` route if there is one); Mayo wraps the items with the title and pagination. For `create`, the view gets `{{{form}}}`.
+
+**Rules.**
+
+| Rule | Effect |
+|---|---|
+| Signed-in only | 401 page/JSON for visitors |
+| Send to login | 302 to `/login?next=…` for visitors |
+| Roles | 403 unless the user's role is listed (super-admin always passes) |
+| Members-only fields | Removed from HTML and JSON for visitors (a note links to sign in); visitors cannot filter, sort or search on them. "Members" are signed-in users, as for members-only posts |
+| Rate limit | Requests per minute per IP (`createRateLimiter`, shared between servers with `MAYO_SHARED_STATE=db`) |
+| Cache TTL | `Cache-Control: public, max-age=N` only when the answer cannot depend on the user: never with login/role/members-only rules, for `page`/`create`, or for signed-in requests (those get `private, no-store`) |
+| CORS (JSON only) | Exact origins (`https://partner.example`); no `*`, no credentials. Simple GET requests only |
+| Custom headers | `Name: value`; names `[A-Za-z0-9-]`, no control characters in values; security and managed headers (CSP, HSTS, `X-Frame-Options`, `Set-Cookie`, `Cache-Control`, `Content-Type`, `Location`, `Access-Control-*`, `Cross-Origin-*`, …) are refused |
+
+Form posts (`create`) need an `Origin` (or `Referer`) from this host even without a session, and a cross-site `Sec-Fetch-Site` is refused.
+
+**Where they run.** After Mayo's own routes, the security middleware, redirects and developer routes from `routes.ts` (those win), before the theme. A route never answers for reserved paths (`/api`, `/admin`, `/setup`, `/wp-json`, `/uploads`, …), even through a leading `:param`. Literal segments are tried before params (`/products/featured` before `/products/:slug`).
+
+**Saved as data, live at once.** Definitions are JSON in `mayo_routes` (created on first use, no core migration). Saving rebuilds the router on the next request, no restart. With `MAYO_SHARED_STATE=db` a version counter makes the other servers rebuild within 2 seconds. Saving is refused (400/409) for invalid or reserved paths, `.`/`..` segments, a duplicate of another route (same method and path shape, param names ignored), a path a `routes.ts` route already answers, unknown models, fields, roles or views, and unsafe headers or CORS origins.
+
+Not yet: plugin-provided actions (needs a sandboxed action API), "custom code" escape hatch, conditions other than signed-in/role, loops in views, `PUT`/`PATCH`/`DELETE` routes.
