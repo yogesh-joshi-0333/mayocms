@@ -35,9 +35,11 @@ import {
   getRecord,
   listModels,
   listRecords,
+  publishedOnlyFor,
   RESERVED_QUERY,
   sqlFor,
   updateRecord,
+  withDependentComputed,
   type ModelActor,
   type ModelDefinition,
   type ModelRecord,
@@ -261,6 +263,7 @@ async function validateRoute(conn: DatabaseConnection, input: unknown, actor: Mo
   }
   const names = new Set(model?.fields.map((f) => f.name) ?? []);
   for (const f of [...r.rules.memberFields, ...(r.fields ?? [])]) if (!names.has(f)) fail(`Unknown field "${f}".`);
+  for (const f of r.fields ?? []) if (model?.fields.find((x) => x.name === f)?.type === 'computed') fail(`"${f}" is a computed field and cannot be set.`);
 
   if (r.action === 'show' && params(r.path).length === 0) fail('A "show one record" route needs a :param in its path, e.g. /products/:slug.');
   if (r.action === 'create' && params(r.path).length > 0) fail('A form route cannot have :params in its path.');
@@ -289,7 +292,7 @@ async function validateRoute(conn: DatabaseConnection, input: unknown, actor: Mo
   if (r.sort) {
     const name = r.sort.replace(/^-/, '');
     const f = model?.fields.find((x) => x.name === name);
-    if (f ? ['manyToMany', 'json', 'richtext'].includes(f.type) : !['id', 'created_at', 'updated_at'].includes(name)) fail(`Cannot sort by "${name}".`);
+    if (f ? ['manyToMany', 'json', 'richtext', 'computed'].includes(f.type) : !['id', 'created_at', 'updated_at', ...(model?.publishable ? ['status'] : [])].includes(name)) fail(`Cannot sort by "${name}".`);
   }
   if (r.view) {
     if (!VIEW_NAME.test(r.view) || !listViews().includes(r.view)) fail(`View views/${r.view}.html not found in the site folder.`);
@@ -450,7 +453,7 @@ function coerceForm(model: ModelDefinition, body: Record<string, unknown>, allow
 function formHtml(route: NoCodeRoute, model: ModelDefinition, values: Record<string, unknown>, errors: Array<{ path: string; message: string }>): string {
   const allowed = route.fields?.length ? new Set(route.fields) : null;
   const inputs = model.fields
-    .filter((f) => (!allowed || allowed.has(f.name)) && f.type !== 'manyToMany' && f.type !== 'media')
+    .filter((f) => (!allowed || allowed.has(f.name)) && f.type !== 'manyToMany' && f.type !== 'media' && f.type !== 'computed')
     .map((f) => {
       const id = `f-${f.name}`;
       const req = f.required ? ' required' : '';
@@ -599,7 +602,9 @@ function actionFor(r: NoCodeRoute, all: NoCodeRoute[]): RequestHandler[] {
     });
   };
   const loadModel = async () => (await getModel(conn(), r.model ?? '')) ?? fail('Model not found.', 'MODEL_NOT_FOUND', 404);
-  const hiddenFor = (req: Request) => new Set(req.userSession ? [] : r.rules.memberFields);
+  // Computed fields that read a members-only field are hidden with it.
+  const hiddenFor = (req: Request, model: ModelDefinition) => withDependentComputed(model, new Set(req.userSession ? [] : r.rules.memberFields));
+  const publishedOnly = (req: Request, model: ModelDefinition) => publishedOnlyFor(model, req.userSession?.user);
   const send = (res: Response, title: string, body: string, req: Request, hidden: Set<string>) =>
     void res.type('html').send(page(title, `${hidden.size > 0 ? membersNote(req) : ''}${body}`));
 
@@ -623,9 +628,9 @@ function actionFor(r: NoCodeRoute, all: NoCodeRoute[]): RequestHandler[] {
         return [
           handle(async (req, res, next) => {
             const model = await loadModel();
-            const rec = await getRecord(conn(), model.slug, String(req.params[param!] ?? ''));
+            const rec = await getRecord(conn(), model.slug, String(req.params[param!] ?? ''), { publishedOnly: publishedOnly(req, model) });
             if (!rec) return r.action === 'json' ? jsonError(res, 404, 'RECORD_NOT_FOUND', 'Record not found.') : next();
-            const hidden = hiddenFor(req);
+            const hidden = hiddenFor(req, model);
             if (r.action === 'json') return void res.json({ success: true, data: jsonRecord(rec, hidden), meta: meta() });
             const rich = new Set(model.fields.filter((f) => f.type === 'richtext').map((f) => f.name));
             const body = renderView(r.view ? readView(r.view) : defaultTemplate('show', model), viewData(model, rec, hidden), (k) => rich.has(k));
@@ -638,8 +643,8 @@ function actionFor(r: NoCodeRoute, all: NoCodeRoute[]): RequestHandler[] {
       return [
         handle(async (req, res) => {
           const model = await loadModel();
-          const hidden = hiddenFor(req);
-          const result = await listRecords(conn(), model.slug, listQuery(req, r, model, hidden));
+          const hidden = hiddenFor(req, model);
+          const result = await listRecords(conn(), model.slug, { ...listQuery(req, r, model, hidden), publishedOnly: publishedOnly(req, model) });
           const totalPages = Math.max(1, Math.ceil(result.total / result.limit));
           if (r.action === 'json') {
             return void res.json({
@@ -677,8 +682,9 @@ function actionFor(r: NoCodeRoute, all: NoCodeRoute[]): RequestHandler[] {
           const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
           const extra = r.fields?.length ? Object.keys(body).filter((k) => !r.fields!.includes(k)) : [];
           if (extra.length > 0) throw new SchemaError('VALIDATION_ERROR', 'Some fields are invalid.', 400, extra.map((k) => ({ path: k, message: 'This field cannot be set here.' })));
-          const rec = await updateRecord(conn(), model.slug, found.id, body);
-          res.json({ success: true, data: rec ? jsonRecord(rec, hiddenFor(req)) : null, meta: meta() });
+          // Publishing needs the visitor's own publish permission, never the route's.
+          const rec = await updateRecord(conn(), model.slug, found.id, body, { canPublish: canAccessModel(model, req.userSession?.user, 'publish') });
+          res.json({ success: true, data: rec ? jsonRecord(rec, hiddenFor(req, model)) : null, meta: meta() });
         }),
       ];
     case 'plugin':
@@ -723,8 +729,8 @@ function actionFor(r: NoCodeRoute, all: NoCodeRoute[]): RequestHandler[] {
           const extra = r.fields?.length ? Object.keys(body).filter((k) => !r.fields!.includes(k)) : [];
           try {
             if (extra.length > 0) throw new SchemaError('VALIDATION_ERROR', 'Some fields are invalid.', 400, extra.map((k) => ({ path: k, message: 'This field cannot be set here.' })));
-            const rec = await createRecord(conn(), model.slug, body);
-            if (isJson) return void res.status(201).json({ success: true, data: jsonRecord(rec, hiddenFor(req)), meta: meta() });
+            const rec = await createRecord(conn(), model.slug, body, { canPublish: canAccessModel(model, req.userSession?.user, 'publish') });
+            if (isJson) return void res.status(201).json({ success: true, data: jsonRecord(rec, hiddenFor(req, model)), meta: meta() });
             res.redirect(303, r.target ?? `${r.path}?sent=1`);
           } catch (err) {
             if (!(err instanceof SchemaError) || isJson) throw err;

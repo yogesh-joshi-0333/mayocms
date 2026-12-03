@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createHash } from 'node:crypto';
+import { gunzipSync } from 'node:zlib';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -366,11 +367,15 @@ describe(`F12 Model Builder (${onPostgres ? 'PostgreSQL' : onMysql ? 'MySQL' : '
 
     const done = await send('PUT', '/api/v1/schema/models/product', { ...next, confirm: true });
     expect(done.status, JSON.stringify(done.json)).toBe(200);
-    expect(done.json.data.backup).toMatch(serverEngine ? /^mayo-before-model-product-.*\.json$/ : /^mayo-before-model-product-.*\.db$/);
+    expect(done.json.data.backup).toMatch(serverEngine ? /^mayo-before-model-product-.*\.json\.gz$/ : /^mayo-before-model-product-.*\.db$/);
     expect(existsSync(join(site, 'data', 'backups', done.json.data.backup))).toBe(true);
     if (serverEngine) {
-      const dump = JSON.parse(readFileSync(join(site, 'data', 'backups', done.json.data.backup), 'utf8'));
-      expect(dump.tables.m_product).toHaveLength(3);
+      // A full logical backup: every table, the model's old columns included.
+      const dump = JSON.parse(gunzipSync(readFileSync(join(site, 'data', 'backups', done.json.data.backup))).toString('utf8'));
+      expect(dump.manifest.dialect).toBe(serverEngine);
+      expect(dump.data.runtime.m_product).toHaveLength(3);
+      expect(dump.data.runtime.m_product.every((r: Record<string, unknown>) => 'stock' in r)).toBe(true);
+      expect(dump.data.core.users.length).toBeGreaterThan(0);
     }
 
     const runner = (await send('GET', `/api/v1/models/product/${ids.runner}`)).json.data;
