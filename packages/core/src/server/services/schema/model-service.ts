@@ -9,14 +9,11 @@
  */
 
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import type { Pool as MysqlPool, PoolConnection as MysqlConnection } from 'mysql2/promise';
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import type { DatabaseConnection } from '../../db/client.js';
 import { execTransaction, waitForForeignSqliteTx } from '../../db/async-adapter.js';
-import { createDatabaseBackup, getBackupsDir } from '../db/backup-service.js';
 import { sanitizePluginHtml } from '../content/html-sanitizer.js';
 import { SchemaError } from './schema-service.js';
 import { compileComputedFields, evaluateExpression, expressionRefs, parseExpression, type ExprType } from './model-expression.js';
@@ -240,26 +237,11 @@ async function measureImpact(conn: DatabaseConnection, changes: DestructiveChang
   return out;
 }
 
-/** Backs up before a destructive change: full SQLite backup, or a JSON copy of the model's tables on PostgreSQL/MySQL. */
+/** Full database backup before a destructive change (SQLite file copy, or a logical .json.gz on PostgreSQL/MySQL). */
 async function backupBefore(conn: DatabaseConnection, model: ModelDefinition): Promise<string> {
-  if (conn.sqlite) {
-    return (await createDatabaseBackup({ sqlite: conn.sqlite, prefix: `mayo-before-model-${model.slug.replace(/_/g, '-')}` })).fileName;
-  }
-  // shortcut: PostgreSQL/MySQL have no full-database backup service yet; this copies only the model's own tables.
-  const { quote } = dialectDdl(conn.dialect);
-  const sql = sqlFor(conn);
-  const tables: Record<string, Row[]> = { [tableName(model.slug)]: await sql.all(`SELECT * FROM ${quote(tableName(model.slug))}`) };
-  for (const f of model.fields) {
-    if (f.type === 'manyToMany') {
-      const t = joinTableName(model.slug, f.name);
-      tables[t] = await sql.all(`SELECT * FROM ${quote(t)}`);
-    }
-  }
-  const dir = getBackupsDir();
-  mkdirSync(dir, { recursive: true });
-  const fileName = `mayo-before-model-${model.slug.replace(/_/g, '-')}-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
-  writeFileSync(join(dir, fileName), JSON.stringify({ model, tables }, null, 2), 'utf8');
-  return fileName;
+  // Loaded lazily: the backup module imports this one.
+  const { createSiteBackup } = await import('../db/logical-backup.js');
+  return (await createSiteBackup(conn, { prefix: `mayo-before-model-${model.slug.replace(/_/g, '-')}` })).fileName;
 }
 
 export interface ModelChangeResult {

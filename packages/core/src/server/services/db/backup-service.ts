@@ -2,6 +2,8 @@
  * @module services/db/backup-service.ts
  * @description Online SQLite backup, integrity verification, retention pruning,
  * and rollback-safe restoration using better-sqlite3's native backup API.
+ * PostgreSQL/MySQL sites get logical `*.json.gz` backups (logical-backup.ts); both kinds share this folder,
+ * listing, pruning and file-name rules.
  */
 
 import { randomBytes } from 'node:crypto';
@@ -15,7 +17,7 @@ import { publicRouteCache } from '../cache/route-cache.js';
 import { holdsSingletonLease } from '../shared/shared-state.js';
 
 const backupLogger = createLogger();
-const SAFE_BACKUP_FILENAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*\.db$/;
+const SAFE_BACKUP_FILENAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*\.(?:db|json\.gz)$/;
 
 export interface BackupInfo {
   fileName: string;
@@ -216,12 +218,14 @@ export function startBackupScheduler(
       const baseDir = getSiteDir();
       if (!existsSync(join(baseDir, 'data', 'installed.lock'))) return;
       const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
-      const sqlite = requireSqlite(getDatabase(dbPath));
+      const conn = getDatabase(dbPath);
       // With several servers only the lease holder backs up.
       void holdsSingletonLease()
-        .then((leader) =>
-          leader ? createDatabaseBackup({ sqlite, backupsDir: getBackupsDir(baseDir), maxRetained }) : undefined
-        )
+        .then(async (leader) => {
+          if (!leader) return;
+          const { createSiteBackup } = await import('./logical-backup.js');
+          await createSiteBackup(conn, { backupsDir: getBackupsDir(baseDir), maxRetained });
+        })
         .catch((err: unknown) => {
           backupLogger.error({ err }, 'Automated database backup failed');
         });

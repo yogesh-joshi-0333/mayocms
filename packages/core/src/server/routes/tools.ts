@@ -8,7 +8,7 @@ import { existsSync } from 'node:fs';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { and, eq, sql } from 'drizzle-orm';
 import multer from 'multer';
-import { getDatabase, requireSqlite } from '../db/client.js';
+import { getDatabase } from '../db/client.js';
 import { execAll, execGet } from '../db/async-adapter.js';
 import {
   comments,
@@ -29,13 +29,12 @@ import { importJsonExport, importWxrXml } from '../services/importer/wxr-importe
 import { exportWxrXml } from '../services/importer/wxr-exporter.js';
 import {
   BackupError,
-  createDatabaseBackup,
   deleteDatabaseBackup,
   getBackupsDir,
   listDatabaseBackups,
   resolveBackupFilePath,
-  restoreDatabaseBackup,
 } from '../services/db/backup-service.js';
+import { createSiteBackup, restoreSiteBackup } from '../services/db/logical-backup.js';
 import {
   drainJobQueue,
   listJobs,
@@ -238,12 +237,11 @@ export function toolsRouter(): Router {
     requirePermission('settings:manage'),
     async (req: Request, res: Response, next: NextFunction) => {
       try {
-        const sqlite = requireSqlite(getDatabase(getDbPath()));
+        const conn = getDatabase(getDbPath());
         const rawMax = (req.body as { maxRetained?: unknown } | undefined)?.maxRetained;
         const maxRetained =
           typeof rawMax === 'number' && Number.isInteger(rawMax) && rawMax > 0 ? rawMax : 10;
-        const backup = await createDatabaseBackup({
-          sqlite,
+        const backup = await createSiteBackup(conn, {
           backupsDir: getBackupsDir(getBaseDir()),
           maxRetained,
         });
@@ -308,7 +306,7 @@ export function toolsRouter(): Router {
     async (req: Request, res: Response, next: NextFunction) => {
       try {
         const fileName = String(req.params.fileName ?? '');
-        const result = await restoreDatabaseBackup({
+        const result = await restoreSiteBackup(getDatabase(getDbPath()), {
           fileName,
           dbPath: getDbPath(),
           backupsDir: getBackupsDir(getBaseDir()),
