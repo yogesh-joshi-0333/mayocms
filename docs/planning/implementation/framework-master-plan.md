@@ -119,7 +119,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | M5 | Docker image + 1-click deploy (Railway/Render/Fly/DigitalOcean) | P0 | ⏭️ skipped by owner (2026-11-30) |
 | M6 | Demo site + screenshots + comparison table (vs WordPress, EmDash, Payload, Strapi, Ghost) | P0 | ⏸️ on hold (owner will provide website access; then write docs + build demo there) |
 | M7 | Docs site at mayo.devyogesh.com/docs (install, admin, themes, plugins, API, deploy) | P0 | ⏸️ on hold (owner will provide website access; then write docs + build demo there) |
-| M8 | Opt-in anonymous install telemetry | P2 | ❌ |
+| M8 | Opt-in anonymous install telemetry | P2 | ✅ (off by default; setup wizard checkbox + Settings → Privacy with exact JSON preview; settings keys `telemetry_*` (private); weekly from the lease holder in the job worker's hourly chores; `MAYO_TELEMETRY=off`, `MAYO_TELEMETRY_URL`; test `telemetry.test.ts`. Receiving endpoint not built yet) |
 | M9 | Managed hosting ("Mayo Cloud") | P3 | 🧭 |
 | M10 | Trademark check for "Mayo" + employer IP confirmation | P0 | 🧭 |
 | M11 | Header branding decision: `siteTitle` vs `brandName` on the public site | P1 | 🧭 |

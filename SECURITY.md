@@ -48,3 +48,13 @@ To run several Mayo processes against one database (PostgreSQL or MySQL usually;
 - When content changes on one server, the others clear their page cache and redirect rules within about 2 seconds.
 - Sessions are always in the database, so a visitor stays signed in whichever server answers.
 - Not shared: files. Uploads, themes and plugins live in the site folder, so give every server the same site folder (shared disk) or use `STORAGE_PROVIDER=s3` for media. Plugins run inside each server process, so activating or deactivating a plugin takes effect on the other servers after they restart. The active theme is read from the database, so theme switches apply everywhere.
+
+## Telemetry (opt-in, anonymous)
+
+Mayo sends **nothing** unless an admin opts in: the checkbox in the setup wizard (unchecked by default) or **Settings → Privacy**, which also has **Show exactly what is sent** (the exact JSON).
+
+- **Why:** to learn which Node versions, operating systems, databases and features real installs use, so testing and support go where they matter.
+- **What:** a random install id (a UUID created when you opt in, not derived from anything; "Reset install id" replaces it, opting out deletes it), Mayo version, Node major version, OS platform (`win32`/`darwin`/`linux`), database client (`sqlite`/`postgres`/`mysql`), multi-server mode yes/no, counts of posts, users, plugins and models rounded into buckets (`0`, `1-10`, `11-100`, `101-1000`, `1000+`), active theme type (`default`/`astro`/`html`) and whether members sign-up, several languages and S3 storage are on.
+- **Never:** URLs, hostnames, IP addresses, emails, names, titles, plugin or theme names, or content. (The receiving server sees the connecting IP, as with any request; it is not part of the report.)
+- **How:** at most once a week, by the server that holds the background-work lease only, as one `POST` to `MAYO_TELEMETRY_URL` (default `https://mayo.devyogesh.com/api/telemetry`) with a 5-second timeout, no cookies and no redirects. A failure is logged at debug level and not retried until the next week.
+- **Turn off:** untick it in Settings → Privacy, or set `MAYO_TELEMETRY=off` to force it off on the server and hide the option.
