@@ -1,0 +1,14 @@
+---
+import Base from '../layouts/Base.astro';
+import SearchForm from '../components/shared/SearchForm.astro';
+---
+
+<Base title="Page not found">
+  <section class="wrap doc lost" aria-labelledby="doc-title">
+    <p class="mono lost-code" aria-hidden="true">ERR_404 · route not found</p>
+    <h1 id="doc-title">This page doesn’t exist.</h1>
+    <p class="doc-lede">The link may be out of date. Search, or head back to the start.</p>
+    <SearchForm id="lost-search" label="Search instead" />
+    <p class="hero-actions"><a class="btn btn-primary" href="/">Back to home</a></p>
+  </section>
+</Base>

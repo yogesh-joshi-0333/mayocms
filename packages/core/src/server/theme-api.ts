@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { getSiteDir } from './config/paths.js';
 import { getDatabase } from './db/client.js';
-import { getLocaleConfig } from './services/content/i18n-service.js';
+import { buildHreflangLinks, getLocaleConfig, getPostTranslations } from './services/content/i18n-service.js';
 import {
   getApprovedCommentsForPost,
   getPublicNavigation,
@@ -9,7 +9,9 @@ import {
   getPublishedPostBySlug,
   getPublishedPosts,
   getPublishedPostsByTerm,
+  getPublicTerms,
   searchPublishedPosts,
+  type PublicTermDTO,
   type PublicCommentDTO,
   type PublicNavLink,
   type PublicPostDTO,
@@ -41,6 +43,20 @@ import {
 import type { TemplateRouteKind } from './services/themes/template-hierarchy.js';
 
 export type { ThemeRoute, TemplateRouteKind, ThemeViewer };
+// Block rendering helpers, so themes can render stored blocks (images, forms, tables…) themselves.
+export {
+  escapeHtml,
+  extractPlainText,
+  renderInlineHtml,
+  renderListItemHtml,
+  renderTableHtml,
+  sanitizeHref,
+  tableHeaderSummary,
+  type TipTapNode,
+} from './services/content/tiptap-html.js';
+export { mediaSrcset } from '../shared/media-srcset.js';
+export { ensureContrast, readableTextColor } from '../shared/contrast.js';
+export { FONT_STACKS } from '../shared/fonts.js';
 
 export interface ThemeSite {
   title: string;
@@ -68,6 +84,10 @@ export interface ThemePost {
   seoDescription: string | null;
   fields: Record<string, unknown>;
   visibility: 'public' | 'members';
+  /** Featured image (or OG image) URL; only single-post lookups know the featured image. */
+  featuredImageUrl: string | null;
+  /** Stored TipTap blocks ([] when locked), for themes that render blocks themselves. */
+  blocks: TipTapNode[];
   /** True when the post is members-only and the viewer is not signed in: `html` is '' and `fields` is {}. */
   locked: boolean;
 }
@@ -119,6 +139,8 @@ async function toThemePost(source: PublicPostDTO, isMember: boolean): Promise<Th
     seoDescription: dto.seoDescription,
     fields: dto.customFields,
     visibility: dto.visibility ?? 'public',
+    featuredImageUrl: dto.featuredImageUrl ?? dto.ogImage ?? null,
+    blocks: locked ? [] : (dto.contentBlocks as TipTapNode[]),
     locked,
   };
 }
@@ -198,6 +220,20 @@ export async function getModelRecord(model: string, idOrSlug: string, viewer?: T
   const user = await viewerUser(viewer);
   if (!def || !canAccessModel(def, user, 'read')) return null;
   return getRecord(connection, def.slug, idOrSlug, { withRelated: true, publishedOnly: publishedOnlyFor(def, user) });
+}
+
+export type ThemeTerm = PublicTermDTO;
+
+/** Terms of a taxonomy that have published posts (or the terms of one post), with post counts. */
+export async function getTerms(taxonomy: 'category' | 'post_tag', opts: { postId?: string } = {}): Promise<ThemeTerm[]> {
+  return getPublicTerms(taxonomy, opts.postId);
+}
+
+/** hreflang links for a post's published translations (empty when it has none). */
+export async function getAlternates(postId: string, origin: string): Promise<Array<{ locale: string; href: string }>> {
+  const { db } = getDatabase(process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db'));
+  const links = buildHreflangLinks(await getPostTranslations(db, postId), origin, (await getLocaleConfig(db)).defaultLocale);
+  return links.length > 1 ? links : [];
 }
 
 export async function getComments(postId: string): Promise<ThemeComment[]> {

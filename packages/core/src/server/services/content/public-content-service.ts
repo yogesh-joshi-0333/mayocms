@@ -7,7 +7,7 @@
  */
 
 import { join } from 'node:path';
-import { and, asc, desc, eq, inArray, like, ne, or, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, like, ne, or, type SQL } from 'drizzle-orm';
 import { getDatabase, schemaFor } from '../../db/client.js';
 import { execAll, execGet } from '../../db/async-adapter.js';
 import { searchPublished } from './search-service.js';
@@ -265,6 +265,34 @@ export async function getPublishedPostsByTerm(
     term: { name: termRow.name, slug: termRow.slug, description: termRow.description },
     items,
   };
+}
+
+export interface PublicTermDTO {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  /** Published posts with this term. */
+  count: number;
+}
+
+/** Terms of a taxonomy with at least one published post (optionally only the terms of one post), by name. */
+export async function getPublicTerms(taxonomySlug: string, postId?: string): Promise<PublicTermDTO[]> {
+  const { db } = getDatabase(getDbPath());
+  const { posts, postTerms, terms } = schemaFor(db);
+  const conditions = [eq(terms.taxonomySlug, taxonomySlug), eq(posts.status, 'published')];
+  if (postId) conditions.push(eq(posts.id, postId));
+  const rows = await execAll(
+    db
+      .select({ id: terms.id, name: terms.name, slug: terms.slug, description: terms.description, count: count(posts.id) })
+      .from(terms)
+      .innerJoin(postTerms, eq(postTerms.termId, terms.id))
+      .innerJoin(posts, eq(postTerms.postId, posts.id))
+      .where(and(...conditions))
+      .groupBy(terms.id, terms.name, terms.slug, terms.description)
+      .orderBy(asc(terms.name))
+  );
+  return rows.map((r) => ({ ...r, count: Number(r.count) }));
 }
 
 export async function searchPublishedPosts(query: string): Promise<PublicPostDTO[]> {

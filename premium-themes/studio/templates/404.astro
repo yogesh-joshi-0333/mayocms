@@ -1,0 +1,14 @@
+---
+import Base from '../layouts/Base.astro';
+import SearchForm from '../components/shared/SearchForm.astro';
+---
+
+<Base title="Page not found">
+  <section class="wrap lost" aria-labelledby="lost-title">
+    <p class="lost-code" aria-hidden="true">404</p>
+    <h1 id="lost-title" class="page-title">This page wandered off.</h1>
+    <p>The link may be old, or the page was moved. Try a search, or start again from the home page.</p>
+    <SearchForm id="lost-search" label="Search instead" />
+    <p><a class="btn btn-outline" href="/">Back to the home page</a></p>
+  </section>
+</Base>

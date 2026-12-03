@@ -1,0 +1,41 @@
+---
+// Header or footer menu with one level of submenus. On small screens kit.js turns the
+// toggle button into a disclosure; without JavaScript the menu simply stays open.
+import { getMenu } from 'mayocms/theme';
+
+interface Props {
+  location?: 'header' | 'footer';
+  label?: string;
+  id?: string;
+}
+
+const { location = 'header', label = location === 'header' ? 'Main' : 'Footer', id = `nav-${location}` } = Astro.props;
+const items = await getMenu(location);
+const here = Astro.url.pathname.replace(/\/+$/, '') || '/';
+const current = (href: string) => ((href.replace(/\/+$/, '') || '/') === here ? 'page' : undefined);
+---
+
+{items.length > 0 && (
+  <nav class={`menu menu-${location}`} aria-label={label}>
+    {location === 'header' && (
+      <button class="menu-toggle" type="button" aria-expanded="false" aria-controls={id} hidden>
+        <span class="menu-toggle-bars" aria-hidden="true"></span>
+        Menu
+      </button>
+    )}
+    <ul id={id} class="menu-list" role="list">
+      {items.map((item) => (
+        <li class={item.children?.length ? 'has-sub' : undefined}>
+          <a href={item.href} aria-current={current(item.href)}>{item.label}</a>
+          {item.children && item.children.length > 0 && (
+            <ul class="menu-sub" role="list">
+              {item.children.map((c) => (
+                <li><a href={c.href} aria-current={current(c.href)}>{c.label}</a></li>
+              ))}
+            </ul>
+          )}
+        </li>
+      ))}
+    </ul>
+  </nav>
+)}

@@ -1,0 +1,29 @@
+---
+import Base from '../layouts/Base.astro';
+import SearchForm from '../components/shared/SearchForm.astro';
+import StoryCard from '../components/StoryCard.astro';
+import { viewerOf } from '../components/shared/lib';
+import { getSite, search } from 'mayocms/theme';
+
+const { query = '' } = Astro.props as { query?: string };
+const site = await getSite();
+const results = query.trim() ? await search(query, 30, viewerOf(Astro.request)) : [];
+---
+
+<Base title={query ? `Search: ${query}` : 'Search'}>
+  <section class="wrap listing" aria-labelledby="listing-title">
+    <header class="listing-head">
+      <p class="kicker">Search</p>
+      <h1 id="listing-title">{query ? <>“{query}”</> : 'Search the archive'}</h1>
+    </header>
+    <SearchForm id="search-page" value={query} label="Search stories" />
+    <p class="search-count" role="status">
+      {query ? `${results.length} ${results.length === 1 ? 'story' : 'stories'} found` : 'Search every story and page.'}
+    </p>
+    {results.length > 0 && (
+      <div class="listing-grid">
+        {results.map((p) => <StoryCard post={p} size="compact" locale={site.locale} level={2} />)}
+      </div>
+    )}
+  </section>
+</Base>

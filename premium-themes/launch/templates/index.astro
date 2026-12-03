@@ -1,0 +1,162 @@
+---
+import Base from '../layouts/Base.astro';
+import Blocks from '../components/shared/Blocks.astro';
+import PostList from '../components/PostList.astro';
+import { field, listField, safeHref, viewerOf } from '../components/shared/lib';
+import { getDefaultSettings, getModelRecords, getPost, getPosts, getSite, type ModelRecord } from 'mayocms/theme';
+
+const viewer = viewerOf(Astro.request);
+const [site, settings, intro, features, faqs, updates] = await Promise.all([
+  getSite(),
+  getDefaultSettings(),
+  getPost('page', 'home', viewer),
+  getModelRecords('feature', { limit: 12, sort: 'created_at', viewer }),
+  getModelRecords('faq', { limit: 20, sort: 'created_at', viewer }),
+  getPosts({ type: 'post', limit: 3, viewer }),
+]);
+// Plans in their `position` order when the model has that field.
+let plans: ModelRecord[] = [];
+try {
+  plans = await getModelRecords('plan', { limit: 4, sort: 'position', viewer });
+} catch {
+  plans = await getModelRecords('plan', { limit: 4, sort: 'created_at', viewer });
+}
+
+const primary = plans.length
+  ? { href: '#pricing', label: 'See pricing' }
+  : settings.registrationOpen
+    ? { href: '/register', label: 'Get started' }
+    : { href: '/contact', label: 'Get in touch' };
+const truthy = (v: unknown) => v === true || v === 1 || v === '1' || v === 'true';
+const money = (p: ModelRecord) => {
+  const price = field(p, 'price');
+  return /^\d+([.,]\d+)?$/.test(price) ? `${field(p, 'currency') || '$'}${price}` : price;
+};
+---
+
+<Base title={site.title} description={site.tagline}>
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="wrap hero-inner">
+      <div class="hero-copy">
+        <p class="pill"><span class="pill-dot" aria-hidden="true"></span>{site.title}</p>
+        <h1 id="hero-title">{site.tagline || site.title}</h1>
+        {intro?.excerpt && <p class="hero-sub">{intro.excerpt}</p>}
+        <p class="hero-actions">
+          <a class="btn btn-primary" href={primary.href}>{primary.label}</a>
+          {features.length > 0 && <a class="btn btn-secondary" href="#features">How it works</a>}
+        </p>
+      </div>
+      <div class="device" aria-hidden="true">
+        <div class="device-bar"><span></span><span></span><span></span></div>
+        <div class="device-body">
+          <div class="device-side"><i></i><i></i><i></i><i></i></div>
+          <div class="device-main">
+            <b class="device-title"></b>
+            <div class="device-stats"><i></i><i></i><i></i></div>
+            <div class="device-chart">{[38, 52, 46, 64, 58, 76, 70, 88, 82, 96].map((h) => <i style={`height:${h}%`}></i>)}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  {features.length > 0 && (
+    <section class="wrap band" id="features" aria-labelledby="features-title">
+      <header class="band-head">
+        <p class="mono eyebrow">Features</p>
+        <h2 id="features-title">Everything you need, nothing you don’t</h2>
+      </header>
+      <ul class="features" role="list">
+        {features.map((f, i) => (
+          <li class="feature">
+            <span class="feature-icon mono" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
+            <h3>{field(f, 'title', 'name')}</h3>
+            <p class="muted">{field(f, 'description', 'summary')}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )}
+
+  {intro && !intro.locked && intro.blocks.length > 0 && (
+    <section class="wrap band band-split" aria-labelledby="intro-title">
+      <header class="band-head">
+        <p class="mono eyebrow">Overview</p>
+        <h2 id="intro-title">{intro.title}</h2>
+      </header>
+      <Blocks blocks={intro.blocks} class="prose" />
+    </section>
+  )}
+
+  {plans.length > 0 && (
+    <section class="band pricing-band" id="pricing" aria-labelledby="pricing-title">
+      <div class="wrap">
+        <header class="band-head band-head-center">
+          <p class="mono eyebrow">Pricing</p>
+          <h2 id="pricing-title">Simple plans that grow with you</h2>
+        </header>
+        <ul class={`plans plans-${plans.length}`} role="list">
+          {plans.map((p) => {
+            const featured = truthy((p as Record<string, unknown>).featured);
+            const name = field(p, 'name', 'title');
+            return (
+              <li class={`plan${featured ? ' plan-featured' : ''}`}>
+                {featured && <p class="plan-badge mono">Most popular</p>}
+                <h3 id={`plan-${p.id}`}>{name}</h3>
+                <p class="plan-price">
+                  <span class="plan-amount">{money(p)}</span>
+                  {field(p, 'period') && <span class="muted"> / {field(p, 'period')}</span>}
+                </p>
+                {field(p, 'description') && <p class="muted">{field(p, 'description')}</p>}
+                <ul class="plan-features" role="list" aria-label={`${name} includes`}>
+                  {listField(p, 'features').map((f) => <li>{f}</li>)}
+                </ul>
+                <a class={`btn ${featured ? 'btn-primary' : 'btn-secondary'} plan-cta`} href={safeHref(field(p, 'cta_url', 'url') || primary.href)}>
+                  {field(p, 'cta_label') || 'Choose'} <span class="sr-only">{name}</span>
+                </a>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </section>
+  )}
+
+  {faqs.length > 0 && (
+    <section class="wrap band band-split" aria-labelledby="faq-title">
+      <header class="band-head">
+        <p class="mono eyebrow">FAQ</p>
+        <h2 id="faq-title">Questions, answered</h2>
+      </header>
+      <div class="faq">
+        {faqs.map((q) => (
+          <details>
+            <summary>{field(q, 'question', 'title')}</summary>
+            <p>{field(q, 'answer', 'body')}</p>
+          </details>
+        ))}
+      </div>
+    </section>
+  )}
+
+  {updates.length > 0 && (
+    <section class="wrap band" aria-labelledby="updates-title">
+      <header class="band-head band-head-row">
+        <div>
+          <p class="mono eyebrow">Changelog</p>
+          <h2 id="updates-title">Latest updates</h2>
+        </div>
+        <a href="/post">All updates <span aria-hidden="true">→</span></a>
+      </header>
+      <PostList posts={updates} locale={site.locale} />
+    </section>
+  )}
+
+  <section class="wrap" aria-labelledby="final-title">
+    <div class="final">
+      <h2 id="final-title">Ready when you are.</h2>
+      <p>{site.tagline || `Start with ${site.title} today.`}</p>
+      <p class="hero-actions"><a class="btn btn-light" href={primary.href}>{primary.label}</a></p>
+    </div>
+  </section>
+</Base>

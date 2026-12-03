@@ -1,0 +1,21 @@
+---
+interface Props {
+  page: number;
+  hasNext: boolean;
+}
+const { page, hasNext } = Astro.props;
+const href = (n: number) => {
+  const u = new URL(Astro.url);
+  if (n <= 1) u.searchParams.delete('page');
+  else u.searchParams.set('page', String(n));
+  return `${u.pathname}${u.search}`;
+};
+---
+
+{(page > 1 || hasNext) && (
+  <nav class="pagination" aria-label="Pagination">
+    {page > 1 ? <a href={href(page - 1)} rel="prev">← Newer</a> : <span></span>}
+    <span class="pagination-current">Page {page}</span>
+    {hasNext ? <a href={href(page + 1)} rel="next">Older →</a> : <span></span>}
+  </nav>
+)}

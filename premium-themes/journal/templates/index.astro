@@ -1,0 +1,61 @@
+---
+import Base from '../layouts/Base.astro';
+import Cta from '../components/Cta.astro';
+import StoryCard from '../components/StoryCard.astro';
+import { kickersFor } from '../components/kickers';
+import { coverOf, viewerOf } from '../components/shared/lib';
+import { getPosts, getSite, getTerms, type ThemePost } from 'mayocms/theme';
+
+const viewer = viewerOf(Astro.request);
+const site = await getSite();
+const latest = await getPosts({ type: 'post', limit: 7, viewer });
+// The lead story is the newest one with a picture (or simply the newest).
+const lead = latest.find((p) => coverOf(p)) ?? latest[0];
+const rest = latest.filter((p) => p !== lead);
+const seen = new Set(lead ? [lead.id] : []);
+
+// Up to three category sections, biggest first, without the lead or a story already shown in a section.
+const cats = (await getTerms('category')).sort((a, b) => b.count - a.count).slice(0, 3);
+const sections: Array<{ name: string; slug: string; posts: ThemePost[] }> = [];
+for (const c of cats) {
+  const posts = (await getPosts({ term: { taxonomy: 'category', slug: c.slug }, type: 'post', limit: 8, viewer }))
+    .filter((p) => !seen.has(p.id))
+    .slice(0, 4);
+  posts.forEach((p) => seen.add(p.id));
+  if (posts.length > 0) sections.push({ name: c.name, slug: c.slug, posts });
+}
+const kickers = await kickersFor([...latest, ...sections.flatMap((s) => s.posts)]);
+---
+
+<Base title={site.title} description={site.tagline} front>
+  {lead ? (
+    <section class="wrap front" aria-label="Top stories">
+      <div class="front-lead">
+        <StoryCard post={lead} size="lead" kicker={kickers.get(lead.id)} locale={site.locale} level={2} />
+      </div>
+      {rest.length > 0 && (
+        <div class="front-rail">
+          <h2 class="rail-title">Latest</h2>
+          {rest.slice(0, 2).map((p) => <StoryCard post={p} kicker={kickers.get(p.id)} locale={site.locale} />)}
+          {rest.slice(2).map((p) => <StoryCard post={p} size="compact" kicker={kickers.get(p.id)} locale={site.locale} />)}
+        </div>
+      )}
+    </section>
+  ) : (
+    <section class="wrap empty"><h2>No stories yet</h2><p>Published posts appear here.</p></section>
+  )}
+
+  {sections.map((s) => (
+    <section class="wrap desk" aria-labelledby={`desk-${s.slug}`}>
+      <header class="desk-head">
+        <h2 id={`desk-${s.slug}`}>{s.name}</h2>
+        <a href={`/category/${s.slug}`}>All {s.name} stories <span aria-hidden="true">→</span></a>
+      </header>
+      <div class="desk-grid">
+        {s.posts.map((p, n) => <StoryCard post={p} size={n === 0 ? 'default' : 'compact'} locale={site.locale} />)}
+      </div>
+    </section>
+  ))}
+
+  <div class="wrap"><Cta /></div>
+</Base>

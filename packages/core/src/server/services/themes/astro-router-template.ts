@@ -2,7 +2,7 @@ export function routerPageSource(opts: { defaultTemplatesDir: string }): string 
   const defaultDir = opts.defaultTemplatesDir.replaceAll('\\', '/').replace(/\/+$/, '');
 
   return `---
-import { getSite, resolveRoute } from 'mayocms/theme';
+import { getAlternates, getSite, resolveRoute } from 'mayocms/theme';
 import HomeTemplate from '${defaultDir}/HomeTemplate.astro';
 import SinglePostTemplate from '${defaultDir}/SinglePostTemplate.astro';
 import PageTemplate from '${defaultDir}/PageTemplate.astro';
@@ -40,6 +40,16 @@ if (route.post?.visibility === 'members') {
   Astro.response.headers.set('Cache-Control', 'private, no-store');
 }
 const isMembersLocked = route.post?.locked === true;
+// <MayoHead /> prints these as <link rel="alternate" hreflang>; themes read mayoLang for <html lang>.
+Astro.locals.mayoLang = route.locale;
+if (route.post) {
+  const alternates = await getAlternates(route.post.id, Astro.url.origin);
+  if (alternates.length > 0) {
+    Astro.locals.mayoAlternates = alternates;
+    Astro.response.headers.set('Link', alternates.map((a) => \`<\${a.href}>; rel="alternate"; hreflang="\${a.locale}"\`).join(', '));
+  }
+  Astro.response.headers.set('Content-Language', route.locale);
+}
 
 const templateModules = import.meta.glob('../templates/*.astro');
 const candidates = [...getCandidates(route.kind, route.slugOrType), 'index'];

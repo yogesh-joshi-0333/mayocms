@@ -1,0 +1,13 @@
+{
+  "slug": "studio",
+  "name": "Studio",
+  "version": "1.0.0",
+  "description": "Agency and portfolio theme: editorial hero, services, case studies, testimonials and a contact form.",
+  "author": "Mayo",
+  "type": "astro",
+  "mayo": ">=0.1.0",
+  "license": "commercial",
+  "price": { "amount": null, "currency": "USD", "note": "placeholder, set when listed on the marketplace" },
+  "tags": ["agency", "portfolio", "dark-mode", "accessible"],
+  "screenshots": ["screenshots/home.png", "screenshots/home-dark.png", "screenshots/post.png", "screenshots/mobile.png"]
+}

@@ -1,0 +1,15 @@
+---
+interface Props {
+  id?: string;
+  value?: string;
+  label?: string;
+  compact?: boolean;
+}
+const { id = 'site-search', value = '', label = 'Search', compact = false } = Astro.props;
+---
+
+<form class={`search-form${compact ? ' search-compact' : ''}`} action="/search" method="get" role="search">
+  <label class={compact ? 'sr-only' : 'search-label'} for={id}>{label}</label>
+  <input id={id} type="search" name="q" value={value} placeholder="Search…" autocomplete="off" />
+  <button class="btn btn-primary" type="submit">{compact ? <span class="sr-only">Search</span><span aria-hidden="true">→</span> : 'Search'}</button>
+</form>
