@@ -94,7 +94,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | F21 | `make:theme --astro` generator (today `make:theme` / `scaffold:theme` only create HTML template themes) | P1 | ✅ (`scaffold:theme <slug> --astro` / `make:theme <slug> --astro`, `theme-build-cli.test.ts`) |
 | F22 | Astro theme build-and-pack: one command builds the theme and writes an uploadable `astro-ssr` ZIP that passes the scanner and the `entry` containment check | P1 | ✅ (`mayo theme:build <dir> [--out <file.zip>]`, `theme-build-cli.test.ts`) |
 | F23 | Astro theme dev loop: run a theme against a local Mayo site with live reload (like F15 for plugins) | P1 | ✅ (`live-reload.ts`: `/__mayo/live` SSE + `/__mayo/live.js` in `NODE_ENV=development`, `astro-theme-live-reload.test.ts`) |
-| F24 | Safe Astro themes for the marketplace: `astro-ssr` runs unsandboxed (B11), so sold themes need review/signing (B12) or a restricted mode (data only through a read-only theme API, no arbitrary server code) | P2 | 🧭 |
+| F24 | Safe Astro themes for the marketplace: `astro-ssr` runs unsandboxed (B11), so sold themes need review/signing (B12) or a restricted mode (data only through a read-only theme API, no arbitrary server code) | P2 | ✅ Decision 2026-12-03: review + sign (option 1). Built-in key `mayo-2026` required for the official catalog; checklist in `docs/marketplace-review.md` |
 
 ## D. AI-native layer (from the AI-native plan)
 
