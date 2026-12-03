@@ -9,7 +9,7 @@ import { z } from 'zod';
 import type { DatabaseConnection, MayoDB } from '../../db/client.js';
 import type { AuthenticatedUser } from '../auth/auth-service.js';
 
-export type ToolVia = 'mcp' | 'rest' | 'cli' | 'admin';
+export type ToolVia = 'mcp' | 'rest' | 'cli' | 'admin' | 'assistant';
 
 export interface ToolContext {
   conn: DatabaseConnection;

@@ -47,6 +47,7 @@ import { generateMarketplaceKeypair, signMarketplacePackage } from './services/m
 import { writeSiteAgentsFile } from './services/ai/site-context.js';
 import { listTools } from './services/ai/tool-registry.js';
 import { invokeTool } from './services/ai/ai-gateway.js';
+import { runAssistant } from './services/ai/assistant.js';
 import './services/ai/builtin-tools.js';
 import { getPermissionsForRole } from './services/auth/auth-service.js';
 
@@ -182,6 +183,7 @@ export async function runCli(
       '  scaffold:plugin <slug>                        Create a new plugin starter',
       '  generate:types                                Generate TS types for post types and models',
       '  ai:context                                    Write AGENTS.md (site context for AI tools) into the site folder',
+      '  ai "<prompt>" [--user <login>] [--json]       Ask the AI assistant (provider set in Admin → AI Policy & Log); writes become proposals per the AI policy',
       '  ai:tool [<name> --json \'{...}\'] [--user <login>] [--ai]\n                                                List AI tools, or run one as a user (default: first super admin); --ai = as an AI client',
       '  marketplace:keygen [keyId]                    Create an Ed25519 publisher keypair',
       '  marketplace:sign <zip> --key <private-key-file> Print the SHA-256 and signature for a package',
@@ -565,10 +567,8 @@ export async function runCli(
     return `Wrote ${file}. It is refreshed automatically when models, post types, plugins or themes change.`;
   }
 
-  if (command === 'ai:tool') {
-    const name = args.find((a, i) => !a.startsWith('-') && !['--json', '--user'].includes(args[i - 1] ?? ''));
-    if (!name) return listTools().map((t) => `${t.name}\t${t.kind}\t${t.permission ?? 'signed-in'}\t${t.description}`).join('\n');
-    const conn = getDatabase(dbPath);
+  /** The CLI acts as `--user <login>` or the first super admin. */
+  const cliUser = async (conn: ReturnType<typeof getDatabase>) => {
     const login = flagValue(args, 'user');
     const row = await execGet(
       login
@@ -576,15 +576,34 @@ export async function runCli(
         : conn.db.select().from(users).where(eq(users.roleId, 'super-admin')).orderBy(users.createdAt)
     );
     if (!row || row.status !== 'active') throw new Error(login ? `No active user '${login}'.` : 'No super admin found. Use --user <login>.');
+    return { id: row.id, username: row.username, email: row.email, displayName: row.displayName, avatarUrl: row.avatarUrl ?? null, roleId: row.roleId, permissions: await getPermissionsForRole(conn.db, row.roleId) };
+  };
+
+  if (command === 'ai:tool') {
+    const name = args.find((a, i) => !a.startsWith('-') && !['--json', '--user'].includes(args[i - 1] ?? ''));
+    if (!name) return listTools().map((t) => `${t.name}\t${t.kind}\t${t.permission ?? 'signed-in'}\t${t.description}`).join('\n');
+    const conn = getDatabase(dbPath);
     let input: unknown = {};
     try {
       input = JSON.parse(flagValue(args, 'json') ?? '{}');
     } catch {
       throw new Error('--json must be valid JSON, e.g. --json \'{"limit":5}\'');
     }
-    const user = { id: row.id, username: row.username, email: row.email, displayName: row.displayName, avatarUrl: row.avatarUrl ?? null, roleId: row.roleId, permissions: await getPermissionsForRole(conn.db, row.roleId) };
+    const user = await cliUser(conn);
     const result = await invokeTool({ conn, db: conn.db, user, siteDir: baseDir, ai: args.includes('--ai'), via: 'cli' }, name, input);
     return JSON.stringify(result, null, 2);
+  }
+
+  if (command === 'ai') {
+    const prompt = args.find((a, i) => !a.startsWith('-') && args[i - 1] !== '--user');
+    if (!prompt?.trim()) throw new Error('Usage: mayo ai "<prompt>" [--user <login>] [--json]');
+    const conn = getDatabase(dbPath);
+    const result = await runAssistant(conn, baseDir, await cliUser(conn), [{ role: 'user', content: prompt }], { via: 'cli' });
+    if (args.includes('--json')) return JSON.stringify(result, null, 2);
+    return [
+      result.answer,
+      ...result.proposals.map((p) => `Proposal ${p.id}: ${p.tool} → ${p.target} (approve in Admin → AI Proposals)`),
+    ].join('\n');
   }
 
   if (command === 'marketplace:keygen') {
