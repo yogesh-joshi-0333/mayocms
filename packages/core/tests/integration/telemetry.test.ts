@@ -130,7 +130,7 @@ describe('M8: opt-in anonymous telemetry', () => {
     expect(data.payload).toMatchObject({
       schema: 1,
       installId: data.installId,
-      database: 'sqlite',
+      database: (process.env.DATABASE_CLIENT === 'postgres' || process.env.DATABASE_CLIENT === 'mysql' ? process.env.DATABASE_CLIENT : 'sqlite'),
       multiServer: false,
       os: expect.stringMatching(/^(win32|darwin|linux|other)$/),
       nodeMajor: Number(process.versions.node.split('.')[0]),

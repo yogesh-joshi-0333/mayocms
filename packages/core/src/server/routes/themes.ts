@@ -20,6 +20,7 @@ import {
   ThemeError,
 } from '../services/themes/theme-service.js';
 import { ThemeBuildError } from '../services/themes/astro-theme-builder.js';
+import { listThemeFiles, readThemeFile, saveThemeFile } from '../services/themes/theme-file-editor.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
 import { getSiteDir } from '../config/paths.js';
 
@@ -233,6 +234,61 @@ export function themesRouter(): Router {
       }
     }
   );
+
+  /**
+   * Theme file editor (super-admin only; off with MAYO_DISABLE_FILE_EDIT=1).
+   * GET  /api/v1/themes/:slug/files                 list editable files
+   * GET  /api/v1/themes/:slug/files/content?path=…  read one file
+   * PUT  /api/v1/themes/:slug/files/content         { path, content } save (backup, scan, rebuild)
+   */
+  const requireSuperAdmin = (req: Request, res: Response, next: NextFunction): void => {
+    if (req.userSession?.user.roleId !== 'super-admin') {
+      res.status(403).json({
+        success: false,
+        error: { code: 'AUTH_FORBIDDEN', message: 'Only super-admins can edit theme files.', httpStatus: 403 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+    next();
+  };
+
+  router.get('/:slug/files', requirePermission('settings:manage'), requireSuperAdmin, (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const files = listThemeFiles(String(req.params.slug), getBaseDir());
+      res.status(200).json({ success: true, data: { items: files }, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+    } catch (err) {
+      handleThemeError(err, res, next);
+    }
+  });
+
+  router.get('/:slug/files/content', requirePermission('settings:manage'), requireSuperAdmin, (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const file = readThemeFile(String(req.params.slug), String(req.query.path ?? ''), getBaseDir());
+      res.status(200).json({ success: true, data: file, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+    } catch (err) {
+      handleThemeError(err, res, next);
+    }
+  });
+
+  router.put('/:slug/files/content', requirePermission('settings:manage'), requireSuperAdmin, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const body = (req.body ?? {}) as { path?: unknown; content?: unknown };
+      if (typeof body.path !== 'string' || typeof body.content !== 'string') {
+        res.status(400).json({
+          success: false,
+          error: { code: 'VALIDATION_ERROR', message: 'Body must be { path: string, content: string }.', httpStatus: 400 },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+      const { db } = getDatabase(getDbPath());
+      const result = await saveThemeFile(db, String(req.params.slug), body.path, body.content, getBaseDir());
+      res.status(200).json({ success: true, data: result, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+    } catch (err) {
+      handleThemeError(err, res, next);
+    }
+  });
 
   /**
    * DELETE /api/v1/themes/:slug

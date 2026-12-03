@@ -1,0 +1,149 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { createServer, type Server } from 'node:http';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import AdmZip from 'adm-zip';
+import pino from 'pino';
+import { createApp } from '../../src/server/app.js';
+import { closeDatabase } from '../../src/server/db/client.js';
+import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
+import { publicRouteCache } from '../../src/server/services/cache/route-cache.js';
+
+// Admin → Themes → Edit files: super-admin only, uploaded themes only, paths stay inside the theme,
+// every save is backed up and security-scanned, and the editor can be turned off.
+describe('theme file editor', () => {
+  let server: Server;
+  let baseUrl: string;
+  let siteDir: string;
+  const cookies: Record<string, string> = {};
+  const prev = { site: process.env.MAYO_SITE_DIR, db: process.env.DATABASE_PATH, off: process.env.MAYO_DISABLE_FILE_EDIT };
+
+  const call = async (who: string, method: string, path: string, body?: unknown) => {
+    const res = await fetch(`${baseUrl}${path}`, {
+      method,
+      headers: { Cookie: cookies[who] ?? '', Origin: baseUrl, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return { status: res.status, json: (await res.json().catch(() => null)) as { data?: any; error?: { code: string } } | null };
+  };
+  const login = async (who: string, email: string, password: string) => {
+    const res = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+      body: JSON.stringify({ email, password }),
+    });
+    cookies[who] = (res.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+  };
+
+  beforeAll(async () => {
+    siteDir = mkdtempSync(join(tmpdir(), 'mayo-theme-edit-'));
+    process.env.MAYO_SITE_DIR = siteDir;
+    process.env.DATABASE_PATH = join(siteDir, 'data', 'mayo.db');
+    delete process.env.MAYO_DISABLE_FILE_EDIT;
+    resetLoginRateLimits();
+    publicRouteCache.invalidateAll();
+    server = createServer(await createApp({ logger: pino({ level: 'silent' }) }));
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    const addr = server.address();
+    if (!addr || typeof addr === 'string') throw new Error('no port');
+    baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    await fetch(`${baseUrl}/api/v1/setup/install`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ siteTitle: 'Edit', adminUsername: 'owner', adminEmail: 'owner@edit.test', adminPassword: 'Password123' }),
+    });
+    await login('owner', 'owner@edit.test', 'Password123');
+    expect((await call('owner', 'POST', '/api/v1/users', { username: 'helper', email: 'helper@edit.test', displayName: 'helper', password: 'Password123!', roleId: 'admin' })).status).toBe(201);
+    await login('admin', 'helper@edit.test', 'Password123!');
+
+    const zip = new AdmZip();
+    zip.addFile('theme.json', Buffer.from(JSON.stringify({ slug: 'editable', name: 'Editable', version: '1.0.0' })));
+    zip.addFile('index.html', Buffer.from('<!doctype html><html><body><h1>{{siteTitle}}</h1>{{content}} ORIGINAL</body></html>'));
+    zip.addFile('assets/style.css', Buffer.from('body { color: black; }'));
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(zip.toBuffer())], { type: 'application/zip' }), 'editable.zip');
+    const up = await fetch(`${baseUrl}/api/v1/themes/upload`, { method: 'POST', headers: { Cookie: cookies.owner!, Origin: baseUrl }, body: form });
+    expect(up.status).toBeLessThan(300);
+  });
+
+  afterAll(async () => {
+    closeDatabase();
+    resetLoginRateLimits();
+    publicRouteCache.invalidateAll();
+    await new Promise<void>((r, j) => server.close((e) => (e ? j(e) : r())));
+    for (const [k, v] of [['MAYO_SITE_DIR', prev.site], ['DATABASE_PATH', prev.db], ['MAYO_DISABLE_FILE_EDIT', prev.off]] as const) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    rmSync(siteDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+
+  it('lists and reads the files of an uploaded theme for a super-admin', async () => {
+    const list = await call('owner', 'GET', '/api/v1/themes/editable/files');
+    expect(list.status).toBe(200);
+    expect(list.json?.data.items.map((f: { path: string }) => f.path)).toEqual(['assets/style.css', 'index.html', 'theme.json']);
+    const read = await call('owner', 'GET', '/api/v1/themes/editable/files/content?path=index.html');
+    expect(read.status).toBe(200);
+    expect(read.json?.data.content).toContain('ORIGINAL');
+  });
+
+  it('saves a file, keeps a backup of the previous version and serves the new content', async () => {
+    const html = '<!doctype html><html><body><h1>{{siteTitle}}</h1>{{content}} EDITED</body></html>';
+    const save = await call('owner', 'PUT', '/api/v1/themes/editable/files/content', { path: 'index.html', content: html });
+    expect(save.status).toBe(200);
+    expect(readFileSync(join(siteDir, 'themes', 'editable', 'index.html'), 'utf8')).toBe(html);
+    const backups = readdirSync(join(siteDir, 'data', 'theme-edits', 'editable'));
+    expect(backups.some((b) => b.endsWith('__index.html'))).toBe(true);
+    const backup = backups.find((b) => b.endsWith('__index.html'))!;
+    expect(readFileSync(join(siteDir, 'data', 'theme-edits', 'editable', backup), 'utf8')).toContain('ORIGINAL');
+
+    // A new file in a new folder is allowed inside the theme.
+    expect((await call('owner', 'PUT', '/api/v1/themes/editable/files/content', { path: 'assets/extra.css', content: 'a{}' })).status).toBe(200);
+  });
+
+  it('refuses everyone but super-admins', async () => {
+    expect((await call('admin', 'GET', '/api/v1/themes/editable/files')).status).toBe(403);
+    expect((await call('admin', 'PUT', '/api/v1/themes/editable/files/content', { path: 'index.html', content: 'x' })).status).toBe(403);
+    expect((await call('nobody', 'GET', '/api/v1/themes/editable/files')).status).toBe(401);
+  });
+
+  it('never leaves the theme folder or edits other themes and file types', async () => {
+    for (const path of ['../../data/mayo.db', '..\\..\\.env', '/etc/passwd.txt', 'C:/Windows/win.ini.txt', 'node_modules/x.js', '.hidden.css', 'a/../../../x.css']) {
+      const res = await call('owner', 'PUT', '/api/v1/themes/editable/files/content', { path, content: 'x' });
+      expect(res.status, path).toBe(400);
+    }
+    expect((await call('owner', 'PUT', '/api/v1/themes/editable/files/content', { path: 'tool.exe', content: 'x' })).json?.error?.code).toBe('FILE_TYPE_NOT_EDITABLE');
+    expect((await call('owner', 'GET', '/api/v1/themes/default/files')).status).toBe(400);
+    expect((await call('owner', 'GET', '/api/v1/themes/not-installed/files')).status).toBe(404);
+    expect(existsSync(join(siteDir, 'x.css'))).toBe(false);
+  });
+
+  it('blocks a save the security scanner rejects and keeps the previous file', async () => {
+    const before = readFileSync(join(siteDir, 'themes', 'editable', 'index.html'), 'utf8');
+    const res = await call('owner', 'PUT', '/api/v1/themes/editable/files/content', { path: 'assets/evil.js', content: "const fs = require('fs'); fs.rmSync('/', { recursive: true });" });
+    expect(res.status).toBe(403);
+    expect(res.json?.error?.code).toBe('SECURITY_VIOLATION');
+    expect(existsSync(join(siteDir, 'themes', 'editable', 'assets', 'evil.js'))).toBe(false);
+    expect(readFileSync(join(siteDir, 'themes', 'editable', 'index.html'), 'utf8')).toBe(before);
+  });
+
+  it('validates theme.json and refuses to change the slug or type', async () => {
+    expect((await call('owner', 'PUT', '/api/v1/themes/editable/files/content', { path: 'theme.json', content: '{ nope' })).json?.error?.code).toBe('INVALID_THEME_MANIFEST');
+    expect((await call('owner', 'PUT', '/api/v1/themes/editable/files/content', { path: 'theme.json', content: JSON.stringify({ slug: 'other', name: 'X', version: '1.0.0' }) })).status).toBe(400);
+    expect((await call('owner', 'PUT', '/api/v1/themes/editable/files/content', { path: 'theme.json', content: JSON.stringify({ slug: 'editable', name: 'X', version: '1.0.0', type: 'astro' }) })).status).toBe(400);
+    expect((await call('owner', 'PUT', '/api/v1/themes/editable/files/content', { path: 'theme.json', content: JSON.stringify({ slug: 'editable', name: 'Renamed', version: '1.0.1' }) })).status).toBe(200);
+  });
+
+  it('is turned off by MAYO_DISABLE_FILE_EDIT=1', async () => {
+    process.env.MAYO_DISABLE_FILE_EDIT = '1';
+    try {
+      const res = await call('owner', 'GET', '/api/v1/themes/editable/files');
+      expect(res.status).toBe(403);
+      expect(res.json?.error?.code).toBe('FILE_EDIT_DISABLED');
+    } finally {
+      delete process.env.MAYO_DISABLE_FILE_EDIT;
+    }
+  });
+});

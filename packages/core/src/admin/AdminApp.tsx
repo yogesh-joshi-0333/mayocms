@@ -220,7 +220,7 @@ export function AdminApp() {
       ) : currentPath === '/admin/plugins' ? (
         <PluginsView settings={settings} />
       ) : currentPath === '/admin/themes' ? (
-        <ThemesView settings={settings} />
+        <ThemesView settings={settings} canEditFiles={user.role === 'super-admin'} />
       ) : currentPath === '/admin/taxonomies/category' ? (
         <TaxonomiesView taxonomySlug="category" settings={settings} />
       ) : currentPath === '/admin/taxonomies/post_tag' ? (

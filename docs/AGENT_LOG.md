@@ -37,10 +37,21 @@ Updated 2026-12-03 by the owner's request. Pick the first open task, write `TAKE
 
 **C. Themes: gaps found 2026-12-03**
 8. **Any uploaded theme must show posts and pages without editing code.** Today only themes built for Mayo work (HTML with `{{content}}`/`{{navigation}}` placeholders, or Astro themes using `mayocms/theme`). Add: (a) an upload check that warns when a theme lacks `index` / `single` / `page` templates or the content placeholder; (b) a fallback so a missing template uses the default theme's one inside the theme's layout; (c) a guided "convert an HTML theme" step that marks where the menu, title and content go.
-9. **Theme file editor** (Admin → Themes → Edit files, like WordPress's theme editor): browse and edit theme files with syntax highlighting, validation and a backup/undo per save; rebuild Astro themes on save. Security: super-admin only, every save security-scanned, can be turned off with an env setting (like WordPress `DISALLOW_FILE_EDIT`), never for files outside the theme folder.
+9. ~~**Theme file editor**~~ **Done 2026-12-03 (basic version):** API + Admin → Themes → Edit files, tests in `theme-file-editor.test.ts`. Still open: syntax highlighting (needs an editor dependency: ask the owner), a list/restore UI for the backups in `data/theme-edits/`. Original task: **Theme file editor** (Admin → Themes → Edit files, like WordPress's theme editor): browse and edit theme files with syntax highlighting, validation and a backup/undo per save; rebuild Astro themes on save. Security: super-admin only, every save security-scanned, can be turned off with an env setting (like WordPress `DISALLOW_FILE_EDIT`), never for files outside the theme folder.
 10. **Visual theme editor** for themes that follow Mayo's conventions: themes declare sections and settings in `theme.json` (e.g. hero, features, colours, fonts, which posts to show); the admin edits them visually with live preview; values are stored as data, never code. Extend Admin → Customise.
 11. **Missing theme features** compared with WordPress: theme screenshots in Admin → Themes, preview before activating, per-page template choice in the editor (page templates), theme-declared menu locations, demo/starter content import with a theme, child themes, sidebar/widget areas.
 12. **Free theme collection:** port free themes listed at astro.build/themes (price: free) to Mayo themes, **only those with MIT or another permissive licence**, keeping the original licence and author credit in each theme. Check each licence first; skip themes without one. Ship them through the marketplace (task 6), not in the core package.
+
+13. **Convert the owner's theme ZIPs into Mayo free themes.** The owner supplies ZIP files. **Licence check (2026-12-03):** HTML Codex free templates (CC BY 4.0 + own terms) must not be uploaded to template collections, resold or sub-licensed without written permission, and the "Designed by HTML Codex" credit must stay: do not ship them in the repo or marketplace unless HTML Codex agrees in writing. ThemeWagon is a distributor: the original author's licence decides (e.g. MAC by Hummingbird UI is MIT, OK); ThemeWagon's own page forbids using its themes in "generators" or to build a competing service. Use MIT/CC0 templates. For each: check the licence first (it must allow modification and redistribution; keep the original licence and credit), then convert to a Mayo theme (Astro theme using `mayocms/theme`, template hierarchy, no inline scripts, passes the upload security scan), add screenshots, and ship it through the marketplace (task 6).
+
+**E. WordPress-style plugin collection (concept ports)**
+14. **Mayo versions of the most popular WordPress plugins** (SEO, contact forms, caching, security/2FA, redirects, sitemaps, backups, page builder blocks, analytics, galleries, sliders, social sharing, cookie consent, e-commerce later), so developers recognise the concepts. Rules, because WordPress plugins are GPL and their names are trademarks:
+    - **Rebuild the features, do not copy WordPress plugin code.** Copied or translated GPL code makes the Mayo plugin GPL too (it could not be MIT or sold under a closed licence). Read the public feature list and docs, then write Mayo code from scratch.
+    - **Use our own names** ("Mayo SEO", not "Yoast"); don't use other plugins' names, logos or wording.
+    - Each plugin runs in the sandbox with the fewest permissions, has tests that fail without it, a settings page, docs on the docs site, and is packaged for the marketplace.
+    - First list (pick by usefulness): Mayo SEO, Mayo Forms (extends the built-in form builder), Mayo Cache (on top of the route cache), Mayo Security (login limits, audit log), Mayo Redirects (exists in core: extend), Mayo Sitemap (exists in core: extend), Mayo Cookie Consent, Mayo Analytics (privacy-friendly), Mayo Gallery, Mayo Social Share.
+    - Missing plugin APIs these need (add to the core first, with tests): settings pages, scheduled jobs for plugins, admin dashboard widgets, editor blocks from plugins, shortcodes.
+15. ~~Theme file editor + build (task 9)~~: basic version done 2026-12-03.
 
 **D. Waiting on the owner (do not start):** F24 (selling Astro themes safely), M11 (header branding), promoting PostgreSQL/MySQL out of experimental, payment provider (task 7), M10 trademark check.
 
@@ -1393,3 +1404,16 @@ PRs #22 and #24–#31 were merged overnight while the planned reviews were cut o
 
 ### Open
 - See Next tasks A–D.
+
+## 2026-12-03 — branch `feat/marketplace-themes` (theme file editor, DB test fix)
+
+### What was done
+- **Theme file editor** (Next tasks 9, basic): `services/themes/theme-file-editor.ts`, routes in `routes/themes.ts` (`GET/PUT /api/v1/themes/:slug/files…`, super-admin only), `admin/views/ThemeFileEditor.tsx` and an **Edit files** button in Admin → Themes for super-admins. Backups in `data/theme-edits/<slug>/`, security scan on every save, theme.json validation, rebuild of an active Astro theme with rollback on failure, `MAYO_DISABLE_FILE_EDIT=1` off switch. Docs: extension-api.md §2.6, docs site Themes page, `.env.example`.
+- **CI on PostgreSQL/MySQL/MariaDB** failed only in `telemetry.test.ts`, which expected `database: 'sqlite'`; it now expects the active engine.
+- Licence notes for HTML Codex and ThemeWagon added to Next tasks 13.
+
+### Verified
+- `npm run typecheck` clean, `npm run lint` 0 errors, `npm run build` OK. Tests: CI (local Vitest is broken on the owner's PC, Next tasks A2). New test file: `tests/integration/theme-file-editor.test.ts` (listing/reading, save + backup, super-admin only, path escapes incl. absolute and drive-letter paths, scanner rollback, theme.json rules, off switch).
+
+### Open
+- Syntax highlighting and a backups/restore UI for the editor; the visual theme editor (task 10).

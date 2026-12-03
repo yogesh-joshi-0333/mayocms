@@ -1,6 +1,7 @@
 import { brandStyle } from '../ui';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { CheckCircle2, Loader2, Paintbrush, RefreshCw, ShieldAlert, ShieldCheck, Trash2, Upload, Download } from 'lucide-react';
+import { CheckCircle2, FileCode2, Loader2, Paintbrush, RefreshCw, ShieldAlert, ShieldCheck, Trash2, Upload, Download } from 'lucide-react';
+import { ThemeFileEditor } from './ThemeFileEditor';
 import type { SiteBrandingSettings } from '../types';
 
 interface SecurityReport {
@@ -44,9 +45,12 @@ function getTypeBadgeLabel(type: ThemeItem['type']): string {
 
 interface ThemesViewProps {
   settings: SiteBrandingSettings;
+  /** Super-admins get "Edit files" on uploaded themes (the server checks it too). */
+  canEditFiles?: boolean;
 }
 
-export function ThemesView({ settings }: ThemesViewProps) {
+export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) {
+  const [editing, setEditing] = useState<{ slug: string; name: string } | null>(null);
   const [items, setItems] = useState<ThemeItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -378,6 +382,16 @@ export function ThemesView({ settings }: ThemesViewProps) {
                   </div>
                 )}
 
+                {canEditFiles && !theme.bundled && (theme.type === 'template' || theme.type === 'astro') && (
+                  <button
+                    type="button"
+                    onClick={() => setEditing({ slug: theme.slug, name: theme.name })}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded text-xs font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700"
+                  >
+                    <FileCode2 className="w-3.5 h-3.5" aria-hidden="true" /> Edit files
+                  </button>
+                )}
+
                 {theme.slug !== 'default' && !theme.bundled && !theme.isActive && (
                   <button
                     type="button"
@@ -392,6 +406,18 @@ export function ThemesView({ settings }: ThemesViewProps) {
             </div>
           ))}
         </div>
+      )}
+
+      {editing && (
+        <ThemeFileEditor
+          slug={editing.slug}
+          name={editing.name}
+          adminColor={settings.adminColor}
+          onClose={() => {
+            setEditing(null);
+            void loadThemes();
+          }}
+        />
       )}
     </div>
   );

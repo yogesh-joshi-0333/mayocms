@@ -1,0 +1,176 @@
+import { useCallback, useEffect, useState } from 'react';
+import { FileCode2, Loader2, Save, X } from 'lucide-react';
+import { brandStyle } from '../ui';
+
+interface ThemeFile {
+  path: string;
+  size: number;
+}
+
+interface ThemeFileEditorProps {
+  slug: string;
+  name: string;
+  adminColor?: string;
+  onClose: () => void;
+}
+
+/** Admin → Themes → Edit files. The server enforces every rule (super-admin, paths, scan, rebuild). */
+export function ThemeFileEditor({ slug, name, adminColor, onClose }: ThemeFileEditorProps) {
+  const [files, setFiles] = useState<ThemeFile[]>([]);
+  const [current, setCurrent] = useState<string | null>(null);
+  const [content, setContent] = useState('');
+  const [saved, setSaved] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string; log?: string } | null>(null);
+  const dirty = current !== null && content !== saved;
+
+  const loadFiles = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch(`/api/v1/themes/${slug}/files`);
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error?.message ?? 'Could not list theme files.');
+      setFiles(json.data.items as ThemeFile[]);
+    } catch (err) {
+      setMessage({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setLoading(false);
+    }
+  }, [slug]);
+
+  useEffect(() => {
+    void loadFiles();
+  }, [loadFiles]);
+
+  const openFile = async (path: string) => {
+    if (dirty && !window.confirm('Discard unsaved changes?')) return;
+    setMessage(null);
+    try {
+      const res = await fetch(`/api/v1/themes/${slug}/files/content?path=${encodeURIComponent(path)}`);
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error?.message ?? 'Could not open the file.');
+      setCurrent(path);
+      setContent(json.data.content);
+      setSaved(json.data.content);
+    } catch (err) {
+      setMessage({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
+    }
+  };
+
+  const save = async () => {
+    if (!current) return;
+    setSaving(true);
+    setMessage(null);
+    try {
+      const res = await fetch(`/api/v1/themes/${slug}/files/content`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: current, content }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setMessage({ kind: 'error', text: json.error?.message ?? 'Save failed.', log: json.error?.log });
+        return;
+      }
+      setSaved(content);
+      setMessage({
+        kind: 'ok',
+        text: json.data.rebuilt ? 'Saved and rebuilt. The live site uses the new version.' : 'Saved. The previous version was backed up.',
+      });
+      void loadFiles();
+    } catch (err) {
+      setMessage({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const close = () => {
+    if (dirty && !window.confirm('Discard unsaved changes?')) return;
+    onClose();
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/70 flex items-stretch justify-center p-4" role="dialog" aria-modal="true" aria-label={`Edit files of ${name}`}>
+      <div className="flex flex-col w-full max-w-6xl rounded-md border border-slate-700 bg-slate-950 overflow-hidden">
+        <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-800">
+          <div>
+            <h2 className="text-sm font-bold text-slate-100">Edit files: {name}</h2>
+            <p className="text-[11px] text-slate-400">
+              Every save is backed up and security-scanned. Astro themes are rebuilt; if the build fails, your change is undone.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={!dirty || saving}
+              onClick={() => void save()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold text-white disabled:opacity-50"
+              style={brandStyle(adminColor)}
+            >
+              {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <Save className="w-3.5 h-3.5" aria-hidden="true" />}
+              {saving ? 'Saving…' : 'Save'}
+            </button>
+            <button type="button" onClick={close} className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800" aria-label="Close editor">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {message && (
+          <div className={`px-4 py-2 text-xs border-b ${message.kind === 'ok' ? 'text-emerald-300 bg-emerald-500/10 border-emerald-500/30' : 'text-red-300 bg-red-500/10 border-red-500/30'}`} role="status">
+            {message.text}
+            {message.log && <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap bg-slate-950/80 p-2 rounded">{message.log}</pre>}
+          </div>
+        )}
+
+        <div className="flex flex-1 min-h-0">
+          <nav className="w-64 shrink-0 border-r border-slate-800 overflow-auto py-2" aria-label="Theme files">
+            {loading ? (
+              <div className="flex items-center gap-2 px-3 text-xs text-slate-400"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading…</div>
+            ) : (
+              files.map((f) => (
+                <button
+                  key={f.path}
+                  type="button"
+                  onClick={() => void openFile(f.path)}
+                  className={`w-full flex items-center gap-2 px-3 py-1 text-left text-xs font-mono truncate ${current === f.path ? 'bg-slate-800 text-white' : 'text-slate-300 hover:bg-slate-900'}`}
+                  title={f.path}
+                >
+                  <FileCode2 className="w-3.5 h-3.5 shrink-0 text-slate-500" aria-hidden="true" />
+                  <span className="truncate">{f.path}</span>
+                </button>
+              ))
+            )}
+          </nav>
+          <div className="flex-1 min-w-0 flex flex-col">
+            {current ? (
+              <>
+                <div className="px-3 py-1.5 text-[11px] font-mono text-slate-400 border-b border-slate-800">
+                  {current}
+                  {dirty && <span className="ml-2 text-amber-300">● unsaved</span>}
+                </div>
+                <textarea
+                  value={content}
+                  onChange={(e) => setContent(e.target.value)}
+                  onKeyDown={(e) => {
+                    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+                      e.preventDefault();
+                      if (dirty) void save();
+                    }
+                  }}
+                  spellCheck={false}
+                  aria-label={`Content of ${current}`}
+                  className="flex-1 w-full resize-none bg-slate-950 text-slate-100 font-mono text-xs leading-5 p-3 outline-none"
+                />
+              </>
+            ) : (
+              <div className="flex-1 flex items-center justify-center text-xs text-slate-500">Choose a file on the left to edit it.</div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

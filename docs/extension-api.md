@@ -252,6 +252,16 @@ All functions are read-only and return published content only (or a valid signed
 - **Live reload (`NODE_ENV=development`):** Saving a file inside the active `astro` theme debounces (300 ms), rebuilds, and reloads connected browsers via `/__mayo/live` (SSE) and `/__mayo/live.js`.
 - **Prebuilt export:** Run `npm run cli -- theme:build <dir> [--out <file.zip>]` to compile an `astro` theme into a prebuilt `astro-ssr` ZIP (`entry: "server/entry.mjs"`) for hosts that should not run builds at activation time.
 
+### 2.6 Theme file editor
+
+Admin → Themes → **Edit files** edits an uploaded theme's files in the browser (`services/themes/theme-file-editor.ts`).
+
+- **Who:** super-admins only (403 otherwise). `MAYO_DISABLE_FILE_EDIT=1` turns it off completely (403 `FILE_EDIT_DISABLED`).
+- **Which themes:** uploaded `template` and `astro` themes in the site's `themes/` folder. Not `default`, bundled themes or prebuilt `astro-ssr` themes (400 `THEME_NOT_EDITABLE`).
+- **Which files:** `.astro .html .htm .css .js .mjs .cjs .ts .json .md .txt .svg .xml`, at most 512 KB, theme-relative paths only (no absolute paths, drive letters, `..`, hidden files, `node_modules`, `dist`; real paths are checked so symlinks cannot escape). New files may be created.
+- **Saving:** the previous version is kept in `data/theme-edits/<slug>/`; the whole theme is security-scanned again (403 `SECURITY_VIOLATION` puts the old file back); `theme.json` must stay valid and keep its slug and type; an active Astro theme is rebuilt, and a failed build puts the old file back (the previous build stays live; the error carries the build `log`).
+- **API:** `GET /api/v1/themes/:slug/files` → `{ items: [{ path, size }] }`; `GET /api/v1/themes/:slug/files/content?path=` → `{ path, content }`; `PUT /api/v1/themes/:slug/files/content` `{ path, content }` → `{ path, size, backup, rebuilt, security }`.
+
 ---
 
 ## 3. REST APIs
