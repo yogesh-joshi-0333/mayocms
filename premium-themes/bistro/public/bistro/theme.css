@@ -196,3 +196,4 @@ main:focus { outline: none; }
 .visit .contact-lede { color: var(--muted); }
 .quote blockquote p { font-family: var(--font-display); font-size: 1.35rem; }
 .visit .label-index { color: var(--fg); }
+@media (max-width: 40rem) { .masthead .btn-small { display: none; } }
