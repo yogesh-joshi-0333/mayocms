@@ -1,11 +1,19 @@
-import { useState } from 'react';
-import { useEditor, EditorContent } from '@tiptap/react';
+import { useRef, useState } from 'react';
+import { useEditor, useEditorState, EditorContent } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
 import StarterKit from '@tiptap/starter-kit';
 import ImageExtension from '@tiptap/extension-image';
 import Placeholder from '@tiptap/extension-placeholder';
+import { TableKit } from '@tiptap/extension-table';
 import {
+  BetweenHorizontalEnd,
+  BetweenVerticalEnd,
   Bold,
+  Grid2x2X,
+  PanelTop,
+  Rows2,
+  Columns3,
+  Table as TableIcon,
   Columns2,
   Heading1,
   Heading2,
@@ -42,6 +50,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
   const [mediaModalMode, setMediaModalMode] = useState<'image' | 'gallery' | null>(null);
   const [slashOpen, setSlashOpen] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
+  const tableToolsRef = useRef<HTMLDivElement>(null);
 
   const slashItems = [
     { id: 'heading', label: 'Heading' },
@@ -54,6 +63,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
     { id: 'form', label: 'Form' },
     { id: 'columns', label: 'Columns (2 or 3)' },
     { id: 'button', label: 'Button' },
+    { id: 'table', label: 'Table' },
   ] as const;
 
   const editor = useEditor({
@@ -73,6 +83,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
       FormEmbedBlock,
       ColumnsBlock,
       ButtonBlock,
+      TableKit.configure({ table: { resizable: false } }),
     ],
     content: {
       type: 'doc',
@@ -89,7 +100,20 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
         class:
           'prose prose-invert max-w-none min-h-[280px] p-4 focus:outline-none text-slate-100 text-sm leading-relaxed',
       },
-      handleKeyDown: (_view, event) => {
+      handleKeyDown: (view, event) => {
+        // Tab moves between table cells, so Escape is the keyboard way out of a table: to its tools.
+        if (!slashOpen && event.key === 'Escape') {
+          const { $from } = view.state.selection;
+          for (let d = $from.depth; d > 0; d--) {
+            if ($from.node(d).type.name === 'table') {
+              const first = tableToolsRef.current?.querySelector('button');
+              if (!first) return false;
+              event.preventDefault();
+              first.focus();
+              return true;
+            }
+          }
+        }
         if (!slashOpen) return false;
         if (event.key === 'ArrowDown') {
           event.preventDefault();
@@ -135,9 +159,25 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
     },
   });
 
+  // Re-render when the cursor enters or leaves a table, so the table tools show only there.
+  const inTable = useEditorState({ editor, selector: ({ editor: e }) => e?.isActive('table') ?? false });
+
   if (!editor) {
     return null;
   }
+
+  const handleInsertTable = () => {
+    editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
+  };
+
+  const tableActions = [
+    { label: 'Add row below', icon: BetweenHorizontalEnd, run: () => editor.chain().focus().addRowAfter().run() },
+    { label: 'Delete row', icon: Rows2, run: () => editor.chain().focus().deleteRow().run() },
+    { label: 'Add column right', icon: BetweenVerticalEnd, run: () => editor.chain().focus().addColumnAfter().run() },
+    { label: 'Delete column', icon: Columns3, run: () => editor.chain().focus().deleteColumn().run() },
+    { label: 'Toggle header row', icon: PanelTop, run: () => editor.chain().focus().toggleHeaderRow().run() },
+    { label: 'Delete table', icon: Grid2x2X, run: () => editor.chain().focus().deleteTable().run() },
+  ];
 
   const handleInsertColumns = () => {
     const rawCols = window.prompt('Number of columns (2 or 3):', '2');
@@ -170,6 +210,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
     else if (id === 'callout') handleInsertCallout();
     else if (id === 'columns') handleInsertColumns();
     else if (id === 'button') handleInsertButton();
+    else if (id === 'table') handleInsertTable();
     else if (id === 'form') {
       const formSlug = window.prompt('Enter Form Slug (e.g. contact-us):');
       if (formSlug?.trim()) {
@@ -364,7 +405,37 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
         >
           <MousePointerClick className="w-3.5 h-3.5" /> Button
         </button>
+        <button
+          type="button"
+          onClick={handleInsertTable}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-slate-50 hover:bg-slate-800"
+          title="Insert Table (3 x 3 with header row)"
+        >
+          <TableIcon className="w-3.5 h-3.5" /> Table
+        </button>
       </div>
+
+      {inTable && (
+        <div
+          ref={tableToolsRef}
+          role="toolbar"
+          aria-label="Table tools"
+          className="flex flex-wrap items-center gap-1 px-2 py-1.5 border-b border-slate-800 bg-slate-900"
+        >
+          {tableActions.map(({ label, icon: Icon, run }) => (
+            <button
+              key={label}
+              type="button"
+              onClick={run}
+              aria-label={label}
+              title={label}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-slate-50 hover:bg-slate-800"
+            >
+              <Icon className="w-3.5 h-3.5" aria-hidden="true" /> {label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Bubble Menu for Selected Text */}
       <BubbleMenu

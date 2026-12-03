@@ -2,7 +2,8 @@
  * @module services/content/html-sanitizer.ts
  * @description Strict allowlist HTML sanitizer for plugin-filtered `the_content`,
  * `the_title`, and `the_excerpt` outputs.
- * Allowed tags: p, a[href http/https/mailto], strong, em, code, ul, ol, li, br, span[class].
+ * Allowed tags: p, a[href http/https/mailto], strong, em, code, ul, ol, li, br, span[class],
+ * table parts (th/td keep only scope, colspan, rowspan).
  */
 
 const ALLOWED_TAGS = new Set([
@@ -26,6 +27,12 @@ const ALLOWED_TAGS = new Set([
   'blockquote',
   'pre',
   's',
+  'table',
+  'thead',
+  'tbody',
+  'tr',
+  'th',
+  'td',
 ]);
 
 export function sanitizeAllowedHref(raw: string): string | null {
@@ -82,6 +89,16 @@ export function sanitizePluginHtml(html: string): string {
       const rawClass = classMatch ? (classMatch[1] ?? classMatch[2] ?? '') : '';
       const safeClass = rawClass.replace(/[^a-zA-Z0-9 _-]/g, '').trim();
       return safeClass ? `<span class="${escapeAttr(safeClass)}">` : '<span>';
+    }
+    if (tag === 'th' || tag === 'td') {
+      let kept = '';
+      const scope = attrs.match(/\bscope\s*=\s*["']?(col|row)\b/i)?.[1];
+      if (tag === 'th' && scope) kept += ` scope="${scope.toLowerCase()}"`;
+      for (const name of ['colspan', 'rowspan']) {
+        const n = Number(attrs.match(new RegExp(`\\b${name}\\s*=\\s*["']?(\\d{1,2})\\b`, 'i'))?.[1]);
+        if (n > 1 && n <= 20) kept += ` ${name}="${n}"`;
+      }
+      return `<${tag}${kept}>`;
     }
     return `<${tag}>`;
   });

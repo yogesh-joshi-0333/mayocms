@@ -59,7 +59,27 @@ jobs:
       - run: npm run build
       - run: node scripts/e2e-install.mjs
 
-  audit:
+  # Browser tests (G16): axe WCAG 2.2 AA scan of the public site and admin, plus login,
+  # publish, media upload and Customise flows, against the built site.
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+          cache: "npm"
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: npm run test:e2e
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: packages/core/test-results/
+          retention-days: 7
+
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

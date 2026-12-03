@@ -209,16 +209,17 @@ export function AdminLayout({
             type="button"
             onClick={() => onNavigate('/admin')}
             className="flex items-center gap-3 text-left min-w-0"
-            aria-label={`${settings.brandName} dashboard`}
           >
             {settings.logoUrl ? (
               <img src={settings.logoUrl} alt="" className="w-10 h-10 rounded object-cover" />
             ) : (
-              <span className="w-10 h-10 rounded nav-active flex items-center justify-center font-bold text-sm shrink-0">
+              <span aria-hidden="true" className="w-10 h-10 rounded nav-active flex items-center justify-center font-bold text-sm shrink-0">
                 {settings.brandName.slice(0, 2).toUpperCase()}
               </span>
             )}
             <span className={`text-base font-bold text-slate-50 truncate ${labelCls}`}>{settings.brandName}</span>
+            {/* Name comes from the visible brand text (WCAG 2.5.3 label in name), not an aria-label. */}
+            <span className="sr-only"> dashboard</span>
           </button>
           <button
             type="button"
