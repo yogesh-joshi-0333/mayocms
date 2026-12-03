@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -158,8 +158,12 @@ describe('Feature 3: Webhooks and Event-Driven Integrations', () => {
     });
     expect(postRes.status).toBe(201);
 
-    const deliveries = await listWebhookDeliveries(db, webhook.id);
-    expect(deliveries.length).toBeGreaterThanOrEqual(1);
+    // The save_post bridge queues the delivery in the background, so poll briefly.
+    let deliveries: Awaited<ReturnType<typeof listWebhookDeliveries>> = [];
+    await vi.waitFor(async () => {
+      deliveries = await listWebhookDeliveries(db, webhook.id);
+      expect(deliveries.length).toBeGreaterThanOrEqual(1);
+    }, { timeout: 3000, interval: 50 });
     const deliveryId = deliveries[0]!.id;
 
     let capturedSig = '';

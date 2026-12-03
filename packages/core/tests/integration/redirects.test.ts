@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -93,11 +93,13 @@ describe('B2: redirects manager (C21)', () => {
     expect(res2.status).toBe(302);
     expect(res2.headers.get('location')).toBe('https://example.com/offer');
 
-    const listRes = (await (await send('GET', '/api/v1/redirects')).json()) as {
-      data: { items: Array<{ id: string; hits: number }> };
-    };
-    const item301 = listRes.data.items.find((i) => i.id === id301);
-    expect(item301?.hits).toBe(2);
+    // Hit counts are written in the background (the redirect doesn't wait), so poll briefly.
+    await vi.waitFor(async () => {
+      const listRes = (await (await send('GET', '/api/v1/redirects')).json()) as {
+        data: { items: Array<{ id: string; hits: number }> };
+      };
+      expect(listRes.data.items.find((i) => i.id === id301)?.hits).toBe(2);
+    }, { timeout: 3000, interval: 50 });
   });
 
   it('rejects redirect loops and unsafe toUrl protocols', async () => {

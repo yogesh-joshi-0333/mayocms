@@ -90,7 +90,7 @@ describe('expired sessions are removed', () => {
     const me = () => fetch(`${baseUrl}/api/v1/auth/me`, { headers: { Cookie: cookie } });
     expect((await me()).status).toBe(200);
 
-    expireAll();
+    await expireAll();
     expect((await me()).status).toBe(401);
     const write = await send('POST', '/api/v1/content/post', { title: 'After expiry', contentBlocks: [] });
     expect(write.status).toBe(401);

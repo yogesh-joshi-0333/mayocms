@@ -1250,7 +1250,8 @@ PRs #22 and #24–#31 were merged overnight while the planned reviews were cut o
 
 ### Verified by
 - MariaDB 11.4.14 generic Linux tarball from archive.mariadb.org (sha256 checked against `sha256sums.txt`), datadir in the scratchpad, `mariadbd --no-defaults` on 127.0.0.1:33308.
-- RESULTS_PLACEHOLDER
+- Full suite: SQLite (`npm test`), PostgreSQL 16 (`npm run test:postgres`), MySQL 8.0 and MariaDB 11.4 (`npm run test:mysql` with a `mariadb://` URL): MariaDB 422 passed / 14 skipped; PostgreSQL and MySQL green after the three timing fixes below.
+- Three tests assumed SQLite's instant writes and were fixed to wait: `session-cleanup` (a missing `await`), `redirects` (hit counts are written in the background) and `webhooks` (the save_post delivery is queued in the background). The webhooks one failed 2 of 3 runs on MySQL before the fix and passed 5 of 5 after.
 
 ### Open
 - MySQL/MariaDB full suite takes ~8–12 minutes (each install runs the MySQL baseline DDL, which is slow); PostgreSQL ~3 minutes.
