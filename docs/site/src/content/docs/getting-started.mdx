@@ -1,0 +1,47 @@
+---
+title: Getting started
+description: What Mayo is, who it is for, and where to go next.
+---
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+**Mayo** is an open-source content management system (CMS). It works like WordPress: you install it with a wizard, write posts and pages, switch themes and add plugins. Under the hood it is very different:
+
+- **One Node.js process.** No PHP, no Apache modules, no separate worker processes to manage.
+- **SQLite by default.** The database is a single file in your site folder. Nothing to install or configure. (PostgreSQL and MySQL are experimental.)
+- **Security first.** A strict Content Security Policy, Argon2id passwords, passkeys, two-factor login, and plugins that run in a sandbox with permissions an admin must approve.
+- **Modern front end.** Themes are plain HTML templates or [Astro](https://astro.build) projects.
+- **Speaks WordPress.** A WordPress-compatible REST API and a WordPress (WXR) importer.
+
+:::caution[Beta: development is ongoing]
+Mayo is a **beta** (version 0.1), not a finished product. Features, APIs, the theme and plugin format and the database can still change, and there are bugs and missing features. Use it to try Mayo and build test sites, keep backups, and don't rely on it for important sites yet. Mayo is not published to npm yet; you run it from a clone of the GitHub repository.
+:::
+
+## Key features
+
+- A 5-step **setup wizard** at `/setup`.
+- A **white-label admin** at `/admin`: your own brand name, colour and logo.
+- A **block editor** (TipTap) with autosave, revisions and a media library that converts images to WebP.
+- **Custom post types, custom fields and taxonomies**, with full-text search.
+- **Six roles** (super-admin, admin, editor, author, contributor, subscriber) and a roles editor.
+- **Themes and plugins** installed from a ZIP file, hot-swapped without a restart.
+- **REST APIs**: Mayo's own `/api/v1` and WordPress's `/wp-json/wp/v2`.
+- **Model Builder, routes and controllers** for building small apps on top of your site.
+- **AI features**: an MCP endpoint, AI tools, proposals, an audit log and a built-in assistant.
+
+## Who is Mayo for?
+
+<CardGrid>
+  <Card title="Site owners and agencies" icon="laptop">
+    Install it, run the wizard and manage content in an admin that carries your own brand.
+  </Card>
+  <Card title="Developers" icon="seti:json">
+    Build themes and plugins, use the REST API, add models and routes, and import WordPress sites.
+  </Card>
+</CardGrid>
+
+## Next steps
+
+<LinkCard title="Install Mayo" href="/docs/install/" description="Requirements and the commands to get a site running." />
+<LinkCard title="Project structure" href="/docs/basics/project-structure/" description="Where your database, uploads, themes and code live." />
+<LinkCard title="Build a theme" href="/docs/themes/" description="HTML template themes and Astro themes." />

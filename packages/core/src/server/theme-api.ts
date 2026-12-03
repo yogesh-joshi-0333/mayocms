@@ -1,3 +1,5 @@
+import { resolveArchiveLayout, resolveDesignLayout, resolveDesignPart } from './services/content/design-layout.js';
+import { renderDesignBlock, type DesignBlockAttrs } from './services/content/design-sanitizer.js';
 import { join } from 'node:path';
 import { getSiteDir } from './config/paths.js';
 import { getDatabase } from './db/client.js';
@@ -90,6 +92,11 @@ export interface ThemePost {
   blocks: TipTapNode[];
   /** True when the post is members-only and the viewer is not signed in: `html` is '' and `fields` is {}. */
   locked: boolean;
+  /**
+   * True when the visual editor's layout (Theme Builder template or this post's own design) is in `html`:
+   * it already contains the title, meta and content the design shows, so skip the theme's own title/meta.
+   */
+  designLayout?: boolean;
 }
 
 export type ThemeComment = PublicCommentDTO;
@@ -113,25 +120,60 @@ function clampOffset(offset?: number): number {
   return Math.max(n, 0);
 }
 
-async function toThemePost(source: PublicPostDTO, isMember: boolean): Promise<ThemePost> {
+/** ThemePost objects created by toThemePost, whose html is already sanitised. */
+const mayoBuiltPosts = new WeakSet<ThemePost>();
+
+function blocksToThemeHtml(blocks: TipTapNode[]): string {
+  if (!Array.isArray(blocks)) return '';
+  const parts: string[] = [];
+  let run: TipTapNode[] = [];
+  const flush = () => {
+    if (run.length) parts.push(sanitizePluginHtml(blocksToHtml(run)));
+    run = [];
+  };
+  for (const b of blocks) {
+    if (b?.type === 'design') {
+      flush();
+      parts.push(renderDesignBlock(b.attrs as DesignBlockAttrs));
+    } else run.push(b);
+  }
+  flush();
+  return parts.join(' ');
+}
+
+async function toThemePost(source: PublicPostDTO, isMember: boolean, withLayout = false): Promise<ThemePost> {
   const dto = lockForViewer(source, isMember);
   const locked = dto.locked === true;
   const filtered = locked
     ? ''
     : await pluginEngine.filters.apply('the_content', dto.contentBlocks, { post: dto });
-  const rawHtml =
+  // Text blocks keep the strict content allowlist; visual designs have their own sanitizer
+  // (design-sanitizer.ts) because they need layout tags, classes and scoped styles.
+  const html =
     typeof filtered === 'string'
-      ? filtered
-      : blocksToHtml((Array.isArray(filtered) ? filtered : dto.contentBlocks) as TipTapNode[]);
+      ? sanitizePluginHtml(filtered)
+      : blocksToThemeHtml((Array.isArray(filtered) ? filtered : dto.contentBlocks) as TipTapNode[]);
 
-  return {
+  // Single-post requests: the visual layout replaces the post's article area.
+  let finalHtml = html;
+  let designLayout = false;
+  if (withLayout && !locked && typeof filtered !== 'string') {
+    const layout = await resolveDesignLayout({ ...dto, contentBlocks: (Array.isArray(filtered) ? filtered : dto.contentBlocks) as Array<Record<string, unknown>> });
+    if (layout) {
+      finalHtml = `${layout.before}${layout.hasContentSlot ? blocksToThemeHtml(layout.contentBlocks as TipTapNode[]) : ''}${layout.after}`;
+      designLayout = true;
+    }
+  }
+
+  const post: ThemePost = {
     id: dto.id,
     type: dto.postTypeSlug,
     title: dto.title,
     slug: dto.slug,
     url: dto.postTypeSlug === 'page' ? `/${dto.slug}` : `/${dto.postTypeSlug}/${dto.slug}`,
     excerpt: dto.excerpt,
-    html: sanitizePluginHtml(rawHtml),
+    html: finalHtml,
+    ...(designLayout ? { designLayout: true } : {}),
     publishedAt: dto.publishedAt,
     updatedAt: dto.updatedAt,
     author: dto.authorName,
@@ -143,6 +185,8 @@ async function toThemePost(source: PublicPostDTO, isMember: boolean): Promise<Th
     blocks: locked ? [] : (dto.contentBlocks as TipTapNode[]),
     locked,
   };
+  mayoBuiltPosts.add(post);
+  return post;
 }
 
 export async function getSite(): Promise<ThemeSite> {
@@ -183,7 +227,7 @@ export async function getPosts(q?: GetPostsQuery): Promise<ThemePost[]> {
 
 export async function getPost(type: string, slug: string, viewer?: ThemeViewer): Promise<ThemePost | null> {
   const dto = await getPublishedPostBySlug(type, slug);
-  return dto ? toThemePost(dto, await isMemberViewer(viewer)) : null;
+  return dto ? toThemePost(dto, await isMemberViewer(viewer), true) : null;
 }
 
 export async function search(query: string, limit?: number, viewer?: ThemeViewer): Promise<ThemePost[]> {
@@ -242,7 +286,56 @@ export async function getComments(postId: string): Promise<ThemeComment[]> {
 
 export { resolveRoute };
 
+/**
+ * The visual-editor layout for a single post or page (Theme Builder template for its type, or its own
+ * design), as finished, sanitised HTML with the post's content filled in, or null when it has none.
+ * Works with a ThemePost or the route's post (`Astro.props.post`). Locked (members-only) posts: null.
+ */
+export async function getDesignLayout(post: { id: string } & Partial<PublicPostDTO> & { type?: string; blocks?: TipTapNode[]; locked?: boolean }): Promise<string | null> {
+  if (!post || post.locked) return null;
+  const dto = {
+    ...(post as PublicPostDTO),
+    postTypeSlug: post.postTypeSlug ?? post.type ?? 'post',
+    contentBlocks: (post.contentBlocks ?? post.blocks ?? []) as Array<Record<string, unknown>>,
+    authorName: post.authorName ?? (post as { author?: string }).author ?? '',
+  } as PublicPostDTO;
+  const layout = await resolveDesignLayout(dto);
+  if (!layout) return null;
+  return `${layout.before}${layout.hasContentSlot ? blocksToThemeHtml(layout.contentBlocks as TipTapNode[]) : ''}${layout.after}`;
+}
+
+/** The Theme Builder's site header or footer (finished, sanitised HTML), or null to use the theme's own. */
+export async function getDesignPart(part: 'header' | 'footer'): Promise<string | null> {
+  return resolveDesignPart(part);
+}
+
+/**
+ * The Theme Builder's blog / category / tag archive layout (finished HTML with the posts grid filled),
+ * or null to use the theme's own list. `items` are ThemePosts or the route's posts.
+ */
+export async function getArchiveLayout(
+  items: Array<Partial<PublicPostDTO> & Partial<ThemePost>>,
+  title: string
+): Promise<string | null> {
+  const dtos = items.map(
+    (p) =>
+      ({
+        ...p,
+        postTypeSlug: p.postTypeSlug ?? p.type ?? 'post',
+        title: p.title ?? '',
+        slug: p.slug ?? '',
+        excerpt: p.excerpt ?? null,
+        publishedAt: p.publishedAt ?? null,
+        featuredImageUrl: p.featuredImageUrl ?? null,
+      }) as PublicPostDTO
+  );
+  return resolveArchiveLayout(dtos, title);
+}
+
 export function renderContent(post: ThemePost): string {
+  // Posts built by Mayo (toThemePost) already have cleaned HTML, including visual designs with their
+  // own sanitizer; anything else (a theme's own object, a spread copy) gets the strict allowlist.
+  if (mayoBuiltPosts.has(post)) return post.html ?? '';
   return sanitizePluginHtml(post.html ?? '');
 }
 
@@ -278,6 +371,8 @@ export async function getFormForBlock(formSlug: string) {
 }
 
 export { sanitizePluginHtml as sanitizeHtml };
+/** Cleaned HTML + scoped CSS of a visual-editor `design` block, for themes that render blocks themselves. */
+export { renderDesignBlock };
 
 /**
  * Sanitised HTML that plugins with `site:render` add to a slot ('head', 'body:start', 'body:end',

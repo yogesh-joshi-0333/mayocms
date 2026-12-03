@@ -1,0 +1,21 @@
+{
+  "slug": "mayo-seo",
+  "name": "Mayo SEO",
+  "version": "1.0.0",
+  "description": "Search engine verification codes, Twitter and Facebook tags, theme colour and no-index for search pages. Adds only the tags Mayo does not already print.",
+  "author": "Mayo",
+  "entry": "index.cjs",
+  "permissions": ["site:render", "options:own", "admin:page"],
+  "settings": [
+    { "key": "google_verification", "label": "Google Search Console verification code", "type": "text" },
+    { "key": "bing_verification", "label": "Bing Webmaster verification code", "type": "text" },
+    { "key": "yandex_verification", "label": "Yandex verification code", "type": "text" },
+    { "key": "pinterest_verification", "label": "Pinterest verification code", "type": "text" },
+    { "key": "twitter_site", "label": "Twitter / X account of the site (e.g. @mayocms)", "type": "text" },
+    { "key": "twitter_creator", "label": "Twitter / X account of the author (e.g. @you)", "type": "text" },
+    { "key": "facebook_app_id", "label": "Facebook app ID", "type": "text" },
+    { "key": "facebook_publisher", "label": "Facebook page URL (article:publisher)", "type": "text" },
+    { "key": "theme_color", "label": "Browser theme colour (e.g. #111113)", "type": "text" },
+    { "key": "noindex_search", "label": "Ask search engines not to index search result pages", "type": "boolean", "default": true }
+  ]
+}

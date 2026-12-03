@@ -1,0 +1,36 @@
+---
+import Base from '../layouts/Base.astro';
+import SearchForm from '../components/shared/SearchForm.astro';
+import WorkList from '../components/WorkList.astro';
+import { formatDate, viewerOf } from '../components/shared/lib';
+import { getSite, search } from 'mayocms/theme';
+
+const { query = '' } = Astro.props as { query?: string };
+const site = await getSite();
+const results = query.trim() ? await search(query, 30, viewerOf(Astro.request)) : [];
+---
+
+<Base title={query ? `Search: ${query}` : 'Search'}>
+  <section class="wrap page" aria-labelledby="search-title">
+    <header class="page-head">
+      <p class="label">Search</p>
+      <h1 id="search-title" class="page-title">{query ? <>Results for “{query}”</> : 'Search the site'}</h1>
+    </header>
+    <SearchForm id="search-page" value={query} label="Search for" />
+    <p class="search-count" role="status">
+      {query ? `${results.length} ${results.length === 1 ? 'result' : 'results'}` : 'Type a word and press Search.'}
+    </p>
+    {results.length > 0 && (
+      <WorkList
+        items={results.map((p) => ({
+          title: p.title,
+          summary: p.excerpt ?? '',
+          meta: p.type === 'page' ? 'Page' : formatDate(p.publishedAt, site.locale),
+          href: p.url,
+          image: null,
+          members: p.visibility === 'members',
+        }))}
+      />
+    )}
+  </section>
+</Base>

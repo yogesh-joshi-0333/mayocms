@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { confirmDialog } from './Dialog';
 import { Loader2, Pencil, Plus, Shield, Trash2, X } from 'lucide-react';
 import { brandStyle } from '../ui';
 import type { AdminUser, RoleOption, SiteBrandingSettings } from '../types';
@@ -118,7 +119,7 @@ export function RolesSection({ roles, currentUser, settings, onChanged }: RolesS
   };
 
   const handleDelete = async (role: RoleOption) => {
-    if (!window.confirm(`Delete custom role "${role.name}"? This cannot be undone.`)) return;
+    if (!(await confirmDialog({ title: `Delete the role "${role.name}"?`, message: 'This cannot be undone.', confirmText: 'Delete role', danger: true }))) return;
     setError(null);
     const res = await fetch(`/api/v1/users/roles/${role.id}`, { method: 'DELETE' });
     const json = (await res.json()) as { success: boolean; error?: { message: string } };

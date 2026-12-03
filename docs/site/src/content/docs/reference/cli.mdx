@@ -1,0 +1,76 @@
+---
+title: CLI reference
+description: Every mayo command-line command.
+---
+
+Run commands with `npm run cli -- <command>` from the repository, or `npx mayo <command>` in an installed site. `--help` lists them all.
+
+## Server
+
+| Command | |
+|---|---|
+| `start [--port <n>]` | Run pending migrations and start the server |
+| `dev [--port <n>]` | Start in development mode with hot reload of routes, controllers, views, models and the active theme |
+
+## Users
+
+| Command | |
+|---|---|
+| `user:create <login> <email> [--role=<role>]` | Create a user with a generated password |
+| `user:reset-password <username> <newPassword>` | Set a new password |
+| `user:reset-2fa <username>` | Turn off two-factor login (lost phone) |
+
+## Database and backups
+
+| Command | |
+|---|---|
+| `db:migrate` (or `migrate`) | Run Mayo's migrations, then your `migrations/*.sql` |
+| `db:switch --to postgres\|mysql --url <url> [--force]` | Copy all data to PostgreSQL or MySQL and switch to it |
+| `db:switch --to sqlite [--path <file>] [--force]` | Copy all data to SQLite and switch to it |
+| `backup` (or `backup:create`) | Back up the whole database |
+| `backup:list` | List backups |
+| `backup:restore <fileName>` | Restore a backup (a safety backup is taken first) |
+
+## Generators
+
+Generators never overwrite a file unless you pass `--force`.
+
+| Command | Creates |
+|---|---|
+| `make:model <slug> [--fields "price:number!,size:select(s\|m\|l)"]` | A post type with fields |
+| `make:model <slug> --table [--fields …] [--public]` | A Model Builder model with its own table |
+| `make:model <Name> --file [--fields …]` | `models/<name>.ts`, a model defined in code |
+| `models:sync [--confirm]` | Apply `models/*`; `--confirm` also applies removals and renames |
+| `make:controller <Name>` | `controllers/<Name>.ts` |
+| `make:middleware <name>` | `middleware/<name>.ts` |
+| `make:view <path>` | `views/<path>.html` |
+| `make:migration <name>` | `migrations/<timestamp>_<name>.sql` |
+| `scaffold:theme <slug> [--astro]` (or `make:theme`) | A theme starter |
+| `scaffold:plugin <slug>` (or `make:plugin`) | A plugin starter |
+| `generate:types` | TypeScript types for post types and models |
+
+### Field syntax
+
+`--fields` is a comma-separated list of `name:type`. Add `!` for required, for example `price:number!`. Options go in brackets: `size:select(s|m|l)`, `category:belongsTo(category)`.
+
+## Themes
+
+| Command | |
+|---|---|
+| `theme:build <dir> [--out <file.zip>]` | Build an Astro theme into a prebuilt `astro-ssr` ZIP |
+
+## AI
+
+| Command | |
+|---|---|
+| `ai:context` | Write `AGENTS.md` into the site folder |
+| `ai "<prompt>" [--user <login>] [--json]` | Ask the built-in AI assistant |
+| `ai:tool` | List AI tools |
+| `ai:tool <name> [--json '{…}'] [--user <login>] [--ai]` | Run one AI tool; `--ai` runs it as an AI client (policy applies) |
+
+## Marketplace
+
+| Command | |
+|---|---|
+| `marketplace:keygen [keyId]` | Create an Ed25519 publisher key pair |
+| `marketplace:sign <zip> --key <private-key-file>` | Print the SHA-256 and signature for a package |

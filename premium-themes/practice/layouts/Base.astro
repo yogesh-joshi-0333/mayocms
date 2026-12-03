@@ -1,0 +1,75 @@
+---
+import Document from '../components/shared/Document.astro';
+import Nav from '../components/shared/Nav.astro';
+import ThemeToggle from '../components/shared/ThemeToggle.astro';
+import { getDefaultSettings, getDesignPart, getMenu, getSite } from 'mayocms/theme';
+
+interface Props {
+  title?: string;
+  description?: string;
+  type?: 'website' | 'article';
+  publishedAt?: string | null;
+  authorName?: string;
+  image?: string | null;
+}
+
+const [site, settings, footerMenu] = await Promise.all([getSite(), getDefaultSettings(), getMenu('footer')]);
+const year = new Date().getFullYear();
+// Admin → Theme Builder header / footer, when switched on.
+const [designHeader, designFooter] = await Promise.all([getDesignPart('header'), getDesignPart('footer')]);
+---
+
+<Document theme="practice" paper="#f7f9fb" ink="#0b1524" {...Astro.props}>
+  {designHeader ? (
+    <Fragment set:html={designHeader} />
+  ) : (
+  <header class="masthead">
+    <div class="wrap masthead-inner">
+      <a class="brand" href="/">
+        {site.logoUrl ? (
+          <img class="brand-logo" src={site.logoUrl} alt={site.title} />
+        ) : (
+          <>
+            <span class="brand-name">{site.title}</span>
+          </>
+        )}
+      </a>
+      <Nav location="header" />
+      <div class="masthead-tools">
+        <a class="btn btn-primary btn-small" href="/#appointment">Book an appointment</a>
+        <ThemeToggle />
+      </div>
+    </div>
+  </header>
+  )}
+
+  <main id="main" tabindex="-1">
+    <slot />
+  </main>
+
+  {designFooter ? (
+    <Fragment set:html={designFooter} />
+  ) : (
+  <footer class="colophon">
+    <div class="wrap">
+      <p class="colophon-big" aria-hidden="true">{site.brandName || site.title}</p>
+      <div class="colophon-grid">
+        <div>
+          <p class="label">The practice</p>
+          <p>{site.tagline || site.title}</p>
+        </div>
+        {footerMenu.length > 0 && (
+          <div>
+            <p class="label">Explore</p>
+            <Nav location="footer" label="Footer" />
+          </div>
+        )}
+        <div>
+          <p class="label">Legal</p>
+          <p>{settings.footerText || `© ${year} ${site.title}`}</p>
+        </div>
+      </div>
+    </div>
+  </footer>
+  )}
+</Document>

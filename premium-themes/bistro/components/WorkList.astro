@@ -1,0 +1,26 @@
+---
+import type { WorkItem } from './work';
+interface Props {
+  items: WorkItem[];
+}
+const { items } = Astro.props;
+---
+
+<ol class="work-list" role="list">
+  {items.map((item, i) => (
+    <li class="work-row">
+      <span class="work-index" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
+      <div class="work-text">
+        <h3 class="work-title">
+          {item.href ? <a href={item.href}>{item.title}</a> : item.title}
+          {item.members && <span class="badge-members">Members</span>}
+        </h3>
+        {item.summary && <p class="work-summary">{item.summary}</p>}
+      </div>
+      {item.meta && <p class="work-meta">{item.meta}</p>}
+      {item.image && (
+        <img class="work-thumb" src={item.image.src} alt={item.image.alt} loading="lazy" decoding="async" />
+      )}
+    </li>
+  ))}
+</ol>

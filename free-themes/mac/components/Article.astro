@@ -5,7 +5,7 @@ import Blocks from './Blocks.astro';
 import Comments from './Comments.astro';
 import MembersLock from './MembersLock.astro';
 import { coverOf, formatDate, fromRoute, readingMinutes, withoutCover, type RoutePost } from './lib';
-import { getSite, getSlot } from 'mayocms/theme';
+import { getDesignLayout, getSite, getSlot } from 'mayocms/theme';
 
 interface Props {
   post: RoutePost;
@@ -15,9 +15,18 @@ const post = fromRoute(Astro.props.post);
 const cover = coverOf(post);
 const after = await getSlot('post:after-content', { path: Astro.url.pathname, post });
 const isPost = post.type !== 'page';
+// Visual-editor layout (Admin → Theme Builder, or this post's own design): replaces the article.
+const designed = await getDesignLayout(Astro.props.post);
 ---
 
 <Base title={post.seoTitle || post.title} description={post.seoDescription || post.excerpt || undefined} type={isPost ? 'article' : 'website'} publishedAt={post.publishedAt} authorName={post.author} image={post.featuredImageUrl}>
+  {designed ? (
+    <article class="mac-designed">
+      <Fragment set:html={designed} />
+      {after && <div class="slot-after-content" set:html={after} />}
+      {isPost && <div class="mac-prose"><Comments postId={post.id} locale={site.locale} /></div>}
+    </article>
+  ) : (
   <article aria-labelledby="post-title">
     <header class="px-2 sm:px-4">
       <div class="mac-post-head panel-dark mx-auto max-w-(--container-panel) rounded-[2rem] bg-[url(/images/bg-2.png)]">
@@ -38,4 +47,5 @@ const isPost = post.type !== 'page';
       {isPost && <Comments postId={post.id} locale={site.locale} />}
     </div>
   </article>
+  )}
 </Base>

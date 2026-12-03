@@ -1,0 +1,53 @@
+---
+title: Configuration
+description: mayo.config.ts, .env and the environment variables Mayo reads.
+---
+
+Mayo reads its settings from three places. **Environment variables and `.env` win** over `mayo.config.ts`.
+
+## `mayo.config.ts`
+
+An optional, typed configuration file in your site folder:
+
+```ts title="mayo.config.ts"
+import { defineConfig } from 'mayocms';
+
+export default defineConfig({
+  port: 5000,
+  host: '0.0.0.0',
+  siteUrl: 'https://example.com',
+  database: { client: 'sqlite', path: './data/mayo.db' },
+  uploadsDir: './uploads',
+  logLevel: 'info',
+});
+```
+
+| Option | Same as |
+|---|---|
+| `port`, `host`, `siteUrl` | `PORT`, `HOST`, `SITE_URL` |
+| `database.client`, `.url`, `.path` | `DATABASE_CLIENT`, `DATABASE_URL`, `DATABASE_PATH` |
+| `uploadsDir`, `logLevel` | `UPLOADS_DIR`, `LOG_LEVEL` |
+
+- Relative paths are relative to the site folder.
+- An unknown option or a bad value stops startup with a message naming the file and the option.
+- The active theme and plugins are chosen in the admin, not here.
+
+## Important environment variables
+
+| Variable | Purpose |
+|---|---|
+| `MAYO_SITE_DIR` | Where the site folder is |
+| `PORT`, `HOST` | Where Mayo listens (default port `4444`) |
+| `SITE_URL` | The public address of your site, for example `https://example.com` |
+| `NODE_ENV` | `production` turns off hot reload and file watching |
+| `TRUST_PROXY` | Set when Mayo runs behind a reverse proxy (Nginx, Caddy, a load balancer) |
+| `SMTP_*` | Email server for password-reset emails |
+| `MAYO_SECRET_KEY` | Key used to encrypt secrets such as the AI assistant's API key |
+| `DATABASE_CLIENT`, `DATABASE_URL`, `DATABASE_PATH` | See [Databases](/docs/develop/databases/) |
+| `MARKETPLACE_URL`, `MAYO_MARKETPLACE_KEYS` | See [Marketplace packages](/docs/reference/marketplace/) |
+
+The full list with comments is in `packages/core/.env.example`.
+
+:::danger
+Never commit `.env`. It holds secrets.
+:::

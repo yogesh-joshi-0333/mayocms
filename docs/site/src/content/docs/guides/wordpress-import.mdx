@@ -1,0 +1,46 @@
+---
+title: Import from WordPress
+description: Move posts, pages, categories and tags from WordPress to Mayo with a WXR file.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+Mayo imports the standard WordPress export file (**WXR**, versions 1.0 to 1.2).
+
+<Steps>
+
+1. In WordPress, go to **Tools → Export**, choose **All content** and download the `.xml` file.
+
+2. In Mayo, go to **Tools → Import** and upload the file. You need the `settings:manage` permission (admins have it).
+
+3. Read the import report: how many items were imported and how many were skipped.
+
+</Steps>
+
+## What is imported
+
+| WordPress | Mayo |
+|---|---|
+| Posts and pages | Posts and pages, with their slug, date and status |
+| Gutenberg blocks | Converted to Mayo's block editor format |
+| Categories and tags | Categories and tags, linked to the posts |
+
+Status mapping: published posts stay published, future posts become scheduled, everything else becomes a draft.
+
+## What is not imported
+
+- **Media files.** Attachments in the export are skipped. Copy your images separately and upload them in **Media**.
+- **Other post types** (products, custom post types from plugins) are skipped and counted in the report.
+- **Users, comments, menus, widgets and plugin settings.**
+
+Importing is safe to repeat: each import runs in a database transaction, and a post whose type and slug already exist is not duplicated.
+
+## Export from Mayo
+
+**Tools → Export** downloads your content as Mayo JSON, or as WXR (`/api/v1/tools/export?format=wxr`) to move it into WordPress or another Mayo site.
+
+## Use the API
+
+```sh
+curl -u "admin:<application password>" -F "file=@export.xml" https://example.com/api/v1/tools/import
+```

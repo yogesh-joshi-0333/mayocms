@@ -1,0 +1,38 @@
+---
+title: Mayo
+description: WordPress, rebuilt in modern JavaScript.
+template: splash
+hero:
+  tagline: The WordPress idea, rebuilt in modern JavaScript. One Node.js process, an SQLite database that needs no setup, Astro themes and sandboxed plugins.
+  actions:
+    - text: Get started
+      link: /docs/getting-started/
+      icon: right-arrow
+    - text: View on GitHub
+      link: https://github.com/yogesh-joshi-0333/mayocms
+      icon: external
+      variant: minimal
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+<CardGrid stagger>
+  <Card title="Install in minutes" icon="rocket">
+    Clone, build, start, then finish a 5-step setup wizard in the browser. No PHP, no database server.
+  </Card>
+  <Card title="Themes you already know how to build" icon="seti:astro">
+    Simple HTML templates or full Astro themes, with a WordPress-style template hierarchy.
+  </Card>
+  <Card title="Plugins that can't hurt your site" icon="seti:lock">
+    Third-party plugins run in a separate, locked-down Node process and only get the permissions an admin approves.
+  </Card>
+  <Card title="Talks WordPress" icon="puzzle">
+    A WordPress-compatible REST API (`/wp-json/wp/v2`) and a WXR importer for your existing WordPress content.
+  </Card>
+  <Card title="More than a blog" icon="setting">
+    Models with real tables, routes and controllers, and no-code routes: build small apps, not just pages.
+  </Card>
+  <Card title="AI-native, safely" icon="star">
+    MCP endpoint, AI tools with proposals you approve, an audit log and a bring-your-own-key assistant.
+  </Card>
+</CardGrid>

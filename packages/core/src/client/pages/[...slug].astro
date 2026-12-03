@@ -12,6 +12,7 @@ import { pluginEngine } from '../../server/services/plugins/plugin-engine';
 import { sanitizePluginHtml, stripAllTags } from '../../server/services/content/html-sanitizer';
 import { resolveTemplateHierarchy } from '../../server/services/themes/template-hierarchy';
 import { resolveRoute } from '../../server/services/themes/route-resolver';
+import { resolveDesignLayout } from '../../server/services/content/design-layout';
 import { getDatabase } from '../../server/db/client';
 import { getSiteDir } from '../../server/config/paths';
 import { join } from 'node:path';
@@ -96,15 +97,17 @@ if (singlePost) {
           : singlePost.contentBlocks,
   };
 }
+// Visual-editor layout: this post's own design, or the Theme Builder template for its post type.
+const design = singlePost && !isMembersLocked ? await resolveDesignLayout(singlePost) : null;
 ---
 
 {
   isSearch ? (
     <SearchTemplate query={searchQuery} items={archiveItems} settings={settings} />
   ) : singlePost && singlePost.postTypeSlug === 'page' ? (
-    <PageTemplate page={singlePost} settings={settings} isMembersLocked={isMembersLocked} />
+    <PageTemplate page={singlePost} settings={settings} isMembersLocked={isMembersLocked} design={design} />
   ) : singlePost ? (
-    <SinglePostTemplate post={singlePost} settings={settings} isMembersLocked={isMembersLocked} />
+    <SinglePostTemplate post={singlePost} settings={settings} isMembersLocked={isMembersLocked} design={design} />
   ) : archiveInfo ? (
     <ArchiveTemplate archive={archiveInfo} items={archiveItems} settings={settings} />
   ) : (

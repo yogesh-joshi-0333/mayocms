@@ -1,0 +1,129 @@
+---
+import Base from '../layouts/Base.astro';
+import Blocks from '../components/shared/Blocks.astro';
+import SectionHead from '../components/SectionHead.astro';
+import { coverOf, field, formatDate, viewerOf } from '../components/shared/lib';
+import { getModelRecords, getPost, getPosts, getSite } from 'mayocms/theme';
+
+const viewer = viewerOf(Astro.request);
+const site = await getSite();
+const [intro, menuPage, visit, dishes, testimonials, posts] = await Promise.all([
+  getPost('page', 'home', viewer),
+  getPost('page', 'menu', viewer),
+  getPost('page', 'visit', viewer).then((p) => p ?? getPost('page', 'contact', viewer)),
+  // A "menu_item" model (name, price, description, category) gives a priced menu by category.
+  getModelRecords('menu_item', { limit: 60, sort: 'created_at', viewer }),
+  getModelRecords('testimonial', { limit: 3, viewer }),
+  getPosts({ type: 'post', limit: 3, viewer }),
+]);
+
+const groups = new Map<string, Array<{ name: string; price: string; description: string }>>();
+for (const d of dishes) {
+  const category = field(d, 'category', 'section') || 'Menu';
+  if (!groups.has(category)) groups.set(category, []);
+  groups.get(category)!.push({ name: field(d, 'name', 'title'), price: field(d, 'price'), description: field(d, 'description', 'summary') });
+}
+const sections = [
+  intro && !intro.locked && intro.blocks.length > 0 && 'story',
+  (groups.size > 0 || (menuPage && !menuPage.locked)) && 'menu',
+  testimonials.length > 0 && 'reviews',
+  posts.length > 0 && 'journal',
+  visit && 'visit',
+].filter(Boolean) as string[];
+const num = (name: string) => sections.indexOf(name) + 1;
+---
+
+<Base title={site.title} description={site.tagline}>
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="wrap hero-inner">
+      <p class="label hero-eyebrow">Kitchen · Wine · Coffee</p>
+      <h1 id="hero-title" class="hero-title">{site.tagline || site.title}</h1>
+      {intro?.excerpt && <p class="hero-note">{intro.excerpt}</p>}
+      <p class="hero-actions">
+        {visit && <a class="btn btn-primary" href="#visit">Book a table</a>}
+        {sections.includes('menu') && <a class="btn btn-outline" href="#menu">See the menu</a>}
+      </p>
+    </div>
+  </section>
+
+  {sections.includes('story') && intro && (
+    <section class="band wrap split" aria-labelledby="story-title">
+      <SectionHead index={num('story')} label="Our story" title={intro.title} id="story-title" />
+      <Blocks blocks={intro.blocks} class="prose" />
+    </section>
+  )}
+
+  {sections.includes('menu') && (
+    <section class="band wrap" id="menu" aria-labelledby="menu-title">
+      <SectionHead index={num('menu')} label="Menu" title={menuPage?.title || 'On the menu'} id="menu-title" />
+      {groups.size > 0 ? (
+        <div class="menu-grid">
+          {[...groups].map(([category, items]) => (
+            <div class="menu-group">
+              <h3 class="menu-category">{category}</h3>
+              <ul class="menu-list" role="list">
+                {items.map((item) => (
+                  <li class="dish">
+                    <p class="dish-line">
+                      <span class="dish-name">{item.name}</span>
+                      <span class="dish-dots" aria-hidden="true"></span>
+                      {item.price && <span class="dish-price">{item.price}</span>}
+                    </p>
+                    {item.description && <p class="dish-desc">{item.description}</p>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      ) : (
+        menuPage && <Blocks blocks={menuPage.blocks} class="prose" />
+      )}
+    </section>
+  )}
+
+  {testimonials.length > 0 && (
+    <section class="band wrap" aria-labelledby="reviews-title">
+      <SectionHead index={num('reviews')} label="Reviews" title="What our guests say" id="reviews-title" />
+      <div class="quotes">
+        {testimonials.map((t) => (
+          <figure class="quote">
+            <blockquote><p>{field(t, 'quote', 'text', 'body')}</p></blockquote>
+            <figcaption><strong>{field(t, 'author', 'name')}</strong></figcaption>
+          </figure>
+        ))}
+      </div>
+    </section>
+  )}
+
+  {posts.length > 0 && (
+    <section class="band wrap" aria-labelledby="journal-title">
+      <SectionHead index={num('journal')} label="Journal" title="News from the kitchen" id="journal-title" />
+      <ul class="cards" role="list">
+        {posts.map((p) => {
+          const cover = coverOf(p);
+          return (
+            <li class="card">
+              {cover && <img src={cover.src} alt={cover.alt} loading="lazy" />}
+              <p class="label">{formatDate(p.publishedAt, site.locale)}</p>
+              <h3><a href={p.url}>{p.title}</a></h3>
+              {p.excerpt && <p>{p.excerpt}</p>}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  )}
+
+  {visit && (
+    <section class="visit" id="visit" aria-labelledby="visit-title">
+      <div class="wrap split">
+        <SectionHead index={num('visit')} label="Visit & reservations" title={visit.title} id="visit-title" />
+        <div>
+          {visit.excerpt && <p class="contact-lede">{visit.excerpt}</p>}
+          {visit.locked ? <p><a href="/login">Sign in</a> to see how to book.</p> : <Blocks blocks={visit.blocks} class="prose" />}
+        </div>
+      </div>
+    </section>
+  )}
+</Base>

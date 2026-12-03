@@ -1,0 +1,113 @@
+---
+title: Astro themes
+description: Build a Mayo theme with Astro components, layouts and pages.
+---
+
+import { FileTree, Steps } from '@astrojs/starlight/components';
+
+An Astro theme is a set of [Astro](https://astro.build) source files. Mayo compiles it when you activate it, then serves it with server-side rendering.
+
+## Structure
+
+<FileTree>
+- my-theme/
+  - theme.json `"type": "astro"`
+  - templates/ WordPress-style hierarchy
+    - index.astro
+    - single.astro
+    - page.astro
+    - archive.astro
+    - 404.astro
+  - pages/ optional: full control over routes
+  - layouts/
+    - Base.astro
+  - components/
+  - public/ static files served at the site root
+  - assets/ optional, served at /theme-assets/*
+</FileTree>
+
+```json title="theme.json"
+{ "slug": "my-theme", "name": "My Theme", "version": "1.0.0", "type": "astro", "mayo": ">=1.0.0" }
+```
+
+You need at least `templates/index.astro` or `pages/index.astro`.
+
+## Routing
+
+If your theme has no `pages/[...slug].astro`, Mayo generates a router for you. It resolves the URL, picks a template from `templates/` using the [template hierarchy](/docs/themes/#template-hierarchy), and falls back to the default theme's template when yours is missing.
+
+## A template
+
+```astro title="templates/single.astro"
+---
+import { getPost, renderContent } from 'mayocms/theme';
+import Base from '../layouts/Base.astro';
+
+// The generated router passes the matched post and route as props.
+const { post: routePost, route } = Astro.props;
+// Pass the cookie so signed-in members get the full post; everyone else gets it locked.
+const viewer = { cookie: Astro.request.headers.get('cookie') };
+const post = routePost
+  ? await getPost(routePost.postTypeSlug ?? route?.slugOrType ?? 'post', routePost.slug, viewer)
+  : null;
+---
+<Base title={post?.seoTitle || post?.title || 'Post'}>
+  {post && (
+    <article>
+      <h1>{post.title}</h1>
+      {post.locked
+        ? <p>{post.excerpt} <a href={`/login?next=${encodeURIComponent(Astro.url.pathname)}`}>Sign in to read</a></p>
+        : <div class="prose" set:html={renderContent(post)} />}
+    </article>
+  )}
+</Base>
+```
+
+This is the same pattern the starter theme uses.
+
+Read your content through the [theme data API](/docs/themes/data-api/) (`mayocms/theme`).
+
+## What you can import
+
+Only `astro`, `astro:*`, `mayocms/theme` and `mayocms/theme/components/*` can be imported by name. Any other package import stops the build with `THEME_IMPORT_FORBIDDEN`. Relative imports inside your theme work as usual.
+
+Shipped components:
+
+- `<MayoHead />` (`mayocms/theme/components/MayoHead.astro`): SEO tags, hreflang links and plugin `head` output.
+- `<MayoFooter />` (`mayocms/theme/components/MayoFooter.astro`): plugin `body:end` output.
+
+## Develop with live reload
+
+<Steps>
+
+1. Scaffold a theme into your site folder:
+
+   ```sh
+   npm run cli -- scaffold:theme my-theme --astro
+   ```
+
+2. Activate it in **Admin → Themes**.
+
+3. Start Mayo in development mode (`npm run cli -- dev`). When you save a file in the active theme, Mayo rebuilds it and reloads open browser tabs.
+
+</Steps>
+
+## Builds
+
+- One build runs at a time (`409 THEME_BUILD_BUSY`), with a 120-second limit.
+- A failed build leaves the previous theme live.
+- Mayo keeps the newest two builds of each theme.
+
+## Ship a prebuilt theme
+
+For hosts that should not build themes on activation, build it in advance:
+
+```sh
+npm run cli -- theme:build ./my-theme --out my-theme.zip
+```
+
+The ZIP is an `astro-ssr` theme with `server/entry.mjs`, ready to upload.
+
+:::caution
+Astro themes run server code in the main Mayo process. Only install Astro themes from authors you trust.
+:::

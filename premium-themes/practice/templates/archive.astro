@@ -1,0 +1,47 @@
+---
+import Base from '../layouts/Base.astro';
+import Pagination from '../components/shared/Pagination.astro';
+import WorkList from '../components/WorkList.astro';
+import { coverOf, formatDate, pageOf, viewerOf } from '../components/shared/lib';
+import { getPosts, getSite } from 'mayocms/theme';
+
+interface Props {
+  archive?: { slug: string; pluralName: string; description: string | null } | null;
+  term?: { taxonomy: string; slug: string; name: string } | null;
+}
+const { archive, term } = Astro.props;
+const site = await getSite();
+const per = 12;
+const page = pageOf(Astro.url);
+const query = term
+  ? { term: { taxonomy: (term.taxonomy === 'post_tag' ? 'post_tag' : 'category') as 'category' | 'post_tag', slug: term.slug } }
+  : { type: archive?.slug };
+const posts = await getPosts({ ...query, limit: per + 1, offset: (page - 1) * per, viewer: viewerOf(Astro.request) });
+const heading = term?.name ?? archive?.pluralName ?? 'Archive';
+const label = term ? (term.taxonomy === 'post_tag' ? 'Tag' : 'Category') : 'Archive';
+---
+
+<Base title={heading} description={archive?.description ?? undefined}>
+  <section class="wrap page" aria-labelledby="archive-title">
+    <header class="page-head">
+      <p class="label">{label}</p>
+      <h1 id="archive-title" class="page-title">{heading}</h1>
+      {archive?.description && <p class="case-lede">{archive.description}</p>}
+    </header>
+    {posts.length === 0 ? (
+      <p>Nothing here yet.</p>
+    ) : (
+      <WorkList
+        items={posts.slice(0, per).map((p) => ({
+          title: p.title,
+          summary: p.excerpt ?? '',
+          meta: formatDate(p.publishedAt, site.locale),
+          href: p.url,
+          image: coverOf(p),
+          members: p.visibility === 'members',
+        }))}
+      />
+    )}
+    <Pagination page={page} hasNext={posts.length > per} />
+  </section>
+</Base>

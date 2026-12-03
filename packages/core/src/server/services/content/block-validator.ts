@@ -21,6 +21,7 @@ const ALLOWED_BLOCK_TYPES = new Set([
   'columns',
   'button',
   'rawHtml',
+  'design',
   'text',
   'table',
   'tableRow',
@@ -190,6 +191,25 @@ function validateLevel(blocks: unknown[], depth: number, seen: { nodes: number }
         (!Array.isArray(attrs.items) || attrs.items.length > 3 || attrs.items.some((x) => typeof x !== 'string'))
       ) {
         return { valid: false, message: 'Columns block "items" must be an array of up to 3 strings.' };
+      }
+    }
+
+    if (node.type === 'design') {
+      // Visual editor design: cleaned again on output (design-sanitizer.ts); here only shape and size.
+      if (typeof attrs?.id !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(attrs.id)) {
+        return { valid: false, message: 'Design block "id" must be 1-40 letters, digits, - or _.' };
+      }
+      if (typeof attrs.html !== 'string' || attrs.html.length > 500_000) {
+        return { valid: false, message: 'Design block "html" must be a string of at most 500,000 characters.' };
+      }
+      if (!isUnset(attrs.css) && (typeof attrs.css !== 'string' || attrs.css.length > 200_000)) {
+        return { valid: false, message: 'Design block "css" must be a string of at most 200,000 characters.' };
+      }
+      if (!isUnset(attrs.layout) && attrs.layout !== 'full') {
+        return { valid: false, message: 'Design block "layout" must be "full" or unset.' };
+      }
+      if (!isUnset(attrs.project) && (!isRecord(attrs.project) || JSON.stringify(attrs.project).length > 2_000_000)) {
+        return { valid: false, message: 'Design block "project" must be an object of at most 2 MB.' };
       }
     }
 

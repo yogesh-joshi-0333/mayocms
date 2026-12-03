@@ -1,0 +1,41 @@
+---
+title: Backups
+description: Create, list and restore full backups of your Mayo database.
+---
+
+Mayo makes full database backups into `data/backups` in your site folder.
+
+## Make a backup
+
+- **Admin:** Tools → Backups → **Create backup**.
+- **CLI:** `npm run cli -- backup`
+- **API:** `POST /api/v1/tools/backups`
+- **Scheduler:** Mayo also makes a backup every day.
+
+What you get depends on the database:
+
+| Database | Backup file |
+|---|---|
+| SQLite | A copy of the database file (`*.db`) |
+| PostgreSQL, MySQL | A logical backup (`*.json.gz`): every Mayo table, models and routes, with a checksum and row counts |
+
+## Restore
+
+```sh
+npm run cli -- backup:list
+npm run cli -- backup:restore <fileName>
+```
+
+Or use **Tools → Backups** in the admin. Before restoring, Mayo always takes a `pre-restore-*` safety backup. A `.json.gz` backup can be restored into any engine (even a different one); a `.db` backup only into an SQLite site. Mayo refuses a backup made by a newer version.
+
+## Not included
+
+- **`uploads/`** (your media files)
+- **`.env`** (your settings and secrets)
+- Tables created by your own `migrations/*.sql`
+
+Copy those yourself. The simplest full backup is a copy of the whole site folder while Mayo is stopped.
+
+:::tip
+Mayo also takes a backup automatically before any change that can lose data, such as removing a field from a model.
+:::

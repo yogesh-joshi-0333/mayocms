@@ -5,7 +5,7 @@ import Comments from '../components/shared/Comments.astro';
 import MembersLock from '../components/shared/MembersLock.astro';
 import PostList from '../components/PostList.astro';
 import { coverOf, formatDate, fromRoute, readingMinutes, viewerOf, withoutCover, type RoutePost } from '../components/shared/lib';
-import { getPosts, getSite, getSlot, getTerms } from 'mayocms/theme';
+import { getDesignLayout, getPosts, getSite, getSlot, getTerms } from 'mayocms/theme';
 
 const viewer = viewerOf(Astro.request);
 const site = await getSite();
@@ -16,6 +16,8 @@ const [cats, after, more] = await Promise.all([
   getSlot('post:after-content', { path: Astro.url.pathname, post }),
   getPosts({ type: post.type, limit: 4, viewer }),
 ]);
+// Admin → Theme Builder (template for all posts/pages) or this post's own visual design.
+const designed = await getDesignLayout(Astro.props.post);
 ---
 
 <Base
@@ -26,6 +28,12 @@ const [cats, after, more] = await Promise.all([
   authorName={post.author}
   image={post.featuredImageUrl}
 >
+  {designed ? (
+    <>
+      <div class="mayo-designed" set:html={designed} />
+      <div class="wrap"><Comments postId={post.id} locale={site.locale} /></div>
+    </>
+  ) : (
   <article class="wrap doc" aria-labelledby="doc-title">
     <header class="doc-head">
       <p class="mono eyebrow">
@@ -46,6 +54,7 @@ const [cats, after, more] = await Promise.all([
     {after && <div class="slot-after-content" set:html={after} />}
     <Comments postId={post.id} locale={site.locale} />
   </article>
+  )}
 
   {more.filter((p) => p.id !== post.id).length > 0 && (
     <section class="wrap band" aria-labelledby="more-title">

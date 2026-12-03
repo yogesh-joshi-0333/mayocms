@@ -1,0 +1,79 @@
+---
+title: Build a plugin
+description: Create, test and package a sandboxed Mayo plugin.
+---
+
+import { Steps, FileTree } from '@astrojs/starlight/components';
+
+<Steps>
+
+1. Create a starter in your site folder:
+
+   ```sh
+   npm run cli -- scaffold:plugin hello-mayo
+   ```
+
+2. Look at what was created:
+
+   <FileTree>
+   - plugins/hello-mayo/
+     - plugin.json
+     - index.cjs
+     - README.md
+   </FileTree>
+
+3. Activate it in **Admin → Plugins** and approve its permissions.
+
+4. Edit `index.cjs`. In development mode, Mayo restarts the plugin each time you save.
+
+</Steps>
+
+## `plugin.json`
+
+```json title="plugin.json"
+{
+  "slug": "hello-mayo",
+  "name": "Hello Mayo",
+  "version": "1.0.0",
+  "description": "Says hello.",
+  "author": "You",
+  "entry": "index.cjs",
+  "permissions": ["hooks:save_post", "rest:register"]
+}
+```
+
+| Field | Notes |
+|---|---|
+| `slug` | Lowercase letters, numbers and `-`. Also the API prefix: `/api/v1/<slug>` |
+| `name`, `version` | Required. Use semver for the version. |
+| `entry` | A `.cjs` or `.js` (CommonJS) file |
+| `permissions` | What the plugin may do. See the [permissions list](/docs/reference/plugin-api/#permissions). |
+| `settings` | Optional settings form shown in the admin (needs `admin:page`) |
+
+## `index.cjs`
+
+```js title="index.cjs"
+// @ts-check
+/** @type {import('mayocms/plugin').MayoPlugin} */
+module.exports = {
+  register(ctx) {
+    ctx.hooks.on('save_post', async (payload) => {
+      // runs after a post is saved
+    });
+
+    const router = ctx.createRouter();
+    router.get('/hello', (req, res) => res.json({ hello: 'world' }));
+    ctx.mountApiRouter('/', router); // GET /api/v1/hello-mayo/hello
+  },
+};
+```
+
+The `@ts-check` line and the type comment give you autocomplete and errors for wrong hook names and payloads in your editor.
+
+## Changing permissions
+
+If you change `permissions` in `plugin.json`, Mayo turns the plugin off and asks an admin to approve it again. New permissions are never granted automatically.
+
+## Package it
+
+Zip the plugin folder, with `plugin.json` at the top of the ZIP or inside one folder, and upload it in **Admin → Plugins**. To sell it on the marketplace, see [Marketplace packages](/docs/reference/marketplace/).

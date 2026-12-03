@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { confirmDialog } from '../components/Dialog';
 import { ArrowRightLeft, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { brandStyle } from '../ui';
 import type { SiteBrandingSettings } from '../types';
@@ -106,7 +107,7 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
   };
 
   const handleDelete = async (item: RedirectItem) => {
-    if (!window.confirm(`Delete redirect from "${item.fromPath}"?`)) return;
+    if (!(await confirmDialog({ title: 'Delete this redirect?', message: `Visitors to ${item.fromPath} will no longer be redirected.`, confirmText: 'Delete', danger: true }))) return;
     setError(null);
     const res = await fetch(`/api/v1/redirects/${item.id}`, { method: 'DELETE' });
     if (res.ok) {

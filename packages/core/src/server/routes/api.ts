@@ -27,6 +27,7 @@ import { settingsRouter } from './settings.js';
 import { setupRouter } from './setup.js';
 import { taxonomiesRouter } from './taxonomies.js';
 import { themesRouter } from './themes.js';
+import { designRouter } from './design.js';
 import { toolsRouter } from './tools.js';
 import { usersRouter } from './users.js';
 import { webhooksRouter } from './webhooks.js';
@@ -77,6 +78,7 @@ export function apiRouter(): Router {
 
   // Themes, Plugins & Form Builder endpoints (Phase 6 & 7)
   router.use('/themes', themesRouter());
+  router.use('/design', designRouter());
   router.use('/plugins', pluginsRouter());
   router.use('/marketplace', marketplaceRouter());
   router.use('/forms', createFormsRouter());

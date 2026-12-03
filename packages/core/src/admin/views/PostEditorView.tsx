@@ -1,6 +1,8 @@
 import { brandStyle } from '../ui';
+import { alertDialog, confirmDialog } from '../components/Dialog';
+import { DESIGN_CHANNEL } from './VisualDesignPage';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { ArrowLeft, Eye, History, Loader2, RotateCcw, Save } from 'lucide-react';
+import { ArrowLeft, Eye, History, Loader2, Palette, RotateCcw, Save } from 'lucide-react';
 import { TipTapEditor } from '../editor/TipTapEditor';
 import { MediaLibraryModal } from '../components/MediaLibraryModal';
 import { CustomFieldInput } from '../components/CustomFieldInput';
@@ -206,7 +208,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
     locale,
   ]);
 
-  const handleSave = async (e: FormEvent) => {
+  const handleSave = async (e: FormEvent): Promise<boolean> => {
     e.preventDefault();
     setSaving(true);
     setError(null);
@@ -259,12 +261,50 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
       } else {
         await loadPost();
       }
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Save failed.');
+      return false;
     } finally {
       setSaving(false);
     }
   };
+
+  /** Saves the page, then opens the visual editor full screen in a new tab. */
+  const openVisualEditor = async () => {
+    if (!isEditing) {
+      await alertDialog({ title: 'Save the page first', message: 'The visual editor works on a saved page. Click Save, then open the visual editor.' });
+      return;
+    }
+    const ok = await confirmDialog({
+      title: 'Open the visual editor?',
+      message: 'It opens full screen in a new tab. Your changes here are saved first. When you save the design, this page updates by itself.',
+      confirmText: 'Open visual editor',
+    });
+    if (!ok) return;
+    // Open the tab right away (popup blockers), then save and point it at the editor.
+    const tab = window.open('', '_blank');
+    const saved = await handleSave({ preventDefault() {} } as FormEvent);
+    if (!saved) {
+      tab?.close();
+      return;
+    }
+    const url = `/admin/visual/${encodeURIComponent(postType.slug)}/${encodeURIComponent(postId!)}`;
+    if (tab) tab.location.href = url;
+    else window.location.href = url;
+  };
+
+  // Reload when the visual editor tab saves a design for this page.
+  useEffect(() => {
+    if (!isEditing || typeof BroadcastChannel === 'undefined') return;
+    const channel = new BroadcastChannel(DESIGN_CHANNEL);
+    channel.onmessage = (e: MessageEvent<{ postType?: string; postId?: string }>) => {
+      if (e.data?.postType === postType.slug && e.data?.postId === postId) {
+        void loadPost().then(() => setSavedMessage('Visual design saved in the other tab and loaded here.'));
+      }
+    };
+    return () => channel.close();
+  }, [isEditing, postType.slug, postId, loadPost]);
 
   const handleRestore = async (revisionId: string) => {
     if (!postId) return;
@@ -341,6 +381,16 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
             <option value="scheduled">Scheduled</option>
             <option value="archived">Archived</option>
           </select>
+
+          <button
+            type="button"
+            onClick={() => void openVisualEditor()}
+            disabled={saving}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded text-sm font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-50"
+            title="Design this page visually (drag and drop), full screen in a new tab"
+          >
+            <Palette className="w-4 h-4" aria-hidden="true" /> Visual editor
+          </button>
 
           {isEditing && (
             <button

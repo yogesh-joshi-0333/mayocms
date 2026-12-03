@@ -17,7 +17,7 @@ import {
   tableHeaderSummary,
   type TipTapNode,
 } from './tiptap-html';
-import { getFocalPoints, sanitizeHtml } from 'mayocms/theme';
+import { getFocalPoints, renderDesignBlock, sanitizeHtml } from 'mayocms/theme';
 
 interface GalleryImage {
   url: string;
@@ -161,6 +161,11 @@ let tableCount = 0;
           return (
             <div class="ap-table-wrap" role="region" aria-label={label} tabindex="0" set:html={renderTableHtml(block)}></div>
           );
+        }
+
+        case 'design': {
+          // Visual-editor design: cleaned markup + CSS scoped to its own wrapper (design-sanitizer.ts).
+          return <Fragment set:html={renderDesignBlock(block.attrs)} />;
         }
 
         case 'rawHtml': {

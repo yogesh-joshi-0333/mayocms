@@ -1,0 +1,149 @@
+import { useCallback, useEffect, useState } from 'react';
+import { LayoutTemplate, Loader2, Palette } from 'lucide-react';
+import { confirmDialog } from '../components/Dialog';
+import { brandStyle } from '../ui';
+import type { CustomPostType, SiteBrandingSettings } from '../types';
+
+interface TemplateStatus {
+  enabled: boolean;
+  updatedAt: string | null;
+  empty: boolean;
+}
+
+interface Props {
+  settings: SiteBrandingSettings;
+  postTypes: CustomPostType[];
+}
+
+/**
+ * Admin → Theme Builder: one visual design per post type ("all blog posts", "all pages", …), like
+ * Elementor's Theme Builder. A single post or page can still get its own design from its editor.
+ */
+export function ThemeBuilderView({ settings, postTypes }: Props) {
+  const [status, setStatus] = useState<Record<string, TemplateStatus>>({});
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch('/api/v1/design/templates');
+      const json = (await res.json()) as { data?: { items: Record<string, TemplateStatus> }; error?: { message: string } };
+      if (!res.ok || !json.data) throw new Error(json.error?.message ?? 'Could not load the templates.');
+      setStatus(json.data.items);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+    // Refresh when coming back from the editor tab.
+    const onFocus = () => void load();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [load]);
+
+  const types = [
+    { slug: '_header', name: 'Header', one: 'page' },
+    { slug: '_footer', name: 'Footer', one: 'page' },
+    { slug: '_archive', name: 'Blog archive', one: 'blog, category and tag page' },
+    { slug: 'post', name: 'Blog posts', one: 'blog post' },
+    { slug: 'page', name: 'Pages', one: 'page' },
+    ...postTypes.filter((t) => t.slug !== 'post' && t.slug !== 'page').map((t) => ({ slug: t.slug, name: t.pluralName, one: t.singularName.toLowerCase() })),
+  ];
+
+  const open = async (slug: string, name: string) => {
+    const ok = await confirmDialog({
+      title: `Open the visual editor for ${name.toLowerCase()}?`,
+      message: slug.startsWith('_')
+        ? `It opens full screen in a new tab. The ${name.toLowerCase()} you design replaces the theme's ${name.toLowerCase()} on the site (default theme and themes that support the Theme Builder).`
+        : `It opens full screen in a new tab. The design you make is used for every ${name.toLowerCase().replace(/s$/, '')} that does not have its own design.`,
+      confirmText: 'Open visual editor',
+    });
+    if (ok) window.open(`/admin/visual/${encodeURIComponent(slug)}/template`, '_blank');
+  };
+
+  const toggle = async (slug: string, enabled: boolean) => {
+    setError(null);
+    try {
+      const get = await fetch(`/api/v1/design/templates/${encodeURIComponent(slug)}`);
+      const { data } = (await get.json()) as { data: { template: { html: string; css: string; project: unknown } } };
+      const res = await fetch(`/api/v1/design/templates/${encodeURIComponent(slug)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...data.template, enabled }),
+      });
+      if (!res.ok) throw new Error('Could not change the template.');
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-xl font-bold text-slate-100 flex items-center gap-2">
+          <LayoutTemplate className="w-5 h-5" aria-hidden="true" /> Theme Builder
+        </h1>
+        <p className="text-sm text-slate-400 mt-1">
+          Design how every blog post or page looks, visually. Drag in the post title, content, featured image, author and more; they fill in automatically for each post.
+          To give one post or page its own design, open it and click <strong>Visual editor</strong>, then choose "Only this post".
+        </p>
+      </div>
+      {error && <p className="text-sm text-red-400" role="alert">{error}</p>}
+      {loading && Object.keys(status).length === 0 ? (
+        <div className="flex items-center gap-2 text-sm text-slate-400">
+          <Loader2 className="w-4 h-4 animate-spin" /> Loading…
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {types.map((t) => {
+            const s = status[t.slug];
+            const has = s && !s.empty;
+            return (
+              <div key={t.slug} className="rounded-2xl glass border border-slate-800 p-5 flex flex-col gap-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-base font-bold text-slate-100">{t.name}</h2>
+                  <span className={`text-[11px] px-2 py-0.5 rounded-full border ${has && s.enabled ? 'text-emerald-300 border-emerald-500/40 bg-emerald-500/10' : 'text-slate-400 border-slate-700'}`}>
+                    {has ? (s.enabled ? 'Template on' : 'Template off') : 'Theme layout'}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-400">
+                  {t.slug.startsWith('_') && !has
+                    ? `Uses the active theme's ${t.name.toLowerCase()}. Create a design to replace it on every page.`
+                    : has
+                    ? s.enabled
+                      ? t.slug.startsWith('_')
+                        ? `Your ${t.name.toLowerCase()} design is used on every ${t.one}.`
+                        : `Every ${t.one} uses your design (except ${t.one}s with their own design).`
+                      : `Your design is saved but switched off: ${t.name.toLowerCase()} use the theme's layout.`
+                    : `${t.name} use the active theme's layout. Create a design to change how all of them look.`}
+                </p>
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => void open(t.slug, t.name)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold text-white"
+                    style={brandStyle(settings.adminColor)}
+                  >
+                    <Palette className="w-3.5 h-3.5" aria-hidden="true" /> {has ? 'Edit design' : 'Create design'}
+                  </button>
+                  {has && (
+                    <label className="flex items-center gap-1.5 text-xs text-slate-300">
+                      <input type="checkbox" checked={s.enabled} onChange={(e) => void toggle(t.slug, e.target.checked)} />
+                      Use for all {t.name.toLowerCase()}
+                    </label>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

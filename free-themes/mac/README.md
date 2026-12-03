@@ -1,6 +1,6 @@
 # MAC (free Mayo theme)
 
-Agency landing page with hero, about + video link, case-study slider, testimonials, FAQ, blog cards and a call to action. A port of the MIT-licensed **MAC** Astro template to Mayo's theme API. It ships inside the `mayocms` package (`themes/mac`): **Admin → Themes → MAC → Activate** (no upload; Mayo builds it on activation).
+Agency landing page with hero, about + video link, case-study slider, testimonials, FAQ, blog cards and a call to action. A port of the MIT-licensed **MAC** Astro template to Mayo's theme API. Install it from **Admin → Marketplace → Themes** (or upload a ZIP of this folder), then **Activate**: Mayo builds it on activation. Source: `free-themes/mac` in the Mayo repo.
 
 ## Content mapping
 

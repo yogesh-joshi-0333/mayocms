@@ -1,4 +1,5 @@
 import { brandStyle } from '../ui';
+import { confirmDialog } from '../components/Dialog';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Loader2, Plus, Send, Trash2, Webhook, X } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
@@ -177,8 +178,8 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
                 <button
                   type="button"
                   aria-label={`Delete webhook ${hook.name}`}
-                  onClick={() => {
-                    if (window.confirm(`Delete the webhook "${hook.name}"?`)) void run(() => api(`/api/v1/webhooks/${hook.id}`, { method: 'DELETE' }).then(() => undefined), 'Webhook deleted.');
+                  onClick={async () => {
+                    if (await confirmDialog({ title: `Delete the webhook "${hook.name}"?`, message: 'It stops receiving events at once.', confirmText: 'Delete', danger: true })) void run(() => api(`/api/v1/webhooks/${hook.id}`, { method: 'DELETE' }).then(() => undefined), 'Webhook deleted.');
                   }}
                   className="p-1.5 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10"
                 >

@@ -1,0 +1,59 @@
+---
+title: The admin
+description: A tour of the Mayo admin at /admin.
+---
+
+Sign in at **`/admin`**. What you see depends on your [role](/docs/basics/users-and-roles/).
+
+## Content
+
+- **Posts and pages.** The block editor (TipTap) autosaves while you type and keeps revisions. Posts can be drafts or published, and public or members-only (only signed-in users can read them).
+- **Visual editor (like Elementor).** Design pages and posts by drag and drop, full screen in a new tab:
+  - **Theme Builder** (Appearance → Theme Builder): one design for **all blog posts**, one for **all pages** (and for each custom post type). Drag in live widgets (post title, content, featured image, author, date, categories, tags, site logo, menu, recent posts); they fill in with each post's real content. Switch a template on or off at any time.
+  - **Only this post or page:** open it, click **Visual editor**, and choose *Design for: Only this post*. It starts from the template and is not affected by later template changes. *Use the template again* removes it.
+  - Elements: sections, containers, 2/3/4 columns, spacer, divider, heading, text, image, button, list, quote, hero, hero with image, features, image + text, numbers, pricing, team, testimonial, FAQ (opens and closes without JavaScript), call to action. Desktop, tablet and mobile views; style panel for typography, spacing, borders, backgrounds and layout.
+  - Designs work with every theme. They are cleaned before they are shown (no scripts) and their styles only affect the design.
+- **Custom post types and fields.** Add your own content types (for example "Products") with fields such as number, select and media. You can also create them from the CLI with `make:model`.
+- **Categories and tags.** Taxonomies like in WordPress.
+- **Media.** Upload images; Mayo resizes them and converts them to WebP.
+- **Comments.** Moderate comments left on your posts.
+- **Menus.** Header and footer menus for your theme.
+
+## Appearance
+
+- **Themes.** Activate a bundled theme, upload a theme ZIP, or download a starter. See [Themes](/docs/themes/).
+- **Customise.** Change the site title, tagline, colour, logo and header menu with a live preview before you save.
+
+## Plugins
+
+Upload a plugin ZIP, read the permissions it asks for, and approve them. A plugin never gets a permission you did not approve. See [Plugins](/docs/plugins/).
+
+## Data and routes
+
+- **Models** and **Data.** Build data models with real tables and edit their records. See [Model Builder](/docs/develop/models/).
+- **Routes.** Publish pages and small JSON APIs without code. See [No-code routes](/docs/develop/no-code-routes/).
+
+## Users
+
+Add users, set their role, and edit what each role may do in **Users → Roles**.
+
+## Tools
+
+- **Import and export.** Import a WordPress WXR file or a Mayo JSON export. See [Import from WordPress](/docs/guides/wordpress-import/).
+- **Backups.** Create, download and restore full backups. See [Backups](/docs/guides/backups/).
+- **Redirects.** 301/302 redirects for moved pages.
+- **Webhooks.** Call another service when content changes.
+- **Accessibility audit.** Checks your published content for common WCAG problems.
+
+## AI
+
+**AI Assistant**, **AI Proposals** and **AI Policy & Log**. See [AI features](/docs/ai/).
+
+## Settings and branding
+
+General site settings and the admin branding (name, colour, logo) you set in the setup wizard. Email (SMTP) is configured with `SMTP_*` variables in `.env`.
+
+## Forms and marketplace
+
+- **Forms.** The built-in form builder: create forms, add them to posts as a block, and read the submissions.
+- **Marketplace.** Browse and install themes and plugins from the Mayo marketplace catalog. See [Marketplace packages](/docs/reference/marketplace/).

@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest';
+import { fetchMarketplaceCatalog, MarketplaceError } from '../../src/server/services/marketplace/marketplace-service.js';
+
+// An unreachable or broken marketplace must give a clear 502 MarketplaceError, never a generic 500.
+describe('marketplace catalog when the registry is unreachable or broken', () => {
+  const registryUrl = 'https://marketplace.example.test/catalog.json';
+
+  it('turns a network failure (DNS, offline, timeout) into MARKETPLACE_UNAVAILABLE', async () => {
+    const fetchFn = (async () => {
+      throw new TypeError('fetch failed');
+    }) as unknown as typeof fetch;
+    const err = await fetchMarketplaceCatalog({ registryUrl, fetchFn }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(MarketplaceError);
+    expect(err).toMatchObject({ code: 'MARKETPLACE_UNAVAILABLE', httpStatus: 502 });
+  });
+
+  it('turns a non-JSON answer (an HTML page) into INVALID_CATALOG', async () => {
+    const fetchFn = (async () =>
+      new Response('<!doctype html><title>Not found</title>', { status: 200, headers: { 'Content-Type': 'text/html' } })) as typeof fetch;
+    const err = await fetchMarketplaceCatalog({ registryUrl, fetchFn }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(MarketplaceError);
+    expect(err).toMatchObject({ code: 'INVALID_CATALOG', httpStatus: 502 });
+  });
+});
+
+describe('marketplace catalog price and tags', () => {
+  it('defaults price to "free" and keeps tags and screenshotUrl', async () => {
+    const item = { slug: 'mac', kind: 'theme', name: 'MAC', version: '1.0.0', downloadUrl: 'https://example.test/mac.zip' };
+    const fetchFn = (async () =>
+      new Response(JSON.stringify({ items: [item, { ...item, slug: 'pro', price: '$29', tags: ['free', 'astro'], screenshotUrl: 'https://example.test/s.png' }] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })) as typeof fetch;
+    const items = await fetchMarketplaceCatalog({ registryUrl: 'https://example.test/catalog.json', fetchFn });
+    expect(items[0]).toMatchObject({ price: 'free', tags: [] });
+    expect(items[1]).toMatchObject({ price: '$29', tags: ['free', 'astro'], screenshotUrl: 'https://example.test/s.png' });
+  });
+});
+
+describe('paid marketplace items', () => {
+  it('are never installed (no licence check yet)', async () => {
+    const { installOrUpdateFromMarketplace } = await import('../../src/server/services/marketplace/marketplace-service.js');
+    const fetchFn = (async () =>
+      new Response(JSON.stringify({ items: [{ slug: 'pro', kind: 'theme', name: 'Pro', version: '1.0.0', price: '$29', downloadUrl: 'https://example.test/pro.zip' }] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })) as typeof fetch;
+    const err = await installOrUpdateFromMarketplace({} as never, 'pro', 'theme', 'unused', { registryUrl: 'https://example.test/catalog.json', fetchFn }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'PAID_ITEM', httpStatus: 402 });
+  });
+});

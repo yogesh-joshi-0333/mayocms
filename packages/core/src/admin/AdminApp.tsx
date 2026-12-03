@@ -5,6 +5,9 @@ import { LoginView } from './views/LoginView';
 import { ResetPasswordView } from './views/ResetPasswordView';
 import type { AdminUser, CustomPostType, SiteBrandingSettings } from './types';
 import type { AccessibleModel } from './views/model-types';
+import { setDialogAccent } from './components/Dialog';
+import { VisualDesignPage } from './views/VisualDesignPage';
+import { ThemeBuilderView } from './views/ThemeBuilderView';
 
 // Signed-in screens load on demand, so the editor and other heavy views don't slow the first load.
 const DashboardView = lazy(() => import('./views/DashboardView').then((m) => ({ default: m.DashboardView })));
@@ -51,6 +54,7 @@ export function AdminApp() {
   const [currentPath, setCurrentPath] = useState<string>(() => window.location.pathname);
   const [user, setUser] = useState<AdminUser | null>(null);
   const [settings, setSettings] = useState<SiteBrandingSettings>(DEFAULT_SETTINGS);
+  setDialogAccent(settings.adminColor);
   const [postTypes, setPostTypes] = useState<CustomPostType[]>([]);
   const [models, setModels] = useState<AccessibleModel[]>([]);
   const [booting, setBooting] = useState(true);
@@ -181,6 +185,12 @@ export function AdminApp() {
     return <LoginView settings={settings} onLoginSuccess={(u) => void handleLoginSuccess(u)} />;
   }
 
+  // The visual editor runs on its own full-screen tab, without the admin sidebar.
+  const visualMatch = currentPath.match(/^\/admin\/visual\/([^/]+)\/([^/]+)$/);
+  if (visualMatch) {
+    return <VisualDesignPage postType={visualMatch[1]!} postId={visualMatch[2]!} settings={settings} />;
+  }
+
   const contentMatch = currentPath.match(/^\/admin\/content\/([^/]+)(?:\/(new)|\/edit\/([^/]+))?$/);
   const contentSlug = contentMatch?.[1] ?? null;
   const isNewPost = contentMatch?.[2] === 'new';
@@ -220,13 +230,15 @@ export function AdminApp() {
       ) : currentPath === '/admin/plugins' ? (
         <PluginsView settings={settings} />
       ) : currentPath === '/admin/themes' ? (
-        <ThemesView settings={settings} />
+        <ThemesView settings={settings} canEditFiles={user.role === 'super-admin'} />
       ) : currentPath === '/admin/taxonomies/category' ? (
         <TaxonomiesView taxonomySlug="category" settings={settings} />
       ) : currentPath === '/admin/taxonomies/post_tag' ? (
         <TaxonomiesView taxonomySlug="post_tag" settings={settings} />
       ) : currentPath === '/admin/comments' ? (
         <CommentsView />
+      ) : currentPath === '/admin/theme-builder' ? (
+        <ThemeBuilderView settings={settings} postTypes={postTypes} />
       ) : currentPath === '/admin/customise' ? (
         <CustomiseView settings={settings} onSettingsUpdated={handleSettingsUpdated} />
       ) : currentPath === '/admin/menus' ? (

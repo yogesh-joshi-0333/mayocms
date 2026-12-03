@@ -1,4 +1,5 @@
 import { brandStyle } from '../ui';
+import { BetaNotice } from '../BetaNotice';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowUpCircle, FileText, MessageSquare, Palette, Send, ShieldCheck, Users, X } from 'lucide-react';
 import type { AdminUser, SiteBrandingSettings } from '../types';
@@ -106,6 +107,7 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
 
   return (
     <div className="space-y-6">
+      <BetaNotice dismissible />
       {updateInfo && (
         <div className="rounded-3xl glass p-4 border border-blue-500/40 flex items-center justify-between gap-4 flex-wrap">
           <div className="flex items-center gap-3">

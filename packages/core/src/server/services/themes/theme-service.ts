@@ -16,6 +16,7 @@ import { execGet, execRun, execTransaction } from '../../db/async-adapter.js';
 import { getSiteDir, PACKAGE_DIR } from '../../config/paths.js';
 import { siteSettings } from '../../db/schema.js';
 import { publicRouteCache } from '../cache/route-cache.js';
+import { resolveDesignLayout } from '../content/design-layout.js';
 import {
   getArchivePostType,
   getPublicNavigation,
@@ -62,6 +63,38 @@ export interface InstalledTheme {
   security?: SecurityScanReport;
   /** Free theme shipped inside the mayocms package (packages/core/themes/<slug>): selectable without upload. */
   bundled?: boolean;
+  /** Astro theme whose files were edited since its last successful build. */
+  needsBuild?: boolean;
+  /** Upload result only: why posts or pages may not show as expected (not errors). */
+  warnings?: string[];
+}
+
+/**
+ * Checks an uploaded theme for what Mayo needs to show posts and pages, so a theme that was not
+ * built for Mayo is reported on upload instead of silently showing no content.
+ */
+export function themeCompatibilityWarnings(dir: string, type: string): string[] {
+  const warnings: string[] = [];
+  if (type === 'template') {
+    const htmlFiles = ['index.html', 'post.html', 'archive.html'].filter((f) => existsSync(join(dir, f)));
+    const html = htmlFiles.map((f) => readFileSync(join(dir, f), 'utf8')).join(' ');
+    if (!html.includes('{{content}}')) {
+      warnings.push('No {{content}} placeholder found: posts and pages will not show their text. Add {{content}} where the main content goes.');
+    }
+    if (!html.includes('{{navigation}}')) {
+      warnings.push('No {{navigation}} placeholder found: the site menu will not show. Add {{navigation}} in the header.');
+    }
+    if (!existsSync(join(dir, 'post.html'))) {
+      warnings.push('No post.html: single posts and pages use index.html.');
+    }
+  } else if (type === 'astro') {
+    const has = (p: string) => existsSync(join(dir, p));
+    if (!has('pages/[...slug].astro')) {
+      if (!has('templates/single.astro')) warnings.push("No templates/single.astro: single posts use the default theme's template.");
+      if (!has('templates/page.astro')) warnings.push("No templates/page.astro: pages use the default theme's template.");
+    }
+  }
+  return warnings;
 }
 
 /** Free source Astro themes shipped with Mayo besides `default` (e.g. `mac`); a site theme with the same slug wins. */
@@ -152,6 +185,7 @@ export async function listInstalledThemes(
           isActive: activeSlug === parsed.data.slug,
           directory: themeDir,
           security: scanPackageSecurity(themeDir, 'theme'),
+          ...(parsed.data.type === 'astro' && (await themeNeedsBuild(db, parsed.data.slug)) ? { needsBuild: true } : {}),
         });
       }
     } catch {
@@ -210,6 +244,11 @@ export async function installThemeFromZip(
     );
   }
 
+  if ((parsedManifest!.type ?? 'template') === 'template' && !existsSync(join(targetDir, 'index.html'))) {
+    rmSync(targetDir, { recursive: true, force: true });
+    throw new ThemeError('INVALID_THEME_PACKAGE', 'An HTML template theme must contain index.html.', 400);
+  }
+
   if (parsedManifest!.type === 'astro') {
     const hasTemplateIndex = existsSync(join(targetDir, 'templates', 'index.astro'));
     const hasPageIndex = existsSync(join(targetDir, 'pages', 'index.astro'));
@@ -224,11 +263,13 @@ export async function installThemeFromZip(
   }
 
   const activeSlug = await getActiveThemeSlug(db);
+  const warnings = themeCompatibilityWarnings(targetDir, parsedManifest!.type ?? 'template');
   return {
     ...parsedManifest!,
     isActive: activeSlug === parsedManifest!.slug,
     directory: targetDir,
     security,
+    ...(warnings.length ? { warnings } : {}),
   };
 }
 
@@ -253,6 +294,15 @@ async function upsertSetting(
 async function getSettingValue(db: MayoDB, key: string): Promise<string | null> {
   const row = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, key)));
   return row ? row.value : null;
+}
+
+/** Set by the theme file editor when an Astro theme's source changed; cleared by a successful build. */
+export async function markThemeNeedsBuild(db: MayoDB, slug: string): Promise<void> {
+  await upsertSetting(db, `theme_needs_build:${slug}`, '1', false);
+}
+
+export async function themeNeedsBuild(db: MayoDB, slug: string): Promise<boolean> {
+  return (await getSettingValue(db, `theme_needs_build:${slug}`)) === '1';
 }
 
 type AstroRequestHandler = (rq: Request, rs: Response, nx: NextFunction) => void | Promise<void>;
@@ -411,6 +461,7 @@ export async function activateTheme(
       await upsertSetting(tx as unknown as MayoDB, 'active_theme', slug, true, nowIso);
       await upsertSetting(tx as unknown as MayoDB, 'active_theme_build', built.buildId, false, nowIso);
       await upsertSetting(tx as unknown as MayoDB, `theme_build_error:${slug}`, '', false, nowIso);
+      await upsertSetting(tx as unknown as MayoDB, `theme_needs_build:${slug}`, '', false, nowIso);
     });
     pruneThemeBuilds(slug, 2, baseDir);
     invalidateThemeHandlerCache();
@@ -451,6 +502,7 @@ export async function rebuildAstroTheme(
 
   const activeSlug = await getActiveThemeSlug(db);
   await upsertSetting(db, `theme_build_error:${slug}`, '', false, nowIso);
+  await upsertSetting(db, `theme_needs_build:${slug}`, '', false, nowIso);
   if (activeSlug === slug) {
     await upsertSetting(db, 'active_theme_build', built.buildId, false, nowIso);
     publicRouteCache.invalidateAll();
@@ -704,6 +756,12 @@ export async function handleCustomThemeRequest(
       }
     }
     const after = await renderSlot('post:after-content', { path: req.path, post });
+    // Visual-editor layout (Theme Builder template or the post's own design) replaces the article.
+    const layout = await resolveDesignLayout(post);
+    if (layout) {
+      const body = layout.hasContentSlot ? blocksToHtml(layout.contentBlocks as TipTapNode[]) : '';
+      return `<article class="mayo-designed">${layout.before}${body}${layout.after}</article>${after}`;
+    }
     return `<article>${title}${blocksToHtml(post.contentBlocks as TipTapNode[])}</article>${after}`;
   };
 

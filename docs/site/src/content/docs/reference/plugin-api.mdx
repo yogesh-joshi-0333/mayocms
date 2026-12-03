@@ -1,0 +1,76 @@
+---
+title: Plugin API reference
+description: Permissions, the ctx object and runtime limits for Mayo plugins.
+---
+
+## Permissions
+
+Declare every permission in `plugin.json`. An admin must approve them; anything not declared is denied.
+
+| Permission | Grants |
+|---|---|
+| `hooks:<name>` | Listen to the action or filter `<name>` (no wildcards) |
+| `posts:read` | Read published content |
+| `posts:read:all` | Read all content, including drafts and private posts |
+| `posts:write` | Create posts |
+| `terms:read`, `terms:write` | Categories and tags |
+| `users:read` | Read users (never password data) |
+| `options:own` | The plugin's own settings |
+| `options:read:<key>` | Read one core setting |
+| `storage` | A key-value store |
+| `rest:register` | Add REST routes under `/api/v1/<slug>` |
+| `http:fetch:<host>` | HTTPS requests to exactly that host (private and loopback addresses are blocked) |
+| `admin:page` | An admin page and settings form |
+| `site:render` | Add HTML to public pages |
+| `routes:action` | Provide actions for no-code routes |
+
+## `ctx`
+
+| Member | Permission |
+|---|---|
+| `hooks.on(name, fn)` | `hooks:<name>` |
+| `filters.on(name, fn)` | `hooks:<name>` |
+| `createRouter()` → `get / post / put / patch / delete(path, handler)` | `rest:register` |
+| `mountApiRouter(prefix, router)` | `rest:register` (always mounted under `/api/v1/<slug>`) |
+| `posts.list(opts)`, `posts.get(idOrSlug)` | `posts:read` / `posts:read:all` |
+| `posts.create(data)` | `posts:write` |
+| `options.get(key)`, `options.set(key, value)` | `options:own` |
+| `options.readCore(key)` | `options:read:<key>` |
+| `storage.get(key)`, `storage.set(key, value)` | `storage` |
+| `http.fetch(url)` → `{ status, body }` | `http:fetch:<host>` |
+| `site.render(slot, fn)` | `site:render` |
+| `routes.action(name, fn)` | `routes:action` |
+
+All calls return promises.
+
+## Types
+
+`mayocms/plugin` exports `MayoPlugin`, `MayoPluginContext`, `MayoActionPayloads`, `MayoFilterName`, `MayoPermission` and `MayoPluginManifest`.
+
+```js
+// @ts-check
+/** @type {import('mayocms/plugin').MayoPlugin} */
+module.exports = { register(ctx) { /* … */ } };
+```
+
+## Runtime limits
+
+| Limit | Value |
+|---|---|
+| Start-up | 5 seconds |
+| Each hook, filter or route call | 1 second (the process is stopped if it runs over) |
+| Memory | 64 MB |
+| Crashes | Restarted with backoff; turned off after 3 crashes in 60 seconds |
+
+The plugin process has read-only access to its own folder, and no file writes, network (except approved hosts through `ctx.http.fetch`), child processes, workers or native add-ons.
+
+## Settings form
+
+```json title="plugin.json"
+"settings": [
+  { "key": "greeting", "label": "Greeting", "type": "text", "default": "Hello" },
+  { "key": "enabled", "label": "Enabled", "type": "boolean", "default": true }
+]
+```
+
+Types: `text`, `textarea`, `number`, `boolean`, `select` (with `options`). Read values with `ctx.options.get(key)`. Needs `admin:page`.

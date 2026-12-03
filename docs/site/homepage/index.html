@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mayo: WordPress, rebuilt in modern JavaScript</title>
+  <meta name="description" content="Mayo is a free, open-source CMS. Install with a wizard, write posts and pages, switch themes, add plugins. One Node.js process, SQLite, Astro themes and sandboxed plugins.">
+  <link rel="canonical" href="https://mayo.devyogesh.com/">
+  <link rel="icon" href="/docs/favicon.svg" type="image/svg+xml">
+  <meta property="og:title" content="Mayo: WordPress, rebuilt in modern JavaScript">
+  <meta property="og:description" content="A free, open-source CMS with one Node.js process, SQLite, Astro themes and sandboxed plugins.">
+  <meta property="og:url" content="https://mayo.devyogesh.com/">
+  <meta property="og:type" content="website">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="beta-bar" role="note">
+    <strong>Beta:</strong> Mayo is under active development and not ready for production sites yet.
+    <a href="https://github.com/yogesh-joshi-0333/mayocms/issues">Report an issue</a>
+  </div>
+  <header class="nav">
+    <div class="wrap nav-in">
+      <a class="brand" href="/" aria-label="Mayo home">
+        <img src="/docs/favicon.svg" alt="" width="28" height="28"> Mayo
+      </a>
+      <nav aria-label="Main">
+        <a href="#features">Features</a>
+        <a href="#developers">Developers</a>
+        <a href="/docs/">Docs</a>
+        <a class="gh" href="https://github.com/yogesh-joshi-0333/mayocms">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="wrap hero-in">
+        <div>
+          <p class="pill">Open source · MIT · v0.1 beta, in development</p>
+          <h1>WordPress, rebuilt in <span>modern JavaScript</span>.</h1>
+          <p class="lead">Install with a wizard, write posts and pages, switch themes and add plugins, just like you're used to. With no PHP, one Node.js process, a database that needs no setup, and plugins that can't harm your site.</p>
+          <div class="cta">
+            <a class="btn primary" href="/docs/getting-started/">Get started</a>
+            <a class="btn" href="https://github.com/yogesh-joshi-0333/mayocms">Star on GitHub</a>
+          </div>
+          <p class="small">Works on Windows, macOS and Linux. Needs Node.js 26.</p>
+        </div>
+        <div class="term" aria-label="Install commands">
+          <div class="term-bar"><i></i><i></i><i></i><span>terminal</span></div>
+<pre><code><span class="c"># get Mayo</span>
+git clone https://github.com/yogesh-joshi-0333/mayocms.git
+cd mayocms
+npm install
+npm run build
+npm start
+
+<span class="c"># then open</span>
+<span class="g">http://localhost:4444/setup</span></code></pre>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="section">
+      <div class="wrap">
+        <h2>Everything you expect from a CMS</h2>
+        <p class="sub">The WordPress way of working, without the WordPress baggage.</p>
+        <div class="grid">
+          <article class="card"><h3>5-step setup wizard</h3><p>Open <code>/setup</code>, answer a few questions, done. SQLite is built in: no database server to install.</p></article>
+          <article class="card"><h3>Block editor</h3><p>Write with a modern block editor, with autosave, revisions, a media library and automatic WebP images.</p></article>
+          <article class="card"><h3>Themes</h3><p>Switch themes in one click, without a restart. Build them as simple HTML templates or full Astro projects.</p></article>
+          <article class="card"><h3>Sandboxed plugins</h3><p>Plugins run in a separate, locked-down process and only get the permissions an admin approves.</p></article>
+          <article class="card"><h3>Your brand on the admin</h3><p>A white-label admin with your name, colour and logo. Made for agencies.</p></article>
+          <article class="card"><h3>Speaks WordPress</h3><p>A WordPress-compatible REST API and a WXR importer bring your posts, pages, categories and tags across.</p></article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section alt">
+      <div class="wrap split">
+        <div>
+          <h2>Security first, by design</h2>
+          <p class="sub left">Most CMS hacks come from plugins and weak logins. Mayo was built to stop both.</p>
+        </div>
+        <ul class="checks">
+          <li>Plugins run isolated, with no file or network access unless approved</li>
+          <li>Strict Content Security Policy: no inline scripts</li>
+          <li>Argon2id passwords, passkeys and two-factor login</li>
+          <li>Six roles with a roles editor, like WordPress</li>
+          <li>Every theme and plugin upload is scanned before install</li>
+          <li>Signed marketplace packages</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="developers" class="section">
+      <div class="wrap">
+        <h2>Built for developers, too</h2>
+        <p class="sub">Go beyond pages: build small apps on the same site.</p>
+        <div class="grid">
+          <article class="card"><h3>Model Builder</h3><p>Models with real database tables, relations and validation, plus a REST API generated for you.</p></article>
+          <article class="card"><h3>Routes and controllers</h3><p><code>routes.ts</code>, controllers, middleware and views, with hot reload. TypeScript with no build step.</p></article>
+          <article class="card"><h3>No-code routes</h3><p>Publish lists, forms and JSON APIs from the admin, with rules for login, roles, caching and CORS.</p></article>
+          <article class="card"><h3>REST and CLI</h3><p>A modern <code>/api/v1</code>, the WordPress API, and a CLI with <code>make:model</code>, <code>make:controller</code> and more.</p></article>
+          <article class="card"><h3>AI-native, safely</h3><p>MCP endpoint, AI tools whose changes wait for your approval, an audit log and a bring-your-own-key assistant.</p></article>
+          <article class="card"><h3>Your database</h3><p>SQLite by default. PostgreSQL and MySQL are experimental, and one command switches between them.</p></article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section alt">
+      <div class="wrap">
+        <h2>Mayo vs. a classic PHP CMS</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th></th><th>Classic PHP CMS</th><th>Mayo</th></tr></thead>
+            <tbody>
+              <tr><td>Runtime</td><td>PHP + web server modules</td><td>One Node.js process</td></tr>
+              <tr><td>Database</td><td>MySQL server to set up</td><td>SQLite file, zero setup</td></tr>
+              <tr><td>Plugins</td><td>Full access to your server</td><td>Sandboxed, permission-based</td></tr>
+              <tr><td>Themes</td><td>PHP templates</td><td>HTML or Astro</td></tr>
+              <tr><td>APIs</td><td>REST API</td><td>REST, WordPress REST and MCP</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="section final">
+      <div class="wrap center">
+        <h2>Try Mayo in five minutes</h2>
+        <p class="sub">Free and open source under the MIT licence. Mayo is in beta: great for trying and testing, not yet for important live sites.</p>
+        <div class="cta center">
+          <a class="btn primary" href="/docs/install/">Install Mayo</a>
+          <a class="btn" href="/docs/">Read the docs</a>
+        </div>
+        <p class="small">Themes and plugins marketplace: coming soon.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap foot-in">
+      <span>© 2026 Mayo · MIT licence</span>
+      <nav aria-label="Footer">
+        <a href="/docs/">Docs</a>
+        <a href="/docs/getting-started/">Getting started</a>
+        <a href="https://github.com/yogesh-joshi-0333/mayocms">GitHub</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

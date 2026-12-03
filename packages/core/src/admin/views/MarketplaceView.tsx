@@ -13,6 +13,9 @@ interface CatalogItem {
   permissions: string[];
   /** Trusted publisher key the package claims to be signed by; verified again on install. */
   signedBy: string | null;
+  price?: string;
+  tags?: string[];
+  screenshotUrl?: string;
 }
 
 interface UpdateItem {
@@ -125,7 +128,22 @@ export function MarketplaceView({ settings }: { settings: SiteBrandingSettings }
                   <div className="flex items-center gap-2">
                     <h2 className="text-base font-bold text-slate-100">{item.name}</h2>
                     <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-200">{item.kind === 'plugin' ? 'Plugin' : 'Theme'}</span>
+                    {(item.price ?? 'free').toLowerCase() === 'free' ? (
+                      <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Free</span>
+                    ) : (
+                      <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">{item.price}</span>
+                    )}
                   </div>
+                  {item.screenshotUrl && (
+                    <img src={item.screenshotUrl} alt={`${item.name} preview`} loading="lazy" className="mt-2 w-full max-h-40 object-cover rounded border border-slate-800" />
+                  )}
+                  {item.tags && item.tags.filter((t) => t.toLowerCase() !== 'free').length > 0 && (
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {item.tags.filter((t) => t.toLowerCase() !== 'free').map((t) => (
+                        <span key={t} className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">{t}</span>
+                      ))}
+                    </div>
+                  )}
                   <p className="text-xs text-slate-400">
                     Version {item.version} by {item.author}
                   </p>
@@ -139,7 +157,11 @@ export function MarketplaceView({ settings }: { settings: SiteBrandingSettings }
                   <span className="text-xs text-slate-400">
                     {upd ? (upd.updateAvailable ? `Installed ${upd.installedVersion}, update available` : `Installed ${upd.installedVersion}`) : 'Not installed'}
                   </span>
-                  {(!upd || upd.updateAvailable) && (
+                  {(item.price ?? 'free').toLowerCase() !== 'free' ? (
+                    <span className="text-xs font-medium px-3 py-1.5 rounded border border-amber-500/40 text-amber-300" title="Buying themes and plugins in Mayo is coming soon">
+                      Coming soon
+                    </span>
+                  ) : (!upd || upd.updateAvailable) && (
                     <button
                       type="button"
                       disabled={busy === key}

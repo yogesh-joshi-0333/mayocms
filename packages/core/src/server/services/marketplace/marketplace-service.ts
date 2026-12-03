@@ -20,7 +20,8 @@ import { getTrustedMarketplaceKeys, verifyPackageSignature } from './package-sig
 /** The trusted key id an item claims to be signed by, or null when it would install unsigned. */
 export function claimedSigner(item: MarketplaceItem): string | null {
   if (!item.signature || !item.publisherKeyId) return null;
-  return getTrustedMarketplaceKeys(getEnvConfig().MAYO_MARKETPLACE_KEYS).has(item.publisherKeyId) ? item.publisherKeyId : null;
+  const env = getEnvConfig();
+  return getTrustedMarketplaceKeys(env.MAYO_MARKETPLACE_KEYS, env.MARKETPLACE_URL).has(item.publisherKeyId) ? item.publisherKeyId : null;
 }
 
 export const MarketplaceItemSchema = z.object({
@@ -36,6 +37,12 @@ export const MarketplaceItemSchema = z.object({
   signature: z.string().regex(/^[A-Za-z0-9+/]{86}==$/).optional(),
   publisherKeyId: z.string().regex(/^[A-Za-z0-9._-]{1,64}$/).optional(),
   permissions: z.array(z.string()).optional().default([]),
+  /** 'free' or a display price such as '$29'. Paid items cannot be installed yet (no licence keys). */
+  price: z.string().max(20).optional().default('free'),
+  /** Short labels shown on the card, e.g. ['free', 'astro', 'business']. */
+  tags: z.array(z.string().max(30)).max(10).optional().default([]),
+  /** Optional preview image (https) shown on the card. */
+  screenshotUrl: z.string().url().optional(),
 });
 
 export const MarketplaceCatalogSchema = z.object({
@@ -86,10 +93,20 @@ export async function fetchMarketplaceCatalog(
   const url = options.registryUrl ?? getEnvConfig().MARKETPLACE_URL;
   const fetchImpl = options.fetchFn ?? fetch;
 
-  const res = await fetchImpl(url, {
-    headers: { Accept: 'application/json', 'User-Agent': 'Mayo-Marketplace/1.0' },
-    signal: AbortSignal.timeout(10_000),
-  });
+  let res: Response;
+  try {
+    res = await fetchImpl(url, {
+      headers: { Accept: 'application/json', 'User-Agent': 'Mayo-Marketplace/1.0' },
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    // DNS failure, offline, refused connection or timeout: not a server bug.
+    throw new MarketplaceError(
+      'MARKETPLACE_UNAVAILABLE',
+      'The marketplace could not be reached. Check the internet connection and MARKETPLACE_URL, then try again.',
+      502
+    );
+  }
   if (!res.ok) {
     throw new MarketplaceError(
       'MARKETPLACE_UNAVAILABLE',
@@ -98,7 +115,12 @@ export async function fetchMarketplaceCatalog(
     );
   }
 
-  const raw = (await res.json()) as unknown;
+  let raw: unknown;
+  try {
+    raw = await res.json();
+  } catch {
+    throw new MarketplaceError('INVALID_CATALOG', 'Invalid marketplace catalog response.', 502);
+  }
   const parsed = MarketplaceCatalogSchema.safeParse(raw);
   if (!parsed.success) {
     throw new MarketplaceError('INVALID_CATALOG', 'Invalid marketplace catalog response.', 502);
@@ -162,6 +184,10 @@ export async function installOrUpdateFromMarketplace(
   if (!item) {
     throw new MarketplaceError('PACKAGE_NOT_FOUND', `${kind} '${slug}' not found in marketplace.`, 404);
   }
+  // Paid items need a licence, which Mayo cannot check yet: never install them for free.
+  if ((item.price ?? 'free').trim().toLowerCase() !== 'free') {
+    throw new MarketplaceError('PAID_ITEM', `${item.name} is a paid ${kind}. Buying from the marketplace is not available yet.`, 402);
+  }
 
   const registryUrl = options.registryUrl ?? getEnvConfig().MARKETPLACE_URL;
   const registryParsed = new URL(registryUrl);
@@ -185,11 +211,16 @@ export async function installOrUpdateFromMarketplace(
   }
 
   const fetchImpl = options.fetchFn ?? fetch;
-  const res = await fetchImpl(item.downloadUrl, {
-    headers: { 'User-Agent': 'Mayo-Marketplace/1.0' },
-    redirect: 'error',
-    signal: AbortSignal.timeout(30_000),
-  });
+  let res: Response;
+  try {
+    res = await fetchImpl(item.downloadUrl, {
+      headers: { 'User-Agent': 'Mayo-Marketplace/1.0' },
+      redirect: 'error',
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch {
+    throw new MarketplaceError('DOWNLOAD_FAILED', 'Failed to download package (network error or redirect).', 502);
+  }
   if (!res.ok) {
     throw new MarketplaceError('DOWNLOAD_FAILED', `Failed to download package (HTTP ${res.status}).`, 502);
   }
@@ -210,9 +241,10 @@ export async function installOrUpdateFromMarketplace(
     }
   }
 
-  // With trusted keys configured, every install needs a valid signature from one of them.
-  // Without any, installs stay hash-only and are reported as unsigned (signedBy: null).
-  const trustedKeys = getTrustedMarketplaceKeys(getEnvConfig().MAYO_MARKETPLACE_KEYS);
+  // With trusted keys, every install needs a valid signature from one of them. The official Mayo
+  // catalog always has Mayo's built-in key; a custom catalog without MAYO_MARKETPLACE_KEYS stays
+  // hash-only and is reported as unsigned (signedBy: null).
+  const trustedKeys = getTrustedMarketplaceKeys(getEnvConfig().MAYO_MARKETPLACE_KEYS, registryUrl);
   let signedBy: string | null = null;
   if (trustedKeys.size > 0) {
     if (!item.signature || !item.publisherKeyId) {

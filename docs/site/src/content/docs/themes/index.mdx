@@ -1,0 +1,77 @@
+---
+title: Themes overview
+description: The three kinds of Mayo themes and how to install, switch and build them.
+---
+
+import { LinkCard } from '@astrojs/starlight/components';
+
+A theme controls how your public site looks. Your content stays the same when you switch themes.
+
+## Kinds of themes
+
+| Type | What it is | Runs server code? |
+|---|---|---|
+| `template` (default) | Plain HTML files with `{{placeholders}}` | No. Safe for anyone to upload. |
+| `astro` | Astro source files. Mayo builds them when you activate the theme. | Yes, in the main Mayo process |
+| `astro-ssr` | An Astro theme that was built in advance (`theme:build`) | Yes, in the main Mayo process |
+
+:::caution[Astro themes are trusted code]
+Astro themes run server code without the plugin sandbox. Only install them from authors you trust. Uploading or activating one needs the `plugins:manage` permission.
+:::
+
+## Install a theme
+
+- **Default theme.** Mayo ships with one theme, **Mayo Default**. More free themes (such as **MAC**) are in **Admin → Marketplace → Themes**.
+- **Upload a ZIP.** Admin → Themes → **Upload theme**. Every upload is scanned for unsafe code before it is installed.
+- **Marketplace.** Admin → Marketplace.
+
+Switching themes takes effect immediately, without a restart.
+
+## Start a new theme
+
+```sh
+# HTML template theme
+npm run cli -- scaffold:theme my-theme
+
+# Astro theme
+npm run cli -- scaffold:theme my-theme --astro
+```
+
+Both starters are created in your site folder and work right away. You can also download the Astro starter from Admin → Themes → **Download starter Astro theme**.
+
+## Edit theme files in the admin
+
+Super-admins can edit an uploaded theme's files in **Admin → Themes → Edit files**. Every save keeps a backup of the previous version (in `data/theme-edits/`), and runs the security scan again (a blocked save is undone). HTML template themes change at once. For Astro themes, edit as many files as you need, then click **Build** once: if the build fails, the site keeps the previous working version and shows the error.
+
+Built-in, bundled and prebuilt (`astro-ssr`) themes cannot be edited. On production sites that deploy themes from Git, turn the editor off with `MAYO_DISABLE_FILE_EDIT=1` in `.env`.
+
+## Template hierarchy
+
+Like WordPress, Mayo picks the most specific template that exists:
+
+| Request | Lookup order |
+|---|---|
+| Single post of type X | `single-X` → `single` → `index` |
+| Page with slug S | `page-S` → `page` → `index` |
+| Category S | `category-S` → `category` → `archive` → `index` |
+| Tag S | `tag-S` → `tag` → `archive` → `index` |
+| Archive of type X | `archive-X` → `archive` → `index` |
+| Search | `search` → `index` |
+| Not found | `404` → `index` |
+
+The template that was used is in the `X-Mayo-Template` response header, which helps when debugging.
+
+## `theme.json`
+
+| Field | Notes |
+|---|---|
+| `slug` | Lowercase letters, numbers and `-` |
+| `name`, `version` | Required |
+| `description`, `author` | Optional |
+| `type` | `template` (default), `astro` or `astro-ssr` |
+| `mayo` | Optional Mayo version range, for example `">=1.0.0"` |
+| `entry` | `astro-ssr` only, default `server/entry.mjs` |
+| `assetsDir` | Default `assets`, served at `/theme-assets/*` |
+
+<LinkCard title="HTML template themes" href="/docs/themes/html-templates/" />
+<LinkCard title="Astro themes" href="/docs/themes/astro/" />

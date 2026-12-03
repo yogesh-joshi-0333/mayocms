@@ -2,7 +2,7 @@
 import Document from '../components/shared/Document.astro';
 import Nav from '../components/shared/Nav.astro';
 import ThemeToggle from '../components/shared/ThemeToggle.astro';
-import { getDefaultSettings, getMenu, getSite } from 'mayocms/theme';
+import { getDefaultSettings, getDesignPart, getMenu, getSite } from 'mayocms/theme';
 
 interface Props {
   title?: string;
@@ -14,9 +14,14 @@ interface Props {
 }
 
 const [site, settings, footerMenu] = await Promise.all([getSite(), getDefaultSettings(), getMenu('footer')]);
+// Admin → Theme Builder header / footer, when switched on.
+const [designHeader, designFooter] = await Promise.all([getDesignPart('header'), getDesignPart('footer')]);
 ---
 
 <Document theme="launch" paper="#fbfbfa" ink="#0b0d10" {...Astro.props}>
+  {designHeader ? (
+    <Fragment set:html={designHeader} />
+  ) : (
   <header class="topbar">
     <div class="wrap topbar-inner">
       <a class="brand" href="/">
@@ -37,11 +42,15 @@ const [site, settings, footerMenu] = await Promise.all([getSite(), getDefaultSet
       </div>
     </div>
   </header>
+  )}
 
   <main id="main" tabindex="-1">
     <slot />
   </main>
 
+  {designFooter ? (
+    <Fragment set:html={designFooter} />
+  ) : (
   <footer class="footer">
     <div class="wrap footer-inner">
       <div class="footer-brand">
@@ -52,4 +61,5 @@ const [site, settings, footerMenu] = await Promise.all([getSite(), getDefaultSet
       <p class="muted footer-note">{settings.footerText || `© ${new Date().getFullYear()} ${site.title}`}</p>
     </div>
   </footer>
+  )}
 </Document>

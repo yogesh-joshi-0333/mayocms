@@ -1,0 +1,96 @@
+---
+title: Model Builder
+description: Models with real database tables, relations, validation and an automatic REST API.
+---
+
+A **model** is a real database table (`m_<slug>`) with typed columns. Every model gets an admin screen, a REST API, permissions and TypeScript types automatically.
+
+:::note[Models or post types?]
+Use a **post type** for content people write in the editor (articles, case studies). Use a **model** for structured data (products, orders, locations) that needs typed columns, relations and validation.
+:::
+
+## Create a model
+
+- **Admin:** Admin → **Models** (needs `schema:manage`). Records are edited under **Data → (model name)**.
+- **CLI:**
+
+  ```sh
+  npm run cli -- make:model product --table --fields "name:text!,price:decimal,category:belongsTo(category)" --public
+  ```
+
+- **In code:** a file in `models/` (see below).
+- **API:** `POST /api/v1/schema/models`.
+
+## Models in files
+
+```ts title="models/product.ts"
+import { defineModel } from 'mayocms';
+
+export default defineModel({
+  slug: 'product',
+  label: 'Products',
+  publicRead: true,
+  fields: [
+    { name: 'name', label: 'Name', type: 'text', required: true },
+    { name: 'price', label: 'Price', type: 'decimal' },
+    { name: 'category', label: 'Category', type: 'belongsTo', target: 'category' },
+  ],
+});
+```
+
+`npm run cli -- make:model Product --file` writes a starter. Mayo applies model files at startup. Changes that can lose data (a removed or renamed field, a deleted file) wait until you run `npm run cli -- models:sync --confirm`, which takes a backup first. File models are read-only in the admin.
+
+## Field types
+
+| Type | Value |
+|---|---|
+| `text`, `slug`, `email`, `url`, `select`, `media`, `datetime` | Text |
+| `richtext` | HTML, sanitised on save |
+| `number` | Number |
+| `decimal` | Exact number, returned as a string (`"49.90"`) |
+| `boolean` | `true` / `false` |
+| `json` | Any JSON |
+| `belongsTo` | The id of a record in another model |
+| `manyToMany` | A list of ids |
+| `computed` | Worked out when read, never stored |
+
+## Validation
+
+Always checked on the server: `required`, `min` / `max`, `pattern`, `unique`, select options, and that relation targets exist. Unknown fields are rejected.
+
+## Computed fields
+
+```ts
+{ name: 'total', label: 'Total', type: 'computed', expression: 'round(price * qty * 1.2, 2)' }
+```
+
+Expressions support numbers, text, field names, `+ - * / %`, comparisons, `&& || !`, `cond ? a : b` and the functions `concat`, `upper`, `lower`, `round`, `min`, `max`, `len`, `coalesce` and `if`. Mayo evaluates them itself; no JavaScript is run.
+
+## Publishable models
+
+Tick **Publishable** to add a `status` field (`draft` or `published`). Only users with `model:<slug>:publish` can publish. Visitors and read-only roles see published records only.
+
+## Permissions
+
+Each model adds `model:<slug>:read`, `create`, `update`, `delete` and `publish` to **Users → Roles**. **Public read** (off by default) lets anyone read the records.
+
+## Changing a model safely
+
+Renaming or removing a field, renaming a model or deleting it asks for confirmation and shows how many rows are affected. Mayo then takes a full backup and makes the change in one transaction. Every change is logged with its SQL, the backup file and the user.
+
+## Use the records
+
+- **REST:** `/api/v1/models/<slug>` with paging, search, sorting and filters. See [REST API](/docs/reference/rest-api/#models).
+- **WordPress shape:** `/wp-json/wp/v2/<slug>`.
+- **Themes:** `getModelRecords()` and `getModelRecord()`.
+- **Controllers:** `ctx.models.list()` and `ctx.models.get()`.
+- **Types:** `npm run cli -- generate:types` writes `models/mayo-models.d.ts`.
+
+```ts title="controllers/ShopController.ts"
+export default class ShopController {
+  async index(ctx) {
+    const products = await ctx.models.list('product', { filters: { 'price.lte': '50' }, sort: 'name', limit: 12 });
+    ctx.render('shop/index', { count: products.length });
+  }
+}
+```

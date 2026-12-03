@@ -1,0 +1,81 @@
+---
+title: Deploy your site
+description: Run Mayo in production on a server, behind HTTPS.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+Mayo is one Node.js process. Any server that can run **Node.js 26** for a long time can host it: a VPS, a cloud VM, or a hosting plan with Node.js support.
+
+:::note
+Plain shared hosting that only runs PHP cannot run Mayo.
+:::
+
+## Steps
+
+<Steps>
+
+1. Install Node.js 26 and Git on the server.
+
+2. Clone and build Mayo, as in [Install Mayo](/docs/install/):
+
+   ```sh
+   git clone https://github.com/yogesh-joshi-0333/mayocms.git
+   cd mayocms
+   npm install
+   npm run build
+   ```
+
+3. Choose the site folder and settings. In the site folder's `.env`:
+
+   ```ini
+   NODE_ENV=production
+   PORT=4444
+   SITE_URL=https://example.com
+   TRUST_PROXY=1
+   MAYO_SECRET_KEY=<a long random value>
+   ```
+
+   Set `MAYO_SITE_DIR` if the site folder is not `<repo>/site/`.
+
+4. Keep Mayo running with a process manager (systemd, PM2, or your host's Node.js app manager) that runs `npm start` and restarts it if it stops.
+
+5. Put a web server in front for HTTPS (Nginx, Caddy or Apache) that forwards requests to `http://127.0.0.1:4444`.
+
+6. Open `https://example.com/setup` and finish the wizard.
+
+</Steps>
+
+## Nginx example
+
+```nginx
+server {
+  server_name example.com;
+  client_max_body_size 50m;
+
+  location / {
+    proxy_pass http://127.0.0.1:4444;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+  }
+}
+```
+
+## Checklist
+
+- `TRUST_PROXY` is set behind a proxy, so rate limits and logs see real visitor IPs. See `SECURITY.md`.
+- `.env` is not readable by other users and is not in Git.
+- Backups are on (Mayo makes a daily one), and you copy `data/backups`, `uploads/` and `.env` off the server.
+- Run **one** Mayo process per site.
+
+## Update Mayo
+
+```sh
+git pull
+npm install
+npm run build
+# restart the process
+```
+
+Database migrations run automatically on start.

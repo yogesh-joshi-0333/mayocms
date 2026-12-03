@@ -1,6 +1,9 @@
 import { brandStyle } from '../ui';
+import { confirmDialog, promptDialog } from '../components/Dialog';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { CheckCircle2, Loader2, Paintbrush, RefreshCw, ShieldAlert, ShieldCheck, Trash2, Upload, Download } from 'lucide-react';
+import { CheckCircle2, Copy, FileCode2, Palette, Loader2, Paintbrush, RefreshCw, ShieldAlert, ShieldCheck, Trash2, Upload, Download } from 'lucide-react';
+import { ThemeFileEditor } from './ThemeFileEditor';
+import { ThemeVisualEditor } from '../editor/ThemeVisualEditor';
 import type { SiteBrandingSettings } from '../types';
 
 interface SecurityReport {
@@ -18,6 +21,7 @@ interface ThemeItem {
   type: 'builtin' | 'astro' | 'astro-ssr' | 'template';
   isActive: boolean;
   bundled?: boolean;
+  needsBuild?: boolean;
   security?: SecurityReport;
 }
 
@@ -44,15 +48,20 @@ function getTypeBadgeLabel(type: ThemeItem['type']): string {
 
 interface ThemesViewProps {
   settings: SiteBrandingSettings;
+  /** Super-admins get "Edit files" on uploaded themes (the server checks it too). */
+  canEditFiles?: boolean;
 }
 
-export function ThemesView({ settings }: ThemesViewProps) {
+export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) {
+  const [editing, setEditing] = useState<{ slug: string; name: string; type: string } | null>(null);
+  const [visual, setVisual] = useState<{ slug: string; name: string } | null>(null);
   const [items, setItems] = useState<ThemeItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [buildingSlug, setBuildingSlug] = useState<string | null>(null);
   const [buildError, setBuildError] = useState<{ slug: string; message: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [uploadWarnings, setUploadWarnings] = useState<{ name: string; items: string[] } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -78,7 +87,8 @@ export function ThemesView({ settings }: ThemesViewProps) {
       if (!res.ok || !json.success || !json.data) {
         throw new Error(json.error?.message ?? 'Failed to load themes.');
       }
-      setItems(json.data.items);
+      // The active theme is always listed first.
+      setItems([...json.data.items].sort((a: ThemeItem, b: ThemeItem) => Number(b.isActive) - Number(a.isActive)));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load themes.');
     } finally {
@@ -97,6 +107,7 @@ export function ThemesView({ settings }: ThemesViewProps) {
 
     setUploading(true);
     setError(null);
+    setUploadWarnings(null);
     try {
       const form = new FormData();
       form.append('file', file);
@@ -106,16 +117,57 @@ export function ThemesView({ settings }: ThemesViewProps) {
       });
       const json = (await res.json()) as {
         success: boolean;
+        data?: { theme?: { name: string; warnings?: string[] } };
         error?: { message: string };
       };
       if (!res.ok || !json.success) {
         throw new Error(json.error?.message ?? 'Theme upload failed.');
       }
+      const uploaded = json.data?.theme;
+      if (uploaded?.warnings?.length) setUploadWarnings({ name: uploaded.name, items: uploaded.warnings });
       await loadThemes();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to upload theme ZIP.');
     } finally {
       setUploading(false);
+    }
+  };
+
+  const handleDuplicate = async (theme: ThemeItem) => {
+    const name = await promptDialog({
+      title: `Duplicate "${theme.name}"`,
+      message:
+        theme.slug === 'default'
+          ? 'Creates an editable theme based on Mayo Default. Edit it, build it, then activate it.'
+          : 'Creates an editable copy with its own name. The original is not changed.',
+      label: 'Name of the new theme',
+      defaultValue: `${theme.name} copy`,
+      confirmText: 'Duplicate',
+      validate: (v) => {
+        if (!v.trim()) return 'Enter a name.';
+        if (!/[a-z0-9]/i.test(v)) return 'Use letters or numbers in the name.';
+        if (items.some((t) => t.slug === v.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''))) return 'A theme with this name already exists.';
+        return null;
+      },
+    });
+    if (!name || !name.trim()) return;
+    const slug = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+    if (!slug) {
+      setError('Use letters or numbers in the name.');
+      return;
+    }
+    setError(null);
+    try {
+      const res = await fetch(`/api/v1/themes/${theme.slug}/duplicate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ slug, name: name.trim() }),
+      });
+      const json = (await res.json()) as { success: boolean; error?: { message: string } };
+      if (!res.ok || !json.success) throw new Error(json.error?.message ?? 'Could not duplicate the theme.');
+      await loadThemes();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not duplicate the theme.');
     }
   };
 
@@ -141,14 +193,16 @@ export function ThemesView({ settings }: ThemesViewProps) {
 
   const handleActivate = async (slug: string) => {
     const theme = items.find((t) => t.slug === slug);
-    if (
-      (theme?.type === 'astro' || theme?.type === 'astro-ssr') &&
-      !window.confirm(
-        `"${theme.name}": This theme runs code on your server. Only install themes from people you trust. Activate it?`
-      )
-    ) {
-      return;
-    }
+    const runsCode = theme?.type === 'astro' || theme?.type === 'astro-ssr';
+    const ok = await confirmDialog({
+      title: `Activate "${theme?.name ?? slug}"?`,
+      message:
+        'Your public site switches to this theme right away.' +
+        (runsCode ? '\n\nThis theme runs code on your server. Only use themes from people you trust.' : '') +
+        (theme?.type === 'astro' ? '\n\nIt is built first, which can take up to a minute.' : ''),
+      confirmText: 'Activate',
+    });
+    if (!ok) return;
     setError(null);
     setBuildError(null);
     if (theme?.type === 'astro') {
@@ -199,6 +253,8 @@ export function ThemesView({ settings }: ThemesViewProps) {
   };
 
   const handleDelete = async (slug: string) => {
+    const theme = items.find((t) => t.slug === slug);
+    if (!(await confirmDialog({ title: `Delete "${theme?.name ?? slug}"?`, message: 'Its files are removed from this site. This cannot be undone. (Tip: download it first to keep a copy.)', confirmText: 'Delete theme', danger: true }))) return;
     setError(null);
     const res = await fetch(`/api/v1/themes/${slug}`, { method: 'DELETE' });
     const json = (await res.json()) as { success: boolean; error?: { message: string } };
@@ -239,22 +295,13 @@ export function ThemesView({ settings }: ThemesViewProps) {
           <span>{uploading ? 'Installing Theme...' : 'Upload Theme (.zip)'}</span>
         </button>
         <a
-          href="/api/v1/themes/starter.zip?slug=my-theme"
-          download
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded text-sm font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 shrink-0"
-          title="A working HTML starter theme with comments and a README. Edit it, zip it, upload it."
-        >
-          <Download className="w-4 h-4" aria-hidden="true" />
-          <span>Download starter theme</span>
-        </a>
-        <a
           href="/api/v1/themes/starter.zip?kind=astro&slug=my-astro-theme"
           download
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded text-sm font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700 shrink-0"
-          title="A working Astro source starter theme. Edit .astro templates, zip it, upload it."
+          title="A working starter theme (Astro) with comments and a README. Edit it, zip it, upload it."
         >
           <Download className="w-4 h-4" aria-hidden="true" />
-          <span>Download starter Astro theme</span>
+          <span>Download starter theme</span>
         </a>
       </div>
 
@@ -270,6 +317,25 @@ export function ThemesView({ settings }: ThemesViewProps) {
           <pre className="max-h-48 overflow-auto text-xs bg-slate-950/80 p-3 rounded border border-red-500/30 whitespace-pre-wrap">
             {buildError.message}
           </pre>
+        </div>
+      )}
+
+      {uploadWarnings && (
+        <div role="status" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-slate-100">
+          <div className="flex items-start justify-between gap-3">
+            <p className="font-semibold">
+              "{uploadWarnings.name}" was installed, but it may not show your content correctly:
+            </p>
+            <button type="button" onClick={() => setUploadWarnings(null)} className="text-xs text-slate-400 hover:text-slate-100">
+              Dismiss
+            </button>
+          </div>
+          <ul className="mt-2 list-disc pl-5 space-y-1 text-xs">
+            {uploadWarnings.items.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+          <p className="mt-2 text-xs text-slate-400">Fix it with Edit files, or see the theme docs.</p>
         </div>
       )}
 
@@ -318,10 +384,27 @@ export function ThemesView({ settings }: ThemesViewProps) {
                       <ShieldAlert className="w-3 h-3" aria-hidden="true" /> Runs server code (not sandboxed)
                     </span>
                   )}
-                  {theme.security?.status === 'warning' ? (
+                  {theme.needsBuild && (
                     <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                      <ShieldAlert className="w-3 h-3" /> Security Warning ({theme.security.findings.length})
+                      Edited: build to apply
                     </span>
+                  )}
+                  {theme.security?.status === 'warning' ? (
+                    <details className="text-[11px]">
+                      <summary className="inline-flex items-center gap-1 font-medium px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 cursor-pointer list-none">
+                        <ShieldAlert className="w-3 h-3" aria-hidden="true" /> Security warning ({theme.security.findings.length}): show
+                      </summary>
+                      <ul className="mt-1.5 space-y-1 text-slate-300">
+                        {theme.security.findings.map((f) => (
+                          <li key={`${f.file}:${f.rule}`}>
+                            <span className="font-mono">{f.file}</span>: {f.message}
+                          </li>
+                        ))}
+                        <li className="text-slate-400">
+                          A warning is not a block: check that the file does what the theme needs (for example, a form sending data to your own site).
+                        </li>
+                      </ul>
+                    </details>
                   ) : (
                     <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
                       <ShieldCheck className="w-3 h-3" /> Static Scan Passed
@@ -378,20 +461,103 @@ export function ThemesView({ settings }: ThemesViewProps) {
                   </div>
                 )}
 
-                {theme.slug !== 'default' && !theme.bundled && !theme.isActive && (
-                  <button
-                    type="button"
-                    onClick={() => void handleDelete(theme.slug)}
-                    className="p-1.5 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10"
-                    aria-label={`Delete ${theme.name}`}
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                )}
+                <div className="flex items-center gap-1">
+                  {canEditFiles && theme.type === 'template' && (
+                    <button
+                      type="button"
+                      onClick={() => setVisual({ slug: theme.slug, name: theme.name })}
+                      className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+                      aria-label={`Visual edit ${theme.name}`}
+                      title="Visual edit (click and drag on the page)"
+                    >
+                      <Palette className="w-4 h-4" />
+                    </button>
+                  )}
+                  {canEditFiles && !theme.bundled && (theme.type === 'template' || theme.type === 'astro' || theme.slug === 'default') && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (theme.slug === 'default') {
+                          const copy = await confirmDialog({
+                            title: 'Mayo Default cannot be edited directly',
+                            message: 'It is part of Mayo, so updates would overwrite your changes. Make an editable copy instead?',
+                            confirmText: 'Make an editable copy',
+                          });
+                          if (copy) void handleDuplicate(theme);
+                          return;
+                        }
+                        setEditing({ slug: theme.slug, name: theme.name, type: theme.type });
+                      }}
+                      className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+                      aria-label={`Edit files of ${theme.name}`}
+                      title="Edit files"
+                    >
+                      <FileCode2 className="w-4 h-4" />
+                    </button>
+                  )}
+                  {!theme.bundled && (theme.type === 'template' || theme.type === 'astro' || theme.slug === 'default') && (
+                    <button
+                      type="button"
+                      onClick={() => void handleDuplicate(theme)}
+                      className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+                      aria-label={`Duplicate ${theme.name}`}
+                      title="Duplicate"
+                    >
+                      <Copy className="w-4 h-4" />
+                    </button>
+                  )}
+                  {theme.slug !== 'default' && !theme.bundled && (
+                    <a
+                      href={`/api/v1/themes/${theme.slug}/download`}
+                      download
+                      className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+                      aria-label={`Download ${theme.name} as a ZIP`}
+                      title="Download (.zip)"
+                    >
+                      <Download className="w-4 h-4" />
+                    </a>
+                  )}
+                  {theme.slug !== 'default' && !theme.bundled && !theme.isActive && (
+                    <button
+                      type="button"
+                      onClick={() => void handleDelete(theme.slug)}
+                      className="p-1.5 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10"
+                      aria-label={`Delete ${theme.name}`}
+                      title="Delete"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           ))}
         </div>
+      )}
+
+      {visual && (
+        <ThemeVisualEditor
+          slug={visual.slug}
+          name={visual.name}
+          adminColor={settings.adminColor}
+          onClose={() => {
+            setVisual(null);
+            void loadThemes();
+          }}
+        />
+      )}
+
+      {editing && (
+        <ThemeFileEditor
+          slug={editing.slug}
+          name={editing.name}
+          type={editing.type}
+          adminColor={settings.adminColor}
+          onClose={() => {
+            setEditing(null);
+            void loadThemes();
+          }}
+        />
       )}
     </div>
   );

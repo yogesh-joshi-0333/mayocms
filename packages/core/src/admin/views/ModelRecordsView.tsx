@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { confirmDialog } from '../components/Dialog';
 import { ArrowLeft, Loader2, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { brandStyle } from '../ui';
 import type { SiteBrandingSettings } from '../types';
@@ -103,7 +104,7 @@ function RecordList({ model, settings, onNavigate, base }: { model: AccessibleMo
   }, [load]);
 
   const remove = async (rec: Rec) => {
-    if (!window.confirm(`Delete "${recordLabel(rec)}"?`)) return;
+    if (!(await confirmDialog({ title: `Delete "${recordLabel(rec)}"?`, message: 'This cannot be undone.', confirmText: 'Delete', danger: true }))) return;
     const { ok, json } = await call('DELETE', `/api/v1/models/${model.slug}/${rec.id}`);
     if (ok) await load();
     else setError(json.error?.message ?? 'Unable to delete.');

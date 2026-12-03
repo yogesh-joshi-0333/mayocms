@@ -1,10 +1,15 @@
 # Mayo
 
+> [!WARNING]
+> **Beta: Mayo is under active development and not ready for production sites.** Features, APIs, the theme and plugin format and the database schema can still change, and there may be bugs and missing features. Try it, test it and [report issues](https://github.com/yogesh-joshi-0333/mayocms/issues), but keep backups and do not rely on it for important sites yet.
+
 An open-source, WordPress-style CMS built with Express 5, Astro 7 SSR, React, and SQLite.
+
+**Website:** https://mayo.devyogesh.com · **Docs:** https://mayo.devyogesh.com/docs/
 
 ## Quick Start
 
-> Mayo is in pre-release and not yet published to npm. Run it from a clone with **Node.js 26** (check with `node -v`; with nvm: `nvm use 26`):
+> Mayo is in beta (pre-release) and not yet published to npm. Run it from a clone with **Node.js 26** (check with `node -v`; with nvm: `nvm use 26`):
 
 ```bash
 git clone https://github.com/yogesh-joshi-0333/mayocms.git
@@ -46,8 +51,15 @@ Developers can add `mayo.config.ts`, a `routes.ts` route table, controllers, mid
 - **Role-Based Access Control** (super-admin, admin, editor, author, contributor, subscriber) + passkeys, two-factor login (authenticator apps), password reset by email & application passwords
 - **Theme & Plugin System** with ZIP upload, runtime hot-swap, and isolated child-process plugin execution
 - **WordPress (WXR) Importer** and MCP endpoint support
+- **Visual editor like Elementor:** drag-and-drop page designs and a **Theme Builder** (one design for all blog posts, all pages, the header, the footer and the blog archive, with live post title / content / featured image / menu / form widgets); give any single post or page its own design
+- **Free plugins** in the marketplace (signed): **Mayo SEO** (verification codes, social tags, no-index for search pages), **Social Share** (plain share links), **Related Posts**
+- **Free themes** in the marketplace: MAC, Business, Landing, Magazine, Portfolio (editable source)
 
-## Current Limitations (pre-release)
+## Current Limitations (beta)
+
+- **Beta software:** expect bugs and breaking changes until v1.0. Back up your site folder before every update.
+- **Marketplace:** the theme and plugin marketplace is not live yet.
+- **Themes:** only themes built for Mayo (HTML templates with Mayo placeholders or Astro themes using `mayocms/theme`) can show your posts and pages. There is no theme file editor or visual theme editor yet.
 
 - **Database:** SQLite is the default and recommended database. PostgreSQL and MySQL 8.0+ / MariaDB 10.6+ are **experimental**: they install and pass smoke tests in CI, but they have not been tested on real sites yet. Enable them in `/setup` with `MAYO_EXPERIMENTAL_POSTGRES=1` or `MAYO_EXPERIMENTAL_MYSQL=1` (or set `DATABASE_CLIENT` + `DATABASE_URL`); backups work on every engine (logical `.json.gz` backups on PostgreSQL/MySQL); some raw database tools still need SQLite. See [docs/developer-guide.md](docs/developer-guide.md#databases) for MySQL notes.
 - **Several servers:** one Mayo process per site by default. To run several against one database, set `MAYO_SHARED_STATE=db` (see `SECURITY.md`, "Running more than one server").

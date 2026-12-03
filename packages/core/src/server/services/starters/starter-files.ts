@@ -228,7 +228,9 @@ const signIn = \`/login?next=\${encodeURIComponent(Astro.url.pathname)}\`;
   publishedAt={post?.publishedAt}
   authorName={post?.author}
 >
-  {post ? (
+  {post?.designLayout ? (
+    <div class="mayo-designed" set:html={renderContent(post)} />
+  ) : post ? (
     <article class="single-post">
       <h1>{post.title}</h1>
       {post.publishedAt && <time datetime={post.publishedAt}>{new Date(post.publishedAt).toLocaleDateString()}</time>}
@@ -258,7 +260,9 @@ const signIn = \`/login?next=\${encodeURIComponent(Astro.url.pathname)}\`;
   title={page?.seoTitle || page?.title || 'Page'}
   description={page?.seoDescription || page?.excerpt || undefined}
 >
-  {page ? (
+  {page?.designLayout ? (
+    <div class="mayo-designed" set:html={renderContent(page)} />
+  ) : page ? (
     <article class="single-page">
       <h1>{page.title}</h1>
       {page.locked ? (

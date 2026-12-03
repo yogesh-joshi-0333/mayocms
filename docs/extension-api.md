@@ -240,6 +240,10 @@ All functions are read-only and return published content only (or a valid signed
 | `getModelRecords` | `(model: string, opts?: { page?, limit?, search?, sort?, filters?, viewer? }) => Promise<ModelRecord[]>` (Model Builder records, same query rules as `GET /api/v1/models/:model`; `[]` if the model is unknown or the viewer may not read it) | `const shoes = await getModelRecords('product', { filters: { category: id }, sort: 'name' });` |
 | `getModelRecord` | `(model: string, idOrSlug: string, viewer?: ThemeViewer) => Promise<ModelRecord \| null>` (by id or the model's first `slug` field; includes `_related` hasMany ids) | `const cat = await getModelRecord('category', 'shoes');` |
 
+**Visual designs (`design` blocks).** Posts and pages can contain `design` blocks made in the admin's visual editor (GrapesJS): `{ type: 'design', attrs: { id, html, css, project } }`. `post.html` / `renderContent(post)` already include them, cleaned by `services/content/design-sanitizer.ts` (layout/text/image tags, classes, safe inline styles; no scripts, event handlers, frames, forms, `javascript:` URLs or CSS tricks) and with their CSS scoped to `.mayo-design-<id>` so a design cannot restyle the rest of the site. Themes that render `post.blocks` themselves call `renderDesignBlock(block.attrs)` (exported by `mayocms/theme`) for these blocks. `renderContent()` returns Mayo's cleaned HTML as is only for post objects Mayo built; any other object gets the strict content allowlist.
+
+**Theme Builder layouts.** A single post or page can have a visual layout: its own design (a `design` block with `attrs.layout: 'full'`) or the post type's Theme Builder template (`design_template:<type>` in site settings, managed at `/api/v1/design/templates/:postType`, `settings:manage`). Dynamic widgets are saved as empty `data-mayo-widget="post-title|post-content|post-excerpt|post-featured-image|post-date|post-author|post-categories|post-tags|site-title|site-tagline|site-logo|site-menu|recent-posts"` elements and filled per request with escaped values (`services/content/design-layout.ts`). Themes: `getPost()` returns `designLayout: true` and the finished layout in `html` (skip your own title/meta and print `renderContent(post)`); themes that work from the route's post call `getDesignLayout(Astro.props.post)` (finished HTML or `null`). The default theme, HTML template themes, the starter Astro theme and MAC handle this already. `GET /api/v1/design/preview/:postType?id=` returns the widget values the editor canvas shows.
+
 **`ThemePost` extras:** `featuredImageUrl` (featured or OG image; list queries only know the OG image) and `blocks` (the stored TipTap blocks, `[]` when locked). To render blocks yourself (images, galleries, forms, tables, which `renderContent()` strips), the module also exports the core helpers `renderInlineHtml`, `renderListItemHtml`, `renderTableHtml`, `tableHeaderSummary`, `extractPlainText`, `escapeHtml`, `sanitizeHref`, `mediaSrcset`, `getFormForBlock`, `getFocalPoints`, `sanitizeHtml`, the contrast helpers `ensureContrast` / `readableTextColor` and `FONT_STACKS` (the customiser's font choices).
 
 **Language and hreflang.** The generated router sets `Astro.locals.mayoLang` (the page locale, use it for `<html lang>`) and, for a post with translations, `Astro.locals.mayoAlternates` (printed by `<MayoHead />`) plus the `Link` and `Content-Language` headers. A custom `pages/[...slug].astro` does the same with `route.locale` and `getAlternates()`.
@@ -251,6 +255,18 @@ All functions are read-only and return published content only (or a valid signed
 - **Starter:** Download from Admin → Themes (**Download starter Astro theme**, `GET /api/v1/themes/starter.zip?kind=astro`) or scaffold with `npm run cli -- scaffold:theme my-theme --astro`.
 - **Live reload (`NODE_ENV=development`):** Saving a file inside the active `astro` theme debounces (300 ms), rebuilds, and reloads connected browsers via `/__mayo/live` (SSE) and `/__mayo/live.js`.
 - **Prebuilt export:** Run `npm run cli -- theme:build <dir> [--out <file.zip>]` to compile an `astro` theme into a prebuilt `astro-ssr` ZIP (`entry: "server/entry.mjs"`) for hosts that should not run builds at activation time.
+
+### 2.6 Theme file editor
+
+Admin → Themes → **Edit files** edits an uploaded theme's files in the browser (`services/themes/theme-file-editor.ts`).
+
+- **Who:** super-admins only (403 otherwise). `MAYO_DISABLE_FILE_EDIT=1` turns it off completely (403 `FILE_EDIT_DISABLED`).
+- **Which themes:** uploaded `template` and `astro` themes in the site's `themes/` folder. Not `default`, bundled themes or prebuilt `astro-ssr` themes (400 `THEME_NOT_EDITABLE`).
+- **Which files:** `.astro .html .htm .css .js .mjs .cjs .ts .json .md .txt .svg .xml`, at most 512 KB, theme-relative paths only (no absolute paths, drive letters, `..`, hidden files, `node_modules`, `dist`; real paths are checked so symlinks cannot escape). New files may be created.
+- **Saving:** the previous version is kept in `data/theme-edits/<slug>/`; the whole theme is security-scanned again (403 `SECURITY_VIOLATION` puts the old file back); `theme.json` must stay valid and keep its slug and type; HTML template themes are live at once. **Astro themes are not rebuilt on each save**: the theme is marked `needsBuild: true` (shown in `GET /api/v1/themes` and as "Edited: build to apply" in the admin); edit as many files as needed, then build once with the editor's **Build** button (`POST /api/v1/themes/:slug/rebuild`), which clears the flag. A failed build keeps the previous build live and returns the build `log`.
+- **API:** `GET /api/v1/themes/:slug/files` → `{ items: [{ path, size }] }`; `GET /api/v1/themes/:slug/files/content?path=` → `{ path, content }`; `PUT /api/v1/themes/:slug/files/content` `{ path, content }` → `{ path, size, backup, needsBuild, security }`. Older versions: `GET /api/v1/themes/:slug/files/backups?path=` → `{ items: [{ id, createdAt, wasNew }] }` (newest first); `POST /api/v1/themes/:slug/files/restore` `{ path, backup }` puts one back as a normal save (backed up and scanned again; only listed ids are accepted).
+- **Duplicate:** `POST /api/v1/themes/:slug/duplicate` `{ slug, name }` copies an uploaded `template`/`astro` theme's source to a new theme (409 if the slug is taken; not `default` or `astro-ssr`; Astro needs `plugins:manage`). **Download:** `GET /api/v1/themes/:slug/download` returns the theme folder as a ZIP (`settings:manage`; not `default`).
+- **Upload checks:** an HTML template theme without `index.html` is refused (400 `INVALID_THEME_PACKAGE`). The upload result has `warnings` when a theme was not made for Mayo: no `{{content}}` or `{{navigation}}` placeholder, no `post.html`, or (Astro) no `templates/single.astro` / `templates/page.astro` (the default theme's templates are used).
 
 ---
 
@@ -345,12 +361,18 @@ The admin Marketplace (`/api/v1/marketplace/*`, needs `plugins:manage`) reads a 
   "sha256": "<hex SHA-256 of the ZIP>",
   "signature": "<base64 Ed25519 signature over the raw ZIP bytes>",
   "publisherKeyId": "acme-2026",
-  "permissions": ["hooks:wp_head"]
+  "permissions": ["hooks:wp_head"],
+  "price": "free",
+  "tags": ["free", "astro"],
+  "screenshotUrl": "https://example.com/my-plugin.png"
 } ] }
 ```
 
+- `price` (default `"free"`) is shown as a **Free** badge or the price text; `tags` (up to 10) and `screenshotUrl` (https) are shown on the card. Paid items cannot be installed yet (no licence keys).
+- Mayo's own catalog is https://mayo.devyogesh.com/api/marketplace/catalog.json (source: `docs/site/marketplace/catalog.json`). Themes are published as **source** ZIPs so an installed theme can be edited and duplicated.
+
 - **Signature format:** pure Ed25519 (RFC 8032) over the **raw bytes of the ZIP file** exactly as served from `downloadUrl`, base64-encoded (64 bytes). `publisherKeyId` names the key that signed it.
-- **Trusted keys:** `MAYO_MARKETPLACE_KEYS` = comma-separated `keyId:base64PublicKey` entries (the 32-byte raw Ed25519 public key, or its SPKI DER encoding). Mayo also has a built-in list (`BUILT_IN_MARKETPLACE_KEYS`, currently empty). A malformed value stops the server at startup.
+- **Trusted keys:** `MAYO_MARKETPLACE_KEYS` = comma-separated `keyId:base64PublicKey` entries (the 32-byte raw Ed25519 public key, or its SPKI DER encoding). A malformed value stops the server at startup. Mayo also ships `BUILT_IN_MARKETPLACE_KEYS` (`mayo-2026`), which applies **only to the official catalog** (`OFFICIAL_MARKETPLACE_URL`): every package from it must be signed by Mayo after a manual review ([marketplace-review.md](marketplace-review.md)). A custom `MARKETPLACE_URL` uses `MAYO_MARKETPLACE_KEYS` only.
 - **When trusted keys exist,** every marketplace install must have a `signature` from one of them; otherwise it fails with `SIGNATURE_REQUIRED`, `UNTRUSTED_PUBLISHER` or `INVALID_SIGNATURE`. `sha256`, when present, is checked as well (`CHECKSUM_MISMATCH`).
 - **When none are configured,** installs stay hash-only (as before) and the install result has `signedBy: null`; the admin shows the package as **Unsigned**. With a verified signature, `signedBy` is the key id.
 - The catalog response adds `signedBy` per item: the trusted key id the item claims, or `null`. The signature itself is checked on install.

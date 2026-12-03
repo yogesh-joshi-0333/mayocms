@@ -194,3 +194,44 @@ export const ButtonBlock = Node.create({
     ];
   },
 });
+
+/**
+ * Visual design made in the full-screen visual editor (GrapesJS). Stores the HTML, CSS and the
+ * editor's project data; the public site cleans and scopes it (server design-sanitizer.ts).
+ * In the post editor it shows as a card; the page's "Visual editor" button (new tab) changes it.
+ */
+export const DesignBlock = Node.create({
+  name: 'design',
+  group: 'block',
+  atom: true,
+  selectable: true,
+  draggable: true,
+
+  addAttributes() {
+    return {
+      id: { default: '' },
+      html: { default: '' },
+      css: { default: '' },
+      project: { default: null },
+    };
+  },
+
+  parseHTML() {
+    return [{ tag: 'div[data-block-type="design"]' }];
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    const html = String(HTMLAttributes.html ?? '');
+    const words = html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+    return [
+      'div',
+      {
+        'data-block-type': 'design',
+        class: 'my-4 rounded-xl border-2 border-dashed border-violet-500/50 bg-violet-500/5 p-5 text-center cursor-pointer',
+      },
+      ['p', { class: 'text-sm font-semibold text-slate-100' }, 'Visual design'],
+      ['p', { class: 'text-xs text-slate-400 mt-1' }, words || 'Empty design'],
+      ['p', { class: 'text-[11px] text-slate-500 mt-2' }, 'Change it with the "Visual editor" button at the top of this page.'],
+    ];
+  },
+});
