@@ -1,3 +1,4 @@
+import { renderDesignBlock, type DesignBlockAttrs } from './services/content/design-sanitizer.js';
 import { join } from 'node:path';
 import { getSiteDir } from './config/paths.js';
 import { getDatabase } from './db/client.js';
@@ -113,25 +114,48 @@ function clampOffset(offset?: number): number {
   return Math.max(n, 0);
 }
 
+/** ThemePost objects created by toThemePost, whose html is already sanitised. */
+const mayoBuiltPosts = new WeakSet<ThemePost>();
+
+function blocksToThemeHtml(blocks: TipTapNode[]): string {
+  if (!Array.isArray(blocks)) return '';
+  const parts: string[] = [];
+  let run: TipTapNode[] = [];
+  const flush = () => {
+    if (run.length) parts.push(sanitizePluginHtml(blocksToHtml(run)));
+    run = [];
+  };
+  for (const b of blocks) {
+    if (b?.type === 'design') {
+      flush();
+      parts.push(renderDesignBlock(b.attrs as DesignBlockAttrs));
+    } else run.push(b);
+  }
+  flush();
+  return parts.join(' ');
+}
+
 async function toThemePost(source: PublicPostDTO, isMember: boolean): Promise<ThemePost> {
   const dto = lockForViewer(source, isMember);
   const locked = dto.locked === true;
   const filtered = locked
     ? ''
     : await pluginEngine.filters.apply('the_content', dto.contentBlocks, { post: dto });
-  const rawHtml =
+  // Text blocks keep the strict content allowlist; visual designs have their own sanitizer
+  // (design-sanitizer.ts) because they need layout tags, classes and scoped styles.
+  const html =
     typeof filtered === 'string'
-      ? filtered
-      : blocksToHtml((Array.isArray(filtered) ? filtered : dto.contentBlocks) as TipTapNode[]);
+      ? sanitizePluginHtml(filtered)
+      : blocksToThemeHtml((Array.isArray(filtered) ? filtered : dto.contentBlocks) as TipTapNode[]);
 
-  return {
+  const post: ThemePost = {
     id: dto.id,
     type: dto.postTypeSlug,
     title: dto.title,
     slug: dto.slug,
     url: dto.postTypeSlug === 'page' ? `/${dto.slug}` : `/${dto.postTypeSlug}/${dto.slug}`,
     excerpt: dto.excerpt,
-    html: sanitizePluginHtml(rawHtml),
+    html,
     publishedAt: dto.publishedAt,
     updatedAt: dto.updatedAt,
     author: dto.authorName,
@@ -143,6 +167,8 @@ async function toThemePost(source: PublicPostDTO, isMember: boolean): Promise<Th
     blocks: locked ? [] : (dto.contentBlocks as TipTapNode[]),
     locked,
   };
+  mayoBuiltPosts.add(post);
+  return post;
 }
 
 export async function getSite(): Promise<ThemeSite> {
@@ -243,6 +269,9 @@ export async function getComments(postId: string): Promise<ThemeComment[]> {
 export { resolveRoute };
 
 export function renderContent(post: ThemePost): string {
+  // Posts built by Mayo (toThemePost) already have cleaned HTML, including visual designs with their
+  // own sanitizer; anything else (a theme's own object, a spread copy) gets the strict allowlist.
+  if (mayoBuiltPosts.has(post)) return post.html ?? '';
   return sanitizePluginHtml(post.html ?? '');
 }
 
@@ -278,6 +307,8 @@ export async function getFormForBlock(formSlug: string) {
 }
 
 export { sanitizePluginHtml as sanitizeHtml };
+/** Cleaned HTML + scoped CSS of a visual-editor `design` block, for themes that render blocks themselves. */
+export { renderDesignBlock };
 
 /**
  * Sanitised HTML that plugins with `site:render` add to a slot ('head', 'body:start', 'body:end',

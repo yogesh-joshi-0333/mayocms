@@ -1,0 +1,111 @@
+import { describe, expect, it } from 'vitest';
+import {
+  renderDesignBlock,
+  sanitizeCssDeclarations,
+  sanitizeDesignCss,
+  sanitizeDesignHtml,
+} from '../../src/server/services/content/design-sanitizer.js';
+
+describe('visual design HTML sanitizer', () => {
+  it('keeps layout, text, links and images', () => {
+    const html = '<section class="hero" id="top"><h1>Hi</h1><p>Text <a href="/about">about</a></p><img src="/uploads/a.webp" alt="A" width="600"></section>';
+    expect(sanitizeDesignHtml(html)).toBe(
+      '<section class="hero" id="top"><h1>Hi</h1><p>Text <a href="/about">about</a></p><img src="/uploads/a.webp" alt="A" width="600" /></section>'
+    );
+  });
+
+  it.each([
+    ['<script>alert(1)</script><p>ok</p>', '<p>ok</p>'],
+    ['<img src=x onerror=alert(1)>', '<img src="x" />'],
+    ['<a href="javascript:alert(1)">x</a>', '<a>x</a>'],
+    ['<a href="&#106;avascript:alert(1)">x</a>', '<a>x</a>'],
+    ['<a href="java\tscript:alert(1)">x</a>', '<a>x</a>'],
+    ['<a href="//evil.test/">x</a>', '<a>x</a>'],
+    // Everything from an unclosed <script on is dropped; what is left is escaped text.
+    ['<a href="data:text/html,<script>">x</a>', '&lt;a href="data:text/html,'],
+    ['<a href="data:text/html,alert(1)">x</a>', '<a>x</a>'],
+    ['<iframe src="https://evil.test"></iframe><p>ok</p>', '<p>ok</p>'],
+    ['<svg onload=alert(1)><circle/></svg>', ''],
+    ['<form action="/x"><input name=a></form>', ''],
+    ['<style>body{display:none}</style><p>ok</p>', '<p>ok</p>'],
+    ['<!-- <script>alert(1)</script> --><p>ok</p>', '<p>ok</p>'],
+    ['<div style="background:url(javascript:alert(1))">x</div>', '<div>x</div>'],
+    ['<div style="width:expression(alert(1))">x</div>', '<div>x</div>'],
+    ['<p title="a>b" onclick="alert(1)">x</p>', '<p title="a&gt;b">x</p>'],
+    ['<scr<script>ipt>alert(1)</script>', '&lt;scr'],
+    ['<img src="data:image/svg+xml;base64,PHN2Zz4=">', '<img />'],
+    ['<base href="https://evil.test/"><meta http-equiv="refresh" content="0;url=https://evil.test">', ''],
+    ['text with < and > signs', 'text with &lt; and &gt; signs'],
+    ['<script>never closed', ''],
+  ])('removes the attack in %s', (input, expected) => {
+    expect(sanitizeDesignHtml(input)).toBe(expected);
+  });
+
+  it('adds rel=noopener to links opening a new tab', () => {
+    expect(sanitizeDesignHtml('<a href="https://example.com" target="_blank" rel="opener">x</a>')).toBe(
+      '<a href="https://example.com" target="_blank" rel="noopener noreferrer">x</a>'
+    );
+  });
+});
+
+describe('visual design CSS sanitizer', () => {
+  it('scopes every selector to the design wrapper', () => {
+    const css = 'body { margin: 0 } .hero h1 { color: red } * { box-sizing: border-box } @media (max-width: 600px) { .hero { padding: 8px } }';
+    const out = sanitizeDesignCss(css, 'abc');
+    expect(out).toContain('.mayo-design-abc { margin: 0 }');
+    expect(out).toContain('.mayo-design-abc .hero h1 { color: red }');
+    expect(out).toContain('.mayo-design-abc { box-sizing: border-box }');
+    expect(out).toContain('@media (max-width: 600px) {\n.mayo-design-abc .hero { padding: 8px }\n}');
+    expect(out).not.toMatch(/(^|\n)body/);
+  });
+
+  it.each([
+    "@import url('https://evil.test/x.css'); .a { color: red }",
+    '.a { background: url(javascript:alert(1)) }',
+    '.a { width: expression(alert(1)) }',
+    '.a { behavior: url(x.htc) }',
+    '.a { color: red } </style><script>alert(1)</script>',
+    '.a { background: url("\\6a avascript:alert(1)") }',
+  ])('drops the dangerous part of %s', (css) => {
+    const out = sanitizeDesignCss(css, 'abc');
+    expect(out).not.toMatch(/@import|javascript|expression|behavior|<\/style|<script/i);
+  });
+
+  it('keeps safe images in url()', () => {
+    expect(sanitizeCssDeclarations('background-image: url("/uploads/bg.webp"); color: #111')).toBe(
+      'background-image: url("/uploads/bg.webp"); color: #111'
+    );
+  });
+});
+
+describe('design block rendering', () => {
+  it('wraps the cleaned markup and scoped style in the design wrapper', () => {
+    const out = renderDesignBlock({ id: 'd1', html: '<h2 onclick="x()">Hello</h2>', css: 'h2 { color: blue }' });
+    expect(out).toBe('<style>.mayo-design-d1 h2 { color: blue }</style><div class="mayo-design mayo-design-d1"><h2>Hello</h2></div>');
+  });
+
+  it('cannot break out of the scope class with a crafted id', () => {
+    expect(renderDesignBlock({ id: '"><script>', html: '<p>x</p>', css: '' })).toBe('<div class="mayo-design mayo-design-script"><p>x</p></div>');
+  });
+});
+
+describe('design block in content', () => {
+  it('is accepted by the block validator only with a safe id and limited sizes', async () => {
+    const { validateContentBlocks } = await import('../../src/server/services/content/block-validator.js');
+    expect(validateContentBlocks([{ type: 'design', attrs: { id: 'd1', html: '<p>x</p>', css: 'p{color:red}', project: { pages: [] } } }]).valid).toBe(true);
+    expect(validateContentBlocks([{ type: 'design', attrs: { id: 'bad id"', html: '' } }]).valid).toBe(false);
+    expect(validateContentBlocks([{ type: 'design', attrs: { id: 'd1', html: 'x'.repeat(500_001) } }]).valid).toBe(false);
+    expect(validateContentBlocks([{ type: 'design', attrs: { id: 'd1', html: '', project: 'not an object' } }]).valid).toBe(false);
+  });
+
+  it('renders cleaned and scoped in blocksToHtml (HTML template themes)', async () => {
+    const { blocksToHtml } = await import('../../src/server/services/content/tiptap-html.js');
+    const html = blocksToHtml([
+      { type: 'paragraph', content: [{ type: 'text', text: 'Intro' }] },
+      { type: 'design', attrs: { id: 'd1', html: '<section class="m-hero"><h1>Hi</h1><script>alert(1)</script></section>', css: 'body{margin:0}' } },
+    ]);
+    expect(html).toContain('<p>Intro</p>');
+    expect(html).toContain('<style>.mayo-design-d1 { margin: 0 }</style><div class="mayo-design mayo-design-d1"><section class="m-hero"><h1>Hi</h1></section></div>');
+    expect(html).not.toContain('<script');
+  });
+});

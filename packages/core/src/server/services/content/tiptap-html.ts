@@ -1,3 +1,5 @@
+import { renderDesignBlock, type DesignBlockAttrs } from './design-sanitizer.js';
+
 export interface TipTapNode {
   type?: string;
   text?: string;
@@ -152,6 +154,7 @@ export function blocksToHtml(contentBlocks: string | TipTapNode[]): string {
           return `<blockquote>${renderInlineHtml(b.content)}</blockquote>`;
         }
         if (b.type === 'table') return renderTableHtml(b);
+        if (b.type === 'design') return renderDesignBlock(b.attrs as DesignBlockAttrs);
         return renderInlineHtml([b]);
       })
       .join('\n');
