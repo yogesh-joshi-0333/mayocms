@@ -84,8 +84,10 @@ describe('F13 plugin route actions and the custom-code skeleton', () => {
     for (const slug of ['acts', 'sneaky-acts', 'route-hello-name']) await send('POST', `/api/v1/plugins/${slug}/toggle`, {}).catch(() => undefined);
     server?.close();
     closeDatabase();
-    process.env.MAYO_SITE_DIR = prev.site;
-    process.env.DATABASE_PATH = prev.db;
+    if (prev.site === undefined) delete process.env.MAYO_SITE_DIR;
+    else process.env.MAYO_SITE_DIR = prev.site;
+    if (prev.db === undefined) delete process.env.DATABASE_PATH;
+    else process.env.DATABASE_PATH = prev.db;
     rmSync(site, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
 

@@ -96,6 +96,23 @@ describe('Phase 4: Media Pipeline & Post Revisions API', () => {
     expect(body.error.code).toBe('INVALID_FILE_TYPE');
   });
 
+  it('rejects a corrupt image (valid PNG signature, broken data) with 400, not 500', async () => {
+    const form = new FormData();
+    // Real PNG magic bytes so the type check passes, followed by garbage the decoder can't read.
+    const corrupt = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 0x41)]);
+    form.append('file', new Blob([corrupt], { type: 'image/png' }), 'broken.png');
+
+    const res = await fetch(`${baseUrl}/api/v1/media/upload`, {
+      method: 'POST',
+      headers: { Cookie: adminCookie },
+      body: form,
+    });
+
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: { code: string } };
+    expect(body.error.code).toBe('INVALID_IMAGE');
+  });
+
   it('processes PNG upload into WebP + 3 responsive variants, updates ALT text, and deletes cleanly', async () => {
     const pngBuffer = await sharp({
       create: {
