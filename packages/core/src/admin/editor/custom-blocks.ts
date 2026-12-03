@@ -198,7 +198,7 @@ export const ButtonBlock = Node.create({
 /**
  * Visual design made in the full-screen visual editor (GrapesJS). Stores the HTML, CSS and the
  * editor's project data; the public site cleans and scopes it (server design-sanitizer.ts).
- * In the post editor it shows as a card; "Edit design" reopens the visual editor.
+ * In the post editor it shows as a card; the page's "Visual editor" button (new tab) changes it.
  */
 export const DesignBlock = Node.create({
   name: 'design',
@@ -231,7 +231,7 @@ export const DesignBlock = Node.create({
       },
       ['p', { class: 'text-sm font-semibold text-slate-100' }, 'Visual design'],
       ['p', { class: 'text-xs text-slate-400 mt-1' }, words || 'Empty design'],
-      ['p', { class: 'text-[11px] text-slate-500 mt-2' }, 'Select it and click "Edit design" in the toolbar.'],
+      ['p', { class: 'text-[11px] text-slate-500 mt-2' }, 'Change it with the "Visual editor" button at the top of this page.'],
     ];
   },
 });

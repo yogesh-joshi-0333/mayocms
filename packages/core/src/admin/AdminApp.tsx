@@ -6,6 +6,7 @@ import { ResetPasswordView } from './views/ResetPasswordView';
 import type { AdminUser, CustomPostType, SiteBrandingSettings } from './types';
 import type { AccessibleModel } from './views/model-types';
 import { setDialogAccent } from './components/Dialog';
+import { VisualDesignPage } from './views/VisualDesignPage';
 
 // Signed-in screens load on demand, so the editor and other heavy views don't slow the first load.
 const DashboardView = lazy(() => import('./views/DashboardView').then((m) => ({ default: m.DashboardView })));
@@ -181,6 +182,12 @@ export function AdminApp() {
 
   if (!user || currentPath === '/admin/login') {
     return <LoginView settings={settings} onLoginSuccess={(u) => void handleLoginSuccess(u)} />;
+  }
+
+  // The visual editor runs on its own full-screen tab, without the admin sidebar.
+  const visualMatch = currentPath.match(/^\/admin\/visual\/([^/]+)\/([^/]+)$/);
+  if (visualMatch) {
+    return <VisualDesignPage postType={visualMatch[1]!} postId={visualMatch[2]!} settings={settings} />;
   }
 
   const contentMatch = currentPath.match(/^\/admin\/content\/([^/]+)(?:\/(new)|\/edit\/([^/]+))?$/);

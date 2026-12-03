@@ -29,7 +29,6 @@ import {
   Quote,
   Images,
   ClipboardList,
-  Palette,
 } from 'lucide-react';
 import {
   ButtonBlock,
@@ -41,7 +40,6 @@ import {
   HeroBlock,
 } from './custom-blocks';
 import { MediaLibraryModal } from '../components/MediaLibraryModal';
-import { DesignEditor, type DesignValue } from './DesignEditor';
 import type { MediaAsset, SiteBrandingSettings } from '../types';
 
 interface TipTapEditorProps {
@@ -52,8 +50,6 @@ interface TipTapEditorProps {
 
 export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditorProps) {
   const [mediaModalMode, setMediaModalMode] = useState<'image' | 'gallery' | null>(null);
-  /** The design being edited in the visual editor; `existing` = update the selected design block. */
-  const [design, setDesign] = useState<{ value: DesignValue; existing: boolean } | null>(null);
   const [slashOpen, setSlashOpen] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
   const tableToolsRef = useRef<HTMLDivElement>(null);
@@ -70,7 +66,6 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
     { id: 'columns', label: 'Columns (2 or 3)' },
     { id: 'button', label: 'Button' },
     { id: 'table', label: 'Table' },
-    { id: 'design', label: 'Visual design' },
   ] as const;
 
   const editor = useEditor({
@@ -232,25 +227,8 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
     else if (id === 'columns') void handleInsertColumns();
     else if (id === 'button') void handleInsertButton();
     else if (id === 'table') handleInsertTable();
-    else if (id === 'design') openDesign();
     else if (id === 'form') void handleInsertForm();
   }
-
-  /** Opens the visual editor: for the selected design block, or for a new one. */
-  const openDesign = () => {
-    if (editor.isActive('design')) {
-      const a = editor.getAttributes('design') as Partial<DesignValue>;
-      setDesign({ value: { id: a.id || newDesignId(), html: a.html ?? '', css: a.css ?? '', project: a.project ?? null }, existing: true });
-    } else {
-      setDesign({ value: { id: newDesignId(), html: '', css: '', project: null }, existing: false });
-    }
-  };
-
-  const saveDesign = (value: DesignValue) => {
-    if (design?.existing && editor.isActive('design')) editor.chain().focus().updateAttributes('design', value).run();
-    else editor.chain().focus().insertContent({ type: 'design', attrs: value }).run();
-    setDesign(null);
-  };
 
   /** Pick one of the site's forms (Forms screen) to insert as a form block. */
   const handleInsertForm = async () => {
@@ -459,14 +437,6 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
         </button>
         <button
           type="button"
-          onClick={openDesign}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-slate-50 hover:bg-slate-800"
-          title="Design a section visually (drag and drop). Select a design block first to edit it."
-        >
-          <Palette className="w-3.5 h-3.5" /> Design
-        </button>
-        <button
-          type="button"
           onClick={handleInsertTable}
           className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-slate-50 hover:bg-slate-800"
           title="Insert Table (3 x 3 with header row)"
@@ -575,13 +545,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
         onSelect={handleMediaSelect}
       />
 
-      {design && (
-        <DesignEditor value={design.value} adminColor={settings.adminColor} onSave={saveDesign} onClose={() => setDesign(null)} />
-      )}
     </div>
   );
 }
 
-function newDesignId(): string {
-  return `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-}

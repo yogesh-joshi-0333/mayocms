@@ -15,6 +15,10 @@ export interface DesignValue {
 interface DesignEditorProps {
   value: DesignValue;
   adminColor?: string;
+  /** Heading shown in the top bar. */
+  title?: string;
+  /** Keep the editor open after saving (full-page tab). */
+  stayOpenOnSave?: boolean;
   onSave: (value: DesignValue) => void;
   onClose: () => void;
 }
@@ -52,7 +56,7 @@ img{max-width:100%;height:auto}
 `;
 
 /** Full-screen visual editor for one design block (GrapesJS, loaded only when opened). */
-export function DesignEditor({ value, adminColor, onSave, onClose }: DesignEditorProps) {
+export function DesignEditor({ value, adminColor, title = 'Visual design', onSave, onClose }: DesignEditorProps) {
   const holderRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<Editor | null>(null);
   const [loading, setLoading] = useState(true);
@@ -113,6 +117,7 @@ export function DesignEditor({ value, adminColor, onSave, onClose }: DesignEdito
       css: editor.getCss() ?? '',
       project: editor.getProjectData() as unknown as Record<string, unknown>,
     });
+    setDirty(false);
   };
 
   const close = async () => {
@@ -124,7 +129,7 @@ export function DesignEditor({ value, adminColor, onSave, onClose }: DesignEdito
     <div className="fixed inset-0 z-50 flex flex-col bg-slate-950" role="dialog" aria-modal="true" aria-label="Visual design editor">
       <div className="flex items-center justify-between gap-3 px-4 py-2 border-b border-slate-800">
         <div>
-          <h2 className="text-sm font-bold text-slate-100">Visual design</h2>
+          <h2 className="text-sm font-bold text-slate-100">{title}</h2>
           <p className="text-[11px] text-slate-400">Drag blocks from the right, click any element to edit text, styles and images.</p>
         </div>
         <div className="flex items-center gap-2">
