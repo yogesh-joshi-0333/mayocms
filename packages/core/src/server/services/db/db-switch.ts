@@ -11,7 +11,7 @@ import { runDialectMigrations } from '../../db/migrate.js';
 import { execAll, execRun } from '../../db/async-adapter.js';
 import { ensureFtsIndex } from '../content/search-service.js';
 import { ensureRoutesTable } from '../routes/no-code-routes.js';
-import { dialectDdl, joinTableName, listModels, planModelChange, sqlFor, tableName, type ModelDefinition } from '../schema/model-service.js';
+import { dialectDdl, hasColumn, joinTableName, listModels, planModelChange, sqlFor, tableName, type ModelDefinition } from '../schema/model-service.js';
 
 export type SwitchTarget = { client: 'sqlite'; path: string } | { client: ServerDialect; url: string };
 
@@ -144,13 +144,15 @@ async function copyRuntimeTables(source: DatabaseConnection, dest: DatabaseConne
   for (const m of models) {
     const rows = await src.all(`SELECT * FROM ${srcQuote(tableName(m.slug))}`);
     rowsBySlug.set(m.slug, rows);
-    const scalar = bare(m).fields;
-    const cols = ['id', 'created_at', 'updated_at', ...scalar.map((f) => f.name)];
+    const scalar = bare(m).fields.filter(hasColumn);
+    const status = m.publishable ? ['status'] : [];
+    const cols = ['id', 'created_at', 'updated_at', ...status, ...scalar.map((f) => f.name)];
     for (const row of rows) {
       const values = [
         row.id,
         row.created_at,
         row.updated_at,
+        ...status.map((c) => row[c]),
         ...scalar.map((f) => {
           const v = row[f.name];
           // Booleans come back as 0/1, true/false or 't' depending on the source engine.

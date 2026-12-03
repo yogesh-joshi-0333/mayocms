@@ -19,8 +19,11 @@ import { execTransaction, waitForForeignSqliteTx } from '../../db/async-adapter.
 import { createDatabaseBackup, getBackupsDir } from '../db/backup-service.js';
 import { sanitizePluginHtml } from '../content/html-sanitizer.js';
 import { SchemaError } from './schema-service.js';
+import { compileComputedFields, evaluateExpression, expressionRefs, parseExpression, type ExprType } from './model-expression.js';
 import {
+  builtinExprTypes,
   dialectDdl,
+  hasColumn,
   joinTableName,
   ModelInputSchema,
   planModelChange,
@@ -40,9 +43,17 @@ export interface Sql {
   run(text: string, params?: unknown[]): Promise<void>;
 }
 
-export type ModelAction = 'read' | 'create' | 'update' | 'delete';
-export const MODEL_ACTIONS: ModelAction[] = ['read', 'create', 'update', 'delete'];
+export type ModelAction = 'read' | 'create' | 'update' | 'delete' | 'publish';
+export const MODEL_ACTIONS: ModelAction[] = ['read', 'create', 'update', 'delete', 'publish'];
 export const modelPermission = (slug: string, action: ModelAction) => `model:${slug}:${action}`;
+/** Roles that get a new model's permission by default. */
+const DEFAULT_ROLES: Record<ModelAction, string[]> = {
+  read: ['super-admin', 'admin'],
+  create: ['super-admin', 'admin'],
+  update: ['super-admin', 'admin'],
+  delete: ['super-admin', 'admin'],
+  publish: ['super-admin', 'admin', 'editor'],
+};
 
 export interface ModelActor {
   roleId: string;
@@ -53,6 +64,11 @@ export function canAccessModel(model: ModelDefinition, actor: ModelActor | null 
   if (action === 'read' && model.publicRead) return true;
   if (!actor) return false;
   return actor.roleId === 'super-admin' || actor.permissions.includes(modelPermission(model.slug, action));
+}
+
+/** Readers without update permission see only published records of a publishable model. */
+export function publishedOnlyFor(model: ModelDefinition, actor: ModelActor | null | undefined): boolean {
+  return Boolean(model.publishable) && !canAccessModel(model, actor, 'update');
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -104,7 +120,7 @@ export function sqlFor(conn: DatabaseConnection): Sql {
   return pgSql(conn.postgres!.pool as unknown as Pool);
 }
 
-async function inTransaction<T>(conn: DatabaseConnection, fn: (sql: Sql) => Promise<T>): Promise<T> {
+export async function inTransaction<T>(conn: DatabaseConnection, fn: (sql: Sql) => Promise<T>): Promise<T> {
   if (conn.sqlite) return execTransaction(conn.db, () => fn(sqliteSql(conn)));
   if (conn.mysql) {
     const client: MysqlConnection = await conn.mysql.pool.getConnection();
@@ -143,6 +159,10 @@ async function ensureTables(conn: DatabaseConnection): Promise<Sql> {
     await sql.run(
       'CREATE TABLE IF NOT EXISTS mayo_model_changes (id VARCHAR(255) PRIMARY KEY, model TEXT NOT NULL, statements TEXT NOT NULL, hash TEXT NOT NULL, backup TEXT, applied_by TEXT, applied_at TEXT NOT NULL)'
     );
+    // Models made before an action existed (e.g. publish) get its permission now.
+    for (const row of await sql.all('SELECT slug FROM mayo_models')) {
+      for (const action of MODEL_ACTIONS) await addPermission(sql, String(row.slug), action, DEFAULT_ROLES[action]);
+    }
     ready.add(conn);
   }
   return sql;
@@ -166,6 +186,7 @@ function parseInput(input: unknown): ModelDefinition {
     slug: m.slug,
     label: m.label,
     publicRead: m.publicRead,
+    ...(m.publishable ? { publishable: true } : {}),
     fields: m.fields.map((f) => {
       const { id, ...rest } = f;
       return { id: id ?? randomUUID(), ...rest };
@@ -354,29 +375,34 @@ async function refuseDuplicates(conn: DatabaseConnection, prev: ModelDefinition 
   }
 }
 
-/** Adds, renames or removes the model's four permissions; new ones go to the super-admin and admin roles. */
+// Plain SELECT-then-INSERT (no ON CONFLICT / INSERT IGNORE) so the same SQL runs on every engine.
+async function grant(sql: Sql, roleId: string, permissionId: string): Promise<void> {
+  const [has] = await sql.all('SELECT 1 AS x FROM role_permissions WHERE role_id = ? AND permission_id = ?', [roleId, permissionId]);
+  if (!has) await sql.run('INSERT INTO role_permissions (role_id, permission_id) VALUES (?, ?)', [roleId, permissionId]);
+}
+
+/** Creates a model permission if it is missing and grants it to `roles` (existing roles only); false if it existed. */
+async function addPermission(sql: Sql, slug: string, action: ModelAction, roles: string[]): Promise<boolean> {
+  const id = modelPermission(slug, action);
+  if ((await sql.all('SELECT 1 AS x FROM permissions WHERE id = ?', [id])).length > 0) return false;
+  await sql.run('INSERT INTO permissions (id, description) VALUES (?, ?)', [id, `${action[0]!.toUpperCase()}${action.slice(1)} records of the "${slug}" model`]);
+  const existing = roles.length ? await sql.all(`SELECT id FROM roles WHERE id IN (${roles.map(() => '?').join(', ')})`, roles) : [];
+  for (const role of existing) await grant(sql, String(role.id), id);
+  return true;
+}
+
+/** Adds, renames or removes the model's permissions (inside the model change's transaction); new ones go to DEFAULT_ROLES. */
 async function syncPermissions(sql: Sql, prevSlug: string | null, nextSlug: string | null): Promise<void> {
   if (prevSlug === nextSlug) return;
-  // Plain SELECT-then-INSERT (no ON CONFLICT / INSERT IGNORE) so the same SQL runs on every engine;
-  // it runs inside the model change's transaction.
-  const grant = async (roleId: string, permissionId: string) => {
-    const [has] = await sql.all('SELECT 1 AS x FROM role_permissions WHERE role_id = ? AND permission_id = ?', [roleId, permissionId]);
-    if (!has) await sql.run('INSERT INTO role_permissions (role_id, permission_id) VALUES (?, ?)', [roleId, permissionId]);
-  };
   for (const action of MODEL_ACTIONS) {
     if (nextSlug) {
-      const id = modelPermission(nextSlug, action);
-      const [exists] = await sql.all('SELECT 1 AS x FROM permissions WHERE id = ?', [id]);
-      if (!exists) {
-        await sql.run('INSERT INTO permissions (id, description) VALUES (?, ?)', [
-          id,
-          `${action[0]!.toUpperCase()}${action.slice(1)} records of the "${nextSlug}" model`,
-        ]);
+      if (prevSlug) {
+        await addPermission(sql, nextSlug, action, []);
+        const roles = await sql.all('SELECT role_id AS id FROM role_permissions WHERE permission_id = ?', [modelPermission(prevSlug, action)]);
+        for (const role of roles) await grant(sql, String(role.id), modelPermission(nextSlug, action));
+      } else {
+        await addPermission(sql, nextSlug, action, DEFAULT_ROLES[action]);
       }
-      const roles = prevSlug
-        ? await sql.all('SELECT role_id AS id FROM role_permissions WHERE permission_id = ?', [modelPermission(prevSlug, action)])
-        : await sql.all("SELECT id FROM roles WHERE id IN ('super-admin', 'admin')");
-      for (const role of roles) await grant(String(role.id), id);
     }
     if (prevSlug) {
       await sql.run('DELETE FROM role_permissions WHERE permission_id = ?', [modelPermission(prevSlug, action)]);
@@ -555,13 +581,19 @@ function fieldSchema(f: ModelField): z.ZodType {
       return z.json();
     case 'manyToMany':
       return z.array(z.string().min(1).max(100)).max(1000).transform((ids) => [...new Set(ids)]);
+    case 'computed':
+      return z.never();
   }
 }
+
+export const STATUSES = ['draft', 'published'] as const;
 
 /** Zod schema for a record body. Empty strings count as "no value". `partial` for updates. */
 export function recordSchema(model: ModelDefinition, partial = false) {
   const shape: Record<string, z.ZodType> = {};
+  if (model.publishable) shape.status = z.enum(STATUSES).optional();
   for (const f of model.fields) {
+    if (f.type === 'computed') continue;
     const base = fieldSchema(f);
     const value = f.required ? base : base.nullable();
     const withEmpty = z.preprocess((v) => (v === '' ? null : v), f.required && !partial ? value : value.optional());
@@ -600,7 +632,8 @@ async function loadRecords(conn: DatabaseConnection, model: ModelDefinition, row
   const sql = sqlFor(conn);
   const records = rows.map((row) => {
     const rec: Row = { id: row.id, created_at: row.created_at, updated_at: row.updated_at };
-    for (const f of model.fields) if (f.type !== 'manyToMany') rec[f.name] = fromDb(f, row[f.name], conn.dialect);
+    if (model.publishable) rec.status = row.status;
+    for (const f of model.fields) if (hasColumn(f)) rec[f.name] = fromDb(f, row[f.name], conn.dialect);
     return rec as ModelRecord;
   });
   const ids = records.map((r) => r.id);
@@ -616,7 +649,45 @@ async function loadRecords(conn: DatabaseConnection, model: ModelDefinition, row
     }
     for (const r of records) r[f.name] = byId.get(r.id) ?? [];
   }
+  addComputed(model, records);
   return records;
+}
+
+/** Computed fields are evaluated on read, in dependency order, and never stored. */
+function addComputed(model: ModelDefinition, records: ModelRecord[]): void {
+  if (!model.fields.some((f) => f.type === 'computed')) return;
+  const compiled = compileComputedFields(model.fields, builtinExprTypes(model));
+  const decimals = new Set(model.fields.filter((f) => f.type === 'decimal').map((f) => f.name));
+  for (const rec of records) {
+    const get = (name: string) => {
+      const v = Object.hasOwn(rec, name) ? rec[name] : null;
+      if (v === null || v === undefined) return null;
+      if (decimals.has(name)) return Number(v);
+      return typeof v === 'number' || typeof v === 'string' || typeof v === 'boolean' ? v : null;
+    };
+    for (const c of compiled) rec[c.name] = evaluateExpression(c.node, get);
+  }
+}
+
+/** `names` plus every computed field that reads one of them (directly or through another computed field). */
+export function withDependentComputed(model: ModelDefinition, names: Set<string>): Set<string> {
+  const out = new Set(names);
+  const computed = model.fields.filter((f) => f.type === 'computed').map((f) => ({ name: f.name, refs: expressionRefs(parseExpression(f.expression ?? '')) }));
+  for (let changed = out.size > 0; changed; ) {
+    changed = false;
+    for (const c of computed) {
+      if (!out.has(c.name) && [...c.refs].some((r) => out.has(r))) {
+        out.add(c.name);
+        changed = true;
+      }
+    }
+  }
+  return out;
+}
+
+/** Result type of each computed field (for generate:types). */
+export function computedTypes(model: ModelDefinition): Map<string, ExprType> {
+  return new Map(compileComputedFields(model.fields, builtinExprTypes(model)).map((c) => [c.name, c.type]));
 }
 
 export interface ListRecordsQuery {
@@ -627,7 +698,11 @@ export interface ListRecordsQuery {
   sort?: string;
   /** `{ field: value }` (equals) or `{ 'field.op': value }`, op: eq ne gt gte lt lte like. */
   filters?: Record<string, string>;
+  /** Only `status = 'published'` records (publishable models; see publishedOnlyFor). */
+  publishedOnly?: boolean;
 }
+
+const builtinColumns = (model: ModelDefinition) => ['id', 'created_at', 'updated_at', ...(model.publishable ? ['status'] : [])];
 
 function filterValue(f: ModelField | undefined, raw: string, conn: DatabaseConnection): unknown {
   if (!f) return raw; // id / created_at / updated_at
@@ -655,8 +730,12 @@ export async function listRecords(conn: DatabaseConnection, slug: string, q: Lis
   for (const [key, raw] of Object.entries(q.filters ?? {})) {
     const [name = '', op = 'eq', ...rest] = key.split('.');
     const f = fields.get(name);
-    if (rest.length > 0 || (!f && !['id', 'created_at', 'updated_at'].includes(name)) || (!OPS[op] && op !== 'like')) {
+    if (rest.length > 0 || (!f && !builtinColumns(model).includes(name)) || (!OPS[op] && op !== 'like')) {
       throw new SchemaError('VALIDATION_ERROR', `Unknown filter "${key}".`, 400);
+    }
+    if (f?.type === 'computed') {
+      // shortcut: computed values exist only after loading; filtering them would need SQL translation or a full scan.
+      throw new SchemaError('VALIDATION_ERROR', `Field "${name}" is computed and cannot be filtered.`, 400);
     }
     if (f?.type === 'manyToMany') {
       if (op !== 'eq') throw new SchemaError('VALIDATION_ERROR', `Relation filter "${key}" supports only equality.`, 400);
@@ -673,6 +752,11 @@ export async function listRecords(conn: DatabaseConnection, slug: string, q: Lis
     }
   }
 
+  if (q.publishedOnly && model.publishable) {
+    where.push(`${quote('status')} = ?`);
+    params.push('published');
+  }
+
   const search = q.search?.trim().slice(0, 200);
   const searchable = model.fields.filter((f) => SEARCHABLE.has(f.type));
   if (search && searchable.length > 0) {
@@ -685,7 +769,8 @@ export async function listRecords(conn: DatabaseConnection, slug: string, q: Lis
     const desc = q.sort.startsWith('-');
     const name = desc ? q.sort.slice(1) : q.sort;
     const f = fields.get(name);
-    const sortable = f ? !['manyToMany', 'json', 'richtext'].includes(f.type) : ['id', 'created_at', 'updated_at'].includes(name);
+    if (f?.type === 'computed') throw new SchemaError('VALIDATION_ERROR', `Cannot sort by "${name}": it is a computed field.`, 400);
+    const sortable = f ? !['manyToMany', 'json', 'richtext'].includes(f.type) : builtinColumns(model).includes(name);
     if (!sortable) throw new SchemaError('VALIDATION_ERROR', `Cannot sort by "${name}".`, 400);
     order = `${quote(name)} ${desc ? 'DESC' : 'ASC'}`;
   }
@@ -709,7 +794,7 @@ export async function getRecord(
   conn: DatabaseConnection,
   slug: string,
   idOrSlug: string,
-  opts: { withRelated?: boolean } = {}
+  opts: { withRelated?: boolean; publishedOnly?: boolean } = {}
 ): Promise<ModelRecord | null> {
   const model = await requireModel(conn, slug);
   const { quote } = dialectDdl(conn.dialect);
@@ -718,7 +803,7 @@ export async function getRecord(
   let rows = await sql.all(`SELECT * FROM ${table} WHERE ${quote('id')} = ?`, [idOrSlug]);
   const slugField = model.fields.find((f) => f.type === 'slug');
   if (rows.length === 0 && slugField) rows = await sql.all(`SELECT * FROM ${table} WHERE ${quote(slugField.name)} = ? LIMIT 1`, [idOrSlug]);
-  if (rows.length === 0) return null;
+  if (rows.length === 0 || (opts.publishedOnly && model.publishable && rows[0]!.status !== 'published')) return null;
   const [record] = await loadRecords(conn, model, rows);
   if (opts.withRelated) record!._related = await hasMany(conn, model.slug, record!.id);
   return record!;
@@ -739,6 +824,15 @@ async function hasMany(conn: DatabaseConnection, slug: string, id: string): Prom
 }
 
 async function validateRecord(conn: DatabaseConnection, model: ModelDefinition, input: unknown, partial: boolean, selfId?: string): Promise<Row> {
+  const computed = model.fields.filter((f) => f.type === 'computed' && input && typeof input === 'object' && Object.hasOwn(input, f.name));
+  if (computed.length > 0) {
+    throw new SchemaError(
+      'VALIDATION_ERROR',
+      'Some fields are invalid.',
+      400,
+      computed.map((f) => ({ path: f.name, message: `"${f.name}" is a computed field and cannot be set.` }))
+    );
+  }
   const parsed = recordSchema(model, partial).safeParse(input ?? {});
   if (!parsed.success) {
     throw new SchemaError(
@@ -793,20 +887,33 @@ function uniqueConflict(err: unknown): never {
   throw err;
 }
 
-export async function createRecord(conn: DatabaseConnection, slug: string, input: unknown): Promise<ModelRecord> {
+export interface RecordWriteOptions {
+  /** The caller has `model:<slug>:publish`: may set a publishable record's status to or from published. */
+  canPublish?: boolean;
+}
+
+function refuseUnpublishable(model: ModelDefinition, from: unknown, to: unknown, opts: RecordWriteOptions): void {
+  if (to === undefined || to === from || (from !== 'published' && to !== 'published') || opts.canPublish) return;
+  throw new SchemaError('AUTH_FORBIDDEN', `Publishing or unpublishing needs the ${modelPermission(model.slug, 'publish')} permission.`, 403);
+}
+
+export async function createRecord(conn: DatabaseConnection, slug: string, input: unknown, opts: RecordWriteOptions = {}): Promise<ModelRecord> {
   const model = await requireModel(conn, slug);
   const data = await validateRecord(conn, model, input, false);
+  if (model.publishable) refuseUnpublishable(model, 'draft', data.status, opts);
   const { quote } = dialectDdl(conn.dialect);
   const id = randomUUID();
   const now = new Date().toISOString();
-  const scalar = model.fields.filter((f) => f.type !== 'manyToMany' && data[f.name] !== undefined);
-  const cols = ['id', 'created_at', 'updated_at', ...scalar.map((f) => f.name)];
+  const scalar = model.fields.filter((f) => hasColumn(f) && data[f.name] !== undefined);
+  const status = model.publishable && data.status !== undefined ? ['status'] : [];
+  const cols = ['id', 'created_at', 'updated_at', ...status, ...scalar.map((f) => f.name)];
   await inTransaction(conn, async (sql) => {
     await sql
       .run(`INSERT INTO ${quote(tableName(model.slug))} (${cols.map(quote).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, [
         id,
         now,
         now,
+        ...status.map(() => data.status),
         ...scalar.map((f) => toDb(f, data[f.name], conn)),
       ])
       .catch(uniqueConflict);
@@ -815,18 +922,20 @@ export async function createRecord(conn: DatabaseConnection, slug: string, input
   return (await getRecord(conn, model.slug, id))!;
 }
 
-export async function updateRecord(conn: DatabaseConnection, slug: string, id: string, input: unknown): Promise<ModelRecord | null> {
+export async function updateRecord(conn: DatabaseConnection, slug: string, id: string, input: unknown, opts: RecordWriteOptions = {}): Promise<ModelRecord | null> {
   const model = await requireModel(conn, slug);
   const { quote } = dialectDdl(conn.dialect);
-  const [exists] = await sqlFor(conn).all(`SELECT id FROM ${quote(tableName(model.slug))} WHERE id = ?`, [id]);
+  const [exists] = await sqlFor(conn).all(`SELECT * FROM ${quote(tableName(model.slug))} WHERE id = ?`, [id]);
   if (!exists) return null;
   const data = await validateRecord(conn, model, input, true, id);
-  const scalar = model.fields.filter((f) => f.type !== 'manyToMany' && data[f.name] !== undefined);
+  if (model.publishable) refuseUnpublishable(model, exists.status, data.status, opts);
+  const scalar = model.fields.filter((f) => hasColumn(f) && data[f.name] !== undefined);
+  const status = model.publishable && data.status !== undefined ? ['status'] : [];
   await inTransaction(conn, async (sql) => {
     await sql
       .run(
-        `UPDATE ${quote(tableName(model.slug))} SET ${['updated_at', ...scalar.map((f) => f.name)].map((c) => `${quote(c)} = ?`).join(', ')} WHERE id = ?`,
-        [new Date().toISOString(), ...scalar.map((f) => toDb(f, data[f.name], conn)), id]
+        `UPDATE ${quote(tableName(model.slug))} SET ${['updated_at', ...status, ...scalar.map((f) => f.name)].map((c) => `${quote(c)} = ?`).join(', ')} WHERE id = ?`,
+        [new Date().toISOString(), ...status.map(() => data.status), ...scalar.map((f) => toDb(f, data[f.name], conn)), id]
       )
       .catch(uniqueConflict);
     await writeLinks(sql, conn, model, id, data);
@@ -846,7 +955,11 @@ export async function deleteRecord(conn: DatabaseConnection, slug: string, id: s
 
 /** `.d.ts` source for all models (`mayo generate:types`). */
 export function modelTypesSource(models: ModelDefinition[]): string {
-  const tsType = (f: ModelField): string => {
+  const tsType = (f: ModelField, computed: Map<string, ExprType>): string => {
+    if (f.type === 'computed') {
+      const t = computed.get(f.name);
+      return t === 'any' || !t ? 'unknown' : t;
+    }
     switch (f.type) {
       case 'number':
         return 'number';
@@ -867,8 +980,12 @@ export function modelTypesSource(models: ModelDefinition[]): string {
   for (const m of models) {
     lines.push(`/** ${m.label.replace(/\*\//g, '* /')} (REST: /api/v1/models/${m.slug}) */`, `export interface ${pascal(m.slug)} {`);
     lines.push('  id: string;', '  created_at: string;', '  updated_at: string;');
+    if (m.publishable) lines.push("  status: 'draft' | 'published';");
+    const computed = computedTypes(m);
     for (const f of m.fields) {
-      lines.push(`  ${f.name}: ${tsType(f)}${f.required || f.type === 'manyToMany' ? '' : ' | null'};`);
+      const type = tsType(f, computed);
+      if (f.type === 'computed') lines.push(`  /** Computed (read only): ${f.expression!.replace(/\*\//g, '* /')} */`);
+      lines.push(`  ${f.type === 'computed' ? 'readonly ' : ''}${f.name}: ${type}${f.required || f.type === 'manyToMany' || type === 'unknown' ? '' : ' | null'};`);
     }
     lines.push('}', '');
   }
