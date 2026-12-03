@@ -62,6 +62,8 @@ export interface InstalledTheme {
   security?: SecurityScanReport;
   /** Free theme shipped inside the mayocms package (packages/core/themes/<slug>): selectable without upload. */
   bundled?: boolean;
+  /** Astro theme whose files were edited since its last successful build. */
+  needsBuild?: boolean;
 }
 
 /** Free source Astro themes shipped with Mayo besides `default` (e.g. `mac`); a site theme with the same slug wins. */
@@ -152,6 +154,7 @@ export async function listInstalledThemes(
           isActive: activeSlug === parsed.data.slug,
           directory: themeDir,
           security: scanPackageSecurity(themeDir, 'theme'),
+          ...(parsed.data.type === 'astro' && (await themeNeedsBuild(db, parsed.data.slug)) ? { needsBuild: true } : {}),
         });
       }
     } catch {
@@ -253,6 +256,15 @@ async function upsertSetting(
 async function getSettingValue(db: MayoDB, key: string): Promise<string | null> {
   const row = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, key)));
   return row ? row.value : null;
+}
+
+/** Set by the theme file editor when an Astro theme's source changed; cleared by a successful build. */
+export async function markThemeNeedsBuild(db: MayoDB, slug: string): Promise<void> {
+  await upsertSetting(db, `theme_needs_build:${slug}`, '1', false);
+}
+
+export async function themeNeedsBuild(db: MayoDB, slug: string): Promise<boolean> {
+  return (await getSettingValue(db, `theme_needs_build:${slug}`)) === '1';
 }
 
 type AstroRequestHandler = (rq: Request, rs: Response, nx: NextFunction) => void | Promise<void>;
@@ -411,6 +423,7 @@ export async function activateTheme(
       await upsertSetting(tx as unknown as MayoDB, 'active_theme', slug, true, nowIso);
       await upsertSetting(tx as unknown as MayoDB, 'active_theme_build', built.buildId, false, nowIso);
       await upsertSetting(tx as unknown as MayoDB, `theme_build_error:${slug}`, '', false, nowIso);
+      await upsertSetting(tx as unknown as MayoDB, `theme_needs_build:${slug}`, '', false, nowIso);
     });
     pruneThemeBuilds(slug, 2, baseDir);
     invalidateThemeHandlerCache();
@@ -451,6 +464,7 @@ export async function rebuildAstroTheme(
 
   const activeSlug = await getActiveThemeSlug(db);
   await upsertSetting(db, `theme_build_error:${slug}`, '', false, nowIso);
+  await upsertSetting(db, `theme_needs_build:${slug}`, '', false, nowIso);
   if (activeSlug === slug) {
     await upsertSetting(db, 'active_theme_build', built.buildId, false, nowIso);
     publicRouteCache.invalidateAll();

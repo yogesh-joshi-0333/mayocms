@@ -19,6 +19,7 @@ interface ThemeItem {
   type: 'builtin' | 'astro' | 'astro-ssr' | 'template';
   isActive: boolean;
   bundled?: boolean;
+  needsBuild?: boolean;
   security?: SecurityReport;
 }
 
@@ -50,7 +51,7 @@ interface ThemesViewProps {
 }
 
 export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) {
-  const [editing, setEditing] = useState<{ slug: string; name: string } | null>(null);
+  const [editing, setEditing] = useState<{ slug: string; name: string; type: string } | null>(null);
   const [items, setItems] = useState<ThemeItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -322,6 +323,11 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
                       <ShieldAlert className="w-3 h-3" aria-hidden="true" /> Runs server code (not sandboxed)
                     </span>
                   )}
+                  {theme.needsBuild && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                      Edited: build to apply
+                    </span>
+                  )}
                   {theme.security?.status === 'warning' ? (
                     <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
                       <ShieldAlert className="w-3 h-3" /> Security Warning ({theme.security.findings.length})
@@ -385,7 +391,7 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
                 {canEditFiles && !theme.bundled && (theme.type === 'template' || theme.type === 'astro') && (
                   <button
                     type="button"
-                    onClick={() => setEditing({ slug: theme.slug, name: theme.name })}
+                    onClick={() => setEditing({ slug: theme.slug, name: theme.name, type: theme.type })}
                     className="inline-flex items-center gap-1.5 px-3 py-1 rounded text-xs font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700"
                   >
                     <FileCode2 className="w-3.5 h-3.5" aria-hidden="true" /> Edit files
@@ -412,6 +418,7 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
         <ThemeFileEditor
           slug={editing.slug}
           name={editing.name}
+          type={editing.type}
           adminColor={settings.adminColor}
           onClose={() => {
             setEditing(null);

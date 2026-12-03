@@ -41,7 +41,7 @@ Both starters are created in your site folder and work right away. You can also 
 
 ## Edit theme files in the admin
 
-Super-admins can edit an uploaded theme's files in **Admin → Themes → Edit files**. Every save keeps a backup of the previous version (in `data/theme-edits/`), runs the security scan again, and rebuilds an active Astro theme. If the scan or the build fails, your change is undone and the site keeps working.
+Super-admins can edit an uploaded theme's files in **Admin → Themes → Edit files**. Every save keeps a backup of the previous version (in `data/theme-edits/`), and runs the security scan again (a blocked save is undone). HTML template themes change at once. For Astro themes, edit as many files as you need, then click **Build** once: if the build fails, the site keeps the previous working version and shows the error.
 
 Built-in, bundled and prebuilt (`astro-ssr`) themes cannot be edited. On production sites that deploy themes from Git, turn the editor off with `MAYO_DISABLE_FILE_EDIT=1` in `.env`.
 

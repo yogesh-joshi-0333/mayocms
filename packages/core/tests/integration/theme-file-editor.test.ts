@@ -136,6 +136,26 @@ describe('theme file editor', () => {
     expect((await call('owner', 'PUT', '/api/v1/themes/editable/files/content', { path: 'theme.json', content: JSON.stringify({ slug: 'editable', name: 'Renamed', version: '1.0.1' }) })).status).toBe(200);
   });
 
+  it('saves Astro theme files without building and marks the theme "needs build"', async () => {
+    const zip = new AdmZip();
+    zip.addFile('theme.json', Buffer.from(JSON.stringify({ slug: 'astro-edit', name: 'Astro Edit', version: '1.0.0', type: 'astro' })));
+    zip.addFile('templates/index.astro', Buffer.from('---\n---\n<h1>Index</h1>\n'));
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(zip.toBuffer())], { type: 'application/zip' }), 'astro-edit.zip');
+    expect((await fetch(`${baseUrl}/api/v1/themes/upload`, { method: 'POST', headers: { Cookie: cookies.owner!, Origin: baseUrl }, body: form })).status).toBeLessThan(300);
+
+    const save = await call('owner', 'PUT', '/api/v1/themes/astro-edit/files/content', { path: 'templates/index.astro', content: '---\n---\n<h1>Edited</h1>\n' });
+    expect(save.status).toBe(200);
+    expect(save.json?.data.needsBuild).toBe(true);
+    // Nothing was built: no build folder for this theme yet.
+    expect(existsSync(join(siteDir, '.mayo', 'theme-builds', 'astro-edit'))).toBe(false);
+
+    const list = await call('owner', 'GET', '/api/v1/themes');
+    const items = (Array.isArray(list.json?.data) ? list.json?.data : list.json?.data.items) as Array<{ slug: string; needsBuild?: boolean }>;
+    expect(items.find((t) => t.slug === 'astro-edit')?.needsBuild).toBe(true);
+    expect(items.find((t) => t.slug === 'editable')?.needsBuild).toBeUndefined();
+  });
+
   it('is turned off by MAYO_DISABLE_FILE_EDIT=1', async () => {
     process.env.MAYO_DISABLE_FILE_EDIT = '1';
     try {

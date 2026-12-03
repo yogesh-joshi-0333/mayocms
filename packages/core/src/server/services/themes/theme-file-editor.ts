@@ -8,8 +8,9 @@
  * - Only text files with an allowed extension, at most MAX_FILE_BYTES; never paths outside the
  *   theme folder (real paths are compared, so symlinks cannot escape), hidden files or node_modules.
  * - Every save keeps the previous version under `data/theme-edits/<slug>/`, re-runs the package
- *   security scan, validates theme.json, and for an Astro theme rebuilds it; a blocked scan,
- *   invalid manifest or failed build puts the previous content back.
+ *   security scan and validates theme.json; a blocked scan or invalid manifest puts the previous
+ *   content back. Astro themes are not rebuilt per save: they are marked "needs build" and the user
+ *   builds once (a failed build keeps the previous build live).
  * - Turned off completely with MAYO_DISABLE_FILE_EDIT=1. The route layer allows super-admins only.
  */
 
@@ -20,12 +21,7 @@ import type { MayoDB } from '../../db/client.js';
 import { scanPackageSecurity, type SecurityScanReport } from '../shared/security-scanner.js';
 import { publicRouteCache } from '../cache/route-cache.js';
 import { ThemeError } from './theme-error.js';
-import {
-  getActiveThemeSlug,
-  getThemesRootDir,
-  rebuildAstroTheme,
-  ThemeManifestSchema,
-} from './theme-service.js';
+import { getThemesRootDir, markThemeNeedsBuild, ThemeManifestSchema } from './theme-service.js';
 
 export const MAX_FILE_BYTES = 512 * 1024;
 const MAX_FILES = 2000;
@@ -43,7 +39,8 @@ export interface SaveThemeFileResult {
   path: string;
   size: number;
   backup: string;
-  rebuilt: boolean;
+  /** Astro theme: saved but not live until the theme is built (POST /api/v1/themes/:slug/rebuild). */
+  needsBuild: boolean;
   security: SecurityScanReport;
 }
 
@@ -207,18 +204,12 @@ export async function saveThemeFile(
     throw new ThemeError('SECURITY_VIOLATION', `Save blocked by the security scanner: ${reasons}`, 403);
   }
 
-  let rebuilt = false;
-  if (type === 'astro' && (await getActiveThemeSlug(db)) === slug) {
-    try {
-      await rebuildAstroTheme(db, slug, baseDir);
-      rebuilt = true;
-    } catch (err) {
-      // The previous build stays live; put the previous source back so source and build match.
-      restore();
-      throw err;
-    }
-  }
-  publicRouteCache.invalidateAll();
+  // HTML template themes are read on each request, so the change is live now. Astro themes are not
+  // rebuilt on every save: the user edits as many files as needed, then builds once
+  // (POST /api/v1/themes/:slug/rebuild). A failed build keeps the previous build live.
+  const needsBuild = type === 'astro';
+  if (needsBuild) await markThemeNeedsBuild(db, slug);
+  else publicRouteCache.invalidateAll();
 
-  return { path: relPath, size: Buffer.byteLength(content, 'utf8'), backup, rebuilt, security };
+  return { path: relPath, size: Buffer.byteLength(content, 'utf8'), backup, needsBuild, security };
 }

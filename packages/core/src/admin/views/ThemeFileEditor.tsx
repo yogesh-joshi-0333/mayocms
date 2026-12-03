@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { FileCode2, Loader2, Save, X } from 'lucide-react';
+import { FileCode2, Hammer, Loader2, Save, X } from 'lucide-react';
 import { brandStyle } from '../ui';
 
 interface ThemeFile {
@@ -10,18 +10,23 @@ interface ThemeFile {
 interface ThemeFileEditorProps {
   slug: string;
   name: string;
+  /** 'astro' themes need one build after editing; HTML template themes are live on save. */
+  type: string;
   adminColor?: string;
   onClose: () => void;
 }
 
 /** Admin → Themes → Edit files. The server enforces every rule (super-admin, paths, scan, rebuild). */
-export function ThemeFileEditor({ slug, name, adminColor, onClose }: ThemeFileEditorProps) {
+export function ThemeFileEditor({ slug, name, type, adminColor, onClose }: ThemeFileEditorProps) {
   const [files, setFiles] = useState<ThemeFile[]>([]);
   const [current, setCurrent] = useState<string | null>(null);
   const [content, setContent] = useState('');
   const [saved, setSaved] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [building, setBuilding] = useState(false);
+  const [needsBuild, setNeedsBuild] = useState(false);
+  const isAstro = type === 'astro';
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string; log?: string } | null>(null);
   const dirty = current !== null && content !== saved;
 
@@ -74,15 +79,38 @@ export function ThemeFileEditor({ slug, name, adminColor, onClose }: ThemeFileEd
         return;
       }
       setSaved(content);
+      if (json.data.needsBuild) setNeedsBuild(true);
       setMessage({
         kind: 'ok',
-        text: json.data.rebuilt ? 'Saved and rebuilt. The live site uses the new version.' : 'Saved. The previous version was backed up.',
+        text: json.data.needsBuild
+          ? 'Saved (previous version backed up). When you have finished editing, click Build to apply your changes.'
+          : 'Saved and live. The previous version was backed up.',
       });
       void loadFiles();
     } catch (err) {
       setMessage({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const build = async () => {
+    if (dirty && !window.confirm('This file has unsaved changes that will not be in the build. Build anyway?')) return;
+    setBuilding(true);
+    setMessage(null);
+    try {
+      const res = await fetch(`/api/v1/themes/${slug}/rebuild`, { method: 'POST' });
+      const json = await res.json();
+      if (!res.ok) {
+        setMessage({ kind: 'error', text: `Build failed; the site keeps the previous version. ${json.error?.message ?? ''}`, log: json.error?.log });
+        return;
+      }
+      setNeedsBuild(false);
+      setMessage({ kind: 'ok', text: 'Built. If this theme is active, the live site now uses your changes.' });
+    } catch (err) {
+      setMessage({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setBuilding(false);
     }
   };
 
@@ -98,7 +126,9 @@ export function ThemeFileEditor({ slug, name, adminColor, onClose }: ThemeFileEd
           <div>
             <h2 className="text-sm font-bold text-slate-100">Edit files: {name}</h2>
             <p className="text-[11px] text-slate-400">
-              Every save is backed up and security-scanned. Astro themes are rebuilt; if the build fails, your change is undone.
+              {isAstro
+                ? 'Every save is backed up and security-scanned. Edit as many files as you need, then click Build once.'
+                : 'Every save is backed up and security-scanned, and is live at once.'}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -112,6 +142,17 @@ export function ThemeFileEditor({ slug, name, adminColor, onClose }: ThemeFileEd
               {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <Save className="w-3.5 h-3.5" aria-hidden="true" />}
               {saving ? 'Saving…' : 'Save'}
             </button>
+            {isAstro && (
+              <button
+                type="button"
+                disabled={building || saving}
+                onClick={() => void build()}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold border disabled:opacity-50 ${needsBuild ? 'text-amber-200 border-amber-500/50 bg-amber-500/10' : 'text-slate-200 border-slate-700 bg-slate-800'}`}
+              >
+                {building ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <Hammer className="w-3.5 h-3.5" aria-hidden="true" />}
+                {building ? 'Building… (up to a minute)' : needsBuild ? 'Build (changes waiting)' : 'Build'}
+              </button>
+            )}
             <button type="button" onClick={close} className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800" aria-label="Close editor">
               <X className="w-4 h-4" />
             </button>

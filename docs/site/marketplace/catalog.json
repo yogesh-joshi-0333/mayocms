@@ -1,0 +1,15 @@
+{
+  "items": [
+    {
+      "slug": "mac",
+      "kind": "theme",
+      "name": "MAC",
+      "version": "1.0.0",
+      "description": "Free agency landing-page theme: hero, case-study slider, testimonials, FAQ and blog cards. Based on the MIT-licensed MAC template by Hummingbird UI.",
+      "author": "Mayo (design: Hummingbird UI)",
+      "downloadUrl": "https://mayo.devyogesh.com/marketplace/themes/mac-1.0.0-src.zip",
+      "sha256": "25161fed6561127f9dfd8f0f1b6dd296f36290eb72930b5629cf76ee4c7a3b11",
+      "permissions": []
+    }
+  ]
+}
