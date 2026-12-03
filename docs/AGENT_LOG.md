@@ -1266,3 +1266,22 @@ PRs #22 and #24–#31 were merged overnight while the planned reviews were cut o
 
 ### Verified by
 - New test in `media-revisions.test.ts` failed with 500 before the fix, passes after. `npm run lint` (0 errors), `typecheck`, `npm test` 419 passed; after a full run no `packages/core/undefined*` file is created.
+
+## 2026-12-03 — branch `feat/telemetry` (M8: opt-in anonymous install telemetry)
+
+### What was done
+- `services/system/telemetry.ts`: state in private `site_settings` keys (`telemetry_enabled`, `telemetry_install_id`, `telemetry_last_sent`, no migration). Opt-in creates a random UUID; opt-out deletes it; `resetId` replaces it. Payload `{ schema, installId, mayoVersion, nodeMajor, os, database, multiServer, counts{posts,users,plugins,models} (buckets 0/1-10/11-100/101-1000/1000+), themeType (default/astro/html), features{members (registration_open), multilingual (>1 locale), s3} }`.
+- Sending: `maybeSendTelemetry()` runs in the job worker's hourly lease-holder chores (`runWorkerCycle`, prune branch), so only the leader sends. It records the attempt before the `POST` (5 s timeout, `credentials: 'omit'`, `redirect: 'error'`), so a failing endpoint waits a week; logs at debug only; never throws.
+- Env: `MAYO_TELEMETRY` (`off`/`false`/`0` forces off), `MAYO_TELEMETRY_URL` (default `https://mayo.devyogesh.com/api/telemetry`, does not exist yet).
+- API: `GET/PUT /api/v1/settings/telemetry` (`settings:manage`), both return state + the exact payload. Setup: `telemetry` boolean on `/setup/install` (default false), `telemetryAvailable` on `/setup/health`.
+- Admin: Settings → Privacy tab (`components/TelemetryPanel.tsx`: toggle, reset id, last sent, "Show exactly what is sent"; forced-off note instead of the toggle). Setup wizard: unchecked checkbox on the Branding step, hidden when forced off.
+- Docs: SECURITY.md "Telemetry", README limitations, `.env.example`, CHANGELOG, master plan M8 ✅.
+
+### Verified by
+- `tests/integration/telemetry.test.ts` (6 tests): buckets; setup opt-in → UUID, reset, opt-out deletes id and stops sending; 401/403 (editor)/400/200 on the API; payload keys exact and free of site title, emails, host, username, site path; weekly limit and no retry storm after a failure (mocked fetch, no network); worker does not send while another server holds the lease and sends once it holds it; `MAYO_TELEMETRY=off` hides the option and blocks enabling and sending.
+- `rm -rf packages/core/dist && npm run build`, `npm run lint` (0 errors, 8 old warnings), `npm run typecheck` (0). Full suite / ci:local / database suites not run (owner asked for feature tests only).
+
+### Open
+- The receiving endpoint on mayo.devyogesh.com does not exist yet (sends fail silently at debug level).
+- The admin Privacy tab is always shown; when forced off it shows a note instead of the toggle.
+- Not checked in a browser (UI not screenshot-tested; no e2e axe run).

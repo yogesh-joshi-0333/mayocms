@@ -16,6 +16,7 @@ import { optionalAuth, requirePermission } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import { getLocaleConfig, LOCALE_CODE_RE, setLocaleConfig } from '../services/content/i18n-service.js';
 import { getSiteDir } from '../config/paths.js';
+import { buildTelemetryPayload, getTelemetryState, setTelemetryEnabled } from '../services/system/telemetry.js';
 import { FONT_FAMILY_KEYS, isFontFamilyKey } from '../../shared/fonts.js';
 
 const UpdateSettingsSchema = z.object({
@@ -201,6 +202,45 @@ export function settingsRouter(): Router {
     res.status(200).json({
       success: true,
       data: updated,
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
+  /**
+   * GET /api/v1/settings/telemetry
+   * Opt-in state plus the exact JSON payload that would be sent ("Show exactly what is sent").
+   */
+  router.get('/telemetry', requirePermission('settings:manage'), async (_req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const state = await getTelemetryState(db);
+    const payload = await buildTelemetryPayload(db, state.installId ?? '(random id created when you opt in)');
+    res.status(200).json({
+      success: true,
+      data: { ...state, payload },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
+  /**
+   * PUT /api/v1/settings/telemetry
+   * Body: { enabled: boolean, resetId?: boolean }. Ignored (stays off) when MAYO_TELEMETRY=off.
+   */
+  router.put('/telemetry', requirePermission('settings:manage'), async (req: Request, res: Response) => {
+    const parsed = z.object({ enabled: z.boolean(), resetId: z.boolean().optional() }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Invalid telemetry setting.', httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+    const { db } = getDatabase(getDbPath());
+    const state = await setTelemetryEnabled(db, parsed.data.enabled, { resetId: parsed.data.resetId });
+    const payload = await buildTelemetryPayload(db, state.installId ?? '(random id created when you opt in)');
+    res.status(200).json({
+      success: true,
+      data: { ...state, payload },
       meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
     });
   });

@@ -27,6 +27,7 @@ const INITIAL_FORM: SetupFormData = {
   brandName: '',
   primaryColor: '#2563eb',
   logoUrl: '',
+  telemetry: false,
 };
 
 export function SetupWizard() {
@@ -172,6 +173,7 @@ export function SetupWizard() {
             primaryColor: formData.primaryColor,
             logoUrl: formData.logoUrl.trim() || undefined,
           },
+          telemetry: Boolean(health?.telemetryAvailable) && formData.telemetry,
         }),
       });
 
@@ -313,7 +315,7 @@ export function SetupWizard() {
             <StepAdminUser formData={formData} onChange={updateForm} errors={errors} />
           )}
           {step === 5 && (
-            <StepBranding formData={formData} onChange={updateForm} errors={errors} />
+            <StepBranding formData={formData} onChange={updateForm} errors={errors} telemetryAvailable={Boolean(health?.telemetryAvailable)} />
           )}
         </div>
 

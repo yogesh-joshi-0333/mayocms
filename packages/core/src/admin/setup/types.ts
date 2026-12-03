@@ -4,6 +4,8 @@ export interface SystemHealthReport {
   isNodeSupported: boolean;
   experimentalPostgres?: boolean;
   experimentalMysql?: boolean;
+  /** False when MAYO_TELEMETRY=off; the opt-in checkbox is then hidden. */
+  telemetryAvailable?: boolean;
   permissions: {
     dataDirectoryWritable: boolean;
     uploadsDirectoryWritable: boolean;
@@ -22,4 +24,5 @@ export interface SetupFormData {
   brandName: string;
   primaryColor: string;
   logoUrl: string;
+  telemetry: boolean;
 }
