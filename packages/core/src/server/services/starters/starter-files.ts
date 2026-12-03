@@ -438,14 +438,55 @@ Show the excerpt and a sign-in link when \`post.locked\` is true.
 }
 
 /** ZIP with the files inside a "<slug>/" folder (the format Admin → Upload accepts). */
-export function starterZip(kind: 'theme' | 'astro-theme' | 'plugin', slug: string): Buffer {
+export function zipFolder(slug: string, files: Record<string, string>): Buffer {
   const zip = new AdmZip();
-  const files =
-    kind === 'astro-theme'
-      ? starterAstroThemeFiles(slug)
-      : kind === 'theme'
-        ? starterThemeFiles(slug)
-        : starterPluginFiles(slug);
   for (const [path, content] of Object.entries(files)) zip.addFile(`${slug}/${path}`, Buffer.from(content, 'utf8'));
   return zip.toBuffer();
+}
+
+export function starterZip(kind: 'theme' | 'astro-theme' | 'plugin', slug: string): Buffer {
+  return zipFolder(slug, kind === 'astro-theme' ? starterAstroThemeFiles(slug) : kind === 'theme' ? starterThemeFiles(slug) : starterPluginFiles(slug));
+}
+
+/**
+ * "Custom code" for a no-code route: a sandboxed plugin with one `ctx.routes.action` handler and only
+ * the `routes:action` permission. The admin uploads and approves it, then picks "<slug>/<action>" as the route's action.
+ */
+export function routePluginFiles(slug: string, route: { method: string; path: string }, action = 'handle'): Record<string, string> {
+  const manifest = {
+    slug,
+    name: slug,
+    version: '1.0.0',
+    description: `Custom code for the route ${route.method} ${route.path}`,
+    author: 'Developer',
+    entry: 'index.cjs',
+    permissions: ['routes:action'],
+  };
+  const where = JSON.stringify(`${route.method} ${route.path}`);
+  return {
+    'plugin.json': `${JSON.stringify(manifest, null, 2)}\n`,
+    'index.cjs': `// @ts-check
+/**
+ * Custom code for the no-code route ${where.slice(1, -1).replace(/\*\//g, '* /')}.
+ * Runs in Mayo's plugin sandbox (no file system or network; 1 second per request).
+ * See docs/extension-api.md (ctx.routes.action) for what you can return.
+ */
+/** @type {import('mayocms/plugin').MayoPlugin} */
+module.exports = {
+  register(ctx) {
+    ctx.routes.action(${JSON.stringify(action)}, async (request) => {
+      // request: { method, path, params, query, body, viewer: { isMember, roleId } }
+      if (request.query.format === 'json') {
+        return { json: { route: ${where}, params: request.params, member: request.viewer.isMember } };
+      }
+      // HTML is sanitised (no scripts or event handlers). Escape anything that comes from the visitor.
+      const name = String(Object.values(request.params)[0] || 'world').replace(/[^a-z0-9-]/gi, '');
+      return { html: '<h1>Hello ' + name + '</h1><p>Edit index.cjs to change this page.</p>' };
+      // Or: return { status: 404, json: { error: 'Not found' } };  return { redirect: '/somewhere' };
+    });
+  },
+};
+`,
+    'README.md': `# ${slug}\n\nCustom code for the route \`${route.method} ${route.path}\`.\n\n1. Edit \`index.cjs\`.\n2. Upload this ZIP in Admin → Plugins and activate it (approve \`routes:action\`).\n3. In Admin → Routes, edit the route: action "Plugin action", choose \`${slug}/${action}\`.\n\nReference: docs/extension-api.md (ctx.routes.action).\n`,
+  };
 }

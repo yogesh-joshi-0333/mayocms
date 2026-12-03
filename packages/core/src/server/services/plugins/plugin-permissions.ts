@@ -16,6 +16,7 @@ const EXACT_PERMISSIONS = new Set([
   'rest:register',
   'admin:page',
   'site:render',
+  'routes:action',
 ]);
 
 export function isValidPluginPermission(perm: string): boolean {
@@ -75,6 +76,7 @@ export function describePermissionPlainEnglish(perm: string): string {
   if (perm === 'rest:register') return 'Register custom REST API routes under its plugin prefix';
   if (perm.startsWith('http:fetch:')) return `Make outbound HTTPS requests to "${perm.slice(11)}"`;
   if (perm === 'admin:page') return 'Add a custom admin page';
+  if (perm === 'routes:action') return 'Provide actions that admin-defined public routes (Admin → Routes) can run; HTML output is sanitised';
   if (perm === 'site:render') return 'Add content to public pages (meta tags, page start/end, after posts); always sanitised';
   return perm;
 }

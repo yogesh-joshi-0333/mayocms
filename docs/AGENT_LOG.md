@@ -1151,3 +1151,24 @@ PRs #22 and #24–#31 were merged overnight while the planned reviews were cut o
 - Plugin-provided actions and the "custom code → plugin skeleton" escape hatch; conditions other than signed-in/role; PUT/PATCH/DELETE routes; views still have no loops (list views are per-item).
 - Developer-route overlap check is segment-based (Express `*splat`/`{opt}` count as "matches anything").
 - `db:switch` does not copy `mayo_routes` (same as `mayo_models`).
+
+## 2026-12-03 — branch `feat/routes-complete` (F13 complete)
+
+### What was done
+- **Plugin route actions:** new plugin permission `routes:action` (admin-approved like the others). `ctx.routes.action(name, handler)` in the sandbox runner (`plugin-runner.cjs`); the host (`security-scanner.ts`) refuses the registration without the permission or with a bad name (`^[a-z0-9][a-z0-9_-]{0,39}$`) and stores it in `services/plugins/route-actions.ts` as `<slug>/<name>` (removed on deactivate). Calls go through the same RPC as hooks (1 s timeout, process killed, crash backoff, failure counter; a thrown error is counted too). The handler gets `{ method, path, params, query (strings), body (writes only), viewer { isMember, roleId } }`, never cookies/headers/tokens, and returns `{status?, json}`, `{status?, html}` (sanitised with the content allowlist) or `{redirect}` (checked like Redirects); anything else, a throw or a timeout → generic 500 page; plugin inactive → 503. `GET /api/v1/routes` lists only running, approved actions; saving checks it. Types in `mayocms/plugin` (`MayoRouteActionRequest`, `MayoRouteActionResult`).
+- **Bug fix found on the way:** after a sandboxed plugin crashed and was restarted, every hook/filter/slot/action call timed out, because replies from the new process went to a per-spawn `pending` table the old closures never read. The table is now shared across respawns (`security-scanner.ts`).
+- **Custom code:** `GET /api/v1/routes/:id/plugin.zip` (Routes screen: code icon per route) downloads a plugin skeleton (`routePluginFiles` + `zipFolder` in `starter-files.ts`): `plugin.json` with only `routes:action`, `index.cjs` with one `ctx.routes.action('handle', …)`, README. Nothing is written to the server and no code runs until the admin uploads and approves it.
+- **Update/delete routes:** actions `update` (PUT and PATCH both answer) and `delete` (DELETE) on the record named by the last `:param` (id or slug). Saving needs `model:<slug>:update|delete` and a signed-in or role rule. Update uses `updateRecord` (zod partial schema) plus the route's field allowlist. JSON answers. Every write method (POST/PUT/PATCH/DELETE) goes through the strict same-origin check.
+- **Redirect if:** `rules.redirectIf` = ordered `{ when: signedIn | signedOut | role (roles) | query (param, value), to, status? }`, validated (roles exist, param name pattern, target via `validateRedirectTarget`), evaluated after the rate limit and before login/role rules; user-based conditions make the response `private, no-store`.
+- Admin Routes screen: new action types, method choice, plugin action picker, update field allowlist, redirect-if editor, custom-code download.
+- Docs: extension-api §1.3/§1.4 rows and new §1.8 (route actions), §3 row; developer-guide §5; CHANGELOG; master plan F13 ✅. `db-switch.ts` not touched (another agent is adding `mayo_routes` there).
+
+### Verified by
+- `tests/integration/no-code-routes-plugins.test.ts` (5 tests, SQLite): unapproved plugin cannot activate and nothing is listed/saveable; approved action serves GET/POST with only the safe request keys, sanitised HTML, JSON, same-origin on POST, valid/invalid redirects, malformed result → 500; throwing and slow actions → 500, failure counter goes up, server healthy, plugin serves again after restart (failed before the pending-table fix); deactivated → 503; skeleton ZIP downloads, uploads, activates and serves the route.
+- `tests/integration/no-code-routes.test.ts` (now 11 tests, SQLite/PostgreSQL/MySQL): update/delete rules, same-origin, zod + allowlist, 404, permission of the saver; redirect-if validation and all four conditions.
+- Manual: Routes screen in a browser on a built site: update route with method choice, field allowlist and a redirect-if row saved and reloaded.
+- `CI_POSTGRES_URL=… CI_MYSQL_URL=… DATABASE_SWITCH_MYSQL_URL=… npm run ci:local` with fresh databases: all 9 steps PASS (lint 0 errors, build, typecheck, test 115 files / 377 tests passed, 17 skipped, coverage, install, audit, postgres 3 files / 23 tests, mysql 5 files / 40 tests).
+
+### Open
+- Views still have no loops (list views are per-record templates).
+- Update/delete routes have no record ownership rule (anyone matching the route's login/role rule may change any record of that model).
