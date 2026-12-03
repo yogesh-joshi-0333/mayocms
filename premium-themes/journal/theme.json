@@ -1,0 +1,13 @@
+{
+  "slug": "journal",
+  "name": "Journal",
+  "version": "1.0.0",
+  "description": "Magazine and blog theme: featured story, category sections, reading time, author boxes, related stories and a newsletter or membership call to action.",
+  "author": "Mayo",
+  "type": "astro",
+  "mayo": ">=0.1.0",
+  "license": "commercial",
+  "price": { "amount": null, "currency": "USD", "note": "placeholder, set when listed on the marketplace" },
+  "tags": ["magazine", "blog", "newsletter", "members", "dark-mode", "accessible"],
+  "screenshots": ["screenshots/home.png", "screenshots/home-dark.png", "screenshots/post.png", "screenshots/mobile.png"]
+}

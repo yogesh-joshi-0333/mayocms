@@ -15,6 +15,9 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 
 ### Fixed
 - The AI site context showed an empty tagline (it read the wrong setting)
+- First-party premium themes for the marketplace in `premium-themes/` (commercial licence, not MIT, not in the npm package): **Studio** (agency/portfolio), **Journal** (magazine/blog), **Launch** (product/SaaS landing with pricing). `npm run themes:pack [-- <slug>…] [--key <pem>]` builds each into an `astro-ssr` ZIP in `premium-themes/dist/`, prints its sha256 and, with a key, its marketplace signature
+- Theme API (`mayocms/theme`): `getTerms(taxonomy, { postId? })`, `getAlternates(postId, origin)`, `ThemePost.blocks` and `ThemePost.featuredImageUrl`, and the block rendering, contrast and font helpers themes need to render stored blocks themselves
+- Astro themes using the generated router now get `<html lang>` (`Astro.locals.mayoLang`), hreflang alternates in `<MayoHead />` and the `Link` / `Content-Language` headers, like the default theme
 
 ### Fixed
 - Uploading a damaged image (or one over the pixel limit) now returns 400 `INVALID_IMAGE` instead of a 500 error

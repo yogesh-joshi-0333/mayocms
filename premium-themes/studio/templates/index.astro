@@ -1,0 +1,125 @@
+---
+import Base from '../layouts/Base.astro';
+import Blocks from '../components/shared/Blocks.astro';
+import SectionHead from '../components/SectionHead.astro';
+import WorkList from '../components/WorkList.astro';
+import type { WorkItem } from '../components/work';
+import { coverOf, field, formatDate, safeHref, viewerOf } from '../components/shared/lib';
+import { getModelRecords, getPost, getPosts, getSite } from 'mayocms/theme';
+
+const viewer = viewerOf(Astro.request);
+const site = await getSite();
+const [intro, contact, services, projects, testimonials] = await Promise.all([
+  getPost('page', 'home', viewer),
+  getPost('page', 'contact', viewer),
+  getModelRecords('service', { limit: 6, sort: 'created_at', viewer }),
+  getModelRecords('project', { limit: 6, viewer }),
+  getModelRecords('testimonial', { limit: 3, viewer }),
+]);
+
+// Case studies: the "project" model if the site has one, else posts in the "work" category, else latest posts.
+let work: WorkItem[] = projects.map((p) => {
+  const img = field(p, 'image', 'cover', 'thumbnail');
+  return {
+    title: field(p, 'title', 'name') || 'Untitled project',
+    summary: field(p, 'summary', 'description', 'excerpt'),
+    meta: [field(p, 'client'), field(p, 'year')].filter(Boolean).join(' · '),
+    href: field(p, 'url', 'link') ? safeHref(field(p, 'url', 'link')) : '',
+    image: img ? { src: safeHref(img), alt: '' } : null,
+  };
+});
+if (work.length === 0) {
+  let posts = await getPosts({ term: { taxonomy: 'category', slug: 'work' }, limit: 6, viewer });
+  if (posts.length === 0) posts = await getPosts({ limit: 6, viewer });
+  work = posts.map((p) => ({
+    title: p.title,
+    summary: p.excerpt ?? '',
+    meta: formatDate(p.publishedAt, site.locale),
+    href: p.url,
+    image: coverOf(p),
+    members: p.visibility === 'members',
+  }));
+}
+
+const sections = [
+  intro && !intro.locked && intro.blocks.length > 0 && 'intro',
+  services.length > 0 && 'services',
+  work.length > 0 && 'work',
+  testimonials.length > 0 && 'testimonials',
+  contact && 'contact',
+].filter(Boolean) as string[];
+const num = (name: string) => sections.indexOf(name) + 1;
+const headline = site.tagline || site.title;
+---
+
+<Base title={site.title} description={site.tagline}>
+  <section class="hero wrap" aria-labelledby="hero-title">
+    <p class="label hero-eyebrow"><span class="dot" aria-hidden="true"></span> {site.title} — independent studio</p>
+    <h1 id="hero-title" class="hero-title">{headline}</h1>
+    <div class="hero-foot">
+      <p class="hero-note">{intro?.excerpt || ''}</p>
+      <p class="hero-actions">
+        {contact && <a class="btn btn-primary" href="#contact">Start a project</a>}
+        {work.length > 0 && <a class="btn btn-outline" href="#work">See the work</a>}
+      </p>
+    </div>
+  </section>
+
+  {sections.includes('intro') && intro && (
+    <section class="band wrap split" aria-labelledby="intro-title">
+      <SectionHead index={num('intro')} label="About" title={intro.title} id="intro-title" />
+      <Blocks blocks={intro.blocks} class="prose" />
+    </section>
+  )}
+
+  {services.length > 0 && (
+    <section class="band wrap" aria-labelledby="services-title">
+      <SectionHead index={num('services')} label="Services" title="What we do" id="services-title" />
+      <ul class="services" role="list">
+        {services.map((s, i) => (
+          <li class="service">
+            <span class="service-index" aria-hidden="true">{String.fromCharCode(65 + i)}</span>
+            <h3>{field(s, 'title', 'name')}</h3>
+            <p>{field(s, 'summary', 'description')}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )}
+
+  {work.length > 0 && (
+    <section class="band wrap" id="work" aria-labelledby="work-title">
+      <SectionHead index={num('work')} label="Selected work" title="Case studies" id="work-title" />
+      <WorkList items={work} />
+    </section>
+  )}
+
+  {testimonials.length > 0 && (
+    <section class="band wrap" aria-labelledby="quotes-title">
+      <SectionHead index={num('testimonials')} label="Kind words" title="Clients on working with us" id="quotes-title" />
+      <div class="quotes">
+        {testimonials.map((t) => (
+          <figure class="quote">
+            <blockquote><p>{field(t, 'quote', 'text', 'body')}</p></blockquote>
+            <figcaption>
+              <strong>{field(t, 'author', 'name')}</strong>
+              {field(t, 'role', 'company') && <span>{field(t, 'role', 'company')}</span>}
+            </figcaption>
+          </figure>
+        ))}
+      </div>
+    </section>
+  )}
+
+  {contact && (
+    <section class="contact" id="contact" aria-labelledby="contact-title">
+      <div class="wrap split">
+        <SectionHead index={num('contact')} label="Contact" title={contact.title} id="contact-title" />
+        <div>
+          {contact.excerpt && <p class="contact-lede">{contact.excerpt}</p>}
+          {contact.locked ? <p><a href="/login">Sign in</a> to see how to reach us.</p> : <Blocks blocks={contact.blocks} class="prose" />}
+        </div>
+      </div>
+    </section>
+  )}
+</Base>

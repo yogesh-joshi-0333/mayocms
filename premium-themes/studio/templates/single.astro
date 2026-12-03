@@ -1,0 +1,54 @@
+---
+import Base from '../layouts/Base.astro';
+import Blocks from '../components/shared/Blocks.astro';
+import Comments from '../components/shared/Comments.astro';
+import MembersLock from '../components/shared/MembersLock.astro';
+import { coverOf, formatDate, fromRoute, readingMinutes, viewerOf, withoutCover, type RoutePost } from '../components/shared/lib';
+import { getPosts, getSite, getSlot } from 'mayocms/theme';
+
+const viewer = viewerOf(Astro.request);
+const site = await getSite();
+const post = fromRoute(Astro.props.post as RoutePost);
+const cover = coverOf(post);
+const after = await getSlot('post:after-content', { path: Astro.url.pathname, post });
+const next = (await getPosts({ type: post.type, limit: 4, viewer })).find((p) => p.id !== post.id);
+---
+
+<Base
+  title={post.seoTitle || post.title}
+  description={post.seoDescription || post.excerpt || undefined}
+  type="article"
+  publishedAt={post.publishedAt}
+  authorName={post.author}
+  image={post.featuredImageUrl}
+>
+  <article class="case" aria-labelledby="case-title">
+    <header class="wrap case-head">
+      <p class="label">Case study · {formatDate(post.publishedAt, site.locale)}</p>
+      <h1 id="case-title" class="case-title">{post.title}</h1>
+      <dl class="case-facts">
+        <div><dt>By</dt><dd>{post.author}</dd></div>
+        {!post.locked && <div><dt>Read</dt><dd>{readingMinutes(post.blocks)} min</dd></div>}
+        {post.visibility === 'members' && <div><dt>Access</dt><dd>Members</dd></div>}
+      </dl>
+      {post.excerpt && <p class="case-lede">{post.excerpt}</p>}
+    </header>
+    {cover && !post.locked && (
+      <figure class="case-cover">
+        <img src={cover.src} alt={cover.alt} fetchpriority="high" />
+      </figure>
+    )}
+    <div class="wrap case-body">
+      {post.locked ? <MembersLock /> : <Blocks blocks={withoutCover(post.blocks, cover)} class="prose" />}
+      {after && <div class="slot-after-content" set:html={after} />}
+      <Comments postId={post.id} locale={site.locale} />
+    </div>
+  </article>
+
+  {next && (
+    <nav class="wrap next" aria-label="Next case study">
+      <p class="label">Next</p>
+      <a class="next-link" href={next.url}>{next.title} <span aria-hidden="true">→</span></a>
+    </nav>
+  )}
+</Base>

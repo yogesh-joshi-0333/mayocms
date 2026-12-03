@@ -1,0 +1,58 @@
+---
+// <html> skeleton shared by the premium themes: SEO + plugin slots, brand colour tokens, skip link.
+// No inline scripts (CSP script-src 'self'): kit.js is a static file from the theme's public/ folder.
+import MayoHead from 'mayocms/theme/components/MayoHead.astro';
+import MayoFooter from 'mayocms/theme/components/MayoFooter.astro';
+import { ensureContrast, FONT_STACKS, getDefaultSettings, getSite, getSlot, readableTextColor } from 'mayocms/theme';
+
+interface Props {
+  theme: string;
+  /** Page and dark-mode page backgrounds, to keep the brand colour readable on both. */
+  paper: string;
+  ink: string;
+  title?: string;
+  description?: string;
+  type?: 'website' | 'article';
+  publishedAt?: string | null;
+  authorName?: string;
+  image?: string | null;
+  bodyClass?: string;
+}
+
+const { theme, paper, ink, bodyClass = '', ...seo } = Astro.props;
+const [site, settings] = await Promise.all([getSite(), getDefaultSettings()]);
+const bodyStart = await getSlot('body:start', { path: Astro.url.pathname });
+
+// ensureContrast always returns #rrggbb, so these values are safe to print into CSS.
+const brand = ensureContrast(site.color, paper, 1);
+const font = settings.fontFamily !== 'system' ? FONT_STACKS[settings.fontFamily] : '';
+const tokens = [
+  `--brand:${brand}`,
+  `--on-brand:${readableTextColor(brand)}`,
+  `--brand-ink:${ensureContrast(brand, paper)}`,
+  `--brand-ink-dark:${ensureContrast(brand, ink)}`,
+  font ? `--font-body:${font}` : '',
+].filter(Boolean).join(';');
+---
+
+<!doctype html>
+<html lang={Astro.locals.mayoLang ?? site.locale ?? 'en'}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content={paper} media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content={ink} media="(prefers-color-scheme: dark)" />
+    <MayoHead {...seo} />
+    <link rel="stylesheet" href={`/${theme}/kit.css`} />
+    <link rel="stylesheet" href={`/${theme}/theme.css`} />
+    <style set:html={`:root{${tokens}}`} />
+    <script is:inline src={`/${theme}/kit.js`}></script>
+  </head>
+  <body class={bodyClass || undefined}>
+    <a class="skip-link" href="#main">Skip to content</a>
+    {bodyStart && <Fragment set:html={bodyStart} />}
+    <slot />
+    <MayoFooter />
+  </body>
+</html>

@@ -1,0 +1,28 @@
+---
+import type { ThemePost } from 'mayocms/theme';
+import { formatDate, readingMinutes } from './shared/lib';
+
+interface Props {
+  posts: ThemePost[];
+  locale?: string;
+  level?: 2 | 3;
+}
+const { posts, locale = 'en', level = 3 } = Astro.props;
+const Title = `h${level}`;
+---
+
+<ul class="post-list" role="list">
+  {posts.map((p) => (
+    <li class="post-item">
+      <p class="mono post-date">{p.type === 'page' ? 'Page' : <time datetime={p.publishedAt ?? undefined}>{formatDate(p.publishedAt, locale)}</time>}</p>
+      <div>
+        <Title class="post-title">
+          <a href={p.url}>{p.title}</a>
+          {p.visibility === 'members' && <span class="badge-members">Members</span>}
+        </Title>
+        {p.excerpt && <p class="muted">{p.excerpt}</p>}
+        {!p.locked && p.type !== 'page' && <p class="mono post-meta">{p.author} · {readingMinutes(p.blocks)} min read</p>}
+      </div>
+    </li>
+  ))}
+</ul>

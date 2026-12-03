@@ -39,6 +39,7 @@ Repo layout: npm workspaces.
 - `packages/core`: the CMS (package name `mayocms`).
 - `packages/create-mayo`: a site scaffolder for after the npm release.
 - `docs/planning`: the original design docs.
+- `premium-themes/`: first-party paid themes (Studio, Journal, Launch) for the marketplace. **Not MIT** (commercial licence, `premium-themes/LICENSE-COMMERCIAL`), not in the npm package. Shared code in `premium-themes/_shared`; `npm run themes:pack` builds the ZIPs; tested by `packages/core/tests/e2e/premium-themes.e2e.ts`.
 
 Site data (database, uploads, uploaded themes and plugins, `.env`) lives in the **site folder**: `MAYO_SITE_DIR` if set; otherwise the folder Mayo runs from (an installed site created with `create-mayo`); when running from this repo it is `<repo>/site/` (git-ignored), never `packages/core`. Rule: `resolveSiteDir()` in `config/paths.ts`. CI's `install` job proves a real `create-mayo` + `mayocms` install works on all 3 OSes (`scripts/e2e-install.mjs`).
 

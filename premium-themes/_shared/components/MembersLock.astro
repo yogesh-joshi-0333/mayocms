@@ -1,0 +1,20 @@
+---
+import { getDefaultSettings } from 'mayocms/theme';
+import { signInHref } from './lib';
+
+interface Props {
+  excerpt?: string | null;
+}
+const { excerpt } = Astro.props;
+const settings = await getDefaultSettings();
+---
+
+<section class="members-lock" aria-labelledby="members-lock-title">
+  {excerpt && <p class="members-lock-excerpt">{excerpt}</p>}
+  <h2 id="members-lock-title">This story is for members</h2>
+  <p>Sign in to keep reading{settings.registrationOpen ? ', or create a free account' : ''}.</p>
+  <p class="members-lock-actions">
+    <a class="btn btn-primary" href={signInHref(Astro.url.pathname)}>Sign in to read</a>
+    {settings.registrationOpen && <a class="btn btn-outline" href="/register">Create account</a>}
+  </p>
+</section>

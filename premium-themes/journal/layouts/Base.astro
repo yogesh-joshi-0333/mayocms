@@ -1,0 +1,63 @@
+---
+import Document from '../components/shared/Document.astro';
+import Nav from '../components/shared/Nav.astro';
+import SearchForm from '../components/shared/SearchForm.astro';
+import ThemeToggle from '../components/shared/ThemeToggle.astro';
+import { formatDate } from '../components/shared/lib';
+import { getDefaultSettings, getMenu, getSite } from 'mayocms/theme';
+
+interface Props {
+  title?: string;
+  description?: string;
+  type?: 'website' | 'article';
+  publishedAt?: string | null;
+  authorName?: string;
+  image?: string | null;
+  /** The home page shows the big masthead; other pages a compact one. */
+  front?: boolean;
+}
+
+const { front = false, ...seo } = Astro.props;
+const [site, settings, footerMenu] = await Promise.all([getSite(), getDefaultSettings(), getMenu('footer')]);
+const today = formatDate(new Date().toISOString(), site.locale);
+const Brand = front ? 'h1' : 'p';
+---
+
+<Document theme="journal" paper="#faf7f1" ink="#14130f" {...seo}>
+  <header class={`masthead${front ? ' masthead-front' : ''}`}>
+    <div class="wrap masthead-top">
+      <p class="dateline">{today}</p>
+      <div class="masthead-tools">
+        <SearchForm compact id="masthead-search" />
+        <a class="search-link" href="/search">Search</a>
+        <ThemeToggle />
+      </div>
+    </div>
+    <div class="wrap">
+      <Brand class="nameplate">
+        <a href="/">
+          {site.logoUrl ? <img src={site.logoUrl} alt={site.title} /> : site.title}
+        </a>
+      </Brand>
+      {front && site.tagline && <p class="motto">{site.tagline}</p>}
+    </div>
+    <div class="wrap navbar">
+      <Nav location="header" />
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <slot />
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <div>
+        <p class="footer-name">{site.title}</p>
+        {site.tagline && <p class="footer-motto">{site.tagline}</p>}
+      </div>
+      {footerMenu.length > 0 && <Nav location="footer" label="Footer" />}
+      <p class="footer-note">{settings.footerText || `© ${new Date().getFullYear()} ${site.title}`}</p>
+    </div>
+  </footer>
+</Document>

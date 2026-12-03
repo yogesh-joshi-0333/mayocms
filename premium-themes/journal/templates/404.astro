@@ -1,0 +1,27 @@
+---
+import Base from '../layouts/Base.astro';
+import SearchForm from '../components/shared/SearchForm.astro';
+import StoryCard from '../components/StoryCard.astro';
+import { viewerOf } from '../components/shared/lib';
+import { getPosts, getSite } from 'mayocms/theme';
+
+const site = await getSite();
+const latest = await getPosts({ type: 'post', limit: 3, viewer: viewerOf(Astro.request) });
+---
+
+<Base title="Page not found">
+  <section class="wrap listing" aria-labelledby="lost-title">
+    <header class="listing-head">
+      <p class="kicker">Error 404</p>
+      <h1 id="lost-title">We could not find that page</h1>
+      <p class="article-dek">It may have been moved or retired. Search the archive, or start with today’s stories.</p>
+    </header>
+    <SearchForm id="lost-search" label="Search stories" />
+    {latest.length > 0 && (
+      <div class="related">
+        <h2 class="rail-title">Latest stories</h2>
+        <div class="related-grid">{latest.map((p) => <StoryCard post={p} locale={site.locale} />)}</div>
+      </div>
+    )}
+  </section>
+</Base>

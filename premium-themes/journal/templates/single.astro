@@ -1,0 +1,93 @@
+---
+import Base from '../layouts/Base.astro';
+import Blocks from '../components/shared/Blocks.astro';
+import Comments from '../components/shared/Comments.astro';
+import Cta from '../components/Cta.astro';
+import MembersLock from '../components/shared/MembersLock.astro';
+import StoryCard from '../components/StoryCard.astro';
+import { coverOf, formatDate, fromRoute, initials, readingMinutes, viewerOf, withoutCover, type RoutePost } from '../components/shared/lib';
+import { getPosts, getSite, getSlot, getTerms } from 'mayocms/theme';
+
+const viewer = viewerOf(Astro.request);
+const site = await getSite();
+const post = fromRoute(Astro.props.post as RoutePost);
+const [cats, tags] = await Promise.all([getTerms('category', { postId: post.id }), getTerms('post_tag', { postId: post.id })]);
+const cover = coverOf(post);
+const after = await getSlot('post:after-content', { path: Astro.url.pathname, post });
+
+// Related: same first category, then the latest stories.
+const pool = cats[0] ? await getPosts({ term: { taxonomy: 'category', slug: cats[0].slug }, limit: 6, viewer }) : [];
+const related = [...pool, ...(await getPosts({ type: post.type, limit: 6, viewer }))]
+  .filter((p, i, all) => p.id !== post.id && all.findIndex((q) => q.id === p.id) === i)
+  .slice(0, 3);
+const byAuthor = (await getPosts({ type: post.type, limit: 30, viewer })).filter((p) => p.author === post.author).length;
+---
+
+<Base
+  title={post.seoTitle || post.title}
+  description={post.seoDescription || post.excerpt || undefined}
+  type="article"
+  publishedAt={post.publishedAt}
+  authorName={post.author}
+  image={post.featuredImageUrl}
+>
+  <article class="article" aria-labelledby="article-title">
+    <header class="wrap article-head">
+      <p class="kicker">
+        {cats[0] && <a href={`/category/${cats[0].slug}`}>{cats[0].name}</a>}
+        {post.visibility === 'members' && <span class="badge-members">Members</span>}
+      </p>
+      <h1 id="article-title" class="article-title">{post.title}</h1>
+      {post.excerpt && <p class="article-dek">{post.excerpt}</p>}
+      <div class="byline">
+        <span class="avatar" aria-hidden="true">{initials(post.author)}</span>
+        <p>
+          <span>By <strong>{post.author}</strong></span>
+          <span class="byline-meta">
+            {post.publishedAt && <time datetime={post.publishedAt}>{formatDate(post.publishedAt, site.locale)}</time>}
+            {!post.locked && <span>{readingMinutes(post.blocks)} min read</span>}
+          </span>
+        </p>
+      </div>
+    </header>
+
+    {cover && !post.locked && (
+      <figure class="wrap article-cover">
+        <img src={cover.src} alt={cover.alt} fetchpriority="high" />
+        {cover.alt && <figcaption>{cover.alt}</figcaption>}
+      </figure>
+    )}
+
+    <div class="wrap article-body">
+      {post.locked ? <MembersLock excerpt={null} /> : <Blocks blocks={withoutCover(post.blocks, cover)} class="prose" />}
+      {after && <div class="slot-after-content" set:html={after} />}
+
+      {tags.length > 0 && (
+        <ul class="tags" role="list" aria-label="Tags">
+          {tags.map((t) => <li><a href={`/tag/${t.slug}`}>#{t.name}</a></li>)}
+        </ul>
+      )}
+
+      <section class="author-box" aria-label="About the author">
+        <span class="avatar avatar-lg" aria-hidden="true">{initials(post.author)}</span>
+        <div>
+          <p class="kicker">Written by</p>
+          <p class="author-name">{post.author}</p>
+          <p class="author-bio">{byAuthor > 1 ? `${byAuthor} stories on ${site.title}.` : `Writes for ${site.title}.`}</p>
+        </div>
+      </section>
+
+      <Cta />
+      <Comments postId={post.id} locale={site.locale} />
+    </div>
+  </article>
+
+  {related.length > 0 && (
+    <section class="wrap related" aria-labelledby="related-title">
+      <h2 id="related-title" class="rail-title">Read next</h2>
+      <div class="related-grid">
+        {related.map((p) => <StoryCard post={p} locale={site.locale} />)}
+      </div>
+    </section>
+  )}
+</Base>
