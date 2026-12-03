@@ -10,6 +10,7 @@ import { createApp } from '../../src/server/app.js';
 import { loadEnvConfig } from '../../src/server/config/env.js';
 import { getSiteDir, PACKAGE_DIR } from '../../src/server/config/paths.js';
 import { closeDatabase } from '../../src/server/db/client.js';
+import { onSqlite } from '../helpers/dialect.js';
 
 describe('PACKAGE_DIR & MAYO_SITE_DIR isolation', () => {
   let externalSiteDir: string;
@@ -74,7 +75,7 @@ describe('PACKAGE_DIR & MAYO_SITE_DIR isolation', () => {
     });
     expect(installRes.status).toBe(200);
 
-    expect(existsSync(join(externalSiteDir, 'data', 'mayo.db'))).toBe(true);
+    if (onSqlite) expect(existsSync(join(externalSiteDir, 'data', 'mayo.db'))).toBe(true); // server databases have no file
     expect(existsSync(join(externalSiteDir, 'data', 'installed.lock'))).toBe(true);
 
     const homeRes = await fetch(`${baseUrl}/`);
@@ -126,7 +127,7 @@ describe('PACKAGE_DIR & MAYO_SITE_DIR isolation', () => {
         await new Promise((r) => setTimeout(r, 150));
       }
       expect(statusOk).toBe(true);
-      expect(existsSync(join(cliSiteDir, 'data', 'mayo.db'))).toBe(true);
+      if (onSqlite) expect(existsSync(join(cliSiteDir, 'data', 'mayo.db'))).toBe(true);
     } finally {
       child.kill('SIGTERM');
       await new Promise<void>((resolveExit) => {

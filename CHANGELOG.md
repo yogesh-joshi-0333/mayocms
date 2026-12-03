@@ -7,7 +7,12 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 ### Security
 - Plugin output from the `wp_head` / `wp_footer` filters is now sanitised before themes print it (it was documented as sanitised but was not)
 
+### Fixed
+- PostgreSQL: saving a post with custom fields failed with a 500 (`post_custom_fields.id` had no value)
+- PostgreSQL and MySQL / MariaDB: new users, posts, terms and media got no WordPress id (`wp_id`), so `/wp-json/wp/v2` could not find them; new migrations backfill existing rows and assign ids on insert (PostgreSQL trigger, MySQL `AUTO_INCREMENT`)
+
 ### Added
+- `npm run test:postgres` / `npm run test:mysql`: the whole test suite on PostgreSQL or MySQL / MariaDB (each test file gets its own database); CI runs it on PostgreSQL 16, MySQL 8.0 and MariaDB 11.4
 - `npm run ci:local`: runs the full CI check list (optionally PostgreSQL via `CI_POSTGRES_URL` and MySQL via `CI_MYSQL_URL`) on your own machine
 - `mayocms` core package and `create-mayo` zero-dependency site scaffolder (`npm create mayo@latest`)
 - Express 5 + Astro 7 SSR + React admin dashboard + SQLite (`better-sqlite3` + Drizzle ORM)

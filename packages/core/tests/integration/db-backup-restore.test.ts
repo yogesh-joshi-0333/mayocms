@@ -10,6 +10,7 @@ import { closeDatabase } from '../../src/server/db/client.js';
 import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
 import { publicRouteCache } from '../../src/server/services/cache/route-cache.js';
 import { getBackupsDir } from '../../src/server/services/db/backup-service.js';
+import { itSqliteOnly } from '../helpers/dialect.js';
 
 function extractCookie(setCookieHeader: string | null): string {
   if (!setCookieHeader) return '';
@@ -88,7 +89,8 @@ describe('Feature 1: Automated Database Backup & Restoration', () => {
     expect((await fetch(`${baseUrl}/api/v1/tools/backups`, { method: 'POST' })).status).toBe(401);
   });
 
-  it('creates, lists, downloads, prunes, and restores SQLite backups safely', async () => {
+  // SQLite only: backups are copies of the SQLite file (PostgreSQL/MySQL use their own dump tools).
+  itSqliteOnly('creates, lists, downloads, prunes, and restores SQLite backups safely', async () => {
     // Create Post A before backup
     const postARes = await fetch(`${baseUrl}/api/v1/content/post`, {
       method: 'POST',
@@ -165,7 +167,8 @@ describe('Feature 1: Automated Database Backup & Restoration', () => {
     expect(listBackupsBody.data.items.length).toBeLessThanOrEqual(2);
   });
 
-  it('rejects invalid filenames and corrupt backup files on restore/delete', async () => {
+  // SQLite only: restores a SQLite backup file.
+  itSqliteOnly('rejects invalid filenames and corrupt backup files on restore/delete', async () => {
     const badPathRes = await fetch(`${baseUrl}/api/v1/tools/backups/..%2Fevil.db/restore`, {
       method: 'POST',
       headers: { Cookie: adminCookie },
@@ -187,7 +190,8 @@ describe('Feature 1: Automated Database Backup & Restoration', () => {
     expect(delRes.status).toBe(200);
   });
 
-  it('supports CLI backup:create and backup:list', async () => {
+  // SQLite only: backup:create copies the SQLite file.
+  itSqliteOnly('supports CLI backup:create and backup:list', async () => {
     const outCreate = await runCli(['backup:create'], { baseDir: tempBaseDir, dbPath });
     expect(outCreate).toContain('Created backup mayo-backup-');
 

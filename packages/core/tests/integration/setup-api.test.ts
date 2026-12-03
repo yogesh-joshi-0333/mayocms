@@ -7,8 +7,8 @@ import pino from 'pino';
 import argon2 from 'argon2';
 import { eq } from 'drizzle-orm';
 import { createApp } from '../../src/server/app.js';
-import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
-import { roles, siteSettings, users } from '../../src/server/db/schema.js';
+import { closeDatabase, getDatabase, schemaFor } from '../../src/server/db/client.js';
+import { execAll, execGet } from '../../src/server/db/async-adapter.js';
 
 describe('TASK-104: Visual Setup Wizard REST API', () => {
   let server: Server;
@@ -16,8 +16,10 @@ describe('TASK-104: Visual Setup Wizard REST API', () => {
   let tempBaseDir: string;
   let prevBaseDir: string | undefined;
   let prevDbPath: string | undefined;
+  const prevPgFlag = process.env.MAYO_EXPERIMENTAL_POSTGRES;
 
   beforeAll(async () => {
+    delete process.env.MAYO_EXPERIMENTAL_POSTGRES; // these tests check the flag's default (off)
     prevBaseDir = process.env.MAYO_SITE_DIR;
     prevDbPath = process.env.DATABASE_PATH;
 
@@ -44,6 +46,7 @@ describe('TASK-104: Visual Setup Wizard REST API', () => {
       server.close((err) => (err ? reject(err) : resolve()));
     });
 
+    if (prevPgFlag !== undefined) process.env.MAYO_EXPERIMENTAL_POSTGRES = prevPgFlag;
     if (prevBaseDir === undefined) delete process.env.MAYO_SITE_DIR;
     else process.env.MAYO_SITE_DIR = prevBaseDir;
 
@@ -155,19 +158,16 @@ describe('TASK-104: Visual Setup Wizard REST API', () => {
 
     // Verify DB records
     const { db } = getDatabase();
-    const adminUser = db.select().from(users).where(eq(users.username, 'superadmin')).get();
+    const { users, roles, siteSettings } = schemaFor(db);
+    const adminUser = await execGet(db.select().from(users).where(eq(users.username, 'superadmin')));
     expect(adminUser).toBeDefined();
     expect(adminUser?.roleId).toBe('super-admin');
     expect(await argon2.verify(adminUser!.passwordHash, 'Password123')).toBe(true);
 
-    const allRoles = db.select().from(roles).all();
+    const allRoles = await execAll(db.select().from(roles));
     expect(allRoles.length).toBe(6);
 
-    const brandSetting = db
-      .select()
-      .from(siteSettings)
-      .where(eq(siteSettings.key, 'brand_name'))
-      .get();
+    const brandSetting = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'brand_name')));
     expect(brandSetting?.value).toBe('Acme Studio');
 
     // Verify subsequent POST /install returns 403 SETUP_LOCKED

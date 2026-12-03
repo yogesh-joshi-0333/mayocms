@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import Database from 'better-sqlite3';
+import { onSqlite, rawQuery, testDialect } from '../helpers/dialect.js';
 import { runCli } from '../../src/server/cli.js';
 import { closeDatabase } from '../../src/server/db/client.js';
 import { loadSiteRoutes } from '../../src/server/site-app.js';
@@ -68,22 +68,21 @@ describe('F9: make:controller / make:middleware / make:view / make:migration', (
       const out = await cli('make:migration', 'create_orders');
       const file = /Created (.+)$/.exec(out)![1]!;
       expect(file).toMatch(/[\\/]migrations[\\/]\d{14}_create_orders\.sql$/);
-      writeFileSync(file, 'CREATE TABLE orders (id INTEGER PRIMARY KEY, item TEXT NOT NULL);\n');
-      writeFileSync(join(baseDir, 'migrations', '99990101000000_seed.sql'), "INSERT INTO orders (item) VALUES ('mug');\n");
+      // Plain SQL that SQLite, PostgreSQL and MySQL all accept.
+      writeFileSync(file, 'CREATE TABLE orders (id INTEGER PRIMARY KEY, item VARCHAR(100) NOT NULL);\n');
+      writeFileSync(join(baseDir, 'migrations', '99990101000000_seed.sql'), "INSERT INTO orders (id, item) VALUES (1, 'mug');\n");
 
       expect(await cli('db:migrate')).toMatch(/Site migrations applied: \d{14}_create_orders\.sql, 99990101000000_seed\.sql/);
       expect(await cli('db:migrate')).not.toContain('Site migrations applied');
 
-      writeFileSync(join(baseDir, 'migrations', '99990102000000_bad.sql'), 'INSERT INTO orders (item) VALUES (1); THIS IS NOT SQL;\n');
+      writeFileSync(join(baseDir, 'migrations', '99990102000000_bad.sql'), "INSERT INTO orders (id, item) VALUES (2, 'cup'); THIS IS NOT SQL;\n");
       await expect(cli('db:migrate')).rejects.toThrow(/99990102000000_bad\.sql failed and was rolled back/);
+      expect(await rawQuery('SELECT item FROM orders')).toEqual([{ item: 'mug' }]);
+      expect(await rawQuery('SELECT name FROM mayo_site_migrations ORDER BY name')).toHaveLength(2);
+      expect(await rawQuery('SELECT 1 FROM users')).toBeDefined(); // core tables were migrated too
     } finally {
       closeDatabase();
     }
-    const db = new Database(dbPath, { readonly: true });
-    expect(db.prepare('SELECT item FROM orders').all()).toEqual([{ item: 'mug' }]);
-    expect((db.prepare('SELECT name FROM mayo_site_migrations ORDER BY name').all() as Array<{ name: string }>).length).toBe(2);
-    expect(db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name = 'users'").get()).toEqual({ n: 1 });
-    db.close();
     expect(existsSync(join(baseDir, 'migrations'))).toBe(true);
   });
 
@@ -93,7 +92,8 @@ describe('F9: make:controller / make:middleware / make:view / make:migration', (
     try {
       await expect(runCli(['db:switch'], { baseDir, dbPath })).rejects.toThrow(/Usage: mayo db:switch/);
       await expect(runCli(['db:switch', '--to', 'postgres'], { baseDir, dbPath })).rejects.toThrow(/--url/);
-      await expect(runCli(['db:switch', '--to', 'sqlite'], { baseDir, dbPath })).rejects.toThrow(/already uses sqlite/);
+      const sameEngine = onSqlite ? ['--to', 'sqlite'] : ['--to', testDialect, '--url', process.env.DATABASE_URL!];
+      await expect(runCli(['db:switch', ...sameEngine], { baseDir, dbPath })).rejects.toThrow(new RegExp(`already uses ${testDialect}`));
     } finally {
       closeDatabase();
     }

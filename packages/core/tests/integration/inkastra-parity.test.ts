@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -262,7 +262,8 @@ describe('Phase 9: Inkastra Full Parity Suite', () => {
     expect(delRes.status).toBe(200);
 
     expect(events).toContain(`save:${parentId}`);
-    expect(events).toContain(`del:${childJson.data.post.id}`);
+    // Hooks are fire-and-forget: earlier listeners (webhooks) may still be awaiting the database.
+    await vi.waitFor(() => expect(events).toContain(`del:${childJson.data.post.id}`));
   });
 
   it('scaffolds themes and plugins and resets user password via CLI', async () => {

@@ -1151,3 +1151,23 @@ PRs #22 and #24–#31 were merged overnight while the planned reviews were cut o
 - Plugin-provided actions and the "custom code → plugin skeleton" escape hatch; conditions other than signed-in/role; PUT/PATCH/DELETE routes; views still have no loops (list views are per-item).
 - Developer-route overlap check is segment-based (Express `*splat`/`{opt}` count as "matches anything").
 - `db:switch` does not copy `mayo_routes` (same as `mayo_models`).
+
+## 2026-12-03 — branch `feat/full-suite-dbs` (F11: full test suite on PostgreSQL, MySQL and MariaDB)
+
+### What was done
+- **Test harness:** `tests/setup/server-database.ts` (vitest `setupFiles`). With `DATABASE_CLIENT=postgres|mysql` and `DATABASE_URL`, every test file gets its own empty `fs_*` database next to `DATABASE_URL`'s, and every `createApp()` on a new site folder gets another one (a restart on the same folder keeps it); all are dropped after the file. On SQLite it does nothing. `tests/helpers/dialect.ts`: `testDialect`, `onSqlite`, `itSqliteOnly` / `describeSqliteOnly`, and `rawQuery()` (raw SQL on any engine). `model-builder` and `no-code-routes` now use the shared harness instead of creating their own database.
+- **Scripts/CI:** `npm run test:postgres` / `npm run test:mysql` (`scripts/test-db.mjs`, sets `DATABASE_CLIENT`, the experimental flags, defaults `DATABASE_URL` to the CI service). CI `postgres` and `mysql` jobs run the whole suite; new `mariadb` job (service `mariadb:11.4`, `mariadb://` URL). `ci:local` postgres/mysql steps run the whole suite.
+- **Product fixes (dialect bugs the suite found):**
+  - PostgreSQL: `post_custom_fields` has an `id` primary key there (not on SQLite/MySQL) and services never set it → every post save with custom fields was a 500. `pg-schema.ts` now generates it (`$defaultFn(randomUUID)`).
+  - PostgreSQL + MySQL/MariaDB: `wp_id` was never assigned on new users/posts/terms/media (the SQLite triggers of migration 0007 had no equivalent), so `/wp-json/wp/v2` returned 404 for new content and ids were not monotonic. New `pg-migrations/0003_wp_id_triggers.sql` (backfill + `BEFORE INSERT` trigger using `wp_id_sequences`, same rule as SQLite) and `mysql-migrations/0001_wp_id_auto_increment.sql` (backfill + `wp_id` `AUTO_INCREMENT`; no triggers because `CREATE TRIGGER` needs SUPER on MySQL with binary logging, checked on MySQL 8.0 with a non-root user). Lock file and journals updated.
+- **Tests made engine-neutral** (they used better-sqlite3 handles or sync Drizzle `.get()/.run()`): background-jobs, scheduler-job-chain, session-cleanup, register-enumeration, security-hardening, setup-api (also clears `MAYO_EXPERIMENTAL_POSTGRES` because it tests the default), make-generators (site migration SQL valid on all engines, same-engine `db:switch` check per engine), site-dir (SQLite file checks only on SQLite), inkastra-parity (waits for the fire-and-forget `deleted_post` hook; on server databases the webhook listener before it awaits the DB).
+- **Skipped on PostgreSQL/MySQL (SQLite-only, reason in the test):** db-backup-restore: 3 tests (backups are SQLite file copies); members-search-index: whole file, 2 tests (reads the FTS5 table directly).
+
+### Verified by
+- MariaDB 11.4.14 generic Linux tarball from archive.mariadb.org (sha256 checked against `sha256sums.txt`), datadir in the scratchpad, `mariadbd --no-defaults` on 127.0.0.1:33308.
+- RESULTS_PLACEHOLDER
+
+### Open
+- MySQL/MariaDB full suite takes ~8–12 minutes (each install runs the MySQL baseline DDL, which is slow); PostgreSQL ~3 minutes.
+- Backups/restore and the FTS5 index stay SQLite-only (no server-database backup service).
+- Explicit `wp_id` values (WXR import, db:switch) do not advance `wp_id_sequences` on SQLite/PostgreSQL (same as before on SQLite); MySQL's AUTO_INCREMENT does advance.

@@ -7,8 +7,8 @@ import pino from 'pino';
 import sharp from 'sharp';
 import { eq } from 'drizzle-orm';
 import { createApp } from '../../src/server/app.js';
-import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
-import { mediaAssets, posts } from '../../src/server/db/schema.js';
+import { closeDatabase, getDatabase, schemaFor } from '../../src/server/db/client.js';
+import { execGet, execRun } from '../../src/server/db/async-adapter.js';
 import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
 import { publicRouteCache } from '../../src/server/services/cache/route-cache.js';
 import {
@@ -129,7 +129,7 @@ describe('Feature 2: Background Job Infrastructure', () => {
     const meBody = (await meRes.json()) as { data: { user: { id: string } } };
 
     const mediaId = 'media-job-1';
-    db.insert(mediaAssets)
+    await execRun(db.insert(schemaFor(db).mediaAssets)
       .values({
         id: mediaId,
         fileName: relName,
@@ -141,8 +141,7 @@ describe('Feature 2: Background Job Infrastructure', () => {
         variantsJson: JSON.stringify({}),
         uploadedBy: meBody.data.user.id,
         createdAt: new Date().toISOString(),
-      })
-      .run();
+      }));
 
     await enqueueJob(db, { type: 'post:publish-due', payload: {} });
     await enqueueJob(db, { type: 'media:generate-variants', payload: { mediaId, uploadsDir } });
@@ -156,10 +155,11 @@ describe('Feature 2: Background Job Infrastructure', () => {
     // Two enqueued here plus the recurring publish job seeded by the install.
     expect(procBody.data.processed).toBe(3);
 
-    const postRow = db.select().from(posts).where(eq(posts.id, createdPost.data.post.id)).get();
+    const { posts, mediaAssets } = schemaFor(db);
+    const postRow = await execGet(db.select().from(posts).where(eq(posts.id, createdPost.data.post.id)));
     expect(postRow?.status).toBe('published');
 
-    const mediaRow = db.select().from(mediaAssets).where(eq(mediaAssets.id, mediaId)).get();
+    const mediaRow = await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, mediaId)));
     const variants = JSON.parse(mediaRow!.variantsJson) as { thumbnail?: string; medium?: string; large?: string };
     expect(variants.thumbnail).toBe('/uploads/test-async-thumb.webp');
     expect(existsSync(join(uploadsDir, 'test-async-thumb.webp'))).toBe(true);
@@ -228,7 +228,8 @@ describe('Feature 2: Background Job Infrastructure', () => {
     const processed = await drainJobQueue(db);
     expect(processed).toBeGreaterThanOrEqual(1);
 
-    const postRow = db.select().from(posts).where(eq(posts.id, created.data.post.id)).get();
+    const { posts } = schemaFor(db);
+    const postRow = await execGet(db.select().from(posts).where(eq(posts.id, created.data.post.id)));
     expect(postRow?.status).toBe('published');
 
     // Next recurring job should be queued as pending for the future

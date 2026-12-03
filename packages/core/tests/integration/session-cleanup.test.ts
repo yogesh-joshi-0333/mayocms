@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
+import { rawQuery } from '../helpers/dialect.js';
 import { createApp } from '../../src/server/app.js';
 import { closeDatabase } from '../../src/server/db/client.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
@@ -54,32 +55,32 @@ describe('expired sessions are removed', () => {
     rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
 
-  const expireAll = () => getDatabase(process.env.DATABASE_PATH!).sqlite.prepare("UPDATE sessions SET expires_at = '2000-01-01T00:00:00.000Z'").run();
-  const sessionCount = () => (getDatabase(process.env.DATABASE_PATH!).sqlite.prepare('SELECT COUNT(*) AS n FROM sessions').get() as { n: number }).n;
+  const expireAll = () => rawQuery("UPDATE sessions SET expires_at = '2000-01-01T00:00:00.000Z'");
+  const sessionCount = async () => Number((await rawQuery('SELECT COUNT(*) AS n FROM sessions'))[0]!.n);
 
   it('deletes an expired session the moment it is used', async () => {
     const token = decodeURIComponent(cookie.split('=')[1] ?? '');
-    expect(sessionCount()).toBeGreaterThan(0);
-    expireAll();
+    expect(await sessionCount()).toBeGreaterThan(0);
+    await expireAll();
     const { db } = getDatabase(process.env.DATABASE_PATH!);
     expect(await resolveSession(db, token)).toBeNull();
-    expect(sessionCount()).toBe(0);
+    expect(await sessionCount()).toBe(0);
   });
 
   it('periodic cleanup removes expired sessions nobody uses again', async () => {
     await send('POST', '/api/v1/auth/login', { email: 'admin', password: 'SuperSecret123!' });
-    expect(sessionCount()).toBe(1);
-    expireAll();
+    expect(await sessionCount()).toBe(1);
+    await expireAll();
     const { db } = getDatabase(process.env.DATABASE_PATH!);
     await cleanupExpiredSessions(db);
-    expect(sessionCount()).toBe(0);
+    expect(await sessionCount()).toBe(0);
 
     // The scheduler runs a first sweep straight away.
     await send('POST', '/api/v1/auth/login', { email: 'admin', password: 'SuperSecret123!' });
-    expireAll();
+    await expireAll();
     const stop = startSessionCleanup(60_000);
     await new Promise((r) => setTimeout(r, 100));
     stop();
-    expect(sessionCount()).toBe(0);
+    expect(await sessionCount()).toBe(0);
   });
 });
