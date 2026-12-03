@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -10,7 +11,11 @@ import { closeDatabase } from '../../src/server/db/client.js';
 import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
 import { publicRouteCache } from '../../src/server/services/cache/route-cache.js';
 import { getBackupsDir } from '../../src/server/services/db/backup-service.js';
-import { itSqliteOnly } from '../helpers/dialect.js';
+import { onSqlite } from '../helpers/dialect.js';
+
+// SQLite sites back up by copying the database file (*.db); PostgreSQL/MySQL sites get logical backups (*.json.gz).
+const EXT = onSqlite ? '.db' : '.json.gz';
+const extRe = onSqlite ? '\\.db$' : '\\.json\\.gz$';
 
 function extractCookie(setCookieHeader: string | null): string {
   if (!setCookieHeader) return '';
@@ -89,8 +94,7 @@ describe('Feature 1: Automated Database Backup & Restoration', () => {
     expect((await fetch(`${baseUrl}/api/v1/tools/backups`, { method: 'POST' })).status).toBe(401);
   });
 
-  // SQLite only: backups are copies of the SQLite file (PostgreSQL/MySQL use their own dump tools).
-  itSqliteOnly('creates, lists, downloads, prunes, and restores SQLite backups safely', async () => {
+  it('creates, lists, downloads, prunes, and restores backups safely', async () => {
     // Create Post A before backup
     const postARes = await fetch(`${baseUrl}/api/v1/content/post`, {
       method: 'POST',
@@ -110,7 +114,7 @@ describe('Feature 1: Automated Database Backup & Restoration', () => {
       data: { backup: { fileName: string; sizeBytes: number } };
     };
     const backupName = created.data.backup.fileName;
-    expect(backupName).toMatch(/^mayo-backup-.*\.db$/);
+    expect(backupName).toMatch(new RegExp(`^mayo-backup-.*${extRe}`));
     expect(created.data.backup.sizeBytes).toBeGreaterThan(0);
 
     // Download and verify SQLite magic header
@@ -119,7 +123,8 @@ describe('Feature 1: Automated Database Backup & Restoration', () => {
     });
     expect(dlRes.status).toBe(200);
     const dlBuf = Buffer.from(await dlRes.arrayBuffer());
-    expect(dlBuf.subarray(0, 15).toString('utf8')).toBe('SQLite format 3');
+    if (onSqlite) expect(dlBuf.subarray(0, 15).toString('utf8')).toBe('SQLite format 3');
+    else expect([...dlBuf.subarray(0, 2)]).toEqual([0x1f, 0x8b]); // gzip
 
     // Create Post B after backup
     const postBRes = await fetch(`${baseUrl}/api/v1/content/post`, {
@@ -139,7 +144,7 @@ describe('Feature 1: Automated Database Backup & Restoration', () => {
       data: { restoredFrom: string; safetyBackup: { fileName: string } | null };
     };
     expect(restoreBody.data.restoredFrom).toBe(backupName);
-    expect(restoreBody.data.safetyBackup?.fileName).toMatch(/^pre-restore-.*\.db$/);
+    expect(restoreBody.data.safetyBackup?.fileName).toMatch(new RegExp(`^pre-restore-.*${extRe}`));
 
     const listPostsRes = await fetch(`${baseUrl}/api/v1/content/post`, {
       headers: { Cookie: adminCookie },
@@ -167,8 +172,7 @@ describe('Feature 1: Automated Database Backup & Restoration', () => {
     expect(listBackupsBody.data.items.length).toBeLessThanOrEqual(2);
   });
 
-  // SQLite only: restores a SQLite backup file.
-  itSqliteOnly('rejects invalid filenames and corrupt backup files on restore/delete', async () => {
+  it('rejects invalid filenames and corrupt backup files on restore/delete', async () => {
     const badPathRes = await fetch(`${baseUrl}/api/v1/tools/backups/..%2Fevil.db/restore`, {
       method: 'POST',
       headers: { Cookie: adminCookie },
@@ -176,26 +180,38 @@ describe('Feature 1: Automated Database Backup & Restoration', () => {
     expect(badPathRes.status).toBe(400);
 
     const backupsDir = getBackupsDir(tempBaseDir);
-    writeFileSync(join(backupsDir, 'corrupt-test.db'), 'NOT_A_SQLITE_DB');
-    const corruptRes = await fetch(`${baseUrl}/api/v1/tools/backups/corrupt-test.db/restore`, {
-      method: 'POST',
-      headers: { Cookie: adminCookie },
-    });
-    expect(corruptRes.status).toBe(400);
+    for (const name of ['corrupt-test.db', 'corrupt-test.json.gz']) {
+      writeFileSync(join(backupsDir, name), 'NOT_A_BACKUP');
+      const corruptRes = await fetch(`${baseUrl}/api/v1/tools/backups/${name}/restore`, {
+        method: 'POST',
+        headers: { Cookie: adminCookie },
+      });
+      // (A .db file on PostgreSQL/MySQL is refused as the wrong engine, also 400.)
+      expect(corruptRes.status, name).toBe(400);
+    }
+    // gzip JSON whose data no longer matches the manifest checksum.
+    writeFileSync(
+      join(backupsDir, 'tampered.json.gz'),
+      gzipSync(JSON.stringify({ manifest: { format: 'mayo-logical-backup', formatVersion: 1, dialect: 'sqlite', schemaVersion: 1, createdAt: '', tables: {}, sha256: '0' }, data: { core: {}, runtime: {} } }))
+    );
+    const tampered = await fetch(`${baseUrl}/api/v1/tools/backups/tampered.json.gz/restore`, { method: 'POST', headers: { Cookie: adminCookie } });
+    expect(tampered.status).toBe(400);
+    expect(((await tampered.json()) as { error: { message: string } }).error.message).toMatch(/checksum/);
 
-    const delRes = await fetch(`${baseUrl}/api/v1/tools/backups/corrupt-test.db`, {
+    const delRes = await fetch(`${baseUrl}/api/v1/tools/backups/corrupt-test${EXT}`, {
       method: 'DELETE',
       headers: { Cookie: adminCookie },
     });
     expect(delRes.status).toBe(200);
   });
 
-  // SQLite only: backup:create copies the SQLite file.
-  itSqliteOnly('supports CLI backup:create and backup:list', async () => {
-    const outCreate = await runCli(['backup:create'], { baseDir: tempBaseDir, dbPath });
-    expect(outCreate).toContain('Created backup mayo-backup-');
+  it('supports CLI backup, backup:list and backup:restore', async () => {
+    const outCreate = await runCli(['backup'], { baseDir: tempBaseDir, dbPath });
+    expect(outCreate).toMatch(new RegExp(`Created backup mayo-backup-\\S*${extRe.replace('$', '')}`));
+    const name = /Created backup (\S+)/.exec(outCreate)![1]!;
 
     const outList = await runCli(['backup:list'], { baseDir: tempBaseDir, dbPath });
-    expect(outList).toContain('mayo-backup-');
+    expect(outList).toContain(name);
+    expect(await runCli(['backup:restore', name], { baseDir: tempBaseDir, dbPath })).toBe(`Restored database from ${name}`);
   });
 });

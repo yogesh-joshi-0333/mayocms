@@ -27,7 +27,7 @@ import { MediaError, processAndStoreMedia } from '../services/media/media-servic
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
 import { getSiteDir } from '../config/paths.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
-import { canAccessModel, getModel, getRecord, listRecords, WP_RESERVED_SLUGS, type ModelDefinition, type ModelRecord } from '../services/schema/model-service.js';
+import { canAccessModel, getModel, getRecord, listRecords, publishedOnlyFor, WP_RESERVED_SLUGS, type ModelDefinition, type ModelRecord } from '../services/schema/model-service.js';
 import { SchemaError } from '../services/schema/schema-service.js';
 
 function getDbPath(): string {
@@ -1071,6 +1071,7 @@ export function wpJsonRouter(): Router {
         limit: perPage,
         search: typeof req.query.search === 'string' ? req.query.search : undefined,
         sort: req.query.order === 'asc' ? 'created_at' : '-created_at',
+        publishedOnly: publishedOnlyFor(model, req.userSession?.user),
       });
       res.setHeader('X-WP-Total', String(result.total));
       res.setHeader('X-WP-TotalPages', String(Math.ceil(result.total / perPage)));
@@ -1084,7 +1085,7 @@ export function wpJsonRouter(): Router {
     optionalAuth(),
     anonLimit,
     modelRoute(async (req, res, model) => {
-      const record = await getRecord(getDatabase(), model.slug, String(req.params.id));
+      const record = await getRecord(getDatabase(), model.slug, String(req.params.id), { publishedOnly: publishedOnlyFor(model, req.userSession?.user) });
       if (!record) {
         wpError(res, 404, 'rest_post_invalid_id', 'Invalid record ID.');
         return;

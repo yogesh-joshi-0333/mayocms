@@ -6,12 +6,20 @@
  */
 
 import { count } from 'drizzle-orm';
-import { createDatabase, createServerDatabase, schemaFor, TABLE_KEYS, type DatabaseConnection, type ServerDialect } from '../../db/client.js';
+import {
+  createDatabase,
+  createServerDatabase,
+  schemaFor,
+  TABLE_KEYS,
+  type DatabaseConnection,
+  type DatabaseDialect,
+  type ServerDialect,
+} from '../../db/client.js';
 import { runDialectMigrations } from '../../db/migrate.js';
 import { execAll, execRun } from '../../db/async-adapter.js';
 import { ensureFtsIndex } from '../content/search-service.js';
 import { ensureRoutesTable } from '../routes/no-code-routes.js';
-import { dialectDdl, joinTableName, listModels, planModelChange, sqlFor, tableName, type ModelDefinition } from '../schema/model-service.js';
+import { dialectDdl, hasColumn, joinTableName, listModels, planModelChange, sqlFor, tableName, type ModelDefinition, type Sql } from '../schema/model-service.js';
 
 export type SwitchTarget = { client: 'sqlite'; path: string } | { client: ServerDialect; url: string };
 
@@ -90,29 +98,49 @@ export async function switchDatabase(
 
 const isRelation = (f: ModelDefinition['fields'][number]) => f.type === 'belongsTo' || f.type === 'manyToMany';
 
-/**
- * Copies the tables Mayo creates at runtime rather than through migrations: Model Builder
- * (`mayo_models`, `mayo_model_changes`, every `m_<slug>` table and join table) and no-code
- * routes (`mayo_routes`). Model tables are created on the target through the target dialect's
- * model DDL: first without relation fields, then the rows, then the relation columns and join
- * tables are added and filled, so foreign keys between models (even circular ones) never block the copy.
- */
 async function copyRuntimeTables(source: DatabaseConnection, dest: DatabaseConnection): Promise<Record<string, number>> {
   const models = await listModels(source); // also creates the bookkeeping tables when missing
   await ensureRoutesTable(source);
-  await listModels(dest);
   await ensureRoutesTable(dest);
-  const src = sqlFor(source);
-  const dst = sqlFor(dest);
-  const { quote, bool } = dialectDdl(dest.dialect);
   const srcQuote = dialectDdl(source.dialect).quote;
-  const tablesOf = (m: ModelDefinition) => [...m.fields.filter((f) => f.type === 'manyToMany').map((f) => joinTableName(m.slug, f.name)), tableName(m.slug)];
+  const src = sqlFor(source);
+  return writeRuntimeTables({ models, rows: (table) => src.all(`SELECT * FROM ${srcQuote(table)}`) }, sqlFor(dest), dest.dialect, await listModels(dest));
+}
+
+/** Rows of the runtime tables, from a live database or a logical backup. */
+export interface RuntimeTablesSource {
+  /** The definitions stored in the source's `mayo_models`. */
+  models: ModelDefinition[];
+  rows(table: string): Promise<Array<Record<string, unknown>>>;
+}
+
+/** Runtime tables in the order they are written (also the tables a logical backup holds besides the core ones). */
+export const BOOKKEEPING_TABLES = ['mayo_models', 'mayo_model_changes', 'mayo_routes'];
+export const modelTablesOf = (m: ModelDefinition) => [...m.fields.filter((f) => f.type === 'manyToMany').map((f) => joinTableName(m.slug, f.name)), tableName(m.slug)];
+
+/**
+ * Replaces the tables Mayo creates at runtime rather than through migrations: Model Builder
+ * (`mayo_models`, `mayo_model_changes`, every `m_<slug>` table and join table) and no-code
+ * routes (`mayo_routes`). The target's model tables (`destModels`) are dropped; the source's are
+ * created through the target dialect's model DDL: first without relation fields, then the rows,
+ * then the relation columns and join tables are added and filled, so foreign keys between models
+ * (even circular ones) never block the copy. Used by db:switch and by logical backup restore.
+ */
+export async function writeRuntimeTables(
+  source: RuntimeTablesSource,
+  dst: Sql,
+  dialect: DatabaseDialect,
+  destModels: ModelDefinition[]
+): Promise<Record<string, number>> {
+  const { models } = source;
+  const { quote, bool } = dialectDdl(dialect);
 
   // --force: drop the target's own model tables. Retried because foreign keys between them fix no drop order.
-  let left = (await listModels(dest)).flatMap(tablesOf);
+  // PostgreSQL: CASCADE drops the foreign keys of other model tables (a failed statement would end a restore's transaction).
+  let left = destModels.flatMap(modelTablesOf);
   for (let pass = 0; left.length > 0 && pass < 10; pass++) {
     const failed: string[] = [];
-    for (const t of left) await dst.run(`DROP TABLE IF EXISTS ${quote(t)}`).catch(() => failed.push(t));
+    for (const t of left) await dst.run(`DROP TABLE IF EXISTS ${quote(t)}${dialect === 'postgres' ? ' CASCADE' : ''}`).catch(() => failed.push(t));
     left = failed;
   }
   if (left.length > 0) throw new Error(`Could not remove the target's old model tables: ${left.join(', ')}`);
@@ -126,7 +154,7 @@ async function copyRuntimeTables(source: DatabaseConnection, dest: DatabaseConne
   };
   const copyAll = async (table: string) => {
     await dst.run(`DELETE FROM ${quote(table)}`);
-    const rows = await src.all(`SELECT * FROM ${srcQuote(table)}`);
+    const rows = await source.rows(table);
     for (const row of rows) {
       const cols = Object.keys(row);
       await dst.run(`INSERT INTO ${quote(table)} (${cols.map(quote).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, Object.values(row));
@@ -134,23 +162,25 @@ async function copyRuntimeTables(source: DatabaseConnection, dest: DatabaseConne
     await verify(table, rows.length);
   };
 
-  for (const table of ['mayo_models', 'mayo_model_changes', 'mayo_routes']) await copyAll(table);
+  for (const table of BOOKKEEPING_TABLES) await copyAll(table);
 
   const bare = (m: ModelDefinition): ModelDefinition => ({ ...m, fields: m.fields.filter((f) => !isRelation(f)) });
-  for (const m of models) for (const statement of planModelChange(null, bare(m), dest.dialect).statements) await dst.run(statement);
+  for (const m of models) for (const statement of planModelChange(null, bare(m), dialect).statements) await dst.run(statement);
 
   // shortcut: one INSERT/UPDATE per row; fine for typical model sizes, batch it if sites grow to millions of rows.
   const rowsBySlug = new Map<string, Array<Record<string, unknown>>>();
   for (const m of models) {
-    const rows = await src.all(`SELECT * FROM ${srcQuote(tableName(m.slug))}`);
+    const rows = await source.rows(tableName(m.slug));
     rowsBySlug.set(m.slug, rows);
-    const scalar = bare(m).fields;
-    const cols = ['id', 'created_at', 'updated_at', ...scalar.map((f) => f.name)];
+    const scalar = bare(m).fields.filter(hasColumn);
+    const status = m.publishable ? ['status'] : [];
+    const cols = ['id', 'created_at', 'updated_at', ...status, ...scalar.map((f) => f.name)];
     for (const row of rows) {
       const values = [
         row.id,
         row.created_at,
         row.updated_at,
+        ...status.map((c) => row[c]),
         ...scalar.map((f) => {
           const v = row[f.name];
           // Booleans come back as 0/1, true/false or 't' depending on the source engine.
@@ -161,7 +191,7 @@ async function copyRuntimeTables(source: DatabaseConnection, dest: DatabaseConne
     }
   }
 
-  for (const m of models) for (const statement of planModelChange(bare(m), m, dest.dialect).statements) await dst.run(statement);
+  for (const m of models) for (const statement of planModelChange(bare(m), m, dialect).statements) await dst.run(statement);
 
   for (const m of models) {
     const belongsTo = m.fields.filter((f) => f.type === 'belongsTo');
@@ -175,7 +205,7 @@ async function copyRuntimeTables(source: DatabaseConnection, dest: DatabaseConne
     }
     for (const f of m.fields.filter((x) => x.type === 'manyToMany')) {
       const join = joinTableName(m.slug, f.name);
-      const links = await src.all(`SELECT source_id, target_id FROM ${srcQuote(join)}`);
+      const links = await source.rows(join);
       for (const l of links) await dst.run(`INSERT INTO ${quote(join)} (source_id, target_id) VALUES (?, ?)`, [l.source_id, l.target_id]);
       await verify(join, links.length);
     }

@@ -23,6 +23,7 @@ import { pluginEngine } from './services/plugins/plugin-engine.js';
 import { renderSlot, type SlotPostInput } from './services/plugins/site-slots.js';
 import {
   canAccessModel,
+  publishedOnlyFor,
   getModel,
   getRecord,
   listRecords,
@@ -184,17 +185,19 @@ export interface GetModelRecordsQuery extends ListRecordsQuery {
 export async function getModelRecords(model: string, opts: GetModelRecordsQuery = {}): Promise<ModelRecord[]> {
   const connection = getDatabase(process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db'));
   const def = await getModel(connection, model);
-  if (!def || !canAccessModel(def, await viewerUser(opts.viewer), 'read')) return [];
+  const user = await viewerUser(opts.viewer);
+  if (!def || !canAccessModel(def, user, 'read')) return [];
   const { viewer: _viewer, ...query } = opts;
-  return (await listRecords(connection, def.slug, query)).items;
+  return (await listRecords(connection, def.slug, { ...query, publishedOnly: publishedOnlyFor(def, user) })).items;
 }
 
 /** One record by id or by its slug field; null when missing or not readable by the viewer. */
 export async function getModelRecord(model: string, idOrSlug: string, viewer?: ThemeViewer): Promise<ModelRecord | null> {
   const connection = getDatabase(process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db'));
   const def = await getModel(connection, model);
-  if (!def || !canAccessModel(def, await viewerUser(viewer), 'read')) return null;
-  return getRecord(connection, def.slug, idOrSlug, { withRelated: true });
+  const user = await viewerUser(viewer);
+  if (!def || !canAccessModel(def, user, 'read')) return null;
+  return getRecord(connection, def.slug, idOrSlug, { withRelated: true, publishedOnly: publishedOnlyFor(def, user) });
 }
 
 export async function getComments(postId: string): Promise<ThemeComment[]> {

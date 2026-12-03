@@ -2,12 +2,13 @@
  * @module services/schema/model-ddl.ts
  * @description Model Builder definitions, identifier rules and DDL generation (pure functions, no I/O).
  * Identifiers in generated SQL come only from names that passed `IDENTIFIER_RE` and the reserved-word
- * list; values are never written into DDL.
+ * list; record values are never written into DDL (only the constant 'draft'/'published' of the status column).
  */
 
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { DatabaseDialect } from '../../db/client.js';
+import { compileComputedFields, EXPRESSION_MAX_LENGTH, ExpressionError, type ExprType } from './model-expression.js';
 
 export const MODEL_FIELD_TYPES = [
   'text',
@@ -24,6 +25,7 @@ export const MODEL_FIELD_TYPES = [
   'url',
   'belongsTo',
   'manyToMany',
+  'computed',
 ] as const;
 export type ModelFieldType = (typeof MODEL_FIELD_TYPES)[number];
 
@@ -41,6 +43,8 @@ export interface ModelField {
   options?: string[];
   /** Target model slug of a relation. */
   target?: string;
+  /** Computed fields: the expression (model-expression.ts), evaluated on read, never stored. */
+  expression?: string;
 }
 
 export interface ModelDefinition {
@@ -48,6 +52,8 @@ export interface ModelDefinition {
   label: string;
   /** Anyone may read records through the REST and theme APIs (no permission needed). */
   publicRead: boolean;
+  /** Records have a built-in `status` column (draft | published); public reads see published ones only. */
+  publishable?: boolean;
   fields: ModelField[];
   /** Set for models defined in the site's `models/` folder (code-owned, read-only in the admin): the file's path relative to the site folder. */
   file?: string;
@@ -96,10 +102,18 @@ const FieldInputSchema = z
     pattern: z.string().min(1).max(200).optional(),
     options: z.array(z.string().trim().min(1).max(100)).min(1).max(100).optional(),
     target: identifier.optional(),
+    expression: z.string().max(EXPRESSION_MAX_LENGTH, `Expressions are at most ${EXPRESSION_MAX_LENGTH} characters.`).optional(),
   })
   .strict()
   .superRefine((f, ctx) => {
     const issue = (message: string) => ctx.addIssue({ code: 'custom', message, path: [f.name] });
+    if (f.type === 'computed') {
+      if (!f.expression?.trim()) issue(`Computed field "${f.name}" needs an expression.`);
+      const extra = (['required', 'unique', 'min', 'max', 'pattern', 'options', 'target'] as const).filter((k) => f[k] !== undefined && f[k] !== false);
+      if (extra.length > 0) issue(`Computed field "${f.name}" cannot have ${extra.join(', ')}.`);
+      return;
+    }
+    if (f.expression !== undefined) issue(`Only computed fields have an expression ("${f.name}").`);
     if (f.type === 'select' && !f.options?.length) issue(`Field "${f.name}" needs options.`);
     if ((f.type === 'belongsTo' || f.type === 'manyToMany') && !f.target) issue(`Relation "${f.name}" needs a target model.`);
     if (f.unique && NO_UNIQUE.has(f.type)) issue(`Field "${f.name}" (${f.type}) cannot be unique.`);
@@ -119,16 +133,34 @@ export const ModelInputSchema = z
     slug: identifier,
     label: z.string().trim().min(1).max(80),
     publicRead: z.boolean().default(false),
+    publishable: z.boolean().optional(),
     fields: z.array(FieldInputSchema).max(100),
   })
   .strict()
   .superRefine((m, ctx) => {
+    if (m.publishable && m.fields.some((f) => f.name === 'status')) {
+      ctx.addIssue({ code: 'custom', message: 'Publishable models have a built-in "status" field; rename your "status" field.', path: ['fields'] });
+    }
+    try {
+      compileComputedFields(m.fields, builtinExprTypes(m));
+    } catch (err) {
+      if (!(err instanceof ExpressionError)) throw err;
+      ctx.addIssue({ code: 'custom', message: err.message, path: ['fields'] });
+    }
     const names = m.fields.map((f) => f.name);
     if (new Set(names).size !== names.length) ctx.addIssue({ code: 'custom', message: 'Field names must be unique.', path: ['fields'] });
     const ids = m.fields.flatMap((f) => (f.id ? [f.id] : []));
     if (new Set(ids).size !== ids.length) ctx.addIssue({ code: 'custom', message: 'Field ids must be unique.', path: ['fields'] });
   });
 export type ModelInput = z.input<typeof ModelInputSchema>;
+
+/** Built-in columns computed fields may read. */
+export function builtinExprTypes(m: { publishable?: boolean }): Record<string, ExprType> {
+  return { id: 'string', created_at: 'string', updated_at: 'string', ...(m.publishable ? { status: 'string' as const } : {}) };
+}
+
+/** Fields that have a column in the model's own table. */
+export const hasColumn = (f: ModelField) => f.type !== 'manyToMany' && f.type !== 'computed';
 
 /** Typed helper for `models/<name>.ts`: `export default defineModel({ slug: 'product', label: 'Products', fields: [...] })`. */
 export function defineModel(model: ModelInput): ModelInput {
@@ -203,6 +235,12 @@ export function dialectDdl(dialect: DatabaseDialect) {
         dropIndex: (table: string, index: string) => `DROP INDEX ${quote(index)} ON ${quote(table)}`,
       };
   }
+}
+
+/** The built-in status column of publishable models. */
+function statusColumn(dialect: DatabaseDialect): string {
+  const d = dialectDdl(dialect);
+  return `${d.quote('status')} ${d.types.key} NOT NULL DEFAULT 'draft'`;
 }
 
 /** Column type of a field: indexed ones (relations, unique) need a key type on MySQL. */
@@ -289,12 +327,13 @@ export function planModelChange(prev: ModelDefinition | null, next: ModelDefinit
   const destructive: DestructiveChange[] = [];
 
   if (!prev && next) {
-    const scalar = next.fields.filter((f) => f.type !== 'manyToMany');
+    const scalar = next.fields.filter(hasColumn);
     statements.push(
       `CREATE TABLE ${d.quote(tableName(next.slug))} (${[
         `${d.quote('id')} ${d.types.key} PRIMARY KEY`,
         `${d.quote('created_at')} ${d.types.text} NOT NULL`,
         `${d.quote('updated_at')} ${d.types.text} NOT NULL`,
+        ...(next.publishable ? [statusColumn(dialect)] : []),
         ...scalar.map((f) => columnDef(f, dialect)),
         ...(dialect === 'mysql' ? scalar.filter((f) => f.type === 'belongsTo').map((f) => mysqlForeignKey(next.slug, f)) : []),
       ].join(', ')})${d.tableOptions}`
@@ -354,8 +393,12 @@ export function planModelChange(prev: ModelDefinition | null, next: ModelDefinit
   const table = d.quote(tableName(next.slug));
 
   // 3. Removed fields. Impact entries name the tables as they are before the change (counted first).
+  if (prev.publishable && !next.publishable) {
+    statements.push(`ALTER TABLE ${table} DROP COLUMN ${d.quote('status')}`);
+    destructive.push({ kind: 'removeField', description: 'Remove the draft/published status (not publishable any more)', table: tableName(prev.slug), column: 'status' });
+  }
   for (const f of prev.fields) {
-    if (nextById.has(f.id)) continue;
+    if (nextById.has(f.id) || f.type === 'computed') continue;
     if (f.type === 'manyToMany') {
       statements.push(`DROP TABLE ${d.quote(joinTableName(prev.slug, f.name))}`);
       destructive.push({ kind: 'removeField', description: `Remove field "${f.name}"`, table: tableName(prev.slug), joinTable: joinTableName(prev.slug, f.name) });
@@ -370,7 +413,7 @@ export function planModelChange(prev: ModelDefinition | null, next: ModelDefinit
   // 4. Renamed fields.
   for (const f of prev.fields) {
     const n = nextById.get(f.id);
-    if (!n || n.name === f.name) continue;
+    if (!n || n.name === f.name || f.type === 'computed') continue;
     if (f.type === 'manyToMany') {
       statements.push(...d.renameTable(joinTableName(next.slug, f.name), joinTableName(next.slug, n.name)));
     } else {
@@ -384,9 +427,12 @@ export function planModelChange(prev: ModelDefinition | null, next: ModelDefinit
     });
   }
 
-  // 5. Added fields.
+  // 5. Added fields. Records that existed before a model became publishable stay visible (published).
+  if (next.publishable && !prev.publishable) {
+    statements.push(`ALTER TABLE ${table} ADD COLUMN ${statusColumn(dialect)}`, `UPDATE ${table} SET ${d.quote('status')} = 'published'`);
+  }
   for (const n of next.fields) {
-    if (prevById.has(n.id)) continue;
+    if (prevById.has(n.id) || n.type === 'computed') continue;
     if (n.type === 'manyToMany') statements.push(createJoinTable(next.slug, n, dialect));
     else if (dialect === 'mysql' && n.type === 'belongsTo') statements.push(`ALTER TABLE ${table} ADD COLUMN ${columnDef(n, dialect)}, ADD ${mysqlForeignKey(next.slug, n)}`);
     else statements.push(`ALTER TABLE ${table} ADD COLUMN ${columnDef(n, dialect)}`);

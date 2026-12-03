@@ -80,6 +80,7 @@ function RecordList({ model, settings, onNavigate, base }: { model: AccessibleMo
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const columns = model.fields.filter((f) => !['richtext', 'json', 'manyToMany'].includes(f.type)).slice(0, 4);
+  if (model.publishable) columns.push(STATUS_FIELD);
   const filterable = model.fields.filter((f) => f.type === 'select' || f.type === 'boolean');
 
   const load = useCallback(async () => {
@@ -219,6 +220,8 @@ function RecordList({ model, settings, onNavigate, base }: { model: AccessibleMo
   );
 }
 
+const STATUS_FIELD: ModelField = { id: 'status', name: 'status', label: 'Status', type: 'select', options: ['draft', 'published'] };
+
 function toInput(f: ModelField, v: unknown): unknown {
   if (v === null || v === undefined) return f.type === 'manyToMany' ? [] : f.type === 'boolean' ? false : '';
   if (f.type === 'json') return JSON.stringify(v, null, 2);
@@ -227,7 +230,9 @@ function toInput(f: ModelField, v: unknown): unknown {
 }
 
 function RecordForm({ model, settings, recordId, onDone }: { model: AccessibleModel; settings: SiteBrandingSettings; recordId: string | null; onDone: () => void }) {
-  const [values, setValues] = useState<Record<string, unknown>>(() => Object.fromEntries(model.fields.map((f) => [f.name, toInput(f, null)])));
+  // The status select is a field of the form; computed fields are shown read only and never sent.
+  const fields = model.publishable ? [STATUS_FIELD, ...model.fields] : model.fields;
+  const [values, setValues] = useState<Record<string, unknown>>(() => Object.fromEntries(fields.map((f) => [f.name, f === STATUS_FIELD ? 'draft' : toInput(f, null)])));
   const [loading, setLoading] = useState(recordId !== null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -240,7 +245,7 @@ function RecordForm({ model, settings, recordId, onDone }: { model: AccessibleMo
     void call('GET', `/api/v1/models/${model.slug}/${recordId}`).then(({ ok, json }) => {
       if (ok) {
         const rec = json.data as Rec;
-        setValues(Object.fromEntries(model.fields.map((f) => [f.name, toInput(f, rec[f.name])])));
+        setValues(Object.fromEntries(fields.map((f) => [f.name, toInput(f, rec[f.name])])));
       } else setError(json.error?.message ?? 'Record not found.');
       setLoading(false);
     });
@@ -252,8 +257,9 @@ function RecordForm({ model, settings, recordId, onDone }: { model: AccessibleMo
     e.preventDefault();
     const body: Record<string, unknown> = {};
     const issues: Record<string, string> = {};
-    for (const f of model.fields) {
+    for (const f of fields) {
       const v = values[f.name];
+      if (f.type === 'computed' || (f === STATUS_FIELD && !model.can.publish)) continue;
       if (f.type === 'number') body[f.name] = v === '' ? null : Number(v);
       else if (f.type === 'datetime') body[f.name] = v ? new Date(String(v)).toISOString() : null;
       else if (f.type === 'json') {
@@ -281,7 +287,12 @@ function RecordForm({ model, settings, recordId, onDone }: { model: AccessibleMo
     const v = values[f.name];
     const describedBy = fieldErrors[f.name] ? `${id}-error` : undefined;
     const common = { id, 'aria-invalid': Boolean(fieldErrors[f.name]), 'aria-describedby': describedBy };
+    if (f === STATUS_FIELD && !model.can.publish) {
+      return <input {...common} readOnly value={String(v)} className={`${inputCls} opacity-70`} />;
+    }
     switch (f.type) {
+      case 'computed':
+        return <input {...common} readOnly value={v === null || v === undefined ? '' : String(v)} className={`${inputCls} opacity-70`} />;
       case 'boolean':
         return <input {...common} type="checkbox" checked={Boolean(v)} onChange={(e) => set(f.name, e.target.checked)} />;
       case 'richtext':
@@ -359,10 +370,12 @@ function RecordForm({ model, settings, recordId, onDone }: { model: AccessibleMo
         <p className="text-sm text-slate-400">Loading...</p>
       ) : (
         <form onSubmit={(e) => void submit(e)} className="rounded-3xl glass p-6 space-y-4">
-          {model.fields.map((f) => (
+          {fields.map((f) => (
             <div key={f.name} className={f.type === 'boolean' ? 'flex items-center gap-2' : ''}>
               <label htmlFor={`record-${f.name}`} className={`block text-sm font-medium text-slate-200 ${f.type === 'boolean' ? 'order-2' : 'mb-1'}`}>
                 {f.label}
+                {f.type === 'computed' && ' (computed)'}
+                {f === STATUS_FIELD && !model.can.publish && ' (needs the publish permission to change)'}
                 {f.required && <span aria-hidden="true"> *</span>}
               </label>
               {control(f)}

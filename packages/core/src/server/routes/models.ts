@@ -20,6 +20,7 @@ import {
   listModels,
   listRecords,
   modelPermission,
+  publishedOnlyFor,
   RESERVED_QUERY,
   updateRecord,
   type ModelAction,
@@ -94,6 +95,7 @@ export function modelsRouter(): Router {
               create: canAccessModel(m, user, 'create'),
               update: canAccessModel(m, user, 'update'),
               delete: canAccessModel(m, user, 'delete'),
+              publish: canAccessModel(m, user, 'publish'),
             },
           })),
         },
@@ -118,6 +120,7 @@ export function modelsRouter(): Router {
         search: str(req.query.search),
         sort: str(req.query.sort),
         filters,
+        publishedOnly: publishedOnlyFor(model, req.userSession?.user),
       });
       res.json({
         success: true,
@@ -135,7 +138,10 @@ export function modelsRouter(): Router {
     handle(async (req, res) => {
       const model = await authorize(req, res, 'read');
       if (!model) return;
-      const record = await getRecord(getDatabase(), model.slug, String(req.params.id), { withRelated: req.query.include === 'related' });
+      const record = await getRecord(getDatabase(), model.slug, String(req.params.id), {
+        withRelated: req.query.include === 'related',
+        publishedOnly: publishedOnlyFor(model, req.userSession?.user),
+      });
       if (!record) {
         res.status(404).json({ success: false, error: { code: 'RECORD_NOT_FOUND', message: 'Record not found.', httpStatus: 404 }, meta: meta() });
         return;
@@ -149,14 +155,17 @@ export function modelsRouter(): Router {
     handle(async (req, res) => {
       const model = await authorize(req, res, 'create');
       if (!model) return;
-      res.status(201).json({ success: true, data: await createRecord(getDatabase(), model.slug, req.body), meta: meta() });
+      const canPublish = canAccessModel(model, req.userSession?.user, 'publish');
+      res.status(201).json({ success: true, data: await createRecord(getDatabase(), model.slug, req.body, { canPublish }), meta: meta() });
     })
   );
 
   const update = handle(async (req, res) => {
     const model = await authorize(req, res, 'update');
     if (!model) return;
-    const record = await updateRecord(getDatabase(), model.slug, String(req.params.id), req.body);
+    const record = await updateRecord(getDatabase(), model.slug, String(req.params.id), req.body, {
+      canPublish: canAccessModel(model, req.userSession?.user, 'publish'),
+    });
     if (!record) {
       res.status(404).json({ success: false, error: { code: 'RECORD_NOT_FOUND', message: 'Record not found.', httpStatus: 404 }, meta: meta() });
       return;

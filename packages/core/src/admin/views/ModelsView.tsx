@@ -18,6 +18,7 @@ interface Draft {
   slug: string;
   label: string;
   publicRead: boolean;
+  publishable: boolean;
   fields: DraftField[];
 }
 interface Impact {
@@ -107,9 +108,13 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
       slug: draft.slug.trim(),
       label: draft.label.trim(),
       publicRead: draft.publicRead,
+      ...(draft.publishable ? { publishable: true } : {}),
       fields: draft.fields.map(({ optionsText, ...f }) => {
         const out: Record<string, unknown> = { ...f };
-        for (const key of ['min', 'max', 'pattern', 'target'] as const) if (out[key] === '' || out[key] === undefined) delete out[key];
+        for (const key of ['min', 'max', 'pattern', 'target', 'expression'] as const) if (out[key] === '' || out[key] === undefined) delete out[key];
+        if (f.type === 'computed') {
+          for (const key of ['min', 'max', 'pattern', 'required', 'unique'] as const) delete out[key];
+        } else delete out.expression;
         if (f.type === 'select') out.options = (optionsText ?? '').split(',').map((o) => o.trim()).filter(Boolean);
         else delete out.options;
         if (f.type !== 'belongsTo' && f.type !== 'manyToMany') delete out.target;
@@ -140,8 +145,8 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
   const edit = (m: ModelDefinition | null) =>
     setDraft(
       m
-        ? { originalSlug: m.slug, slug: m.slug, label: m.label, publicRead: m.publicRead, fields: m.fields.map((f) => ({ ...f, optionsText: f.options?.join(', ') })) }
-        : { originalSlug: null, slug: '', label: '', publicRead: false, fields: [{ name: 'name', label: 'Name', type: 'text', required: true }] }
+        ? { originalSlug: m.slug, slug: m.slug, label: m.label, publicRead: m.publicRead, publishable: Boolean(m.publishable), fields: m.fields.map((f) => ({ ...f, optionsText: f.options?.join(', ') })) }
+        : { originalSlug: null, slug: '', label: '', publicRead: false, publishable: false, fields: [{ name: 'name', label: 'Name', type: 'text', required: true }] }
     );
 
   const setField = (i: number, patch: Partial<DraftField>) =>
@@ -189,6 +194,7 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
                   </p>
                   <p className="text-xs text-slate-400">
                     {m.fields.length} fields · {m.recordCount} records · {m.publicRead ? 'public read' : 'private'}
+                    {m.publishable ? ' · draft/published' : ''}
                   </p>
                   {m.file && (
                     <p className="text-xs text-amber-300">
@@ -240,6 +246,10 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
               <input type="checkbox" checked={draft.publicRead} onChange={(e) => setDraft({ ...draft, publicRead: e.target.checked })} />
               Anyone can read records (public)
             </label>
+            <label className="flex items-center gap-2 text-sm text-slate-200 sm:col-span-3">
+              <input type="checkbox" checked={draft.publishable} onChange={(e) => setDraft({ ...draft, publishable: e.target.checked })} />
+              Publishable: records are drafts until someone with the publish permission publishes them
+            </label>
           </div>
 
           <fieldset className="space-y-3">
@@ -285,6 +295,20 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
                         ))}
                       </select>
                     </div>
+                  ) : f.type === 'computed' ? (
+                    <div className="sm:col-span-2">
+                      <label htmlFor={`${id}-expression`} className="block text-xs text-slate-300 mb-1">Expression</label>
+                      <input
+                        id={`${id}-expression`}
+                        required
+                        maxLength={500}
+                        value={f.expression ?? ''}
+                        onChange={(e) => setField(i, { expression: e.target.value })}
+                        placeholder="round(price * 1.2, 2)"
+                        aria-describedby="expression-help"
+                        className={`${inputCls} font-mono`}
+                      />
+                    </div>
                   ) : TEXT_TYPES.includes(f.type) || f.type === 'number' || f.type === 'decimal' ? (
                     <>
                       <div>
@@ -300,12 +324,16 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
                     <div className="hidden sm:block sm:col-span-2" />
                   )}
                   <div className="flex items-center gap-3 flex-wrap">
-                    <label className="flex items-center gap-1 text-xs text-slate-200">
-                      <input type="checkbox" checked={Boolean(f.required)} onChange={(e) => setField(i, { required: e.target.checked })} /> Required
-                    </label>
-                    <label className="flex items-center gap-1 text-xs text-slate-200">
-                      <input type="checkbox" checked={Boolean(f.unique)} onChange={(e) => setField(i, { unique: e.target.checked })} /> Unique
-                    </label>
+                    {f.type !== 'computed' && (
+                      <>
+                        <label className="flex items-center gap-1 text-xs text-slate-200">
+                          <input type="checkbox" checked={Boolean(f.required)} onChange={(e) => setField(i, { required: e.target.checked })} /> Required
+                        </label>
+                        <label className="flex items-center gap-1 text-xs text-slate-200">
+                          <input type="checkbox" checked={Boolean(f.unique)} onChange={(e) => setField(i, { unique: e.target.checked })} /> Unique
+                        </label>
+                      </>
+                    )}
                     <button
                       type="button"
                       onClick={() => setDraft({ ...draft, fields: draft.fields.filter((_, j) => j !== i) })}
@@ -334,6 +362,10 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
           </fieldset>
           <p className="text-xs text-slate-400">
             Renaming or removing fields or the model asks for confirmation and takes a backup first. A field's type cannot change; remove it and add a new one.
+          </p>
+          <p id="expression-help" className="text-xs text-slate-400">
+            Computed fields are worked out when records are read and cannot be edited. Expressions use field names, numbers, 'text', + - * / %, comparisons, &amp;&amp; || !, a ? b : c and
+            concat, upper, lower, round, min, max, len, coalesce, if.
           </p>
           <div className="flex justify-end">
             <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 px-4 py-2 rounded text-sm font-semibold text-white disabled:opacity-50" style={brandStyle(settings.adminColor)}>

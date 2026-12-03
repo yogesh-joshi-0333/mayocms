@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import AdmZip from 'adm-zip';
 import { eq } from 'drizzle-orm';
-import { closeDatabase, getDatabase, requireSqlite } from './db/client.js';
+import { closeDatabase, getDatabase } from './db/client.js';
 import { execAll, execGet, execRun } from './db/async-adapter.js';
 import { runDialectMigrations } from './db/migrate.js';
 import { customFieldDefinitions, customPostTypes, users } from './db/schema.js';
@@ -40,12 +40,8 @@ import { buildAstroTheme } from './services/themes/astro-theme-builder.js';
 import { addCustomField, registerPostType } from './services/schema/schema-service.js';
 import { createModel, isValidIdentifier, listModels, MODEL_FIELD_TYPES, modelTypesSource, type ModelInput } from './services/schema/model-service.js';
 import { describeModelSync, syncModelFiles } from './services/schema/model-files.js';
-import {
-  createDatabaseBackup,
-  getBackupsDir,
-  listDatabaseBackups,
-  restoreDatabaseBackup,
-} from './services/db/backup-service.js';
+import { getBackupsDir, listDatabaseBackups } from './services/db/backup-service.js';
+import { createSiteBackup, restoreSiteBackup } from './services/db/logical-backup.js';
 import { getSiteDir, PACKAGE_DIR } from './config/paths.js';
 import { generateMarketplaceKeypair, signMarketplacePackage } from './services/marketplace/package-signing.js';
 import { writeSiteAgentsFile } from './services/ai/site-context.js';
@@ -169,6 +165,8 @@ export async function runCli(
       '  make:model <slug> --table [--fields "name:text!,price:decimal,category:belongsTo(category)"] [--public]\n                                                Create a Model Builder model with its own table',
       '  make:model <Name> --file [--fields "..."] [--public] [--force]\n                                                Write models/<name>.ts (a code-owned model, synced at startup)',
       '  models:sync [--confirm]                       Apply models/*.ts; --confirm also applies field removals/renames (backup first)',
+      '  backup (or backup:create)                     Back up the whole database (SQLite: file copy; PostgreSQL/MySQL: .json.gz)',
+      '  backup:list | backup:restore <fileName>       List backups / restore one (a safety backup is taken first)',
       '  dev [--port <n>]                              Start in development mode (hot reload of routes, controllers, views, models)',
       '  make:theme <slug> | make:plugin <slug>        Same as scaffold:theme / scaffold:plugin',
       '  make:controller <Name> [--force]              Create controllers/<Name>.ts',
@@ -581,12 +579,8 @@ export async function runCli(
     return [`sha256: ${signed.sha256}`, `signature: ${signed.signature}`].join('\n');
   }
 
-  if (command === 'backup:create') {
-    const sqlite = requireSqlite(getDatabase(dbPath));
-    const backup = await createDatabaseBackup({
-      sqlite,
-      backupsDir: getBackupsDir(baseDir),
-    });
+  if (command === 'backup:create' || command === 'backup') {
+    const backup = await createSiteBackup(getDatabase(dbPath), { backupsDir: getBackupsDir(baseDir) });
     return `Created backup ${backup.fileName} (${backup.sizeBytes} bytes)`;
   }
 
@@ -601,7 +595,7 @@ export async function runCli(
     if (!fileName) {
       throw new Error('Usage: mayo backup:restore <fileName>');
     }
-    const result = await restoreDatabaseBackup({
+    const result = await restoreSiteBackup(getDatabase(dbPath), {
       fileName,
       dbPath,
       backupsDir: getBackupsDir(baseDir),
