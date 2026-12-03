@@ -96,6 +96,13 @@ describe('MCP tools follow the same content rules as the admin API', () => {
       body: JSON.stringify({ email: 'editor1', password: 'Password123!' }),
     });
     editorCookie = extractCookie(loginEditor.headers.get('set-cookie'));
+
+    // These tests are about role rules on direct MCP writes (the default AI policy makes proposals).
+    await fetch(`${baseUrl}/api/v1/ai/policy`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie, Origin: baseUrl },
+      body: JSON.stringify({ site: 'direct' }),
+    });
   });
 
   afterAll(async () => {

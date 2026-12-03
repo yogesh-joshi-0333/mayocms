@@ -31,6 +31,8 @@ import {
   SlidersHorizontal,
   Database,
   Table2,
+  Sparkles,
+  ScrollText,
 } from 'lucide-react';
 import type { AdminUser, CustomPostType, SiteBrandingSettings } from '../types';
 import type { AccessibleModel } from '../views/model-types';
@@ -74,6 +76,8 @@ const SYSTEM_NAV_ITEMS: NavItem[] = [
   { path: '/admin/tools', label: 'Tools', icon: Wrench, requiredPermission: 'settings:manage' },
   { path: '/admin/schema', label: 'Post Types & Fields', icon: Layers, requiredPermission: 'schema:manage' },
   { path: '/admin/models', label: 'Models', icon: Database, requiredPermission: 'schema:manage' },
+  { path: '/admin/ai/proposals', label: 'AI Proposals', icon: Sparkles, requiredPermission: 'settings:manage' },
+  { path: '/admin/ai/settings', label: 'AI Policy & Log', icon: ScrollText, requiredPermission: 'settings:manage' },
   {
     path: '/admin/settings',
     label: 'Settings',
@@ -101,6 +105,8 @@ const BREADCRUMB_LABELS: Record<string, string> = {
   '/admin/tools': 'Tools',
   '/admin/schema': 'Post Types & Fields',
   '/admin/models': 'Models',
+  '/admin/ai/proposals': 'AI Proposals',
+  '/admin/ai/settings': 'AI Policy & Log',
   '/admin/settings': 'Settings',
 };
 
