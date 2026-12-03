@@ -1,6 +1,7 @@
 import { ADMIN_PRESETS, brandStyle, SITE_PRESETS } from '../ui';
 import { ColorPalette } from '../components/ColorPalette';
 import { LanguagesPanel } from '../components/LanguagesPanel';
+import { TelemetryPanel } from '../components/TelemetryPanel';
 import { MediaLibraryModal } from '../components/MediaLibraryModal';
 import { FONT_FAMILY_KEYS, FONT_FAMILY_LABELS, type FontFamilyKey } from '../../shared/fonts';
 import { useState, type FormEvent } from 'react';
@@ -12,7 +13,7 @@ interface SettingsViewProps {
   onSettingsUpdated: (next: SiteBrandingSettings) => void;
 }
 
-type SettingsTab = 'general' | 'reading' | 'discussion' | 'permalinks' | 'languages';
+type SettingsTab = 'general' | 'reading' | 'discussion' | 'permalinks' | 'languages' | 'privacy';
 
 export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps) {
   const [tab, setTab] = useState<SettingsTab>('general');
@@ -86,6 +87,7 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
             ['discussion', 'Discussion'],
             ['permalinks', 'Permalinks'],
             ['languages', 'Languages'],
+            ['privacy', 'Privacy'],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -119,6 +121,8 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
 
       {tab === 'languages' ? (
         <LanguagesPanel adminColor={form.adminColor} />
+      ) : tab === 'privacy' ? (
+        <TelemetryPanel adminColor={form.adminColor} />
       ) : (
       <form
         onSubmit={(e) => void handleSubmit(e)}

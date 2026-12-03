@@ -31,6 +31,7 @@ import {
 import { seedInitialDatabase } from '../services/installer/seeder.js';
 import { scheduleNextPublishJob } from '../services/content/scheduler.js';
 import { getSiteDir } from '../config/paths.js';
+import { setTelemetryEnabled, telemetryForcedOff } from '../services/system/telemetry.js';
 
 const InstallInputSchema = z.object({
   siteTitle: z.string().trim().min(1, 'Site title is required').max(100),
@@ -61,6 +62,8 @@ const InstallInputSchema = z.object({
       logoUrl: z.string().trim().max(500).optional(),
     })
     .optional(),
+  /** Opt-in anonymous telemetry; off unless the installer ticks the box. */
+  telemetry: z.boolean().optional().default(false),
 });
 
 const TestDbInputSchema = z.object({
@@ -100,7 +103,7 @@ export function setupRouter(): Router {
 
     res.json({
       success: true,
-      data: report,
+      data: { ...report, telemetryAvailable: !telemetryForcedOff() },
       meta: {
         timestamp: new Date().toISOString(),
         version: '1.0.0',
@@ -306,6 +309,8 @@ export function setupRouter(): Router {
           branding: input.branding,
         });
       }
+
+      if (input.telemetry) await setTelemetryEnabled(getDatabase(dbPath).db, true);
 
       mkdirSync(dirname(lockPath), { recursive: true });
       writeFileSync(

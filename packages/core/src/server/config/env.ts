@@ -53,6 +53,9 @@ const EnvSchema = z.object({
   // "db" when several Mayo servers share one database: rate limits, login challenges, the
   // page-cache version and the background-work lease live in the database. "memory" (default)
   // keeps them in this process, which is faster for a single server.
+  // Opt-in anonymous telemetry (off until an admin opts in). "off" forces it off and hides the toggle.
+  MAYO_TELEMETRY: z.string().trim().default(''),
+  MAYO_TELEMETRY_URL: z.string().trim().url().default('https://mayo.devyogesh.com/api/telemetry'),
   MAYO_SHARED_STATE: z.enum(['memory', 'db']).default('memory'),
   LOG_LEVEL: z
     .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])

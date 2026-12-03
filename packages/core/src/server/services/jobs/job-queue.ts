@@ -244,6 +244,9 @@ export async function runWorkerCycle(db: MayoDB, prune: boolean): Promise<void> 
     if (prune) {
       await pruneCompletedJobs(db, new Date(Date.now() - KEEP_COMPLETED_MS).toISOString());
       await getSharedState().cleanup();
+      // Hourly check; sends at most once a week and only when an admin opted in.
+      const { maybeSendTelemetry } = await import('../system/telemetry.js');
+      await maybeSendTelemetry(db);
     }
   }
   await drainJobQueue(db);
