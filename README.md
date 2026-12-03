@@ -76,3 +76,5 @@ Developers can add `mayo.config.ts`, a `routes.ts` route table, controllers, mid
 ## License
 
 MIT — see [LICENSE](./LICENSE).
+
+Exception: the first-party premium themes in [`premium-themes/`](./premium-themes/) are **not** MIT. They are paid marketplace products under a commercial licence ([premium-themes/LICENSE-COMMERCIAL](./premium-themes/LICENSE-COMMERCIAL)) and are not part of the `mayocms` npm package.
