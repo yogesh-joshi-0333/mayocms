@@ -131,7 +131,7 @@ describe('MCP tools follow the same content rules as the admin API', () => {
     expect((resources.result.resources as Array<{ uri: string }>)[0]?.uri).toBe('mayo://context');
     const context = await rpc('resources/read', { uri: 'mayo://context' });
     const text = ((context.result.contents as Array<{ text: string }>)[0]?.text ?? '');
-    expect(JSON.parse(text)).toMatchObject({ site: { title: 'Roles Test' }, routes: expect.arrayContaining(['/api/v1/mcp']) });
+    expect(JSON.parse(text)).toMatchObject({ site: { title: 'Roles Test' }, api: { mcp: expect.stringMatching(/\/api\/v1\/mcp$/) } });
     const prompts = await rpc('prompts/list');
     expect((prompts.result.prompts as Array<{ name: string }>)[0]?.name).toBe('site_content_brief');
   });

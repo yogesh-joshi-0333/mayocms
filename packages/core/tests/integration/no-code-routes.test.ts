@@ -367,5 +367,84 @@ describe(`F13 no-code routes (${serverEngine ?? 'sqlite'})`, () => {
     const tpl = await send('GET', '/api/v1/routes/default-template?action=show&model=product');
     expect(tpl.json.data.template).toContain('{{{body}}}');
     expect(tpl.json.data.template).toContain('{{price}}');
+    expect((await route({ method: 'PUT', path: '/sam/products/:id', action: 'update', model: 'product', rules: { login: true } }, sam)).status).toBe(403);
+    expect((await send('GET', '/api/v1/routes/not-there/plugin.zip')).status).toBe(404);
+  });
+
+  it('update (PUT/PATCH) and delete routes: signed-in only, same-origin, zod + allowlist, JSON answers', async () => {
+    // Must be limited to signed-in users or roles, and use the right method.
+    expect((await route({ method: 'PUT', path: '/manage/products/:id', action: 'update', model: 'product' })).status).toBe(400);
+    expect((await route({ method: 'GET', path: '/manage/products/:id', action: 'update', model: 'product', rules: { login: true } })).status).toBe(400);
+    expect((await route({ method: 'DELETE', path: '/manage/products', action: 'delete', model: 'product', rules: { login: true } })).status).toBe(400);
+    const upd = await route({ method: 'PATCH', path: '/manage/products/:id', action: 'update', model: 'product', fields: ['name'], rules: { login: true } });
+    expect(upd.status, JSON.stringify(upd.json)).toBe(201);
+    const del = await route({ method: 'DELETE', path: '/manage/products/:id', action: 'delete', model: 'product', rules: { roles: ['editor'] } });
+    expect(del.status, JSON.stringify(del.json)).toBe(201);
+
+    const write = (method: string, path: string, body: unknown, cookie: string, origin: string | null = baseUrl) =>
+      fetch(`${baseUrl}${path}`, {
+        method,
+        headers: { 'Content-Type': 'application/json', ...(origin ? { Origin: origin } : {}), ...(cookie ? { Cookie: cookie } : {}) },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      }).then(async (r) => ({ status: r.status, json: (await r.json().catch(() => ({}))) as Json }));
+
+    expect((await write('PATCH', '/manage/products/red-cup', { name: 'Hacked' }, '')).status).toBe(401);
+    expect((await write('PATCH', '/manage/products/red-cup', { name: 'Hacked' }, member, null)).status).toBe(403);
+    expect((await write('PATCH', '/manage/products/red-cup', { name: 'Hacked' }, member, 'https://evil.example')).status).toBe(403);
+    expect((await write('PATCH', '/manage/products/red-cup', { name: 42 }, member)).json.error?.code).toBe('VALIDATION_ERROR');
+    expect((await write('PATCH', '/manage/products/red-cup', { price: '0.01' }, member)).status).toBe(400);
+    expect((await write('PATCH', '/manage/products/nope', { name: 'X' }, member)).status).toBe(404);
+    // PUT answers the same route.
+    const ok = await write('PUT', '/manage/products/red-cup', { name: 'Red Cup v2' }, member);
+    expect(ok.status, JSON.stringify(ok.json)).toBe(200);
+    expect(ok.json.data.name).toBe('Red Cup v2');
+    expect(ok.json.data.price).toBe('9.99');
+
+    expect((await write('DELETE', '/manage/products/lamp', undefined, member)).status).toBe(403); // not an editor
+    expect((await write('DELETE', '/manage/products/lamp', undefined, admin, null)).status).toBe(403); // no Origin
+    expect((await write('DELETE', '/manage/products/lamp', undefined, admin)).status).toBe(200);
+    expect((await send('GET', '/api/v1/models/product?slug=lamp')).json.data.items).toHaveLength(0);
+  });
+
+  it('redirect-if conditions: signed in, signed out, role, query parameter', async () => {
+    const bad = [
+      [{ when: 'role', to: '/x' }],
+      [{ when: 'role', roles: ['nobody'], to: '/x' }],
+      [{ when: 'query', param: 'a b', value: '1', to: '/x' }],
+      [{ when: 'query', param: 'ref', to: '/x' }],
+      [{ when: 'signedIn', to: '//evil.example' }],
+      [{ when: 'sometimes', to: '/x' }],
+    ];
+    for (const redirectIf of bad) {
+      expect((await route({ method: 'GET', path: '/deals', action: 'list', model: 'product', rules: { redirectIf } })).status, JSON.stringify(redirectIf)).toBe(400);
+    }
+    const ok = await route({
+      method: 'GET',
+      path: '/deals',
+      action: 'list',
+      model: 'product',
+      rules: {
+        cacheTtl: 60,
+        redirectIf: [
+          { when: 'query', param: 'old', value: '1', to: '/shop', status: 301 },
+          { when: 'role', roles: ['subscriber'], to: '/members/shop' },
+          { when: 'signedOut', to: '/login?next=%2Fdeals' },
+        ],
+      },
+    });
+    expect(ok.status, JSON.stringify(ok.json)).toBe(201);
+    const old = await get('/deals?old=1');
+    expect(old.status).toBe(301);
+    expect(old.headers.get('location')).toBe('/shop');
+    expect((await get('/deals')).headers.get('location')).toBe('/login?next=%2Fdeals');
+    expect((await get('/deals', member)).headers.get('location')).toBe('/members/shop');
+    const adminView = await get('/deals', admin);
+    expect(adminView.status).toBe(200);
+    // Depends on who is signed in, so never public even with a TTL.
+    expect(adminView.headers.get('cache-control')).toBe('private, no-store');
+    const signedIn = await route({ method: 'GET', path: '/join', action: 'redirect', target: '/register', rules: { redirectIf: [{ when: 'signedIn', to: '/shop' }] } });
+    expect(signedIn.status).toBe(201);
+    expect((await get('/join', member)).headers.get('location')).toBe('/shop');
+    expect((await get('/join')).headers.get('location')).toBe('/register');
   });
 });

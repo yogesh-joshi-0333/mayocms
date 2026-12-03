@@ -88,6 +88,52 @@ export function renderInlineHtml(nodes?: TipTapNode[]): string {
     .join('');
 }
 
+function spanAttr(name: string, value: unknown): string {
+  const n = Number(value);
+  return Number.isInteger(n) && n > 1 && n <= 20 ? ` ${name}="${n}"` : '';
+}
+
+function renderCellContent(cell: TipTapNode): string {
+  const content = Array.isArray(cell.content) ? cell.content : [];
+  // A single paragraph (what the editor writes) renders inline, without a <p> wrapper.
+  if (content.length === 1 && content[0]?.type === 'paragraph') return renderInlineHtml(content[0].content);
+  return blocksToHtml(content);
+}
+
+/**
+ * Renders a TipTap `table` node as a semantic table. A first row made only of header cells
+ * becomes `<thead>` with `scope="col"`; header cells in other rows get `scope="row"`.
+ */
+export function renderTableHtml(table: TipTapNode): string {
+  const rows = (Array.isArray(table.content) ? table.content : []).filter((r) => r.type === 'tableRow');
+  const cellsOf = (row: TipTapNode) =>
+    (Array.isArray(row.content) ? row.content : []).filter((c) => c.type === 'tableCell' || c.type === 'tableHeader');
+  const first = rows[0];
+  const hasHead = first !== undefined && cellsOf(first).length > 0 && cellsOf(first).every((c) => c.type === 'tableHeader');
+  const renderRow = (row: TipTapNode, inHead: boolean) =>
+    '<tr>' +
+    cellsOf(row)
+      .map((cell) => {
+        const tag = cell.type === 'tableHeader' ? 'th' : 'td';
+        const scope = tag === 'th' ? ` scope="${inHead ? 'col' : 'row'}"` : '';
+        const spans = spanAttr('colspan', cell.attrs?.colspan) + spanAttr('rowspan', cell.attrs?.rowspan);
+        return `<${tag}${scope}${spans}>${renderCellContent(cell)}</${tag}>`;
+      })
+      .join('') +
+    '</tr>';
+  const head = hasHead ? `<thead>${renderRow(first, true)}</thead>` : '';
+  const body = (hasHead ? rows.slice(1) : rows).map((r) => renderRow(r, false)).join('');
+  return `<table>${head}<tbody>${body}</tbody></table>`;
+}
+
+/** Plain-text summary of a table's header row, for an accessible name. */
+export function tableHeaderSummary(table: TipTapNode): string {
+  const first = Array.isArray(table.content) ? table.content[0] : undefined;
+  const cells = Array.isArray(first?.content) ? first.content : [];
+  if (cells.length === 0 || !cells.every((c) => c.type === 'tableHeader')) return '';
+  return cells.map((c) => extractPlainText(c).trim()).filter(Boolean).join(', ').slice(0, 120);
+}
+
 /** Renders a post's TipTap blocks (JSON string or parsed array) to safe HTML. Text is always escaped. */
 export function blocksToHtml(contentBlocks: string | TipTapNode[]): string {
   try {
@@ -105,6 +151,7 @@ export function blocksToHtml(contentBlocks: string | TipTapNode[]): string {
         if (b.type === 'blockquote') {
           return `<blockquote>${renderInlineHtml(b.content)}</blockquote>`;
         }
+        if (b.type === 'table') return renderTableHtml(b);
         return renderInlineHtml([b]);
       })
       .join('\n');

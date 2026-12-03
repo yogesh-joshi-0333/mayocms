@@ -21,6 +21,7 @@
     "test:coverage": "npm --workspace=packages/core run test:coverage",
     "test:postgres": "node scripts/test-db.mjs postgres",
     "test:mysql": "node scripts/test-db.mjs mysql",
+    "test:e2e": "npm --workspace=packages/core run test:e2e",
     "release": "node scripts/release.mjs",
     "ci:local": "node scripts/ci-local.mjs"
   },

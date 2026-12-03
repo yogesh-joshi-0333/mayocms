@@ -21,6 +21,7 @@ import { getSiteDir, PACKAGE_DIR } from '../../config/paths.js';
 import { plugins, posts, siteSettings } from '../../db/schema.js';
 import { validateManifestPermissions } from './plugin-permissions.js';
 import { safePluginFetch } from './plugin-http.js';
+import { removeRouteActionsForPlugin } from './route-actions.js';
 import { extractPackageZip } from '../shared/zip-utils.js';
 import {
   activatePluginInWorkerSandbox,
@@ -129,7 +130,7 @@ export class PluginError extends Error {
   }
 }
 
-function scanDirectoryForManifests(
+export function scanDirectoryForManifests(
   dir: string,
   isBuiltin: boolean
 ): Array<{ manifest: PluginManifest; directory: string; isBuiltin: boolean }> {
@@ -336,6 +337,7 @@ export async function deactivatePluginRuntime(
   unmountApiPrefix?: (prefix: string) => void
 ): Promise<void> {
   pluginEngine.removeAllForPlugin(slug);
+  removeRouteActionsForPlugin(slug);
   runningPermissionsBySlug.delete(slug);
   const handle = activePluginWorkers.get(slug);
   if (handle) {

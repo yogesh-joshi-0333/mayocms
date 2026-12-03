@@ -120,10 +120,34 @@ function parseListItems(innerHtml: string): TipTapNode[] {
   return items;
 }
 
+function spanOf(attrs: string, name: string): number {
+  const n = Number(attrs.match(new RegExp(`${name}=["']?(\\d+)`, 'i'))?.[1] ?? 1);
+  return Math.min(20, Math.max(1, n || 1));
+}
+
+/** Converts `<table>` markup (core/table or classic HTML) into a TipTap table node, or null if it has no cells. */
+export function parseTableHtml(html: string): TipTapNode | null {
+  const rows: TipTapNode[] = [];
+  for (const tr of html.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)) {
+    const cells: TipTapNode[] = [];
+    for (const cell of (tr[1] ?? '').matchAll(/<(th|td)(\s[^>]*)?>([\s\S]*?)<\/\1>/gi)) {
+      const attrs = cell[2] ?? '';
+      const inline = parseInlineHtml(cell[3] ?? '');
+      cells.push({
+        type: (cell[1] ?? '').toLowerCase() === 'th' ? 'tableHeader' : 'tableCell',
+        attrs: { colspan: spanOf(attrs, 'colspan'), rowspan: spanOf(attrs, 'rowspan'), colwidth: null },
+        content: [inline.length > 0 ? { type: 'paragraph', content: inline } : { type: 'paragraph' }],
+      });
+    }
+    if (cells.length > 0) rows.push({ type: 'tableRow', content: cells });
+  }
+  return rows.length > 0 ? { type: 'table', content: rows } : null;
+}
+
 function parseHtmlFragmentToNodes(html: string): TipTapNode[] {
   const nodes: TipTapNode[] = [];
   const blockRe =
-    /<(h[1-6]|p|blockquote|pre|ul|ol|hr|figure|img)(\s+[^>]*)?(?:\/>|>([\s\S]*?)<\/\1>)/gi;
+    /<(h[1-6]|p|blockquote|pre|ul|ol|hr|table|figure|img)(\s+[^>]*)?(?:\/>|>([\s\S]*?)<\/\1>)/gi;
 
   let lastIndex = 0;
   for (const match of html.matchAll(blockRe)) {
@@ -176,6 +200,9 @@ function parseHtmlFragmentToNodes(html: string): TipTapNode[] {
           content: listItems,
         });
       }
+    } else if (tag === 'table' || (tag === 'figure' && /<table[\s>]/i.test(inner))) {
+      const table = parseTableHtml(inner);
+      if (table) nodes.push(table);
     } else if (tag === 'hr') {
       nodes.push({ type: 'horizontalRule' });
     } else if (tag === 'img' || tag === 'figure') {
@@ -270,6 +297,13 @@ export function parseGutenbergToTipTap(rawContent: string): TipTapNode[] {
         });
       }
       continue;
+    }
+    if (blockName === 'table') {
+      const table = parseTableHtml(innerHtml);
+      if (table) {
+        nodes.push(table);
+        continue;
+      }
     }
     if (blockName === 'quote' || blockName === 'pullquote') {
       const text = stripTags(innerHtml);

@@ -115,6 +115,42 @@ describe.each(targets)('F11: mayo db:switch SQLite -> %s -> SQLite', (_name, cli
       contentBlocks: [{ type: 'paragraph', content: [{ type: 'text', text: 'travels between databases' }] }],
     }, cookie);
     expect(created.status).toBe(201);
+
+    // Model Builder data (relations both ways, so the copy must not depend on table order) and a no-code route.
+    const model = (body: unknown) => post('/api/v1/schema/models', body, cookie);
+    expect((await model({ slug: 'brand', label: 'Brands', fields: [{ name: 'name', label: 'Name', type: 'text', unique: true }] })).status).toBe(201);
+    expect((await model({ slug: 'tag', label: 'Tags', fields: [{ name: 'name', label: 'Name', type: 'text' }] })).status).toBe(201);
+    expect(
+      (await model({
+        slug: 'product',
+        label: 'Products',
+        publicRead: true,
+        fields: [
+          { name: 'name', label: 'Name', type: 'text', required: true },
+          { name: 'price', label: 'Price', type: 'decimal' },
+          { name: 'in_stock', label: 'In stock', type: 'boolean' },
+          { name: 'brand', label: 'Brand', type: 'belongsTo', target: 'brand' },
+          { name: 'tags', label: 'Tags', type: 'manyToMany', target: 'tag' },
+          { name: 'parent', label: 'Parent', type: 'belongsTo', target: 'product' },
+        ],
+      })).status
+    ).toBe(201);
+    const id = async (path: string, body: unknown) => ((await (await post(path, body, cookie)).json()) as { data: { id: string } }).data.id;
+    const brand = await id('/api/v1/models/brand', { name: 'Acme' });
+    const tag = await id('/api/v1/models/tag', { name: 'New' });
+    const parent = await id('/api/v1/models/product', { name: 'Kit', price: '19.90', in_stock: true, brand, tags: [tag] });
+    await id('/api/v1/models/product', { name: 'Part', price: 2, in_stock: false, parent });
+    // brand -> product as well (a cycle through belongsTo).
+    const json = { 'Content-Type': 'application/json', Origin: baseUrl, Cookie: cookie };
+    const brandModel = ((await (await fetch(`${baseUrl}/api/v1/schema/models/brand`, { headers: { Cookie: cookie } })).json()) as { data: { fields: object[] } }).data;
+    const put = await fetch(`${baseUrl}/api/v1/schema/models/brand`, {
+      method: 'PUT',
+      headers: json,
+      body: JSON.stringify({ ...brandModel, fields: [...brandModel.fields, { name: 'flagship', label: 'Flagship', type: 'belongsTo', target: 'product' }] }),
+    });
+    expect(put.status).toBe(200);
+    expect((await fetch(`${baseUrl}/api/v1/models/brand/${brand}`, { method: 'PUT', headers: json, body: JSON.stringify({ flagship: parent }) })).status).toBe(200);
+    expect((await post('/api/v1/routes', { method: 'GET', path: '/shop', action: 'list', model: 'product' }, cookie)).status).toBe(201);
     server.close();
     closeDatabase();
   });
@@ -163,6 +199,17 @@ describe.each(targets)('F11: mayo db:switch SQLite -> %s -> SQLite', (_name, cli
 
     const db = new Database(backPath, { readonly: true });
     expect(db.prepare("SELECT title FROM posts WHERE slug = 'moved-post'").get()).toEqual({ title: 'Moved Post' });
+    // Model rows, relations and value types survived both hops (counts of every table are compared above).
+    expect(before.m_product).toBe(2);
+    expect(before.m_product__tags).toBe(1);
+    expect(before.mayo_routes).toBe(1);
+    expect(db.prepare('SELECT p.name, p.price, p.in_stock, b.name AS brand FROM m_product p LEFT JOIN m_brand b ON b.id = p.brand ORDER BY p.name').all()).toEqual([
+      { name: 'Kit', price: 19.9, in_stock: 1, brand: 'Acme' },
+      { name: 'Part', price: 2, in_stock: 0, brand: null },
+    ]);
+    expect(db.prepare("SELECT c.name FROM m_product c JOIN m_product p ON p.id = c.parent WHERE p.name = 'Kit'").all()).toEqual([{ name: 'Part' }]);
+    expect(db.prepare('SELECT p.name FROM m_brand b JOIN m_product p ON p.id = b.flagship').all()).toEqual([{ name: 'Kit' }]);
+    expect(db.prepare('PRAGMA foreign_key_list(m_product)').all()).toHaveLength(2);
     expect(db.prepare("SELECT is_system FROM roles WHERE id = 'super-admin'").get()).toEqual({ is_system: 1 });
     expect(db.prepare("SELECT title FROM posts_fts WHERE posts_fts MATCH 'travels'").all()).toEqual([{ title: 'Moved Post' }]);
     db.close();

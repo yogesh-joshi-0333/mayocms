@@ -12,7 +12,9 @@ import {
   extractPlainText,
   renderInlineHtml,
   renderListItemHtml,
+  renderTableHtml,
   sanitizeHref,
+  tableHeaderSummary,
   type TipTapNode,
 } from './tiptap-html';
 import { getFocalPoints, sanitizeHtml } from 'mayocms/theme';
@@ -39,6 +41,7 @@ for (const b of blocks) {
   }
 }
 const focalPoints = imageUrls.length > 0 ? await getFocalPoints(imageUrls) : new Map();
+let tableCount = 0;
 ---
 
 <div class="ap-blocks">
@@ -148,6 +151,16 @@ const focalPoints = imageUrls.length > 0 ? await getFocalPoints(imageUrls) : new
           const rawStyle = block.attrs?.style;
           const style = rawStyle === 'secondary' || rawStyle === 'outline' ? rawStyle : 'primary';
           return <ButtonBlock label={label} url={url} style={style} accentColor={accentColor} />;
+        }
+
+        case 'table': {
+          tableCount += 1;
+          const summary = tableHeaderSummary(block);
+          // Numbered so several tables on a page get distinct region names.
+          const label = `Table ${tableCount}${summary ? `: ${summary}` : ''}`;
+          return (
+            <div class="ap-table-wrap" role="region" aria-label={label} tabindex="0" set:html={renderTableHtml(block)}></div>
+          );
         }
 
         case 'rawHtml': {

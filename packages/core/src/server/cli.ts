@@ -38,7 +38,8 @@ import { updateEnvFile } from './config/env-file.js';
 import { loadSiteConfig } from './config/site-config.js';
 import { buildAstroTheme } from './services/themes/astro-theme-builder.js';
 import { addCustomField, registerPostType } from './services/schema/schema-service.js';
-import { createModel, listModels, MODEL_FIELD_TYPES, modelTypesSource } from './services/schema/model-service.js';
+import { createModel, isValidIdentifier, listModels, MODEL_FIELD_TYPES, modelTypesSource, type ModelInput } from './services/schema/model-service.js';
+import { describeModelSync, syncModelFiles } from './services/schema/model-files.js';
 import {
   createDatabaseBackup,
   getBackupsDir,
@@ -47,6 +48,7 @@ import {
 } from './services/db/backup-service.js';
 import { getSiteDir, PACKAGE_DIR } from './config/paths.js';
 import { generateMarketplaceKeypair, signMarketplacePackage } from './services/marketplace/package-signing.js';
+import { writeSiteAgentsFile } from './services/ai/site-context.js';
 
 function validateSlug(slug: string): string {
   const clean = slug.trim().toLowerCase();
@@ -130,6 +132,18 @@ export function makeSiteFile(baseDir: string, command: string, name: string, for
 
 const titleCase = (s: string) => s.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
+/** Model Builder fields from `--fields "name:text!,category:belongsTo(category)"`. */
+function modelFieldsFromFlag(args: string[]): ModelInput['fields'] {
+  return parseFieldSpecs(flagValue(args, 'fields') ?? '', MODEL_FIELD_TYPES).map((f) => ({
+    name: f.fieldKey,
+    label: titleCase(f.fieldKey),
+    type: f.fieldType,
+    ...(f.isRequired ? { required: true } : {}),
+    ...(f.fieldType === 'select' ? { options: f.options } : {}),
+    ...(f.fieldType === 'belongsTo' || f.fieldType === 'manyToMany' ? { target: f.options![0]!.toLowerCase() } : {}),
+  }));
+}
+
 export async function runCli(
   argv: string[],
   options: { baseDir?: string; dbPath?: string } = {}
@@ -153,6 +167,9 @@ export async function runCli(
       '  user:reset-2fa <username>                     Turn off two-factor login (lost phone)',
       '  make:model <slug> [--fields "price:number!,size:select(s|m|l)"] [--plural Products]\n                                                Create a content type (model) with fields',
       '  make:model <slug> --table [--fields "name:text!,price:decimal,category:belongsTo(category)"] [--public]\n                                                Create a Model Builder model with its own table',
+      '  make:model <Name> --file [--fields "..."] [--public] [--force]\n                                                Write models/<name>.ts (a code-owned model, synced at startup)',
+      '  models:sync [--confirm]                       Apply models/*.ts; --confirm also applies field removals/renames (backup first)',
+      '  dev [--port <n>]                              Start in development mode (hot reload of routes, controllers, views, models)',
       '  make:theme <slug> | make:plugin <slug>        Same as scaffold:theme / scaffold:plugin',
       '  make:controller <Name> [--force]              Create controllers/<Name>.ts',
       '  make:middleware <name> [--force]              Create middleware/<name>.ts',
@@ -162,6 +179,7 @@ export async function runCli(
       '  theme:build <dir> [--out <file.zip>]          Build an Astro theme into an astro-ssr ZIP',
       '  scaffold:plugin <slug>                        Create a new plugin starter',
       '  generate:types                                Generate TS types for post types and models',
+      '  ai:context                                    Write AGENTS.md (site context for AI tools) into the site folder',
       '  marketplace:keygen [keyId]                    Create an Ed25519 publisher keypair',
       '  marketplace:sign <zip> --key <private-key-file> Print the SHA-256 and signature for a package',
     ].join('\n');
@@ -180,6 +198,42 @@ export async function runCli(
     if (options.dbPath) process.env.DATABASE_PATH = options.dbPath;
     await startServer();
     return 'Server started';
+  }
+
+  if (command === 'dev') {
+    process.env.NODE_ENV = 'development';
+    return runCli(['start', ...args], options);
+  }
+
+  if (command === 'models:sync') {
+    if (!existsSync(join(baseDir, 'data', 'installed.lock'))) {
+      throw new Error('This site is not set up yet. Start Mayo and finish the setup wizard first.');
+    }
+    const report = await syncModelFiles(getDatabase(dbPath), baseDir, { confirm: args.includes('--confirm') });
+    const problems = describeModelSync(report);
+    const summary = `Models from models/: ${report.applied.length ? `applied ${report.applied.join(', ')}` : 'nothing to apply'}.`;
+    if (report.errors.length > 0) throw new Error([summary, ...problems].join('\n'));
+    return [summary, ...problems].join('\n');
+  }
+
+  if (command === 'make:model' && args.includes('--file')) {
+    const name = args.find((a) => !a.startsWith('-')) ?? '';
+    const slug = name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
+    if (!isValidIdentifier(slug)) throw new Error(`Invalid model name '${name}'. Use letters and numbers, e.g. Product or blog_author (at most 24 characters).`);
+    const file = join(baseDir, 'models', `${slug}.ts`);
+    if (existsSync(file) && !args.includes('--force')) throw new Error(`${file} already exists. Use --force to overwrite it.`);
+    const definition = { slug, label: flagValue(args, 'label') ?? titleCase(slug), publicRead: args.includes('--public'), fields: modelFieldsFromFlag(args) };
+    const body = [
+      "import { defineModel } from 'mayocms';",
+      '',
+      '// Code-owned model: Mayo applies this file at startup (and on save in development).',
+      '// Removing or renaming a field waits for "mayo models:sync --confirm".',
+      `export default defineModel(${JSON.stringify(definition, null, 2)});`,
+      '',
+    ].join('\n');
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, body, 'utf8');
+    return `Created ${file}`;
   }
 
   if (command === 'migrate' || command === 'db:migrate') {
@@ -292,7 +346,7 @@ export async function runCli(
   if (command === 'make:model' && args.includes('--table')) {
     // Model Builder model: a real table, REST API and admin screens (not a post type).
     const slug = (args[0] ?? '').trim().toLowerCase();
-    const fields = parseFieldSpecs(flagValue(args, 'fields') ?? '', MODEL_FIELD_TYPES);
+    const fields = modelFieldsFromFlag(args);
     if (!existsSync(join(baseDir, 'data', 'installed.lock'))) {
       throw new Error('This site is not set up yet. Start Mayo and finish the setup wizard first.');
     }
@@ -302,17 +356,11 @@ export async function runCli(
         slug,
         label: flagValue(args, 'label') ?? titleCase(slug),
         publicRead: args.includes('--public'),
-        fields: fields.map((f) => ({
-          name: f.fieldKey,
-          label: titleCase(f.fieldKey),
-          type: f.fieldType,
-          ...(f.isRequired ? { required: true } : {}),
-          ...(f.fieldType === 'select' ? { options: f.options } : {}),
-          ...(f.fieldType === 'belongsTo' || f.fieldType === 'manyToMany' ? { target: f.options![0]!.toLowerCase() } : {}),
-        })),
+        fields,
       },
       { actor: 'cli' }
     );
+    await writeSiteAgentsFile(getDatabase(dbPath), baseDir, { onlyIfExists: true });
     return [
       `Created model '${model.slug}' (table m_${model.slug}) with ${model.fields.length} field(s).`,
       `Admin: /admin/data/${model.slug}   API: /api/v1/models/${model.slug}`,
@@ -342,6 +390,7 @@ export async function runCli(
     for (const [i, f] of fields.entries()) {
       await addCustomField(db, cpt.id, { ...f, fieldLabel: titleCase(f.fieldKey), sortOrder: i });
     }
+    await writeSiteAgentsFile(getDatabase(dbPath), baseDir, { onlyIfExists: true });
     return [
       `Created model '${slug}' with ${fields.length} field(s)${fields.length ? `: ${fields.map((f) => `${f.fieldKey} (${f.fieldType}${f.isRequired ? ', required' : ''})`).join(', ')}` : ''}.`,
       `Admin: /admin/content/${slug}   API: /api/v1/content/${slug}   Public archive: /${slug}`,
@@ -499,6 +548,18 @@ export async function runCli(
       `Generated TypeScript definitions for ${cpts.length} post types at ${outFile}`,
       `Generated TypeScript definitions for ${models.length} models at ${modelsFile}`,
     ].join('\n');
+  }
+
+  if (command === 'ai:context') {
+    if (!existsSync(join(baseDir, 'data', 'installed.lock'))) {
+      throw new Error('This site is not set up yet. Start Mayo and finish the setup wizard first.');
+    }
+    const file = join(baseDir, 'AGENTS.md');
+    const result = await writeSiteAgentsFile(getDatabase(dbPath), baseDir);
+    if (result === 'hand-written') {
+      throw new Error(`${file} exists and was not generated by Mayo, so it was not changed. Rename or delete it, then run ai:context again.`);
+    }
+    return `Wrote ${file}. It is refreshed automatically when models, post types, plugins or themes change.`;
   }
 
   if (command === 'marketplace:keygen') {

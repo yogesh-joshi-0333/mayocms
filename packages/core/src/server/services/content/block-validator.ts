@@ -22,7 +22,55 @@ const ALLOWED_BLOCK_TYPES = new Set([
   'button',
   'rawHtml',
   'text',
+  'table',
+  'tableRow',
+  'tableHeader',
+  'tableCell',
 ]);
+
+// Table nodes may only appear in this structure (TipTap's table schema); anything else is rejected.
+const TABLE_CHILDREN: Record<string, ReadonlySet<string>> = {
+  table: new Set(['tableRow']),
+  tableRow: new Set(['tableCell', 'tableHeader']),
+};
+const TABLE_PARENT: Record<string, string> = { tableRow: 'table', tableCell: 'tableRow', tableHeader: 'tableRow' };
+// The attributes TipTap's TableCell/TableHeader write (align is unused by the renderer for now).
+const CELL_ATTRS = new Set(['colspan', 'rowspan', 'colwidth', 'align']);
+const MAX_SPAN = 20;
+const MAX_COLWIDTH = 5000;
+
+function isSmallInt(v: unknown, max: number): boolean {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= max;
+}
+
+function tableAttrsError(type: string, attrs: Record<string, unknown> | null | undefined): string | null {
+  const keys = isUnset(attrs) ? [] : Object.keys(attrs);
+  if (type === 'table' || type === 'tableRow') {
+    return keys.length > 0 ? `Block '${type}' takes no attributes.` : null;
+  }
+  // tableCell / tableHeader
+  if (keys.some((k) => !CELL_ATTRS.has(k))) {
+    return `Block '${type}' only accepts colspan, rowspan, colwidth and align.`;
+  }
+  if (!isUnset(attrs?.align) && attrs.align !== 'left' && attrs.align !== 'center' && attrs.align !== 'right') {
+    return 'Table cell align must be left, center or right.';
+  }
+  if (!isUnset(attrs?.colspan) && !isSmallInt(attrs.colspan, MAX_SPAN)) {
+    return `Table cell colspan must be an integer between 1 and ${MAX_SPAN}.`;
+  }
+  if (!isUnset(attrs?.rowspan) && !isSmallInt(attrs.rowspan, MAX_SPAN)) {
+    return `Table cell rowspan must be an integer between 1 and ${MAX_SPAN}.`;
+  }
+  if (
+    !isUnset(attrs?.colwidth) &&
+    (!Array.isArray(attrs.colwidth) ||
+      attrs.colwidth.length > MAX_SPAN ||
+      attrs.colwidth.some((w) => !isSmallInt(w, MAX_COLWIDTH)))
+  ) {
+    return 'Table cell colwidth must be null or an array of positive integers.';
+  }
+  return null;
+}
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -46,10 +94,10 @@ function isSafeUrl(url: string): boolean {
 type Result = { valid: true } | { valid: false; message: string };
 
 export function validateContentBlocks(blocks: unknown[]): Result {
-  return validateLevel(blocks, 1, { nodes: 0 });
+  return validateLevel(blocks, 1, { nodes: 0 }, null);
 }
 
-function validateLevel(blocks: unknown[], depth: number, seen: { nodes: number }): Result {
+function validateLevel(blocks: unknown[], depth: number, seen: { nodes: number }, parent: string | null): Result {
   if (depth > MAX_DEPTH) {
     return { valid: false, message: `Content is nested more than ${MAX_DEPTH} levels deep.` };
   }
@@ -68,6 +116,27 @@ function validateLevel(blocks: unknown[], depth: number, seen: { nodes: number }
     const attrs = node.attrs;
     if (!isUnset(attrs) && !isRecord(attrs)) {
       return { valid: false, message: `Block '${node.type}' attrs must be an object.` };
+    }
+
+    const allowedChildren = parent ? TABLE_CHILDREN[parent] : undefined;
+    if (allowedChildren && !allowedChildren.has(node.type)) {
+      return { valid: false, message: `Block '${parent}' cannot contain '${node.type}'.` };
+    }
+    const requiredParent = TABLE_PARENT[node.type];
+    if (requiredParent && parent !== requiredParent) {
+      return { valid: false, message: `Block '${node.type}' must be inside '${requiredParent}'.` };
+    }
+    if (node.type in TABLE_PARENT || node.type === 'table') {
+      const error = tableAttrsError(node.type, attrs);
+      if (error) return { valid: false, message: error };
+      if ((node.type === 'tableCell' || node.type === 'tableHeader') && Array.isArray(node.content)) {
+        if (node.content.some((child) => isRecord(child) && child.type === 'text')) {
+          return { valid: false, message: 'Table cell content must be blocks (for example paragraphs), not bare text.' };
+        }
+      }
+      if (node.type === 'table' && (!Array.isArray(node.content) || node.content.length === 0)) {
+        return { valid: false, message: "Block 'table' must contain at least one 'tableRow'." };
+      }
     }
 
     if (node.type === 'heading' && !isUnset(attrs?.level)) {
@@ -145,7 +214,7 @@ function validateLevel(blocks: unknown[], depth: number, seen: { nodes: number }
       if (!Array.isArray(node.content)) {
         return { valid: false, message: `Block '${node.type}' content must be an array.` };
       }
-      const childResult = validateLevel(node.content, depth + 1, seen);
+      const childResult = validateLevel(node.content, depth + 1, seen, node.type);
       if (!childResult.valid) return childResult;
     }
   }

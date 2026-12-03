@@ -29,6 +29,7 @@ import {
   type ModelDefinition,
   type ModelField,
   type ModelInput,
+  WP_RESERVED_SLUGS,
 } from './model-ddl.js';
 
 export * from './model-ddl.js';
@@ -393,8 +394,24 @@ async function checkTargets(conn: DatabaseConnection, model: ModelDefinition, se
   }
 }
 
-export async function createModel(conn: DatabaseConnection, input: ModelInput | unknown, opts: { actor?: string } = {}): Promise<ModelDefinition> {
+function refuseWpSlug(slug: string): void {
+  if (WP_RESERVED_SLUGS.has(slug)) {
+    throw new SchemaError('VALIDATION_ERROR', `'${slug}' is a WordPress REST API name (/wp-json/wp/v2/${slug}). Pick another model slug.`, 400);
+  }
+}
+
+/** Code-owned models (from the site's `models/` folder) change only through their file. */
+function refuseCodeOwned(prev: ModelDefinition, file: string | undefined): void {
+  if (prev.file && !file) {
+    throw new SchemaError('CODE_OWNED', `Model '${prev.slug}' is defined in ${prev.file}. Edit that file instead.`, 409);
+  }
+}
+
+/** `file` marks a code-owned model (set by the models/ folder sync only). */
+export async function createModel(conn: DatabaseConnection, input: ModelInput | unknown, opts: { actor?: string; file?: string } = {}): Promise<ModelDefinition> {
   const model = parseInput(input);
+  refuseWpSlug(model.slug);
+  if (opts.file) model.file = opts.file;
   if (await getModel(conn, model.slug)) throw new SchemaError('MODEL_ALREADY_EXISTS', `Model '${model.slug}' already exists.`, 409);
   await checkTargets(conn, model, [model.slug]);
   await applyChange(conn, null, model, opts);
@@ -409,15 +426,18 @@ export async function updateModel(
   conn: DatabaseConnection,
   slug: string,
   input: ModelInput | unknown,
-  opts: { confirm?: boolean; actor?: string } = {}
+  opts: { confirm?: boolean; actor?: string; file?: string } = {}
 ): Promise<ModelChangeResult> {
   const prev = await requireModel(conn, slug);
+  refuseCodeOwned(prev, opts.file);
   const next = parseInput(input);
+  if (opts.file) next.file = opts.file;
   const known = new Set(prev.fields.map((f) => f.id));
   const unknownId = (input as { fields?: Array<{ id?: string }> }).fields?.find((f) => f.id && !known.has(f.id));
   if (unknownId) throw new SchemaError('VALIDATION_ERROR', `Unknown field id '${unknownId.id}'. Leave id out for new fields.`, 400);
 
   const renamed = prev.slug !== next.slug;
+  if (renamed) refuseWpSlug(next.slug);
   if (renamed && (await getModel(conn, next.slug))) throw new SchemaError('MODEL_ALREADY_EXISTS', `Model '${next.slug}' already exists.`, 409);
   if (renamed) for (const f of next.fields) if (f.target === prev.slug) f.target = next.slug;
   await checkTargets(conn, next, [prev.slug, next.slug]);
@@ -435,9 +455,10 @@ export async function updateModel(
 export async function deleteModel(
   conn: DatabaseConnection,
   slug: string,
-  opts: { confirm?: boolean; actor?: string } = {}
+  opts: { confirm?: boolean; actor?: string; file?: string } = {}
 ): Promise<ModelChangeResult> {
   const prev = await requireModel(conn, slug);
+  refuseCodeOwned(prev, opts.file);
   const users = (await listModels(conn)).filter((m) => m.slug !== slug && m.fields.some((f) => f.target === slug));
   if (users.length > 0) {
     throw new SchemaError(

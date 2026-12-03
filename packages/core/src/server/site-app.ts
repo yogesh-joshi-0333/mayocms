@@ -3,10 +3,10 @@
  * @description Developer MVC conventions in the site folder: `routes.ts` maps URLs to
  * `controllers/` methods, guarded by built-in or `middleware/` functions, rendering `views/`.
  * This is trusted code written by the site's developer (unlike plugins, it is not sandboxed).
- * Loaded once at startup; restart Mayo after changing it.
+ * Loaded at startup; outside production `watchSiteFiles` reloads it when files change.
  */
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, watch, type FSWatcher } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { Router, type Request, type RequestHandler, type Response } from 'express';
 import { z } from 'zod';
@@ -193,9 +193,13 @@ function wrapMiddleware(fn: SiteMiddleware, name: string, viewsDir: string): Req
  * `guards` run before every developer route (the app passes its CSRF origin check).
  */
 export async function loadSiteRoutes(siteDir: string, guards: RequestHandler[] = []): Promise<Router | null> {
-  siteRoutePatterns = [];
   const routesFile = findSiteFile(siteDir, 'routes');
-  if (!routesFile) return null;
+  if (!routesFile) {
+    siteRoutePatterns = [];
+    return null;
+  }
+  // Published only after the whole file loaded, so a failed hot reload keeps the old list.
+  const patterns: Array<{ method: string; path: string }> = [];
   const fail = (msg: string): never => {
     throw new Error(`${routesFile}: ${msg}`);
   };
@@ -262,11 +266,81 @@ export async function loadSiteRoutes(siteDir: string, guards: RequestHandler[] =
 
     try {
       router[route.method.toLowerCase() as 'get'](route.path, ...guards, ...chain, action);
-      siteRoutePatterns.push({ method: route.method, path: route.path });
+      patterns.push({ method: route.method, path: route.path });
     } catch (err) {
       fail(`${where}: invalid path (${err instanceof Error ? err.message : String(err)}).`);
     }
   }
+  siteRoutePatterns = patterns;
   return router;
 }
 
+/** Site-folder entries whose changes reload the developer app. */
+const WATCHED_DIRS = ['controllers', 'middleware', 'views', 'models'];
+
+/**
+ * Development hot reload: watches `routes.*`, `controllers/`, `middleware/`, `views/` and `models/`
+ * and calls `onChange` (debounced) with the top-level names that changed. Returns a stop function.
+ * Folders are watched one by one (recursive), so `data/`, `uploads/` and `node_modules/` cost nothing.
+ */
+export function watchSiteFiles(siteDir: string, onChange: (changed: Set<string>) => void, debounceMs = 150): () => void {
+  const watchers = new Map<string, FSWatcher>();
+  let changed = new Set<string>();
+  let timer: NodeJS.Timeout | null = null;
+  const touch = (top: string) => {
+    changed.add(top);
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      const batch = changed;
+      changed = new Set();
+      onChange(batch);
+    }, debounceMs);
+    timer.unref();
+  };
+  const add = (key: string, path: string, recursive: boolean, listener: (file: string | null) => void) => {
+    if (watchers.has(key) || !existsSync(path)) return;
+    try {
+      const w = watch(path, { recursive }, (_event, file) => listener(file === null ? null : String(file)));
+      w.on('error', () => {
+        w.close();
+        watchers.delete(key);
+      });
+      w.unref();
+      watchers.set(key, w);
+    } catch {
+      // The folder vanished between the check and the watch; the site-folder watcher adds it again.
+    }
+  };
+  const addDir = (dir: string) => add(dir, join(siteDir, dir), true, () => touch(dir));
+  add('.', siteDir, false, (file) => {
+    if (!file) return;
+    if (/^routes\.(ts|js|mjs)$/.test(file)) touch('routes');
+    else if (WATCHED_DIRS.includes(file)) {
+      addDir(file); // created after startup
+      touch(file);
+    }
+  });
+  for (const dir of WATCHED_DIRS) addDir(dir);
+  return () => {
+    if (timer) clearTimeout(timer);
+    for (const w of watchers.values()) w.close();
+    watchers.clear();
+  };
+}
+
+
+/** The developer routes in `routes.ts` (valid entries only), for the generated AI context. Empty when there is none. */
+export async function listSiteRoutes(siteDir: string): Promise<RouteDefinition[]> {
+  const routesFile = findSiteFile(siteDir, 'routes');
+  if (!routesFile) return [];
+  try {
+    const table = (await importSiteModule(routesFile)).default;
+    if (!Array.isArray(table)) return [];
+    return table.flatMap((entry) => {
+      const parsed = RouteSchema.safeParse(entry);
+      return parsed.success ? [parsed.data] : [];
+    });
+  } catch {
+    return [];
+  }
+}
