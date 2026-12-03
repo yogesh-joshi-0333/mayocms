@@ -19,6 +19,27 @@ export default tseslint.config(
     },
   },
   {
+    // The admin uses Mayo's own dialogs (src/admin/components/Dialog.tsx), never the browser's popups.
+    files: ['src/admin/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-properties': [
+        'error',
+        ...['confirm', 'prompt', 'alert'].map((property) => ({
+          object: 'window',
+          property,
+          message: 'Use confirmDialog / promptDialog / formDialog / alertDialog from src/admin/components/Dialog.tsx.',
+        })),
+      ],
+      'no-restricted-globals': [
+        'error',
+        ...['confirm', 'prompt', 'alert'].map((name) => ({
+          name,
+          message: 'Use confirmDialog / promptDialog / formDialog / alertDialog from src/admin/components/Dialog.tsx.',
+        })),
+      ],
+    },
+  },
+  {
     // Type-aware promise checks for server code: a missing `await` (e.g. `if (getUser())`
     // on an async function) compiles fine but is always truthy at runtime.
     files: ['src/server/**/*.ts', 'src/plugins/**/*.ts'],

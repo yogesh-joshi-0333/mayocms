@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { confirmDialog } from '../components/Dialog';
 import { Check, Loader2, Sparkles, Undo2, X } from 'lucide-react';
 import { brandStyle } from '../ui';
 import type { SiteBrandingSettings } from '../types';
@@ -73,7 +74,7 @@ export function AiProposalsView({ settings }: { settings: SiteBrandingSettings }
   }, [load]);
 
   const act = async (p: Proposal, action: 'approve' | 'reject' | 'undo') => {
-    if (action === 'undo' && !window.confirm('Undo this change? The previous version is put back.')) return;
+    if (action === 'undo' && !(await confirmDialog({ title: 'Undo this change?', message: 'The previous version is put back.', confirmText: 'Undo' }))) return;
     setBusy(true);
     setError(null);
     setMessage(null);

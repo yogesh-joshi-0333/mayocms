@@ -1,4 +1,5 @@
 import { brandStyle } from '../ui';
+import { confirmDialog, promptDialog } from '../components/Dialog';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { CheckCircle2, Copy, FileCode2, Loader2, Paintbrush, RefreshCw, ShieldAlert, ShieldCheck, Trash2, Upload, Download } from 'lucide-react';
 import { ThemeFileEditor } from './ThemeFileEditor';
@@ -131,7 +132,22 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
   };
 
   const handleDuplicate = async (theme: ThemeItem) => {
-    const name = window.prompt(`Name for the copy of "${theme.name}":`, `${theme.name} copy`);
+    const name = await promptDialog({
+      title: `Duplicate "${theme.name}"`,
+      message:
+        theme.slug === 'default'
+          ? 'Creates an editable theme based on Mayo Default. Edit it, build it, then activate it.'
+          : 'Creates an editable copy with its own name. The original is not changed.',
+      label: 'Name of the new theme',
+      defaultValue: `${theme.name} copy`,
+      confirmText: 'Duplicate',
+      validate: (v) => {
+        if (!v.trim()) return 'Enter a name.';
+        if (!/[a-z0-9]/i.test(v)) return 'Use letters or numbers in the name.';
+        if (items.some((t) => t.slug === v.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''))) return 'A theme with this name already exists.';
+        return null;
+      },
+    });
     if (!name || !name.trim()) return;
     const slug = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
     if (!slug) {
@@ -176,14 +192,15 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
   const handleActivate = async (slug: string) => {
     const theme = items.find((t) => t.slug === slug);
     const runsCode = theme?.type === 'astro' || theme?.type === 'astro-ssr';
-    if (
-      !window.confirm(
-        `Are you sure you want to activate "${theme?.name ?? slug}"? Your public site will switch to it right away.` +
-          (runsCode ? ' This theme runs code on your server. Only use themes from people you trust.' : '')
-      )
-    ) {
-      return;
-    }
+    const ok = await confirmDialog({
+      title: `Activate "${theme?.name ?? slug}"?`,
+      message:
+        'Your public site switches to this theme right away.' +
+        (runsCode ? '\n\nThis theme runs code on your server. Only use themes from people you trust.' : '') +
+        (theme?.type === 'astro' ? '\n\nIt is built first, which can take up to a minute.' : ''),
+      confirmText: 'Activate',
+    });
+    if (!ok) return;
     setError(null);
     setBuildError(null);
     if (theme?.type === 'astro') {
@@ -235,7 +252,7 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
 
   const handleDelete = async (slug: string) => {
     const theme = items.find((t) => t.slug === slug);
-    if (!window.confirm(`Are you sure you want to delete "${theme?.name ?? slug}"? Its files are removed from this site and this cannot be undone.`)) return;
+    if (!(await confirmDialog({ title: `Delete "${theme?.name ?? slug}"?`, message: 'Its files are removed from this site. This cannot be undone. (Tip: download it first to keep a copy.)', confirmText: 'Delete theme', danger: true }))) return;
     setError(null);
     const res = await fetch(`/api/v1/themes/${slug}`, { method: 'DELETE' });
     const json = (await res.json()) as { success: boolean; error?: { message: string } };
@@ -446,11 +463,14 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
                   {canEditFiles && !theme.bundled && (theme.type === 'template' || theme.type === 'astro' || theme.slug === 'default') && (
                     <button
                       type="button"
-                      onClick={() => {
+                      onClick={async () => {
                         if (theme.slug === 'default') {
-                          if (window.confirm('Mayo Default is part of Mayo and cannot be edited directly (updates would overwrite it). Make an editable copy now?')) {
-                            void handleDuplicate(theme);
-                          }
+                          const copy = await confirmDialog({
+                            title: 'Mayo Default cannot be edited directly',
+                            message: 'It is part of Mayo, so updates would overwrite your changes. Make an editable copy instead?',
+                            confirmText: 'Make an editable copy',
+                          });
+                          if (copy) void handleDuplicate(theme);
                           return;
                         }
                         setEditing({ slug: theme.slug, name: theme.name, type: theme.type });

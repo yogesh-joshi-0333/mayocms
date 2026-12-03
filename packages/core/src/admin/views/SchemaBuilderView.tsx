@@ -1,4 +1,5 @@
 import { brandStyle } from '../ui';
+import { confirmDialog } from '../components/Dialog';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowDown, ArrowUp, Check, Layers, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { fieldOptions } from '../components/CustomFieldInput';
@@ -122,10 +123,10 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
     setCreatingType(false);
   };
 
-  const handleDeletePostType = (cpt: CustomPostType) => {
+  const handleDeletePostType = async (cpt: CustomPostType) => {
     const n = cpt.postCount ?? 0;
     const warning = n > 0 ? ` This also deletes its ${n} item${n === 1 ? '' : 's'}.` : '';
-    if (!window.confirm(`Delete the post type "${cpt.pluralName}"?${warning} This cannot be undone.`)) return;
+    if (!(await confirmDialog({ title: `Delete the post type "${cpt.pluralName}"?`, message: `${warning.trim()} This cannot be undone.`.trim(), confirmText: 'Delete', danger: true }))) return;
     void run(async () => {
       await api(`/api/v1/schema/post-types/${cpt.id}`, 'DELETE');
       if (selectedSlug === cpt.slug) setSelectedSlug('post');
@@ -183,8 +184,8 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
     }, 'Field updated.');
   };
 
-  const deleteField = (field: CustomFieldDefinition) => {
-    if (!window.confirm(`Delete the field "${field.fieldLabel}"? Values saved in this field are removed from every item.`)) return;
+  const deleteField = async (field: CustomFieldDefinition) => {
+    if (!(await confirmDialog({ title: `Delete the field "${field.fieldLabel}"?`, message: 'Values saved in this field are removed from every item. This cannot be undone.', confirmText: 'Delete field', danger: true }))) return;
     void run(() => api(`/api/v1/schema/fields/${field.id}`, 'DELETE'), `Field "${field.fieldLabel}" deleted.`);
   };
 
@@ -241,7 +242,7 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
                   </span>
                 </button>
                 {!isBuiltin && (
-                  <button type="button" onClick={() => handleDeletePostType(cpt)} className="p-1.5 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10" aria-label={`Delete ${cpt.pluralName}`}>
+                  <button type="button" onClick={() => void handleDeletePostType(cpt)} className="p-1.5 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10" aria-label={`Delete ${cpt.pluralName}`}>
                     <Trash2 className="w-4 h-4" aria-hidden="true" />
                   </button>
                 )}
@@ -359,7 +360,7 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
                             <button type="button" aria-label={`Edit field ${field.fieldLabel}`} onClick={() => setEditField({ id: field.id, label: field.fieldLabel, required: field.isRequired, list: fieldOptions(field).join(', ') })} className={iconBtn}>
                               <Pencil className="w-4 h-4" aria-hidden="true" />
                             </button>
-                            <button type="button" onClick={() => deleteField(field)} className="p-1.5 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10" aria-label={`Delete field ${field.fieldLabel}`}>
+                            <button type="button" onClick={() => void deleteField(field)} className="p-1.5 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10" aria-label={`Delete field ${field.fieldLabel}`}>
                               <Trash2 className="w-4 h-4" aria-hidden="true" />
                             </button>
                           </div>

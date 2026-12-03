@@ -1,4 +1,5 @@
 import { brandStyle } from '../ui';
+import { confirmDialog } from '../components/Dialog';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ArrowDown, ArrowUp, ClipboardList, Download, GripVertical, Inbox, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
@@ -163,7 +164,7 @@ export function FormsView({ settings }: FormsViewProps) {
   };
 
   const handleDelete = async (form: FormRecord) => {
-    if (!window.confirm(`Delete the form "${form.name}" and all its submissions?`)) return;
+    if (!(await confirmDialog({ title: `Delete the form "${form.name}"?`, message: 'All its submissions are deleted too. This cannot be undone.', confirmText: 'Delete form', danger: true }))) return;
     const res = await fetch(`/api/v1/forms/${form.id}`, { method: 'DELETE' });
     if (res.ok) {
       if (activeForm?.id === form.id) setActiveForm(null);

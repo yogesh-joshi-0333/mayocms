@@ -1,4 +1,5 @@
 import { brandStyle } from '../ui';
+import { confirmDialog } from '../components/Dialog';
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Bot, Database, Download, Loader2, RotateCcw, Search, Trash2, Upload, Wrench } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
@@ -75,7 +76,7 @@ export function ToolsView({ settings }: ToolsViewProps) {
   };
 
   const handleRestoreBackup = async (fileName: string) => {
-    if (!window.confirm(`Restore database from ${fileName}? A safety pre-restore backup will be created first.`)) return;
+    if (!(await confirmDialog({ title: 'Restore this backup?', message: `The whole database is replaced with ${fileName}. A safety backup of the current data is made first.`, confirmText: 'Restore', danger: true }))) return;
     setBackupsLoading(true);
     setBackupError(null);
     setBackupMessage(null);

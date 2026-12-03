@@ -1,4 +1,5 @@
 import { brandStyle } from '../ui';
+import { confirmDialog } from './Dialog';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { Check, Image as ImageIcon, Loader2, Search, Trash2, Upload, X } from 'lucide-react';
 import type { MediaAsset, SiteBrandingSettings } from '../types';
@@ -207,7 +208,7 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
 
   const handleBulkDelete = async () => {
     if (bulkIds.length === 0) return;
-    if (!window.confirm(`Delete ${bulkIds.length} selected media assets?`)) return;
+    if (!(await confirmDialog({ title: `Delete ${bulkIds.length} media files?`, message: 'They are removed from the media library and from any posts that use them. This cannot be undone.', confirmText: 'Delete', danger: true }))) return;
     setBulkBusy(true);
     try {
       const res = await fetch('/api/v1/media/bulk-delete', {

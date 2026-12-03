@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { formDialog, promptDialog } from '../components/Dialog';
 import { useEditor, useEditorState, EditorContent } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
 import StarterKit from '@tiptap/starter-kit';
@@ -179,19 +180,32 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
     { label: 'Delete table', icon: Grid2x2X, run: () => editor.chain().focus().deleteTable().run() },
   ];
 
-  const handleInsertColumns = () => {
-    const rawCols = window.prompt('Number of columns (2 or 3):', '2');
-    const cols = rawCols?.trim() === '3' ? 3 : 2;
+  const handleInsertColumns = async () => {
+    const answer = await formDialog({
+      title: 'Insert columns',
+      fields: [{ name: 'cols', label: 'Number of columns', options: [{ value: '2', label: '2 columns' }, { value: '3', label: '3 columns' }] }],
+      confirmText: 'Insert',
+    });
+    if (!answer) return;
+    const cols = answer.cols === '3' ? 3 : 2;
     const items = Array.from({ length: cols }, (_, idx) => `Column ${idx + 1} content`);
     editor.chain().focus().insertContent({ type: 'columns', attrs: { columns: cols, items } }).run();
   };
 
-  const handleInsertButton = () => {
-    const label = window.prompt('Button label:', 'Get Started');
-    if (!label) return;
-    const url = window.prompt('Button URL:', '#') ?? '#';
-    const styleInput = window.prompt('Button style (primary, secondary, outline):', 'primary');
-    const style = styleInput === 'secondary' || styleInput === 'outline' ? styleInput : 'primary';
+  const handleInsertButton = async () => {
+    const answer = await formDialog({
+      title: 'Insert button',
+      fields: [
+        { name: 'label', label: 'Button text', defaultValue: 'Get Started', required: true },
+        { name: 'url', label: 'Link (URL or page path)', defaultValue: '/', placeholder: 'https://… or /contact' },
+        { name: 'style', label: 'Style', options: [{ value: 'primary', label: 'Primary' }, { value: 'secondary', label: 'Secondary' }, { value: 'outline', label: 'Outline' }] },
+      ],
+      confirmText: 'Insert',
+    });
+    if (!answer) return;
+    const label = answer.label!.trim();
+    const url = answer.url?.trim() || '#';
+    const style = answer.style === 'secondary' || answer.style === 'outline' ? answer.style : 'primary';
     editor.chain().focus().insertContent({ type: 'button', attrs: { label, url, style } }).run();
   };
 
@@ -206,23 +220,46 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
     else if (id === 'quote') editor.chain().focus().toggleBlockquote().run();
     else if (id === 'image') setMediaModalMode('image');
     else if (id === 'gallery') setMediaModalMode('gallery');
-    else if (id === 'hero') handleInsertHero();
+    else if (id === 'hero') void handleInsertHero();
     else if (id === 'callout') handleInsertCallout();
-    else if (id === 'columns') handleInsertColumns();
-    else if (id === 'button') handleInsertButton();
+    else if (id === 'columns') void handleInsertColumns();
+    else if (id === 'button') void handleInsertButton();
     else if (id === 'table') handleInsertTable();
-    else if (id === 'form') {
-      const formSlug = window.prompt('Enter Form Slug (e.g. contact-us):');
-      if (formSlug?.trim()) {
-        editor.chain().focus().insertContent({ type: 'form', attrs: { formSlug: formSlug.trim() } }).run();
-      }
-    }
+    else if (id === 'form') void handleInsertForm();
   }
 
-  const handleInsertHero = () => {
-    const title = window.prompt('Hero Headline:', 'Build Faster with Zero JS');
-    if (!title) return;
-    const subtitle = window.prompt('Hero Subtitle:', 'Modern publishing powered by Astro + Express.') ?? '';
+  /** Pick one of the site's forms (Forms screen) to insert as a form block. */
+  const handleInsertForm = async () => {
+    let options: Array<{ value: string; label: string }> = [];
+    try {
+      const res = await fetch('/api/v1/forms');
+      const json = (await res.json()) as { data?: { items: Array<{ slug: string; name: string }> } };
+      options = (json.data?.items ?? []).map((f) => ({ value: f.slug, label: `${f.name} (${f.slug})` }));
+    } catch {
+      // fall back to typing the slug
+    }
+    const answer = await formDialog({
+      title: 'Insert form',
+      message: options.length ? undefined : 'No forms found. Create one in Forms first, or type the slug of a form.',
+      fields: [options.length ? { name: 'slug', label: 'Form', options } : { name: 'slug', label: 'Form slug', placeholder: 'contact-us', required: true }],
+      confirmText: 'Insert',
+    });
+    const formSlug = answer?.slug?.trim();
+    if (formSlug) editor.chain().focus().insertContent({ type: 'form', attrs: { formSlug } }).run();
+  };
+
+  const handleInsertHero = async () => {
+    const answer = await formDialog({
+      title: 'Insert hero',
+      fields: [
+        { name: 'title', label: 'Headline', defaultValue: 'Build Faster with Zero JS', required: true },
+        { name: 'subtitle', label: 'Subtitle', defaultValue: 'Modern publishing powered by Astro + Express.' },
+      ],
+      confirmText: 'Insert',
+    });
+    if (!answer) return;
+    const title = answer.title!.trim();
+    const subtitle = answer.subtitle ?? '';
     editor
       .chain()
       .focus()
@@ -350,7 +387,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
         </button>
         <button
           type="button"
-          onClick={handleInsertHero}
+          onClick={() => void handleInsertHero()}
           className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-slate-50 hover:bg-slate-800"
           title="Insert Hero Block"
         >
@@ -374,16 +411,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
         </button>
         <button
           type="button"
-          onClick={() => {
-            const formSlug = window.prompt('Enter Form Slug (e.g. contact-us):');
-            if (formSlug?.trim()) {
-              editor
-                .chain()
-                .focus()
-                .insertContent({ type: 'form', attrs: { formSlug: formSlug.trim() } })
-                .run();
-            }
-          }}
+          onClick={() => void handleInsertForm()}
           className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-slate-50 hover:bg-slate-800"
           title="Embed Form Block"
         >
@@ -391,7 +419,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
         </button>
         <button
           type="button"
-          onClick={handleInsertColumns}
+          onClick={() => void handleInsertColumns()}
           className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-slate-50 hover:bg-slate-800"
           title="Insert Columns Block"
         >
@@ -399,7 +427,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
         </button>
         <button
           type="button"
-          onClick={handleInsertButton}
+          onClick={() => void handleInsertButton()}
           className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-slate-50 hover:bg-slate-800"
           title="Insert Button Block"
         >
@@ -460,8 +488,8 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
         </button>
         <button
           type="button"
-          onClick={() => {
-            const href = window.prompt('Link URL:', 'https://');
+          onClick={async () => {
+            const href = await promptDialog({ title: 'Add a link', label: 'Link (URL or page path)', defaultValue: editor.getAttributes('link').href ?? 'https://', confirmText: 'Add link' });
             if (href?.trim()) {
               editor.chain().focus().setLink({ href: href.trim() }).run();
             }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { confirmDialog } from '../components/Dialog';
 import { Code2, Loader2, Pencil, Plus, Route as RouteIcon, Trash2, X } from 'lucide-react';
 import { brandStyle } from '../ui';
 import type { SiteBrandingSettings } from '../types';
@@ -242,7 +243,7 @@ export function RoutesView({ settings }: { settings: SiteBrandingSettings }) {
   };
 
   const remove = async (r: SiteRoute) => {
-    if (!window.confirm(`Delete route ${r.method} ${r.path}?`)) return;
+    if (!(await confirmDialog({ title: `Delete the route ${r.method} ${r.path}?`, message: 'The page or API at this address stops working at once.', confirmText: 'Delete route', danger: true }))) return;
     setError(null);
     const res = await fetch(`/api/v1/routes/${r.id}`, { method: 'DELETE' });
     if (res.ok) {

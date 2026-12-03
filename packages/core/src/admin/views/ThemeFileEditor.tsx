@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { confirmDialog } from '../components/Dialog';
 import { FileCode2, Hammer, History, Loader2, Save, X } from 'lucide-react';
 import { brandStyle } from '../ui';
 
@@ -50,7 +51,7 @@ export function ThemeFileEditor({ slug, name, type, adminColor, onClose }: Theme
   }, [loadFiles]);
 
   const openFile = async (path: string) => {
-    if (dirty && !window.confirm('Discard unsaved changes?')) return;
+    if (dirty && !(await confirmDialog({ title: 'Discard unsaved changes?', message: `Your changes to ${current} are lost.`, confirmText: 'Discard', danger: true }))) return;
     setMessage(null);
     try {
       const res = await fetch(`/api/v1/themes/${slug}/files/content?path=${encodeURIComponent(path)}`);
@@ -97,7 +98,7 @@ export function ThemeFileEditor({ slug, name, type, adminColor, onClose }: Theme
   };
 
   const build = async () => {
-    if (dirty && !window.confirm('This file has unsaved changes that will not be in the build. Build anyway?')) return;
+    if (dirty && !(await confirmDialog({ title: 'Build without your unsaved changes?', message: 'This file has unsaved changes that will not be in the build. Save first to include them.', confirmText: 'Build anyway' }))) return;
     setBuilding(true);
     setMessage(null);
     try {
@@ -134,7 +135,7 @@ export function ThemeFileEditor({ slug, name, type, adminColor, onClose }: Theme
 
   const restore = async (backupId: string, createdAt: string) => {
     if (!current) return;
-    if (!window.confirm(`Put back the version saved before ${new Date(createdAt).toLocaleString()}? The current version is backed up first.`)) return;
+    if (!(await confirmDialog({ title: 'Restore this older version?', message: `The version from before the save of ${new Date(createdAt).toLocaleString()} is put back. The current version is backed up first.`, confirmText: 'Restore' }))) return;
     try {
       const res = await fetch(`/api/v1/themes/${slug}/files/restore`, {
         method: 'POST',
@@ -155,8 +156,8 @@ export function ThemeFileEditor({ slug, name, type, adminColor, onClose }: Theme
     }
   };
 
-  const close = () => {
-    if (dirty && !window.confirm('Discard unsaved changes?')) return;
+  const close = async () => {
+    if (dirty && !(await confirmDialog({ title: 'Close without saving?', message: `Your changes to ${current} are lost.`, confirmText: 'Discard', danger: true }))) return;
     onClose();
   };
 
@@ -194,7 +195,7 @@ export function ThemeFileEditor({ slug, name, type, adminColor, onClose }: Theme
                 {building ? 'Building… (up to a minute)' : needsBuild ? 'Build (changes waiting)' : 'Build'}
               </button>
             )}
-            <button type="button" onClick={close} className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800" aria-label="Close editor">
+            <button type="button" onClick={() => void close()} className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800" aria-label="Close editor">
               <X className="w-4 h-4" />
             </button>
           </div>
