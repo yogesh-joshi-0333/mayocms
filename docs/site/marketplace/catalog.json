@@ -99,6 +99,76 @@
       ],
       "signature": "UhrRFGXwaKUVKFYzZInyrSTp/M84xEVtzrBSdUCG5P5D/BJUB4GazsnljnTF1+5XRmt4inSPmxWXNh5bmRpwAA==",
       "publisherKeyId": "mayo-2026"
+    },
+    {
+      "slug": "mayo-seo",
+      "kind": "plugin",
+      "name": "Mayo SEO",
+      "version": "1.0.0",
+      "description": "Search engine verification codes, Twitter and Facebook tags, theme colour and no-index for search pages. Adds only the tags Mayo does not already print.",
+      "author": "Mayo",
+      "downloadUrl": "https://mayo.devyogesh.com/marketplace/plugins/mayo-seo-1.0.0.zip",
+      "sha256": "c362dd174dc5e4460318224a4fb21c0d5c0f77c32e682011a79c04879abb45ea",
+      "signature": "8XAMBlvCiF9HyPbuhjAAlZMZi29Su1/rxq5P3lsS0ofmaBrtoB8YPq8DrIKeBl8NBaMLfgw/v1lvq5eOfyYTAQ==",
+      "publisherKeyId": "mayo-2026",
+      "permissions": [
+        "site:render",
+        "options:own",
+        "admin:page"
+      ],
+      "price": "free",
+      "tags": [
+        "free",
+        "plugin",
+        "signed"
+      ]
+    },
+    {
+      "slug": "mayo-social-share",
+      "kind": "plugin",
+      "name": "Social Share",
+      "version": "1.0.0",
+      "description": "Share links under every post (X, Facebook, LinkedIn, WhatsApp, email). Plain links: no scripts, no tracking.",
+      "author": "Mayo",
+      "downloadUrl": "https://mayo.devyogesh.com/marketplace/plugins/mayo-social-share-1.0.0.zip",
+      "sha256": "fc3e15983feaff6225f1f7d456030bf58f2021c974f21485a5b3cefea69715a3",
+      "signature": "sMpYFcgD6afKs9ILiiRZ++INswfW3Tv/vXKg56ghUObltHEno3M4FPDCVvbDggyMr4ZPJfiZMPMkTs6nTNuIBA==",
+      "publisherKeyId": "mayo-2026",
+      "permissions": [
+        "site:render",
+        "options:own",
+        "admin:page"
+      ],
+      "price": "free",
+      "tags": [
+        "free",
+        "plugin",
+        "signed"
+      ]
+    },
+    {
+      "slug": "mayo-related-posts",
+      "kind": "plugin",
+      "name": "Related Posts",
+      "version": "1.0.0",
+      "description": "A list of related posts under every post: posts of the same type with the most words in common in the title, newest first.",
+      "author": "Mayo",
+      "downloadUrl": "https://mayo.devyogesh.com/marketplace/plugins/mayo-related-posts-1.0.0.zip",
+      "sha256": "ce8a973260768436bd33273589364fbd40500afe4c5e3f0736685b513e9dde1d",
+      "signature": "wm2SM6OFGDfjl8pq/0OvTPqtkRn6984LZchBnzIZSIZkdMJs//oxK8eDWnKVSbIaUIbT7ZawfWF3aY3qXw6ZDg==",
+      "publisherKeyId": "mayo-2026",
+      "permissions": [
+        "site:render",
+        "posts:read",
+        "options:own",
+        "admin:page"
+      ],
+      "price": "free",
+      "tags": [
+        "free",
+        "plugin",
+        "signed"
+      ]
     }
   ]
 }

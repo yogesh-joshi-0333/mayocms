@@ -54,6 +54,14 @@ export default defineConfig({
           ],
         },
         {
+          label: 'Free plugins',
+          items: [
+            { label: 'Mayo SEO', slug: 'plugins/free/mayo-seo' },
+            { label: 'Social Share', slug: 'plugins/free/social-share' },
+            { label: 'Related Posts', slug: 'plugins/free/related-posts' },
+          ],
+        },
+        {
           label: 'Build apps with Mayo',
           items: [
             { label: 'Configuration', slug: 'develop/configuration' },

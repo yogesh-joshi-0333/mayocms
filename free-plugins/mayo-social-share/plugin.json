@@ -1,0 +1,14 @@
+{
+  "slug": "mayo-social-share",
+  "name": "Social Share",
+  "version": "1.0.0",
+  "description": "Share links under every post (X, Facebook, LinkedIn, WhatsApp, email). Plain links: no scripts, no tracking.",
+  "author": "Mayo",
+  "entry": "index.cjs",
+  "permissions": ["site:render", "options:own", "admin:page"],
+  "settings": [
+    { "key": "label", "label": "Heading", "type": "text", "default": "Share this" },
+    { "key": "networks", "label": "Networks (comma separated: x, facebook, linkedin, whatsapp, email)", "type": "text", "default": "x, facebook, linkedin, whatsapp, email" },
+    { "key": "on_pages", "label": "Also show on pages (not only posts)", "type": "boolean", "default": false }
+  ]
+}

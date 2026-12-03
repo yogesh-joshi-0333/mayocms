@@ -1,0 +1,13 @@
+{
+  "slug": "mayo-related-posts",
+  "name": "Related Posts",
+  "version": "1.0.0",
+  "description": "A list of related posts under every post: posts of the same type with the most words in common in the title, newest first.",
+  "author": "Mayo",
+  "entry": "index.cjs",
+  "permissions": ["site:render", "posts:read", "options:own", "admin:page"],
+  "settings": [
+    { "key": "heading", "label": "Heading", "type": "text", "default": "Related posts" },
+    { "key": "count", "label": "How many posts", "type": "select", "options": ["2", "3", "4", "5", "6"], "default": "3" }
+  ]
+}

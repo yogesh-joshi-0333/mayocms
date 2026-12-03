@@ -13,7 +13,7 @@ import { createRequire } from 'node:module';
 import { join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Router } from 'express';
-import { eq, or } from 'drizzle-orm';
+import { and, desc, eq, or } from 'drizzle-orm';
 import { z } from 'zod';
 import type { MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
@@ -417,9 +417,21 @@ export async function activatePluginRuntime(
           const slug = plugin.manifest.slug;
           if (method === 'posts.list') {
             if (!grantedSet.has('posts:read:all')) requirePerm('posts:read');
-            const rows = grantedSet.has('posts:read:all')
-              ? await execAll(db.select({ id: posts.id, title: posts.title, slug: posts.slug, status: posts.status }).from(posts).limit(50))
-              : await execAll(db.select({ id: posts.id, title: posts.title, slug: posts.slug, status: posts.status }).from(posts).where(eq(posts.status, 'published')).limit(50));
+            // Options: { type?: post type slug, limit?: 1-50 (default 50) }; newest first.
+            const type = typeof args.type === 'string' && /^[a-z0-9_-]{1,64}$/.test(args.type) ? args.type : null;
+            const limit = Math.min(Math.max(Number.isInteger(args.limit) ? Number(args.limit) : 50, 1), 50);
+            const conditions = [
+              ...(grantedSet.has('posts:read:all') ? [] : [eq(posts.status, 'published')]),
+              ...(type ? [eq(posts.postTypeSlug, type)] : []),
+            ];
+            const rows = await execAll(
+              db
+                .select({ id: posts.id, title: posts.title, slug: posts.slug, status: posts.status, type: posts.postTypeSlug, excerpt: posts.excerpt, publishedAt: posts.publishedAt })
+                .from(posts)
+                .where(conditions.length ? and(...conditions) : undefined)
+                .orderBy(desc(posts.publishedAt), desc(posts.createdAt))
+                .limit(limit)
+            );
             return rows;
           }
           if (method === 'posts.get') {

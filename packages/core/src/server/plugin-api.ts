@@ -53,6 +53,8 @@ export type MayoSiteSlot = 'head' | 'body:start' | 'body:end' | 'post:after-cont
 export interface MayoSlotContext {
   slot: MayoSiteSlot;
   path: string;
+  /** Absolute public URL of the page (SITE_URL + path). */
+  url: string;
   post?: { id: string; type: string; slug: string; title: string };
 }
 
@@ -109,6 +111,10 @@ export interface MayoPostSummary {
   title: string;
   slug: string;
   status: string;
+  /** From `posts.list` only. */
+  type?: string;
+  excerpt?: string | null;
+  publishedAt?: string | null;
 }
 
 /** The `ctx` object passed to `register(ctx)`. Every method is checked against granted permissions. */
@@ -154,8 +160,8 @@ export interface MayoPluginContext {
   /** Needs `rest:register`. Routes are always served under /api/v1/<plugin-slug>. */
   mountApiRouter(prefix: string, router: MayoRouter): void;
   posts: {
-    /** Needs `posts:read` (published only) or `posts:read:all`. Up to 50 posts. */
-    list(opts?: Record<string, unknown>): Promise<MayoPostSummary[]>;
+    /** Needs `posts:read` (published only) or `posts:read:all`. Newest first; `type` filters by post type, `limit` 1-50 (default 50). */
+    list(opts?: { type?: string; limit?: number }): Promise<MayoPostSummary[]>;
     get(idOrSlug: string): Promise<MayoPostSummary | null>;
     /** Needs `posts:write`. Creates a draft. */
     create(data: { title: string }): Promise<{ id: string; title: string; status: 'draft' }>;

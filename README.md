@@ -51,6 +51,9 @@ Developers can add `mayo.config.ts`, a `routes.ts` route table, controllers, mid
 - **Role-Based Access Control** (super-admin, admin, editor, author, contributor, subscriber) + passkeys, two-factor login (authenticator apps), password reset by email & application passwords
 - **Theme & Plugin System** with ZIP upload, runtime hot-swap, and isolated child-process plugin execution
 - **WordPress (WXR) Importer** and MCP endpoint support
+- **Visual editor like Elementor:** drag-and-drop page designs and a **Theme Builder** (one design for all blog posts, all pages, the header, the footer and the blog archive, with live post title / content / featured image / menu / form widgets); give any single post or page its own design
+- **Free plugins** in the marketplace (signed): **Mayo SEO** (verification codes, social tags, no-index for search pages), **Social Share** (plain share links), **Related Posts**
+- **Free themes** in the marketplace: MAC, Business, Landing, Magazine, Portfolio (editable source)
 
 ## Current Limitations (beta)
 

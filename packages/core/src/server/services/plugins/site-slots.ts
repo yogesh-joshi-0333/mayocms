@@ -7,6 +7,7 @@
 
 import { sanitizeHeadHtml, sanitizePluginHtml } from '../content/html-sanitizer.js';
 import { pluginEngine } from './plugin-engine.js';
+import { getEnvConfig } from '../../config/env.js';
 
 export const SITE_SLOTS = ['head', 'body:start', 'body:end', 'post:after-content'] as const;
 export type SiteSlot = (typeof SITE_SLOTS)[number];
@@ -22,6 +23,8 @@ export interface SlotPost {
 export interface SlotContext {
   slot: SiteSlot;
   path: string;
+  /** Absolute public URL of the page (SITE_URL + path), e.g. for share links. */
+  url: string;
   post?: SlotPost;
 }
 
@@ -61,6 +64,7 @@ export async function renderSlot(
   const ctx: SlotContext = {
     slot,
     path: context.path ?? '/',
+    url: `${getEnvConfig().SITE_URL.replace(/\/+$/, '')}${context.path ?? '/'}`,
     ...(post
       ? { post: { id: post.id, type: post.type ?? post.postTypeSlug ?? 'post', slug: post.slug, title: post.title } }
       : {}),
