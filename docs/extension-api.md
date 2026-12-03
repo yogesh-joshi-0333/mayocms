@@ -237,6 +237,7 @@ All functions are read-only and return published content only (or a valid signed
 | Plugins | `/api/v1/<plugin-slug>/*` | Defined by the plugin |
 | MCP | `/api/v1/mcp` | App password; tools respect the user's permissions |
 | Model Builder records | `/api/v1/models/:model` | Same; per-model permissions (3.1) |
+| Model records, WordPress shape | `/wp-json/wp/v2/:model` | Same; read only (3.2) |
 | No-code routes (admin) | `/api/v1/routes` (`GET`, `POST`, `PUT /:id`, `DELETE /:id`, `GET /default-template?action=&model=`) | `settings:manage`, plus `model:<slug>:read`/`create` to publish a model; see developer-guide.md §5 |
 
 ### 3.1 Model Builder REST (`/api/v1/models`)
@@ -251,6 +252,10 @@ All functions are read-only and return published content only (or a valid signed
 | `DELETE` | `/api/v1/models/:model/:id` | `model:<slug>:delete` | Join rows cascade; belongsTo values pointing at it become `null` |
 
 Records are `{ id, created_at, updated_at, ...fields }`; `decimal` comes back as a string, `manyToMany` as an array of ids, `json` as parsed JSON. Validation errors are 400 `VALIDATION_ERROR` with `error.details: [{ path, message }]`; duplicate unique values are 409 `UNIQUE_VIOLATION`. Anonymous requests share the `SEARCH_RATE_LIMIT_MAX` per-minute budget. Model definitions are managed under `/api/v1/schema/models` (`schema:manage`, see developer-guide.md §4).
+
+### 3.2 Model records in WordPress shape (`/wp-json/wp/v2/<model>`)
+
+`GET /wp-json/wp/v2/<model-slug>` (`?page`, `?per_page` 1–100 default 10, `?search`, `?order=asc|desc` by creation date) and `GET /wp-json/wp/v2/<model-slug>/<id-or-slug>`. Readable when the model has public read, otherwise only with `model:<slug>:read` (session or application password); 401/403 `rest_forbidden` otherwise, 404 `rest_post_invalid_id` for a missing record. Each record: `{ id, date, date_gmt, modified, modified_gmt, slug?, title?: { rendered }, type, fields }`: `slug` when the model has a `slug` field, `title` (HTML-escaped) when it has a `title` or `name` field, and `fields` with every field value (like ACF's `acf` object). Lists send `X-WP-Total` and `X-WP-TotalPages`. Ids are the model's string ids. These routes are matched after every core WP route and never for a core WP name; model slugs that are WP names are refused at creation. Anonymous requests share the `SEARCH_RATE_LIMIT_MAX` per-minute budget.
 
 Errors always use `{ "success": false, "error": { "code", "message", "httpStatus" } }` on `/api/v1` and `{ "code", "message", "data": { "status" } }` on `/wp-json`.
 
