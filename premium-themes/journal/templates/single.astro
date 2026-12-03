@@ -6,7 +6,7 @@ import Cta from '../components/Cta.astro';
 import MembersLock from '../components/shared/MembersLock.astro';
 import StoryCard from '../components/StoryCard.astro';
 import { coverOf, formatDate, fromRoute, initials, readingMinutes, viewerOf, withoutCover, type RoutePost } from '../components/shared/lib';
-import { getPosts, getSite, getSlot, getTerms } from 'mayocms/theme';
+import { getDesignLayout, getPosts, getSite, getSlot, getTerms } from 'mayocms/theme';
 
 const viewer = viewerOf(Astro.request);
 const site = await getSite();
@@ -21,6 +21,8 @@ const related = [...pool, ...(await getPosts({ type: post.type, limit: 6, viewer
   .filter((p, i, all) => p.id !== post.id && all.findIndex((q) => q.id === p.id) === i)
   .slice(0, 3);
 const byAuthor = (await getPosts({ type: post.type, limit: 30, viewer })).filter((p) => p.author === post.author).length;
+// Admin → Theme Builder (template for all posts/pages) or this post's own visual design.
+const designed = await getDesignLayout(Astro.props.post);
 ---
 
 <Base
@@ -31,6 +33,12 @@ const byAuthor = (await getPosts({ type: post.type, limit: 30, viewer })).filter
   authorName={post.author}
   image={post.featuredImageUrl}
 >
+  {designed ? (
+    <>
+      <div class="mayo-designed" set:html={designed} />
+      <div class="wrap"><Comments postId={post.id} locale={site.locale} /></div>
+    </>
+  ) : (
   <article class="article" aria-labelledby="article-title">
     <header class="wrap article-head">
       <p class="kicker">
@@ -81,6 +89,7 @@ const byAuthor = (await getPosts({ type: post.type, limit: 30, viewer })).filter
       <Comments postId={post.id} locale={site.locale} />
     </div>
   </article>
+  )}
 
   {related.length > 0 && (
     <section class="wrap related" aria-labelledby="related-title">

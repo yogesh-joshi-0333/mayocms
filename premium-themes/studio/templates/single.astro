@@ -4,7 +4,7 @@ import Blocks from '../components/shared/Blocks.astro';
 import Comments from '../components/shared/Comments.astro';
 import MembersLock from '../components/shared/MembersLock.astro';
 import { coverOf, formatDate, fromRoute, readingMinutes, viewerOf, withoutCover, type RoutePost } from '../components/shared/lib';
-import { getPosts, getSite, getSlot } from 'mayocms/theme';
+import { getDesignLayout, getPosts, getSite, getSlot } from 'mayocms/theme';
 
 const viewer = viewerOf(Astro.request);
 const site = await getSite();
@@ -12,6 +12,8 @@ const post = fromRoute(Astro.props.post as RoutePost);
 const cover = coverOf(post);
 const after = await getSlot('post:after-content', { path: Astro.url.pathname, post });
 const next = (await getPosts({ type: post.type, limit: 4, viewer })).find((p) => p.id !== post.id);
+// Admin → Theme Builder (template for all posts/pages) or this post's own visual design.
+const designed = await getDesignLayout(Astro.props.post);
 ---
 
 <Base
@@ -22,6 +24,12 @@ const next = (await getPosts({ type: post.type, limit: 4, viewer })).find((p) =>
   authorName={post.author}
   image={post.featuredImageUrl}
 >
+  {designed ? (
+    <>
+      <div class="mayo-designed" set:html={designed} />
+      <div class="wrap"><Comments postId={post.id} locale={site.locale} /></div>
+    </>
+  ) : (
   <article class="case" aria-labelledby="case-title">
     <header class="wrap case-head">
       <p class="label">Case study · {formatDate(post.publishedAt, site.locale)}</p>
@@ -44,6 +52,7 @@ const next = (await getPosts({ type: post.type, limit: 4, viewer })).find((p) =>
       <Comments postId={post.id} locale={site.locale} />
     </div>
   </article>
+  )}
 
   {next && (
     <nav class="wrap next" aria-label="Next case study">

@@ -184,6 +184,10 @@ export async function installOrUpdateFromMarketplace(
   if (!item) {
     throw new MarketplaceError('PACKAGE_NOT_FOUND', `${kind} '${slug}' not found in marketplace.`, 404);
   }
+  // Paid items need a licence, which Mayo cannot check yet: never install them for free.
+  if ((item.price ?? 'free').trim().toLowerCase() !== 'free') {
+    throw new MarketplaceError('PAID_ITEM', `${item.name} is a paid ${kind}. Buying from the marketplace is not available yet.`, 402);
+  }
 
   const registryUrl = options.registryUrl ?? getEnvConfig().MARKETPLACE_URL;
   const registryParsed = new URL(registryUrl);

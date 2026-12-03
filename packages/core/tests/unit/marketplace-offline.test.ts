@@ -36,3 +36,16 @@ describe('marketplace catalog price and tags', () => {
     expect(items[1]).toMatchObject({ price: '$29', tags: ['free', 'astro'], screenshotUrl: 'https://example.test/s.png' });
   });
 });
+
+describe('paid marketplace items', () => {
+  it('are never installed (no licence check yet)', async () => {
+    const { installOrUpdateFromMarketplace } = await import('../../src/server/services/marketplace/marketplace-service.js');
+    const fetchFn = (async () =>
+      new Response(JSON.stringify({ items: [{ slug: 'pro', kind: 'theme', name: 'Pro', version: '1.0.0', price: '$29', downloadUrl: 'https://example.test/pro.zip' }] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })) as typeof fetch;
+    const err = await installOrUpdateFromMarketplace({} as never, 'pro', 'theme', 'unused', { registryUrl: 'https://example.test/catalog.json', fetchFn }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'PAID_ITEM', httpStatus: 402 });
+  });
+});

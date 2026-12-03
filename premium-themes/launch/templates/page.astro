@@ -3,13 +3,18 @@ import Base from '../layouts/Base.astro';
 import Blocks from '../components/shared/Blocks.astro';
 import MembersLock from '../components/shared/MembersLock.astro';
 import { fromRoute, type RoutePost } from '../components/shared/lib';
-import { getSlot } from 'mayocms/theme';
+import { getDesignLayout, getSlot } from 'mayocms/theme';
 
 const page = fromRoute(Astro.props.post as RoutePost);
 const after = await getSlot('post:after-content', { path: Astro.url.pathname, post: page });
+// Admin → Theme Builder (template for all posts/pages) or this post's own visual design.
+const designed = await getDesignLayout(Astro.props.post);
 ---
 
 <Base title={page.seoTitle || page.title} description={page.seoDescription || page.excerpt || undefined}>
+  {designed ? (
+    <div class="mayo-designed" set:html={designed} />
+  ) : (
   <article class="wrap doc" aria-labelledby="doc-title">
     <header class="doc-head">
       <h1 id="doc-title">{page.title}</h1>
@@ -18,4 +23,5 @@ const after = await getSlot('post:after-content', { path: Astro.url.pathname, po
     {page.locked ? <MembersLock /> : <Blocks blocks={page.blocks} class="prose" />}
     {after && <div class="slot-after-content" set:html={after} />}
   </article>
+  )}
 </Base>

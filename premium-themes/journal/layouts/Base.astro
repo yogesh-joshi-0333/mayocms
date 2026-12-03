@@ -4,7 +4,7 @@ import Nav from '../components/shared/Nav.astro';
 import SearchForm from '../components/shared/SearchForm.astro';
 import ThemeToggle from '../components/shared/ThemeToggle.astro';
 import { formatDate } from '../components/shared/lib';
-import { getDefaultSettings, getMenu, getSite } from 'mayocms/theme';
+import { getDefaultSettings, getDesignPart, getMenu, getSite } from 'mayocms/theme';
 
 interface Props {
   title?: string;
@@ -21,9 +21,14 @@ const { front = false, ...seo } = Astro.props;
 const [site, settings, footerMenu] = await Promise.all([getSite(), getDefaultSettings(), getMenu('footer')]);
 const today = formatDate(new Date().toISOString(), site.locale);
 const Brand = front ? 'h1' : 'p';
+// Admin → Theme Builder header / footer, when switched on.
+const [designHeader, designFooter] = await Promise.all([getDesignPart('header'), getDesignPart('footer')]);
 ---
 
 <Document theme="journal" paper="#faf7f1" ink="#14130f" {...seo}>
+  {designHeader ? (
+    <Fragment set:html={designHeader} />
+  ) : (
   <header class={`masthead${front ? ' masthead-front' : ''}`}>
     <div class="wrap masthead-top">
       <p class="dateline">{today}</p>
@@ -45,11 +50,15 @@ const Brand = front ? 'h1' : 'p';
       <Nav location="header" />
     </div>
   </header>
+  )}
 
   <main id="main" tabindex="-1">
     <slot />
   </main>
 
+  {designFooter ? (
+    <Fragment set:html={designFooter} />
+  ) : (
   <footer class="footer">
     <div class="wrap footer-inner">
       <div>
@@ -60,4 +69,5 @@ const Brand = front ? 'h1' : 'p';
       <p class="footer-note">{settings.footerText || `© ${new Date().getFullYear()} ${site.title}`}</p>
     </div>
   </footer>
+  )}
 </Document>

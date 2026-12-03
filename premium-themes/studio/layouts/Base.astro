@@ -3,7 +3,7 @@ import Document from '../components/shared/Document.astro';
 import Nav from '../components/shared/Nav.astro';
 import SearchForm from '../components/shared/SearchForm.astro';
 import ThemeToggle from '../components/shared/ThemeToggle.astro';
-import { getDefaultSettings, getMenu, getSite } from 'mayocms/theme';
+import { getDefaultSettings, getDesignPart, getMenu, getSite } from 'mayocms/theme';
 
 interface Props {
   title?: string;
@@ -16,9 +16,14 @@ interface Props {
 
 const [site, settings, footerMenu] = await Promise.all([getSite(), getDefaultSettings(), getMenu('footer')]);
 const year = new Date().getFullYear();
+// Admin → Theme Builder header / footer, when switched on.
+const [designHeader, designFooter] = await Promise.all([getDesignPart('header'), getDesignPart('footer')]);
 ---
 
 <Document theme="studio" paper="#f2efe8" ink="#0e0e0d" {...Astro.props}>
+  {designHeader ? (
+    <Fragment set:html={designHeader} />
+  ) : (
   <header class="masthead">
     <div class="wrap masthead-inner">
       <a class="brand" href="/">
@@ -39,11 +44,15 @@ const year = new Date().getFullYear();
       </div>
     </div>
   </header>
+  )}
 
   <main id="main" tabindex="-1">
     <slot />
   </main>
 
+  {designFooter ? (
+    <Fragment set:html={designFooter} />
+  ) : (
   <footer class="colophon">
     <div class="wrap">
       <p class="colophon-big" aria-hidden="true">{site.brandName || site.title}</p>
@@ -65,4 +74,5 @@ const year = new Date().getFullYear();
       </div>
     </div>
   </footer>
+  )}
 </Document>

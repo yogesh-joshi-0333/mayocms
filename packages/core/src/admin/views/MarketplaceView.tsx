@@ -157,7 +157,11 @@ export function MarketplaceView({ settings }: { settings: SiteBrandingSettings }
                   <span className="text-xs text-slate-400">
                     {upd ? (upd.updateAvailable ? `Installed ${upd.installedVersion}, update available` : `Installed ${upd.installedVersion}`) : 'Not installed'}
                   </span>
-                  {(!upd || upd.updateAvailable) && (
+                  {(item.price ?? 'free').toLowerCase() !== 'free' ? (
+                    <span className="text-xs font-medium px-3 py-1.5 rounded border border-amber-500/40 text-amber-300" title="Buying themes and plugins in Mayo is coming soon">
+                      Coming soon
+                    </span>
+                  ) : (!upd || upd.updateAvailable) && (
                     <button
                       type="button"
                       disabled={busy === key}
