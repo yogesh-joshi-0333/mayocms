@@ -1,8 +1,9 @@
 import { brandStyle } from '../ui';
 import { confirmDialog, promptDialog } from '../components/Dialog';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { CheckCircle2, Copy, FileCode2, Loader2, Paintbrush, RefreshCw, ShieldAlert, ShieldCheck, Trash2, Upload, Download } from 'lucide-react';
+import { CheckCircle2, Copy, FileCode2, Palette, Loader2, Paintbrush, RefreshCw, ShieldAlert, ShieldCheck, Trash2, Upload, Download } from 'lucide-react';
 import { ThemeFileEditor } from './ThemeFileEditor';
+import { ThemeVisualEditor } from '../editor/ThemeVisualEditor';
 import type { SiteBrandingSettings } from '../types';
 
 interface SecurityReport {
@@ -53,6 +54,7 @@ interface ThemesViewProps {
 
 export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) {
   const [editing, setEditing] = useState<{ slug: string; name: string; type: string } | null>(null);
+  const [visual, setVisual] = useState<{ slug: string; name: string } | null>(null);
   const [items, setItems] = useState<ThemeItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -460,6 +462,17 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
                 )}
 
                 <div className="flex items-center gap-1">
+                  {canEditFiles && theme.type === 'template' && (
+                    <button
+                      type="button"
+                      onClick={() => setVisual({ slug: theme.slug, name: theme.name })}
+                      className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+                      aria-label={`Visual edit ${theme.name}`}
+                      title="Visual edit (click and drag on the page)"
+                    >
+                      <Palette className="w-4 h-4" />
+                    </button>
+                  )}
                   {canEditFiles && !theme.bundled && (theme.type === 'template' || theme.type === 'astro' || theme.slug === 'default') && (
                     <button
                       type="button"
@@ -520,6 +533,18 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
             </div>
           ))}
         </div>
+      )}
+
+      {visual && (
+        <ThemeVisualEditor
+          slug={visual.slug}
+          name={visual.name}
+          adminColor={settings.adminColor}
+          onClose={() => {
+            setVisual(null);
+            void loadThemes();
+          }}
+        />
       )}
 
       {editing && (

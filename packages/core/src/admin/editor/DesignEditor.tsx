@@ -20,7 +20,7 @@ interface DesignEditorProps {
 }
 
 /** Ready-made sections people drag onto the page. Plain HTML + classes; styled in BLOCK_CSS. */
-const BLOCKS: Array<{ id: string; label: string; category: string; content: string }> = [
+export const BLOCKS: Array<{ id: string; label: string; category: string; content: string }> = [
   { id: 'section', label: 'Section', category: 'Layout', content: '<section class="m-section"><h2>Section title</h2><p>Write something here.</p></section>' },
   { id: 'cols-2', label: '2 columns', category: 'Layout', content: '<div class="m-row"><div class="m-col"><h3>Left</h3><p>Text</p></div><div class="m-col"><h3>Right</h3><p>Text</p></div></div>' },
   { id: 'cols-3', label: '3 columns', category: 'Layout', content: '<div class="m-row"><div class="m-col"><h3>One</h3><p>Text</p></div><div class="m-col"><h3>Two</h3><p>Text</p></div><div class="m-col"><h3>Three</h3><p>Text</p></div></div>' },
@@ -36,7 +36,7 @@ const BLOCKS: Array<{ id: string; label: string; category: string; content: stri
   { id: 'list', label: 'List', category: 'Basic', content: '<ul><li>First item</li><li>Second item</li></ul>' },
 ];
 
-const BLOCK_CSS = `
+export const BLOCK_CSS = `
 .m-section{padding:48px 24px;max-width:1100px;margin:0 auto}
 .m-hero{padding:80px 24px;text-align:center;background:#f4f4f5}
 .m-hero h1{font-size:44px;line-height:1.1;margin:0 0 16px}
@@ -81,8 +81,6 @@ export function DesignEditor({ value, adminColor, onSave, onClose }: DesignEdito
           width: 'auto',
           fromElement: false,
           storageManager: false,
-          // Designs never contain scripts: the public sanitizer would remove them anyway.
-          allowScripts: 0,
           assetManager: { assets, upload: false },
           ...(value.project ? { projectData: value.project } : { components: value.html || '', style: value.css || BLOCK_CSS }),
           canvas: { styles: [] },

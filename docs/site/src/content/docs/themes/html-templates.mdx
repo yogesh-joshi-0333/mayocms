@@ -54,6 +54,10 @@ Values are HTML-escaped.
 Mayo's Content Security Policy only allows scripts from your own site (`script-src 'self'`). Put JavaScript in a file under `assets/` and load it with `<script src="/theme-assets/app.js"></script>`.
 :::
 
+## Edit it visually
+
+Super-admins can edit an uploaded HTML theme on the page itself: **Admin → Themes → Visual edit** (the palette icon). Pick a template (`index.html`, `post.html`, …), click any element to change its text, colours, spacing or images, and drag in ready-made sections. The purple boxes show where `{{content}}` and `{{navigation}}` go: you can move them, but not delete them, so your posts and menu always show. The page's `<head>` and scripts are kept as they are. Style changes are saved to `assets/visual-editor.css`. Every save is backed up (Edit files → Older versions).
+
 ## Package it
 
 Zip the folder (with `theme.json` at the top or inside one folder) and upload it in **Admin → Themes**.
