@@ -1,0 +1,48 @@
+---
+// Router for the premium themes (replaces Mayo's generated router, which also bundles the default
+// theme's templates and their global CSS as fallbacks). Same contract: template hierarchy from
+// templates/, the visitor's cookie for members-only posts, private caching for members pages,
+// hreflang alternates for <MayoHead /> and the page language for <html lang>.
+import { getAlternates, getSite, resolveRoute } from 'mayocms/theme';
+
+function candidates(kind: string, s?: string): string[] {
+  switch (kind) {
+    case 'index': return ['index'];
+    case 'single': return s ? [`single-${s}`, 'single'] : ['single'];
+    case 'page': return s ? [`page-${s}`, 'page'] : ['page'];
+    case 'archive': return s ? [`archive-${s}`, 'archive'] : ['archive'];
+    case 'category': return s ? [`category-${s}`, 'category', 'archive'] : ['category', 'archive'];
+    case 'tag': return s ? [`tag-${s}`, 'tag', 'archive'] : ['tag', 'archive'];
+    case 'search': return ['search', 'archive'];
+    default: return ['404'];
+  }
+}
+
+const route = await resolveRoute(Astro.url, { cookie: Astro.request.headers.get('cookie') });
+const site = await getSite();
+Astro.response.status = route.status;
+if (route.post?.visibility === 'members') Astro.response.headers.set('Cache-Control', 'private, no-store');
+if (route.preview) {
+  Astro.response.headers.set('Cache-Control', 'no-store');
+  Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+}
+Astro.locals.mayoLang = route.locale;
+if (route.post) {
+  const alternates = await getAlternates(route.post.id, Astro.url.origin);
+  if (alternates.length > 0) {
+    Astro.locals.mayoAlternates = alternates;
+    Astro.response.headers.set('Link', alternates.map((a) => `<${a.href}>; rel="alternate"; hreflang="${a.locale}"`).join(', '));
+  }
+  Astro.response.headers.set('Content-Language', route.locale);
+}
+
+const templates = import.meta.glob('../templates/*.astro');
+let name = 'index';
+for (const c of [...candidates(route.kind, route.slugOrType), 'index']) {
+  if (templates[`../templates/${c}.astro`]) { name = c; break; }
+}
+const Template = ((await templates[`../templates/${name}.astro`]!()) as { default: (p: Record<string, unknown>) => unknown }).default;
+Astro.response.headers.set('X-Mayo-Template', name);
+---
+
+<Template route={route} site={site} post={route.post} posts={route.posts ?? []} archive={route.archive} term={route.term} query={route.query ?? ''} />

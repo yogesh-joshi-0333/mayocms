@@ -1,0 +1,22 @@
+---
+import Base from '../layouts/Base.astro';
+import Blocks from '../components/shared/Blocks.astro';
+import MembersLock from '../components/shared/MembersLock.astro';
+import { fromRoute, type RoutePost } from '../components/shared/lib';
+import { getSlot } from 'mayocms/theme';
+
+const page = fromRoute(Astro.props.post as RoutePost);
+const after = await getSlot('post:after-content', { path: Astro.url.pathname, post: page });
+---
+
+<Base title={page.seoTitle || page.title} description={page.seoDescription || page.excerpt || undefined}>
+  <article class="wrap page" aria-labelledby="page-title">
+    <header class="page-head">
+      <p class="label">{page.slug.replace(/-/g, ' ')}</p>
+      <h1 id="page-title" class="page-title">{page.title}</h1>
+      {page.excerpt && <p class="case-lede">{page.excerpt}</p>}
+    </header>
+    {page.locked ? <MembersLock /> : <Blocks blocks={page.blocks} class="prose" />}
+    {after && <div class="slot-after-content" set:html={after} />}
+  </article>
+</Base>

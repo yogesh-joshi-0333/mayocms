@@ -1,0 +1,68 @@
+---
+import Document from '../components/shared/Document.astro';
+import Nav from '../components/shared/Nav.astro';
+import SearchForm from '../components/shared/SearchForm.astro';
+import ThemeToggle from '../components/shared/ThemeToggle.astro';
+import { getDefaultSettings, getMenu, getSite } from 'mayocms/theme';
+
+interface Props {
+  title?: string;
+  description?: string;
+  type?: 'website' | 'article';
+  publishedAt?: string | null;
+  authorName?: string;
+  image?: string | null;
+}
+
+const [site, settings, footerMenu] = await Promise.all([getSite(), getDefaultSettings(), getMenu('footer')]);
+const year = new Date().getFullYear();
+---
+
+<Document theme="studio" paper="#f2efe8" ink="#0e0e0d" {...Astro.props}>
+  <header class="masthead">
+    <div class="wrap masthead-inner">
+      <a class="brand" href="/">
+        {site.logoUrl ? (
+          <img class="brand-logo" src={site.logoUrl} alt={site.title} />
+        ) : (
+          <>
+            <span class="brand-mark" aria-hidden="true"></span>
+            <span class="brand-name">{site.title}</span>
+          </>
+        )}
+      </a>
+      <Nav location="header" />
+      <div class="masthead-tools">
+        <SearchForm compact id="masthead-search" />
+        <a class="search-link" href="/search">Search</a>
+        <ThemeToggle />
+      </div>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <slot />
+  </main>
+
+  <footer class="colophon">
+    <div class="wrap">
+      <p class="colophon-big" aria-hidden="true">{site.brandName || site.title}</p>
+      <div class="colophon-grid">
+        <div>
+          <p class="label">Studio</p>
+          <p>{site.tagline || site.title}</p>
+        </div>
+        {footerMenu.length > 0 && (
+          <div>
+            <p class="label">Index</p>
+            <Nav location="footer" label="Footer" />
+          </div>
+        )}
+        <div>
+          <p class="label">Colophon</p>
+          <p>{settings.footerText || `© ${year} ${site.title}`}</p>
+        </div>
+      </div>
+    </div>
+  </footer>
+</Document>
