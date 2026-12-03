@@ -169,6 +169,66 @@
         "plugin",
         "signed"
       ]
+    },
+    {
+      "slug": "studio",
+      "kind": "theme",
+      "name": "Studio",
+      "version": "1.0.0",
+      "description": "Agency and portfolio theme: editorial hero, services, case studies, testimonials and a contact form.",
+      "author": "Mayo",
+      "downloadUrl": "https://mayo.devyogesh.com/marketplace/premium/studio",
+      "permissions": [],
+      "price": "$39",
+      "tags": [
+        "premium",
+        "astro",
+        "agency",
+        "portfolio",
+        "dark-mode",
+        "accessible"
+      ],
+      "screenshotUrl": "https://mayo.devyogesh.com/marketplace/screenshots/studio.png"
+    },
+    {
+      "slug": "journal",
+      "kind": "theme",
+      "name": "Journal",
+      "version": "1.0.0",
+      "description": "Magazine and blog theme: featured story, category sections, reading time, author boxes, related stories and a newsletter or membership call to action.",
+      "author": "Mayo",
+      "downloadUrl": "https://mayo.devyogesh.com/marketplace/premium/journal",
+      "permissions": [],
+      "price": "$29",
+      "tags": [
+        "premium",
+        "astro",
+        "magazine",
+        "blog",
+        "newsletter",
+        "members"
+      ],
+      "screenshotUrl": "https://mayo.devyogesh.com/marketplace/screenshots/journal.png"
+    },
+    {
+      "slug": "launch",
+      "kind": "theme",
+      "name": "Launch",
+      "version": "1.0.0",
+      "description": "Product and SaaS landing page theme: hero, features, pricing tables, FAQ, changelog and calls to action.",
+      "author": "Mayo",
+      "downloadUrl": "https://mayo.devyogesh.com/marketplace/premium/launch",
+      "permissions": [],
+      "price": "$39",
+      "tags": [
+        "premium",
+        "astro",
+        "saas",
+        "landing-page",
+        "pricing",
+        "startup"
+      ],
+      "screenshotUrl": "https://mayo.devyogesh.com/marketplace/screenshots/launch.png"
     }
   ]
 }
