@@ -34,7 +34,7 @@ import {
 export * from './model-ddl.js';
 
 type Row = Record<string, unknown>;
-interface Sql {
+export interface Sql {
   all(text: string, params?: unknown[]): Promise<Row[]>;
   run(text: string, params?: unknown[]): Promise<void>;
 }
@@ -97,7 +97,7 @@ function mysqlSql(client: Pick<MysqlPool, 'query'>): Sql {
   };
 }
 
-function sqlFor(conn: DatabaseConnection): Sql {
+export function sqlFor(conn: DatabaseConnection): Sql {
   if (conn.sqlite) return sqliteSql(conn);
   if (conn.mysql) return mysqlSql(conn.mysql.pool);
   return pgSql(conn.postgres!.pool as unknown as Pool);
