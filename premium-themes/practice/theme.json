@@ -1,0 +1,12 @@
+{
+  "slug": "practice",
+  "name": "Practice",
+  "version": "1.0.0",
+  "description": "Professional services theme for law firms, clinics, accountants and consultants: services, team, FAQ, insights and an appointment section. Works with the visual Theme Builder.",
+  "author": "Mayo",
+  "type": "astro",
+  "mayo": ">=0.1.0",
+  "license": "commercial",
+  "price": { "amount": null, "currency": "USD", "note": "placeholder, set when listed on the marketplace" },
+  "tags": ["business", "professional", "law", "clinic", "accessible"]
+}

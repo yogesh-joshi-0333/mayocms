@@ -1,0 +1,12 @@
+{
+  "slug": "bistro",
+  "name": "Bistro",
+  "version": "1.0.0",
+  "description": "Restaurant and café theme: a warm hero, a menu with prices by category, opening hours, reservations, reviews and a journal. Works with the visual Theme Builder.",
+  "author": "Mayo",
+  "type": "astro",
+  "mayo": ">=0.1.0",
+  "license": "commercial",
+  "price": { "amount": null, "currency": "USD", "note": "placeholder, set when listed on the marketplace" },
+  "tags": ["restaurant", "cafe", "menu", "dark-mode", "accessible"]
+}

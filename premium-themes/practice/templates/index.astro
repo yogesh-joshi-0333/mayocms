@@ -1,0 +1,153 @@
+---
+import Base from '../layouts/Base.astro';
+import Blocks from '../components/shared/Blocks.astro';
+import SectionHead from '../components/SectionHead.astro';
+import { field, formatDate, safeHref, viewerOf } from '../components/shared/lib';
+import { getModelRecords, getPost, getPosts, getSite } from 'mayocms/theme';
+
+const viewer = viewerOf(Astro.request);
+const site = await getSite();
+const [intro, appointment, faqPage, services, team, faqs, testimonials, posts] = await Promise.all([
+  getPost('page', 'home', viewer),
+  getPost('page', 'appointment', viewer).then((p) => p ?? getPost('page', 'contact', viewer)),
+  getPost('page', 'faq', viewer),
+  getModelRecords('service', { limit: 6, sort: 'created_at', viewer }),
+  getModelRecords('team_member', { limit: 8, sort: 'created_at', viewer }),
+  getModelRecords('faq', { limit: 10, sort: 'created_at', viewer }),
+  getModelRecords('testimonial', { limit: 3, viewer }),
+  getPosts({ type: 'post', limit: 3, viewer }),
+]);
+
+const sections = [
+  services.length > 0 && 'services',
+  intro && !intro.locked && intro.blocks.length > 0 && 'about',
+  team.length > 0 && 'team',
+  testimonials.length > 0 && 'clients',
+  (faqs.length > 0 || (faqPage && !faqPage.locked)) && 'faq',
+  posts.length > 0 && 'insights',
+  appointment && 'appointment',
+].filter(Boolean) as string[];
+const num = (name: string) => sections.indexOf(name) + 1;
+---
+
+<Base title={site.title} description={site.tagline}>
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="wrap hero-inner">
+      <p class="label">{site.title}</p>
+      <h1 id="hero-title" class="hero-title">{site.tagline || site.title}</h1>
+      {intro?.excerpt && <p class="hero-note">{intro.excerpt}</p>}
+      <p class="hero-actions">
+        {appointment && <a class="btn btn-primary" href="#appointment">Book an appointment</a>}
+        {services.length > 0 && <a class="btn btn-outline" href="#services">Our services</a>}
+      </p>
+      <ul class="trust" aria-label="Why clients choose us">
+        <li>Clear, fixed fees</li>
+        <li>Reply within one working day</li>
+        <li>Confidential by default</li>
+      </ul>
+    </div>
+  </section>
+
+  {services.length > 0 && (
+    <section class="band wrap" id="services" aria-labelledby="services-title">
+      <SectionHead index={num('services')} label="Services" title="How we can help" id="services-title" />
+      <ul class="grid-cards" role="list">
+        {services.map((s, i) => (
+          <li class="tile">
+            <span class="tile-num" aria-hidden="true">{i + 1}</span>
+            <h3>{field(s, 'title', 'name')}</h3>
+            <p>{field(s, 'summary', 'description')}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )}
+
+  {sections.includes('about') && intro && (
+    <section class="band wrap split" aria-labelledby="about-title">
+      <SectionHead index={num('about')} label="About" title={intro.title} id="about-title" />
+      <Blocks blocks={intro.blocks} class="prose" />
+    </section>
+  )}
+
+  {team.length > 0 && (
+    <section class="band wrap" aria-labelledby="team-title">
+      <SectionHead index={num('team')} label="Team" title="The people you work with" id="team-title" />
+      <ul class="grid-cards" role="list">
+        {team.map((m) => {
+          const photo = field(m, 'photo', 'image', 'avatar');
+          return (
+            <li class="person">
+              {photo && <img src={safeHref(photo)} alt="" loading="lazy" />}
+              <h3>{field(m, 'name', 'title')}</h3>
+              <p class="role">{field(m, 'role', 'position')}</p>
+              {field(m, 'bio', 'summary') && <p>{field(m, 'bio', 'summary')}</p>}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  )}
+
+  {testimonials.length > 0 && (
+    <section class="band wrap" aria-labelledby="clients-title">
+      <SectionHead index={num('clients')} label="Clients" title="What clients say" id="clients-title" />
+      <div class="quotes">
+        {testimonials.map((t) => (
+          <figure class="quote">
+            <blockquote><p>{field(t, 'quote', 'text', 'body')}</p></blockquote>
+            <figcaption>
+              <strong>{field(t, 'author', 'name')}</strong>
+              {field(t, 'role', 'company') && <span>{field(t, 'role', 'company')}</span>}
+            </figcaption>
+          </figure>
+        ))}
+      </div>
+    </section>
+  )}
+
+  {sections.includes('faq') && (
+    <section class="band wrap split" aria-labelledby="faq-title">
+      <SectionHead index={num('faq')} label="FAQ" title={faqPage?.title || 'Common questions'} id="faq-title" />
+      {faqs.length > 0 ? (
+        <div class="faq">
+          {faqs.map((f) => (
+            <details>
+              <summary>{field(f, 'question', 'title')}</summary>
+              <p>{field(f, 'answer', 'body', 'description')}</p>
+            </details>
+          ))}
+        </div>
+      ) : (
+        faqPage && <Blocks blocks={faqPage.blocks} class="prose" />
+      )}
+    </section>
+  )}
+
+  {posts.length > 0 && (
+    <section class="band wrap" aria-labelledby="insights-title">
+      <SectionHead index={num('insights')} label="Insights" title="Latest articles" id="insights-title" />
+      <ul class="cards" role="list">
+        {posts.map((p) => (
+          <li class="card">
+            <p class="label">{formatDate(p.publishedAt, site.locale)}</p>
+            <h3><a href={p.url}>{p.title}</a></h3>
+            {p.excerpt && <p>{p.excerpt}</p>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )}
+
+  {appointment && (
+    <section class="appointment" id="appointment" aria-labelledby="appointment-title">
+      <div class="wrap split">
+        <SectionHead index={num('appointment')} label="Appointments" title={appointment.title} id="appointment-title" />
+        <div>
+          {appointment.excerpt && <p class="contact-lede">{appointment.excerpt}</p>}
+          {appointment.locked ? <p><a href="/login">Sign in</a> to book.</p> : <Blocks blocks={appointment.blocks} class="prose" />}
+        </div>
+      </div>
+    </section>
+  )}
+</Base>

@@ -229,6 +229,46 @@
         "startup"
       ],
       "screenshotUrl": "https://mayo.devyogesh.com/marketplace/screenshots/launch.png"
+    },
+    {
+      "slug": "bistro",
+      "kind": "theme",
+      "name": "Bistro",
+      "version": "1.0.0",
+      "description": "Restaurant and café theme: a warm hero, a menu with prices by category, opening hours, reservations, reviews and a journal. Works with the visual Theme Builder.",
+      "author": "Mayo",
+      "downloadUrl": "https://mayo.devyogesh.com/marketplace/premium/bistro",
+      "permissions": [],
+      "price": "$39",
+      "tags": [
+        "premium",
+        "astro",
+        "restaurant",
+        "cafe",
+        "menu",
+        "dark-mode"
+      ],
+      "screenshotUrl": "https://mayo.devyogesh.com/marketplace/screenshots/bistro.png"
+    },
+    {
+      "slug": "practice",
+      "kind": "theme",
+      "name": "Practice",
+      "version": "1.0.0",
+      "description": "Professional services theme for law firms, clinics, accountants and consultants: services, team, FAQ, insights and an appointment section. Works with the visual Theme Builder.",
+      "author": "Mayo",
+      "downloadUrl": "https://mayo.devyogesh.com/marketplace/premium/practice",
+      "permissions": [],
+      "price": "$39",
+      "tags": [
+        "premium",
+        "astro",
+        "business",
+        "professional",
+        "law",
+        "clinic"
+      ],
+      "screenshotUrl": "https://mayo.devyogesh.com/marketplace/screenshots/practice.png"
     }
   ]
 }
