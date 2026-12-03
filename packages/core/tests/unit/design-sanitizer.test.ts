@@ -133,3 +133,12 @@ describe('form widget HTML', () => {
     expect(html).not.toContain('<b>');
   });
 });
+
+describe('content sanitizer links', () => {
+  it('does not double-escape & in links and still blocks encoded javascript: links', async () => {
+    const { sanitizePluginHtml } = await import('../../src/server/services/content/html-sanitizer.js');
+    expect(sanitizePluginHtml('<a href="/search?q=a&amp;page=2">x</a>')).toBe('<a href="/search?q=a&amp;page=2" rel="noopener noreferrer">x</a>');
+    expect(sanitizePluginHtml('<a href="https://x.test/?a=1&b=2">x</a>')).toBe('<a href="https://x.test/?a=1&amp;b=2" rel="noopener noreferrer">x</a>');
+    expect(sanitizePluginHtml('<a href="&#106;avascript:alert(1)">x</a>')).toBe('<a>x</a>');
+  });
+});

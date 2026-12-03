@@ -51,7 +51,7 @@ function escapeAttr(val: string): string {
 }
 
 /** Decodes the entities browsers decode in attribute values, so `&#106;avascript:` cannot sneak past. */
-function decodeEntities(v: string): string {
+export function decodeEntities(v: string): string {
   return v
     .replace(/&#x([0-9a-f]+);?/gi, (_, h: string) => String.fromCodePoint(Math.min(parseInt(h, 16), 0x10ffff)))
     .replace(/&#(\d+);?/g, (_, d: string) => String.fromCodePoint(Math.min(parseInt(d, 10), 0x10ffff)))

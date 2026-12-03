@@ -6,6 +6,8 @@
  * table parts (th/td keep only scope, colspan, rowspan).
  */
 
+import { decodeEntities } from './design-sanitizer.js';
+
 const ALLOWED_TAGS = new Set([
   'p',
   'a',
@@ -80,7 +82,9 @@ export function sanitizePluginHtml(html: string): string {
     if (tag === 'a') {
       const hrefMatch = attrs.match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
       const rawHref = hrefMatch ? (hrefMatch[1] ?? hrefMatch[2] ?? hrefMatch[3] ?? '') : '';
-      const safeHref = sanitizeAllowedHref(rawHref);
+      // Decode entities first (`?a=1&amp;b=2` is the URL `?a=1&b=2`): escapeAttr encodes once, so links
+      // are not double-escaped, and encoded schemes (`&#106;avascript:`) are checked as what they are.
+      const safeHref = sanitizeAllowedHref(decodeEntities(rawHref));
       if (!safeHref) return '<a>';
       return `<a href="${escapeAttr(safeHref)}" rel="noopener noreferrer">`;
     }
