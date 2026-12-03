@@ -1,0 +1,39 @@
+---
+// The template's blog card: coloured dot, meta, title (the whole card is the link), excerpt, arrow.
+import Icon from './Icon.astro';
+
+interface Props {
+  title: string;
+  excerpt: string;
+  meta: string;
+  href: string;
+  index: number;
+  members?: boolean;
+  level?: 2 | 3;
+}
+const { title, excerpt, meta, href, index, members = false, level = 3 } = Astro.props;
+const dots = ['bg-info', 'bg-danger', 'bg-secondary'];
+const Heading = `h${level}`;
+---
+
+<article class="mac-card group/post relative flex flex-col rounded-3xl bg-white p-6 sm:p-8 lg:p-6 xl:p-8" data-reveal>
+  <div class="flex items-center justify-between gap-4">
+    <span class:list={['size-3.5 shrink-0 rounded-full', dots[index % dots.length]]} aria-hidden="true"></span>
+    <span class="text-base text-subtle">
+      {members && <span class="mac-badge">Members</span>}
+      {meta}
+    </span>
+  </div>
+  <Heading class="heading mt-4 mb-0 text-[1.5rem] leading-[1.4] lg:text-[1.375rem] xl:text-[1.75rem]">
+    {href ? <a href={href} class="text-default no-underline after:absolute after:inset-0 hover:text-default">{title}</a> : title}
+  </Heading>
+  <div class="mt-auto flex items-end justify-between gap-6 pt-7">
+    <p class="mb-0 line-clamp-3 max-w-[18rem] text-base leading-[1.4] text-subtle">{excerpt}</p>
+    <span
+      class:list={['btn btn-arrow pointer-events-none shrink-0', index === 0 ? 'btn-neutral' : 'btn-outline-neutral group-hover/post:bg-ink group-hover/post:text-white']}
+      aria-hidden="true"
+    >
+      <Icon name="arrow-right" size={24} />
+    </span>
+  </div>
+</article>

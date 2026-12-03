@@ -1,0 +1,6 @@
+---
+import Article from '../components/Article.astro';
+import type { RoutePost } from '../components/lib';
+---
+
+<Article post={Astro.props.post as RoutePost} />

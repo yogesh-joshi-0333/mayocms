@@ -1,0 +1,193 @@
+---
+// Renders every core block (TipTap JSON) with plain classes that public/mac/theme.css styles.
+import {
+  escapeHtml,
+  extractPlainText,
+  getFocalPoints,
+  getFormForBlock,
+  mediaSrcset,
+  renderInlineHtml,
+  renderListItemHtml,
+  renderTableHtml,
+  sanitizeHref,
+  sanitizeHtml,
+  tableHeaderSummary,
+  type TipTapNode,
+} from 'mayocms/theme';
+
+interface Props {
+  blocks: TipTapNode[];
+  class?: string;
+}
+
+const { blocks = [], class: className = '' } = Astro.props;
+type GalleryImage = { url: string; alt?: string };
+
+const urls: string[] = [];
+for (const b of blocks) {
+  if (b.type === 'image' && typeof b.attrs?.src === 'string') urls.push(b.attrs.src);
+  if (b.type === 'gallery' && Array.isArray(b.attrs?.images)) {
+    for (const img of b.attrs.images as Array<{ url?: unknown }>) if (typeof img?.url === 'string') urls.push(img.url);
+  }
+}
+const focal = urls.length ? await getFocalPoints(urls) : new Map<string, { x: number; y: number }>();
+const pos = (url: string) => {
+  const f = focal.get(url);
+  return f ? `object-position: ${Math.round(f.x * 100)}% ${Math.round(f.y * 100)}%` : undefined;
+};
+
+// Forms are loaded up front so the template stays synchronous.
+const forms = new Map<string, Awaited<ReturnType<typeof getFormForBlock>>>();
+for (const b of blocks) {
+  const slug = b.type === 'form' ? String(b.attrs?.formSlug ?? '') : '';
+  if (slug && !forms.has(slug)) forms.set(slug, await getFormForBlock(slug));
+}
+
+let tables = 0;
+let formCount = 0;
+// Content headings start at h2: the page title is the only h1.
+const h = (level: unknown) => Math.min(6, Math.max(2, Number(level) || 2));
+---
+
+<div class={`blocks ${className}`.trim()}>
+  {blocks.map((block) => {
+    switch (block.type) {
+      case 'heading': {
+        const Tag = `h${h(block.attrs?.level)}`;
+        return <Tag class="blk-heading">{extractPlainText(block)}</Tag>;
+      }
+      case 'paragraph': {
+        const html = renderInlineHtml(block.content);
+        return html.trim() ? <p set:html={html} /> : null;
+      }
+      case 'blockquote':
+        return (
+          <blockquote class="blk-quote">
+            {(block.content ?? []).some((c) => c.type === 'paragraph')
+              ? (block.content ?? []).map((c) => <p set:html={renderInlineHtml(c.content)} />)
+              : <p set:html={renderInlineHtml(block.content)} />}
+          </blockquote>
+        );
+      case 'codeBlock':
+        return <pre class="blk-code" set:html={`<code>${escapeHtml(extractPlainText(block))}</code>`} />;
+      case 'bulletList':
+        return <ul>{(block.content ?? []).map((li) => <li set:html={renderListItemHtml(li)} />)}</ul>;
+      case 'orderedList':
+        return <ol>{(block.content ?? []).map((li) => <li set:html={renderListItemHtml(li)} />)}</ol>;
+      case 'horizontalRule':
+        return <hr class="blk-rule" />;
+      case 'image': {
+        const src = sanitizeHref(String(block.attrs?.src ?? ''));
+        if (src === '#') return null;
+        const alt = String(block.attrs?.alt ?? '');
+        const r = mediaSrcset(src);
+        return (
+          <figure class="blk-figure">
+            <img src={src} srcset={r?.srcset} sizes={r?.sizes} alt={alt} loading="lazy" decoding="async" style={pos(src)} />
+            {typeof block.attrs?.title === 'string' && block.attrs.title && <figcaption>{block.attrs.title}</figcaption>}
+          </figure>
+        );
+      }
+      case 'gallery': {
+        const images = Array.isArray(block.attrs?.images) ? (block.attrs.images as GalleryImage[]) : [];
+        return images.length ? (
+          <ul class="blk-gallery" role="list">
+            {images.map((img) => {
+              const src = sanitizeHref(String(img.url ?? ''));
+              return src === '#' ? null : (
+                <li><img src={src} srcset={mediaSrcset(src)?.srcset} sizes="(max-width: 640px) 100vw, 33vw" alt={img.alt ?? ''} loading="lazy" decoding="async" style={pos(img.url)} /></li>
+              );
+            })}
+          </ul>
+        ) : null;
+      }
+      case 'hero': {
+        const title = String(block.attrs?.title ?? '');
+        const subtitle = String(block.attrs?.subtitle ?? '');
+        const ctaLabel = String(block.attrs?.ctaLabel ?? '');
+        return (
+          <section class="blk-hero panel-dark bg-[url(/images/bg-2.png)]">
+            {title && <h2>{title}</h2>}
+            {subtitle && <p>{subtitle}</p>}
+            {ctaLabel && <a class="btn btn-light" href={sanitizeHref(String(block.attrs?.ctaUrl ?? '#'))}>{ctaLabel}</a>}
+          </section>
+        );
+      }
+      case 'callout': {
+        const variant = ['warning', 'success'].includes(String(block.attrs?.variant)) ? String(block.attrs?.variant) : 'info';
+        const title = String(block.attrs?.title ?? '');
+        return (
+          <aside class={`blk-callout blk-callout-${variant}`} aria-label={title || 'Note'}>
+            {title && <p class="blk-callout-title">{title}</p>}
+            <p>{extractPlainText(block)}</p>
+          </aside>
+        );
+      }
+      case 'columns': {
+        const n = block.attrs?.columns === 3 ? 3 : 2;
+        const items = Array.isArray(block.attrs?.items) ? (block.attrs.items as unknown[]).slice(0, n).map(String) : [];
+        return <div class={`blk-columns blk-columns-${n}`}>{items.map((t) => <div class="blk-column"><p>{t}</p></div>)}</div>;
+      }
+      case 'button': {
+        const s = block.attrs?.style;
+        const variant = s === 'outline' ? 'outline-neutral' : s === 'secondary' ? 'light' : 'neutral';
+        return (
+          <p class="blk-button">
+            <a class={`btn btn-${variant}`} href={sanitizeHref(String(block.attrs?.url ?? '#'))}>{String(block.attrs?.label ?? 'Learn more')}</a>
+          </p>
+        );
+      }
+      case 'table': {
+        tables += 1;
+        const summary = tableHeaderSummary(block);
+        return (
+          <div class="blk-table" role="region" aria-label={`Table ${tables}${summary ? `: ${summary}` : ''}`} tabindex="0" set:html={renderTableHtml(block)} />
+        );
+      }
+      case 'form': {
+        const form = forms.get(String(block.attrs?.formSlug ?? ''));
+        if (!form) return null;
+        formCount += 1;
+        const base = `f${formCount}-${form.slug}`;
+        return (
+          <section class="blk-form" aria-labelledby={`${base}-title`}>
+            <h2 class="blk-form-title" id={`${base}-title`}>{form.name}</h2>
+            <form data-mayo-form={form.slug}>
+              <div class="visually-hidden-trap" aria-hidden="true">
+                <label for={`${base}-hp`}>Leave this empty</label>
+                <input id={`${base}-hp`} type="text" name="_hp" tabindex="-1" autocomplete="off" />
+              </div>
+              {form.fields.map((f) => {
+                const id = `${base}-${f.key}`;
+                return (
+                  <div class="field">
+                    <label for={id}>{f.label}{f.required && <span class="req" aria-hidden="true"> *</span>}</label>
+                    {f.type === 'textarea' ? (
+                      <textarea id={id} name={f.key} rows={5} required={f.required} placeholder={f.placeholder || undefined} />
+                    ) : f.type === 'select' ? (
+                      <select id={id} name={f.key} required={f.required}>
+                        <option value="">Choose…</option>
+                        {(f.options ?? []).map((o) => <option value={o}>{o}</option>)}
+                      </select>
+                    ) : (
+                      <input id={id} type={f.type === 'email' ? 'email' : 'text'} name={f.key} required={f.required} autocomplete={f.type === 'email' ? 'email' : undefined} placeholder={f.placeholder || undefined} />
+                    )}
+                  </div>
+                );
+              })}
+              <p class="form-actions"><button type="submit" class="btn btn-neutral">Send</button></p>
+              <p class="form-status" role="status" aria-live="polite"></p>
+            </form>
+          </section>
+        );
+      }
+      case 'rawHtml':
+        return <div class="blk-html" set:html={sanitizeHtml(String(block.attrs?.html ?? ''))} />;
+      default: {
+        // Unknown block from a plugin or a newer Mayo: keep its text instead of dropping it.
+        const text = extractPlainText(block);
+        return text ? <p>{text}</p> : null;
+      }
+    }
+  })}
+</div>

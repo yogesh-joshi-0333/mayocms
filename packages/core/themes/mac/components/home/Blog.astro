@@ -1,0 +1,25 @@
+---
+import PostCard from '../PostCard.astro';
+
+interface Props {
+  title: string;
+  text: string;
+  more: string | null;
+  posts: Array<{ title: string; excerpt: string; meta: string; href: string; members?: boolean }>;
+}
+const { title, text, more, posts } = Astro.props;
+---
+
+<section id="blog" class="mx-auto max-w-(--container-page) px-5 pt-16 pb-16 md:px-10 lg:pt-[4.25rem] lg:pb-[7.9375rem] xl:px-20" aria-labelledby="blog-title">
+  <div class="grid gap-8 lg:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_34.75rem] lg:gap-6" data-reveal>
+    <h2 id="blog-title" class="heading mb-0 text-[clamp(2.25rem,1.5rem+2vw,3.125rem)] leading-[1.24]">{title}</h2>
+    <div>
+      <p class="mb-0 text-base leading-[1.8] text-subtle">{text}</p>
+      {more && <a href={more} class="btn btn-outline-neutral mt-10 px-14">See more</a>}
+    </div>
+  </div>
+
+  <div class="mac-blog-grid mt-12 grid gap-6 md:grid-cols-2 lg:mt-[3.375rem] lg:grid-cols-3">
+    {posts.map((p, i) => <PostCard {...p} index={i} />)}
+  </div>
+</section>

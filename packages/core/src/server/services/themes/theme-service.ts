@@ -13,7 +13,7 @@ import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { MayoDB } from '../../db/client.js';
 import { execGet, execRun, execTransaction } from '../../db/async-adapter.js';
-import { getSiteDir } from '../../config/paths.js';
+import { getSiteDir, PACKAGE_DIR } from '../../config/paths.js';
 import { siteSettings } from '../../db/schema.js';
 import { publicRouteCache } from '../cache/route-cache.js';
 import {
@@ -60,6 +60,32 @@ export interface InstalledTheme {
   entry?: string;
   assetsDir?: string;
   security?: SecurityScanReport;
+  /** Free theme shipped inside the mayocms package (packages/core/themes/<slug>): selectable without upload. */
+  bundled?: boolean;
+}
+
+/** Free source Astro themes shipped with Mayo besides `default` (e.g. `mac`); a site theme with the same slug wins. */
+function listBundledThemes(activeSlug: string, skip: Set<string>): InstalledTheme[] {
+  const root = join(PACKAGE_DIR, 'themes');
+  if (!existsSync(root)) return [];
+  const out: InstalledTheme[] = [];
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name === 'default' || skip.has(entry.name)) continue;
+    try {
+      const parsed = ThemeManifestSchema.safeParse(JSON.parse(readFileSync(join(root, entry.name, 'theme.json'), 'utf8')));
+      if (!parsed.success || parsed.data.slug !== entry.name) continue;
+      out.push({
+        ...parsed.data,
+        isActive: activeSlug === parsed.data.slug,
+        directory: join(root, entry.name),
+        bundled: true,
+        security: { status: 'safe', scannedFiles: 0, findings: [] },
+      });
+    } catch {
+      // Skip a bundled theme without a valid theme.json
+    }
+  }
+  return out;
 }
 
 import { ThemeError } from './theme-error.js';
@@ -99,7 +125,7 @@ export async function listInstalledThemes(
   ];
 
   const root = getThemesRootDir(baseDir);
-  if (!existsSync(root)) return themes;
+  if (!existsSync(root)) return [...themes, ...listBundledThemes(activeSlug, new Set())];
 
   for (const entry of readdirSync(root, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
@@ -133,7 +159,7 @@ export async function listInstalledThemes(
     }
   }
 
-  return themes;
+  return [...themes, ...listBundledThemes(activeSlug, new Set(themes.map((t) => t.slug)))];
 }
 
 export async function installThemeFromZip(
@@ -533,6 +559,9 @@ export async function deleteTheme(
     throw new ThemeError('INVALID_THEME_SLUG', `Invalid theme slug '${slug}'.`, 400);
   }
   const themeDir = resolve(themesRoot, slug);
+  if (!existsSync(themeDir) && existsSync(join(PACKAGE_DIR, 'themes', slug, 'theme.json'))) {
+    throw new ThemeError('CANNOT_DELETE_BUILTIN_THEME', `Theme '${slug}' ships with Mayo and cannot be deleted.`, 400);
+  }
   if (!themeDir.startsWith(themesRoot + sep) || !existsSync(themeDir)) {
     throw new ThemeError('THEME_NOT_FOUND', `Theme '${slug}' not found.`, 404);
   }

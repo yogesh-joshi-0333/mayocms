@@ -1,0 +1,80 @@
+---
+// About: the `home` page's content when there is one, else the template's text. The video button
+// links out to the video (Mayo's CSP has no frame-src for third-party players, so nothing is embedded).
+import Icon from '../Icon.astro';
+import Blocks from '../Blocks.astro';
+import { demo } from '../demo';
+import type { TipTapNode } from 'mayocms/theme';
+
+interface Props {
+  title: string;
+  blocks: TipTapNode[];
+  projects: string;
+  projectsLabel: string;
+  video: string;
+}
+const { title, blocks, projects, projectsLabel, video } = Astro.props;
+---
+
+<section id="about" class="mx-auto max-w-(--container-page) px-5 pt-10 pb-16 md:px-10 lg:pt-[3.75rem] lg:pb-[5.625rem] xl:px-20" aria-labelledby="about-title">
+  <div class="grid gap-6 lg:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_34.75rem]" data-reveal>
+    <h2 id="about-title" class="heading mb-0 text-[clamp(2.25rem,1.5rem+2vw,3.125rem)] leading-[1.24]">{title}</h2>
+    {blocks.length > 0 ? (
+      <Blocks blocks={blocks} class="mac-about-blocks text-base leading-[1.8] text-subtle" />
+    ) : (
+      <p class="mb-0 text-base leading-[1.8] text-subtle">{demo.about.text}</p>
+    )}
+  </div>
+
+  <div class="mt-12 grid gap-6 md:grid-cols-2 lg:mt-[3.875rem] lg:grid-cols-[27.3125rem_minmax(0,1fr)]" data-reveal>
+    <div class="panel-dark flex min-h-[23.8125rem] flex-col rounded-[1.75rem] bg-[url(/images/bg-2.png)] p-10">
+      <p class="display mb-0 text-[5.5rem] leading-[0.8] tracking-[-0.06em]">
+        {projects}<span class="mac-accent-on-dark">+</span>
+      </p>
+      <p class="mt-6 mb-0 text-lg tracking-[-0.02em] text-white/70">{projectsLabel}</p>
+      <ul class="avatar-group mac-avatars mt-auto ps-3 pt-10" aria-label="Our team">
+        {demo.team.map((src) => (
+          <li class="avatar border-ink [--avatar-size:3.5rem] lg:[--avatar-size:4.5rem]">
+            <img src={src} alt="" width="144" height="144" loading="lazy" class="size-full object-cover" />
+          </li>
+        ))}
+        <li class="avatar border-ink [--avatar-size:3.5rem] lg:[--avatar-size:4.5rem]">
+          <span class="avatar-name bg-primary mac-on-primary">
+            <Icon name="plus" size={28} strokeWidth={3} />
+            <span class="sr-only">and more</span>
+          </span>
+        </li>
+      </ul>
+    </div>
+
+    <div class="relative min-h-[18rem] lg:min-h-0">
+      <div class="absolute inset-0 overflow-hidden rounded-[1.75rem]">
+        <img
+          src="/mac/photos/how-we-work-1640.webp"
+          srcset="/mac/photos/how-we-work-820.webp 820w, /mac/photos/how-we-work-1640.webp 1640w"
+          sizes="(min-width: 1024px) 51rem, 100vw"
+          alt=""
+          width="1800"
+          height="840"
+          loading="lazy"
+          class="size-full object-cover"
+        />
+        <span class="absolute inset-0 bg-ink/45"></span>
+      </div>
+      <p class="relative z-1 mb-0 grid h-full content-start justify-center pt-14 text-center sm:content-center sm:pt-0 md:content-start md:pt-14 lg:content-center lg:pt-0 text-[clamp(1.75rem,1rem+2.5vw,3.25rem)] leading-none font-medium tracking-[0.3em] text-white uppercase">
+        How we work
+      </p>
+      <a
+        href={video}
+        target="_blank"
+        rel="noopener noreferrer"
+        class="group absolute -right-[1.25rem] -bottom-[1rem] z-2 grid size-[10.25rem] cursor-pointer place-items-center rounded-full bg-default bg-[url(/images/noise.jpg)] bg-size-[18.75rem] max-lg:-right-2 max-lg:-bottom-2 max-lg:scale-75 mac-play"
+      >
+        <span class="grid size-[8.75rem] place-items-center rounded-full bg-primary mac-on-primary transition-transform duration-300 group-hover:scale-105">
+          <Icon name="play" size={44} fill strokeWidth={1.5} class="ms-1.5" />
+        </span>
+        <span class="sr-only">Play the “How we work” video (opens in a new tab)</span>
+      </a>
+    </div>
+  </div>
+</section>

@@ -1,0 +1,41 @@
+---
+// Single post or page: dark title panel, cover, blocks, members lock, plugin slot, comments.
+import Base from '../layouts/Base.astro';
+import Blocks from './Blocks.astro';
+import Comments from './Comments.astro';
+import MembersLock from './MembersLock.astro';
+import { coverOf, formatDate, fromRoute, readingMinutes, withoutCover, type RoutePost } from './lib';
+import { getSite, getSlot } from 'mayocms/theme';
+
+interface Props {
+  post: RoutePost;
+}
+const site = await getSite();
+const post = fromRoute(Astro.props.post);
+const cover = coverOf(post);
+const after = await getSlot('post:after-content', { path: Astro.url.pathname, post });
+const isPost = post.type !== 'page';
+---
+
+<Base title={post.seoTitle || post.title} description={post.seoDescription || post.excerpt || undefined} type={isPost ? 'article' : 'website'} publishedAt={post.publishedAt} authorName={post.author} image={post.featuredImageUrl}>
+  <article aria-labelledby="post-title">
+    <header class="px-2 sm:px-4">
+      <div class="mac-post-head panel-dark mx-auto max-w-(--container-panel) rounded-[2rem] bg-[url(/images/bg-2.png)]">
+        {isPost && (
+          <p class="mac-post-meta">
+            {formatDate(post.publishedAt, site.locale)} · {post.author}{!post.locked && ` · ${readingMinutes(post.blocks)} min read`}
+            {post.visibility === 'members' && <span class="mac-badge">Members</span>}
+          </p>
+        )}
+        <h1 id="post-title" class="heading">{post.title}</h1>
+        {post.excerpt && <p class="mac-post-lede">{post.excerpt}</p>}
+      </div>
+    </header>
+    <div class="mac-prose">
+      {cover && !post.locked && <img class="mac-cover" src={cover.src} alt={cover.alt} fetchpriority="high" />}
+      {post.locked ? <MembersLock /> : <Blocks blocks={withoutCover(post.blocks, cover)} />}
+      {after && <div class="slot-after-content" set:html={after} />}
+      {isPost && <Comments postId={post.id} locale={site.locale} />}
+    </div>
+  </article>
+</Base>

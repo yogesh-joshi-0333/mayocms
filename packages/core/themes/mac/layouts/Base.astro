@@ -1,0 +1,54 @@
+---
+// Page shell: SEO and plugin slots (MayoHead / MayoFooter / body:start), accent colour from the
+// site settings, skip link, header, footer. No inline scripts (CSP script-src 'self'): mac.js is a
+// static file, loaded with defer; every page works without it.
+import MayoHead from 'mayocms/theme/components/MayoHead.astro';
+import MayoFooter from 'mayocms/theme/components/MayoFooter.astro';
+import { FONT_STACKS, getDefaultSettings, getSite, getSlot } from 'mayocms/theme';
+import Header from '../components/Header.astro';
+import Footer from '../components/Footer.astro';
+import { accentTokens } from '../components/lib';
+
+interface Props {
+  title?: string;
+  description?: string;
+  type?: 'website' | 'article';
+  publishedAt?: string | null;
+  authorName?: string;
+  image?: string | null;
+  /** Set on the landing page: section links in the header point to #ids on the same page. */
+  home?: boolean;
+}
+
+const { home = false, ...seo } = Astro.props;
+const [site, settings] = await Promise.all([getSite(), getDefaultSettings()]);
+const bodyStart = await getSlot('body:start', { path: Astro.url.pathname });
+const font = settings.fontFamily !== 'system' ? FONT_STACKS[settings.fontFamily] : '';
+const tokens = [accentTokens(site.color), font ? `--font-sans:${font}` : ''].filter(Boolean).join(';');
+---
+
+<!doctype html>
+<html lang={Astro.locals.mayoLang ?? site.locale ?? 'en'}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f4f4f4" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0d0f12" media="(prefers-color-scheme: dark)" />
+    <MayoHead {...seo} />
+    <link rel="stylesheet" href="/mac/template.css" />
+    <link rel="stylesheet" href="/mac/theme.css" />
+    <style set:html={`:root{${tokens}}`} />
+    <script is:inline src="/mac/mac.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    {bodyStart && <Fragment set:html={bodyStart} />}
+    <Header home={home} />
+    <main id="main" tabindex="-1">
+      <slot />
+    </main>
+    <Footer />
+    <MayoFooter />
+  </body>
+</html>

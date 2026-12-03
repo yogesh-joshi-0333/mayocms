@@ -1,0 +1,88 @@
+/* MAC theme additions on top of template.css (the template's compiled CSS, MIT, Hummingbird UI).
+   Accent tokens (--mac-*) are set per site by layouts/Base.astro. */
+:root { --text-color-subtle: #5c6166; } /* template grey #878c91 fails WCAG AA contrast on #f4f4f4 */
+.skip-link { position: absolute; left: 1rem; top: -5rem; z-index: 2000; padding: .75rem 1rem; border-radius: 999px; background: var(--color-ink); color: #fff; font-weight: 600; }
+.skip-link:focus { top: 1rem; }
+:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 3px; }
+.panel-dark :focus-visible { outline-color: #fff; }
+.mac-on-primary { color: var(--mac-on-primary); }
+.mac-accent-on-dark { color: var(--mac-primary-on-dark); }
+.mac-logo-img { height: 2.25rem; width: auto; }
+.mac-stat-label { color: #5c5d5f; }
+.mac-progress-bar { width: 67%; }
+.mac-avatars { display: flex; list-style: none; }
+.mac-case-placeholder { display: block; background-size: cover; }
+.mac-initials { display: grid; place-items: center; background: var(--color-primary); color: var(--mac-on-primary); font-weight: 600; }
+.mac-badge { display: inline-block; margin: 0 .5rem; padding: 0 .5rem; border: 1px solid currentColor; border-radius: 999px; font-size: .75rem; font-weight: 600; text-transform: uppercase; }
+.visually-hidden-trap { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+/* mega menus without JavaScript: open on hover/focus */
+html:not(.mac-js) .dropdown:is(:hover, :focus-within) > .mega-menu { display: block; opacity: 1; translate: 0 0; scale: 1; }
+.mac-mega-list { list-style: none; margin: 0; padding: 0; }
+.mac-offcanvas:target { visibility: visible; translate: none; }
+.mac-sub > summary { list-style: none; }
+.mac-sub > summary::-webkit-details-marker { display: none; }
+.mac-sub[open] .mac-sub-chevron { rotate: 180deg; }
+.mac-sub-link { display: flex; align-items: center; gap: .75rem; padding: .5rem 0; color: var(--text-color-subtle); }
+/* testimonials: stacked only once mac.js runs */
+[data-testimonials].is-ready .mac-slides { display: grid; }
+[data-testimonials].is-ready .mac-slide { grid-area: 1 / 1; }
+[data-testimonials].is-ready .mac-slide[data-hidden] { opacity: 0; pointer-events: none; }
+[data-testimonials]:not(.is-ready) .mac-slide + .mac-slide { margin-top: 3rem; }
+/* FAQ on <details> */
+.mac-faq { border-top: 1px solid var(--border-color-default); }
+.mac-faq-item { border-bottom: 1px solid var(--border-color-default); }
+.mac-faq-q { display: flex; justify-content: space-between; gap: 4rem; padding: 1.0625rem 1.5rem; cursor: pointer; list-style: none; font-size: 1.5625rem; font-weight: 500; line-height: 1.44; letter-spacing: -.04em; }
+.mac-faq-q::-webkit-details-marker { display: none; }
+.mac-faq-item[open] .mac-faq-plus, .mac-faq-item:not([open]) .mac-faq-minus { display: none; }
+.mac-faq-a { padding: .75rem 1.75rem 1.5rem 1.5rem; color: var(--text-color-subtle); line-height: 1.8; }
+@media (width < 64rem) { .mac-faq-q { font-size: 1.25rem; gap: 1.5rem; padding-inline: 0; } .mac-faq-a { padding-inline: 0; } }
+/* posts and pages */
+.mac-post-head { padding: clamp(3rem, 8vw, 6rem) clamp(1.5rem, 6vw, 5rem); }
+.mac-post-head h1 { margin: 0; max-width: 60rem; font-size: clamp(2.25rem, 1.4rem + 3vw, 4rem); }
+.mac-post-meta { margin: 0 0 1.5rem; color: rgb(255 255 255 / .75); }
+.mac-post-lede { margin: 1.5rem 0 0; max-width: 42rem; font-size: 1.125rem; color: rgb(255 255 255 / .75); }
+.mac-prose { max-width: 46rem; margin: 0 auto; padding: 3rem 1.25rem 4rem; line-height: 1.8; overflow-wrap: anywhere; }
+.mac-cover { width: 100%; border-radius: 1.5rem; margin-bottom: 2rem; }
+.blocks > * + * { margin-top: 1.25em; }
+.blocks h2, .blocks h3, .blocks h4 { font-weight: 500; letter-spacing: -.03em; line-height: 1.2; margin-top: 1.8em; }
+.blocks h2 { font-size: 1.875rem; } .blocks h3 { font-size: 1.5rem; }
+.blocks ul { list-style: disc; padding-left: 1.5rem; } .blocks ol { list-style: decimal; padding-left: 1.5rem; }
+.blocks a:not(.btn) { text-decoration: underline; text-decoration-color: var(--mac-accent-ink); text-underline-offset: .2em; }
+.blk-quote { padding-left: 1.25rem; border-left: 4px solid var(--color-primary); font-size: 1.2em; }
+.blk-code { overflow-x: auto; padding: 1rem; border-radius: 1rem; background: var(--color-ink); color: #fff; font-family: var(--font-mono); }
+.blk-rule { border-top: 1px solid var(--border-color-muted); }
+.blk-figure img, .blk-gallery img { width: 100%; border-radius: 1rem; }
+.blk-figure figcaption { font-size: .875rem; color: var(--text-color-subtle); }
+.blk-gallery { list-style: none !important; padding: 0 !important; display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); }
+.blk-gallery img { aspect-ratio: 4 / 3; object-fit: cover; }
+.blk-hero { padding: clamp(2rem, 6vw, 3.5rem); border-radius: 1.5rem; background-size: cover; }
+.blk-hero h2 { margin-top: 0; font-size: clamp(1.75rem, 4vw, 2.75rem); }
+.blk-callout, .blk-column, .blk-form, .members-lock, .comment-form { padding: 1.25rem 1.5rem; border-radius: 1.5rem; background: #fff; }
+.blk-callout { border-left: 4px solid var(--color-primary); }
+.blk-callout-title { font-weight: 600; }
+.blk-columns { display: grid; gap: 1rem; }
+@media (min-width: 700px) { .blk-columns-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .blk-columns-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.mac-about-blocks .blk-column { background: var(--background-color-muted); }
+.blk-table { overflow-x: auto; border-radius: 1rem; background: #fff; }
+.blk-table table { width: 100%; border-collapse: collapse; }
+.blk-table th, .blk-table td { padding: .65rem .9rem; text-align: left; border-bottom: 1px solid var(--border-color-subtle); }
+.blk-table th { font-weight: 600; }
+.field { display: grid; gap: .35rem; margin-bottom: 1rem; }
+.field label { font-weight: 600; font-size: .95rem; }
+.field input, .field select, .field textarea, .mac-search input { width: 100%; min-height: 44px; padding: .6rem 1rem; border: 1px solid #6b7075; border-radius: 1rem; background: #fff; }
+.field-row { display: grid; gap: 0 1rem; }
+@media (min-width: 640px) { .field-row { grid-template-columns: 1fr 1fr; } }
+.form-status:empty { display: none; }
+.form-status { margin-top: .75rem; font-weight: 600; }
+.mac-search { display: flex; gap: .5rem; align-items: center; }
+.mac-newsletter-input { border: 1px solid #6b7075; }
+.comments { margin-top: 3rem; padding-top: 2rem; border-top: 1px solid var(--border-color-muted); }
+.comments h2 { font-size: 1.5rem; font-weight: 500; margin-bottom: 1rem; }
+.comment-list { list-style: none; padding: 0; display: grid; gap: 1.25rem; margin-bottom: 2rem; }
+.comment { display: grid; grid-template-columns: auto 1fr; gap: .9rem; }
+.comment .avatar { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 50%; background: var(--color-primary); color: var(--mac-on-primary); font-weight: 700; }
+.comment-meta time { color: var(--text-color-subtle); margin-left: .4rem; }
+.members-lock { margin: 2rem 0; padding: 2rem; color: #fff; background-color: var(--color-night); background-size: cover; }
+.members-lock h2 { font-size: 1.75rem; margin: 0 0 .5rem; }
+.members-lock-actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.5rem; }
+.pagination { display: flex; justify-content: space-between; margin-top: 2rem; }

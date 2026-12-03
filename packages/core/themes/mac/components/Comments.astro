@@ -1,0 +1,46 @@
+---
+import { getComments, getDefaultSettings } from 'mayocms/theme';
+import { formatDate, initials } from './lib';
+
+interface Props {
+  postId: string;
+  locale?: string;
+}
+const { postId, locale = 'en' } = Astro.props;
+const [comments, settings] = await Promise.all([getComments(postId), getDefaultSettings()]);
+---
+
+{(settings.commentsEnabled || comments.length > 0) && (
+  <section class="comments" aria-labelledby="comments-title">
+    <h2 id="comments-title">{comments.length === 1 ? '1 comment' : `${comments.length} comments`}</h2>
+    {comments.length > 0 && (
+      <ol class="comment-list" role="list">
+        {comments.map((c) => (
+          <li class="comment">
+            <span class="avatar" aria-hidden="true">{initials(c.authorName)}</span>
+            <div>
+              <p class="comment-meta"><strong>{c.authorName}</strong> <time datetime={c.createdAt}>{formatDate(c.createdAt, locale)}</time></p>
+              <p class="comment-body">{c.content}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+    )}
+    {settings.commentsEnabled && (
+      <form class="comment-form" data-mayo-comment={postId}>
+        <h3>Leave a comment</h3>
+        <div class="visually-hidden-trap" aria-hidden="true">
+          <label for="c-hp">Leave this empty</label>
+          <input id="c-hp" type="text" name="_hp" tabindex="-1" autocomplete="off" />
+        </div>
+        <div class="field-row">
+          <div class="field"><label for="c-name">Name</label><input id="c-name" name="authorName" required autocomplete="name" /></div>
+          <div class="field"><label for="c-email">Email <span class="hint">(not published)</span></label><input id="c-email" name="authorEmail" type="email" required autocomplete="email" /></div>
+        </div>
+        <div class="field"><label for="c-body">Comment</label><textarea id="c-body" name="content" rows={4} required></textarea></div>
+        <p class="form-actions"><button class="btn btn-neutral" type="submit">Post comment</button></p>
+        <p class="form-status" role="status" aria-live="polite"></p>
+      </form>
+    )}
+  </section>
+)}

@@ -1,0 +1,16 @@
+---
+import Base from '../layouts/Base.astro';
+import Icon from '../components/Icon.astro';
+---
+
+<Base title="Page not found">
+  <section class="px-2 sm:px-4">
+    <div class="panel-dark mx-auto flex max-w-(--container-panel) flex-col items-center rounded-[2rem] bg-[url(/images/bg-2.png)] bg-right-top px-6 py-20 text-center lg:py-28">
+      <p class="display mb-0 text-[clamp(7rem,4rem+14vw,16rem)] leading-[0.8] tracking-[-0.07em]" aria-hidden="true">4<span class="mac-accent-on-dark">0</span>4</p>
+      <h1 class="heading mt-10 mb-0 text-[clamp(2rem,1.4rem+2vw,3.5rem)] text-white">This page went off the curve</h1>
+      <p class="mt-5 mb-0 max-w-[32rem] text-lg text-white/70">The page you are looking for doesn't exist or has been moved. Let's get you back on track.</p>
+      <a href="/" class="btn btn-light mt-10 w-[14.5625rem] justify-between px-[1.375rem]">Back to home <Icon name="arrow-right" size={24} /></a>
+    </div>
+  </section>
+  <div class="h-4"></div>
+</Base>

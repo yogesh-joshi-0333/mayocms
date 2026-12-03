@@ -1349,3 +1349,18 @@ PRs #22 and #24–#31 were merged overnight while the planned reviews were cut o
 - The startup warning for a stored key without `MAYO_SECRET_KEY` has no automated test.
 - No key rotation command (changing `MAYO_SECRET_KEY` means entering the API key again). No per-site cost/token accounting.
 - Chat is limited to editor level (`canViewWholeSite`) instead of a new `ai:use` permission (would need a seeded permission).
+
+## 2026-12-03 — branch `feat/theme-mac` (free theme MAC)
+
+### What was done
+- **`packages/core/themes/mac`**: free source Astro theme ported from the MIT "MAC" template (Hummingbird UI, design Shahab Aslam Paracha). Reuses the template's compiled CSS (`public/mac/template.css`, its `/mac/...` URLs match the theme's public folder, so no rewrite needed), images, Unsplash photos (resized WebP from its build) and icons; no npm dependency, no Tailwind. Own router (`pages/[...slug].astro`, adapted from the premium kit, so no default-theme CSS), templates `index` / `single` / `page` / `404`, block renderer, comments and members lock adapted from `premium-themes/_shared` (now MIT inside this theme: owner's call), `mac.js` (static, no inline scripts). README has the content mapping and credits; `LICENSE-MAC` keeps the original notice.
+- **Bundled free themes**: `listInstalledThemes` now also lists every `PACKAGE_DIR/themes/<slug>` (except `default`) with a valid `theme.json` as `bundled: true` (a site theme with the same slug wins); `deleteTheme` refuses them; Admin → Themes hides Delete for them. `themes/mac` added to `packages/core/package.json` `files`. Activation builds it like any source Astro theme into `<site>/.mayo/theme-builds`.
+- Test `packages/core/tests/e2e/theme-mac.e2e.ts`: listed as bundled, activates, home/post/page 200 and 404 → 404 with one h1, the template CSS and no inline scripts.
+
+### Verified by
+- `rm -rf packages/core/dist && npm run build`, `npx playwright test theme-mac` (4 passed), `npm run lint` (0 errors, 8 old warnings), `npm run typecheck` (0 errors). Nothing else run (owner's instruction).
+
+### Open (scope cut by the owner for a fast test build)
+- No dark mode, no case-study filter/drag JS (filter buttons stay hidden; the row scrolls natively), no video modal (the play button links out to YouTube: CSP has no third-party frame-src), no search/archive/category templates (they fall back to the landing template), no screenshots, no axe / 320 px tests. Not checked visually in a browser.
+- Same limitation as all built Astro themes: needs `mayocms` resolvable from the site folder (`<site>/node_modules/mayocms`).
+- Plus Jakarta Sans is not bundled (the template used Google Fonts); MAC falls back to the system font.
