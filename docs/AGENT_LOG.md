@@ -1257,3 +1257,12 @@ PRs #22 and #24–#31 were merged overnight while the planned reviews were cut o
 - MySQL/MariaDB full suite takes ~8–12 minutes (each install runs the MySQL baseline DDL, which is slow); PostgreSQL ~3 minutes.
 - Backups/restore and the FTS5 index stay SQLite-only (no server-database backup service).
 - Explicit `wp_id` values (WXR import, db:switch) do not advance `wp_id_sequences` on SQLite/PostgreSQL (same as before on SQLite); MySQL's AUTO_INCREMENT does advance.
+
+## 2026-12-03 — branch `fix/small-issues`
+
+### What was done
+- Media: a file with a valid image signature but undecodable data (or over the 40 MP limit) made the upload return 500. The first conversion now turns a decode failure into `MediaError('INVALID_IMAGE', …, 400)`; nothing is stored before that point.
+- Tests: 85 lines in 43 test files restored env vars with `process.env.X = prev`, which sets the string "undefined" when the variable was unset, so later tests created `packages/core/undefined` database files. They now `delete` the variable when it was unset.
+
+### Verified by
+- New test in `media-revisions.test.ts` failed with 500 before the fix, passes after. `npm run lint` (0 errors), `typecheck`, `npm test` 419 passed; after a full run no `packages/core/undefined*` file is created.

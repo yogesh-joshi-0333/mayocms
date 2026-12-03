@@ -5,6 +5,7 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 ## [Unreleased]
 
 ### Fixed
+- Uploading a damaged image (or one over the pixel limit) now returns 400 `INVALID_IMAGE` instead of a 500 error
 - Admin sidebar brand button: its accessible name now contains its visible text (WCAG 2.5.3 Label in Name)
 
 ### Security

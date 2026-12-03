@@ -213,11 +213,15 @@ export async function processAndStoreMedia(
 
     const sharpOpts = { limitInputPixels: 40_000_000 }; // ~40 MP limit against pixel bombs
 
+    // A file can pass the magic-byte check and still be undecodable; report that as bad input, not a 500.
     const mainOut = await sharp(params.buffer, sharpOpts)
       .rotate()
       .resize({ width: 1920, withoutEnlargement: true })
       .webp({ quality: 85 })
-      .toBuffer({ resolveWithObject: true });
+      .toBuffer({ resolveWithObject: true })
+      .catch(() => {
+        throw new MediaError('INVALID_IMAGE', 'The image file is damaged or could not be read.', 400);
+      });
     await storage.putObject(mainFileName, mainOut.data, 'image/webp');
     uploadedKeys.push(mainFileName);
 

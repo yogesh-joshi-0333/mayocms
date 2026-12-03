@@ -97,7 +97,8 @@ describe(`F12 Model Builder (${onPostgres ? 'PostgreSQL' : onMysql ? 'MySQL' : '
   afterAll(async () => {
     server?.close();
     closeDatabase();
-    process.env.MAYO_SITE_DIR = prev.site;
+    if (prev.site === undefined) delete process.env.MAYO_SITE_DIR;
+    else process.env.MAYO_SITE_DIR = prev.site;
     if (prev.db === undefined) delete process.env.DATABASE_PATH;
     else process.env.DATABASE_PATH = prev.db;
     if (prev.url === undefined) delete process.env.DATABASE_URL;
