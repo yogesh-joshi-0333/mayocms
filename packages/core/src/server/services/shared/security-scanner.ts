@@ -12,6 +12,7 @@ import { fork, type ChildProcess } from 'node:child_process';
 import { Router, type Request, type Response } from 'express';
 import { PACKAGE_DIR } from '../../config/paths.js';
 import { isSiteSlot, sanitizeSlotHtml, slotFilterName } from '../plugins/site-slots.js';
+import { registerRouteAction, ROUTE_ACTION_NAME } from '../plugins/route-actions.js';
 
 export interface SecurityFinding {
   file: string;
@@ -211,6 +212,14 @@ export async function activatePluginInWorkerSandbox(
   let intentionallyStopped = false;
   const crashTimestamps: number[] = [];
 
+  // Shared by every (re)spawned child: hooks and actions registered by the first child call the
+  // current one, so its replies must land in the same table.
+  const pending = new Map<
+    number,
+    { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }
+  >();
+  let nextId = 1;
+
   const spawnSupervisedChild = (isRestart: boolean): Promise<void> =>
     new Promise<void>((resolveReady, rejectReady) => {
       const execArgv = [
@@ -226,11 +235,6 @@ export async function activatePluginInWorkerSandbox(
       });
       currentChild = child;
 
-      const pending = new Map<
-        number,
-        { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }
-      >();
-      let nextId = 1;
       let settled = false;
 
       const initTimer = setTimeout(() => {
@@ -334,6 +338,26 @@ export async function activatePluginInWorkerSandbox(
             10,
             pluginSlug
           );
+        } else if (msg.type === 'register_route_action' && !isRestart) {
+          const name = String(msg.name);
+          if (!grantedSet.has('routes:action') || !ROUTE_ACTION_NAME.test(name)) {
+            if (!settled) {
+              settled = true;
+              clearTimeout(initTimer);
+              if (!child.killed) child.kill('SIGKILL');
+              rejectReady(grantedSet.has('routes:action') ? new Error(`Invalid route action name "${name}".`) : denyPerm('routes:action'));
+            }
+            return;
+          }
+          registerRouteAction(pluginSlug, name, async (request) => {
+            try {
+              return await callChild({ type: 'run_route_action', name, request });
+            } catch (err) {
+              // Timeouts and crashes are already counted by callChild / the exit handler; a thrown error counts too.
+              if ((err as { pluginThrew?: boolean }).pluginThrew) options?.onFailure?.(pluginSlug, 'crash');
+              throw err;
+            }
+          });
         } else if (msg.type === 'mount_router' && mountApiRouter && !isRestart) {
           if (!grantedSet.has('rest:register')) {
             if (!settled) {
@@ -401,7 +425,7 @@ export async function activatePluginInWorkerSandbox(
           if (entry) {
             clearTimeout(entry.timer);
             pending.delete(Number(msg.id));
-            if (msg.error) entry.reject(new Error(String(msg.error)));
+            if (msg.error) entry.reject(Object.assign(new Error(String(msg.error)), { pluginThrew: true }));
             else entry.resolve(msg.result);
           }
         }

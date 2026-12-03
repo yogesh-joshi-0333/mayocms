@@ -1,9 +1,18 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Loader2, Pencil, Plus, Route as RouteIcon, Trash2, X } from 'lucide-react';
+import { Code2, Loader2, Pencil, Plus, Route as RouteIcon, Trash2, X } from 'lucide-react';
 import { brandStyle } from '../ui';
 import type { SiteBrandingSettings } from '../types';
 
-type Action = 'show' | 'list' | 'page' | 'redirect' | 'create' | 'json';
+type Action = 'show' | 'list' | 'page' | 'redirect' | 'create' | 'json' | 'update' | 'delete' | 'plugin';
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+
+interface RedirectIf {
+  when: 'signedIn' | 'signedOut' | 'role' | 'query';
+  roles?: string[];
+  param?: string;
+  value?: string;
+  to: string;
+}
 
 interface Rules {
   login: boolean;
@@ -14,11 +23,12 @@ interface Rules {
   cacheTtl: number;
   cors: string[];
   headers: Array<{ name: string; value: string }>;
+  redirectIf: RedirectIf[];
 }
 
 interface SiteRoute {
   id: string;
-  method: 'GET' | 'POST';
+  method: Method;
   path: string;
   action: Action;
   model?: string;
@@ -40,6 +50,7 @@ interface ModelInfo {
 
 interface Draft {
   id: string | null;
+  method: Method;
   path: string;
   action: Action;
   model: string;
@@ -64,16 +75,38 @@ const ACTIONS: Array<{ value: Action; label: string }> = [
   { value: 'redirect', label: 'Redirect' },
   { value: 'create', label: 'Form that creates a record' },
   { value: 'json', label: 'JSON API for a model' },
+  { value: 'update', label: 'Update a record (JSON, PUT/PATCH)' },
+  { value: 'delete', label: 'Delete a record (JSON, DELETE)' },
+  { value: 'plugin', label: 'Plugin action' },
 ];
-const USES_MODEL: Action[] = ['show', 'list', 'create', 'json'];
-const EMPTY_RULES: Rules = { login: false, loginRedirect: false, roles: [], memberFields: [], rateLimit: 0, cacheTtl: 0, cors: [], headers: [] };
+const USES_MODEL: Action[] = ['show', 'list', 'create', 'json', 'update', 'delete'];
+const EMPTY_RULES: Rules = { login: false, loginRedirect: false, roles: [], memberFields: [], rateLimit: 0, cacheTtl: 0, cors: [], headers: [], redirectIf: [] };
+/** Methods each action may use; the first is the default. */
+const METHODS: Record<Action, Method[]> = {
+  show: ['GET'],
+  list: ['GET'],
+  page: ['GET'],
+  redirect: ['GET'],
+  json: ['GET'],
+  create: ['POST'],
+  update: ['PATCH', 'PUT'],
+  delete: ['DELETE'],
+  plugin: ['GET', 'POST'],
+};
+const WHEN_LABELS: Record<RedirectIf['when'], string> = {
+  signedIn: 'Visitor is signed in',
+  signedOut: 'Visitor is not signed in',
+  role: 'Role is one of',
+  query: 'Query parameter equals',
+};
 const inputCls = 'w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm';
 const labelCls = 'block text-sm font-medium text-slate-200 mb-1';
 
 function toDraft(r: SiteRoute | null): Draft {
-  const rules = r?.rules ?? EMPTY_RULES;
+  const rules = { ...EMPTY_RULES, ...r?.rules };
   return {
     id: r?.id ?? null,
+    method: r?.method ?? 'GET',
     path: r?.path ?? '',
     action: r?.action ?? 'list',
     model: r?.model ?? '',
@@ -96,20 +129,26 @@ const lines = (text: string) => text.split(/[\n,]/).map((s) => s.trim()).filter(
 function toBody(d: Draft) {
   const usesModel = USES_MODEL.includes(d.action);
   return {
-    method: d.action === 'create' ? 'POST' : 'GET',
+    method: METHODS[d.action].includes(d.method) ? d.method : METHODS[d.action][0],
     path: d.path.trim(),
     action: d.action,
     ...(usesModel && d.model ? { model: d.model } : {}),
-    ...(['page', 'redirect', 'create'].includes(d.action) && d.target.trim() ? { target: d.target.trim() } : {}),
+    ...(['page', 'redirect', 'create', 'plugin'].includes(d.action) && d.target.trim() ? { target: d.target.trim() } : {}),
     ...(d.action === 'redirect' ? { status: d.status } : {}),
-    ...(d.view && d.action !== 'redirect' && d.action !== 'json' ? { view: d.view } : {}),
+    ...(d.view && ['show', 'list', 'page', 'create'].includes(d.action) ? { view: d.view } : {}),
     ...(d.title.trim() ? { title: d.title.trim() } : {}),
     ...((d.action === 'list' || d.action === 'json') && d.pageSize ? { pageSize: Number(d.pageSize) } : {}),
     ...((d.action === 'list' || d.action === 'json') && d.sort ? { sort: d.sort } : {}),
-    ...(d.action === 'create' && d.fields.length ? { fields: d.fields } : {}),
+    ...((d.action === 'create' || d.action === 'update') && d.fields.length ? { fields: d.fields } : {}),
     rules: {
       ...d.rules,
       memberFields: usesModel ? d.rules.memberFields : [],
+      redirectIf: d.rules.redirectIf.map((c) => ({
+        when: c.when,
+        to: c.to.trim(),
+        ...(c.when === 'role' ? { roles: c.roles ?? [] } : {}),
+        ...(c.when === 'query' ? { param: c.param ?? '', value: c.value ?? '' } : {}),
+      })),
       roles: lines(d.roles),
       cors: d.action === 'json' ? lines(d.cors) : [],
       headers: d.headers
@@ -126,6 +165,7 @@ export function RoutesView({ settings }: { settings: SiteBrandingSettings }) {
   const [views, setViews] = useState<string[]>([]);
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [roles, setRoles] = useState<string[]>([]);
+  const [pluginActions, setPluginActions] = useState<Array<{ id: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -139,7 +179,7 @@ export function RoutesView({ settings }: { settings: SiteBrandingSettings }) {
       const res = await fetch('/api/v1/routes');
       const json = (await res.json()) as {
         success: boolean;
-        data?: { items: SiteRoute[]; views: string[]; models: ModelInfo[]; roles: string[] };
+        data?: { items: SiteRoute[]; views: string[]; models: ModelInfo[]; roles: string[]; pluginActions: Array<{ id: string }> };
         error?: { message: string };
       };
       if (!res.ok || !json.data) throw new Error(json.error?.message ?? 'Failed to load routes.');
@@ -147,6 +187,7 @@ export function RoutesView({ settings }: { settings: SiteBrandingSettings }) {
       setViews(json.data.views);
       setModels(json.data.models);
       setRoles(json.data.roles);
+      setPluginActions(json.data.pluginActions);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load routes.');
     } finally {
@@ -162,7 +203,7 @@ export function RoutesView({ settings }: { settings: SiteBrandingSettings }) {
   const action = draft?.action;
   const modelSlug = draft?.model;
   useEffect(() => {
-    if (!action || (USES_MODEL.includes(action) && !modelSlug)) {
+    if (!action || ['redirect', 'json', 'update', 'delete', 'plugin'].includes(action) || (USES_MODEL.includes(action) && !modelSlug)) {
       setTemplate('');
       return;
     }
@@ -266,6 +307,15 @@ export function RoutesView({ settings }: { settings: SiteBrandingSettings }) {
                   </p>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
+                  <a
+                    href={`/api/v1/routes/${r.id}/plugin.zip`}
+                    download
+                    aria-label={`Download a custom-code plugin for ${r.path}`}
+                    title="Custom code: download a plugin skeleton for this route"
+                    className="p-1.5 rounded text-slate-300 hover:bg-slate-800"
+                  >
+                    <Code2 className="w-4 h-4" aria-hidden="true" />
+                  </a>
                   <button type="button" onClick={() => setDraft(toDraft(r))} aria-label={`Edit route ${r.path}`} className="p-1.5 rounded text-slate-300 hover:bg-slate-800">
                     <Pencil className="w-4 h-4" aria-hidden="true" />
                   </button>
@@ -301,7 +351,7 @@ export function RoutesView({ settings }: { settings: SiteBrandingSettings }) {
             </div>
             <div className="sm:col-span-2">
               <label htmlFor="route-path" className={labelCls}>
-                URL path <span className="text-slate-400 font-normal">({draft.action === 'create' ? 'GET shows the form, POST saves' : 'GET'})</span>
+                URL path <span className="text-slate-400 font-normal">({draft.action === 'create' ? 'GET shows the form, POST saves' : METHODS[draft.action].length > 1 ? 'method below' : METHODS[draft.action][0]})</span>
               </label>
               <input
                 id="route-path"
@@ -326,6 +376,30 @@ export function RoutesView({ settings }: { settings: SiteBrandingSettings }) {
                     <option key={m.slug} value={m.slug}>{m.label}</option>
                   ))}
                 </select>
+              </div>
+            )}
+            {METHODS[draft.action].length > 1 && (
+              <div>
+                <label htmlFor="route-method" className={labelCls}>Method</label>
+                <select id="route-method" value={METHODS[draft.action].includes(draft.method) ? draft.method : METHODS[draft.action][0]} onChange={(e) => set({ method: e.target.value as Method })} className={inputCls}>
+                  {METHODS[draft.action].map((m) => (
+                    <option key={m} value={m}>{m}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {draft.action === 'plugin' && (
+              <div className="sm:col-span-2">
+                <label htmlFor="route-plugin-action" className={labelCls}>Plugin action</label>
+                <select id="route-plugin-action" required value={draft.target} onChange={(e) => set({ target: e.target.value })} aria-describedby="route-plugin-help" className={inputCls}>
+                  <option value="">Choose…</option>
+                  {pluginActions.map((a) => (
+                    <option key={a.id} value={a.id}>{a.id}</option>
+                  ))}
+                </select>
+                <p id="route-plugin-help" className="text-xs text-slate-400 mt-1">
+                  Actions of active plugins with the approved routes:action permission. To write one, save the route and use its custom-code button.
+                </p>
               </div>
             )}
             {['page', 'redirect', 'create'].includes(draft.action) && (
@@ -374,12 +448,13 @@ export function RoutesView({ settings }: { settings: SiteBrandingSettings }) {
             )}
           </div>
 
-          {draft.action !== 'redirect' && draft.action !== 'json' && (
+          {['show', 'list', 'page', 'create', 'plugin'].includes(draft.action) && (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <label htmlFor="route-title" className={labelCls}>Page title (optional)</label>
                 <input id="route-title" value={draft.title} onChange={(e) => set({ title: e.target.value })} className={inputCls} />
               </div>
+              {draft.action !== 'plugin' && (
               <div>
                 <label htmlFor="route-view" className={labelCls}>Template</label>
                 <select id="route-view" value={draft.view} onChange={(e) => set({ view: e.target.value })} className={inputCls}>
@@ -389,6 +464,7 @@ export function RoutesView({ settings }: { settings: SiteBrandingSettings }) {
                   ))}
                 </select>
               </div>
+              )}
               {template && !draft.view && (
                 <details className="sm:col-span-3 text-sm text-slate-300">
                   <summary className="cursor-pointer">Show the generated template{draft.action === 'list' ? ' (used for each record)' : ''}</summary>
@@ -401,7 +477,7 @@ export function RoutesView({ settings }: { settings: SiteBrandingSettings }) {
             </div>
           )}
 
-          {draft.action === 'create' && model && (
+          {(draft.action === 'create' || draft.action === 'update') && model && (
             <fieldset>
               <legend className="text-sm font-semibold text-slate-100 mb-2">Fields visitors may fill (none ticked = all)</legend>
               <div className="flex flex-wrap gap-x-4 gap-y-2">
@@ -427,7 +503,7 @@ export function RoutesView({ settings }: { settings: SiteBrandingSettings }) {
                 Send visitors who are not signed in to the login page
               </label>
             </div>
-            {model && USES_MODEL.includes(draft.action) && draft.action !== 'create' && (
+            {model && ['show', 'list', 'json', 'update'].includes(draft.action) && (
               <fieldset>
                 <legend className="text-sm text-slate-200 mb-1">Members-only fields (hidden from visitors who are not signed in)</legend>
                 <div className="flex flex-wrap gap-x-4 gap-y-2">
@@ -460,6 +536,65 @@ export function RoutesView({ settings }: { settings: SiteBrandingSettings }) {
               </div>
             </div>
             <p id="route-zero-help" className="text-xs text-slate-400">0 = off. Pages that depend on who is signed in are never cached publicly.</p>
+            <fieldset>
+              <legend className="text-sm text-slate-200 mb-1">Redirect if (checked in order, before everything else)</legend>
+              <div className="space-y-2">
+                {draft.rules.redirectIf.map((c, i) => {
+                  const setC = (patch: Partial<RedirectIf>) => setRules({ redirectIf: draft.rules.redirectIf.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
+                  return (
+                    <div key={i} className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_1fr_auto] gap-2 items-end">
+                      <div>
+                        <label htmlFor={`rif-when-${i}`} className="block text-xs text-slate-300 mb-1">When</label>
+                        <select id={`rif-when-${i}`} value={c.when} onChange={(e) => setC({ when: e.target.value as RedirectIf['when'] })} className={inputCls}>
+                          {Object.entries(WHEN_LABELS).map(([v, l]) => (
+                            <option key={v} value={v}>{l}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        {c.when === 'role' && (
+                          <>
+                            <label htmlFor={`rif-roles-${i}`} className="block text-xs text-slate-300 mb-1">Roles (comma-separated)</label>
+                            <input id={`rif-roles-${i}`} value={(c.roles ?? []).join(', ')} onChange={(e) => setC({ roles: lines(e.target.value) })} className={inputCls} />
+                          </>
+                        )}
+                        {c.when === 'query' && (
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label htmlFor={`rif-param-${i}`} className="block text-xs text-slate-300 mb-1">Parameter</label>
+                              <input id={`rif-param-${i}`} value={c.param ?? ''} onChange={(e) => setC({ param: e.target.value })} className={`${inputCls} font-mono`} />
+                            </div>
+                            <div>
+                              <label htmlFor={`rif-value-${i}`} className="block text-xs text-slate-300 mb-1">Equals</label>
+                              <input id={`rif-value-${i}`} value={c.value ?? ''} onChange={(e) => setC({ value: e.target.value })} className={`${inputCls} font-mono`} />
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                      <div>
+                        <label htmlFor={`rif-to-${i}`} className="block text-xs text-slate-300 mb-1">Go to</label>
+                        <input id={`rif-to-${i}`} required value={c.to} onChange={(e) => setC({ to: e.target.value })} placeholder="/login" className={`${inputCls} font-mono`} />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setRules({ redirectIf: draft.rules.redirectIf.filter((_, j) => j !== i) })}
+                        aria-label={`Remove redirect condition ${i + 1}`}
+                        className="p-2 rounded text-red-400 hover:bg-red-500/10"
+                      >
+                        <Trash2 className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                    </div>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => setRules({ redirectIf: [...draft.rules.redirectIf, { when: 'signedOut', to: '/login' }] })}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded text-sm text-slate-200 hover:bg-slate-800"
+                >
+                  <Plus className="w-4 h-4" aria-hidden="true" /> Add condition
+                </button>
+              </div>
+            </fieldset>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {draft.action === 'json' && (
                 <div>

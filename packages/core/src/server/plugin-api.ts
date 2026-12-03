@@ -43,7 +43,8 @@ export type MayoPermission =
   | 'rest:register'
   | `http:fetch:${string}`
   | 'admin:page'
-  | 'site:render';
+  | 'site:render'
+  | 'routes:action';
 
 /** Public-site places a plugin can render into with `ctx.site.render` (see docs/extension-api.md §1.7). */
 export type MayoSiteSlot = 'head' | 'body:start' | 'body:end' | 'post:after-content';
@@ -111,6 +112,19 @@ export interface MayoPostSummary {
 }
 
 /** The `ctx` object passed to `register(ctx)`. Every method is checked against granted permissions. */
+/** What a route action receives. No cookies, headers or tokens. */
+export interface MayoRouteActionRequest {
+  method: string;
+  path: string;
+  params: Record<string, string>;
+  query: Record<string, string>;
+  /** Parsed form or JSON body (POST/PUT/PATCH routes), else null. */
+  body: unknown;
+  viewer: { isMember: boolean; roleId: string | null };
+}
+
+export type MayoRouteActionResult = { status?: number; json: unknown } | { status?: number; html: string } | { redirect: string };
+
 export interface MayoPluginContext {
   hooks: {
     /** Needs `hooks:<action>`. */
@@ -126,6 +140,14 @@ export interface MayoPluginContext {
      * `<meta name|property content>`, other slots keep the `the_content` allowlist (no scripts).
      */
     render(slot: MayoSiteSlot, handler: (context: MayoSlotContext) => string | Promise<string>): void;
+  };
+  routes: {
+    /**
+     * Needs `routes:action`. Registers an action Admin → Routes can use as "<plugin-slug>/<name>"
+     * (name: lowercase letters, digits, "-", "_"). Runs in the sandbox with a 1 s timeout.
+     * Return `{ status?, json }`, `{ status?, html }` (sanitised) or `{ redirect }` (site path or http(s) URL).
+     */
+    action(name: string, handler: (request: MayoRouteActionRequest) => MayoRouteActionResult | Promise<MayoRouteActionResult>): void;
   };
   /** Needs `rest:register`. */
   createRouter(): MayoRouter;

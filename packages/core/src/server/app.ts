@@ -40,8 +40,9 @@ import { ensureActiveThemeBuild, handleCustomThemeRequest } from './services/the
 import { startThemeLiveReload } from './services/themes/live-reload.js';
 import { registerBuiltinJobHandlers } from './services/jobs/builtin-jobs.js';
 import { registerWebhookEventBridge } from './services/webhooks/webhook-service.js';
-import { loadSiteRoutes } from './site-app.js';
-import { noCodeRoutesHandler } from './services/routes/no-code-routes.js';
+import { loadSiteRoutes, watchSiteFiles } from './site-app.js';
+import { invalidateNoCodeRoutes, noCodeRoutesHandler } from './services/routes/no-code-routes.js';
+import { describeModelSync, syncModelFiles } from './services/schema/model-files.js';
 
 export interface AppConfig {
   logger: Logger;
@@ -395,8 +396,31 @@ export async function createApp(config: AppConfig): Promise<Express> {
   // Developer routes from the site folder (routes.ts -> controllers/, middleware/, views/).
   // After Mayo's own routes and security middleware, before the theme / Astro catch-all.
   // ---------------------------------------------------------------------------
-  const siteRouter = await loadSiteRoutes(getSiteDir(), [csrfOriginGuard]);
-  if (siteRouter) app.use(siteRouter);
+  const siteDir = getSiteDir();
+  // Code-owned models from models/*.ts go through the Model Builder; destructive changes wait for --confirm.
+  const syncModels = async () => {
+    if (!isSystemInstalled(siteDir)) return;
+    for (const line of describeModelSync(await syncModelFiles(getDatabase(), siteDir))) config.logger.warn(line);
+  };
+  await syncModels().catch((err: unknown) => config.logger.error({ err }, 'Syncing models/ failed'));
+  let siteRouter = await loadSiteRoutes(siteDir, [csrfOriginGuard]);
+  // One mounted dispatcher, so hot reload swaps the router atomically between requests.
+  app.use((req, res, next) => (siteRouter ? siteRouter(req, res, next) : next()));
+  if (env.NODE_ENV !== 'production') {
+    watchSiteFiles(siteDir, (changed) => {
+      void (async () => {
+        if (changed.has('models')) await syncModels().catch((err: unknown) => config.logger.error({ err }, 'Syncing models/ failed'));
+        try {
+          siteRouter = await loadSiteRoutes(siteDir, [csrfOriginGuard]);
+          await invalidateNoCodeRoutes();
+          config.logger.info(`Reloaded developer routes (${[...changed].join(', ')} changed)`);
+        } catch (err) {
+          // Keep serving the last working router until the file is fixed.
+          config.logger.error({ err }, 'Developer routes not reloaded; keeping the previous version');
+        }
+      })();
+    });
+  }
   // No-code routes from Admin -> Routes (F13): rebuilt on save, so developer routes above always win.
   app.use(noCodeRoutesHandler());
 

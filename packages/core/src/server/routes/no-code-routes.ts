@@ -22,6 +22,8 @@ import {
   type RouteAction,
 } from '../services/routes/no-code-routes.js';
 import { sendSchemaError } from './models.js';
+import { listRouteActions } from '../services/plugins/route-actions.js';
+import { routePluginFiles, zipFolder } from '../services/starters/starter-files.js';
 
 const meta = () => ({ timestamp: new Date().toISOString(), version: '1.0.0' });
 
@@ -47,6 +49,7 @@ export function noCodeRoutesRouter(): Router {
           views: listViews(),
           models: await modelsFor(conn, actor(req)),
           roles: (await sqlFor(conn).all('SELECT id FROM roles ORDER BY id')).map((r) => String(r.id)),
+          pluginActions: listRouteActions(),
         },
         meta: meta(),
       });
@@ -60,6 +63,22 @@ export function noCodeRoutesRouter(): Router {
       const action = String(req.query.action) as RouteAction;
       const model = typeof req.query.model === 'string' ? await getModel(getDatabase(), req.query.model) : null;
       res.json({ success: true, data: { template: ROUTE_ACTIONS.includes(action) ? defaultTemplate(action, model) : '' }, meta: meta() });
+    })
+  );
+
+  /** GET /api/v1/routes/:id/plugin.zip: "custom code" plugin skeleton for this route (never runs anything). */
+  router.get(
+    '/:id/plugin.zip',
+    handle(async (req, res) => {
+      const route = (await listNoCodeRoutes(getDatabase())).find((r) => r.id === String(req.params.id));
+      if (!route) {
+        res.status(404).json({ success: false, error: { code: 'ROUTE_NOT_FOUND', message: 'Route not found.', httpStatus: 404 }, meta: meta() });
+        return;
+      }
+      const slug = `route-${route.path.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')}`.slice(0, 40).replace(/-+$/, '');
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', `attachment; filename="${slug}.zip"`);
+      res.send(zipFolder(slug, routePluginFiles(slug, route)));
     })
   );
 

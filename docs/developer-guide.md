@@ -1,8 +1,8 @@
 # Mayo Developer Guide: site config, MVC folders, CLI
 
-**Status:** pre-release (v0.1). Code: `config/site-config.ts`, `site-app.ts`, `services/routes/no-code-routes.ts`, `cli.ts`, `services/db/db-switch.ts`, `services/db/site-migrations.ts`. If code and doc disagree, the code wins and this file must be fixed in the same PR.
+**Status:** pre-release (v0.1). Code: `config/site-config.ts`, `site-app.ts`, `services/routes/no-code-routes.ts`, `services/schema/model-files.ts`, `cli.ts`, `services/db/db-switch.ts`, `services/db/site-migrations.ts`. If code and doc disagree, the code wins and this file must be fixed in the same PR.
 
-All files below live in the **site folder** (`MAYO_SITE_DIR`; an installed site's own folder; `<repo>/site/` when running from the repo). Each code file can be `.ts`, `.js` or `.mjs`. `.ts` needs no build step: Node 26 strips the types. Only use TypeScript syntax that can simply be erased: no `enum`, no `namespace`, no constructor parameter properties (`constructor(private x)`). Site code is loaded once at startup; **restart Mayo after changing it**.
+All files below live in the **site folder** (`MAYO_SITE_DIR`; an installed site's own folder; `<repo>/site/` when running from the repo). Each code file can be `.ts`, `.js` or `.mjs`. `.ts` needs no build step: Node 26 strips the types. Only use TypeScript syntax that can simply be erased: no `enum`, no `namespace`, no constructor parameter properties (`constructor(private x)`). Site code is loaded at startup. **Hot reload (development):** when `NODE_ENV` is not `production` (or with `mayo dev`), Mayo watches `routes.*`, `controllers/`, `middleware/`, `views/` and `models/`; after a save it rebuilds the developer router and swaps it in between requests, and applies non-destructive `models/` changes. If the new code fails to load, the previous router keeps serving and the error is logged. Only the changed site files are re-imported: helper files that a controller imports stay cached until a restart. In production nothing is watched; **restart Mayo after changing site code**.
 
 ## 1. `mayo.config.ts`
 
@@ -134,11 +134,14 @@ Run with `npx mayo <command>` in an installed site, or `npm run cli -- <command>
 | `db:switch --to postgres\|mysql --url <url> [--force]` | copy all data to PostgreSQL or MySQL / MariaDB, then point `.env` at it |
 | `db:switch --to sqlite [--path <file>] [--force]` | copy all data to SQLite (default `data/mayo.db`), then point `.env` at it |
 | `make:model <slug> --table [--fields "name:text!,price:decimal,category:belongsTo(category)"] [--public] [--label <Label>]` | Model Builder model with its own table (§4). Without `--table`, `make:model` still creates a post type |
+| `make:model <Name> --file [--fields "…"] [--public] [--label <Label>] [--force]` | `models/<name>.ts` with `defineModel` (a code-owned model, §4); `BlogAuthor` → `models/blog_author.ts` |
+| `models:sync [--confirm]` | apply `models/*` now; `--confirm` also applies field removals/renames and deletes models whose file is gone (backup first) |
+| `dev [--port <n>]` | `start` with `NODE_ENV=development` (hot reload) |
 | `generate:types` | post-type types in `src/types/mayo-content.d.ts` and model types in `models/mayo-models.d.ts` |
 
 Generators never overwrite without `--force` and only accept names that stay inside their folder. `make:model` without `--table`, `make:theme` and `make:plugin` are unchanged.
 
-**`db:switch`** migrates the target, copies every Mayo table through the Drizzle schemas of both engines, checks the row count of every table and (SQLite) the foreign keys, rebuilds the SQLite search index, and only then rewrites `DATABASE_CLIENT` / `DATABASE_URL` / `DATABASE_PATH` in `.env`. It refuses a target that already has Mayo data unless `--force` (which empties the target first). Stop Mayo before switching and restart it afterwards. The old database is left untouched as a fallback. Not copied: your own tables from `migrations/` (run `mayo db:migrate` on the new database to recreate them) and uploads (they stay in `uploads/`). PostgreSQL and MySQL are still experimental.
+**`db:switch`** migrates the target, copies every Mayo table through the Drizzle schemas of both engines, checks the row count of every table and (SQLite) the foreign keys, rebuilds the SQLite search index, and only then rewrites `DATABASE_CLIENT` / `DATABASE_URL` / `DATABASE_PATH` in `.env`. Model Builder data (`mayo_models`, `mayo_model_changes`, every `m_<slug>` table and join table) and no-code routes (`mayo_routes`) are copied too: model tables are created on the target with that engine's model DDL (first without relation fields, then rows, then relation columns and join tables, so relations between models never block the copy), and their row counts are checked the same way. It refuses a target that already has Mayo data unless `--force` (which empties the target first, including its model tables). Stop Mayo before switching and restart it afterwards. The old database is left untouched as a fallback. Not copied: your own tables from `migrations/` (run `mayo db:migrate` on the new database to recreate them) and uploads (they stay in `uploads/`). PostgreSQL and MySQL are still experimental.
 
 ## Databases
 
@@ -156,7 +159,27 @@ MySQL / MariaDB notes:
 
 A model is a real table (`m_<slug>`) with typed columns, made in **Admin → Models** (`/admin/models`, needs `schema:manage`), by `POST /api/v1/schema/models`, or by `mayo make:model <slug> --table`. Records are edited under **Data → <Model>** in the admin sidebar (`/admin/data/<slug>`), through `/api/v1/models/<slug>` (extension-api.md §3.1), and read by themes and controllers.
 
-**Source of truth: the database.** Definitions are stored as JSON in `mayo_models`; there are no model files to keep in sync. `models/mayo-models.d.ts` (from `mayo generate:types`) is generated output: an interface per model plus `MayoModels`.
+**Source of truth: the database.** Definitions are stored as JSON in `mayo_models`. `models/mayo-models.d.ts` (from `mayo generate:types`) is generated output: an interface per model plus `MayoModels`.
+
+**Models in files (code-owned).** Each `models/<name>.ts` (or `.js`/`.mjs`) default-exports a definition, the same shape the admin and `POST /api/v1/schema/models` take:
+
+```ts
+// models/product.ts (mayo make:model Product --file writes a starter)
+import { defineModel } from 'mayocms';
+
+export default defineModel({
+  slug: 'product',
+  label: 'Products',
+  publicRead: true,
+  fields: [
+    { name: 'name', label: 'Name', type: 'text', required: true },
+    { name: 'price', label: 'Price', type: 'decimal' },
+    { name: 'category', label: 'Category', type: 'belongsTo', target: 'category' },
+  ],
+});
+```
+
+At startup (on an installed site) Mayo applies the files through the normal Model Builder path: same validation, DDL, audit row (`applied_by` = `models/`) and permissions. Unchanged files do nothing. Fields are matched to the stored ones by `name` (give a field an `id` to keep its identity across a rename). Changes that can lose data (a field removed or renamed, a model file deleted) are **not** applied automatically: startup logs a warning naming the file and the impact, and the change waits for `mayo models:sync --confirm`, which takes a backup first like the admin. File models are read-only in **Admin → Models** (shown with "Defined in models/…"), and `PUT`/`DELETE /api/v1/schema/models/<slug>` answer 409 `CODE_OWNED`; their records are edited as usual. A file cannot take over a model that was made in the admin. Relations between file models are created in dependency order; two new file models that point at each other cannot be created in one go (add one of the relations in a second step). A model file added while the site is not yet installed is applied on the next start.
 
 | Field type | Column | Value |
 |---|---|---|
@@ -173,7 +196,7 @@ hasMany is the inverse side of `belongsTo`: `GET /api/v1/models/<target>/<id>?in
 
 **Validation** (server side, always): `required`; `min`/`max` (length for text types, value for number/decimal); `pattern` (regular expression, text types); `unique` (unique index, plus a 409 with the field name); select options; relation targets must exist; unknown keys are rejected.
 
-**Names.** Model and field names: lowercase letter first, then lowercase letters, digits and single underscores, at most 24 characters, not a reserved SQL word or `id`/`created_at`/`updated_at`. They are the only identifiers that reach generated SQL; values are always parameters.
+**Names.** Model slugs cannot be WordPress REST names (`posts`, `pages`, `media`, `users`, `categories`, `tags`, `comments`, `types`, `settings`, `search`, `menus`, …): 400 when creating or renaming. Model and field names: lowercase letter first, then lowercase letters, digits and single underscores, at most 24 characters, not a reserved SQL word or `id`/`created_at`/`updated_at`. They are the only identifiers that reach generated SQL; values are always parameters.
 
 **Changing a model.** `PUT /api/v1/schema/models/<slug>` takes the full definition. Fields keep their `id`: the same id with a new name is a rename, a missing id is a removal, a field without id is new. Type and relation target cannot change (remove and re-add). Renaming or removing a field, renaming a model (`slug`) and deleting a model (`DELETE …?confirm=true`) answer **409 `CONFIRMATION_REQUIRED`** with `details.impact: [{ description, rowsAffected }]` until the request repeats with `confirm: true`; then a backup is taken first (SQLite: full database backup in `data/backups`, listed in Tools; PostgreSQL and MySQL: a JSON copy of the model's tables in `data/backups`), and the DDL runs in one transaction with the definition update, so a refused statement changes nothing. Making a field unique is checked for duplicate values before any DDL runs. **MySQL** commits each DDL statement on its own: there the DDL runs first and the definition is saved only after all of it succeeded; if a statement fails half-way (for example a value longer than 255 characters when a text field becomes unique), the error (`SCHEMA_CHANGE_FAILED`, `details.appliedStatements`) lists what was already applied, the stored definition is unchanged, and you restore from the backup or fix the table by hand. A model that other models point at cannot be deleted. Renaming a model moves its permissions and updates other models' relations.
 
@@ -191,7 +214,9 @@ export default class ShopController {
 }
 ```
 
-Not yet: models are not copied by `db:switch`; no WP-style endpoints, computed fields or `publish` permission for models; definitions are not loaded from files.
+**WordPress-style endpoints.** `GET /wp-json/wp/v2/<slug>` and `/wp-json/wp/v2/<slug>/<id-or-slug>` serve a model's records in WordPress shape (extension-api.md §3.2) for models with public read, or for callers with `model:<slug>:read`.
+
+Not yet: computed fields and a `publish` permission for models.
 
 ## 5. No-code routes (Admin → Routes)
 
@@ -207,8 +232,11 @@ A route is a **path** (`/shop`, `/products/:slug`, `/feeds/featured`; lowercase 
 | `redirect` | GET | 301/302 to a site path or http(s) URL (same checks as Redirects) |
 | `create` | GET shows a generated form, POST saves | Creates a record. Validated by the model's zod schema; only the ticked fields may be sent. Form posts redirect (303) to the route's target or back with a thank-you; errors re-show the form (400). JSON bodies get JSON answers |
 | `json` | GET | JSON for a model: list without a `:param`, one record with one. Same shape as `/api/v1/models` |
+| `update` | PUT or PATCH (both answer) | Partial update of the record named by the last `:param` (id or slug). JSON body, zod-validated, only the ticked fields; JSON answer |
+| `delete` | DELETE | Deletes the record named by the last `:param`; JSON answer |
+| `plugin` | GET or POST | Runs a plugin's `ctx.routes.action` (extension-api §1.8), value `<plugin>/<action>` |
 
-**Data access.** A route publishes data on purpose, so it does not need the model's public read. To stop a `settings:manage` user from publishing data they cannot see, saving a model route needs `model:<slug>:read` (`create` for forms).
+**Data access.** A route publishes data on purpose, so it does not need the model's public read. To stop a `settings:manage` user from publishing data they cannot see or change, saving a model route needs `model:<slug>:read` (`create`, `update` or `delete` for those actions). `update` and `delete` routes must also have a signed-in or role rule.
 
 **Views.** Without a view, a template is generated from the model's fields (the editor shows it; copy it to `views/<name>.html` to customise). With a view, it is rendered with the same `{{token}}` renderer as developer views (§2), with these limits: `{{field}}` is escaped; `{{{field}}}` prints raw **only for rich-text fields** (sanitised again on output), anything else is escaped. For `list`, the view is the template of **one record** (with `{{_url}}`, the link to the model's `show` route if there is one); Mayo wraps the items with the title and pagination. For `create`, the view gets `{{{form}}}`.
 
@@ -223,12 +251,15 @@ A route is a **path** (`/shop`, `/products/:slug`, `/feeds/featured`; lowercase 
 | Rate limit | Requests per minute per IP (`createRateLimiter`, shared between servers with `MAYO_SHARED_STATE=db`) |
 | Cache TTL | `Cache-Control: public, max-age=N` only when the answer cannot depend on the user: never with login/role/members-only rules, for `page`/`create`, or for signed-in requests (those get `private, no-store`) |
 | CORS (JSON only) | Exact origins (`https://partner.example`); no `*`, no credentials. Simple GET requests only |
+| Redirect if | Ordered conditions, checked before everything else; the first match redirects (302 or 301) to a site path or http(s) URL: visitor signed in, not signed in, role in a list, or a query parameter equal to a value. Conditions on the user make the page `private, no-store` |
 | Custom headers | `Name: value`; names `[A-Za-z0-9-]`, no control characters in values; security and managed headers (CSP, HSTS, `X-Frame-Options`, `Set-Cookie`, `Cache-Control`, `Content-Type`, `Location`, `Access-Control-*`, `Cross-Origin-*`, …) are refused |
 
-Form posts (`create`) need an `Origin` (or `Referer`) from this host even without a session, and a cross-site `Sec-Fetch-Site` is refused.
+Every write (form posts, `update`, `delete`, POST plugin actions) needs an `Origin` (or `Referer`) from this host even without a session, and a cross-site `Sec-Fetch-Site` is refused.
+
+**Custom code.** Each route has a button that downloads a plugin skeleton for it (`/api/v1/routes/:id/plugin.zip`): a sandboxed plugin with only the `routes:action` permission and one handler. Upload and approve it in Admin → Plugins, then set the route's action to "Plugin action" → `<slug>/handle`. There is no inline code.
 
 **Where they run.** After Mayo's own routes, the security middleware, redirects and developer routes from `routes.ts` (those win), before the theme. A route never answers for reserved paths (`/api`, `/admin`, `/setup`, `/wp-json`, `/uploads`, …), even through a leading `:param`. Literal segments are tried before params (`/products/featured` before `/products/:slug`).
 
 **Saved as data, live at once.** Definitions are JSON in `mayo_routes` (created on first use, no core migration). Saving rebuilds the router on the next request, no restart. With `MAYO_SHARED_STATE=db` a version counter makes the other servers rebuild within 2 seconds. Saving is refused (400/409) for invalid or reserved paths, `.`/`..` segments, a duplicate of another route (same method and path shape, param names ignored), a path a `routes.ts` route already answers, unknown models, fields, roles or views, and unsafe headers or CORS origins.
 
-Not yet: plugin-provided actions (needs a sandboxed action API), "custom code" escape hatch, conditions other than signed-in/role, loops in views, `PUT`/`PATCH`/`DELETE` routes.
+Not yet: loops in views (list views are per-record templates); conditions beyond signed-in, role and query parameter.

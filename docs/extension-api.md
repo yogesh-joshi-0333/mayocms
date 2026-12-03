@@ -51,6 +51,7 @@ my-plugin/
 | `http:fetch:<host>` | `ctx.http.fetch(url)` to exactly that host (HTTPS only; private/loopback IPs blocked; no cross-host redirects) |
 | `admin:page` | Add an admin page |
 | `site:render` | `ctx.site.render(slot, fn)`: add sanitised HTML to public pages (see 1.7) |
+| `routes:action` | `ctx.routes.action(name, fn)`: actions Admin → Routes can run (see 1.8) |
 
 ### 1.4 Runtime and `ctx`
 
@@ -86,6 +87,7 @@ module.exports = {
 | `storage.get(key)`, `storage.set(key, value)` | Promise | `storage` |
 | `http.fetch(url)` | Promise `{ status, body }` | `http:fetch:<host>` |
 | `site.render(slot, fn)` | — | `site:render` |
+| `routes.action(name, fn)` | — | `routes:action` |
 
 Limits: 5 s to start, 1 s per hook/filter/route call (the process is killed on timeout), 64 MB heap, crash backoff and auto-restart.
 
@@ -137,6 +139,24 @@ ctx.site.render('head', () => '<meta name="example-verification" content="abc123
 - **Failures:** the same rules as other hooks: 1 s per call (the process is killed and the failure counted), a thrown error is logged and skipped, crash backoff and auto-deactivation after 3 crashes in 60 s. The page always renders.
 - **Where it renders:** the default theme, HTML-template themes (injected before `</head>`, after `<body…>`, before `</body>`, and after the post article) and Astro themes through `getSlot()` (2.4); `<MayoHead />` renders `head` and `<MayoFooter />` renders `body:end` for you.
 - Activating or deactivating a plugin clears the page cache.
+
+### 1.8 Route actions (`routes:action`)
+
+A plugin with the approved `routes:action` permission can provide named actions that an admin attaches to a no-code route (Admin → Routes, action "Plugin action", value `<plugin-slug>/<name>`; developer-guide §5):
+
+```js
+ctx.routes.action('hello', async (request) => {
+  // request: { method, path, params, query, body, viewer: { isMember, roleId } }
+  return { html: '<h1>Hello</h1>' };       // or { status: 201, json: {...} } or { redirect: '/thanks' }
+});
+```
+
+- **Name:** lowercase letters, digits, `-`, `_` (max 40). Anything else, or a missing permission, stops activation.
+- **Request:** only method, path, route params, string query parameters, the parsed body (POST routes) and `viewer` (`isMember`, `roleId`). Never cookies, headers or tokens.
+- **Result:** `{ status?, json }` (status 200–599); `{ status?, html }`: sanitised with the `the_content` allowlist and wrapped in a minimal page; `{ redirect }`: a site path or http(s) URL (same checks as Redirects). Anything else is a 500 page.
+- **Failures:** 1 s per call (the process is killed and restarted with backoff); a thrown error or timeout counts as a plugin failure and the visitor gets a generic 500 page; 3 crashes in 60 s deactivate the plugin. While the plugin is inactive the route answers 503.
+- **Only listed when running:** Admin → Routes offers an action only while its plugin is active with the approved permission, and saving a route checks it.
+- **Custom code:** each route in Admin → Routes has a button that downloads a ready plugin skeleton (`GET /api/v1/routes/:id/plugin.zip`: `plugin.json` with only `routes:action`, `index.cjs` with one handler). Upload it in Admin → Plugins, approve, then pick `<slug>/handle` for the route. Mayo never runs code typed into the admin.
 
 ---
 
@@ -237,7 +257,8 @@ All functions are read-only and return published content only (or a valid signed
 | Plugins | `/api/v1/<plugin-slug>/*` | Defined by the plugin |
 | MCP | `/api/v1/mcp` | App password; tools respect the user's permissions |
 | Model Builder records | `/api/v1/models/:model` | Same; per-model permissions (3.1) |
-| No-code routes (admin) | `/api/v1/routes` (`GET`, `POST`, `PUT /:id`, `DELETE /:id`, `GET /default-template?action=&model=`) | `settings:manage`, plus `model:<slug>:read`/`create` to publish a model; see developer-guide.md §5 |
+| Model records, WordPress shape | `/wp-json/wp/v2/:model` | Same; read only (3.2) |
+| No-code routes (admin) | `/api/v1/routes` (`GET`, `POST`, `PUT /:id`, `DELETE /:id`, `GET /default-template?action=&model=`, `GET /:id/plugin.zip`) | `settings:manage`, plus `model:<slug>:read`/`create` to publish a model; see developer-guide.md §5 |
 
 ### 3.1 Model Builder REST (`/api/v1/models`)
 
@@ -251,6 +272,10 @@ All functions are read-only and return published content only (or a valid signed
 | `DELETE` | `/api/v1/models/:model/:id` | `model:<slug>:delete` | Join rows cascade; belongsTo values pointing at it become `null` |
 
 Records are `{ id, created_at, updated_at, ...fields }`; `decimal` comes back as a string, `manyToMany` as an array of ids, `json` as parsed JSON. Validation errors are 400 `VALIDATION_ERROR` with `error.details: [{ path, message }]`; duplicate unique values are 409 `UNIQUE_VIOLATION`. Anonymous requests share the `SEARCH_RATE_LIMIT_MAX` per-minute budget. Model definitions are managed under `/api/v1/schema/models` (`schema:manage`, see developer-guide.md §4).
+
+### 3.2 Model records in WordPress shape (`/wp-json/wp/v2/<model>`)
+
+`GET /wp-json/wp/v2/<model-slug>` (`?page`, `?per_page` 1–100 default 10, `?search`, `?order=asc|desc` by creation date) and `GET /wp-json/wp/v2/<model-slug>/<id-or-slug>`. Readable when the model has public read, otherwise only with `model:<slug>:read` (session or application password); 401/403 `rest_forbidden` otherwise, 404 `rest_post_invalid_id` for a missing record. Each record: `{ id, date, date_gmt, modified, modified_gmt, slug?, title?: { rendered }, type, fields }`: `slug` when the model has a `slug` field, `title` (HTML-escaped) when it has a `title` or `name` field, and `fields` with every field value (like ACF's `acf` object). Lists send `X-WP-Total` and `X-WP-TotalPages`. Ids are the model's string ids. These routes are matched after every core WP route and never for a core WP name; model slugs that are WP names are refused at creation. Anonymous requests share the `SEARCH_RATE_LIMIT_MAX` per-minute budget.
 
 Errors always use `{ "success": false, "error": { "code", "message", "httpStatus" } }` on `/api/v1` and `{ "code", "message", "data": { "status" } }` on `/wp-json`.
 
