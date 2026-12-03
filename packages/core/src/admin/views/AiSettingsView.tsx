@@ -35,7 +35,7 @@ const MODE_LABEL: Record<Mode, string> = {
   direct: 'Direct for low-risk tools (posts), proposals for the rest',
 };
 const OUTCOMES = ['ok', 'proposal', 'denied', 'error', 'approved', 'rejected', 'undone'];
-const VIAS = ['mcp', 'rest', 'cli', 'admin'];
+const VIAS = ['mcp', 'rest', 'cli', 'admin', 'assistant'];
 const PAGE = 50;
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
@@ -192,6 +192,8 @@ export function AiSettingsView({ settings }: { settings: SiteBrandingSettings })
         )}
       </form>
 
+      <AssistantSettingsCard settings={settings} />
+
       <details className="rounded-3xl glass p-6">
         <summary className="cursor-pointer text-base font-bold text-slate-100">AI tools ({tools.length})</summary>
         <div className="overflow-x-auto mt-4">
@@ -305,5 +307,143 @@ export function AiSettingsView({ settings }: { settings: SiteBrandingSettings })
         </div>
       </section>
     </div>
+  );
+}
+
+interface AssistantForm {
+  provider: 'openai' | 'anthropic';
+  baseUrl: string;
+  model: string;
+  maxSteps: number;
+  maxTokens: number;
+  timeoutSeconds: number;
+  rateLimitPerMinute: number;
+}
+interface AssistantState {
+  settings: (AssistantForm & { keyLast4: string | null }) | null;
+  hasKey: boolean;
+  secretKeyConfigured: boolean;
+}
+
+const EMPTY_FORM: AssistantForm = { provider: 'openai', baseUrl: '', model: '', maxSteps: 6, maxTokens: 1024, timeoutSeconds: 60, rateLimitPerMinute: 10 };
+
+/** Bring-your-own-key assistant settings. The API key is write-only: the server returns its last 4 characters. */
+function AssistantSettingsCard({ settings }: { settings: SiteBrandingSettings }) {
+  const [state, setState] = useState<AssistantState | null>(null);
+  const [form, setForm] = useState<AssistantForm>(EMPTY_FORM);
+  const [apiKey, setApiKey] = useState('');
+  const [removeKey, setRemoveKey] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  const apply = (data: AssistantState) => {
+    setState(data);
+    if (data.settings) {
+      const { keyLast4: _k, ...rest } = data.settings;
+      setForm(rest);
+    }
+  };
+
+  useEffect(() => {
+    void call<AssistantState>('/api/v1/ai/assistant/settings').then(apply, (err: unknown) => setError(err instanceof Error ? err.message : 'Unable to load assistant settings.'));
+  }, []);
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setSaved(false);
+    setError(null);
+    try {
+      const body = { ...form, ...(removeKey ? { apiKey: '' } : apiKey.trim() ? { apiKey: apiKey.trim() } : {}) };
+      apply(await call<AssistantState>('/api/v1/ai/assistant/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
+      setApiKey('');
+      setRemoveKey(false);
+      setSaved(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to save assistant settings.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const num = (k: keyof AssistantForm, label: string, min: number, max: number) => (
+    <div>
+      <label htmlFor={`assistant-${k}`} className="block text-sm text-slate-300 mb-1">{label}</label>
+      <input id={`assistant-${k}`} type="number" min={min} max={max} value={form[k]} onChange={(e) => setForm({ ...form, [k]: Number(e.target.value) })} className={selectClass} />
+    </div>
+  );
+
+  return (
+    <form onSubmit={(e) => void save(e)} className="rounded-3xl glass p-6 space-y-4" aria-labelledby="assistant-title">
+      <div>
+        <h2 id="assistant-title" className="text-base font-bold text-slate-100">Assistant</h2>
+        <p className="text-sm text-slate-400 mt-1">
+          The built-in assistant (Admin → AI Assistant and <code>mayo ai</code>) uses your own provider key. The key is encrypted on the server and never shown again.
+        </p>
+      </div>
+      {state && !state.secretKeyConfigured && (
+        <div role="alert" className="p-3.5 rounded border border-amber-500/40 bg-amber-500/10 text-amber-200 text-sm">
+          MAYO_SECRET_KEY is not set in the site .env (at least 32 random characters), so an API key cannot be stored. Add it and restart Mayo. A local server without a key still works.
+        </div>
+      )}
+      {error && (
+        <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
+          {error}
+        </div>
+      )}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div>
+          <label htmlFor="assistant-provider" className="block text-sm text-slate-300 mb-1">API format</label>
+          <select id="assistant-provider" value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value as AssistantForm['provider'] })} className={selectClass}>
+            <option value="openai">OpenAI-compatible chat completions (also local servers)</option>
+            <option value="anthropic">Anthropic Messages API</option>
+          </select>
+        </div>
+        <div>
+          <label htmlFor="assistant-model" className="block text-sm text-slate-300 mb-1">Model</label>
+          <input id="assistant-model" type="text" required value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })} className={selectClass} />
+        </div>
+        <div>
+          <label htmlFor="assistant-base" className="block text-sm text-slate-300 mb-1">Base URL (empty = the provider default)</label>
+          <input
+            id="assistant-base"
+            type="url"
+            value={form.baseUrl}
+            onChange={(e) => setForm({ ...form, baseUrl: e.target.value })}
+            placeholder={form.provider === 'openai' ? 'https://api.openai.com/v1 or http://localhost:11434/v1' : 'https://api.anthropic.com'}
+            className={`${selectClass} font-mono`}
+          />
+        </div>
+        <div>
+          <label htmlFor="assistant-key" className="block text-sm text-slate-300 mb-1">API key</label>
+          <input
+            id="assistant-key"
+            type="password"
+            autoComplete="off"
+            value={apiKey}
+            disabled={removeKey}
+            onChange={(e) => setApiKey(e.target.value)}
+            placeholder={state?.hasKey ? `Stored, ends in ${state.settings?.keyLast4 ?? '????'}. Leave empty to keep it.` : 'Not set'}
+            className={`${selectClass} font-mono`}
+          />
+          {state?.hasKey && (
+            <label className="mt-2 flex items-center gap-2 text-sm text-slate-300">
+              <input type="checkbox" checked={removeKey} onChange={(e) => setRemoveKey(e.target.checked)} /> Remove the stored key
+            </label>
+          )}
+        </div>
+        {num('maxSteps', 'Tool steps per turn (1–10)', 1, 10)}
+        {num('maxTokens', 'Max tokens per reply (64–8192)', 64, 8192)}
+        {num('timeoutSeconds', 'Provider timeout in seconds (5–300)', 5, 300)}
+        {num('rateLimitPerMinute', 'Requests per user per minute (1–120)', 1, 120)}
+      </div>
+      <div className="flex items-center justify-end gap-3">
+        {saved && <span role="status" className="text-sm text-emerald-300">Saved.</span>}
+        <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 px-4 py-2 rounded text-sm font-semibold text-white disabled:opacity-50" style={brandStyle(settings.adminColor)}>
+          {saving ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Save className="w-4 h-4" aria-hidden="true" />} Save assistant
+        </button>
+      </div>
+    </form>
   );
 }

@@ -28,6 +28,7 @@ const RedirectsView = lazy(() => import('./views/RedirectsView').then((m) => ({ 
 const ModelsView = lazy(() => import('./views/ModelsView').then((m) => ({ default: m.ModelsView })));
 const ModelRecordsView = lazy(() => import('./views/ModelRecordsView').then((m) => ({ default: m.ModelRecordsView })));
 const AiProposalsView = lazy(() => import('./views/AiProposalsView').then((m) => ({ default: m.AiProposalsView })));
+const AiAssistantView = lazy(() => import('./views/AiAssistantView').then((m) => ({ default: m.AiAssistantView })));
 const AiSettingsView = lazy(() => import('./views/AiSettingsView').then((m) => ({ default: m.AiSettingsView })));
 const MarketplaceView = lazy(() => import('./views/MarketplaceView').then((m) => ({ default: m.MarketplaceView })));
 
@@ -240,6 +241,8 @@ export function AdminApp() {
         <MarketplaceView settings={settings} />
       ) : currentPath === '/admin/ai/proposals' ? (
         <AiProposalsView settings={settings} />
+      ) : currentPath === '/admin/ai/assistant' ? (
+        <AiAssistantView settings={settings} onNavigate={navigate} />
       ) : currentPath === '/admin/ai/settings' ? (
         <AiSettingsView settings={settings} />
       ) : currentPath === '/admin/tools' ? (
