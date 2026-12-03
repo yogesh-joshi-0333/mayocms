@@ -4,7 +4,7 @@ import { blocksToHtml, tableHeaderSummary } from '../../src/server/services/cont
 import { sanitizePluginHtml } from '../../src/server/services/content/html-sanitizer.js';
 import { parseGutenbergToTipTap } from '../../src/server/services/importer/gutenberg-parser.js';
 
-const cellAttrs = { colspan: 1, rowspan: 1, colwidth: null };
+const cellAttrs = { colspan: 1, rowspan: 1, colwidth: null, align: null };
 const cell = (type: 'tableCell' | 'tableHeader', text: string, attrs: Record<string, unknown> = cellAttrs) => ({
   type,
   attrs,
@@ -26,6 +26,7 @@ describe('Table block (G4)', () => {
     const spanned = { type: 'tableRow', content: [cell('tableCell', 'x', { colspan: 2, rowspan: 1, colwidth: [120, 80] })] };
     expect(validateContentBlocks([table([spanned])])).toEqual({ valid: true });
     expect(validateContentBlocks([{ type: 'table', content: [{ type: 'tableRow', content: [cell('tableCell', 'a', {})] }] }])).toEqual({ valid: true });
+    expect(validateContentBlocks([{ type: 'table', content: [{ type: 'tableRow', content: [cell('tableCell', 'a', { align: 'center' })] }] }])).toEqual({ valid: true });
   });
 
   it('rejects bad structure and attributes', () => {
@@ -47,6 +48,7 @@ describe('Table block (G4)', () => {
     bad(row({ colwidth: [-1] }));
     bad(row({ colwidth: [100, 'x'] }));
     bad(row({ class: 'evil' }));
+    bad(row({ align: 'justify;color:red' }));
     bad([{ type: 'table', content: [{ type: 'tableRow', content: [{ type: 'tableCell', content: [{ type: 'text', text: 'bare' }] }] }] }]);
   });
 

@@ -4,6 +4,7 @@
 // the MySQL suites only when CI_MYSQL_URL points at an empty MySQL / MariaDB database (its user needs
 // CREATE DATABASE: the model-builder suite makes its own)
 // (set DATABASE_SWITCH_MYSQL_URL as well to include the db:switch round trip).
+// CI_E2E=1 adds the Playwright browser tests (needs `npx playwright install chromium` once).
 import { spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -21,6 +22,8 @@ const steps = [
   ['install (create-mayo)', process.execPath, [join('scripts', 'e2e-install.mjs')]],
   ['audit', npm, ['audit', '--omit=dev', '--audit-level=high']],
 ];
+
+if (process.env.CI_E2E === '1') steps.push(['e2e (playwright)', npm, ['run', 'test:e2e']]);
 
 const pgUrl = process.env.CI_POSTGRES_URL;
 if (pgUrl?.startsWith('postgres')) {
@@ -54,5 +57,6 @@ for (const [name, cmd, args, before] of steps) {
 console.log('\n=== summary ===');
 for (const [name, ok] of results) console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`);
 if (!pgUrl) console.log('SKIP  postgres (set CI_POSTGRES_URL=postgres://... to an empty database to run it)');
+if (process.env.CI_E2E !== '1') console.log('SKIP  e2e (set CI_E2E=1 to run the Playwright browser tests)');
 if (!mysqlUrl) console.log('SKIP  mysql (set CI_MYSQL_URL=mysql://... to an empty database to run it)');
 process.exit(results.every(([, ok]) => ok) && results.length === steps.length ? 0 : 1);

@@ -34,6 +34,8 @@ const TABLE_CHILDREN: Record<string, ReadonlySet<string>> = {
   tableRow: new Set(['tableCell', 'tableHeader']),
 };
 const TABLE_PARENT: Record<string, string> = { tableRow: 'table', tableCell: 'tableRow', tableHeader: 'tableRow' };
+// The attributes TipTap's TableCell/TableHeader write (align is unused by the renderer for now).
+const CELL_ATTRS = new Set(['colspan', 'rowspan', 'colwidth', 'align']);
 const MAX_SPAN = 20;
 const MAX_COLWIDTH = 5000;
 
@@ -47,8 +49,11 @@ function tableAttrsError(type: string, attrs: Record<string, unknown> | null | u
     return keys.length > 0 ? `Block '${type}' takes no attributes.` : null;
   }
   // tableCell / tableHeader
-  if (keys.some((k) => k !== 'colspan' && k !== 'rowspan' && k !== 'colwidth')) {
-    return `Block '${type}' only accepts colspan, rowspan and colwidth.`;
+  if (keys.some((k) => !CELL_ATTRS.has(k))) {
+    return `Block '${type}' only accepts colspan, rowspan, colwidth and align.`;
+  }
+  if (!isUnset(attrs?.align) && attrs.align !== 'left' && attrs.align !== 'center' && attrs.align !== 'right') {
+    return 'Table cell align must be left, center or right.';
   }
   if (!isUnset(attrs?.colspan) && !isSmallInt(attrs.colspan, MAX_SPAN)) {
     return `Table cell colspan must be an integer between 1 and ${MAX_SPAN}.`;

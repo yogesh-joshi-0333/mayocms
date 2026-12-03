@@ -82,4 +82,22 @@ describe('expired sessions are removed', () => {
     stop();
     expect(sessionCount()).toBe(0);
   });
+
+  it('an expired session is refused over HTTP: reads and writes get 401 and the user must log in again (G16)', async () => {
+    const login = await send('POST', '/api/v1/auth/login', { email: 'admin', password: 'SuperSecret123!' });
+    cookie = (login.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+    const me = () => fetch(`${baseUrl}/api/v1/auth/me`, { headers: { Cookie: cookie } });
+    expect((await me()).status).toBe(200);
+
+    expireAll();
+    expect((await me()).status).toBe(401);
+    const write = await send('POST', '/api/v1/content/post', { title: 'After expiry', contentBlocks: [] });
+    expect(write.status).toBe(401);
+    const admin = await fetch(`${baseUrl}/api/v1/settings`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Origin: baseUrl, Cookie: cookie }, body: '{}' });
+    expect(admin.status).toBe(401);
+
+    const again = await send('POST', '/api/v1/auth/login', { email: 'admin', password: 'SuperSecret123!' });
+    cookie = (again.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+    expect((await me()).status).toBe(200);
+  });
 });

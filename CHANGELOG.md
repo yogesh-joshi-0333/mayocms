@@ -4,10 +4,16 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 
 ## [Unreleased]
 
+### Fixed
+- Admin sidebar brand button: its accessible name now contains its visible text (WCAG 2.5.3 Label in Name)
+
 ### Security
 - Plugin output from the `wp_head` / `wp_footer` filters is now sanitised before themes print it (it was documented as sanitised but was not)
 
 ### Added
+- Table block in the editor (`/table` or toolbar: 3 x 3 with a header row; add/delete row and column, toggle header row, delete table; Escape moves from the table to its tools). Validated server-side (only table → row → cell structure; `colspan`/`rowspan` 1–20, `colwidth` array, `align`), rendered as a semantic `<table>` with `<thead>`/`scope` in the default theme (scrollable, focusable, labelled region), the WP REST API and WXR export; Gutenberg `core/table` and classic HTML tables are imported
+- Browser tests (`npm run test:e2e`, Playwright): automated axe WCAG 2.2 AA check of the public site and admin (serious/critical violations fail) and login / publish / media / Customise flows; CI `e2e` job; `CI_E2E=1 npm run ci:local`
+- Tests that every SQLite migration keeps existing data, and that an expired session gets 401 over HTTP
 - `npm run ci:local`: runs the full CI check list (optionally PostgreSQL via `CI_POSTGRES_URL` and MySQL via `CI_MYSQL_URL`) on your own machine
 - `mayocms` core package and `create-mayo` zero-dependency site scaffolder (`npm create mayo@latest`)
 - Express 5 + Astro 7 SSR + React admin dashboard + SQLite (`better-sqlite3` + Drizzle ORM)

@@ -35,3 +35,7 @@ installed.lock
 
 # plugin type-check test scratch folders
 /packages/core/.typecheck-*/
+
+# Playwright output
+test-results/
+playwright-report/

@@ -1151,3 +1151,30 @@ PRs #22 and #24–#31 were merged overnight while the planned reviews were cut o
 - Plugin-provided actions and the "custom code → plugin skeleton" escape hatch; conditions other than signed-in/role; PUT/PATCH/DELETE routes; views still have no loops (list views are per-item).
 - Developer-route overlap check is segment-based (Express `*splat`/`{opt}` count as "matches anything").
 - `db:switch` does not copy `mayo_routes` (same as `mayo_models`).
+
+## 2026-12-03 — branch `feat/table-a11y` (G4 Table block, C25/G16 automated accessibility + e2e)
+
+### What was done
+- **New packages (owner-approved):** `@tiptap/extension-table` 3.35.0 (exact, same as the installed `@tiptap/core`/`pm`; one package with `TableKit`, row/cell/header included) in `packages/core` dependencies; devDependencies `@playwright/test` ^1.65.2, `@axe-core/playwright` ^4.14.1, `axe-core` ^4.14.1. None have install scripts, so `allowScripts` is unchanged; browsers come from `npx playwright install chromium`.
+- **G4 Table block:** editor (`TipTapEditor.tsx`) gets `TableKit` (not resizable), a `/Table` slash item and a "Table" toolbar button (3 x 3 with header row), and a "Table tools" toolbar shown only while the cursor is in a table (`useEditorState`): add row below, delete row, add column right, delete column, toggle header row, delete table. Tab moves between cells, so **Escape inside a table moves focus to the table tools** (keyboard way out). Editor table CSS in `styles/index.css` with the ink tokens.
+- `block-validator.ts`: `table`/`tableRow`/`tableHeader`/`tableCell` only in that structure (table → rows → cells, cells only inside rows, no bare text in cells, table needs ≥1 row); table/row take no attributes; cells only `colspan`/`rowspan` (integers 1–20), `colwidth` (null or ≤20 integers 1–5000) and `align` (null/left/center/right, written by TipTap 3.35, ignored by the renderer).
+- `tiptap-html.ts`: `renderTableHtml()` (first all-header row → `<thead>` with `scope="col"`, other header cells `scope="row"`, spans only when valid, all text escaped) used by `blocksToHtml` (WP API, WXR export, HTML-template themes); `tableHeaderSummary()`. `html-sanitizer.ts` (plugin `the_content`) now keeps table tags; `th`/`td` keep only `scope`, `colspan`, `rowspan`.
+- Default theme `BlockRenderer.astro`: `<div class="ap-table-wrap" role="region" tabindex="0" aria-label="Table N: headers">` around the table, horizontal scroll + focus ring in `style.css`.
+- Importer: Gutenberg `core/table` and classic-HTML `<table>` (also inside `<figure>`) → table node (`parseTableHtml`).
+- **C25/G16:** `packages/core/playwright.config.ts` + `tests/e2e/` (`*.e2e.ts`, so vitest ignores them). `global-setup.ts` starts `dist/server/cli.js start` on a temp site folder and free port, installs via the setup API, creates a post (with table) and a page, opens registration, saves an admin session. `accessibility.e2e.ts`: axe with `wcag2a, wcag2aa, wcag21a, wcag21aa, wcag22aa` on 7 public pages (home, post, page, search, 404, member login, sign-up) and 14 admin screens (login, dashboard, posts, media, settings, users, themes, plugins, menus, forms, models, routes, customise, editor with a table inserted); serious/critical fail, moderate/minor are warnings. `flows.e2e.ts`: login form; create + publish a post with the keyboard slash menu and table tools and see it on the site; media upload; Customise site colour → public HTML. `npm run test:e2e` (root and core), CI job `e2e` (ubuntu, `npx playwright install --with-deps chromium`, traces uploaded on failure), `CI_E2E=1` step in `scripts/ci-local.mjs`.
+- **Violation found and fixed:** `label-content-name-mismatch` (serious, WCAG 2.5.3) on every admin screen: the sidebar brand button had `aria-label="<brand> dashboard"` while its visible text includes the initials badge. Now the name comes from the visible brand text plus a `sr-only` " dashboard"; the badge is `aria-hidden`. No other serious/critical/moderate/minor violations were reported on the 21 screens. No rules disabled.
+- **Bug found by the e2e:** TipTap 3.35 table cells write an `align` attribute; the first validator rejected it, so saving a table from the editor failed. Fixed and covered by a unit test.
+- G16 extras: `tests/integration/migration-keeps-data.test.ts` (for every SQLite migration N: migrate to N, insert a row in every table that accepts placeholder values (6–29 tables per step), migrate to latest, check every row is still there); HTTP session-expiry test in `session-cleanup.test.ts` (expired session → 401 on `/auth/me`, content write and settings PUT; log in again works).
+- Docs: CONTRIBUTING (how to run e2e), CHANGELOG, master plan G4 ✅, C25 ✅, G16 🟡.
+
+### Verified by
+- `tests/unit/table-block.test.ts` (validator accept/reject incl. spans/colwidth/align/structure, HTML output, XSS escaped, Gutenberg/classic import, sanitizer) and the new case in `editor-blocks-validation.test.ts` (bad table 400, REST round trip identical, public page region + `<th scope="col">` + escaped script, WP API, WXR export). These fail without the change (`table` was an unknown block type).
+- `npm run test:e2e`: 25 passed (21 axe pages + table editor, 4 flows). The first run failed 12 admin screens on the label-in-name violation and the publish flow on the `align` bug; both fixed.
+- `rm -rf packages/core/dist && npm run build`, lint 0 errors (8 old warnings), typecheck 0 errors, `npm test` 115 files passed / 3 skipped, 393 tests passed / 18 skipped.
+- `CI_E2E=1 CI_POSTGRES_URL=…/ta_ci_0312 npm run ci:local` (fresh database): all 9 steps PASS (lint, build, typecheck, test, coverage, create-mayo install, audit, e2e 25 passed, postgres 3 files / 21 passed); mysql skipped (no CI_MYSQL_URL).
+
+### Open
+- Lighthouse CI not added (G16 stays 🟡). The migration data test is SQLite only.
+- Table cell `align` is accepted but not rendered; no merge/split cells or column resize UI.
+- Uploading a corrupt image returns 500 (sharp error) instead of 400 (seen while writing the media flow; not fixed here).
+- The axe scan covers what the page shows on load (plus the editor with a table); dialogs and menus opened later are not scanned.
