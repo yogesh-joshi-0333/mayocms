@@ -1,0 +1,39 @@
+---
+import type { ThemePost } from 'mayocms/theme';
+import { coverOf, formatDate, readingMinutes } from './shared/lib';
+
+interface Props {
+  post: ThemePost;
+  size?: 'lead' | 'default' | 'compact';
+  kicker?: { name: string; slug: string } | null;
+  locale?: string;
+  /** Heading level of the story title. */
+  level?: 2 | 3;
+}
+const { post, size = 'default', kicker = null, locale = 'en', level = 3 } = Astro.props;
+const cover = size === 'compact' ? null : coverOf(post);
+const Title = `h${level}`;
+---
+
+<article class={`story story-${size}`}>
+  {cover && (
+    <a class="story-media" href={post.url} tabindex="-1" aria-hidden="true">
+      <img src={cover.src} alt="" loading={size === 'lead' ? 'eager' : 'lazy'} decoding="async" />
+    </a>
+  )}
+  <div class="story-text">
+    {(kicker || post.visibility === 'members') && (
+      <p class="kicker">
+        {kicker && <a href={`/category/${kicker.slug}`}>{kicker.name}</a>}
+        {post.visibility === 'members' && <span class="badge-members">Members</span>}
+      </p>
+    )}
+    <Title class="story-title"><a href={post.url}>{post.title}</a></Title>
+    {size !== 'compact' && post.excerpt && <p class="story-dek">{post.excerpt}</p>}
+    <p class="story-meta">
+      <span>{post.author}</span>
+      {post.publishedAt && <time datetime={post.publishedAt}>{formatDate(post.publishedAt, locale)}</time>}
+      {!post.locked && <span>{readingMinutes(post.blocks)} min read</span>}
+    </p>
+  </div>
+</article>

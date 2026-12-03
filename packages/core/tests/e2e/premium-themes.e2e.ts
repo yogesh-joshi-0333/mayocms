@@ -301,6 +301,7 @@ for (const slug of slugs) {
           // Full-page shots: load lazy images below the fold too.
           await page.evaluate(() => document.querySelectorAll('img[loading="lazy"]').forEach((i) => ((i as HTMLImageElement).loading = 'eager')));
           await page.waitForLoadState('networkidle');
+          await page.waitForFunction(() => Array.from(document.images).every((i) => i.complete));
           await page.screenshot({ path: join(dir, `${name}.png`), fullPage: true });
           await context.close();
         }

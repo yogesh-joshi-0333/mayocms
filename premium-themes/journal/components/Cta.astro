@@ -1,0 +1,26 @@
+---
+// Newsletter / membership call to action: the form "newsletter" when the site has one,
+// otherwise a members sign-up when registration is open.
+import Blocks from './shared/Blocks.astro';
+import { getDefaultSettings, getFormForBlock, getSite } from 'mayocms/theme';
+
+const [site, settings, form] = await Promise.all([getSite(), getDefaultSettings(), getFormForBlock('newsletter')]);
+---
+
+{(form || settings.registrationOpen) && (
+  <aside class="cta" aria-labelledby="cta-title">
+    <div class="cta-text">
+      <p class="kicker">{form ? 'Newsletter' : 'Membership'}</p>
+      <h2 id="cta-title">{form ? `The best of ${site.title}, once a week` : `Read everything on ${site.title}`}</h2>
+      <p>{form ? 'One email, no noise. Unsubscribe any time.' : 'Members get every story, including the members-only ones. It takes a minute.'}</p>
+    </div>
+    {form ? (
+      <Blocks blocks={[{ type: 'form', attrs: { formSlug: 'newsletter' } }]} />
+    ) : (
+      <p class="cta-actions">
+        <a class="btn btn-primary" href="/register">Become a member</a>
+        <a class="btn btn-outline" href={`/login?next=${encodeURIComponent(Astro.url.pathname)}`}>Sign in</a>
+      </p>
+    )}
+  </aside>
+)}
