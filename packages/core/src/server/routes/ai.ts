@@ -10,7 +10,8 @@ import { getDatabase } from '../db/client.js';
 import { getSiteDir } from '../config/paths.js';
 import { requireAuth } from '../middleware/auth.js';
 import { buildSiteContext, scheduleAgentsRefresh, siteContextMarkdown } from '../services/ai/site-context.js';
-import { describeTool, listTools, runTool, ToolError } from '../services/ai/tool-registry.js';
+import { UNTRUSTED_NOTICE } from '../services/ai/untrusted.js';
+import { describeTool, getTool, listTools, runTool, ToolError } from '../services/ai/tool-registry.js';
 import '../services/ai/builtin-tools.js';
 import { canViewWholeSite, toolContext } from './mcp.js';
 
@@ -55,8 +56,10 @@ export function aiRouter(): Router {
   /** POST /api/v1/ai/tools/:name with the tool input as the JSON body. */
   router.post('/tools/:name', requireAuth(), async (req: Request, res: Response) => {
     try {
-      const data = await runTool(toolContext(req, 'rest'), String(req.params.name), req.body ?? {});
-      res.json({ success: true, data, meta: meta() });
+      const name = String(req.params.name);
+      const data = await runTool(toolContext(req, 'rest'), name, req.body ?? {});
+      const untrusted = getTool(name)?.siteContent ? { untrustedContent: true, notice: UNTRUSTED_NOTICE } : {};
+      res.json({ success: true, data, meta: { ...meta(), ...untrusted } });
     } catch (err) {
       sendError(res, err);
     }
