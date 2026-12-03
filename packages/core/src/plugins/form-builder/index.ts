@@ -243,17 +243,56 @@ export function createFormsRouter(): Router {
         ipAddress: req.ip ?? req.socket.remoteAddress,
       });
 
+      if (isBrowserFormPost(req)) {
+        sendFormPage(res, 200, 'Thank you', result.message, backLink(req));
+        return;
+      }
       res.status(200).json({
         success: true,
         data: { message: result.message, submissionId: result.submissionId },
         meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
       });
     } catch (err) {
+      if (isBrowserFormPost(req)) {
+        const message = err instanceof Error && 'httpStatus' in err ? err.message : 'The form could not be sent. Please try again.';
+        const status = err instanceof Error && 'httpStatus' in err ? Number((err as { httpStatus: number }).httpStatus) || 400 : 500;
+        sendFormPage(res, status, 'The form was not sent', message, backLink(req));
+        return;
+      }
       handleFormError(err, res, next);
     }
   });
 
   return router;
+}
+
+/** A classic HTML form post from a browser (a visual-editor form widget, no JavaScript). */
+function isBrowserFormPost(req: Request): boolean {
+  return Boolean(req.is('application/x-www-form-urlencoded')) && Boolean(req.accepts(['html', 'json']) === 'html');
+}
+
+/** Same-site page to go back to (never an open redirect). */
+function backLink(req: Request): string {
+  const ref = req.get('referer');
+  if (!ref) return '/';
+  try {
+    const url = new URL(ref);
+    return url.host === req.get('host') ? `${url.pathname}${url.search}` : '/';
+  } catch {
+    return '/';
+  }
+}
+
+function sendFormPage(res: Response, status: number, title: string, message: string, back: string): void {
+  const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  res
+    .status(status)
+    .type('html')
+    .send(
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title></head>` +
+        `<body style="font-family:system-ui,sans-serif;max-width:560px;margin:15vh auto;padding:0 20px;text-align:center">` +
+        `<h1>${esc(title)}</h1><p>${esc(message)}</p><p><a href="${esc(back)}">Back to the page</a></p></body></html>`
+    );
 }
 
 export function register(ctx: PluginContext): void {

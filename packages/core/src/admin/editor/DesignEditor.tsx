@@ -99,6 +99,7 @@ export const BLOCKS: BlockDef[] = [
   { id: 'w-recent', label: 'Recent posts', category: 'Site', media: I.list, content: '<div class="m-recent" data-mayo-widget="recent-posts"></div>' },
   { id: 'w-header', label: 'Header bar', category: 'Site', media: I.section, content: '<header class="m-header"><div data-mayo-widget="site-logo"></div><nav class="m-menu" data-mayo-widget="site-menu"></nav></header>' },
   { id: 'w-footer', label: 'Footer bar', category: 'Site', media: I.section, content: '<footer class="m-footer"><p data-mayo-widget="site-title"></p><nav class="m-menu" data-mayo-widget="site-menu"></nav><p>© Your company. All rights reserved.</p></footer>' },
+  { id: 'w-form', label: 'Form', category: 'Basic', media: I.list, content: '<div class="m-form" data-mayo-widget="form" data-mayo-form=""></div>' },
   { id: 'w-archive-title', label: 'Archive title', category: 'Archive', media: I.heading, content: '<h1 data-mayo-widget="archive-title"></h1>' },
   { id: 'w-posts-grid', label: 'Posts grid', category: 'Archive', media: I.cols3, content: '<div class="m-grid" data-mayo-widget="posts-grid"></div>' },
 ];
@@ -184,14 +185,47 @@ export function DesignEditor({ value, adminColor, title = 'Visual design', toolb
         } catch {
           // images can still be added by URL
         }
+        // The site's forms, for the Form widget's "Form" setting.
+        let forms: Array<{ slug: string; name: string }> = [];
+        try {
+          const res = await fetch('/api/v1/forms');
+          const json = (await res.json()) as { data?: { items: Array<{ slug: string; name: string }> } };
+          forms = json.data?.items ?? [];
+        } catch {
+          // no forms: the widget asks to create one
+        }
+        const formName = (slug: string) => forms.find((f) => f.slug === slug)?.name;
         const widgetPlugin = (ed: Editor) => {
           // Live widgets: the saved HTML is an empty marker; the canvas shows the real value.
           ed.DomComponents.addType('mayo-widget', {
             isComponent: (el: HTMLElement) => (el?.getAttribute?.('data-mayo-widget') ? { type: 'mayo-widget' } : false),
-            model: { defaults: { droppable: false, editable: false, components: '', traits: [] } },
+            model: {
+              defaults: { droppable: false, editable: false, components: '', traits: [] },
+              init(this: { getAttributes(): Record<string, string>; set(k: string, v: unknown): void; on(e: string, f: () => void): void; view?: { render(): void } }) {
+                if (this.getAttributes()['data-mayo-widget'] === 'form') {
+                  this.set('traits', [
+                    {
+                      type: 'select',
+                      name: 'data-mayo-form',
+                      label: 'Form',
+                      options: [{ id: '', name: forms.length ? 'Choose a form' : 'No forms yet (Admin → Forms)' }, ...forms.map((f) => ({ id: f.slug, name: f.name }))],
+                    },
+                  ]);
+                  this.on('change:attributes', () => this.view?.render());
+                }
+              },
+            },
             view: {
               onRender({ el }: { el: HTMLElement }) {
                 const name = el.getAttribute('data-mayo-widget') ?? '';
+                if (name === 'form') {
+                  const slug = el.getAttribute('data-mayo-form') ?? '';
+                  const label = slug ? formName(slug) ?? slug : '';
+                  el.innerHTML = label
+                    ? `<div style="padding:20px;border:1px dashed #8b5cf6;border-radius:10px;font:14px system-ui"><strong>Form: ${label.replace(/</g, '&lt;')}</strong><br><span style="color:#6b7280">Its fields show on the live page.</span></div>`
+                    : '<div style="padding:20px;border:1px dashed #8b5cf6;border-radius:10px;font:14px system-ui;color:#6d28d9">Select this element and choose a form in the settings (gear) panel.</div>';
+                  return;
+                }
                 const val = widgetsRef.current[name] ?? '';
                 if (el.tagName === 'IMG') {
                   if (val) (el as HTMLImageElement).src = val;

@@ -109,3 +109,27 @@ describe('design block in content', () => {
     expect(html).not.toContain('<script');
   });
 });
+
+describe('form widget HTML', () => {
+  it('renders a no-JavaScript form with escaped labels and a honeypot', async () => {
+    const { formHtml } = await import('../../src/server/services/content/design-layout.js');
+    const html = formHtml({
+      id: 'f1',
+      name: 'Contact',
+      slug: 'contact',
+      notifyEmail: null,
+      successMessage: 'Thanks',
+      createdAt: '',
+      updatedAt: '',
+      fields: [
+        { key: 'name', label: 'Your <b>name</b>', type: 'text', required: true },
+        { key: 'topic', label: 'Topic', type: 'select', required: false, options: ['A "x"', 'B'] },
+      ],
+    });
+    expect(html).toContain('<form class="mayo-form" method="post" action="/api/v1/forms/f1/submit">');
+    expect(html).toContain('name="_hp"');
+    expect(html).toContain('Your &lt;b&gt;name&lt;/b&gt; *');
+    expect(html).toContain('<option value="A &quot;x&quot;">');
+    expect(html).not.toContain('<b>');
+  });
+});

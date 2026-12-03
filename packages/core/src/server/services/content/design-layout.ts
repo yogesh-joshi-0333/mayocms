@@ -21,6 +21,7 @@ import { execGet, execRun } from '../../db/async-adapter.js';
 import { siteSettings } from '../../db/schema.js';
 import { renderDesignBlock } from './design-sanitizer.js';
 import { sanitizePluginHtml } from './html-sanitizer.js';
+import { getFormByIdOrSlug, type FormDTO } from '../../../plugins/form-builder/form-service.js';
 import { blocksToHtml, type TipTapNode } from './tiptap-html.js';
 import {
   getPublicNavigation,
@@ -54,6 +55,7 @@ export const WIDGETS = [
   'recent-posts',
   'archive-title',
   'posts-grid',
+  'form',
 ] as const;
 export type WidgetName = (typeof WIDGETS)[number];
 
@@ -143,6 +145,8 @@ export interface WidgetContext {
   /** Archive pages: the listed posts and the archive's title. */
   items?: PublicPostDTO[];
   archiveTitle?: string;
+  /** Forms used by `form` widgets, by slug. */
+  forms?: Map<string, FormDTO>;
   site: { title: string; tagline: string; logoUrl: string };
   categories: Array<{ name: string; slug: string }>;
   tags: Array<{ name: string; slug: string }>;
@@ -169,6 +173,41 @@ export async function buildWidgetContext(post: PublicPostDTO): Promise<WidgetCon
 }
 
 const CONTENT_MARK = '<!--mayo:post-content-->';
+
+/**
+ * A Mayo form as plain HTML that works without JavaScript: a normal POST to the form's submit URL,
+ * which answers browsers with a thank-you page (form-builder plugin). Honeypot field included.
+ */
+export function formHtml(form: FormDTO): string {
+  const id = (k: string) => `mayo-form-${esc(form.slug)}-${esc(k)}`;
+  const fields = form.fields
+    .map((f) => {
+      const req = f.required ? ' required' : '';
+      const ph = f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : '';
+      const label = `<label for="${id(f.key)}">${esc(f.label)}${f.required ? ' *' : ''}</label>`;
+      if (f.type === 'textarea') return `<p>${label}<textarea id="${id(f.key)}" name="${esc(f.key)}" rows="4"${req}${ph}></textarea></p>`;
+      if (f.type === 'select') {
+        const opts = (f.options ?? []).map((o) => `<option value="${esc(o)}">${esc(o)}</option>`).join('');
+        return `<p>${label}<select id="${id(f.key)}" name="${esc(f.key)}"${req}><option value="">Choose…</option>${opts}</select></p>`;
+      }
+      return `<p>${label}<input id="${id(f.key)}" type="${f.type === 'email' ? 'email' : 'text'}" name="${esc(f.key)}"${req}${ph}></p>`;
+    })
+    .join('');
+  return `<form class="mayo-form" method="post" action="/api/v1/forms/${esc(form.id)}/submit"><p class="mayo-form-hp" aria-hidden="true" style="position:absolute;left:-9999px"><label>Leave this empty<input type="text" name="_hp" tabindex="-1" autocomplete="off"></label></p>${fields}<p><button type="submit" class="m-btn">Send</button></p></form>`;
+}
+
+/** Loads the forms a design's `form` widgets refer to. */
+export async function loadDesignForms(html: string): Promise<Map<string, FormDTO>> {
+  const out = new Map<string, FormDTO>();
+  const slugs = new Set([...html.matchAll(/data-mayo-form="([a-z0-9_-]+)"/gi)].map((m) => m[1]!));
+  if (slugs.size === 0) return out;
+  const database = db();
+  for (const slug of slugs) {
+    const form = await getFormByIdOrSlug(database, slug).catch(() => null);
+    if (form) out.set(slug, form);
+  }
+  return out;
+}
 
 /** Inner HTML for one widget (escaped). post-content returns a marker that callers replace. */
 export function widgetHtml(name: string, ctx: WidgetContext): string {
@@ -218,7 +257,14 @@ export function widgetHtml(name: string, ctx: WidgetContext): string {
 export function fillWidgets(html: string, ctx: WidgetContext): string {
   let out = html.replace(
     /<([a-z][a-z0-9]*)\b([^>]*?\sdata-mayo-widget="([a-z-]+)"[^>]*)>\s*<\/\1>/gi,
-    (_m, tag: string, attrs: string, name: string) => `<${tag}${attrs}>${widgetHtml(name, ctx)}</${tag}>`
+    (_m, tag: string, attrs: string, name: string) => {
+      if (name === 'form') {
+        const slug = /\sdata-mayo-form="([a-z0-9_-]+)"/i.exec(attrs)?.[1] ?? '';
+        const form = slug ? ctx.forms?.get(slug) : undefined;
+        return `<${tag}${attrs}>${form ? formHtml(form) : ''}</${tag}>`;
+      }
+      return `<${tag}${attrs}>${widgetHtml(name, ctx)}</${tag}>`;
+    }
   );
   // Featured image: an <img data-mayo-widget="post-featured-image"> gets the real source (or is removed).
   out = out.replace(/<img\b([^>]*\sdata-mayo-widget="post-featured-image"[^>]*?)\s*\/?>/gi, (_m, attrs: string) => {
@@ -256,7 +302,7 @@ export async function resolveDesignLayout(post: PublicPostDTO): Promise<Resolved
     attrs = { id: `tpl-${post.postTypeSlug}`, html: tpl.html, css: tpl.css };
     source = 'template';
   }
-  const ctx = await buildWidgetContext(post);
+  const ctx = { ...(await buildWidgetContext(post)), forms: await loadDesignForms(String(attrs.html ?? '')) };
   const filled = fillWidgets(renderDesignBlock({ id: attrs.id, html: attrs.html, css: attrs.css }), ctx);
   const at = filled.indexOf(CONTENT_MARK);
   return {
@@ -306,7 +352,8 @@ const SAMPLE_POST: PublicPostDTO = {
 async function renderPart(key: string, ctx: WidgetContext): Promise<string | null> {
   const tpl = await getDesignTemplate(key).catch(() => null);
   if (!tpl?.enabled || !tpl.html.trim()) return null;
-  return fillWidgets(renderDesignBlock({ id: key.replace(/^_/, 'part-'), html: tpl.html, css: tpl.css }), ctx).split(CONTENT_MARK).join('');
+  const withForms = { ...ctx, forms: await loadDesignForms(tpl.html) };
+  return fillWidgets(renderDesignBlock({ id: key.replace(/^_/, 'part-'), html: tpl.html, css: tpl.css }), withForms).split(CONTENT_MARK).join('');
 }
 
 /** The designed site header or footer (finished HTML), or null when the theme's own is used. */
