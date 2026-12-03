@@ -10,6 +10,8 @@ import { createDatabase, createServerDatabase, schemaFor, TABLE_KEYS, type Datab
 import { runDialectMigrations } from '../../db/migrate.js';
 import { execAll, execRun } from '../../db/async-adapter.js';
 import { ensureFtsIndex } from '../content/search-service.js';
+import { ensureRoutesTable } from '../routes/no-code-routes.js';
+import { dialectDdl, joinTableName, listModels, planModelChange, sqlFor, tableName, type ModelDefinition } from '../schema/model-service.js';
 
 export type SwitchTarget = { client: 'sqlite'; path: string } | { client: ServerDialect; url: string };
 
@@ -73,6 +75,7 @@ export async function switchDatabase(
       }
       counts[key] = copied;
     }
+    Object.assign(counts, await copyRuntimeTables(source, dest));
     if (dest.sqlite) {
       dest.sqlite.pragma('foreign_keys = ON');
       const broken = dest.sqlite.pragma('foreign_key_check') as unknown[];
@@ -83,4 +86,100 @@ export async function switchDatabase(
   } finally {
     await dest.close();
   }
+}
+
+const isRelation = (f: ModelDefinition['fields'][number]) => f.type === 'belongsTo' || f.type === 'manyToMany';
+
+/**
+ * Copies the tables Mayo creates at runtime rather than through migrations: Model Builder
+ * (`mayo_models`, `mayo_model_changes`, every `m_<slug>` table and join table) and no-code
+ * routes (`mayo_routes`). Model tables are created on the target through the target dialect's
+ * model DDL: first without relation fields, then the rows, then the relation columns and join
+ * tables are added and filled, so foreign keys between models (even circular ones) never block the copy.
+ */
+async function copyRuntimeTables(source: DatabaseConnection, dest: DatabaseConnection): Promise<Record<string, number>> {
+  const models = await listModels(source); // also creates the bookkeeping tables when missing
+  await ensureRoutesTable(source);
+  await listModels(dest);
+  await ensureRoutesTable(dest);
+  const src = sqlFor(source);
+  const dst = sqlFor(dest);
+  const { quote, bool } = dialectDdl(dest.dialect);
+  const srcQuote = dialectDdl(source.dialect).quote;
+  const tablesOf = (m: ModelDefinition) => [...m.fields.filter((f) => f.type === 'manyToMany').map((f) => joinTableName(m.slug, f.name)), tableName(m.slug)];
+
+  // --force: drop the target's own model tables. Retried because foreign keys between them fix no drop order.
+  let left = (await listModels(dest)).flatMap(tablesOf);
+  for (let pass = 0; left.length > 0 && pass < 10; pass++) {
+    const failed: string[] = [];
+    for (const t of left) await dst.run(`DROP TABLE IF EXISTS ${quote(t)}`).catch(() => failed.push(t));
+    left = failed;
+  }
+  if (left.length > 0) throw new Error(`Could not remove the target's old model tables: ${left.join(', ')}`);
+
+  const counts: Record<string, number> = {};
+  const verify = async (table: string, expected: number) => {
+    const [row] = await dst.all(`SELECT COUNT(*) AS n FROM ${quote(table)}`);
+    const copied = Number(row?.n ?? 0);
+    if (copied !== expected) throw new Error(`Copy check failed for ${table}: ${expected} rows in the source, ${copied} in the target.`);
+    counts[table] = copied;
+  };
+  const copyAll = async (table: string) => {
+    await dst.run(`DELETE FROM ${quote(table)}`);
+    const rows = await src.all(`SELECT * FROM ${srcQuote(table)}`);
+    for (const row of rows) {
+      const cols = Object.keys(row);
+      await dst.run(`INSERT INTO ${quote(table)} (${cols.map(quote).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, Object.values(row));
+    }
+    await verify(table, rows.length);
+  };
+
+  for (const table of ['mayo_models', 'mayo_model_changes', 'mayo_routes']) await copyAll(table);
+
+  const bare = (m: ModelDefinition): ModelDefinition => ({ ...m, fields: m.fields.filter((f) => !isRelation(f)) });
+  for (const m of models) for (const statement of planModelChange(null, bare(m), dest.dialect).statements) await dst.run(statement);
+
+  // shortcut: one INSERT/UPDATE per row; fine for typical model sizes, batch it if sites grow to millions of rows.
+  const rowsBySlug = new Map<string, Array<Record<string, unknown>>>();
+  for (const m of models) {
+    const rows = await src.all(`SELECT * FROM ${srcQuote(tableName(m.slug))}`);
+    rowsBySlug.set(m.slug, rows);
+    const scalar = bare(m).fields;
+    const cols = ['id', 'created_at', 'updated_at', ...scalar.map((f) => f.name)];
+    for (const row of rows) {
+      const values = [
+        row.id,
+        row.created_at,
+        row.updated_at,
+        ...scalar.map((f) => {
+          const v = row[f.name];
+          // Booleans come back as 0/1, true/false or 't' depending on the source engine.
+          return f.type === 'boolean' && v !== null && v !== undefined ? bool(v === true || v === 1 || v === '1' || v === 't') : v;
+        }),
+      ];
+      await dst.run(`INSERT INTO ${quote(tableName(m.slug))} (${cols.map(quote).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, values);
+    }
+  }
+
+  for (const m of models) for (const statement of planModelChange(bare(m), m, dest.dialect).statements) await dst.run(statement);
+
+  for (const m of models) {
+    const belongsTo = m.fields.filter((f) => f.type === 'belongsTo');
+    for (const row of rowsBySlug.get(m.slug)!) {
+      const set = belongsTo.filter((f) => row[f.name] !== null && row[f.name] !== undefined);
+      if (set.length === 0) continue;
+      await dst.run(`UPDATE ${quote(tableName(m.slug))} SET ${set.map((f) => `${quote(f.name)} = ?`).join(', ')} WHERE ${quote('id')} = ?`, [
+        ...set.map((f) => row[f.name]),
+        row.id,
+      ]);
+    }
+    for (const f of m.fields.filter((x) => x.type === 'manyToMany')) {
+      const join = joinTableName(m.slug, f.name);
+      const links = await src.all(`SELECT source_id, target_id FROM ${srcQuote(join)}`);
+      for (const l of links) await dst.run(`INSERT INTO ${quote(join)} (source_id, target_id) VALUES (?, ?)`, [l.source_id, l.target_id]);
+      await verify(join, links.length);
+    }
+    await verify(tableName(m.slug), rowsBySlug.get(m.slug)!.length);
+  }
+  return counts;
 }

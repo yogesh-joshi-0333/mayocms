@@ -35,6 +35,8 @@ export interface ModelDefinition {
   slug: string;
   label: string;
   publicRead: boolean;
+  /** Set for code-owned models from the site's models/ folder (read-only here). */
+  file?: string;
   fields: ModelField[];
 }
 

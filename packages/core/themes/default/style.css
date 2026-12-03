@@ -60,3 +60,10 @@ main.ap-main { flex: 1; padding: 2.5rem 0; }
 }
 .ap-footer-link { color: #64748b; text-decoration: none; }
 .ap-footer-link:hover { color: #0f172a; }
+/* Wide tables scroll inside their own focusable region instead of widening the page. */
+.ap-table-wrap { overflow-x: auto; margin: 1.25rem 0; border: 1px solid #e2e8f0; border-radius: 10px; }
+.ap-table-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ap-table-wrap table { width: 100%; border-collapse: collapse; font-size: 0.95rem; color: #334155; }
+.ap-table-wrap th, .ap-table-wrap td { padding: 0.6rem 0.85rem; border-bottom: 1px solid #e2e8f0; text-align: left; vertical-align: top; }
+.ap-table-wrap thead th { background: #f1f5f9; color: #0f172a; font-weight: 600; }
+.ap-table-wrap tbody tr:last-child > * { border-bottom: 0; }
