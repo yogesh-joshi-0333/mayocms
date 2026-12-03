@@ -5,6 +5,7 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 ## [Unreleased]
 
 ### Security
+- Fixed: after a sandboxed plugin process crashed and restarted, its hooks, filters and slots kept timing out (replies went to the old process's call table)
 - Plugin output from the `wp_head` / `wp_footer` filters is now sanitised before themes print it (it was documented as sanitised but was not)
 
 ### Added
@@ -28,5 +29,6 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - Experimental MySQL 8.0+ / MariaDB 10.6+ support (`DATABASE_CLIENT=mysql`, `mysql2` driver): own migrations, FULLTEXT search, setup wizard choice behind `MAYO_EXPERIMENTAL_MYSQL=1`, `db:switch --to mysql`, CI job
 - Live theme customiser (Admin → Customise): preview site title, tagline, colour, logo and header menu before publishing
 - Model Builder (Admin → Models): models with their own tables (text, rich text, number, decimal, boolean, date/time, select, media, JSON, slug, email, URL, belongsTo, manyToMany), validation (required, min/max, pattern, unique), REST `/api/v1/models/:model` with per-model role permissions, generated admin list/edit screens, `getModelRecords`/`getModelRecord` theme API and `ctx.models`, `make:model --table`, model types from `generate:types`; renames/removals show the impact, need confirmation and take a backup first
+- No-code routes: update (PUT/PATCH) and delete routes for model records, "redirect if" rules (signed in, not signed in, role, query parameter), plugin route actions (`routes:action` permission, `ctx.routes.action`), and a "custom code" button that downloads a plugin skeleton for a route
 - No-code routes (Admin → Routes): list, show, page, redirect, form (create) and JSON routes for models and pages, generated or site `views/` templates, rules (signed-in only, login redirect, roles, members-only fields, rate limit, cache TTL, CORS, custom headers), stored in `mayo_routes`, live on save (also across servers with `MAYO_SHARED_STATE=db`), conflicts checked at save time
 - Extension API: `site:render` permission and `ctx.site.render(slot, fn)` public-site slots (`head`, `body:start`, `body:end`, `post:after-content`); `getSlot()` in `mayocms/theme`

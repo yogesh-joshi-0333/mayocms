@@ -24,17 +24,20 @@ import { isSystemInstalled } from '../installer/health-check.js';
 import { getDbSharedState } from '../shared/shared-state.js';
 import { isReservedPath, RedirectError, validateRedirectTarget } from '../content/redirect-service.js';
 import { sanitizePluginHtml } from '../content/html-sanitizer.js';
+import { getRouteAction } from '../plugins/route-actions.js';
 import { escapeHtml } from '../content/tiptap-html.js';
 import { SchemaError } from '../schema/schema-service.js';
 import {
   canAccessModel,
   createRecord,
+  deleteRecord,
   getModel,
   getRecord,
   listModels,
   listRecords,
   RESERVED_QUERY,
   sqlFor,
+  updateRecord,
   type ModelActor,
   type ModelDefinition,
   type ModelRecord,
@@ -42,7 +45,7 @@ import {
 
 const logger = createLogger();
 
-export const ROUTE_ACTIONS = ['show', 'list', 'page', 'redirect', 'create', 'json'] as const;
+export const ROUTE_ACTIONS = ['show', 'list', 'page', 'redirect', 'create', 'json', 'update', 'delete', 'plugin'] as const;
 export type RouteAction = (typeof ROUTE_ACTIONS)[number];
 
 const SEGMENT = /^(?:[a-z0-9._~-]+|:[A-Za-z_][A-Za-z0-9_]*)$/;
@@ -79,11 +82,11 @@ const BLOCKED_HEADER_PREFIXES = ['access-control-', 'cross-origin-', 'sec-', 'pr
 
 export const RouteInputSchema = z
   .object({
-    method: z.enum(['GET', 'POST']),
+    method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
     path: z.string().trim().min(2).max(200),
     action: z.enum(ROUTE_ACTIONS),
     model: z.string().max(64).optional(),
-    /** Page slug (page), target URL (redirect), or where to go after a successful form post (create). */
+    /** Page slug (page), target URL (redirect), where to go after a form post (create), or `<plugin>/<action>` (plugin). */
     target: z.string().trim().max(1000).optional(),
     status: z.union([z.literal(301), z.literal(302)]).optional(),
     /** `views/<view>.html` in the site folder; empty = generated from the model's fields. */
@@ -91,7 +94,7 @@ export const RouteInputSchema = z
     title: z.string().max(200).optional(),
     pageSize: z.number().int().min(1).max(100).optional(),
     sort: z.string().max(70).optional(),
-    /** create: fields a visitor may fill (empty = all). */
+    /** create/update: fields a visitor may send (empty = all). */
     fields: z.array(z.string().max(64)).max(100).optional(),
     rules: z
       .object({
@@ -108,9 +111,25 @@ export const RouteInputSchema = z
         /** Origins allowed to read a JSON route cross-site (no "*"). */
         cors: z.array(z.string().max(200)).max(20).default([]),
         headers: z.array(z.object({ name: z.string().max(64), value: z.string().max(500) }).strict()).max(20).default([]),
+        /** Checked in order before everything else; the first match redirects. */
+        redirectIf: z
+          .array(
+            z
+              .object({
+                when: z.enum(['signedIn', 'signedOut', 'role', 'query']),
+                roles: z.array(z.string().max(64)).max(20).optional(),
+                param: z.string().max(64).optional(),
+                value: z.string().max(200).optional(),
+                to: z.string().trim().min(1).max(1000),
+                status: z.union([z.literal(301), z.literal(302)]).optional(),
+              })
+              .strict()
+          )
+          .max(10)
+          .default([]),
       })
       .strict()
-      .default({ login: false, loginRedirect: false, roles: [], memberFields: [], rateLimit: 0, cacheTtl: 0, cors: [], headers: [] }),
+      .default({ login: false, loginRedirect: false, roles: [], memberFields: [], rateLimit: 0, cacheTtl: 0, cors: [], headers: [], redirectIf: [] }),
   })
   .strict();
 
@@ -149,7 +168,12 @@ const segments = (path: string) => path.split('/').slice(1);
 const params = (path: string) => segments(path).filter((s) => s.startsWith(':')).map((s) => s.slice(1));
 /** `/products/:slug` and `/products/:id` are the same route. */
 const shapeKey = (path: string) => segments(path).map((s) => (s.startsWith(':') ? ':' : s)).join('/');
-export const methodsOf = (r: Pick<NoCodeRoute, 'action'>): string[] => (r.action === 'create' ? ['GET', 'POST'] : ['GET']);
+/** create also answers GET with its form; update answers PUT and PATCH; plugin uses its own method. */
+export const methodsOf = (r: Pick<NoCodeRoute, 'action' | 'method'>): string[] =>
+  r.action === 'create' ? ['GET', 'POST'] : r.action === 'update' ? ['PUT', 'PATCH'] : r.action === 'plugin' ? [r.method] : [r.action === 'delete' ? 'DELETE' : 'GET'];
+const WRITES = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+/** Actions that always answer in JSON. */
+const JSON_ACTIONS = new Set(['json', 'update', 'delete']);
 
 /** True when both patterns can match one URL. shortcut: Express syntax other than `:param` (`*splat`, `{opt}`) counts as "matches the rest"; good enough to warn about developer routes. */
 export function patternsOverlap(a: string, b: string): boolean {
@@ -214,23 +238,41 @@ async function validateRoute(conn: DatabaseConnection, input: unknown, actor: Mo
   }
   if (new Set(params(r.path)).size !== params(r.path).length) fail('Each :param name may appear only once.', 'INVALID_PATH');
   if (isReservedPath(r.path)) fail(`Path '${r.path}' is reserved by Mayo (/api, /admin, /setup, /wp-json, /uploads, …).`, 'RESERVED_PATH');
-  if ((r.action === 'create') !== (r.method === 'POST')) fail('Form (create) routes use POST; every other action uses GET.');
+  const allowedMethods: Record<string, string[]> = { create: ['POST'], update: ['PUT', 'PATCH'], delete: ['DELETE'], plugin: ['GET', 'POST'] };
+  if (!(allowedMethods[r.action] ?? ['GET']).includes(r.method)) {
+    fail(`This action uses ${(allowedMethods[r.action] ?? ['GET']).join(' or ')}.`);
+  }
+  if ((r.action === 'update' || r.action === 'delete') && !r.rules.login && r.rules.roles.length === 0) {
+    fail('Update and delete routes must be limited to signed-in users or roles.');
+  }
 
   let model: ModelDefinition | null = null;
-  if (['show', 'list', 'create', 'json'].includes(r.action)) {
+  if (['show', 'list', 'create', 'json', 'update', 'delete'].includes(r.action)) {
     model = r.model ? await getModel(conn, r.model) : null;
     if (!model) fail('Choose an existing model.');
     // Publishing data through a route must not give away more than the saving admin can see or do.
-    const need = r.action === 'create' ? 'create' : 'read';
+    const need = r.action === 'create' || r.action === 'update' || r.action === 'delete' ? r.action : 'read';
     if (!canAccessModel(model!, actor, need)) fail(`You need model:${model!.slug}:${need} to publish this model.`, 'AUTH_FORBIDDEN', 403);
   } else if (r.model) {
-    fail('Only show, list, create and JSON routes use a model.');
+    fail('Only model actions (show, list, create, update, delete, JSON) use a model.');
   }
   const names = new Set(model?.fields.map((f) => f.name) ?? []);
   for (const f of [...r.rules.memberFields, ...(r.fields ?? [])]) if (!names.has(f)) fail(`Unknown field "${f}".`);
 
   if (r.action === 'show' && params(r.path).length === 0) fail('A "show one record" route needs a :param in its path, e.g. /products/:slug.');
   if (r.action === 'create' && params(r.path).length > 0) fail('A form route cannot have :params in its path.');
+  if ((r.action === 'update' || r.action === 'delete') && params(r.path).length === 0) fail('Update and delete routes need a :param for the record, e.g. /api-like/products/:id.');
+  if (r.action === 'plugin' && !getRouteAction(r.target ?? '')) fail('Choose an action from an active plugin with the approved routes:action permission.');
+  for (const c of r.rules.redirectIf) {
+    if (c.when === 'role' && !c.roles?.length) fail('A "role" condition needs at least one role.');
+    if (c.when === 'query' && (!c.param || !/^[A-Za-z0-9_.-]{1,64}$/.test(c.param) || c.value === undefined)) fail('A "query" condition needs a parameter name (letters, digits, ".", "-", "_") and a value.');
+    try {
+      c.to = validateRedirectTarget(c.to);
+    } catch (err) {
+      if (err instanceof RedirectError) fail(err.message);
+      throw err;
+    }
+  }
   if (r.action === 'page' && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(r.target ?? '')) fail('Enter the slug of an existing page or post, e.g. about.');
   if (r.action === 'redirect' && !r.target) fail('Enter where to redirect to.');
   if ((r.action === 'redirect' || r.action === 'create') && r.target) {
@@ -252,9 +294,10 @@ async function validateRoute(conn: DatabaseConnection, input: unknown, actor: Mo
   if (r.rules.cors.length > 0 && r.action !== 'json') fail('CORS applies to JSON routes only.');
   for (const o of r.rules.cors) checkOrigin(o);
   for (const h of r.rules.headers) checkHeader(h.name, h.value);
-  if (r.rules.roles.length > 0) {
+  const allRoles = [...r.rules.roles, ...r.rules.redirectIf.flatMap((c) => c.roles ?? [])];
+  if (allRoles.length > 0) {
     const known = new Set((await sqlFor(conn).all('SELECT id FROM roles')).map((row) => String(row.id)));
-    for (const role of r.rules.roles) if (!known.has(role)) fail(`Unknown role "${role}".`);
+    for (const role of allRoles) if (!known.has(role)) fail(`Unknown role "${role}".`);
   }
 
   // Conflicts: another saved route with the same method and path shape, or a developer route that would win.
@@ -441,7 +484,14 @@ function specificity(a: NoCodeRoute, b: NoCodeRoute): number {
 }
 
 function dependsOnUser(r: NoCodeRoute): boolean {
-  return r.rules.login || r.rules.loginRedirect || r.rules.roles.length > 0 || r.rules.memberFields.length > 0 || r.action === 'page' || r.action === 'create';
+  return (
+    r.rules.login ||
+    r.rules.loginRedirect ||
+    r.rules.roles.length > 0 ||
+    r.rules.memberFields.length > 0 ||
+    r.rules.redirectIf.some((c) => c.when !== 'query') ||
+    ['page', 'create', 'update', 'delete', 'plugin'].includes(r.action)
+  );
 }
 
 function rulesFor(r: NoCodeRoute): RequestHandler[] {
@@ -462,8 +512,24 @@ function rulesFor(r: NoCodeRoute): RequestHandler[] {
     next();
   });
   if (r.rules.rateLimit > 0) chain.push(createRateLimiter({ name: `route:${r.id}`, max: r.rules.rateLimit, windowMs: 60_000 }));
+  if (r.rules.redirectIf.length > 0) {
+    chain.push((req, res, next) => {
+      const user = req.userSession?.user ?? null;
+      const hit = r.rules.redirectIf.find((c) =>
+        c.when === 'signedIn'
+          ? user !== null
+          : c.when === 'signedOut'
+            ? user === null
+            : c.when === 'role'
+              ? user !== null && (c.roles ?? []).includes(user.roleId)
+              : req.query[c.param!] === c.value
+      );
+      if (hit) return res.redirect(hit.status ?? 302, hit.to);
+      next();
+    });
+  }
   if (r.rules.login || r.rules.loginRedirect || r.rules.roles.length > 0) {
-    const html = r.action !== 'json';
+    const html = !JSON_ACTIONS.has(r.action);
     chain.push((req, res, next) => {
       const user = req.userSession?.user;
       if (!user) {
@@ -523,7 +589,7 @@ function actionFor(r: NoCodeRoute, all: NoCodeRoute[]): RequestHandler[] {
     fn(req, res, next).catch((err: unknown) => {
       if (err instanceof SchemaError && err.code === 'MODEL_NOT_FOUND') return next();
       if (err instanceof SchemaError && !res.headersSent) {
-        if (r.action === 'json' || req.is('application/json')) return jsonError(res, err.httpStatus, err.code, err.message, err.details);
+        if (JSON_ACTIONS.has(r.action) || req.is('application/json')) return jsonError(res, err.httpStatus, err.code, err.message, err.details);
         return void res.status(err.httpStatus).type('html').send(page('Error', `<p role="alert">${escapeHtml(err.message)}</p>`));
       }
       next(err);
@@ -593,6 +659,50 @@ function actionFor(r: NoCodeRoute, all: NoCodeRoute[]): RequestHandler[] {
           send(res, title, body, req, hidden);
         }),
       ];
+    case 'update':
+    case 'delete':
+      return [
+        handle(async (req, res) => {
+          const model = await loadModel();
+          const id = String(req.params[param!] ?? '');
+          const found = await getRecord(conn(), model.slug, id);
+          if (!found) return jsonError(res, 404, 'RECORD_NOT_FOUND', 'Record not found.');
+          if (r.action === 'delete') {
+            await deleteRecord(conn(), model.slug, found.id);
+            return void res.json({ success: true, data: { deleted: true }, meta: meta() });
+          }
+          const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+          const extra = r.fields?.length ? Object.keys(body).filter((k) => !r.fields!.includes(k)) : [];
+          if (extra.length > 0) throw new SchemaError('VALIDATION_ERROR', 'Some fields are invalid.', 400, extra.map((k) => ({ path: k, message: 'This field cannot be set here.' })));
+          const rec = await updateRecord(conn(), model.slug, found.id, body);
+          res.json({ success: true, data: rec ? jsonRecord(rec, hiddenFor(req)) : null, meta: meta() });
+        }),
+      ];
+    case 'plugin':
+      return [
+        handle(async (req, res) => {
+          const run = getRouteAction(r.target ?? '');
+          const fallback = (status: number, message: string) =>
+            void res.status(status).type('html').send(page('Unavailable', `<p role="alert" class="mayo-note">${escapeHtml(message)}</p>`));
+          if (!run) return fallback(503, 'This page is not available right now.');
+          const user = req.userSession?.user ?? null;
+          let out: unknown;
+          try {
+            out = await run({
+              method: req.method,
+              path: req.path,
+              params: { ...(req.params as Record<string, string>) },
+              query: Object.fromEntries(Object.entries(req.query).filter(([, v]) => typeof v === 'string')) as Record<string, string>,
+              body: WRITES.has(req.method) && req.body && typeof req.body === 'object' ? req.body : null,
+              viewer: { isMember: user !== null, roleId: user?.roleId ?? null },
+            });
+          } catch (err) {
+            logger.warn({ err, action: r.target, path: r.path }, 'Plugin route action failed');
+            return fallback(500, 'Something went wrong on this page.');
+          }
+          sendPluginResult(res, out, fallback, r.title);
+        }),
+      ];
     case 'create': {
       const render = async (req: Request, res: Response, status: number, values: Record<string, unknown>, errors: Array<{ path: string; message: string }>) => {
         const model = await loadModel();
@@ -624,6 +734,22 @@ function actionFor(r: NoCodeRoute, all: NoCodeRoute[]): RequestHandler[] {
   }
 }
 
+/** Answers with what a plugin action returned; anything malformed is a 500. */
+function sendPluginResult(res: Response, out: unknown, fallback: (status: number, message: string) => void, title = ''): void {
+  const o = (out && typeof out === 'object' ? out : {}) as Record<string, unknown>;
+  const status = Number.isInteger(o.status) && (o.status as number) >= 200 && (o.status as number) <= 599 ? (o.status as number) : 200;
+  if (typeof o.redirect === 'string') {
+    try {
+      return res.redirect(302, validateRedirectTarget(o.redirect));
+    } catch {
+      return fallback(500, 'Something went wrong on this page.');
+    }
+  }
+  if (typeof o.html === 'string') return void res.status(status).type('html').send(page(title, sanitizePluginHtml(o.html)));
+  if ('json' in o) return void res.status(status).json(o.json ?? null);
+  fallback(500, 'Something went wrong on this page.');
+}
+
 /** Builds the router for the saved routes. A route that no longer fits (e.g. its model was deleted) is skipped. */
 export function buildNoCodeRouter(routes: NoCodeRoute[]): Router {
   const router = Router();
@@ -633,11 +759,9 @@ export function buildNoCodeRouter(routes: NoCodeRoute[]): Router {
   for (const r of [...routes].sort(specificity)) {
     try {
       const chain = [...rulesFor(r), ...actionFor(r, routes)];
-      if (r.action === 'create') {
-        router.get(r.path, ...chain);
-        router.post(r.path, sameOriginOnly, ...chain);
-      } else {
-        router.get(r.path, ...chain);
+      for (const method of methodsOf(r)) {
+        // Every write needs a same-origin request, with or without a session.
+        router[method.toLowerCase() as 'get'](r.path, ...(WRITES.has(method) ? [sameOriginOnly] : []), ...chain);
       }
     } catch (err) {
       logger.error({ err, path: r.path }, 'Skipped an invalid no-code route');
