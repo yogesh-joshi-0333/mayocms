@@ -232,8 +232,11 @@ A route is a **path** (`/shop`, `/products/:slug`, `/feeds/featured`; lowercase 
 | `redirect` | GET | 301/302 to a site path or http(s) URL (same checks as Redirects) |
 | `create` | GET shows a generated form, POST saves | Creates a record. Validated by the model's zod schema; only the ticked fields may be sent. Form posts redirect (303) to the route's target or back with a thank-you; errors re-show the form (400). JSON bodies get JSON answers |
 | `json` | GET | JSON for a model: list without a `:param`, one record with one. Same shape as `/api/v1/models` |
+| `update` | PUT or PATCH (both answer) | Partial update of the record named by the last `:param` (id or slug). JSON body, zod-validated, only the ticked fields; JSON answer |
+| `delete` | DELETE | Deletes the record named by the last `:param`; JSON answer |
+| `plugin` | GET or POST | Runs a plugin's `ctx.routes.action` (extension-api §1.8), value `<plugin>/<action>` |
 
-**Data access.** A route publishes data on purpose, so it does not need the model's public read. To stop a `settings:manage` user from publishing data they cannot see, saving a model route needs `model:<slug>:read` (`create` for forms).
+**Data access.** A route publishes data on purpose, so it does not need the model's public read. To stop a `settings:manage` user from publishing data they cannot see or change, saving a model route needs `model:<slug>:read` (`create`, `update` or `delete` for those actions). `update` and `delete` routes must also have a signed-in or role rule.
 
 **Views.** Without a view, a template is generated from the model's fields (the editor shows it; copy it to `views/<name>.html` to customise). With a view, it is rendered with the same `{{token}}` renderer as developer views (§2), with these limits: `{{field}}` is escaped; `{{{field}}}` prints raw **only for rich-text fields** (sanitised again on output), anything else is escaped. For `list`, the view is the template of **one record** (with `{{_url}}`, the link to the model's `show` route if there is one); Mayo wraps the items with the title and pagination. For `create`, the view gets `{{{form}}}`.
 
@@ -248,12 +251,15 @@ A route is a **path** (`/shop`, `/products/:slug`, `/feeds/featured`; lowercase 
 | Rate limit | Requests per minute per IP (`createRateLimiter`, shared between servers with `MAYO_SHARED_STATE=db`) |
 | Cache TTL | `Cache-Control: public, max-age=N` only when the answer cannot depend on the user: never with login/role/members-only rules, for `page`/`create`, or for signed-in requests (those get `private, no-store`) |
 | CORS (JSON only) | Exact origins (`https://partner.example`); no `*`, no credentials. Simple GET requests only |
+| Redirect if | Ordered conditions, checked before everything else; the first match redirects (302 or 301) to a site path or http(s) URL: visitor signed in, not signed in, role in a list, or a query parameter equal to a value. Conditions on the user make the page `private, no-store` |
 | Custom headers | `Name: value`; names `[A-Za-z0-9-]`, no control characters in values; security and managed headers (CSP, HSTS, `X-Frame-Options`, `Set-Cookie`, `Cache-Control`, `Content-Type`, `Location`, `Access-Control-*`, `Cross-Origin-*`, …) are refused |
 
-Form posts (`create`) need an `Origin` (or `Referer`) from this host even without a session, and a cross-site `Sec-Fetch-Site` is refused.
+Every write (form posts, `update`, `delete`, POST plugin actions) needs an `Origin` (or `Referer`) from this host even without a session, and a cross-site `Sec-Fetch-Site` is refused.
+
+**Custom code.** Each route has a button that downloads a plugin skeleton for it (`/api/v1/routes/:id/plugin.zip`): a sandboxed plugin with only the `routes:action` permission and one handler. Upload and approve it in Admin → Plugins, then set the route's action to "Plugin action" → `<slug>/handle`. There is no inline code.
 
 **Where they run.** After Mayo's own routes, the security middleware, redirects and developer routes from `routes.ts` (those win), before the theme. A route never answers for reserved paths (`/api`, `/admin`, `/setup`, `/wp-json`, `/uploads`, …), even through a leading `:param`. Literal segments are tried before params (`/products/featured` before `/products/:slug`).
 
 **Saved as data, live at once.** Definitions are JSON in `mayo_routes` (created on first use, no core migration). Saving rebuilds the router on the next request, no restart. With `MAYO_SHARED_STATE=db` a version counter makes the other servers rebuild within 2 seconds. Saving is refused (400/409) for invalid or reserved paths, `.`/`..` segments, a duplicate of another route (same method and path shape, param names ignored), a path a `routes.ts` route already answers, unknown models, fields, roles or views, and unsafe headers or CORS origins.
 
-Not yet: plugin-provided actions (needs a sandboxed action API), "custom code" escape hatch, conditions other than signed-in/role, loops in views, `PUT`/`PATCH`/`DELETE` routes.
+Not yet: loops in views (list views are per-record templates); conditions beyond signed-in, role and query parameter.

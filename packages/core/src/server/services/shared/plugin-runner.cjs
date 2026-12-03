@@ -20,6 +20,7 @@ if (!entryPath) {
 const actionHandlers = new Map();
 const filterHandlers = new Map();
 const routeHandlers = [];
+const routeActions = new Map();
 const pendingApiCalls = new Map();
 let apiSeq = 1;
 
@@ -59,6 +60,13 @@ const ctx = Object.freeze({
       });
       filterHandlers.set(name, list);
       if (list.length === 1) process.send({ type: 'register_slot', slot: String(slot) });
+    },
+  }),
+  routes: Object.freeze({
+    // Needs `routes:action`. handler(request) returns { status?, json } | { status?, html } | { redirect }.
+    action: (name, handler) => {
+      routeActions.set(String(name), handler);
+      process.send({ type: 'register_route_action', name: String(name) });
     },
   }),
   createRouter: () => {
@@ -180,6 +188,11 @@ process.on('message', async (msg) => {
         val = await h(val, msg.context);
       }
       process.send({ type: 'rpc_res', id: msg.id, result: val });
+    } else if (msg.type === 'run_route_action') {
+      const handler = routeActions.get(msg.name);
+      if (!handler) throw new Error('Unknown route action "' + msg.name + '".');
+      const result = await handler(msg.request);
+      process.send({ type: 'rpc_res', id: msg.id, result: result === undefined ? null : result });
     } else if (msg.type === 'http_req') {
       const handler = routeHandlers[msg.idx];
       if (!handler) {
