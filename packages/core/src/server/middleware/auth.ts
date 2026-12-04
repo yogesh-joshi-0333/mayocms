@@ -159,6 +159,28 @@ export function requireAuth(): RequestHandler {
  * Requires an authenticated session AND the specified RBAC permission.
  * Responds 403 AUTH_FORBIDDEN if the user's role lacks the permission.
  */
+/**
+ * Editors and up (super-admin, admin, editor), plus the given permission: for screens that show
+ * everyone's data (form submissions, all comments), like WordPress's editor-level capabilities.
+ */
+export function requireEditorLevel(permission: string): RequestHandler {
+  const permissionGuard = requirePermission(permission);
+  return (req: Request, res: Response, next: NextFunction): void => {
+    permissionGuard(req, res, () => {
+      const role = req.userSession?.user.roleId ?? '';
+      if (!['super-admin', 'admin', 'editor'].includes(role)) {
+        res.status(403).json({
+          success: false,
+          error: { code: 'AUTH_FORBIDDEN', message: 'Only editors and administrators can do this.', httpStatus: 403 },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+      next();
+    });
+  };
+}
+
 export function requirePermission(permission: string): RequestHandler {
   const authGuard = requireAuth();
 

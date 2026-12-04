@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { getDatabase } from '../db/client.js';
 import { execAll, execGet, execRun } from '../db/async-adapter.js';
 import { comments, posts, siteSettings, users } from '../db/schema.js';
-import { optionalAuth, requirePermission } from '../middleware/auth.js';
+import { optionalAuth, requireEditorLevel, requirePermission } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import { getSiteDir } from '../config/paths.js';
 import { sendMail } from '../services/email/mailer.js';
@@ -46,7 +46,8 @@ async function getBoolSetting(key: string, fallback: boolean): Promise<boolean> 
 export function commentsRouter(): Router {
   const router = Router();
 
-  router.get('/', requirePermission('posts:update'), async (req: Request, res: Response) => {
+  // All comments (incl. pending/spam and commenters' emails) and moderation: editors and up, like WordPress.
+  router.get('/', requireEditorLevel('posts:update'), async (req: Request, res: Response) => {
     const status = String(req.query.status ?? 'all');
     const { db } = getDatabase(getDbPath());
 
@@ -184,7 +185,7 @@ export function commentsRouter(): Router {
     });
   });
 
-  router.patch('/:id', requirePermission('posts:update'), async (req: Request, res: Response) => {
+  router.patch('/:id', requireEditorLevel('posts:update'), async (req: Request, res: Response) => {
     const id = String(req.params.id);
     const parsed = ModerateCommentSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -207,7 +208,7 @@ export function commentsRouter(): Router {
     });
   });
 
-  router.delete('/:id', requirePermission('posts:delete'), async (req: Request, res: Response) => {
+  router.delete('/:id', requireEditorLevel('posts:delete'), async (req: Request, res: Response) => {
     const id = String(req.params.id);
     const { db } = getDatabase(getDbPath());
     await execRun(db.delete(comments).where(eq(comments.id, id)));

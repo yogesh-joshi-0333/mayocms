@@ -39,6 +39,9 @@ import { getSiteDir } from '../config/paths.js';
 import { createPreviewToken } from '../services/content/preview-service.js';
 import { canMutatePost as canMutatePostRule, canPublish, PUBLISH_STATUSES } from '../services/content/content-rules.js';
 
+/** Roles that may see every user's unpublished content. */
+const EDITOR_LEVEL_ROLES: readonly string[] = ['super-admin', 'admin', 'editor'];
+
 const STATUS = z.enum(['draft', 'pending', 'published', 'private', 'scheduled', 'archived', 'trash']);
 
 /** Every post field, with no defaults. */
@@ -541,10 +544,12 @@ export function contentDynamicRouter(): Router {
     }
 
     if (row.status !== 'published') {
+      // Unpublished posts: editors and up see any; authors/contributors only their own (as in the lists).
+      const viewer = req.userSession?.user;
       const canView =
-        req.userSession?.user.roleId === 'super-admin' ||
-        req.userSession?.user.permissions.includes('posts:update') ||
-        req.userSession?.user.permissions.includes('posts:create');
+        !!viewer &&
+        (EDITOR_LEVEL_ROLES.includes(viewer.roleId) ||
+          (row.authorId === viewer.id && (viewer.permissions.includes('posts:update') || viewer.permissions.includes('posts:create'))));
       if (!canView) {
         res.status(403).json({
           success: false,
@@ -1049,8 +1054,8 @@ export function contentDynamicRouter(): Router {
     const { db } = getDatabase(getDbPath());
     const all = await getPostTranslations(db, String(req.params.id ?? ''));
     const user = req.userSession?.user;
-    const privileged =
-      user?.roleId === 'super-admin' || user?.permissions.includes('posts:update') || user?.permissions.includes('posts:create');
+    // Unpublished or members-only translations only for editors and up.
+    const privileged = !!user && EDITOR_LEVEL_ROLES.includes(user.roleId);
     const translations = privileged ? all : all.filter((t) => t.status === 'published' && t.visibility === 'public');
     res.status(200).json({
       success: true,
