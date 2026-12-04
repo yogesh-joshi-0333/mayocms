@@ -58,6 +58,12 @@ export function isPrivateOrReservedIp(rawIp: string): boolean {
     }
     const firstHextet = clean.split(':')[0] ?? '';
     const firstVal = parseInt(firstHextet || '0', 16);
+    // Only global unicast (2000::/3) is public. Everything else (::/8 incl. IPv4-compatible
+    // ::127.0.0.1, 64:ff9b::/96 NAT64, ULA, link-local, multicast) can reach internal hosts.
+    if (Number.isNaN(firstVal) || clean.startsWith('::') || firstVal < 0x2000 || firstVal > 0x3fff) return true;
+    // 6to4 (2002::/16) and Teredo (2001:0::/32) embed IPv4 addresses: not allowed either.
+    const secondHextet = parseInt(clean.split(':')[1] || '0', 16);
+    if (firstVal === 0x2002 || (firstVal === 0x2001 && secondHextet === 0)) return true;
     if (!Number.isNaN(firstVal)) {
       // fc00::/7 (Unique local IPv6: 0xfc00 - 0xfdff)
       if ((firstVal & 0xfe00) === 0xfc00) return true;
@@ -69,6 +75,22 @@ export function isPrivateOrReservedIp(rawIp: string): boolean {
   }
 
   return false;
+}
+
+/**
+ * Resolves a host name and throws if any of its addresses is private or reserved (or it does not
+ * resolve). For server-side downloads of URLs that come from outside (marketplace packages).
+ */
+export async function assertResolvesToPublicHost(host: string): Promise<void> {
+  const clean = host.replace(/^\[|\]$/g, '');
+  if (net.isIP(clean)) {
+    if (isPrivateOrReservedIp(clean)) throw new Error(`Host ${host} is a private or reserved address.`);
+    return;
+  }
+  const addresses = await dnsLookup(clean, { all: true });
+  if (addresses.length === 0 || addresses.some((a) => isPrivateOrReservedIp(a.address))) {
+    throw new Error(`Host ${host} resolves to a private or reserved address.`);
+  }
 }
 
 export interface SafePluginFetchOptions {

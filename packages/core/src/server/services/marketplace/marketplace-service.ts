@@ -13,7 +13,7 @@ import {
   installPluginFromZip,
   syncPluginsWithDatabase,
 } from '../plugins/plugin-loader.js';
-import { isPrivateOrReservedIp } from '../plugins/plugin-http.js';
+import { assertResolvesToPublicHost, isPrivateOrReservedIp } from '../plugins/plugin-http.js';
 import { installThemeFromZip, listInstalledThemes } from '../themes/theme-service.js';
 import { getTrustedMarketplaceKeys, verifyPackageSignature } from './package-signing.js';
 
@@ -207,6 +207,12 @@ export async function installOrUpdateFromMarketplace(
         'Marketplace package downloadUrl must use HTTPS and a public host.',
         400
       );
+    }
+    // The name must also resolve to public addresses only (no internal hosts behind a public name).
+    try {
+      await assertResolvesToPublicHost(dlHost);
+    } catch {
+      throw new MarketplaceError('UNSAFE_DOWNLOAD_URL', 'Marketplace package downloadUrl must point to a public host.', 400);
     }
   }
 

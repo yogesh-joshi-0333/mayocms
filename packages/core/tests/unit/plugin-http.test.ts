@@ -61,6 +61,11 @@ describe('plugin-http SSRF & allowlist guards', () => {
 
     expect(isPrivateOrReservedIp('93.184.216.34')).toBe(false);
     expect(isPrivateOrReservedIp('172.32.0.1')).toBe(false);
+    // IPv6 forms that embed or reach internal IPv4 hosts; normal global IPv6 stays allowed.
+    for (const ip of ['::127.0.0.1', '::7f00:1', '64:ff9b::7f00:1', '2002:7f00:1::1', '2001:0:4136:e378::1', '100::1']) {
+      expect(isPrivateOrReservedIp(ip), ip).toBe(true);
+    }
+    expect(isPrivateOrReservedIp('2606:4700:4700::1111')).toBe(false);
   });
 
   it('refuses redirects to a different host', async () => {
