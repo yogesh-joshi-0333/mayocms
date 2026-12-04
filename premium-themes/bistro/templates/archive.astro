@@ -3,7 +3,7 @@ import Base from '../layouts/Base.astro';
 import Pagination from '../components/shared/Pagination.astro';
 import WorkList from '../components/WorkList.astro';
 import { coverOf, formatDate, pageOf, viewerOf } from '../components/shared/lib';
-import { getPosts, getSite } from 'mayocms/theme';
+import { getArchiveLayout, getPosts, getSite } from 'mayocms/theme';
 
 interface Props {
   archive?: { slug: string; pluralName: string; description: string | null } | null;
@@ -19,9 +19,17 @@ const query = term
 const posts = await getPosts({ ...query, limit: per + 1, offset: (page - 1) * per, viewer: viewerOf(Astro.request) });
 const heading = term?.name ?? archive?.pluralName ?? 'Archive';
 const label = term ? (term.taxonomy === 'post_tag' ? 'Tag' : 'Category') : 'Archive';
+// Admin → Theme Builder → Blog archive design (posts grid, archive title), when switched on.
+const designed = await getArchiveLayout(posts.slice(0, per), heading);
 ---
 
 <Base title={heading} description={archive?.description ?? undefined}>
+  {designed ? (
+    <>
+      <div class="mayo-designed" set:html={designed} />
+      <div class="wrap"><Pagination page={page} hasNext={posts.length > per} /></div>
+    </>
+  ) : (
   <section class="wrap page" aria-labelledby="archive-title">
     <header class="page-head">
       <p class="label">{label}</p>
@@ -44,4 +52,5 @@ const label = term ? (term.taxonomy === 'post_tag' ? 'Tag' : 'Category') : 'Arch
     )}
     <Pagination page={page} hasNext={posts.length > per} />
   </section>
+  )}
 </Base>

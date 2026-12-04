@@ -1451,3 +1451,7 @@ PRs #22 and #24–#31 were merged overnight while the planned reviews were cut o
 - Antigravity could not be used unattended (every action needs a click in its UI); all work above was done directly.
 - CI: everything since commit 63f0844 was pushed with `[skip ci]`; this commit runs the full CI once. Local Vitest is still broken on the owner's PC.
 - Open: browser click-through of the visual editor (Chrome extension not connected), MAC/premium themes' archive pages do not use `getArchiveLayout` yet, licence keys + payments for paid items, Practice/Bistro demo content (models menu_item/team_member/faq) for nicer screenshots.
+
+## 2026-12-04 — branch `feat/theme-builder-archives`
+- All five premium themes' archive templates use `getArchiveLayout()` (Theme Builder blog archive design, pagination kept); `npm run themes:pack` builds all five. MAC has no archive template (falls back to the default theme's, which already supports it).
+- Local test status on the owner's PC after a clean `npm install` (node_modules had drifted: 430 added / 297 changed): **unit tests run locally again** (45/45 in design-sanitizer, theme-html-visual, marketplace-offline). Integration tests (any test file, even unchanged ones such as telemetry.test.ts) still fail locally with "Vitest failed to find the current suite" at `afterAll` in `tests/setup/server-database.ts`; CI passes on all OSes, so it is local-only. Native modules (better-sqlite3, argon2, sharp) load fine. Open: find the local cause.
