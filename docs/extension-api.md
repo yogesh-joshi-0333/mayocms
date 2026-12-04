@@ -342,6 +342,22 @@ module.exports = {
 - `styles` (max 5, inside `assets/`) are linked in the `<head>` of every public page on every theme type, and listed on the approval screen.
 - **No JavaScript.** Scripts served from the site's own address would run with the powers of any signed-in admin who visits the site, which the sandbox exists to prevent. Interactive features use forms and your plugin's REST routes. Responses carry `X-Content-Type-Options: nosniff` and a `sandbox` CSP, so a file opened directly (an SVG with a script, say) cannot run anything. The site CSP is unchanged.
 
+### 1.17 Post types, fields and taxonomies (`content`, permission `content:types`)
+
+```json
+"content": {
+  "postTypes": [ { "slug": "course", "singular": "Course", "plural": "Courses", "icon": "book-open", "hasArchive": true,
+                   "supports": { "editor": true, "thumbnail": true, "excerpt": true },
+                   "fields": [ { "key": "level", "label": "Level", "type": "select", "options": ["Beginner", "Advanced"] } ] } ],
+  "taxonomies": [ { "slug": "course_topic", "name": "Topics", "hierarchical": true } ]
+}
+```
+
+- Created when the plugin is activated, through the same services as Admin → Post Types & Fields, so a plugin type works everywhere a type does: admin Content menu and editor, `/api/v1/content/<type>`, public `/<type>/<slug>` and the `/<type>` archive, `/wp-json/wp/v2/<type>` (now for every custom type, listed in `/wp/v2/types`), the theme API and the visual editor.
+- Field types: `text textarea number boolean date image select multiselect media json` (max 50 per type). Taxonomy terms use `/api/v1/taxonomies/<slug>/terms`; link the terms screen from your admin menu with `{ "taxonomy": "course_topic" }` (§1.9).
+- **Ownership:** a plugin never takes over an existing type or taxonomy, and `post`, `page`, `category`, `post_tag` and other Mayo names are refused (`409 CONTENT_CONFLICT`). Updates add new types, taxonomies and fields and refresh labels; nothing is removed automatically.
+- **Uninstall** keeps the content unless the admin chooses "delete data too" (`?deleteData=true`), which deletes the types with their posts and the taxonomies with their terms. Listed on the approval screen.
+
 ---
 
 ## 2. Themes

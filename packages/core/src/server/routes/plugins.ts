@@ -19,6 +19,7 @@ import { visiblePluginAdmin } from '../services/plugins/plugin-admin-pages.js';
 import { describePluginDeclarations } from '../services/plugins/plugin-declarations.js';
 import { availablePluginBlocks } from '../services/plugins/shortcodes.js';
 import { noticesFor } from '../services/plugins/plugin-notices.js';
+import { deletePluginContent, ownedPluginContent, PluginContentError, syncPluginContent } from '../services/plugins/plugin-content.js';
 import { lifecycleFilterName } from '../services/shared/security-scanner.js';
 import { PluginCapabilityError, removePluginCapabilities, syncPluginCapabilities } from '../services/plugins/plugin-capabilities.js';
 import { PluginRoleError, removePluginRoles, syncPluginRoles } from '../services/plugins/plugin-roles.js';
@@ -59,7 +60,7 @@ function getDbPath(): string {
 }
 
 function handlePluginError(err: unknown, res: Response, next: NextFunction): void {
-  if (err instanceof PluginCapabilityError || err instanceof PluginRoleError) {
+  if (err instanceof PluginCapabilityError || err instanceof PluginRoleError || err instanceof PluginContentError) {
     res.status(err.httpStatus).json({
       success: false,
       error: { code: err.code, message: err.message, httpStatus: err.httpStatus },
@@ -240,6 +241,14 @@ export function pluginsRouter(): Router {
     const discovered = await syncPluginsWithDatabase(db, getBaseDir());
     const conn = getDatabase(getDbPath());
     const owned = new Map(await Promise.all(discovered.map(async (p) => [p.manifest.slug, await ownedPluginModels(conn, p.manifest.slug)] as const)));
+    const ownedContent = new Map(
+      await Promise.all(
+        discovered.map(async (p) => {
+          const c = await ownedPluginContent(db, p.manifest.slug);
+          return [p.manifest.slug, [...c.postTypes.map((t) => `post type ${t} (with its posts)`), ...c.taxonomies.map((t) => `taxonomy ${t} (with its terms)`)]] as const;
+        })
+      )
+    );
     const items = discovered.map((p) => ({
       slug: p.manifest.slug,
       name: p.manifest.name,
@@ -258,6 +267,7 @@ export function pluginsRouter(): Router {
       adminPath: p.manifest.adminPath ?? null,
       settings: p.manifest.settings ?? [],
       dataModels: owned.get(p.manifest.slug) ?? [],
+      dataContent: ownedContent.get(p.manifest.slug) ?? [],
       declarations: describePluginDeclarations(p.manifest),
       failureCount: getPluginFailureCount(p.manifest.slug),
     }));
@@ -533,6 +543,7 @@ export function pluginsRouter(): Router {
           // Its capabilities (plugin.json "capabilities") become permissions in the roles editor.
           await syncPluginCapabilities(db, slug, target.manifest.capabilities ?? []);
           await syncPluginRoles(db, slug, target.manifest.roles ?? []);
+          if (granted.map(String).includes('content:types')) await syncPluginContent(db, slug, target.manifest.content);
           // The plugin's own tables (plugin.json "models"), created or upgraded at consent time.
           // Changes that can delete records need confirmDataChanges (a backup is taken first).
           if (target.manifest.models?.length && granted.map(String).includes('models:own')) {
@@ -606,13 +617,14 @@ export function pluginsRouter(): Router {
         // ?deleteData=true also drops the plugin's own tables (a backup is taken first); by default
         // they are kept, so reinstalling the plugin finds its records again.
         const deletedModels = req.query.deleteData === 'true' ? await deletePluginModels(getDatabase(getDbPath()), slug) : [];
+        const deletedContent = req.query.deleteData === 'true' ? await deletePluginContent(db, slug) : [];
         await deleteCustomPlugin(db, slug, getBaseDir());
         // Users of its roles become subscribers; then its roles and capabilities go.
         await removePluginRoles(db, slug);
         await removePluginCapabilities(db, slug);
         res.status(200).json({
           success: true,
-          data: { deletedSlug: slug, deletedModels },
+          data: { deletedSlug: slug, deletedModels, deletedContent },
           meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
         });
       } catch (err) {

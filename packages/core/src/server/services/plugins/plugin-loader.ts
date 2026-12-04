@@ -13,6 +13,7 @@ import { PluginRolesSchema, setUserPluginRole } from './plugin-roles.js';
 import { PluginBlocksSchema, releasePluginShortcodes } from './shortcodes.js';
 import { releasePluginPages } from './plugin-pages.js';
 import { PluginAssetsSchema, registerPluginAssets, releasePluginAssets } from './plugin-assets.js';
+import { PluginContentSchema } from './plugin-content.js';
 import { stopPluginSchedules } from './plugin-schedules.js';
 import { clearPluginNotice, clearPluginNotices, setPluginNotice } from './plugin-notices.js';
 import { sendMail } from '../email/mailer.js';
@@ -153,6 +154,8 @@ export const PluginManifestSchema = z.object({
   blocks: PluginBlocksSchema.optional(),
   /** CSS, images and fonts in assets/, served at /plugin-assets/<slug>/ (never JavaScript). */
   assets: PluginAssetsSchema.optional(),
+  /** Post types (with fields) and taxonomies, like register_post_type; needs content:types. */
+  content: PluginContentSchema.optional(),
 });
 
 const MAX_HOOK_PAYLOAD = 64 * 1024;
@@ -330,6 +333,10 @@ export async function installPluginFromZip(
       }
     }
 
+    const content = parsed.data.content;
+    if ((content?.postTypes.length ?? 0) + (content?.taxonomies.length ?? 0) > 0 && !(parsed.data.permissions ?? []).includes('content:types')) {
+      throw new PluginError('INVALID_PLUGIN_MANIFEST', 'Plugins with "content" must request the "content:types" permission.');
+    }
     const ownCaps = new Set((parsed.data.capabilities ?? []).map((c) => `${parsed.data.slug}:${c.name}`));
     for (const role of parsed.data.roles ?? []) {
       const missing = role.capabilities.find((c) => c.startsWith(`${parsed.data.slug}:`) && !ownCaps.has(c));
@@ -338,6 +345,11 @@ export async function installPluginFromZip(
     const declared = new Set((parsed.data.models ?? []).map((m) => m.slug));
     const menuModels = (parsed.data.admin?.menu ?? []).flatMap((m) => m.children.flatMap((c) => (c.model ? [c.model] : [])));
     const unknownModel = menuModels.find((m) => !declared.has(m));
+    const ownTaxonomies = new Set((parsed.data.content?.taxonomies ?? []).map((t) => t.slug));
+    const unknownTaxonomy = (parsed.data.admin?.menu ?? []).flatMap((m) => m.children.flatMap((c) => (c.taxonomy ? [c.taxonomy] : []))).find((t) => !ownTaxonomies.has(t));
+    if (unknownTaxonomy) {
+      throw new PluginError('INVALID_PLUGIN_MANIFEST', `Admin menu links to taxonomy "${unknownTaxonomy}", which plugin.json "content.taxonomies" does not declare.`);
+    }
     if (unknownModel) {
       throw new PluginError('INVALID_PLUGIN_MANIFEST', `Admin menu links to model "${unknownModel}", which plugin.json "models" does not declare.`);
     }

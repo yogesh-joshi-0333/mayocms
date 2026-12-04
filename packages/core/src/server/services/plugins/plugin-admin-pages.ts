@@ -95,8 +95,16 @@ const AdminPageSchema = z.object({
 
 /** A child opens a declarative page, or (`model`) the list/create/edit screen of one of the plugin's models. */
 const MenuChildSchema = z
-  .object({ id: Id, label: Label, page: Id.optional(), model: z.string().regex(/^[a-z][a-z0-9_]{0,23}$/).optional(), capability: Capability.optional() })
-  .refine((c) => (c.page === undefined) !== (c.model === undefined), 'A menu child needs either "page" or "model".');
+  .object({
+    id: Id,
+    label: Label,
+    page: Id.optional(),
+    model: z.string().regex(/^[a-z][a-z0-9_]{0,23}$/).optional(),
+    /** One of the plugin's own taxonomies (plugin.json content.taxonomies): its terms screen. */
+    taxonomy: z.string().regex(/^[a-z][a-z0-9_-]{1,31}$/).optional(),
+    capability: Capability.optional(),
+  })
+  .refine((c) => [c.page, c.model, c.taxonomy].filter((v) => v !== undefined).length === 1, 'A menu child needs one of "page", "model" or "taxonomy".');
 const MenuItemSchema = z.object({
   id: Id,
   label: Label,
@@ -171,12 +179,16 @@ export function visiblePluginAdmin(
   for (const { slug, admin } of plugins) {
     if (!admin) continue;
     for (const item of admin.menu) {
-      const entries: Array<{ id: string; label: string; page?: string; model?: string; capability: string }> = item.page
+      const entries: Array<{ id: string; label: string; page?: string; model?: string; taxonomy?: string; capability: string }> = item.page
         ? [{ id: item.id, label: item.label, page: item.page, capability: item.capability }]
         : [];
       for (const child of item.children) entries.push({ ...child, capability: child.capability ?? item.capability });
       const items: VisiblePluginMenu['items'] = [];
       for (const entry of entries) {
+        if (entry.taxonomy) {
+          if (allowed(viewer, entry.capability)) items.push({ id: entry.id, label: entry.label, path: `/admin/taxonomies/${entry.taxonomy}` });
+          continue;
+        }
         if (entry.model) {
           // The records screen itself checks model:<slug>:read; the menu capability only hides the link.
           if (allowed(viewer, entry.capability)) items.push({ id: entry.id, label: entry.label, path: `/admin/data/${pluginModelSlug(slug, entry.model)}` });

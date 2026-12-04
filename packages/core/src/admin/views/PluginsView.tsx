@@ -33,6 +33,8 @@ interface PluginItem {
   settings?: PluginSettingField[];
   /** Database models this plugin owns (plugin.json "models"). */
   dataModels?: string[];
+  /** Post types and taxonomies this plugin created. */
+  dataContent?: string[];
   /** What activating it creates besides permissions (consent screen v2). */
   declarations?: Array<{ kind: string; title: string; items: string[] }>;
   failureCount?: number;
@@ -149,7 +151,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
       danger: true,
     });
     if (!ok) return;
-    const models = plugin.dataModels ?? [];
+    const models = [...(plugin.dataModels ?? []), ...(plugin.dataContent ?? [])];
     // Its own tables are kept unless the admin explicitly chooses to delete them too.
     const deleteData =
       models.length > 0 &&

@@ -10,7 +10,7 @@ import { pluginModelSlug } from './plugin-models.js';
 import { pluginRoleId } from './plugin-roles.js';
 
 export interface PluginDeclaration {
-  kind: 'admin' | 'models' | 'capabilities' | 'roles' | 'blocks' | 'assets' | 'hooks';
+  kind: 'admin' | 'models' | 'capabilities' | 'roles' | 'blocks' | 'assets' | 'content' | 'hooks';
   title: string;
   items: string[];
 }
@@ -72,6 +72,12 @@ export function describePluginDeclarations(manifest: PluginManifest): PluginDecl
       items: blocks.map((b) => `${b.label}: inserts [${b.shortcode}]${b.fields.length ? ` with ${b.fields.map((f) => f.label).join(', ')}` : ''}`),
     });
   }
+
+  const contentItems = [
+    ...(manifest.content?.postTypes ?? []).map((t) => `Post type ${t.plural} (/${t.slug}/…)${t.fields.length ? `: fields ${t.fields.map((f) => f.label).join(', ')}` : ''}`),
+    ...(manifest.content?.taxonomies ?? []).map((t) => `Taxonomy ${t.name} (${t.slug})`),
+  ];
+  if (contentItems.length > 0) out.push({ kind: 'content', title: 'Content types it adds', items: contentItems });
 
   const styles = manifest.assets?.styles ?? [];
   if (styles.length > 0) {

@@ -1522,3 +1522,9 @@ Also: theme duplicate never copies symlinks; session cookies `Secure` on HTTPS r
 - `services/plugins/plugin-assets.ts`: registry (globalThis) filled when a sandboxed plugin starts, released on deactivate; `GET /plugin-assets/<slug>/<file>` (app.ts) serves CSS/images/fonts only, realpath containment (no symlink escape), 5 MB cap, `nosniff` + `sandbox` CSP. `plugin.json` `assets.styles` → `<link>` appended by `renderSlot('head')` (all theme types). `/plugin-assets` added to reserved paths. Listed on the approval screen.
 - **Decision taken:** no JavaScript assets (same-origin JS = admin-session takeover risk). The plan said "loads its CSS/JS"; the owner should confirm, or we design an opt-in later (e.g. a separate origin or sandboxed iframe).
 - **Verified:** full build, typecheck, lint; node script against `dist` = `tests/integration/plugin-assets.test.ts`.
+
+## 2026-12-05 — plugin post types, fields, taxonomies (branch `feat/hooks-v2`, P1-4)
+- `plugin.json` `content` + permission `content:types` (`services/plugins/plugin-content.ts`): synced in the toggle route via registerPostType/updatePostType/addCustomField and the taxonomies table; ownership in site_settings `plugin_content:<slug>`; reserved/existing slugs → `CONTENT_CONFLICT`; uninstall with deleteData deletes types (posts cascade) and taxonomies (terms cascade). Admin: generic `/admin/taxonomies/<slug>` screen (TaxonomiesView now takes any taxonomy + label), admin menu child `{ taxonomy }`; delete dialog lists content too.
+- **Also fixed:** `/wp-json/wp/v2/<type>` now works for every custom post type (it only served posts/pages); `/wp/v2/types` lists them.
+- **Verified:** full build, typecheck, lint; node script against `dist` = `tests/integration/plugin-content.test.ts`.
+- **Open:** assigning plugin-taxonomy terms in the post editor (it only handles categories/tags); "meta boxes" beyond custom fields; Post Types & Fields screen should show plugin-owned types as read-only.

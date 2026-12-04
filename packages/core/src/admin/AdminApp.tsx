@@ -255,6 +255,14 @@ export function AdminApp() {
         <TaxonomiesView taxonomySlug="category" settings={settings} />
       ) : currentPath === '/admin/taxonomies/post_tag' ? (
         <TaxonomiesView taxonomySlug="post_tag" settings={settings} />
+      ) : /^\/admin\/taxonomies\/[a-z][a-z0-9_-]{1,31}$/.test(currentPath) ? (
+        // Plugin taxonomies (plugin.json content.taxonomies), linked from the plugin's admin menu.
+        <TaxonomiesView
+          key={currentPath}
+          taxonomySlug={currentPath.split('/')[3]!}
+          label={pluginAdmin.menus.flatMap((m) => m.items).find((i) => i.path === currentPath)?.label}
+          settings={settings}
+        />
       ) : currentPath === '/admin/comments' ? (
         <CommentsView />
       ) : currentPath === '/admin/theme-builder' ? (
