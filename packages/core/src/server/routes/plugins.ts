@@ -16,6 +16,7 @@ import { execGet, execRun } from '../db/async-adapter.js';
 import { plugins, siteSettings } from '../db/schema.js';
 import { requireAuth, requirePermission } from '../middleware/auth.js';
 import { visiblePluginAdmin } from '../services/plugins/plugin-admin-pages.js';
+import { PluginCapabilityError, removePluginCapabilities, syncPluginCapabilities } from '../services/plugins/plugin-capabilities.js';
 import { deletePluginModels, ownedPluginModels, PluginModelError, pluginModelInputs, syncPluginModels } from '../services/plugins/plugin-models.js';
 import {
   activatePluginRuntime,
@@ -53,6 +54,14 @@ function getDbPath(): string {
 }
 
 function handlePluginError(err: unknown, res: Response, next: NextFunction): void {
+  if (err instanceof PluginCapabilityError) {
+    res.status(err.httpStatus).json({
+      success: false,
+      error: { code: err.code, message: err.message, httpStatus: err.httpStatus },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+    return;
+  }
   if (err instanceof PluginModelError) {
     res.status(err.httpStatus).json({
       success: false,
@@ -494,6 +503,8 @@ export function pluginsRouter(): Router {
             });
             return;
           }
+          // Its capabilities (plugin.json "capabilities") become permissions in the roles editor.
+          await syncPluginCapabilities(db, slug, target.manifest.capabilities ?? []);
           // The plugin's own tables (plugin.json "models"), created or upgraded at consent time.
           // Changes that can delete records need confirmDataChanges (a backup is taken first).
           if (target.manifest.models?.length && granted.map(String).includes('models:own')) {
@@ -555,6 +566,7 @@ export function pluginsRouter(): Router {
         // they are kept, so reinstalling the plugin finds its records again.
         const deletedModels = req.query.deleteData === 'true' ? await deletePluginModels(getDatabase(getDbPath()), slug) : [];
         await deleteCustomPlugin(db, slug, getBaseDir());
+        await removePluginCapabilities(db, slug);
         res.status(200).json({
           success: true,
           data: { deletedSlug: slug, deletedModels },

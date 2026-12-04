@@ -8,6 +8,7 @@
  */
 
 import { PluginAdminSchema } from './plugin-admin-pages.js';
+import { CapabilitiesSchema } from './plugin-capabilities.js';
 import { MAX_PLUGIN_MODELS, ownModelSlug, pluginModelInputs } from './plugin-models.js';
 import { getDatabase } from '../../db/client.js';
 import { createRecord, deleteRecord, getRecord, listRecords, updateRecord } from '../schema/model-service.js';
@@ -121,6 +122,8 @@ export const PluginManifestSchema = z.object({
   admin: PluginAdminSchema.optional(),
   /** The plugin's own tables, in the Model Builder format (checked by pluginModelInputs; needs models:own). */
   models: z.array(z.record(z.string(), z.unknown())).max(MAX_PLUGIN_MODELS).optional(),
+  /** Permissions this plugin adds to the roles editor, named `<slug>:<name>`. */
+  capabilities: CapabilitiesSchema.optional(),
 });
 
 const MAX_HOOK_PAYLOAD = 64 * 1024;

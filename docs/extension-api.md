@@ -236,6 +236,21 @@ A plugin declares its own tables in the Model Builder format (same field types, 
 - **Deactivating keeps** the tables and records. **Uninstalling** (Admin → Plugins → delete) asks: keep the data (default; reinstalling the plugin finds the records again) or delete it too (`DELETE /api/v1/plugins/<slug>?deleteData=true`, a full backup is taken first).
 - **In code:** `await ctx.models.create('ticket', { subject: 'Hi' })`, `ctx.models.list('ticket', { where: { priority: 'high' }, sort: '-created_at', limit: 20 })` → `{ items, total, page, limit }`. Only the plugin's own models; validation errors name the fields. Protect routes that expose records with `auth` (§1.4).
 
+### 1.11 Capabilities (`capabilities` in `plugin.json`)
+
+A plugin adds its own permissions, like WordPress capabilities. No extra permission is needed.
+
+```json
+"capabilities": [
+  { "name": "manage", "description": "Manage help desk tickets", "roles": ["admin", "editor"] }
+]
+```
+
+- The permission id is `<plugin-slug>:<name>` (`help-desk:manage`). Use it in route `auth` (§1.4) and in admin menu/page `capability` (§1.9); handlers see it in `req.user.permissions`.
+- Created when the plugin is activated. `roles` (existing roles only) get it **only when it is first created**; after that Admin → Users & Roles decides, also across updates. Super-admins always pass.
+- A capability the plugin no longer declares is removed on the next activation; uninstalling removes them all.
+- A plugin can never take over a permission it did not create (`409 CAPABILITY_CONFLICT`), e.g. a plugin called `posts` declaring `create`.
+
 ---
 
 ## 2. Themes

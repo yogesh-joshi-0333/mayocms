@@ -1488,3 +1488,8 @@ Also: theme duplicate never copies symlinks; session cookies `Secure` on HTTPS r
 - **Model shortcut (same day):** admin menu child `{ "model": "ticket" }` links to `/admin/data/<plugin>_<model>` (Model Builder records screen); install refuses menu models the plugin does not declare; such models are not repeated under Data. Checked live on the preview site with a "Help Desk (demo)" plugin (model + overview page using ctx.models).
 - **Uninstall (same day):** plugin delete now asks in Mayo's dialog (it had no confirmation at all), then asks separately whether to delete the plugin's data; `?deleteData=true` drops its models (relation order handled, backup each); default keeps them and a reinstall adopts them. `GET /api/v1/plugins` lists `dataModels`.
 - **Open:** built-in (in-process) plugins do not get `ctx.models`; dev watcher reload does not re-sync models.
+
+## 2026-12-04 — plugin capabilities (branch `feat/hooks-v2`, P1-6 part 1)
+- `plugin.json` `capabilities: [{ name, description, roles }]` → permissions `<slug>:<name>` (`services/plugins/plugin-capabilities.ts`), synced in the toggle route at activation, removed on uninstall. Ownership in site_settings `plugin_capabilities:<slug>`; an existing permission not owned by the plugin → `409 CAPABILITY_CONFLICT` (blocks a plugin named `posts` granting `posts:create`). Default roles only on first creation. Permissions are loaded per request, so they apply immediately.
+- **Verified:** typecheck, lint 0 errors; node script against `dist` covering `tests/integration/plugin-capabilities.test.ts` (editor 200 / author 403 on a route with `auth: "help-desk:manage"`, conflict, removal).
+- **Open (P1-6):** plugin-defined roles (e.g. customer, student), `ctx.auth.can`, namespaced user meta.
