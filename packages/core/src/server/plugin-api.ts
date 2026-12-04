@@ -89,6 +89,25 @@ export interface MayoRouteRequest {
   query: Record<string, unknown>;
   params: Record<string, string>;
   body: unknown;
+  /** The signed-in user (no secrets), or null for a visitor. */
+  user: MayoRouteUser | null;
+}
+
+/** Safe copy of the signed-in user handed to plugin routes. */
+export interface MayoRouteUser {
+  id: string;
+  username: string;
+  displayName: string;
+  roleId: string;
+  permissions: string[];
+}
+
+/**
+ * Who may call a plugin route. 'public' (default): anyone. 'user': any signed-in user.
+ * A permission such as 'settings:manage' or 'posts:create': users with that permission.
+ */
+export interface MayoRouteOptions {
+  auth?: 'public' | 'user' | (string & {});
 }
 
 /** Response helper given to a plugin route handler. */
@@ -101,11 +120,11 @@ export interface MayoRouteResponse {
 export type MayoRouteHandler = (req: MayoRouteRequest, res: MayoRouteResponse) => void | Promise<void>;
 
 export interface MayoRouter {
-  get(path: string, handler: MayoRouteHandler): void;
-  post(path: string, handler: MayoRouteHandler): void;
-  put(path: string, handler: MayoRouteHandler): void;
-  patch(path: string, handler: MayoRouteHandler): void;
-  delete(path: string, handler: MayoRouteHandler): void;
+  get(path: string, handler: MayoRouteHandler, options?: MayoRouteOptions): void;
+  post(path: string, handler: MayoRouteHandler, options?: MayoRouteOptions): void;
+  put(path: string, handler: MayoRouteHandler, options?: MayoRouteOptions): void;
+  patch(path: string, handler: MayoRouteHandler, options?: MayoRouteOptions): void;
+  delete(path: string, handler: MayoRouteHandler, options?: MayoRouteOptions): void;
 }
 
 /** Options for hooks.on / filters.on. */

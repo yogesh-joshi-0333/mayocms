@@ -78,7 +78,7 @@ module.exports = {
 |---|---|---|
 | `hooks.on(name, fn)` | — | `hooks:<name>` |
 | `filters.on(name, fn)` | — | `hooks:<name>` |
-| `createRouter()` → `get/post/put/patch/delete(path, handler)` | router | `rest:register` |
+| `createRouter()` → `get/post/put/patch/delete(path, handler, { auth })` | router | `rest:register` |
 | `mountApiRouter(prefix, router)` | — (prefix is forced to `/<slug>`) | `rest:register` |
 | `posts.list(opts)`, `posts.get(idOrSlug)` | Promise | `posts:read` / `posts:read:all` |
 | `posts.create(data)` | Promise | `posts:write` |
@@ -88,6 +88,14 @@ module.exports = {
 | `http.fetch(url)` | Promise `{ status, body }` | `http:fetch:<host>` |
 | `site.render(slot, fn)` | — | `site:render` |
 | `routes.action(name, fn)` | — | `routes:action` |
+
+**Route protection.** Every route is public unless it says otherwise. The third argument sets who may call it, and Mayo checks this before any plugin code runs:
+
+- `{ auth: 'public' }` (default): anyone.
+- `{ auth: 'user' }`: any signed-in user; visitors get 401.
+- `{ auth: '<permission>' }`, such as `'settings:manage'` or `'posts:create'`: users with that permission (super-admins always pass); others get 403. Wildcards and malformed values stop activation.
+
+Handlers get `req.user`: `{ id, username, displayName, roleId, permissions }` for a signed-in user (session or application password), or `null`. Session ids, cookies, tokens and password hashes are never passed. Use `auth` on every admin or personal-data route; never trust a user id sent in the body.
 
 Limits: 5 s to start, 1 s per hook/filter/route call (the process is killed on timeout), 64 MB heap, crash backoff and auto-restart.
 

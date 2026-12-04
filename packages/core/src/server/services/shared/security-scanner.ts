@@ -6,6 +6,7 @@
  */
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { optionalAuth } from '../../middleware/auth.js';
 import { dirname, extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fork, type ChildProcess } from 'node:child_process';
@@ -150,6 +151,13 @@ const SAFE_SANDBOX_MODULES = new Set([
 /** Hooks v2 priority from the plugin process: an integer in [-1000, 1000], default 10. */
 function hookPriority(v: unknown): number {
   return Number.isInteger(v) && (v as number) >= -1000 && (v as number) <= 1000 ? (v as number) : 10;
+}
+
+/** A plugin route's `auth` option: 'public' (default), 'user', or one permission name; null if invalid. */
+function routeAuth(v: unknown): string | null {
+  if (v === undefined || v === null || v === 'public') return 'public';
+  if (v === 'user') return 'user';
+  return typeof v === 'string' && /^[a-z0-9_-]+(?::[a-z0-9_./-]+)+$/i.test(v) && !v.includes('*') ? v : null;
 }
 
 export interface SandboxedPluginHandle {
@@ -380,12 +388,37 @@ export async function activatePluginInWorkerSandbox(
             return;
           }
           const prefix = String(msg.prefix);
-          const routes = (msg.routes as Array<{ method: string; path: string; idx: number }>) ?? [];
+          const routes = (msg.routes as Array<{ method: string; path: string; idx: number; auth?: unknown }>) ?? [];
           const subRouter = Router();
+          // Who is calling (session cookie or application password); never rejects by itself.
+          subRouter.use(optionalAuth());
           for (const r of routes) {
             const method = r.method as 'get' | 'post' | 'put' | 'patch' | 'delete';
+            // Route protection declared by the plugin (like WordPress's permission_callback), enforced
+            // here before any plugin code runs: 'public' (default), 'user' (signed in) or a permission.
+            const auth = routeAuth(r.auth);
+            if (auth === null) {
+              if (!settled) {
+                settled = true;
+                clearTimeout(initTimer);
+                if (!child.killed) child.kill('SIGKILL');
+                rejectReady(new Error(`Plugin "${pluginSlug}" route ${r.method.toUpperCase()} ${r.path}: invalid auth option.`));
+              }
+              return;
+            }
             if (typeof subRouter[method] === 'function') {
               subRouter[method](r.path, async (req: Request, res: Response) => {
+                const user = req.userSession?.user ?? null;
+                if (auth !== 'public') {
+                  if (!user) {
+                    res.status(401).json({ success: false, error: { code: 'AUTH_REQUIRED', message: 'Sign in first.', httpStatus: 401 } });
+                    return;
+                  }
+                  if (auth !== 'user' && user.roleId !== 'super-admin' && !user.permissions.includes(auth)) {
+                    res.status(403).json({ success: false, error: { code: 'AUTH_FORBIDDEN', message: `Insufficient permissions. Required: ${auth}`, httpStatus: 403 } });
+                    return;
+                  }
+                }
                 try {
                   const out = (await callChild({
                     type: 'http_req',
@@ -396,6 +429,10 @@ export async function activatePluginInWorkerSandbox(
                       query: req.query,
                       params: req.params,
                       body: req.body,
+                      // Who is calling: never the session id, cookies, tokens or the password hash.
+                      user: user
+                        ? { id: user.id, username: user.username, displayName: user.displayName ?? user.username, roleId: user.roleId, permissions: [...user.permissions] }
+                        : null,
                     },
                   })) as { status?: number; body?: unknown };
                   res.status(out?.status ?? 200).json(out?.body ?? null);

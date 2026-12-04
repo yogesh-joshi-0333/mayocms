@@ -95,18 +95,20 @@ const ctx = Object.freeze({
   }),
   createRouter: () => {
     const routes = [];
-    const registerRoute = (method, path, handler) => {
+    // opts.auth: 'public' (default), 'user' (signed in) or a permission such as 'settings:manage'.
+    // Mayo checks it before the handler runs; req.user tells the handler who is calling.
+    const registerRoute = (method, path, handler, opts) => {
       const idx = routeHandlers.length;
       routeHandlers.push(handler);
-      routes.push({ method, path, idx });
+      routes.push({ method, path, idx, auth: opts && typeof opts === 'object' ? opts.auth : undefined });
     };
     return {
       _routes: routes,
-      get: (p, h) => registerRoute('get', p, h),
-      post: (p, h) => registerRoute('post', p, h),
-      put: (p, h) => registerRoute('put', p, h),
-      patch: (p, h) => registerRoute('patch', p, h),
-      delete: (p, h) => registerRoute('delete', p, h),
+      get: (p, h, o) => registerRoute('get', p, h, o),
+      post: (p, h, o) => registerRoute('post', p, h, o),
+      put: (p, h, o) => registerRoute('put', p, h, o),
+      patch: (p, h, o) => registerRoute('patch', p, h, o),
+      delete: (p, h, o) => registerRoute('delete', p, h, o),
     };
   },
   mountApiRouter: (prefix, router) => {
