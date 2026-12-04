@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createServer, type Server } from 'node:http';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import AdmZip from 'adm-zip';
@@ -233,6 +233,15 @@ describe('theme file editor', () => {
     expect(names.every((n) => n.startsWith('editable/') && !n.includes('..'))).toBe(true);
     expect((await fetch(`${baseUrl}/api/v1/themes/default/download`, { headers: { Cookie: cookies.owner! } })).status).toBe(400);
     expect((await fetch(`${baseUrl}/api/v1/themes/editable/download`)).status).toBe(401);
+  });
+
+  it('never copies symbolic links when duplicating (a link could point outside the theme)', async () => {
+    // A directory link (junction on Windows) inside the theme, pointing at the site's data folder.
+    symlinkSync(join(siteDir, 'data'), join(siteDir, 'themes', 'editable', 'assets', 'leak'), process.platform === 'win32' ? 'junction' : 'dir');
+    expect((await call('owner', 'POST', '/api/v1/themes/editable/duplicate', { slug: 'editable-nolinks', name: 'No links' })).status).toBe(201);
+    expect(existsSync(join(siteDir, 'themes', 'editable-nolinks', 'assets', 'style.css'))).toBe(true);
+    expect(() => lstatSync(join(siteDir, 'themes', 'editable-nolinks', 'assets', 'leak'))).toThrow();
+    rmSync(join(siteDir, 'themes', 'editable', 'assets', 'leak'), { force: true, recursive: false });
   });
 
   it('is turned off by MAYO_DISABLE_FILE_EDIT=1', async () => {
