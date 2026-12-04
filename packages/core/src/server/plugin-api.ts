@@ -41,6 +41,7 @@ export type MayoPermission =
   | `options:read:${string}`
   | 'storage'
   | 'models:own'
+  | 'users:roles:own'
   | 'rest:register'
   | `http:fetch:${string}`
   | 'admin:page'
@@ -96,6 +97,10 @@ export interface MayoPluginManifest {
   admin?: MayoPluginAdmin;
   /** The plugin's own tables in the Model Builder format; slugs are short names (table `<plugin>_<name>`). Needs `models:own`. */
   models?: Array<Record<string, unknown>>;
+  /** Permissions `<slug>:<name>` for the roles editor; `roles` get them when first created. */
+  capabilities?: Array<{ name: string; description: string; roles?: string[] }>;
+  /** Roles (id `<slug>-<name>`) holding only this plugin's capabilities and the subscriber's. */
+  roles?: Array<{ name: string; label: string; description?: string; capabilities?: string[] }>;
 }
 
 /** 'user' (any signed-in user) or a permission such as 'settings:manage'. */
@@ -270,6 +275,10 @@ export interface MayoPluginContext {
     /** Needs `options:read:<key>`. */
     readCore(key: string): Promise<unknown>;
   };
+  /** Needs `users:roles:own`. Moves a user between 'subscriber' and one of this plugin's roles (short name) only. */
+  users: { setRole(userId: string, role: string): Promise<{ id: string; roleId: string }> };
+  /** Like WordPress current_user_can: true for super-admins or when `user.permissions` has it. */
+  auth: { can(user: MayoRouteUser | null, capability: string): boolean };
   /** The plugin's own models (plugin.json "models"), by short name. Needs `models:own`. */
   models: {
     list(model: string, query?: MayoModelQuery): Promise<{ items: MayoModelRecord[]; total: number; page: number; limit: number }>;

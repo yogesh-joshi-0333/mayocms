@@ -14,6 +14,7 @@ const EXACT_PERMISSIONS = new Set([
   'options:own',
   'storage',
   'models:own',
+  'users:roles:own',
   'rest:register',
   'admin:page',
   'site:render',
@@ -77,6 +78,7 @@ export function describePermissionPlainEnglish(perm: string): string {
   if (perm === 'options:own') return 'Read and write settings scoped to this plugin';
   if (perm.startsWith('options:read:')) return `Read core site option "${perm.slice(13)}"`;
   if (perm === 'storage') return 'Store plugin key/value data (up to 1 MB)';
+  if (perm === 'users:roles:own') return "Move users between Subscriber and this plugin's own roles (never any other role)";
   if (perm === 'models:own') return 'Create its own database tables (listed in plugin.json) and read and write their records';
   if (perm === 'rest:register') return 'Register custom REST API routes under its plugin prefix';
   if (perm.startsWith('http:fetch:')) return `Make outbound HTTPS requests to "${perm.slice(11)}"`;

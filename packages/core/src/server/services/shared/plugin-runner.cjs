@@ -128,6 +128,15 @@ const ctx = Object.freeze({
     set: (key, value) => callHostApi('options.set', { key, value }),
     readCore: (key) => callHostApi('options.readCore', { key }),
   }),
+  // Move a user between 'subscriber' and this plugin's own roles (permission users:roles:own).
+  users: Object.freeze({
+    setRole: (userId, role) => callHostApi('users.setRole', { userId, role }),
+  }),
+  // Permission check for req.user (super-admins pass everything), like WordPress current_user_can.
+  auth: Object.freeze({
+    can: (user, capability) =>
+      !!user && typeof capability === 'string' && (user.roleId === 'super-admin' || (Array.isArray(user.permissions) && user.permissions.includes(capability))),
+  }),
   // The plugin's own tables (plugin.json "models", permission models:own), by short model name.
   models: Object.freeze({
     list: (model, query) => callHostApi('models.list', { model, query: query || {} }),

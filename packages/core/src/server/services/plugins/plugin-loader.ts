@@ -9,6 +9,7 @@
 
 import { PluginAdminSchema } from './plugin-admin-pages.js';
 import { CapabilitiesSchema } from './plugin-capabilities.js';
+import { PluginRolesSchema, setUserPluginRole } from './plugin-roles.js';
 import { MAX_PLUGIN_MODELS, ownModelSlug, pluginModelInputs } from './plugin-models.js';
 import { getDatabase } from '../../db/client.js';
 import { createRecord, deleteRecord, getRecord, listRecords, updateRecord } from '../schema/model-service.js';
@@ -124,6 +125,8 @@ export const PluginManifestSchema = z.object({
   models: z.array(z.record(z.string(), z.unknown())).max(MAX_PLUGIN_MODELS).optional(),
   /** Permissions this plugin adds to the roles editor, named `<slug>:<name>`. */
   capabilities: CapabilitiesSchema.optional(),
+  /** Roles like "customer" or "student" (id `<slug>-<name>`), limited to subscriber + own capabilities. */
+  roles: PluginRolesSchema.optional(),
 });
 
 const MAX_HOOK_PAYLOAD = 64 * 1024;
@@ -301,6 +304,11 @@ export async function installPluginFromZip(
       }
     }
 
+    const ownCaps = new Set((parsed.data.capabilities ?? []).map((c) => `${parsed.data.slug}:${c.name}`));
+    for (const role of parsed.data.roles ?? []) {
+      const missing = role.capabilities.find((c) => c.startsWith(`${parsed.data.slug}:`) && !ownCaps.has(c));
+      if (missing) throw new PluginError('INVALID_PLUGIN_MANIFEST', `Role "${role.name}" uses capability "${missing}", which plugin.json "capabilities" does not declare.`);
+    }
     const declared = new Set((parsed.data.models ?? []).map((m) => m.slug));
     const menuModels = (parsed.data.admin?.menu ?? []).flatMap((m) => m.children.flatMap((c) => (c.model ? [c.model] : [])));
     const unknownModel = menuModels.find((m) => !declared.has(m));
@@ -572,6 +580,11 @@ export async function activatePluginRuntime(
             if (method === 'models.update') return updateRecord(conn, model, id, args.data, { canPublish: true }).catch(explain);
             if (method === 'models.delete') return deleteRecord(conn, model, id);
             throw new Error(`Unknown method ${method}`);
+          }
+          if (method === 'users.setRole') {
+            // Only between subscriber and this plugin's own roles (plugin-roles.ts).
+            requirePerm('users:roles:own');
+            return setUserPluginRole(db, slug, args.userId, args.role);
           }
           if (method === 'options.readCore') {
             const key = String(args.key ?? '');

@@ -47,6 +47,7 @@ my-plugin/
 | `options:own` | `ctx.options.get/set` in the plugin's own namespace |
 | `options:read:<key>` | `ctx.options.readCore(key)` for one core setting |
 | `storage` | `ctx.storage.get/set` key-value store |
+| `users:roles:own` | `ctx.users.setRole`: move users between Subscriber and its own roles (§1.12) |
 | `models:own` | its own database tables from `plugin.json` `models` (§1.10) and `ctx.models` |
 | `rest:register` | `ctx.createRouter()` + `ctx.mountApiRouter()` |
 | `http:fetch:<host>` | `ctx.http.fetch(url)` to exactly that host (HTTPS only; private/loopback IPs blocked; no cross-host redirects) |
@@ -250,6 +251,19 @@ A plugin adds its own permissions, like WordPress capabilities. No extra permiss
 - Created when the plugin is activated. `roles` (existing roles only) get it **only when it is first created**; after that Admin → Users & Roles decides, also across updates. Super-admins always pass.
 - A capability the plugin no longer declares is removed on the next activation; uninstalling removes them all.
 - A plugin can never take over a permission it did not create (`409 CAPABILITY_CONFLICT`), e.g. a plugin called `posts` declaring `create`.
+
+### 1.12 Roles (`roles` in `plugin.json`)
+
+```json
+"capabilities": [ { "name": "learn", "description": "Take courses" } ],
+"roles": [ { "name": "student", "label": "Student", "capabilities": ["lms:learn", "posts:read"] } ]
+```
+
+- Role id `<plugin-slug>-<name>` (`lms-student`), created at activation and shown in Admin → Users & Roles.
+- A plugin role may hold **only the plugin's own capabilities and what Subscriber has**, so it is never more powerful than "Subscriber + this plugin". Anything else stops activation (`ROLE_CAPABILITY_NOT_ALLOWED`); wider permissions added later in the roles editor are removed on the next activation.
+- `await ctx.users.setRole(userId, 'student')` (permission `users:roles:own`) moves a user between `subscriber` and the plugin's own roles only; it never touches users with any other role.
+- `ctx.auth.can(req.user, 'lms:learn')` checks a permission (super-admins always pass).
+- Roles the plugin no longer declares are removed on the next activation; uninstalling removes them all. Their users become Subscribers.
 
 ---
 
