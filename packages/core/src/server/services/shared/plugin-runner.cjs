@@ -128,6 +128,14 @@ const ctx = Object.freeze({
     set: (key, value) => callHostApi('options.set', { key, value }),
     readCore: (key) => callHostApi('options.readCore', { key }),
   }),
+  // The plugin's own tables (plugin.json "models", permission models:own), by short model name.
+  models: Object.freeze({
+    list: (model, query) => callHostApi('models.list', { model, query: query || {} }),
+    get: (model, id) => callHostApi('models.get', { model, id }),
+    create: (model, data) => callHostApi('models.create', { model, data }),
+    update: (model, id, data) => callHostApi('models.update', { model, id, data }),
+    delete: (model, id) => callHostApi('models.delete', { model, id }),
+  }),
   storage: Object.freeze({
     get: (key) => callHostApi('storage.get', { key }),
     set: (key, value) => callHostApi('storage.set', { key, value }),

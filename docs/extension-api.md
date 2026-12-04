@@ -47,6 +47,7 @@ my-plugin/
 | `options:own` | `ctx.options.get/set` in the plugin's own namespace |
 | `options:read:<key>` | `ctx.options.readCore(key)` for one core setting |
 | `storage` | `ctx.storage.get/set` key-value store |
+| `models:own` | its own database tables from `plugin.json` `models` (§1.10) and `ctx.models` |
 | `rest:register` | `ctx.createRouter()` + `ctx.mountApiRouter()` |
 | `http:fetch:<host>` | `ctx.http.fetch(url)` to exactly that host (HTTPS only; private/loopback IPs blocked; no cross-host redirects) |
 | `admin:page` | Add an admin page |
@@ -85,6 +86,7 @@ module.exports = {
 | `options.get(key)`, `options.set(key, value)` | Promise | `options:own` |
 | `options.readCore(key)` | Promise | `options:read:<key>` |
 | `storage.get(key)`, `storage.set(key, value)` | Promise | `storage` |
+| `models.list(model, { page, limit, search, sort, where })`, `models.get(model, id)`, `models.create(model, data)`, `models.update(model, id, data)`, `models.delete(model, id)` | Promise | `models:own` |
 | `http.fetch(url)` | Promise `{ status, body }` | `http:fetch:<host>` |
 | `site.render(slot, fn)` | — | `site:render` |
 | `routes.action(name, fn)` | — | `routes:action` |
@@ -212,6 +214,27 @@ Plugins add sidebar sections and admin screens by **describing** them; Mayo rend
 - **Data:** `source` and `path` must be `rest:/…` on the plugin's own API (`/api/v1/<slug>/…`); other hosts, other APIs, query strings and `..` are rejected at upload. **Protect those routes with `auth`** (§1.4): hiding a menu item is not access control.
 - **Components:** `markdown` (headings, lists, **bold**, `code`, http(s) links; no HTML), `notice` (`info|success|warning|error`), `stats` (GET returns `[{ label, value }]` or `{ items }`), `table` (GET returns an array or `{ items }`; `columns` may use dot paths; `rowActions` call `path` with `:id` replaced by the row's `rowKey`, default `id`; POST/PUT/PATCH send `{ id }`), `form` (fields `text|textarea|number|boolean|select|email|url|date`; optional `source` GET supplies starting values; submits JSON to `submit.path`). After a form or row action succeeds, the page's data reloads. Error bodies `{ "error": "message" }` are shown to the user.
 - Pages open at `/admin/p/<slug>/<page>`.
+
+### 1.10 Plugin models (`models` in `plugin.json`, permission `models:own`)
+
+A plugin declares its own tables in the Model Builder format (same field types, validation and relations as Admin → Models). The `slug` is a short name; the real model is `<plugin>_<name>` with dashes turned into underscores (`help-desk` + `ticket` → table `m_help_desk_ticket`), at most 24 characters.
+
+```json
+"permissions": ["rest:register", "models:own"],
+"models": [
+  { "slug": "customer", "label": "Customers", "fields": [ { "name": "name", "label": "Name", "type": "text", "required": true } ] },
+  { "slug": "ticket", "label": "Tickets", "fields": [
+    { "name": "subject", "label": "Subject", "type": "text", "required": true },
+    { "name": "priority", "label": "Priority", "type": "select", "options": ["low", "high"] },
+    { "name": "customer", "label": "Customer", "type": "belongsTo", "target": "customer" } ] }
+]
+```
+
+- **Checked at upload:** valid Model Builder definitions, `models:own` requested, relations only to the plugin's own models (by short name), at most 20 models.
+- **Created at activation** (when the admin approves), through Model Builder: same DDL, audit log and `model:<slug>:*` permissions. They are **plugin-owned**: Admin → Models and the `models/` folder cannot change them.
+- **Upgrades:** a new version that adds models or fields applies on activation. Removing or renaming a field or model can delete records, so activation answers `409 DATA_CHANGE_CONFIRMATION` with the impact; the admin confirms (`confirmDataChanges: true`, Admin → Plugins asks) and a full backup is taken first.
+- **Deactivating keeps** the tables and records. Uninstall does not delete them yet.
+- **In code:** `await ctx.models.create('ticket', { subject: 'Hi' })`, `ctx.models.list('ticket', { where: { priority: 'high' }, sort: '-created_at', limit: 20 })` → `{ items, total, page, limit }`. Only the plugin's own models; validation errors name the fields. Protect routes that expose records with `auth` (§1.4).
 
 ---
 

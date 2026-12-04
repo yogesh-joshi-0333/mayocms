@@ -16,6 +16,7 @@ import { execGet, execRun } from '../db/async-adapter.js';
 import { plugins, siteSettings } from '../db/schema.js';
 import { requireAuth, requirePermission } from '../middleware/auth.js';
 import { visiblePluginAdmin } from '../services/plugins/plugin-admin-pages.js';
+import { PluginModelError, pluginModelInputs, syncPluginModels } from '../services/plugins/plugin-models.js';
 import {
   activatePluginRuntime,
   deactivatePluginRuntime,
@@ -52,6 +53,14 @@ function getDbPath(): string {
 }
 
 function handlePluginError(err: unknown, res: Response, next: NextFunction): void {
+  if (err instanceof PluginModelError) {
+    res.status(err.httpStatus).json({
+      success: false,
+      error: { code: err.code, message: err.message, httpStatus: err.httpStatus, details: err.details },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+    return;
+  }
   if (err instanceof PluginError || err instanceof ZipSecurityError) {
     res.status(err.httpStatus).json({
       success: false,
@@ -480,6 +489,13 @@ export function pluginsRouter(): Router {
               meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
             });
             return;
+          }
+          // The plugin's own tables (plugin.json "models"), created or upgraded at consent time.
+          // Changes that can delete records need confirmDataChanges (a backup is taken first).
+          if (target.manifest.models?.length && granted.map(String).includes('models:own')) {
+            await syncPluginModels(getDatabase(getDbPath()), slug, pluginModelInputs(slug, target.manifest.models), {
+              confirm: req.body?.confirmDataChanges === true,
+            });
           }
           await activatePluginRuntime(
             db,

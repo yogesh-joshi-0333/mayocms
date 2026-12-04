@@ -40,11 +40,23 @@ export type MayoPermission =
   | 'options:own'
   | `options:read:${string}`
   | 'storage'
+  | 'models:own'
   | 'rest:register'
   | `http:fetch:${string}`
   | 'admin:page'
   | 'site:render'
   | 'routes:action';
+
+export type MayoModelRecord = Record<string, unknown> & { id: string; created_at: string; updated_at: string };
+
+/** `where`: `{ field: value }` (equals) or `{ 'field.op': value }`, op: eq ne gt gte lt lte like. `sort`: `field` or `-field`. */
+export interface MayoModelQuery {
+  page?: number;
+  limit?: number;
+  search?: string;
+  sort?: string;
+  where?: Record<string, string | number | boolean>;
+}
 
 /** Public-site places a plugin can render into with `ctx.site.render` (see docs/extension-api.md §1.7). */
 export type MayoSiteSlot = 'head' | 'body:start' | 'body:end' | 'post:after-content';
@@ -82,6 +94,8 @@ export interface MayoPluginManifest {
   provides?: { actions?: MayoProvidedHook[]; filters?: MayoProvidedHook[] };
   /** Admin menus and pages that Mayo renders from this description (see extension-api.md §1.9). */
   admin?: MayoPluginAdmin;
+  /** The plugin's own tables in the Model Builder format; slugs are short names (table `<plugin>_<name>`). Needs `models:own`. */
+  models?: Array<Record<string, unknown>>;
 }
 
 /** 'user' (any signed-in user) or a permission such as 'settings:manage'. */
@@ -255,6 +269,14 @@ export interface MayoPluginContext {
     set(key: string, value: unknown): Promise<void>;
     /** Needs `options:read:<key>`. */
     readCore(key: string): Promise<unknown>;
+  };
+  /** The plugin's own models (plugin.json "models"), by short name. Needs `models:own`. */
+  models: {
+    list(model: string, query?: MayoModelQuery): Promise<{ items: MayoModelRecord[]; total: number; page: number; limit: number }>;
+    get(model: string, idOrSlug: string): Promise<MayoModelRecord | null>;
+    create(model: string, data: Record<string, unknown>): Promise<MayoModelRecord>;
+    update(model: string, id: string, data: Record<string, unknown>): Promise<MayoModelRecord | null>;
+    delete(model: string, id: string): Promise<boolean>;
   };
   storage: {
     /** Needs `storage`. */

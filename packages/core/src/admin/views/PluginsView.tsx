@@ -1,3 +1,4 @@
+import { confirmDialog } from '../components/Dialog';
 import { brandStyle } from '../ui';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Loader2, Plug, Power, Settings, ShieldAlert, ShieldCheck, Trash2, Upload, Download, X } from 'lucide-react';
@@ -74,7 +75,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
     void loadPlugins();
   }, [loadPlugins]);
 
-  const handleToggle = async (plugin: PluginItem, approvedPermissions?: string[]) => {
+  const handleToggle = async (plugin: PluginItem, approvedPermissions?: string[], confirmDataChanges = false) => {
     if (!plugin.isActive && !plugin.isBuiltin && approvedPermissions === undefined) {
       setConsentPlugin(plugin);
       return;
@@ -85,10 +86,22 @@ export function PluginsView({ settings }: PluginsViewProps) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         grantedPermissions: approvedPermissions ?? plugin.permissions ?? [],
+        ...(confirmDataChanges ? { confirmDataChanges: true } : {}),
       }),
     });
     if (!res.ok) {
-      const json = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+      const json = (await res.json().catch(() => ({}))) as { error?: { code?: string; message?: string; details?: { pending?: string[] } } };
+      // The new version changes its own tables in ways that can delete records: ask, then retry.
+      if (json.error?.code === 'DATA_CHANGE_CONFIRMATION' && !confirmDataChanges) {
+        const ok = await confirmDialog({
+          title: 'This update can delete data',
+          message: `${(json.error.details?.pending ?? []).join('\n')}\n\nA full backup is taken first. Apply these changes?`,
+          confirmText: 'Apply and activate',
+          danger: true,
+        });
+        if (ok) await handleToggle(plugin, approvedPermissions, true);
+        return;
+      }
       setError(json.error?.message ?? 'Failed to toggle plugin.');
       return;
     }

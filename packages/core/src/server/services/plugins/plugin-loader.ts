@@ -8,6 +8,9 @@
  */
 
 import { PluginAdminSchema } from './plugin-admin-pages.js';
+import { MAX_PLUGIN_MODELS, ownModelSlug, pluginModelInputs } from './plugin-models.js';
+import { getDatabase } from '../../db/client.js';
+import { createRecord, deleteRecord, getRecord, listRecords, updateRecord } from '../schema/model-service.js';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -116,6 +119,8 @@ export const PluginManifestSchema = z.object({
     .optional(),
   /** Admin menus and pages, rendered by Mayo from this description (no plugin code in the admin). */
   admin: PluginAdminSchema.optional(),
+  /** The plugin's own tables, in the Model Builder format (checked by pluginModelInputs; needs models:own). */
+  models: z.array(z.record(z.string(), z.unknown())).max(MAX_PLUGIN_MODELS).optional(),
 });
 
 const MAX_HOOK_PAYLOAD = 64 * 1024;
@@ -282,6 +287,17 @@ export async function installPluginFromZip(
       );
     }
 
+    if (parsed.data.models?.length) {
+      if (!(parsed.data.permissions ?? []).includes('models:own')) {
+        throw new PluginError('INVALID_PLUGIN_MANIFEST', 'Plugins with "models" must request the "models:own" permission.');
+      }
+      try {
+        pluginModelInputs(parsed.data.slug, parsed.data.models);
+      } catch (err) {
+        throw new PluginError('INVALID_PLUGIN_MANIFEST', err instanceof Error ? err.message : String(err));
+      }
+    }
+
     parsedManifest = parsed.data;
     return join(customDir, parsed.data.slug);
   });
@@ -430,6 +446,7 @@ export async function activatePluginRuntime(
       );
     }
     const grantedSet = new Set(grantedPermissions);
+    const declaredModels = grantedSet.has('models:own') ? pluginModelInputs(plugin.manifest.slug, plugin.manifest.models) : [];
     runningPermissionsBySlug.set(plugin.manifest.slug, [...grantedPermissions]);
     const requirePerm = (perm: string) => {
       if (!grantedSet.has(perm)) {
@@ -508,6 +525,43 @@ export async function activatePluginRuntime(
               .values({ key, value: String(args.value ?? ''), isPublic: false, updatedAt: nowIso })
               .onConflictDoUpdate({ target: siteSettings.key, set: { value: String(args.value ?? ''), updatedAt: nowIso } }));
             return true;
+          }
+          if (method.startsWith('models.')) {
+            // Only this plugin's own models (plugin.json "models"), by short name.
+            requirePerm('models:own');
+            const model = ownModelSlug(slug, declaredModels, args.model);
+            if (!model) throw new Error(`Unknown model "${String(args.model)}": declare it in plugin.json "models".`);
+            const conn = getDatabase();
+            const id = typeof args.id === 'string' && args.id.length <= 100 ? args.id : null;
+            if (method === 'models.list') {
+              const q = (args.query ?? {}) as Record<string, unknown>;
+              const filters: Record<string, string> = {};
+              if (q.where && typeof q.where === 'object') {
+                for (const [k, v] of Object.entries(q.where as Record<string, unknown>).slice(0, 20)) {
+                  if (['string', 'number', 'boolean'].includes(typeof v)) filters[k] = String(v);
+                }
+              }
+              return listRecords(conn, model, {
+                page: Number.isInteger(q.page) ? Number(q.page) : undefined,
+                limit: Number.isInteger(q.limit) ? Number(q.limit) : undefined,
+                search: typeof q.search === 'string' ? q.search.slice(0, 200) : undefined,
+                sort: typeof q.sort === 'string' ? q.sort.slice(0, 64) : undefined,
+                filters,
+              });
+            }
+            // Field problems travel in the message: only the message crosses into the sandbox.
+            const explain = (err: unknown): never => {
+              const issues = Array.isArray((err as { details?: unknown }).details)
+                ? ((err as { details: Array<{ path?: string; message?: string }> }).details).map((d) => `${d.path ?? ''}: ${d.message ?? ''}`).join('; ')
+                : '';
+              throw new Error(`${err instanceof Error ? err.message : String(err)}${issues ? ` ${issues}` : ''}`);
+            };
+            if (method === 'models.create') return createRecord(conn, model, args.data, { canPublish: true }).catch(explain);
+            if (!id) throw new Error('A record id is required.');
+            if (method === 'models.get') return getRecord(conn, model, id);
+            if (method === 'models.update') return updateRecord(conn, model, id, args.data, { canPublish: true }).catch(explain);
+            if (method === 'models.delete') return deleteRecord(conn, model, id);
+            throw new Error(`Unknown method ${method}`);
           }
           if (method === 'options.readCore') {
             const key = String(args.key ?? '');
