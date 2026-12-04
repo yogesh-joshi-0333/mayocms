@@ -281,6 +281,17 @@ ctx.shortcodes.add('pricing', ({ attrs, post }) => `<p>Plan ${attrs.plan}</p>`);
 - Output is **always sanitised** with the plugin allowlist (no scripts, styles, event handlers or `javascript:` URLs). At most 20 shortcodes per post; each call has the usual 1 s limit, and a failing plugin renders nothing.
 - Names are `[a-z][a-z0-9_-]{0,31}` and unique across plugins: activating a second plugin with the same name fails. Unknown shortcodes and shortcodes inside other text stay as plain text.
 
+**Post editor blocks (`blocks` in `plugin.json`).** A block is a settings form for one of your shortcodes. Editors click **Plugin block** in the post editor, pick it, fill the form in Mayo's own dialog, and Mayo inserts the shortcode as its own paragraph; it renders exactly like the shortcode.
+
+```json
+"blocks": [ { "name": "pricing-box", "label": "Pricing box", "description": "A price card for one plan.", "shortcode": "pricing",
+  "fields": [ { "key": "plan", "label": "Plan", "type": "select", "options": ["Starter", "Pro"], "required": true },
+              { "key": "price", "label": "Price", "default": "$29" },
+              { "key": "featured", "label": "Highlight it", "type": "boolean" } ] } ]
+```
+
+Field types: `text` (default), `number`, `select`, `boolean` (Yes adds a bare `featured`, read as `"true"`). Up to 20 blocks and 20 fields each. A block is offered only while its plugin is active and has registered that shortcode (`GET /api/v1/plugins/blocks`). Blocks are listed on the approval screen.
+
 ---
 
 ## 2. Themes

@@ -10,6 +10,7 @@
  * Names are unique across plugins: the first active plugin owns a name until it is deactivated.
  */
 
+import { z } from 'zod';
 import { pluginEngine } from './plugin-engine.js';
 import { sanitizePluginHtml } from '../content/html-sanitizer.js';
 
@@ -120,4 +121,45 @@ export async function expandShortcodes<T>(blocks: T[], post?: ShortcodePost | nu
     changed = true;
   }
   return changed ? out : blocks;
+}
+
+/**
+ * Plugin blocks (plugin.json "blocks"): an editor-friendly form for one of the plugin's shortcodes.
+ * The post editor shows the fields in Mayo's own dialog and inserts `[shortcode key="value" ...]`,
+ * so blocks render exactly like the shortcode (sanitised) and no plugin code runs in the admin.
+ */
+const BlockFieldSchema = z
+  .object({
+    key: z.string().regex(/^[a-z0-9_-]{1,32}$/),
+    label: z.string().trim().min(1).max(80),
+    type: z.enum(['text', 'number', 'select', 'boolean']).optional().default('text'),
+    options: z.array(z.string().max(100).regex(/^[^"\]]*$/)).max(50).optional(),
+    default: z.string().max(200).regex(/^[^"\]]*$/).optional(),
+    required: z.boolean().optional(),
+  })
+  .refine((f) => f.type !== 'select' || (f.options?.length ?? 0) > 0, 'Select fields need options.');
+
+export const PluginBlocksSchema = z
+  .array(
+    z.object({
+      name: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/),
+      label: z.string().trim().min(1).max(60),
+      description: z.string().trim().max(200).optional(),
+      shortcode: z.string().regex(SHORTCODE_NAME),
+      fields: z.array(BlockFieldSchema).max(20).optional().default([]),
+    })
+  )
+  .max(20)
+  .refine((b) => new Set(b.map((x) => x.name)).size === b.length, 'Block names must be unique.');
+export type PluginBlock = z.infer<typeof PluginBlocksSchema>[number];
+
+/** Blocks of active plugins whose shortcode that same plugin has registered (so they render). */
+export function availablePluginBlocks(plugins: Array<{ slug: string; name: string; blocks?: PluginBlock[] }>): Array<PluginBlock & { plugin: string; pluginName: string }> {
+  const out: Array<PluginBlock & { plugin: string; pluginName: string }> = [];
+  for (const p of plugins) {
+    for (const block of p.blocks ?? []) {
+      if (owners.get(block.shortcode) === p.slug) out.push({ ...block, plugin: p.slug, pluginName: p.name });
+    }
+  }
+  return out;
 }

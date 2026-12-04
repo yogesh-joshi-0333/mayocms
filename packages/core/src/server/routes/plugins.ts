@@ -17,6 +17,7 @@ import { plugins, siteSettings } from '../db/schema.js';
 import { requireAuth, requirePermission } from '../middleware/auth.js';
 import { visiblePluginAdmin } from '../services/plugins/plugin-admin-pages.js';
 import { describePluginDeclarations } from '../services/plugins/plugin-declarations.js';
+import { availablePluginBlocks } from '../services/plugins/shortcodes.js';
 import { PluginCapabilityError, removePluginCapabilities, syncPluginCapabilities } from '../services/plugins/plugin-capabilities.js';
 import { PluginRoleError, removePluginRoles, syncPluginRoles } from '../services/plugins/plugin-roles.js';
 import { deletePluginModels, ownedPluginModels, PluginModelError, pluginModelInputs, syncPluginModels } from '../services/plugins/plugin-models.js';
@@ -209,6 +210,18 @@ export function pluginsRouter(): Router {
       data: visiblePluginAdmin(active, { roleId: user.roleId, permissions: user.permissions }),
       meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
     });
+  });
+
+  /**
+   * GET /api/v1/plugins/blocks
+   * Post-editor blocks of active plugins (each inserts one of the plugin's shortcodes).
+   */
+  router.get('/blocks', requireAuth(), async (_req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const active = (await syncPluginsWithDatabase(db, getBaseDir()))
+      .filter((p) => p.isActive)
+      .map((p) => ({ slug: p.manifest.slug, name: p.manifest.name, blocks: p.manifest.blocks }));
+    res.status(200).json({ success: true, data: { items: availablePluginBlocks(active) }, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
   });
 
   router.get('/', requirePermission('plugins:manage'), async (_req: Request, res: Response) => {

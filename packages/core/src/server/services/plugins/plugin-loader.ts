@@ -10,7 +10,7 @@
 import { PluginAdminSchema } from './plugin-admin-pages.js';
 import { CapabilitiesSchema } from './plugin-capabilities.js';
 import { PluginRolesSchema, setUserPluginRole } from './plugin-roles.js';
-import { releasePluginShortcodes } from './shortcodes.js';
+import { PluginBlocksSchema, releasePluginShortcodes } from './shortcodes.js';
 import { MAX_PLUGIN_MODELS, ownModelSlug, pluginModelInputs } from './plugin-models.js';
 import { getDatabase } from '../../db/client.js';
 import { createRecord, deleteRecord, getRecord, listRecords, updateRecord } from '../schema/model-service.js';
@@ -128,6 +128,8 @@ export const PluginManifestSchema = z.object({
   capabilities: CapabilitiesSchema.optional(),
   /** Roles like "customer" or "student" (id `<slug>-<name>`), limited to subscriber + own capabilities. */
   roles: PluginRolesSchema.optional(),
+  /** Post-editor blocks: a settings form that inserts one of this plugin's shortcodes. */
+  blocks: PluginBlocksSchema.optional(),
 });
 
 const MAX_HOOK_PAYLOAD = 64 * 1024;

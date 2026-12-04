@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { formDialog, promptDialog } from '../components/Dialog';
 import { useEditor, useEditorState, EditorContent } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
@@ -29,7 +29,9 @@ import {
   Quote,
   Images,
   ClipboardList,
+  Plug,
 } from 'lucide-react';
+import { buildShortcode, type PluginBlockItem } from './plugin-blocks';
 import {
   ButtonBlock,
   CalloutBlock,
@@ -53,6 +55,20 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
   const [slashOpen, setSlashOpen] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
   const tableToolsRef = useRef<HTMLDivElement>(null);
+  // Blocks from active plugins (each inserts one of the plugin's shortcodes).
+  const [pluginBlocks, setPluginBlocks] = useState<PluginBlockItem[]>([]);
+  useEffect(() => {
+    let alive = true;
+    fetch('/api/v1/plugins/blocks')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json: { data?: { items?: PluginBlockItem[] } } | null) => {
+        if (alive && Array.isArray(json?.data?.items)) setPluginBlocks(json.data.items);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const slashItems = [
     { id: 'heading', label: 'Heading' },
@@ -181,6 +197,48 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
     { label: 'Toggle header row', icon: PanelTop, run: () => editor.chain().focus().toggleHeaderRow().run() },
     { label: 'Delete table', icon: Grid2x2X, run: () => editor.chain().focus().deleteTable().run() },
   ];
+
+  const handleInsertPluginBlock = async () => {
+    let block = pluginBlocks[0];
+    if (pluginBlocks.length > 1) {
+      const pick = await formDialog({
+        title: 'Insert plugin block',
+        fields: [{ name: 'block', label: 'Block', options: pluginBlocks.map((b, i) => ({ value: String(i), label: `${b.label} (${b.pluginName})` })) }],
+        confirmText: 'Next',
+      });
+      if (!pick) return;
+      block = pluginBlocks[Number(pick.block)];
+    }
+    if (!block) return;
+    let values: Record<string, string> = {};
+    if (block.fields.length > 0) {
+      const answer = await formDialog({
+        title: block.label,
+        message: block.description,
+        fields: block.fields.map((f) => ({
+          name: f.key,
+          label: f.label,
+          defaultValue: f.type === 'boolean' ? (f.default === 'true' ? 'true' : 'false') : f.default,
+          required: f.required,
+          options:
+            f.type === 'select'
+              ? (f.options ?? []).map((o) => ({ value: o, label: o }))
+              : f.type === 'boolean'
+                ? [{ value: 'false', label: 'No' }, { value: 'true', label: 'Yes' }]
+                : undefined,
+        })),
+        confirmText: 'Insert',
+      });
+      if (!answer) return;
+      values = answer;
+    }
+    // Its own paragraph: that is what the server expands into the plugin's (sanitised) HTML.
+    editor
+      .chain()
+      .focus()
+      .insertContent({ type: 'paragraph', content: [{ type: 'text', text: buildShortcode(block.shortcode, block.fields, values) }] })
+      .run();
+  };
 
   const handleInsertColumns = async () => {
     const answer = await formDialog({
@@ -443,6 +501,16 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
         >
           <TableIcon className="w-3.5 h-3.5" /> Table
         </button>
+        {pluginBlocks.length > 0 && (
+          <button
+            type="button"
+            onClick={() => void handleInsertPluginBlock()}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-slate-300 hover:text-slate-50 hover:bg-slate-800"
+            title="Insert a block from an active plugin"
+          >
+            <Plug className="w-3.5 h-3.5" /> Plugin block
+          </button>
+        )}
       </div>
 
       {inTable && (

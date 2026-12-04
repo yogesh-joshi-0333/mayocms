@@ -10,7 +10,7 @@ import { pluginModelSlug } from './plugin-models.js';
 import { pluginRoleId } from './plugin-roles.js';
 
 export interface PluginDeclaration {
-  kind: 'admin' | 'models' | 'capabilities' | 'roles' | 'hooks';
+  kind: 'admin' | 'models' | 'capabilities' | 'roles' | 'blocks' | 'hooks';
   title: string;
   items: string[];
 }
@@ -61,6 +61,15 @@ export function describePluginDeclarations(manifest: PluginManifest): PluginDecl
       kind: 'roles',
       title: 'User roles it adds',
       items: roles.map((r) => `${r.label} (${pluginRoleId(slug, r.name)}): ${r.capabilities.join(', ') || 'no permissions'}`),
+    });
+  }
+
+  const blocks = manifest.blocks ?? [];
+  if (blocks.length > 0) {
+    out.push({
+      kind: 'blocks',
+      title: 'Post editor blocks',
+      items: blocks.map((b) => `${b.label}: inserts [${b.shortcode}]${b.fields.length ? ` with ${b.fields.map((f) => f.label).join(', ')}` : ''}`),
     });
   }
 
