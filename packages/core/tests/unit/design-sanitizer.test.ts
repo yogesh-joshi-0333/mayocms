@@ -152,7 +152,8 @@ describe('design CSS can never close its <style> element', () => {
     '.a{color:red}</sty<!--le><script>alert(1)</script>',
   ])('%s', (css) => {
     const out = renderDesignBlock({ id: 'x', html: '', css });
-    const style = out.slice(out.indexOf('<style>') + 7, out.indexOf('</style>'));
+    // A rule that cannot be made safe is dropped, so there may be no <style> at all.
+    const style = out.includes('<style>') ? out.slice(out.indexOf('<style>') + 7, out.indexOf('</style>')) : '';
     expect(style).not.toContain('<');
     expect(out.match(/<\/style>/g)?.length ?? 0).toBeLessThanOrEqual(1);
     expect(out).not.toContain('<img');
