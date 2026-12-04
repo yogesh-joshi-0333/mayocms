@@ -233,7 +233,7 @@ A plugin declares its own tables in the Model Builder format (same field types, 
 - **Checked at upload:** valid Model Builder definitions, `models:own` requested, relations only to the plugin's own models (by short name), at most 20 models.
 - **Created at activation** (when the admin approves), through Model Builder: same DDL, audit log and `model:<slug>:*` permissions. They are **plugin-owned**: Admin → Models and the `models/` folder cannot change them.
 - **Upgrades:** a new version that adds models or fields applies on activation. Removing or renaming a field or model can delete records, so activation answers `409 DATA_CHANGE_CONFIRMATION` with the impact; the admin confirms (`confirmDataChanges: true`, Admin → Plugins asks) and a full backup is taken first.
-- **Deactivating keeps** the tables and records. Uninstall does not delete them yet.
+- **Deactivating keeps** the tables and records. **Uninstalling** (Admin → Plugins → delete) asks: keep the data (default; reinstalling the plugin finds the records again) or delete it too (`DELETE /api/v1/plugins/<slug>?deleteData=true`, a full backup is taken first).
 - **In code:** `await ctx.models.create('ticket', { subject: 'Hi' })`, `ctx.models.list('ticket', { where: { priority: 'high' }, sort: '-created_at', limit: 20 })` → `{ items, total, page, limit }`. Only the plugin's own models; validation errors name the fields. Protect routes that expose records with `auth` (§1.4).
 
 ---

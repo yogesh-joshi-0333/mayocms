@@ -16,7 +16,7 @@ import { execGet, execRun } from '../db/async-adapter.js';
 import { plugins, siteSettings } from '../db/schema.js';
 import { requireAuth, requirePermission } from '../middleware/auth.js';
 import { visiblePluginAdmin } from '../services/plugins/plugin-admin-pages.js';
-import { PluginModelError, pluginModelInputs, syncPluginModels } from '../services/plugins/plugin-models.js';
+import { deletePluginModels, ownedPluginModels, PluginModelError, pluginModelInputs, syncPluginModels } from '../services/plugins/plugin-models.js';
 import {
   activatePluginRuntime,
   deactivatePluginRuntime,
@@ -202,7 +202,10 @@ export function pluginsRouter(): Router {
 
   router.get('/', requirePermission('plugins:manage'), async (_req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    const items = (await syncPluginsWithDatabase(db, getBaseDir())).map((p) => ({
+    const discovered = await syncPluginsWithDatabase(db, getBaseDir());
+    const conn = getDatabase(getDbPath());
+    const owned = new Map(await Promise.all(discovered.map(async (p) => [p.manifest.slug, await ownedPluginModels(conn, p.manifest.slug)] as const)));
+    const items = discovered.map((p) => ({
       slug: p.manifest.slug,
       name: p.manifest.name,
       version: p.manifest.version,
@@ -219,6 +222,7 @@ export function pluginsRouter(): Router {
       security: p.security,
       adminPath: p.manifest.adminPath ?? null,
       settings: p.manifest.settings ?? [],
+      dataModels: owned.get(p.manifest.slug) ?? [],
       failureCount: getPluginFailureCount(p.manifest.slug),
     }));
 
@@ -547,10 +551,13 @@ export function pluginsRouter(): Router {
         await deactivatePluginRuntime(slug, (prefix) => {
           mountedPluginRouters.delete(prefix);
         });
+        // ?deleteData=true also drops the plugin's own tables (a backup is taken first); by default
+        // they are kept, so reinstalling the plugin finds its records again.
+        const deletedModels = req.query.deleteData === 'true' ? await deletePluginModels(getDatabase(getDbPath()), slug) : [];
         await deleteCustomPlugin(db, slug, getBaseDir());
         res.status(200).json({
           success: true,
-          data: { deletedSlug: slug },
+          data: { deletedSlug: slug, deletedModels },
           meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
         });
       } catch (err) {

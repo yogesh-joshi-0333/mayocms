@@ -190,3 +190,31 @@ export function ownModelSlug(pluginSlug: string, declared: ModelInput[], name: u
   const slug = pluginModelSlug(pluginSlug, name);
   return declared.some((m) => m.slug === slug) ? slug : null;
 }
+
+/** Slugs of the models this plugin owns in the database (also after its files are gone). */
+export async function ownedPluginModels(conn: DatabaseConnection, pluginSlug: string): Promise<string[]> {
+  const owner = pluginOwner(pluginSlug);
+  return (await listModels(conn)).filter((m) => m.file === owner).map((m) => m.slug);
+}
+
+/**
+ * Deletes every model (table and records) the plugin owns, for "delete the plugin and its data".
+ * Each deletion takes a full backup first (Model Builder's confirmed-change path). Models that are
+ * relation targets of other owned models are deleted after them.
+ */
+export async function deletePluginModels(conn: DatabaseConnection, pluginSlug: string): Promise<string[]> {
+  const owner = pluginOwner(pluginSlug);
+  const deleted: string[] = [];
+  for (;;) {
+    const owned = (await listModels(conn)).filter((m) => m.file === owner);
+    if (owned.length === 0) return deleted;
+    const targets = new Set(owned.flatMap((m) => m.fields.filter((f) => f.target && f.target !== m.slug).map((f) => f.target!)));
+    const next = owned.find((m) => !targets.has(m.slug)) ?? owned[0]!;
+    try {
+      await deleteModel(conn, next.slug, { confirm: true, actor: owner, file: owner });
+    } catch (err) {
+      throw new PluginModelError('PLUGIN_MODELS_FAILED', `Could not delete model "${next.slug}": ${err instanceof Error ? err.message : String(err)}`, 409);
+    }
+    deleted.push(next.slug);
+  }
+}

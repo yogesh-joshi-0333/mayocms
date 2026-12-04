@@ -31,6 +31,8 @@ interface PluginItem {
   permissionDescriptions?: Array<{ permission: string; description: string }>;
   security?: SecurityReport;
   settings?: PluginSettingField[];
+  /** Database models this plugin owns (plugin.json "models"). */
+  dataModels?: string[];
   failureCount?: number;
 }
 
@@ -135,11 +137,33 @@ export function PluginsView({ settings }: PluginsViewProps) {
     }
   };
 
-  const handleDelete = async (slug: string) => {
-    const res = await fetch(`/api/v1/plugins/${slug}`, { method: 'DELETE' });
-    if (res.ok) {
-      await loadPlugins();
+  const handleDelete = async (plugin: PluginItem) => {
+    const ok = await confirmDialog({
+      title: `Delete ${plugin.name}?`,
+      message: 'The plugin files are removed. You can upload it again later.',
+      confirmText: 'Delete plugin',
+      danger: true,
+    });
+    if (!ok) return;
+    const models = plugin.dataModels ?? [];
+    // Its own tables are kept unless the admin explicitly chooses to delete them too.
+    const deleteData =
+      models.length > 0 &&
+      (await confirmDialog({
+        title: 'Also delete its data?',
+        message: `${plugin.name} stores records in: ${models.join(', ')}. Keep them to find them again if you reinstall, or delete them for good (a full backup is taken first).`,
+        confirmText: 'Delete data too',
+        cancelText: 'Keep data',
+        danger: true,
+      }));
+    setError(null);
+    const res = await fetch(`/api/v1/plugins/${plugin.slug}${deleteData ? '?deleteData=true' : ''}`, { method: 'DELETE' });
+    if (!res.ok) {
+      const json = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+      setError(json.error?.message ?? 'Failed to delete plugin.');
+      return;
     }
+    await loadPlugins();
   };
 
   const openSettings = async (plugin: PluginItem) => {
@@ -312,7 +336,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
                 {!plugin.isBuiltin && (
                   <button
                     type="button"
-                    onClick={() => void handleDelete(plugin.slug)}
+                    onClick={() => void handleDelete(plugin)}
                     className="p-2 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10"
                     aria-label={`Delete ${plugin.name}`}
                   >

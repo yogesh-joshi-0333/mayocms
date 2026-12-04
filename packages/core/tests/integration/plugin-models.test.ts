@@ -122,4 +122,18 @@ describe('plugin models', () => {
     expect(list.items).toHaveLength(1);
     expect(list.items[0]).not.toHaveProperty('note');
   });
+
+  it('uninstall keeps the data unless deleteData=true; reinstalling finds the records again', async () => {
+    const models = async () => ((await (await send('GET', '/api/v1/schema/models')).json()) as { data: { items: Array<{ slug: string }> } }).data.items.map((m) => m.slug).sort();
+    expect((await send('DELETE', '/api/v1/plugins/help-desk')).status).toBe(200);
+    expect(await models()).toEqual(['help_desk_customer', 'help_desk_ticket']);
+    expect((await install({ ...V1, version: '2.0.0', models: [V1.models[0], { ...V1.models[1]!, fields: V1.models[1]!.fields.filter((f) => f.name !== 'note') }] })).status).toBe(201);
+    expect((await activate()).status).toBe(200);
+    const list = (await (await send('GET', '/api/v1/help-desk/tickets')).json()) as { total: number };
+    expect(list.total).toBe(1);
+    const del = await send('DELETE', '/api/v1/plugins/help-desk?deleteData=true');
+    expect(del.status).toBe(200);
+    expect(((await del.json()) as { data: { deletedModels: string[] } }).data.deletedModels).toEqual(['help_desk_ticket', 'help_desk_customer']);
+    expect(await models()).toEqual([]);
+  });
 });
