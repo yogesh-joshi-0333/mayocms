@@ -1,0 +1,186 @@
+/**
+ * @module services/plugins/plugin-admin-pages.ts
+ * @description Declarative admin menus and pages for plugins (Plugin Platform v2, P1-3).
+ *
+ * Plugin code never runs in the admin browser: a plugin describes its pages in plugin.json and the
+ * admin renders them with Mayo's own components. Data comes only from the plugin's own REST routes
+ * (`rest:/path` → `/api/v1/<slug>/path`), which enforce their own `auth` option on the server.
+ */
+
+import { z } from 'zod';
+
+/** Who may see a menu item or page: 'user' (any signed-in user) or one permission name. */
+const CAPABILITY = /^(?:user|[a-z0-9_-]+(?::[a-z0-9_./-]+)+)$/i;
+const Capability = z.string().regex(CAPABILITY, 'Use "user" or a permission such as "settings:manage".').max(100);
+
+/** A path on the plugin's own API. `:id` is allowed (filled from the row in table actions). */
+const REST_PATH = /^rest:\/(?:(?:[A-Za-z0-9_.-]+|:id)(?:\/(?:[A-Za-z0-9_.-]+|:id))*\/?)?$/;
+const RestPath = z
+  .string()
+  .max(200)
+  .regex(REST_PATH, 'Use "rest:/path" on the plugin\'s own API.')
+  .refine((p) => !p.split('/').some((seg) => seg === '.' || seg === '..'), 'Dot segments are not allowed.');
+
+const Id = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/);
+const Label = z.string().min(1).max(80);
+const Text = z.string().max(5000);
+const Key = z.string().regex(/^[A-Za-z_][A-Za-z0-9_.]{0,63}$/);
+
+const MarkdownComponent = z.object({ type: z.literal('markdown'), text: Text });
+const NoticeComponent = z.object({
+  type: z.literal('notice'),
+  tone: z.enum(['info', 'success', 'warning', 'error']).optional().default('info'),
+  text: z.string().min(1).max(1000),
+});
+const StatsComponent = z.object({ type: z.literal('stats'), title: Label.optional(), source: RestPath });
+
+const TableColumn = z.union([Key, z.object({ key: Key, label: Label })]);
+const RowAction = z.object({
+  label: Label,
+  method: z.enum(['post', 'put', 'patch', 'delete']),
+  path: RestPath,
+  /** Ask before running (Mayo's own dialog). */
+  confirm: z.string().max(300).optional(),
+  tone: z.enum(['default', 'danger']).optional().default('default'),
+});
+const TableComponent = z.object({
+  type: z.literal('table'),
+  title: Label.optional(),
+  source: RestPath,
+  columns: z.array(TableColumn).min(1).max(12),
+  /** Row field used for `:id` in row action paths. */
+  rowKey: Key.optional().default('id'),
+  rowActions: z.array(RowAction).max(6).optional().default([]),
+  emptyText: z.string().max(200).optional(),
+});
+
+const FormField = z
+  .object({
+    key: Key,
+    label: Label,
+    type: z.enum(['text', 'textarea', 'number', 'boolean', 'select', 'email', 'url', 'date']),
+    options: z.array(z.string().max(100)).max(100).optional(),
+    required: z.boolean().optional(),
+    help: z.string().max(300).optional(),
+  })
+  .refine((f) => f.type !== 'select' || (f.options?.length ?? 0) > 0, 'Select fields need options.');
+const FormComponent = z.object({
+  type: z.literal('form'),
+  title: Label.optional(),
+  /** Optional GET that returns the starting values (an object). */
+  source: RestPath.optional(),
+  fields: z.array(FormField).min(1).max(50),
+  submit: z.object({
+    label: Label.optional().default('Save'),
+    method: z.enum(['post', 'put', 'patch']).optional().default('post'),
+    path: RestPath,
+  }),
+});
+
+export const AdminComponentSchema = z.discriminatedUnion('type', [
+  MarkdownComponent,
+  NoticeComponent,
+  StatsComponent,
+  TableComponent,
+  FormComponent,
+]);
+
+const AdminPageSchema = z.object({
+  title: Label,
+  /** Defaults to the menu item's capability. */
+  capability: Capability.optional(),
+  components: z.array(AdminComponentSchema).min(1).max(20),
+});
+
+const MenuChildSchema = z.object({ id: Id, label: Label, page: Id, capability: Capability.optional() });
+const MenuItemSchema = z.object({
+  id: Id,
+  label: Label,
+  /** An icon name from Mayo's icon set (same as post types); unknown names get the default icon. */
+  icon: z.string().max(40).optional(),
+  /** Lower comes first among plugin menus. */
+  position: z.number().int().min(0).max(1000).optional().default(100),
+  /** Default 'settings:manage' (site managers). */
+  capability: Capability.optional().default('settings:manage'),
+  page: Id.optional(),
+  children: z.array(MenuChildSchema).max(20).optional().default([]),
+});
+
+export const PluginAdminSchema = z
+  .object({
+    menu: z.array(MenuItemSchema).max(5).optional().default([]),
+    pages: z.record(Id, AdminPageSchema).optional().default({}),
+  })
+  .superRefine((admin, ctx) => {
+    const pageIds = new Set(Object.keys(admin.pages));
+    if (pageIds.size > 30) ctx.addIssue({ code: 'custom', path: ['pages'], message: 'At most 30 pages.' });
+    for (const [i, item] of admin.menu.entries()) {
+      if (!item.page && item.children.length === 0) {
+        ctx.addIssue({ code: 'custom', path: ['menu', i], message: 'A menu item needs a page or children.' });
+      }
+      for (const ref of [item.page, ...item.children.map((c) => c.page)]) {
+        if (ref && !pageIds.has(ref)) {
+          ctx.addIssue({ code: 'custom', path: ['menu', i], message: `Unknown page "${ref}".` });
+        }
+      }
+    }
+  });
+
+export type PluginAdmin = z.infer<typeof PluginAdminSchema>;
+export type AdminComponent = z.infer<typeof AdminComponentSchema>;
+
+export interface AdminViewer {
+  roleId: string;
+  permissions: string[];
+}
+
+function allowed(viewer: AdminViewer, capability: string): boolean {
+  if (capability === 'user') return true;
+  return viewer.roleId === 'super-admin' || viewer.permissions.includes(capability);
+}
+
+export interface VisiblePluginMenu {
+  slug: string;
+  id: string;
+  label: string;
+  icon: string | null;
+  position: number;
+  items: Array<{ id: string; label: string; page: string }>;
+}
+
+export interface VisiblePluginAdmin {
+  menus: VisiblePluginMenu[];
+  /** Pages the viewer may open, keyed `<slug>/<pageId>`. */
+  pages: Record<string, { slug: string; id: string; title: string; components: AdminComponent[] }>;
+}
+
+/**
+ * Menus and pages of active plugins that this viewer may see. A page is visible only if its own
+ * capability (or the capability of the menu entry that links to it) allows the viewer.
+ */
+export function visiblePluginAdmin(
+  plugins: Array<{ slug: string; admin: PluginAdmin | undefined }>,
+  viewer: AdminViewer
+): VisiblePluginAdmin {
+  const out: VisiblePluginAdmin = { menus: [], pages: {} };
+  for (const { slug, admin } of plugins) {
+    if (!admin) continue;
+    for (const item of admin.menu) {
+      const entries = item.page ? [{ id: item.id, label: item.label, page: item.page, capability: item.capability }] : [];
+      for (const child of item.children) entries.push({ ...child, capability: child.capability ?? item.capability });
+      const items: VisiblePluginMenu['items'] = [];
+      for (const entry of entries) {
+        const page = admin.pages[entry.page];
+        if (!page) continue;
+        if (!allowed(viewer, entry.capability) || !allowed(viewer, page.capability ?? entry.capability)) continue;
+        items.push({ id: entry.id, label: entry.label, page: entry.page });
+        out.pages[`${slug}/${entry.page}`] = { slug, id: entry.page, title: page.title, components: page.components };
+      }
+      if (items.length > 0) {
+        out.menus.push({ slug, id: item.id, label: item.label, icon: item.icon ?? null, position: item.position, items });
+      }
+    }
+  }
+  out.menus.sort((a, b) => a.position - b.position || a.label.localeCompare(b.label));
+  return out;
+}

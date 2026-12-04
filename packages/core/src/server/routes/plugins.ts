@@ -14,7 +14,8 @@ import { eq } from 'drizzle-orm';
 import { getDatabase } from '../db/client.js';
 import { execGet, execRun } from '../db/async-adapter.js';
 import { plugins, siteSettings } from '../db/schema.js';
-import { requirePermission } from '../middleware/auth.js';
+import { requireAuth, requirePermission } from '../middleware/auth.js';
+import { visiblePluginAdmin } from '../services/plugins/plugin-admin-pages.js';
 import {
   activatePluginRuntime,
   deactivatePluginRuntime,
@@ -171,6 +172,23 @@ export function pluginsRouter(): Router {
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader('Content-Disposition', `attachment; filename="${slug}.zip"`);
     res.status(200).send(starterZip('plugin', slug));
+  });
+
+  /**
+   * GET /api/v1/plugins/admin-pages
+   * Menus and declarative pages of active plugins that the signed-in user may see.
+   */
+  router.get('/admin-pages', requireAuth(), async (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const user = req.userSession!.user;
+    const active = (await syncPluginsWithDatabase(db, getBaseDir()))
+      .filter((p) => p.isActive)
+      .map((p) => ({ slug: p.manifest.slug, admin: p.manifest.admin }));
+    res.status(200).json({
+      success: true,
+      data: visiblePluginAdmin(active, { roleId: user.roleId, permissions: user.permissions }),
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
   });
 
   router.get('/', requirePermission('plugins:manage'), async (_req: Request, res: Response) => {

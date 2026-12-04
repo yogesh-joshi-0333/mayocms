@@ -276,9 +276,9 @@ Each task: its own branch and PR, tests that fail without the change, docs updat
 
 | ID | Task | Done when |
 |---|---|---|
-| P1-1 | **Hooks v2:** priorities, `off`, plugin-defined namespaced actions/filters (`emit`, `apply`), `provides` declarations, typed payloads, filter time budget | Two test plugins talk through a custom hook; priorities ordered; a plugin cannot emit another plugin's hook |
+| P1-1 | **Hooks v2:** priorities, `off`, plugin-defined namespaced actions/filters (`emit`, `apply`), `provides` declarations, typed payloads, filter time budget | Two test plugins talk through a custom hook; priorities ordered; a plugin cannot emit another plugin's hook. **Done 2026-12-04** (typed payloads and filter time budget beyond the 1 s call limit still open) |
 | P1-2 | **Core hooks wave 1:** the ~80 hooks of Appendix A fired from core with typed payloads | Each hook has a test that a plugin receives it |
-| P1-3 | **Admin menus + declarative pages** (`table`, `form`, `stats`, `chart`, `detail`, `markdown`, `tabs`, `notice`) | A test plugin adds a menu with 3 sub-pages that list/create/edit its model and call its REST actions; no plugin code runs in the admin |
+| P1-3 | **Admin menus + declarative pages** (`table`, `form`, `stats`, `chart`, `detail`, `markdown`, `tabs`, `notice`) | A test plugin adds a menu with 3 sub-pages that list/create/edit its model and call its REST actions; no plugin code runs in the admin. **Partly done 2026-12-04:** menus + `markdown`, `notice`, `stats`, `table` (row actions), `form`; plugin REST routes got `auth` + `req.user`. Open: `chart`, `detail`, `tabs`, model-backed tables/forms (needs P1-5), pagination/search |
 | P1-4 | **Plugin post types, taxonomies, fields, meta boxes** | Plugin `course` type appears in admin, REST, WP API, theme API and visual editor; uninstall asks about content |
 | P1-5 | **Plugin models** (`models:own`, migrations on upgrade, safe changes) | Install → tables exist; upgrade adds a field; destructive change needs confirmation |
 | P1-6 | **Roles, capabilities, user meta** | Plugin role appears in the roles editor; `ctx.auth.can` works; meta namespaced |

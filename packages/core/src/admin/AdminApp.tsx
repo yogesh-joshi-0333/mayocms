@@ -5,6 +5,7 @@ import { LoginView } from './views/LoginView';
 import { ResetPasswordView } from './views/ResetPasswordView';
 import type { AdminUser, CustomPostType, SiteBrandingSettings } from './types';
 import type { AccessibleModel } from './views/model-types';
+import type { PluginAdminData } from './components/AdminLayout';
 import { setDialogAccent } from './components/Dialog';
 import { VisualDesignPage } from './views/VisualDesignPage';
 import { ThemeBuilderView } from './views/ThemeBuilderView';
@@ -33,6 +34,7 @@ const ModelRecordsView = lazy(() => import('./views/ModelRecordsView').then((m) 
 const AiProposalsView = lazy(() => import('./views/AiProposalsView').then((m) => ({ default: m.AiProposalsView })));
 const AiAssistantView = lazy(() => import('./views/AiAssistantView').then((m) => ({ default: m.AiAssistantView })));
 const AiSettingsView = lazy(() => import('./views/AiSettingsView').then((m) => ({ default: m.AiSettingsView })));
+const PluginPageView = lazy(() => import('./views/PluginPageView').then((m) => ({ default: m.PluginPageView })));
 const MarketplaceView = lazy(() => import('./views/MarketplaceView').then((m) => ({ default: m.MarketplaceView })));
 
 // Admin pages that work without signing in.
@@ -57,6 +59,7 @@ export function AdminApp() {
   setDialogAccent(settings.adminColor);
   const [postTypes, setPostTypes] = useState<CustomPostType[]>([]);
   const [models, setModels] = useState<AccessibleModel[]>([]);
+  const [pluginAdmin, setPluginAdmin] = useState<PluginAdminData>({ menus: [], pages: {} });
   const [booting, setBooting] = useState(true);
 
   const loadPostTypes = useCallback(async () => {
@@ -75,6 +78,12 @@ export function AdminApp() {
     if (modelsRes.ok) {
       const json = (await modelsRes.json()) as { success: boolean; data?: { items: AccessibleModel[] } };
       if (json.success && json.data) setModels(json.data.items);
+    }
+    // Admin menus and pages declared by active plugins (only those this user may open).
+    const pluginRes = await fetch('/api/v1/plugins/admin-pages');
+    if (pluginRes.ok) {
+      const json = (await pluginRes.json()) as { success: boolean; data?: PluginAdminData };
+      if (json.success && json.data) setPluginAdmin(json.data);
     }
   }, []);
 
@@ -197,6 +206,8 @@ export function AdminApp() {
   const editPostId = contentMatch?.[3];
   const dataMatch = currentPath.match(/^\/admin\/data\/([^/]+)(?:\/(new)|\/edit\/([^/]+))?$/);
   const activeModel = dataMatch ? models.find((m) => m.slug === dataMatch[1]) ?? null : null;
+  const pluginMatch = currentPath.match(/^\/admin\/p\/([a-z0-9-]+)\/([a-z0-9_-]+)$/);
+  const activePluginPage = pluginMatch ? pluginAdmin.pages[`${pluginMatch[1]}/${pluginMatch[2]}`] ?? null : null;
   const activePostType = contentSlug
     ? postTypes.find((t) => t.slug === contentSlug) ?? null
     : null;
@@ -207,6 +218,8 @@ export function AdminApp() {
       settings={settings}
       postTypes={postTypes}
       models={models}
+      pluginMenus={pluginAdmin.menus}
+      pageTitleOverride={activePluginPage?.title}
       currentPath={contentSlug ? `/admin/content/${contentSlug}` : activeModel ? `/admin/data/${activeModel.slug}` : currentPath}
       onNavigate={navigate}
       onLogout={handleLogout}
@@ -267,6 +280,8 @@ export function AdminApp() {
         />
       ) : currentPath === '/admin/models' ? (
         <ModelsView settings={settings} onModelsChanged={() => void loadPostTypes()} onOpenRecords={(slug) => navigate(`/admin/data/${slug}`)} />
+      ) : activePluginPage ? (
+        <PluginPageView key={`${activePluginPage.slug}/${activePluginPage.id}`} page={activePluginPage} settings={settings} />
       ) : activeModel && dataMatch ? (
         <ModelRecordsView
           key={activeModel.slug}

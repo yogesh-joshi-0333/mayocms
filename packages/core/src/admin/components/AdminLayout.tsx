@@ -39,12 +39,22 @@ import {
 import type { AdminUser, CustomPostType, SiteBrandingSettings } from '../types';
 import type { AccessibleModel } from '../views/model-types';
 
+/** Admin menus and pages from active plugins (GET /api/v1/plugins/admin-pages). */
+export interface PluginAdminData {
+  menus: Array<{ slug: string; id: string; label: string; icon: string | null; position: number; items: Array<{ id: string; label: string; page: string }> }>;
+  pages: Record<string, import('../views/PluginPageView').PluginPage>;
+}
+
 interface AdminLayoutProps {
   user: AdminUser;
   settings: SiteBrandingSettings;
   postTypes: CustomPostType[];
   /** Model Builder models the user can read. */
   models?: AccessibleModel[];
+  /** Sidebar sections added by plugins. */
+  pluginMenus?: PluginAdminData['menus'];
+  /** Top bar title for screens the layout does not know (plugin pages). */
+  pageTitleOverride?: string;
   currentPath: string;
   onNavigate: (path: string) => void;
   onLogout: () => Promise<void>;
@@ -121,6 +131,8 @@ export function AdminLayout({
   settings,
   postTypes,
   models = [],
+  pluginMenus = [],
+  pageTitleOverride,
   currentPath,
   onNavigate,
   onLogout,
@@ -153,9 +165,9 @@ export function AdminLayout({
   );
   const matchedPostType = postTypes.find((t) => `/admin/content/${t.slug}` === currentPath);
   const matchedModel = models.find((m) => `/admin/data/${m.slug}` === currentPath);
-  const pageTitle = matchedPostType
+  const pageTitle = pageTitleOverride ?? (matchedPostType
     ? matchedPostType.pluralName
-    : matchedModel?.label ?? BREADCRUMB_LABELS[currentPath] ?? 'Dashboard';
+    : matchedModel?.label ?? BREADCRUMB_LABELS[currentPath] ?? 'Dashboard');
 
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
@@ -268,6 +280,13 @@ export function AdminLayout({
               {models.map((m) => navButton(`/admin/data/${m.slug}`, m.label, Table2))}
             </div>
           )}
+
+          {pluginMenus.map((menu) => (
+            <div key={`${menu.slug}/${menu.id}`} className="space-y-1">
+              <p className={`px-3.5 text-sm text-slate-400 ${labelCls}`}>{menu.label}</p>
+              {menu.items.map((item) => navButton(`/admin/p/${menu.slug}/${item.page}`, item.label, postTypeIcon(menu.icon ?? undefined)))}
+            </div>
+          ))}
 
           {visibleSystemNav.length > 0 && (
             <div className="space-y-1">

@@ -7,6 +7,7 @@
  * Related: TASK-602, FR-PLUGIN-001
  */
 
+import { PluginAdminSchema } from './plugin-admin-pages.js';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -113,6 +114,8 @@ export const PluginManifestSchema = z.object({
       filters: z.array(ProvidedHookSchema).max(100).optional().default([]),
     })
     .optional(),
+  /** Admin menus and pages, rendered by Mayo from this description (no plugin code in the admin). */
+  admin: PluginAdminSchema.optional(),
 });
 
 const MAX_HOOK_PAYLOAD = 64 * 1024;

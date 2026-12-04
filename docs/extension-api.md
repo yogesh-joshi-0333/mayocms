@@ -181,6 +181,38 @@ ctx.routes.action('hello', async (request) => {
 - **Only listed when running:** Admin → Routes offers an action only while its plugin is active with the approved permission, and saving a route checks it.
 - **Custom code:** each route in Admin → Routes has a button that downloads a ready plugin skeleton (`GET /api/v1/routes/:id/plugin.zip`: `plugin.json` with only `routes:action`, `index.cjs` with one handler). Upload it in Admin → Plugins, approve, then pick `<slug>/handle` for the route. Mayo never runs code typed into the admin.
 
+### 1.9 Admin menus and pages (`admin` in `plugin.json`)
+
+Plugins add sidebar sections and admin screens by **describing** them; Mayo renders them with its own components. No plugin code or HTML runs in the admin. No extra permission is needed beyond `rest:register` for the routes the page calls.
+
+```json
+"admin": {
+  "menu": [
+    { "id": "support", "label": "Support", "icon": "users", "position": 20, "capability": "settings:manage",
+      "children": [
+        { "id": "tickets", "label": "Tickets", "page": "tickets" },
+        { "id": "help", "label": "Help", "page": "help", "capability": "user" }
+      ] }
+  ],
+  "pages": {
+    "tickets": { "title": "Tickets", "components": [
+      { "type": "stats", "source": "rest:/stats" },
+      { "type": "form", "title": "New ticket", "fields": [ { "key": "subject", "label": "Subject", "type": "text", "required": true } ],
+        "submit": { "label": "Create", "method": "post", "path": "rest:/tickets" } },
+      { "type": "table", "source": "rest:/tickets", "columns": ["id", "subject", { "key": "status", "label": "State" }],
+        "rowActions": [ { "label": "Delete", "method": "delete", "path": "rest:/tickets/:id", "confirm": "Delete it?", "tone": "danger" } ] }
+    ] },
+    "help": { "title": "Help", "capability": "user", "components": [ { "type": "markdown", "text": "# Help\n\nUse **Tickets** to…" } ] }
+  }
+}
+```
+
+- **Menu:** up to 5 top-level items per plugin, each a sidebar section with its children (or one `page`). `icon` uses the post type icon names (`users`, `shopping-bag`, `calendar`, …). Lower `position` comes first.
+- **Who sees it:** `capability` is `"user"` or one permission; default `"settings:manage"`. A child inherits its parent's; a page's own `capability` must also pass. Hidden pages are not sent to the browser at all (`GET /api/v1/plugins/admin-pages`).
+- **Data:** `source` and `path` must be `rest:/…` on the plugin's own API (`/api/v1/<slug>/…`); other hosts, other APIs, query strings and `..` are rejected at upload. **Protect those routes with `auth`** (§1.4): hiding a menu item is not access control.
+- **Components:** `markdown` (headings, lists, **bold**, `code`, http(s) links; no HTML), `notice` (`info|success|warning|error`), `stats` (GET returns `[{ label, value }]` or `{ items }`), `table` (GET returns an array or `{ items }`; `columns` may use dot paths; `rowActions` call `path` with `:id` replaced by the row's `rowKey`, default `id`; POST/PUT/PATCH send `{ id }`), `form` (fields `text|textarea|number|boolean|select|email|url|date`; optional `source` GET supplies starting values; submits JSON to `submit.path`). After a form or row action succeeds, the page's data reloads. Error bodies `{ "error": "message" }` are shown to the user.
+- Pages open at `/admin/p/<slug>/<page>`.
+
 ---
 
 ## 2. Themes

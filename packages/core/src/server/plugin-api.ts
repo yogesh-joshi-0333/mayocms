@@ -80,6 +80,47 @@ export interface MayoPluginManifest {
   settings?: PluginSettingField[];
   /** Hooks this plugin fires for others, without the slug prefix (full name `<slug>/<name>`). */
   provides?: { actions?: MayoProvidedHook[]; filters?: MayoProvidedHook[] };
+  /** Admin menus and pages that Mayo renders from this description (see extension-api.md §1.9). */
+  admin?: MayoPluginAdmin;
+}
+
+/** 'user' (any signed-in user) or a permission such as 'settings:manage'. */
+export type MayoCapability = 'user' | (string & {});
+/** A path on the plugin's own API, e.g. 'rest:/orders' or 'rest:/orders/:id/refund'. */
+export type MayoRestPath = `rest:/${string}`;
+
+export type MayoAdminComponent =
+  | { type: 'markdown'; text: string }
+  | { type: 'notice'; tone?: 'info' | 'success' | 'warning' | 'error'; text: string }
+  | { type: 'stats'; title?: string; source: MayoRestPath }
+  | {
+      type: 'table';
+      title?: string;
+      source: MayoRestPath;
+      columns: Array<string | { key: string; label: string }>;
+      rowKey?: string;
+      rowActions?: Array<{ label: string; method: 'post' | 'put' | 'patch' | 'delete'; path: MayoRestPath; confirm?: string; tone?: 'default' | 'danger' }>;
+      emptyText?: string;
+    }
+  | {
+      type: 'form';
+      title?: string;
+      source?: MayoRestPath;
+      fields: Array<{ key: string; label: string; type: 'text' | 'textarea' | 'number' | 'boolean' | 'select' | 'email' | 'url' | 'date'; options?: string[]; required?: boolean; help?: string }>;
+      submit: { label?: string; method?: 'post' | 'put' | 'patch'; path: MayoRestPath };
+    };
+
+export interface MayoPluginAdmin {
+  menu?: Array<{
+    id: string;
+    label: string;
+    icon?: string;
+    position?: number;
+    capability?: MayoCapability;
+    page?: string;
+    children?: Array<{ id: string; label: string; page: string; capability?: MayoCapability }>;
+  }>;
+  pages?: Record<string, { title: string; capability?: MayoCapability; components: MayoAdminComponent[] }>;
 }
 
 /** Request seen by a plugin route handler (plain data copied from the host). */
