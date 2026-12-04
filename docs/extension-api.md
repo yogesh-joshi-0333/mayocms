@@ -93,6 +93,21 @@ Limits: 5 s to start, 1 s per hook/filter/route call (the process is killed on t
 
 **Live reload (development):** with `NODE_ENV=development` (the default), saving a file in an active plugin's folder restarts that plugin with the new code. If you change `permissions` in `plugin.json`, the plugin is deactivated instead and must be approved again in Admin → Plugins — new permissions are never granted automatically.
 
+### 1.4a Hooks v2: priorities and plugin-defined hooks
+
+```js
+ctx.hooks.on('save_post', handler, { priority: 20 });   // lower runs first, default 10 (-1000..1000)
+ctx.hooks.off('save_post', handler);                      // remove your own handler
+await ctx.hooks.emit('mayo-shop/order_paid', { orderId }); // fire YOUR hook (do_action)
+const price = await ctx.filters.apply('mayo-shop/price', 100, { productId }); // run YOUR filter (apply_filters)
+ctx.hooks.on('mayo-shop/order_paid', fn);                 // listen to ANOTHER plugin's hook
+```
+
+- **Declare what you fire** in `plugin.json`: `"provides": { "actions": ["order_paid"], "filters": [{ "name": "price", "description": "Final product price" }] }`. Names: lowercase letters, digits, `_`, `.`, `-` (max 64). The full name is `<your-slug>/<name>`.
+- A plugin can only `emit`/`apply` hooks it declares, in its own namespace (otherwise an error). Listening to another plugin's hook needs the permission `hooks:<plugin-slug>/<name>` (approved by the admin like any permission).
+- Order: priority, then registration order. Each listener keeps the 1 s limit. Payloads are JSON (max 64 KB). At most 32 hook calls per plugin can be in flight (stops loops between plugins).
+- Registering the same hook several times runs each handler once (Mayo bridges one call per hook and priority).
+
 ### 1.5 Hooks (actions)
 
 | Hook | Payload |

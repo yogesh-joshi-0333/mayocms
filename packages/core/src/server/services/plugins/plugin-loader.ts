@@ -80,6 +80,13 @@ export const PluginSettingFieldSchema = z
 
 export type PluginSettingField = z.infer<typeof PluginSettingFieldSchema>;
 
+/** A hook a plugin provides: a name, or { name, description }. */
+const PROVIDED_HOOK_NAME = /^[a-z0-9_]+(?:[._-][a-z0-9_]+)*$/;
+const ProvidedHookSchema = z.union([
+  z.string().regex(PROVIDED_HOOK_NAME).max(64),
+  z.object({ name: z.string().regex(PROVIDED_HOOK_NAME).max(64), description: z.string().max(300).optional() }),
+]);
+
 export const PluginManifestSchema = z.object({
   slug: z.string().regex(/^[a-z0-9-]+$/),
   name: z.string().min(1),
@@ -96,7 +103,30 @@ export const PluginManifestSchema = z.object({
     .array(PluginSettingFieldSchema)
     .refine((fields) => new Set(fields.map((f) => f.key)).size === fields.length, 'Setting keys must be unique.')
     .optional(),
+  /**
+   * Hooks this plugin fires for other plugins (Hooks v2): names without the slug prefix; the full
+   * name is `<slug>/<name>`. A plugin may only emit/apply hooks it declares here.
+   */
+  provides: z
+    .object({
+      actions: z.array(ProvidedHookSchema).max(100).optional().default([]),
+      filters: z.array(ProvidedHookSchema).max(100).optional().default([]),
+    })
+    .optional(),
 });
+
+const MAX_HOOK_PAYLOAD = 64 * 1024;
+const MAX_HOOK_DEPTH = 32;
+/**
+ * Hook calls a plugin has in flight. Plugins firing hooks at each other in a loop pile these up
+ * quickly; past the limit further calls are refused (each listener also keeps its 1 s timeout).
+ */
+const hookDepth = new Map<string, number>();
+
+/** Full name of a hook a plugin provides. */
+export function providedHookName(slug: string, name: string): string {
+  return `${slug}/${name}`;
+}
 
 export type PluginManifest = z.infer<typeof PluginManifestSchema>;
 
@@ -498,6 +528,31 @@ export async function activatePluginRuntime(
           if (method === 'http.fetch') {
             const urlStr = String(args.url ?? '');
             return await safePluginFetch(urlStr, requirePerm);
+          }
+          if (method === 'hooks.emit' || method === 'filters.apply') {
+            // Hooks v2: a plugin fires only hooks it declares in plugin.json "provides", in its own
+            // namespace (<slug>/<name>). Listeners need the usual "hooks:<slug>/<name>" permission.
+            const name = String(args.name ?? '');
+            const kind = method === 'hooks.emit' ? 'actions' : 'filters';
+            const declared = (plugin.manifest.provides?.[kind] ?? []).map((h) => (typeof h === 'string' ? h : h.name));
+            const local = name.startsWith(`${slug}/`) ? name.slice(slug.length + 1) : null;
+            if (!local || !declared.includes(local)) {
+              throw new Error(`Plugin "${slug}" may only fire ${kind} it declares in plugin.json "provides" (got "${name}").`);
+            }
+            const size = JSON.stringify(method === 'hooks.emit' ? (args.payload ?? null) : [args.value ?? null, args.context ?? null]).length;
+            if (size > MAX_HOOK_PAYLOAD) throw new Error(`Hook payload is larger than ${MAX_HOOK_PAYLOAD} bytes.`);
+            const depth = hookDepth.get(slug) ?? 0;
+            if (depth >= MAX_HOOK_DEPTH) throw new Error(`Plugin "${slug}" has ${MAX_HOOK_DEPTH} hook calls in flight (a loop between plugins?).`);
+            hookDepth.set(slug, depth + 1);
+            try {
+              if (method === 'hooks.emit') {
+                await pluginEngine.hooks.emit(name, args.payload ?? null);
+                return true;
+              }
+              return await pluginEngine.filters.apply(name, args.value ?? null, args.context ?? null);
+            } finally {
+              hookDepth.set(slug, Math.max(0, (hookDepth.get(slug) ?? 1) - 1));
+            }
           }
           throw new Error(`Unknown plugin API method: ${method}`);
         },

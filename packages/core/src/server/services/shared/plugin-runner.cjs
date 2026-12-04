@@ -32,33 +32,55 @@ function callHostApi(method, args) {
   });
 }
 
+/** Hooks v2 priority: integer, lower runs first (like WordPress), default 10. */
+const priorityOf = (opts) => {
+  const p = opts && typeof opts === 'object' ? opts.priority : opts;
+  return Number.isInteger(p) && p >= -1000 && p <= 1000 ? p : 10;
+};
+/** handlers per hook name and priority; the host gets one bridge per (name, priority). */
+const addHandler = (map, name, priority, handler, type) => {
+  if (typeof handler !== 'function') throw new Error('Hook handler must be a function.');
+  let byPriority = map.get(name);
+  if (!byPriority) map.set(name, (byPriority = new Map()));
+  let list = byPriority.get(priority);
+  if (!list) {
+    byPriority.set(priority, (list = []));
+    process.send(type === 'hook' ? { type: 'register_hook', action: name, priority } : { type: 'register_filter', name, priority });
+  }
+  list.push(handler);
+};
+const removeHandler = (map, name, handler) => {
+  for (const list of (map.get(name) || new Map()).values()) {
+    const i = list.indexOf(handler);
+    if (i >= 0) list.splice(i, 1);
+  }
+};
+
 const ctx = Object.freeze({
   hooks: Object.freeze({
-    on: (action, handler) => {
-      const list = actionHandlers.get(action) || [];
-      list.push(handler);
-      actionHandlers.set(action, list);
-      process.send({ type: 'register_hook', action });
-    },
+    on: (action, handler, opts) => addHandler(actionHandlers, String(action), priorityOf(opts), handler, 'hook'),
+    off: (action, handler) => removeHandler(actionHandlers, String(action), handler),
+    // Fire one of your own hooks (declared in plugin.json "provides.actions"): "<slug>/<name>".
+    emit: (name, payload) => callHostApi('hooks.emit', { name: String(name), payload: payload === undefined ? null : payload }),
   }),
   filters: Object.freeze({
-    on: (name, handler) => {
-      const list = filterHandlers.get(name) || [];
-      list.push(handler);
-      filterHandlers.set(name, list);
-      process.send({ type: 'register_filter', name });
-    },
+    on: (name, handler, opts) => addHandler(filterHandlers, String(name), priorityOf(opts), handler, 'filter'),
+    off: (name, handler) => removeHandler(filterHandlers, String(name), handler),
+    // Run one of your own filters (declared in plugin.json "provides.filters"); resolves to the filtered value.
+    apply: (name, value, context) => callHostApi('filters.apply', { name: String(name), value: value === undefined ? null : value, context: context === undefined ? null : context }),
   }),
   site: Object.freeze({
     // Needs `site:render`. handler(context) returns HTML for one public-site slot.
     render: (slot, handler) => {
       const name = 'site_slot:' + String(slot);
-      const list = filterHandlers.get(name) || [];
+      let byPriority = filterHandlers.get(name);
+      if (!byPriority) filterHandlers.set(name, (byPriority = new Map()));
+      let list = byPriority.get(10);
+      if (!list) byPriority.set(10, (list = []));
       list.push(async (val, context) => {
         const out = await handler(context);
         return String(val || '') + (typeof out === 'string' ? out : '');
       });
-      filterHandlers.set(name, list);
       if (list.length === 1) process.send({ type: 'register_slot', slot: String(slot) });
     },
   }),
@@ -178,13 +200,15 @@ process.on('message', async (msg) => {
   }
   try {
     if (msg.type === 'emit_hook') {
-      for (const h of actionHandlers.get(msg.action) || []) {
+      const prio = Number.isInteger(msg.priority) ? msg.priority : 10;
+      for (const h of [...((actionHandlers.get(msg.action) || new Map()).get(prio) || [])]) {
         await h(msg.payload);
       }
       process.send({ type: 'rpc_res', id: msg.id, result: null });
     } else if (msg.type === 'apply_filter') {
+      const prio = Number.isInteger(msg.priority) ? msg.priority : 10;
       let val = msg.value;
-      for (const h of filterHandlers.get(msg.name) || []) {
+      for (const h of [...((filterHandlers.get(msg.name) || new Map()).get(prio) || [])]) {
         val = await h(val, msg.context);
       }
       process.send({ type: 'rpc_res', id: msg.id, result: val });

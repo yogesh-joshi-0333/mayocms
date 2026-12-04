@@ -147,6 +147,11 @@ const SAFE_SANDBOX_MODULES = new Set([
  * Executes a CommonJS plugin entry file inside a locked-down Node `vm` context.
  * Prevents access to `fs`, `child_process`, `os`, `net`, `process`, and `eval`.
  */
+/** Hooks v2 priority from the plugin process: an integer in [-1000, 1000], default 10. */
+function hookPriority(v: unknown): number {
+  return Number.isInteger(v) && (v as number) >= -1000 && (v as number) <= 1000 ? (v as number) : 10;
+}
+
 export interface SandboxedPluginHandle {
   terminate: () => Promise<void>;
   getPid: () => number | undefined;
@@ -289,12 +294,13 @@ export async function activatePluginInWorkerSandbox(
             }
             return;
           }
+          const priority = hookPriority(msg.priority);
           hooks.on(
             action,
             async (payload: unknown) => {
-              await callChild({ type: 'emit_hook', action, payload });
+              await callChild({ type: 'emit_hook', action, payload, priority });
             },
-            10,
+            priority,
             pluginSlug
           );
         } else if (msg.type === 'register_filter' && !isRestart) {
@@ -308,12 +314,13 @@ export async function activatePluginInWorkerSandbox(
             }
             return;
           }
+          const priority = hookPriority(msg.priority);
           filters.on(
             name,
             async (value: unknown, context?: unknown) => {
-              return await callChild({ type: 'apply_filter', name, value, context });
+              return await callChild({ type: 'apply_filter', name, value, context, priority });
             },
-            10,
+            priority,
             pluginSlug
           );
         } else if (msg.type === 'register_slot' && !isRestart) {

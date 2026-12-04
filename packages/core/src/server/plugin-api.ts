@@ -78,6 +78,8 @@ export interface MayoPluginManifest {
   permissions?: MayoPermission[];
   /** Declarative settings rendered in Admin -> Plugins -> Settings (requires `admin:page`). */
   settings?: PluginSettingField[];
+  /** Hooks this plugin fires for others, without the slug prefix (full name `<slug>/<name>`). */
+  provides?: { actions?: MayoProvidedHook[]; filters?: MayoProvidedHook[] };
 }
 
 /** Request seen by a plugin route handler (plain data copied from the host). */
@@ -106,6 +108,15 @@ export interface MayoRouter {
   delete(path: string, handler: MayoRouteHandler): void;
 }
 
+/** Options for hooks.on / filters.on. */
+export interface MayoHookOptions {
+  /** Lower runs first, like WordPress. Integer -1000..1000, default 10. */
+  priority?: number;
+}
+
+/** A hook a plugin provides to others (plugin.json `provides.actions` / `provides.filters`). */
+export type MayoProvidedHook = string | { name: string; description?: string };
+
 export interface MayoPostSummary {
   id: string;
   title: string;
@@ -133,12 +144,24 @@ export type MayoRouteActionResult = { status?: number; json: unknown } | { statu
 
 export interface MayoPluginContext {
   hooks: {
-    /** Needs `hooks:<action>`. */
-    on<A extends keyof MayoActionPayloads>(action: A, handler: (payload: MayoActionPayloads[A]) => void | Promise<void>): void;
+    /** Needs `hooks:<action>`. Lower priority runs first (default 10, range -1000..1000). */
+    on<A extends keyof MayoActionPayloads>(action: A, handler: (payload: MayoActionPayloads[A]) => void | Promise<void>, opts?: MayoHookOptions): void;
+    /** Another plugin's action (`<plugin-slug>/<name>`); needs `hooks:<plugin-slug>/<name>`. */
+    on(action: `${string}/${string}`, handler: (payload: unknown) => void | Promise<void>, opts?: MayoHookOptions): void;
+    /** Remove one of your own handlers. */
+    off(action: string, handler: (payload: never) => void | Promise<void>): void;
+    /** Fire your own action `<your-slug>/<name>`; the name must be declared in plugin.json `provides.actions`. */
+    emit(action: `${string}/${string}`, payload?: unknown): Promise<void>;
   };
   filters: {
-    /** Needs `hooks:<name>`. Return the (possibly changed) value; HTML results are sanitised. */
-    on(name: MayoFilterName, handler: (value: string, context?: unknown) => string | Promise<string>): void;
+    /** Needs `hooks:<name>`. Return the (possibly changed) value; HTML results are sanitised. Lower priority runs first. */
+    on(name: MayoFilterName, handler: (value: string, context?: unknown) => string | Promise<string>, opts?: MayoHookOptions): void;
+    /** Another plugin's filter (`<plugin-slug>/<name>`); needs `hooks:<plugin-slug>/<name>`. */
+    on(name: `${string}/${string}`, handler: (value: unknown, context?: unknown) => unknown, opts?: MayoHookOptions): void;
+    /** Remove one of your own handlers. */
+    off(name: string, handler: (value: never, context?: unknown) => unknown): void;
+    /** Run your own filter `<your-slug>/<name>` (declared in `provides.filters`); resolves to the filtered value. */
+    apply<T>(name: `${string}/${string}`, value: T, context?: unknown): Promise<T>;
   };
   site: {
     /**

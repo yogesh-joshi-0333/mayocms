@@ -25,7 +25,8 @@ export function isValidPluginPermission(perm: string): boolean {
   if (perm.startsWith('hooks:')) {
     const hookName = perm.slice('hooks:'.length);
     if (!hookName || hookName === '*') return false;
-    return /^[a-z0-9_]+$/.test(hookName);
+    // Core hooks (`save_post`), or another plugin's hook (`<plugin-slug>/<name>`, Hooks v2).
+    return /^[a-z0-9_]+$/.test(hookName) || /^[a-z0-9-]+\/[a-z0-9_]+(?:[._-][a-z0-9_]+)*$/.test(hookName);
   }
 
   if (perm.startsWith('options:read:')) {
@@ -62,7 +63,9 @@ export function permissionSetsMatch(granted: string[], declared: string[]): bool
 
 export function describePermissionPlainEnglish(perm: string): string {
   if (perm.startsWith('hooks:')) {
-    return `Listen to or filter the "${perm.slice(6)}" lifecycle hook`;
+    const hook = perm.slice(6);
+    if (hook.includes('/')) return `Listen to the "${hook.split('/')[1]}" hook of the plugin "${hook.split('/')[0]}"`;
+    return `Listen to or filter the "${hook}" lifecycle hook`;
   }
   if (perm === 'posts:read') return 'Read published posts and pages';
   if (perm === 'posts:read:all') return 'Read all posts and pages including drafts and private content';

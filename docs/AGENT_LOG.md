@@ -1455,3 +1455,9 @@ PRs #22 and #24–#31 were merged overnight while the planned reviews were cut o
 
 ## 2026-12-04 — branch `docs/wordpress-parity-plan`
 - Wrote `docs/planning/implementation/wordpress-parity-plan.md` (owner request: WordPress plugin parity, plugin-defined hooks, Membership/Shop/LMS plugins, porting WordPress plugins). Plan only; nothing built. Next: P0 tasks.
+
+## 2026-12-04 — branch `feat/hooks-v2` (Plugin Platform v2, P1-1)
+- **Hooks v2:** priorities (`{ priority }`, -1000..1000, default 10), `off()`, plugin-defined actions/filters (`ctx.hooks.emit`, `ctx.filters.apply`) restricted to the plugin's own `<slug>/<name>` hooks declared in `plugin.json` `provides`; listeners need `hooks:<slug>/<name>` (permission validator and plain-English consent text updated); 64 KB payload cap; 32 in-flight hook calls per plugin. Types in `mayocms/plugin`. Docs: extension-api §1.4a.
+- **Bug fixed:** registering the same hook twice in one plugin ran every handler twice (one host bridge per `on()` call that ran all handlers). Now one bridge per (hook, priority).
+- Verified live on the preview site with three plugins (shop/lms/nosy): priority order, filter chain (100+1)*2=202, off(), once-each, spoofing and undeclared hooks refused, missing permission refused. Tests: `tests/integration/plugin-hooks-v2.test.ts`, `tests/unit/plugin-permissions-hooks-v2.test.ts`.
+- Local Vitest on the owner's PC fails at random ("failed to find the current suite"), even for unit files; CI is the test run.
