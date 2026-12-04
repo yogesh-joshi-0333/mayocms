@@ -1461,3 +1461,17 @@ PRs #22 and #24–#31 were merged overnight while the planned reviews were cut o
 - **Bug fixed:** registering the same hook twice in one plugin ran every handler twice (one host bridge per `on()` call that ran all handlers). Now one bridge per (hook, priority).
 - Verified live on the preview site with three plugins (shop/lms/nosy): priority order, filter chain (100+1)*2=202, off(), once-each, spoofing and undeclared hooks refused, missing permission refused. Tests: `tests/integration/plugin-hooks-v2.test.ts`, `tests/unit/plugin-permissions-hooks-v2.test.ts`.
 - Local Vitest on the owner's PC fails at random ("failed to find the current suite"), even for unit files; CI is the test run.
+
+## 2026-12-04 — security review of the core (branch `feat/hooks-v2`)
+Independent review by the Antigravity CLI (`agy -p … --mode plan --sandbox`, read-only) plus own checks; every finding verified against the code (and live where possible) before fixing. Fixed, each with a test:
+1. **Plugin sandbox escape** (high, confirmed live with a probe plugin): objects handed into the `vm` belong to the runner realm, so `x.constructor.constructor('return process')()` reached the runner's `process`. Fix: plugin processes run with `--disallow-code-generation-from-strings`; runner in strict mode. Probe now blocked; SEO/Share/Related plugins still work.
+2. **Admin → server code via theme upload** (high): the `plugins:manage` check ran after the ZIP replaced `themes/<slug>`; overwriting the active Astro theme could not be rolled back. Fix: `installThemeFromZip(…, { allowServerCode })` refuses Astro themes before extraction.
+3. **Design CSS `<style>` breakout** (high): single-pass stripping and a loose `@media` header check. Fix: no `<` and no `\` survive in design CSS at all; `@media/@supports/@container` headers limited to condition characters.
+4. **Drafts by id** (high): `GET /api/v1/content/:type/:id` and `/translations` let authors/contributors read anyone's unpublished posts. Fix: editors+ or own posts only.
+5. **Form submissions and comments** (high): subscribers (self-registration) could download form submissions (PII); authors/contributors could list/moderate all comments. Fix: `requireEditorLevel()` for submissions/CSV and comment list/moderation; form list needs `posts:create`; public form endpoint hides `notifyEmail`.
+6. **2FA brute force** (medium): a correct password reset the login rate limit before the TOTP step. Fix: counters reset only after the full login; max 10 code tickets per account per 15 min.
+7. **URL schemes** (medium/low): image/gallery URLs and custom menu links limited to http(s)/mailto/tel/#/site paths.
+8. **Export secrets** (low): `/tools/export` no longer includes `preview_secret`, plugin options/storage or key/token/password settings.
+9. **SSRF**: IPv6 now public only for global unicast (blocks `::127.0.0.1`, NAT64, 6to4, Teredo); marketplace download hosts must resolve to public addresses.
+Also: theme duplicate never copies symlinks; session cookies `Secure` on HTTPS requests/https sites even without `NODE_ENV=production`.
+**Open:** DNS-rebinding pinning for plugin `http.fetch`/webhooks (needs an IP-pinned request path); `/wp-json/wp/v2/*?context=edit` returns raw blocks of others' published posts (no new exposure: any signed-in user can read members-only posts); local Vitest still fails at random on the owner's PC (two unit tests reported failing in three runs but could not be named locally; CI will show them).
