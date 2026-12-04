@@ -87,6 +87,13 @@ export function AdminApp() {
     }
   }, []);
 
+  // PluginsView announces activations and deletions: plugin menus and models may have changed.
+  useEffect(() => {
+    const reload = () => void loadPostTypes();
+    window.addEventListener('mayo:plugins-changed', reload);
+    return () => window.removeEventListener('mayo:plugins-changed', reload);
+  }, [loadPostTypes]);
+
   const navigate = useCallback((path: string) => {
     if (window.location.pathname !== path) {
       window.history.pushState({}, '', path);

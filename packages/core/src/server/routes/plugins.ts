@@ -16,6 +16,7 @@ import { execGet, execRun } from '../db/async-adapter.js';
 import { plugins, siteSettings } from '../db/schema.js';
 import { requireAuth, requirePermission } from '../middleware/auth.js';
 import { visiblePluginAdmin } from '../services/plugins/plugin-admin-pages.js';
+import { describePluginDeclarations } from '../services/plugins/plugin-declarations.js';
 import { PluginCapabilityError, removePluginCapabilities, syncPluginCapabilities } from '../services/plugins/plugin-capabilities.js';
 import { PluginRoleError, removePluginRoles, syncPluginRoles } from '../services/plugins/plugin-roles.js';
 import { deletePluginModels, ownedPluginModels, PluginModelError, pluginModelInputs, syncPluginModels } from '../services/plugins/plugin-models.js';
@@ -233,6 +234,7 @@ export function pluginsRouter(): Router {
       adminPath: p.manifest.adminPath ?? null,
       settings: p.manifest.settings ?? [],
       dataModels: owned.get(p.manifest.slug) ?? [],
+      declarations: describePluginDeclarations(p.manifest),
       failureCount: getPluginFailureCount(p.manifest.slug),
     }));
 

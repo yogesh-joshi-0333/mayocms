@@ -33,6 +33,8 @@ interface PluginItem {
   settings?: PluginSettingField[];
   /** Database models this plugin owns (plugin.json "models"). */
   dataModels?: string[];
+  /** What activating it creates besides permissions (consent screen v2). */
+  declarations?: Array<{ kind: string; title: string; items: string[] }>;
   failureCount?: number;
 }
 
@@ -109,6 +111,8 @@ export function PluginsView({ settings }: PluginsViewProps) {
     }
     setConsentPlugin(null);
     await loadPlugins();
+    // Plugins add sidebar menus, models and roles: let the admin shell reload them.
+    window.dispatchEvent(new Event('mayo:plugins-changed'));
   };
 
   const handleUploadZip = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -164,6 +168,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
       return;
     }
     await loadPlugins();
+    window.dispatchEvent(new Event('mayo:plugins-changed'));
   };
 
   const openSettings = async (plugin: PluginItem) => {
@@ -376,6 +381,16 @@ export function PluginsView({ settings }: PluginsViewProps) {
                 ))}
               </ul>
             )}
+            {(consentPlugin.declarations ?? []).map((d) => (
+              <div key={d.kind} className="space-y-1.5">
+                <p className="text-xs font-semibold text-slate-200">{d.title}</p>
+                <ul className="space-y-1 text-xs text-slate-300">
+                  {d.items.map((item) => (
+                    <li key={item} className="p-2 rounded bg-slate-950 border border-slate-800 break-words">{item}</li>
+                  ))}
+                </ul>
+              </div>
+            ))}
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"

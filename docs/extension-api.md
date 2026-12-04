@@ -55,6 +55,8 @@ my-plugin/
 | `site:render` | `ctx.site.render(slot, fn)`: add sanitised HTML to public pages (see 1.7) |
 | `routes:action` | `ctx.routes.action(name, fn)`: actions Admin → Routes can run (see 1.8) |
 
+**Approval screen (consent v2):** before activation the admin sees every requested permission in plain words **and** everything else the plugin declares: admin menus and who sees them, database tables and their fields, capabilities and which roles get them, user roles and their permissions, and hooks it provides. `GET /api/v1/plugins` returns these as `declarations`. Re-uploading a plugin always deactivates it, so a new version with new declarations needs a new approval.
+
 ### 1.4 Runtime and `ctx`
 
 **Types:** `mayocms/plugin` exports `MayoPlugin`, `MayoPluginContext`, `MayoActionPayloads`, `MayoFilterName`, `MayoPermission` and `MayoPluginManifest`. Add `// @ts-check` and `/** @type {import('mayocms/plugin').MayoPlugin} */` above `module.exports` (the `scaffold:plugin` starter already does) to get autocomplete and errors for wrong hook names, payload fields and filter return types. CI type-checks the starter against these types.

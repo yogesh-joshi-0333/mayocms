@@ -1,0 +1,78 @@
+/**
+ * @module services/plugins/plugin-declarations.ts
+ * @description Consent screen v2 (P1-11): everything a plugin declares in plugin.json besides its
+ * permissions, in plain words, so the admin sees exactly what activating it will create.
+ * Re-uploading a plugin always deactivates it, so new declarations always need a new approval.
+ */
+
+import type { PluginManifest } from './plugin-loader.js';
+import { pluginModelSlug } from './plugin-models.js';
+import { pluginRoleId } from './plugin-roles.js';
+
+export interface PluginDeclaration {
+  kind: 'admin' | 'models' | 'capabilities' | 'roles' | 'hooks';
+  title: string;
+  items: string[];
+}
+
+const label = (v: unknown, fallback: string) => (typeof v === 'string' && v.trim() ? v.trim() : fallback);
+
+export function describePluginDeclarations(manifest: PluginManifest): PluginDeclaration[] {
+  const slug = manifest.slug;
+  const out: PluginDeclaration[] = [];
+
+  const menus = manifest.admin?.menu ?? [];
+  if (menus.length > 0) {
+    out.push({
+      kind: 'admin',
+      title: 'Admin menus and pages',
+      items: menus.map((m) => {
+        const children = m.children.map((c) => (c.model ? `${c.label} (records of ${pluginModelSlug(slug, c.model)})` : c.label));
+        const who = m.capability === 'user' ? 'any signed-in user' : `users with ${m.capability}`;
+        return `${m.label}${children.length ? `: ${children.join(', ')}` : ''}. Visible to ${who}.`;
+      }),
+    });
+  }
+
+  const models = manifest.models ?? [];
+  if (models.length > 0) {
+    out.push({
+      kind: 'models',
+      title: 'Database tables it creates',
+      items: models.map((m) => {
+        const fields = Array.isArray(m.fields) ? m.fields.map((f) => label((f as { name?: unknown }).name, '?')) : [];
+        return `${pluginModelSlug(slug, String(m.slug))} (${label(m.label, String(m.slug))}): ${fields.join(', ') || 'no fields'}${m.publicRead ? '. Readable by anyone.' : ''}`;
+      }),
+    });
+  }
+
+  const caps = manifest.capabilities ?? [];
+  if (caps.length > 0) {
+    out.push({
+      kind: 'capabilities',
+      title: 'Permissions it adds to the roles editor',
+      items: caps.map((c) => `${slug}:${c.name}: ${c.description}${c.roles.length ? ` (given to: ${c.roles.join(', ')})` : ''}`),
+    });
+  }
+
+  const roles = manifest.roles ?? [];
+  if (roles.length > 0) {
+    out.push({
+      kind: 'roles',
+      title: 'User roles it adds',
+      items: roles.map((r) => `${r.label} (${pluginRoleId(slug, r.name)}): ${r.capabilities.join(', ') || 'no permissions'}`),
+    });
+  }
+
+  const actions = manifest.provides?.actions ?? [];
+  const filters = manifest.provides?.filters ?? [];
+  if (actions.length + filters.length > 0) {
+    const name = (h: string | { name: string }) => `${slug}/${typeof h === 'string' ? h : h.name}`;
+    out.push({
+      kind: 'hooks',
+      title: 'Hooks other plugins can listen to',
+      items: [...actions.map((h) => `action ${name(h)}`), ...filters.map((h) => `filter ${name(h)}`)],
+    });
+  }
+  return out;
+}
