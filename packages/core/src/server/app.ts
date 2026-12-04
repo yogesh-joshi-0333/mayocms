@@ -11,6 +11,7 @@
  * Related: TASK-101, FR-INST-001, FR-THEME-001
  */
 
+import { servePluginAsset } from './services/plugins/plugin-assets.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -231,6 +232,8 @@ export async function createApp(config: AppConfig): Promise<Express> {
 
   // Serve uploaded media files
   app.use('/uploads', express.static(env.UPLOADS_DIR, { maxAge: '30d' }));
+  // Active plugins' CSS, images and fonts (never JavaScript; see plugin-assets.ts).
+  app.get(/^\/plugin-assets\//, servePluginAsset);
 
   // Serve built Admin / Setup React SPA static assets
   const adminDistDir = join(PACKAGE_DIR, 'dist', 'admin');

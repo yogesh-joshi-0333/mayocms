@@ -332,6 +332,16 @@ module.exports = {
 - **CLI** (`cli:commands`): `mayo plugin:run <slug> <name> [args...]` starts the active plugin in the CLI process, runs the handler with `{ args }` and prints what it returns.
 - **Translations**: put `languages/<locale>.json` (flat `{ "key": "Text with {name}" }`, max 256 KB each) next to the entry file. `ctx.i18n.t(key, vars)` uses the site language, then its base language, then `en`, then the key. `ctx.i18n.locale` is the site language.
 
+### 1.16 Static assets (`assets` in `plugin.json`)
+
+```json
+"assets": { "styles": ["assets/shop.css"] }
+```
+
+- Files in the plugin's `assets/` folder are served at `/plugin-assets/<slug>/<path>` **while the plugin is active**: `.css`, images (`.png .jpg .jpeg .gif .webp .avif .svg .ico`) and fonts (`.woff .woff2`), max 5 MB each. Use them in your HTML (`<img src="/plugin-assets/shop/cart.png">`).
+- `styles` (max 5, inside `assets/`) are linked in the `<head>` of every public page on every theme type, and listed on the approval screen.
+- **No JavaScript.** Scripts served from the site's own address would run with the powers of any signed-in admin who visits the site, which the sandbox exists to prevent. Interactive features use forms and your plugin's REST routes. Responses carry `X-Content-Type-Options: nosniff` and a `sandbox` CSP, so a file opened directly (an SVG with a script, say) cannot run anything. The site CSP is unchanged.
+
 ---
 
 ## 2. Themes

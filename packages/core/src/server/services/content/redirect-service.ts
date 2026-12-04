@@ -20,7 +20,7 @@ export class RedirectError extends Error {
 const UNSAFE_URL_CHARS = /[\\\u0000-\u001f\u007f]/;
 
 /** Paths owned by the app itself; redirects must never shadow them. */
-const RESERVED_PREFIXES = ['/admin', '/api', '/setup', '/uploads', '/wp-json', '/_astro', '/theme-assets', '/__mayo', '/robots.txt', '/sitemap.xml'];
+const RESERVED_PREFIXES = ['/admin', '/api', '/setup', '/uploads', '/wp-json', '/_astro', '/theme-assets', '/plugin-assets', '/__mayo', '/robots.txt', '/sitemap.xml'];
 
 function safeDecode(path: string): string {
   try {

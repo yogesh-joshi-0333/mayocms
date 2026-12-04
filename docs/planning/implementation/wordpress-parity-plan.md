@@ -285,7 +285,7 @@ Each task: its own branch and PR, tests that fail without the change, docs updat
 | P1-7 | **Shortcodes + plugin blocks** (post editor + visual editor) | `[x]` and a block render sanitised output on every theme type. **Partly done 2026-12-05:** shortcodes on every render path + visual-editor Shortcode element. plugin blocks (settings form → shortcode) in the post editor. Open: live block preview in the editor |
 | P1-8 | **Plugin public routes** inside the theme layout | `/cart`-style route renders in Default, MAC and a premium theme; reserved paths refused. **Done 2026-12-05** (Default + HTML-template themes tested; Astro/premium routers updated). Open: sitemap/menu picker |
 | P1-9 | **Schedules, email, notices, lifecycle hooks, CLI commands, i18n** | Each has a test plugin and a test. **Done 2026-12-05** |
-| P1-10 | **Static plugin assets** (`/plugin-assets/<slug>/`, scanned, CSP unchanged) | A plugin page loads its CSS/JS file; inline script still blocked |
+| P1-10 | **Static plugin assets** (`/plugin-assets/<slug>/`, scanned, CSP unchanged) | A plugin page loads its CSS/JS file; inline script still blocked. **Done 2026-12-05 for CSS, images, fonts.** JS deliberately not served (same-origin admin risk); owner to decide on an isolated option |
 | P1-11 | **Consent screen v2** listing every declaration | Upgrade with new declarations needs new consent. **Done 2026-12-04** (declarations listed in the approval dialog; re-upload always needs a new approval) |
 
 ### Phase P2: payments (2 weeks, needs the owner's provider choice)

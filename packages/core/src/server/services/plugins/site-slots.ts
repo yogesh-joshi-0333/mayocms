@@ -7,6 +7,7 @@
 
 import { sanitizeHeadHtml, sanitizePluginHtml } from '../content/html-sanitizer.js';
 import { pluginEngine } from './plugin-engine.js';
+import { pluginStyleLinks } from './plugin-assets.js';
 import { getEnvConfig } from '../../config/env.js';
 
 export const SITE_SLOTS = ['head', 'body:start', 'body:end', 'post:after-content'] as const;
@@ -70,5 +71,7 @@ export async function renderSlot(
       : {}),
   };
   const out = await pluginEngine.filters.apply(slotFilterName(slot), '', ctx);
-  return typeof out === 'string' ? out : '';
+  const html = typeof out === 'string' ? out : '';
+  // Stylesheets of active plugins (plugin.json assets.styles), made by Mayo, not by plugin code.
+  return slot === 'head' ? [html, pluginStyleLinks()].filter(Boolean).join('\n') : html;
 }

@@ -12,6 +12,7 @@ import { CapabilitiesSchema } from './plugin-capabilities.js';
 import { PluginRolesSchema, setUserPluginRole } from './plugin-roles.js';
 import { PluginBlocksSchema, releasePluginShortcodes } from './shortcodes.js';
 import { releasePluginPages } from './plugin-pages.js';
+import { PluginAssetsSchema, registerPluginAssets, releasePluginAssets } from './plugin-assets.js';
 import { stopPluginSchedules } from './plugin-schedules.js';
 import { clearPluginNotice, clearPluginNotices, setPluginNotice } from './plugin-notices.js';
 import { sendMail } from '../email/mailer.js';
@@ -150,6 +151,8 @@ export const PluginManifestSchema = z.object({
   roles: PluginRolesSchema.optional(),
   /** Post-editor blocks: a settings form that inserts one of this plugin's shortcodes. */
   blocks: PluginBlocksSchema.optional(),
+  /** CSS, images and fonts in assets/, served at /plugin-assets/<slug>/ (never JavaScript). */
+  assets: PluginAssetsSchema.optional(),
 });
 
 const MAX_HOOK_PAYLOAD = 64 * 1024;
@@ -430,6 +433,7 @@ export async function deactivatePluginRuntime(
   removeRouteActionsForPlugin(slug);
   releasePluginShortcodes(slug);
   releasePluginPages(slug);
+  releasePluginAssets(slug);
   stopPluginSchedules(slug);
   clearPluginNotices(slug);
   runningPermissionsBySlug.delete(slug);
@@ -726,6 +730,7 @@ export async function activatePluginRuntime(
       throw new PluginError('PLUGIN_INIT_FAILED', err instanceof Error ? err.message : String(err), 500);
     });
     activePluginWorkers.set(plugin.manifest.slug, worker);
+    registerPluginAssets(plugin.manifest.slug, plugin.directory, plugin.manifest.assets);
     return;
   }
 

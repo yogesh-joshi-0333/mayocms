@@ -10,7 +10,7 @@ import { pluginModelSlug } from './plugin-models.js';
 import { pluginRoleId } from './plugin-roles.js';
 
 export interface PluginDeclaration {
-  kind: 'admin' | 'models' | 'capabilities' | 'roles' | 'blocks' | 'hooks';
+  kind: 'admin' | 'models' | 'capabilities' | 'roles' | 'blocks' | 'assets' | 'hooks';
   title: string;
   items: string[];
 }
@@ -71,6 +71,11 @@ export function describePluginDeclarations(manifest: PluginManifest): PluginDecl
       title: 'Post editor blocks',
       items: blocks.map((b) => `${b.label}: inserts [${b.shortcode}]${b.fields.length ? ` with ${b.fields.map((f) => f.label).join(', ')}` : ''}`),
     });
+  }
+
+  const styles = manifest.assets?.styles ?? [];
+  if (styles.length > 0) {
+    out.push({ kind: 'assets', title: 'Stylesheets added to every public page', items: styles });
   }
 
   const actions = manifest.provides?.actions ?? [];
