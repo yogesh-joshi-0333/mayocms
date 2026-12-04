@@ -95,6 +95,8 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | F22 | Astro theme build-and-pack: one command builds the theme and writes an uploadable `astro-ssr` ZIP that passes the scanner and the `entry` containment check | P1 | ✅ (`mayo theme:build <dir> [--out <file.zip>]`, `theme-build-cli.test.ts`) |
 | F23 | Astro theme dev loop: run a theme against a local Mayo site with live reload (like F15 for plugins) | P1 | ✅ (`live-reload.ts`: `/__mayo/live` SSE + `/__mayo/live.js` in `NODE_ENV=development`, `astro-theme-live-reload.test.ts`) |
 | F24 | Safe Astro themes for the marketplace: `astro-ssr` runs unsandboxed (B11), so sold themes need review/signing (B12) or a restricted mode (data only through a read-only theme API, no arbitrary server code) | P2 | ✅ Decision 2026-12-03: review + sign (option 1). Built-in key `mayo-2026` required for the official catalog; checklist in `docs/marketplace-review.md` |
+| F25 | **Plugin Platform v2** (WordPress-parity plan P1): hooks v2 (priorities, plugin-defined hooks), core hooks + filters wave 1, route `auth` + `req.user`, declarative admin menus/pages, plugin models, capabilities, roles, consent v2, shortcodes + editor blocks, public pages in the theme, schedules/mail/notices/lifecycle/CLI/i18n, static assets (no JS), post types/fields/taxonomies | P0 | ✅ core done on `feat/hooks-v2` (2026-12-05); details and open items per task in `wordpress-parity-plan.md` and `docs/AGENT_LOG.md`; needs one CI run |
+| F26 | Plugin developer docs: `plugin.json` JSON Schema, hook inventory, WordPress → Mayo cheat sheet | P1 | ✅ (`docs/plugins/`; to publish on mayo.devyogesh.com) |
 
 ## D. AI-native layer (from the AI-native plan)
 
