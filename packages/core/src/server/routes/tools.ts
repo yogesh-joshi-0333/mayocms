@@ -58,6 +58,18 @@ function getDbPath(): string {
   return process.env.DATABASE_PATH ?? join(getBaseDir(), 'data', 'mayo.db');
 }
 
+/** Site settings that must never leave the site in an export. */
+export function isSecretSettingKey(key: string): boolean {
+  return (
+    key === 'preview_secret' ||
+    /(^|_)(secret|token|password|api_?key|private_?key)(_|$)/i.test(key) ||
+    key.startsWith('plugin_') ||
+    key.startsWith('storage_') ||
+    key.startsWith('theme_build') ||
+    key.startsWith('active_theme_build')
+  );
+}
+
 export function toolsRouter(): Router {
   const router = Router();
 
@@ -148,7 +160,9 @@ export function toolsRouter(): Router {
       posts: await execAll(db.select().from(posts)),
       menus: await execAll(db.select().from(menus)),
       forms: await execAll(db.select().from(forms)),
-      settings: await execAll(db.select().from(siteSettings)),
+      // Never export secrets: the preview signing key, plugin options/storage (may hold API keys),
+      // and internal build/cache state. The bundle is meant to be shared and imported elsewhere.
+      settings: (await execAll(db.select().from(siteSettings))).filter((row) => !isSecretSettingKey(row.key)),
     };
 
     res.setHeader('Content-Disposition', 'attachment; filename="mayo-export.json"');
