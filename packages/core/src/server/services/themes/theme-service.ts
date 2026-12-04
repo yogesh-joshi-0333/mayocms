@@ -199,7 +199,15 @@ export async function listInstalledThemes(
 export async function installThemeFromZip(
   db: MayoDB,
   zipBuffer: Buffer,
-  baseDir: string = getSiteDir()
+  baseDir: string = getSiteDir(),
+  options: {
+    /**
+     * Astro themes run server code in the main process: only callers with plugins:manage (or
+     * super-admins) may install them. Checked before anything is written to disk, so a refused
+     * upload can never replace an existing (possibly active) theme's files.
+     */
+    allowServerCode?: boolean;
+  } = { allowServerCode: true }
 ): Promise<InstalledTheme> {
   const root = getThemesRootDir(baseDir);
   mkdirSync(root, { recursive: true });
@@ -224,6 +232,13 @@ export async function installThemeFromZip(
 
     if (parsed.data.slug === 'default') {
       throw new ThemeError('RESERVED_THEME_SLUG', "Theme slug 'default' is reserved.");
+    }
+    if ((parsed.data.type === 'astro' || parsed.data.type === 'astro-ssr') && options.allowServerCode === false) {
+      throw new ThemeError(
+        'AUTH_FORBIDDEN',
+        `Uploading server-executable (${parsed.data.type}) themes requires plugins:manage permission.`,
+        403
+      );
     }
 
     parsedManifest = parsed.data;

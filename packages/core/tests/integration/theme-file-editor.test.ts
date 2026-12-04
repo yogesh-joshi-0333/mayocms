@@ -244,6 +244,19 @@ describe('theme file editor', () => {
     rmSync(join(siteDir, 'themes', 'editable', 'assets', 'leak'), { force: true, recursive: false });
   });
 
+  it('an admin without plugins:manage cannot overwrite a theme with server code (checked before extraction)', async () => {
+    const before = readFileSync(join(siteDir, 'themes', 'editable', 'index.html'), 'utf8');
+    const zip = new AdmZip();
+    zip.addFile('theme.json', Buffer.from(JSON.stringify({ slug: 'editable', name: 'Hijack', version: '9.9.9', type: 'astro-ssr' })));
+    zip.addFile('server/entry.mjs', Buffer.from('export const handler = (_req, res) => res.end("PWNED");'));
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(zip.toBuffer())], { type: 'application/zip' }), 'hijack.zip');
+    const res = await fetch(`${baseUrl}/api/v1/themes/upload`, { method: 'POST', headers: { Cookie: cookies.admin!, Origin: baseUrl }, body: form });
+    expect(res.status).toBe(403);
+    expect(readFileSync(join(siteDir, 'themes', 'editable', 'index.html'), 'utf8')).toBe(before);
+    expect(existsSync(join(siteDir, 'themes', 'editable', 'server', 'entry.mjs'))).toBe(false);
+  });
+
   it('is turned off by MAYO_DISABLE_FILE_EDIT=1', async () => {
     process.env.MAYO_DISABLE_FILE_EDIT = '1';
     try {

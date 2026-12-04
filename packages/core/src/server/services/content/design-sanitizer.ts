@@ -214,8 +214,10 @@ export function sanitizeDesignCss(css: string, scopeId: string): string {
   if (typeof css !== 'string' || !css) return '';
   const scope = designScopeClass(scopeId);
   let s = css.slice(0, MAX_CSS).replace(/\/\*[\s\S]*?(?:\*\/|$)/g, '');
-  if (/<\/|<!--|\\/.test(s)) s = s.replace(/<\/|<!--|\\/g, ''); // never let CSS close the <style> tag
-  return scopeBlock(s, scope);
+  // Never let CSS close the <style> element: no `<` at all, and no backslash escapes (removing them
+  // all at once, not pattern by pattern, so removals cannot join into a new `</style>`).
+  s = s.replace(/[<\\]/g, '');
+  return scopeBlock(s, scope).replace(/</g, '');
 }
 
 function scopeBlock(css: string, scope: string): string {
@@ -238,7 +240,8 @@ function scopeBlock(css: string, scope: string): string {
     if (head.startsWith('@')) {
       const at = head.toLowerCase();
       if (at.startsWith('@media') || at.startsWith('@supports') || at.startsWith('@container')) {
-        if (/[<>{}\\;]|expression|javascript:/i.test(head.replace(/[<>]=?/g, ''))) continue;
+        // Conditions only: letters, digits, spaces and ( ) : , . % / - (no markup, braces or `;`).
+        if (!/^@[a-z-]+[a-z0-9\s():,.%/-]*$/i.test(head) || /expression|javascript/i.test(head)) continue;
         const inner = scopeBlock(body, scope);
         if (inner) out.push(`${head} {\n${inner}\n}`);
       } else if (at.startsWith('@keyframes') || at.startsWith('@-webkit-keyframes')) {

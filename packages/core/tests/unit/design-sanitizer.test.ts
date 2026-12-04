@@ -142,3 +142,24 @@ describe('content sanitizer links', () => {
     expect(sanitizePluginHtml('<a href="&#106;avascript:alert(1)">x</a>')).toBe('<a>x</a>');
   });
 });
+
+describe('design CSS can never close its <style> element', () => {
+  it.each([
+    '.a{color:red} <<!--/style><img src=x>',
+    '.a{color:red} <\/style><img src=x>',
+    '@media (min-width:1px) and </style><img src=x onerror=alert(1)> { .a{color:red} }',
+    '@media (min-width:1px) and <<!--/style><b>x</b> { .a{color:red} }',
+    '.a{color:red}</sty<!--le><script>alert(1)</script>',
+  ])('%s', (css) => {
+    const out = renderDesignBlock({ id: 'x', html: '', css });
+    const style = out.slice(out.indexOf('<style>') + 7, out.indexOf('</style>'));
+    expect(style).not.toContain('<');
+    expect(out.match(/<\/style>/g)?.length ?? 0).toBeLessThanOrEqual(1);
+    expect(out).not.toContain('<img');
+    expect(out).not.toContain('<script');
+  });
+
+  it('keeps normal media queries', () => {
+    expect(sanitizeDesignCss('@media (max-width: 600px) { .a { padding: 8px } }', 'x')).toBe('@media (max-width: 600px) {\n.mayo-design-x .a { padding: 8px }\n}');
+  });
+});

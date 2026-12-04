@@ -106,25 +106,10 @@ export function themesRouter(): Router {
 
       try {
         const { db } = getDatabase(getDbPath());
-        const theme = await installThemeFromZip(db, req.file.buffer, getBaseDir());
         const user = req.userSession!.user;
-        if (
-          (theme.type === 'astro-ssr' || theme.type === 'astro') &&
-          user.roleId !== 'super-admin' &&
-          !user.permissions.includes('plugins:manage')
-        ) {
-          await deleteTheme(db, theme.slug, getBaseDir());
-          res.status(403).json({
-            success: false,
-            error: {
-              code: 'AUTH_FORBIDDEN',
-              message: `Uploading server-executable (${theme.type}) themes requires plugins:manage permission.`,
-              httpStatus: 403,
-            },
-            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
-          });
-          return;
-        }
+        // Astro themes run server code: refused before extraction for users without plugins:manage.
+        const allowServerCode = user.roleId === 'super-admin' || user.permissions.includes('plugins:manage');
+        const theme = await installThemeFromZip(db, req.file.buffer, getBaseDir(), { allowServerCode });
         res.status(201).json({
           success: true,
           data: { theme },
