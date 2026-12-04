@@ -177,6 +177,9 @@ Core actions fire after the change succeeded and never delay or break the reques
 | `the_excerpt` | string | |
 | `wp_head`, `wp_footer` | HTML string | Result is sanitised: `wp_head` keeps only `<meta name/property content>` tags; `wp_footer` uses the content allowlist (no scripts, no event handlers) |
 
+
+**More filters (wave 1):** `wp_nav_menu_items` (value: the menu links `[{ label, href, children? }]`, context `{ location }`; the result is checked: safe hrefs, labels max 100, one submenu level, max 50 links; every theme type) and `comment_text` (value: an approved comment's text, context `{ commentId, postId }`; plain text out, tags are removed).
+
 ### 1.7 Public-site slots (`site:render`)
 
 A plugin with the approved `site:render` permission can add output to public pages:

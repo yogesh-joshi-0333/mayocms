@@ -15,6 +15,9 @@ import { deserializeFieldValue } from '../schema/field-validator.js';
 import { getSiteDir } from '../../config/paths.js';
 import { isFontFamilyKey, type FontFamilyKey } from '../../../shared/fonts.js';
 import { getActivePreviewDraft } from '../themes/customizer-preview.js';
+import { pluginEngine } from '../plugins/plugin-engine.js';
+import { stripAllTags } from './html-sanitizer.js';
+import { sanitizeHref } from './tiptap-html.js';
 
 export interface PublicSiteSettings {
   siteTitle: string;
@@ -141,7 +144,33 @@ export async function getPublicSiteSettings(): Promise<PublicSiteSettings> {
   };
 }
 
+/**
+ * Menu links for a location, after the `wp_nav_menu_items` filter (plugins may add, remove or reorder
+ * links). The result is checked: safe hrefs only, short labels, one submenu level, max 50 links.
+ */
 export async function getPublicNavigation(location: 'header' | 'footer' = 'header'): Promise<PublicNavLink[]> {
+  const links = await buildPublicNavigation(location);
+  const filtered = await pluginEngine.filters.apply('wp_nav_menu_items', links, { location }).catch(() => links);
+  if (filtered === links) return links;
+  return cleanNavLinks(filtered, 0) ?? links;
+}
+
+function cleanNavLinks(value: unknown, depth: number): PublicNavLink[] | null {
+  if (!Array.isArray(value)) return null;
+  const out: PublicNavLink[] = [];
+  for (const item of value.slice(0, 50)) {
+    const o = item as { label?: unknown; href?: unknown; children?: unknown };
+    if (typeof o?.label !== 'string' || typeof o.href !== 'string') continue;
+    const href = sanitizeHref(o.href);
+    const label = stripAllTags(o.label).slice(0, 100);
+    if (!label || !href) continue;
+    const children = depth === 0 ? cleanNavLinks(o.children, 1) : null;
+    out.push({ label, href, ...(children && children.length ? { children } : {}) });
+  }
+  return out;
+}
+
+async function buildPublicNavigation(location: 'header' | 'footer'): Promise<PublicNavLink[]> {
   const { db } = getDatabase(getDbPath());
   const { customPostTypes, menus } = schemaFor(db);
 
@@ -190,7 +219,7 @@ export interface PublicCommentDTO {
 export async function getApprovedCommentsForPost(postId: string): Promise<PublicCommentDTO[]> {
   const { db } = getDatabase(getDbPath());
   const { comments } = schemaFor(db);
-  return execAll(
+  const rows = await execAll(
     db
       .select({
         id: comments.id,
@@ -201,6 +230,13 @@ export async function getApprovedCommentsForPost(postId: string): Promise<Public
       .from(comments)
       .where(and(eq(comments.postId, postId), eq(comments.status, 'approved')))
       .orderBy(asc(comments.createdAt))
+  );
+  // comment_text filter (e.g. word filters, links to profiles): plain text in, plain text out.
+  return Promise.all(
+    rows.map(async (c) => {
+      const out = await pluginEngine.filters.apply('comment_text', c.content, { commentId: c.id, postId }).catch(() => c.content);
+      return { ...c, content: typeof out === 'string' ? stripAllTags(out).slice(0, 20_000) : c.content };
+    })
   );
 }
 

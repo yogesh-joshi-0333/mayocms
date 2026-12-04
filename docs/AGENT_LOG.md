@@ -1533,7 +1533,8 @@ Also: theme duplicate never copies symlinks; session cookies `Secure` on HTTPS r
 ## 2026-12-05 — core hooks wave 1 (branch `feat/hooks-v2`, P1-2 part 1)
 - `services/plugins/core-hooks.ts` `fireHook` (fire-and-forget). New actions: plugins_loaded, save_post_<type> (engine rule), before_delete_post (awaited), created_term, delete_term, comment_post, transition_comment_status, delete_comment, profile_update, set_user_role, delete_user, password_reset, wp_login_failed, delete_attachment, form_submitted, updated_option (keys only), job_failed, wp_mail_failed. Privacy: no commenter/user emails, passwords or setting values; form_submitted and wp_login_failed have explicit consent wording.
 - **Verified:** node script against `dist` = `tests/integration/core-hooks-wave1.test.ts` (13 hooks received, no email/password leaks).
-- **Open (P1-2):** the filters of Appendix A (comment_text, document_title_parts, body_class, wp_nav_menu_items, …), edited_term (no term edit endpoint yet), post_updated, admin_init.
+- **Filters (same day):** `wp_nav_menu_items` in getPublicNavigation (all themes; result validated, untouched when no plugin listens) and `comment_text` in getApprovedCommentsForPost (plain text). Verified with node against a full build = `tests/integration/core-filters-wave1.test.ts`.
+- **Open (P1-2):** document_title_parts, body_class, excerpt_length, post_link, authenticate/registration filters, edited_term (no term edit endpoint yet), admin_init.
 
 ## 2026-12-05 — P0 docs: manifest JSON Schema, hook inventory, WordPress cheat sheet
 - `plugin.json` gets optional `manifestVersion` (1|2); `pluginManifestJsonSchema()` (zod 4 `toJSONSchema`) → `docs/plugins/plugin.schema.json`, regenerated with `npm run plugin:schema -w mayocms` after a build; `tests/unit/plugin-schema.test.ts` fails if it drifts and checks v1 manifests still parse.
