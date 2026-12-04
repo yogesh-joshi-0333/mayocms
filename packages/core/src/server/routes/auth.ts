@@ -6,6 +6,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { secureCookie } from '../config/secure-cookie.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
 import {
   confirmPasswordReset,
@@ -116,7 +117,7 @@ async function completeLogin(
   res.cookie(getSessionCookieName(), session.sessionId, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    secure: secureCookie(req),
     maxAge: getSessionTtlMs(),
     path: '/',
   });
@@ -589,7 +590,7 @@ export function authRouter(): Router {
       res.cookie(getSessionCookieName(), session.sessionId, {
         httpOnly: true,
         sameSite: 'lax',
-        secure: process.env.NODE_ENV === 'production',
+        secure: secureCookie(req),
         maxAge: getSessionTtlMs(),
         path: '/',
       });
