@@ -85,6 +85,19 @@ const ctx = Object.freeze({
       });
       if (list.length === 1) process.send({ type: 'register_slot', slot: String(slot) });
     },
+    // Needs `site:pages`. A public page such as '/cart' or '/courses/:slug' inside the theme layout.
+    // handler({ path, params, query, user }) returns { title, html, status? } or { redirect: '/path' }.
+    page: (path, handler) => {
+      const key = 'site_page:' + String(path);
+      const byPriority = new Map();
+      byPriority.set(10, [async (_val, context) => {
+        const out = await handler(context || {});
+        return out && typeof out === 'object' ? out : null;
+      }]);
+      const isNew = !filterHandlers.has(key);
+      filterHandlers.set(key, byPriority);
+      if (isNew) process.send({ type: 'register_page', path: String(path) });
+    },
   }),
   shortcodes: Object.freeze({
     // Needs `shortcodes`. handler({ name, attrs, post }) returns HTML for a paragraph that is only

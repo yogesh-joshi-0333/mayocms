@@ -14,6 +14,7 @@ import { verifyPreviewToken } from '../content/preview-service.js';
 import { getLocaleConfig } from '../content/i18n-service.js';
 import { getSessionCookieName, resolveSession } from '../auth/auth-service.js';
 import type { TemplateRouteKind } from './template-hierarchy.js';
+import { resolvePluginPage, type PluginPageViewer } from '../plugins/plugin-pages.js';
 
 export type ThemeRoute = {
   kind: TemplateRouteKind;
@@ -26,6 +27,10 @@ export type ThemeRoute = {
   term?: { taxonomy: string; slug: string; name: string };
   query?: string;
   preview?: boolean;
+  /** A plugin public page (P1-8): never cache the response. */
+  pluginPage?: boolean;
+  /** A plugin page asked to redirect here (same-site path). */
+  redirect?: string;
 };
 
 /** Who is looking. `isMember` wins; otherwise a valid session in the raw `cookie` header counts. Default: anonymous. */
@@ -65,6 +70,12 @@ export async function viewerUser(viewer: ThemeViewer = {}): Promise<{ roleId: st
   return (await viewerSession(viewer))?.user ?? null;
 }
 
+/** The signed-in user as plugin pages see it (no email, session or tokens), or null. */
+export async function pluginPageUser(viewer: ThemeViewer = {}): Promise<PluginPageViewer | null> {
+  const u = (await viewerSession(viewer))?.user;
+  return u ? { id: u.id, username: u.username, displayName: u.displayName ?? u.username, roleId: u.roleId, permissions: [...u.permissions] } : null;
+}
+
 /** Strips body and custom fields from a members-only post the viewer may not read. */
 export function lockForViewer(post: PublicPostDTO, isMember: boolean): PublicPostDTO {
   if (post.visibility !== 'members' || isMember) return { ...post, locked: false };
@@ -73,6 +84,14 @@ export function lockForViewer(post: PublicPostDTO, isMember: boolean): PublicPos
 
 export async function resolveRoute(url: URL, viewer: ThemeViewer = {}): Promise<ThemeRoute> {
   const route = await resolveRouteData(url);
+  // Nothing of the site's own here: a plugin public page may answer (real content always wins).
+  if (route.kind === '404' && !route.preview) {
+    const page = await resolvePluginPage(url, await pluginPageUser(viewer));
+    if (page?.kind === 'redirect') return { ...route, status: 200, pluginPage: true, redirect: page.location };
+    if (page?.kind === 'page') {
+      return { kind: 'page', slugOrType: page.post.slug, status: page.status, locale: route.locale, post: page.post, pluginPage: true };
+    }
+  }
   const member = await isMemberViewer(viewer);
   return {
     ...route,

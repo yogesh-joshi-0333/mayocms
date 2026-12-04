@@ -11,6 +11,7 @@ import { PluginAdminSchema } from './plugin-admin-pages.js';
 import { CapabilitiesSchema } from './plugin-capabilities.js';
 import { PluginRolesSchema, setUserPluginRole } from './plugin-roles.js';
 import { PluginBlocksSchema, releasePluginShortcodes } from './shortcodes.js';
+import { releasePluginPages } from './plugin-pages.js';
 import { MAX_PLUGIN_MODELS, ownModelSlug, pluginModelInputs } from './plugin-models.js';
 import { getDatabase } from '../../db/client.js';
 import { createRecord, deleteRecord, getRecord, listRecords, updateRecord } from '../schema/model-service.js';
@@ -409,6 +410,7 @@ export async function deactivatePluginRuntime(
   pluginEngine.removeAllForPlugin(slug);
   removeRouteActionsForPlugin(slug);
   releasePluginShortcodes(slug);
+  releasePluginPages(slug);
   runningPermissionsBySlug.delete(slug);
   const handle = activePluginWorkers.get(slug);
   if (handle) {

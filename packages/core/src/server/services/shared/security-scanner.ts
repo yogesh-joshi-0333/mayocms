@@ -8,6 +8,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { optionalAuth } from '../../middleware/auth.js';
 import { claimShortcode, shortcodeFilterName } from '../plugins/shortcodes.js';
+import { claimPluginPage, pageFilterName } from '../plugins/plugin-pages.js';
 import { dirname, extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fork, type ChildProcess } from 'node:child_process';
@@ -355,6 +356,25 @@ export async function activatePluginInWorkerSandbox(
               const out = await callChild({ type: 'apply_filter', name, value: '', context });
               return String(value ?? '') + sanitizeSlotHtml(slot, out);
             },
+            10,
+            pluginSlug
+          );
+        } else if (msg.type === 'register_page' && !isRestart) {
+          const pagePath = String(msg.path);
+          const problem = grantedSet.has('site:pages') ? claimPluginPage(pagePath, pluginSlug) : null;
+          if (!grantedSet.has('site:pages') || problem) {
+            if (!settled) {
+              settled = true;
+              clearTimeout(initTimer);
+              if (!child.killed) child.kill('SIGKILL');
+              rejectReady(problem ? new Error(`Plugin "${pluginSlug}": ${problem}`) : denyPerm('site:pages'));
+            }
+            return;
+          }
+          const name = pageFilterName(pagePath);
+          filters.on(
+            name,
+            async (_value: unknown, context?: unknown) => callChild({ type: 'apply_filter', name, value: null, context, priority: 10 }),
             10,
             pluginSlug
           );

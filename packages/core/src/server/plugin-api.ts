@@ -47,7 +47,20 @@ export type MayoPermission =
   | 'admin:page'
   | 'site:render'
   | 'shortcodes'
+  | 'site:pages'
   | 'routes:action';
+
+export interface MayoPageContext {
+  path: string;
+  /** Values of `:name` segments (lowercase). */
+  params: Record<string, string>;
+  query: Record<string, string>;
+  /** The signed-in visitor, or null. */
+  user: MayoRouteUser | null;
+}
+
+/** `{ title, html, status? }` (status 404 shows a not-found page) or `{ redirect: '/same-site/path' }`. */
+export type MayoPageResult = { title: string; html: string; status?: 200 | 404 } | { redirect: string };
 
 export interface MayoShortcodeContext {
   name: string;
@@ -257,6 +270,11 @@ export interface MayoPluginContext {
      * `<meta name|property content>`, other slots keep the `the_content` allowlist (no scripts).
      */
     render(slot: MayoSiteSlot, handler: (context: MayoSlotContext) => string | Promise<string>): void;
+    /**
+     * Needs `site:pages`. A public page such as '/cart' or '/courses/:slug', shown inside the active
+     * theme's page template when no real page has that address. HTML is sanitised; never cached.
+     */
+    page(path: string, handler: (context: MayoPageContext) => MayoPageResult | Promise<MayoPageResult>): void;
   };
   routes: {
     /**

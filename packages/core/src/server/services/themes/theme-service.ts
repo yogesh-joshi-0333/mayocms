@@ -122,7 +122,8 @@ function listBundledThemes(activeSlug: string, skip: Set<string>): InstalledThem
 }
 
 import { ThemeError } from './theme-error.js';
-import { isMemberViewer } from './route-resolver.js';
+import { isMemberViewer, pluginPageUser } from './route-resolver.js';
+import { resolvePluginPage } from '../plugins/plugin-pages.js';
 import { renderSlot } from '../plugins/site-slots.js';
 export { ThemeError };
 
@@ -784,6 +785,8 @@ export async function handleCustomThemeRequest(
   let templateFile = 'index.html';
   let pageTitle = site.siteTitle;
   let contentHtml = '';
+  let notFound = false;
+  let status = 200;
 
   if (segments.length === 0) {
     const recent = await getPublishedPosts(undefined, 12);
@@ -815,19 +818,39 @@ export async function handleCustomThemeRequest(
           )
           .join('');
       } else {
-        res.status(404).send('<h1>404 Not Found</h1>');
-        return;
+        notFound = true;
       }
     }
   } else if (segments.length === 2) {
     const post = await getPublishedPostBySlug(segments[0]!, segments[1]!);
     if (!post) {
+      notFound = true;
+    } else {
+      templateFile = existsSync(join(theme.directory, 'post.html')) ? 'post.html' : 'index.html';
+      pageTitle = post.title;
+      contentHtml = await postArticleHtml(post);
+    }
+  } else {
+    notFound = true;
+  }
+
+  // Nothing of the site's own here: a plugin public page may answer, inside this theme's template.
+  if (notFound) {
+    const page = await resolvePluginPage(new URL(req.originalUrl, 'http://localhost'), await pluginPageUser({ cookie: req.headers.cookie }));
+    if (page?.kind === 'redirect') {
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.redirect(302, page.location);
+      return;
+    }
+    if (!page) {
       res.status(404).send('<h1>404 Not Found</h1>');
       return;
     }
+    res.setHeader('Cache-Control', 'private, no-store');
+    status = page.status;
     templateFile = existsSync(join(theme.directory, 'post.html')) ? 'post.html' : 'index.html';
-    pageTitle = post.title;
-    contentHtml = await postArticleHtml(post);
+    pageTitle = page.post.title;
+    contentHtml = await postArticleHtml(page.post);
   }
 
   const tplPath = join(theme.directory, templateFile);
@@ -850,7 +873,7 @@ export async function handleCustomThemeRequest(
     content: contentHtml,
   }), slotHead, slotBodyStart, slotBodyEnd);
 
-  res.status(200).type('text/html; charset=utf-8').send(html);
+  res.status(status).type('text/html; charset=utf-8').send(html);
 }
 
 // Function replacers: slot HTML may contain `$&`-style patterns.

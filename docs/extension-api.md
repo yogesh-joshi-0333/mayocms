@@ -93,6 +93,7 @@ module.exports = {
 | `http.fetch(url)` | Promise `{ status, body }` | `http:fetch:<host>` |
 | `site.render(slot, fn)` | — | `site:render` |
 | `shortcodes.add(name, fn)` | — | `shortcodes` (§1.13) |
+| `site.page(path, fn)` | — | `site:pages` (§1.14) |
 | `users.setRole(userId, role)` | Promise | `users:roles:own` (§1.12) |
 | `auth.can(user, capability)` | boolean | — |
 | `routes.action(name, fn)` | — | `routes:action` |
@@ -291,6 +292,19 @@ ctx.shortcodes.add('pricing', ({ attrs, post }) => `<p>Plan ${attrs.plan}</p>`);
 ```
 
 Field types: `text` (default), `number`, `select`, `boolean` (Yes adds a bare `featured`, read as `"true"`). Up to 20 blocks and 20 fields each. A block is offered only while its plugin is active and has registered that shortcode (`GET /api/v1/plugins/blocks`). Blocks are listed on the approval screen.
+
+### 1.14 Public pages (`site:pages`)
+
+```js
+ctx.site.page('/cart', ({ user, query }) => ({ title: 'Your cart', html: '<p>…</p>' }));
+ctx.site.page('/shop/:item', ({ params }) => ({ title: params.item, html: '…' }));
+ctx.site.page('/checkout', () => ({ redirect: '/cart' }));
+```
+
+- Shown as a **page inside the active theme** (Default theme, Astro themes and premium themes via `resolveRoute`, HTML-template themes via `post.html`), with its header, menus, footer and Theme Builder layout. Return `{ title, html, status? }` (`status: 404` shows it as not found) or `{ redirect: '/same-site/path' }`.
+- The handler gets `{ path, params, query, user }` (`user` like `req.user`, or null). HTML is sanitised with the plugin allowlist; responses are `Cache-Control: private, no-store`.
+- **Real content wins:** a published page, post or archive at the same address is shown instead. Paths are lowercase segments with up to 4 `:param`s; Mayo's own paths (`/admin`, `/api`, `/wp-json`, `/uploads`, `/search`, `/category`, `/tag`, `/login`, `/feed`, …) are refused, and each path belongs to one plugin.
+- Astro themes need `route.redirect` / `route.pluginPage` handled in their router: the generated router and the premium themes' shared router do this; rebuild older theme builds.
 
 ---
 

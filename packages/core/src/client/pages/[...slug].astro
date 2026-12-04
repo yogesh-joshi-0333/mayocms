@@ -43,9 +43,12 @@ if (route.preview) {
   if (singlePost) Astro.response.headers.set('X-Mayo-Preview', '1');
 }
 
+if (route.redirect) return Astro.redirect(route.redirect, 302);
 if (route.status === 404) {
   Astro.response.status = 404;
 }
+// Plugin public pages differ per viewer: never cached.
+if (route.pluginPage) Astro.response.headers.set('Cache-Control', 'private, no-store');
 
 Astro.locals.mayoLang = activeLocale;
 if (singlePost) {
