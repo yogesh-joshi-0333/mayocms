@@ -131,4 +131,16 @@ describe('C19: two-factor login (TOTP)', () => {
     expect(await runCli(['user:reset-2fa', 'admin'], { baseDir: tempBaseDir, dbPath })).toContain('turned off');
     expect((await json(await login())).data?.mfaRequired).toBeUndefined();
   });
+
+  it('a known password cannot mint unlimited code tickets (login limit is only reset after the code)', async () => {
+    const s2 = String((await json(await post('/api/v1/auth/totp/setup', {}))).data?.secret);
+    expect((await post('/api/v1/auth/totp/enable', { code: codeAt(s2) })).status).toBe(200);
+    const statuses: number[] = [];
+    for (let i = 0; i < 12; i++) statuses.push((await login()).status);
+    expect(statuses.slice(0, 3).every((st) => st === 200)).toBe(true);
+    expect(statuses).toContain(429);
+    // Once refused, it stays refused (no fresh tickets).
+    expect(statuses.slice(statuses.indexOf(429)).every((st) => st === 429)).toBe(true);
+  });
 });
+
