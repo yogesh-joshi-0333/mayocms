@@ -267,10 +267,10 @@ Each task: its own branch and PR, tests that fail without the change, docs updat
 
 | ID | Task | Done when |
 |---|---|---|
-| P0-1 | Hook inventory: list WordPress core hooks by area (posts, users, comments, media, admin, front end, REST, mail, cron) and mark *add / Mayo alternative / not applicable* | `docs/plugins/hook-inventory.md` with Appendix A expanded |
-| P0-2 | Plugin manifest v2 schema (`plugin.json` `"manifestVersion": 2`): admin, content, models, roles, provides, routes, blocks, shortcodes, schedules, commands, assets | zod schema + JSON Schema published; v1 manifests keep working |
-| P0-3 | Consent screen design: how each declaration is shown to the admin in plain words | Mock in the docs; reviewed |
-| P0-4 | WordPress → Mayo cheat sheet (function by function) | Docs site page |
+| P0-1 | Hook inventory: list WordPress core hooks by area (posts, users, comments, media, admin, front end, REST, mail, cron) and mark *add / Mayo alternative / not applicable* | `docs/plugins/hook-inventory.md` with Appendix A expanded. **Done 2026-12-05** |
+| P0-2 | Plugin manifest v2 schema (`plugin.json` `"manifestVersion": 2`): admin, content, models, roles, provides, routes, blocks, shortcodes, schedules, commands, assets | zod schema + JSON Schema published; v1 manifests keep working. **Done 2026-12-05** (`docs/plugins/plugin.schema.json`, `npm run plugin:schema`, drift test) |
+| P0-3 | Consent screen design: how each declaration is shown to the admin in plain words | Mock in the docs; reviewed. **Done 2026-12-05** as the real approval screen (consent v2, P1-11) |
+| P0-4 | WordPress → Mayo cheat sheet (function by function) | Docs site page. **Done 2026-12-05** (`docs/plugins/wordpress-cheat-sheet.md`; to publish on mayo.devyogesh.com) |
 
 ### Phase P1: Plugin Platform v2 core (3–4 weeks)
 

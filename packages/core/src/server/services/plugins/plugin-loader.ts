@@ -117,6 +117,8 @@ const ProvidedHookSchema = z.union([
 ]);
 
 export const PluginManifestSchema = z.object({
+  /** 2 for Plugin Platform v2 manifests; optional (every v2 field is optional, so v1 manifests still work). */
+  manifestVersion: z.union([z.literal(1), z.literal(2)]).optional(),
   slug: z.string().regex(/^[a-z0-9-]+$/),
   name: z.string().min(1),
   version: z.string().min(1),
@@ -172,6 +174,15 @@ export function providedHookName(slug: string, name: string): string {
 }
 
 export type PluginManifest = z.infer<typeof PluginManifestSchema>;
+
+/** JSON Schema of plugin.json (published as docs/plugins/plugin.schema.json; editors use it for autocomplete). */
+export function pluginManifestJsonSchema(): Record<string, unknown> {
+  return {
+    $id: 'https://mayo.devyogesh.com/schemas/plugin.schema.json',
+    title: 'Mayo plugin.json',
+    ...(z.toJSONSchema(PluginManifestSchema, { io: 'input', unrepresentable: 'any' }) as Record<string, unknown>),
+  };
+}
 
 export interface DiscoveredPlugin {
   manifest: PluginManifest;

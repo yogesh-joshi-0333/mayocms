@@ -8,6 +8,8 @@ Everything here is taken from the code: `services/plugins/*`, `services/shared/p
 
 ---
 
+**Also:** [WordPress → Mayo cheat sheet](plugins/wordpress-cheat-sheet.md) · [hook inventory](plugins/hook-inventory.md) · [plugin.json JSON Schema](plugins/plugin.schema.json) (add `"$schema": "https://mayo.devyogesh.com/schemas/plugin.schema.json"` or point your editor at the file for autocomplete; `"manifestVersion": 2` is optional).
+
 ## 1. Plugins
 
 ### 1.1 Package layout
