@@ -1035,6 +1035,8 @@ export function contentDynamicRouter(): Router {
       return;
     }
 
+    // Awaited, like WordPress: listeners still see the post (e.g. to clean up their own records).
+    await pluginEngine.hooks.emit('before_delete_post', { postId: id, postTypeSlug });
     await execRun(db.delete(posts).where(eq(posts.id, id)));
     const searchConnection = getDatabase(getDbPath());
     if (searchConnection.dialect === 'sqlite') deletePostFromFts(searchConnection.sqlite!, id);

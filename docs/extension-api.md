@@ -145,6 +145,26 @@ ctx.hooks.on('mayo-shop/order_paid', fn);                 // listen to ANOTHER p
 | `add_attachment` | `{ mediaId, fileName, mimeType, uploadedBy }` |
 | `switch_theme` | `{ slug, name }` |
 | `pre_get_posts` | `{ path, isSearch }` |
+| `plugins_loaded` | `{}` (after active plugins start at boot) |
+| `save_post_<type>` | same as `save_post`, for one post type (e.g. `save_post_course`) |
+| `before_delete_post` | `{ postId, postTypeSlug }` (awaited: the post still exists) |
+| `created_term` / `delete_term` | `{ termId, taxonomy, slug, name?, parentId? }` |
+| `comment_post` | `{ commentId, postId, status, authorName, userId, parentId, content }` (never the commenter's email) |
+| `transition_comment_status` | `{ commentId, postId, oldStatus, newStatus }` |
+| `delete_comment` | `{ commentId, postId }` |
+| `profile_update` | `{ userId, username, displayName, roleId, status }` |
+| `set_user_role` | `{ userId, oldRole, newRole }` |
+| `delete_user` | `{ userId, roleId }` |
+| `password_reset` | `{ userId }` |
+| `wp_login_failed` | `{ reason, ip }` (never the password) |
+| `delete_attachment` | `{ mediaId }` |
+| `form_submitted` | `{ form, submissionId, fields }`: **visitors' entered data**; the approval screen says so |
+| `updated_option` | `{ keys }` (setting keys only, never values) |
+| `job_failed` | `{ jobId, type, attempts, dead, error }` |
+| `wp_mail_failed` | `{ subject, error }` |
+| `activated_plugin` / `deactivated_plugin` | `{ slug, isBuiltin }` |
+
+Core actions fire after the change succeeded and never delay or break the request (except `before_delete_post`, which runs before the delete). Payloads carry ids and names, never passwords, tokens or secret settings.
 
 ### 1.6 Filters
 

@@ -5,6 +5,7 @@
  * Related: TASK-205, FR-AUTH-002
  */
 
+import { fireHook } from '../services/plugins/core-hooks.js';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { Router, type Request, type Response } from 'express';
@@ -744,6 +745,12 @@ export function usersRouter(): Router {
       .from(users)
       .where(eq(users.id, userId)));
 
+    // Ids and names only (no email or password) for plugins.
+    if (updated) {
+      fireHook('profile_update', { userId, username: updated.username, displayName: updated.displayName, roleId: updated.roleId, status: updated.status });
+      if (updated.roleId !== existing.roleId) fireHook('set_user_role', { userId, oldRole: existing.roleId, newRole: updated.roleId });
+    }
+
     res.status(200).json({
       success: true,
       data: { user: updated },
@@ -802,6 +809,7 @@ export function usersRouter(): Router {
     }
 
     await execRun(db.delete(users).where(eq(users.id, userId)));
+    fireHook('delete_user', { userId, roleId: existing.roleId });
     res.status(200).json({
       success: true,
       data: { deletedId: userId },

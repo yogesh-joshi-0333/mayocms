@@ -5,6 +5,7 @@
  * Related: TASK-602, TASK-603, FR-FORM-001
  */
 
+import { fireHook } from '../../server/services/plugins/core-hooks.js';
 import { createRateLimiter } from '../../server/middleware/rate-limit.js';
 import { getEnvConfig } from '../../server/config/env.js';
 import { join } from 'node:path';
@@ -246,6 +247,8 @@ export function createFormsRouter(): Router {
         payload,
         ipAddress: req.ip ?? req.socket.remoteAddress,
       });
+      // Visitors' entered data: the consent screen says so for hooks:form_submitted.
+      fireHook('form_submitted', { form: String(req.params.formId), submissionId: result.submissionId, fields: payload });
 
       if (isBrowserFormPost(req)) {
         sendFormPage(res, 200, 'Thank you', result.message, backLink(req));

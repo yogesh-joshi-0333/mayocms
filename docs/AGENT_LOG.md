@@ -1528,3 +1528,8 @@ Also: theme duplicate never copies symlinks; session cookies `Secure` on HTTPS r
 - **Also fixed:** `/wp-json/wp/v2/<type>` now works for every custom post type (it only served posts/pages); `/wp/v2/types` lists them.
 - **Verified:** full build, typecheck, lint; node script against `dist` = `tests/integration/plugin-content.test.ts`.
 - **Open:** assigning plugin-taxonomy terms in the post editor (it only handles categories/tags); "meta boxes" beyond custom fields; Post Types & Fields screen should show plugin-owned types as read-only.
+
+## 2026-12-05 — core hooks wave 1 (branch `feat/hooks-v2`, P1-2 part 1)
+- `services/plugins/core-hooks.ts` `fireHook` (fire-and-forget). New actions: plugins_loaded, save_post_<type> (engine rule), before_delete_post (awaited), created_term, delete_term, comment_post, transition_comment_status, delete_comment, profile_update, set_user_role, delete_user, password_reset, wp_login_failed, delete_attachment, form_submitted, updated_option (keys only), job_failed, wp_mail_failed. Privacy: no commenter/user emails, passwords or setting values; form_submitted and wp_login_failed have explicit consent wording.
+- **Verified:** node script against `dist` = `tests/integration/core-hooks-wave1.test.ts` (13 hooks received, no email/password leaks).
+- **Open (P1-2):** the filters of Appendix A (comment_text, document_title_parts, body_class, wp_nav_menu_items, …), edited_term (no term edit endpoint yet), post_updated, admin_init.

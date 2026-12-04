@@ -9,6 +9,7 @@
  * - Without SMTP_HOST, sendMail() logs and returns { sent: false } so callers degrade gracefully.
  */
 
+import { fireHook } from '../plugins/core-hooks.js';
 import net from 'node:net';
 import tls from 'node:tls';
 import { randomBytes } from 'node:crypto';
@@ -197,6 +198,8 @@ export async function sendMail(msg: MailMessage): Promise<MailResult> {
     return { sent: true };
   } catch (err) {
     logger.error({ err, to: msg.to }, 'Email delivery failed');
+    // Subject only: the recipient and body can be private.
+    fireHook('wp_mail_failed', { subject: msg.subject, error: err instanceof Error ? err.message.slice(0, 500) : String(err).slice(0, 500) });
     return { sent: false, reason: 'error', error: err instanceof Error ? err.message : String(err) };
   }
 }

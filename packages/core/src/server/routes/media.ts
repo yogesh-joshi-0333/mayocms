@@ -5,6 +5,7 @@
  * Related: TASK-404, FR-MEDIA-001, FR-MEDIA-002, architecture/api-design.md
  */
 
+import { fireHook } from '../services/plugins/core-hooks.js';
 import { join } from 'node:path';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
@@ -308,6 +309,7 @@ export function mediaRouter(): Router {
         const { db } = getDatabase(getDbPath());
         const id = String(req.params.id);
         await deleteMediaAsset(db, id, getUploadsDir());
+        fireHook('delete_attachment', { mediaId: id });
         res.status(200).json({
           success: true,
           data: { deletedId: id },

@@ -5,6 +5,7 @@
  * Related: TASK-201, FR-AUTH-001, architecture/api-design.md
  */
 
+import { fireHook } from '../services/plugins/core-hooks.js';
 import { randomUUID } from 'node:crypto';
 import { secureCookie } from '../config/secure-cookie.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
@@ -210,6 +211,8 @@ export function authRouter(): Router {
       await getSharedState().take('login', `acct:${parsed.data.email.trim().toLowerCase()}`);
       await completeLogin(req, res, user, clientIp);
     } catch (err) {
+      // For security plugins (e.g. blocking an IP after many failures); never the password.
+      if (err instanceof AuthError) fireHook('wp_login_failed', { reason: err.code, ip: clientIp });
       if (err instanceof AuthError) {
         res.status(err.httpStatus).json({
           success: false,
@@ -381,7 +384,8 @@ export function authRouter(): Router {
     }
     try {
       const { db } = getDatabase(getDbPath());
-      await confirmPasswordReset(db, parsed.data.token, parsed.data.newPassword);
+      const { userId } = await confirmPasswordReset(db, parsed.data.token, parsed.data.newPassword);
+      fireHook('password_reset', { userId });
       res.status(200).json({
         success: true,
         data: { message: 'Your password was changed. Sign in with your new password.' },

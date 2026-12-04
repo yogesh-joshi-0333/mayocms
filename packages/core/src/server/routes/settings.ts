@@ -5,6 +5,7 @@
  * Related: TASK-204, Rule 2
  */
 
+import { fireHook } from '../services/plugins/core-hooks.js';
 import { join } from 'node:path';
 import { Router, type Request, type Response } from 'express';
 import { eq } from 'drizzle-orm';
@@ -159,6 +160,8 @@ export function settingsRouter(): Router {
     });
 
     publicRouteCache.invalidateAll();
+    // Keys only: some settings are secrets.
+    fireHook('updated_option', { keys: pairs.map(([key]) => key) });
 
     res.status(200).json({
       success: true,

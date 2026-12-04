@@ -4,6 +4,7 @@
  * exponential backoff retries, dead-letter state, and worker polling.
  */
 
+import { fireHook } from '../plugins/core-hooks.js';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -211,6 +212,8 @@ export async function processNextJob(
         updatedAt: failedIso,
       })
       .where(eq(backgroundJobs.id, claimed.id)));
+    // Job type and error only (payloads can hold private data).
+    fireHook('job_failed', { jobId: claimed.id, type: claimed.type, attempts: nextAttempts, dead: isDead, error: errMsg.slice(0, 500) });
   }
 
   const finalRow = (await execGet(db.select().from(backgroundJobs).where(eq(backgroundJobs.id, claimed.id))))!;

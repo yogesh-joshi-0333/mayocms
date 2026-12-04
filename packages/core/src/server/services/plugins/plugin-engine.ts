@@ -59,6 +59,11 @@ export class PluginEngine {
           );
         }
       }
+      // Typed variant, like WordPress save_post_{post_type}: save_post for a "course" also fires save_post_course.
+      const type = (payload as { postTypeSlug?: unknown } | null)?.postTypeSlug;
+      if (action === 'save_post' && typeof type === 'string' && /^[a-z0-9_]{1,32}$/.test(type)) {
+        await this.hooks.emit(`save_post_${type}`, payload);
+      }
     },
   };
 

@@ -73,6 +73,8 @@ export function permissionSetsMatch(granted: string[], declared: string[]): bool
 export function describePermissionPlainEnglish(perm: string): string {
   if (perm.startsWith('hooks:')) {
     const hook = perm.slice(6);
+    if (hook === 'form_submitted') return 'Receive every form submission, including what visitors typed (personal data)';
+    if (hook === 'wp_login_failed') return 'Be told about failed sign-ins (with the IP address)';
     if (hook.includes('/')) return `Listen to the "${hook.split('/')[1]}" hook of the plugin "${hook.split('/')[0]}"`;
     return `Listen to or filter the "${hook}" lifecycle hook`;
   }

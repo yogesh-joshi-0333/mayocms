@@ -3,6 +3,7 @@
  * @description WordPress-equivalent Comments & Moderation API (/api/v1/comments).
  */
 
+import { fireHook } from '../services/plugins/core-hooks.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
 import { getEnvConfig } from '../config/env.js';
 import { randomUUID } from 'node:crypto';
@@ -150,6 +151,8 @@ export function commentsRouter(): Router {
     if (status === 'approved') {
       publicRouteCache.invalidateAll();
     }
+    // The commenter's email is personal data: not sent to plugins.
+    fireHook('comment_post', { commentId: id, postId: parsed.data.postId, status, authorName: parsed.data.authorName, userId: req.userSession?.user.id ?? null, parentId: parsed.data.parentId ?? null, content: parsed.data.content });
 
     // Tell the post's author, unless they wrote the comment. Mail never delays or fails the comment.
     if (req.userSession?.user.id !== post.authorId) {
@@ -198,8 +201,12 @@ export function commentsRouter(): Router {
     }
 
     const { db } = getDatabase(getDbPath());
+    const before = await execGet(db.select({ status: comments.status, postId: comments.postId }).from(comments).where(eq(comments.id, id)));
     await execRun(db.update(comments).set({ status: parsed.data.status }).where(eq(comments.id, id)));
     publicRouteCache.invalidateAll();
+    if (before && before.status !== parsed.data.status) {
+      fireHook('transition_comment_status', { commentId: id, postId: before.postId, oldStatus: before.status, newStatus: parsed.data.status });
+    }
 
     res.status(200).json({
       success: true,
@@ -211,7 +218,9 @@ export function commentsRouter(): Router {
   router.delete('/:id', requireEditorLevel('posts:delete'), async (req: Request, res: Response) => {
     const id = String(req.params.id);
     const { db } = getDatabase(getDbPath());
+    const gone = await execGet(db.select({ postId: comments.postId }).from(comments).where(eq(comments.id, id)));
     await execRun(db.delete(comments).where(eq(comments.id, id)));
+    if (gone) fireHook('delete_comment', { commentId: id, postId: gone.postId });
     publicRouteCache.invalidateAll();
 
     res.status(200).json({
