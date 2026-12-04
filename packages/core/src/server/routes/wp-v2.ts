@@ -5,6 +5,7 @@
  * pluginEngine) and formats responses/errors per WordPress REST API v2.
  */
 
+import { expandShortcodes } from '../services/plugins/shortcodes.js';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import express, { Router, type Request, type Response } from 'express';
@@ -127,7 +128,12 @@ async function formatWpPost(
 
   const isMembersLocked = row.visibility === 'members' && options.context !== 'edit';
   let renderedTitle = row.title;
-  let renderedContent = isMembersLocked ? '' : blocksToHtml(row.contentBlocks);
+  // Published posts: [shortcodes] become plugin HTML (sanitised), like the public site.
+  let renderedContent = isMembersLocked
+    ? ''
+    : row.status === 'published'
+      ? blocksToHtml(await expandShortcodes(parseBlocks(row.contentBlocks), { id: row.id, slug: row.slug, title: row.title, postTypeSlug: row.postTypeSlug }))
+      : blocksToHtml(row.contentBlocks);
   let renderedExcerpt = row.excerpt ? `<p>${escapeHtml(row.excerpt)}</p>` : '';
 
   if (row.status === 'published') {
@@ -201,6 +207,16 @@ async function formatWpPost(
   }
 
   return base;
+}
+
+/** Stored content blocks (JSON text) as an array; [] when unreadable. */
+function parseBlocks(raw: unknown): Array<Record<string, unknown>> {
+  try {
+    const v = typeof raw === 'string' ? (JSON.parse(raw) as unknown) : raw;
+    return Array.isArray(v) ? (v as Array<Record<string, unknown>>) : [];
+  } catch {
+    return [];
+  }
 }
 
 export function wpJsonRouter(): Router {

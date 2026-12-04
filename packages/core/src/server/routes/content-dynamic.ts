@@ -6,6 +6,7 @@
  * Related: TASK-304, FR-CPT-001, FR-CPT-002, architecture/api-design.md
  */
 
+import { expandShortcodes } from '../services/plugins/shortcodes.js';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { Router, type Request, type Response } from 'express';
@@ -593,7 +594,7 @@ export function contentDynamicRouter(): Router {
         const cleanHtml = sanitizePluginHtml(filteredContent);
         finalContentBlocks = [{ type: 'paragraph', content: [{ type: 'text', text: stripAllTags(cleanHtml) }] }];
       } else if (Array.isArray(filteredContent)) {
-        finalContentBlocks = filteredContent;
+        finalContentBlocks = await expandShortcodes(filteredContent, { id: row.id, slug: row.slug, title: row.title, postTypeSlug: row.postTypeSlug });
       }
     }
 

@@ -18,6 +18,7 @@ const EXACT_PERMISSIONS = new Set([
   'rest:register',
   'admin:page',
   'site:render',
+  'shortcodes',
   'routes:action',
 ]);
 
@@ -84,6 +85,7 @@ export function describePermissionPlainEnglish(perm: string): string {
   if (perm.startsWith('http:fetch:')) return `Make outbound HTTPS requests to "${perm.slice(11)}"`;
   if (perm === 'admin:page') return 'Add a custom admin page';
   if (perm === 'routes:action') return 'Provide actions that admin-defined public routes (Admin → Routes) can run; HTML output is sanitised';
+  if (perm === 'shortcodes') return 'Provide shortcodes like [name] that editors put in posts; the output is always sanitised';
   if (perm === 'site:render') return 'Add content to public pages (meta tags, page start/end, after posts); always sanitised';
   return perm;
 }

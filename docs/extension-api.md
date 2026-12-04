@@ -92,6 +92,9 @@ module.exports = {
 | `models.list(model, { page, limit, search, sort, where })`, `models.get(model, id)`, `models.create(model, data)`, `models.update(model, id, data)`, `models.delete(model, id)` | Promise | `models:own` |
 | `http.fetch(url)` | Promise `{ status, body }` | `http:fetch:<host>` |
 | `site.render(slot, fn)` | — | `site:render` |
+| `shortcodes.add(name, fn)` | — | `shortcodes` (§1.13) |
+| `users.setRole(userId, role)` | Promise | `users:roles:own` (§1.12) |
+| `auth.can(user, capability)` | boolean | — |
 | `routes.action(name, fn)` | — | `routes:action` |
 
 **Route protection.** Every route is public unless it says otherwise. The third argument sets who may call it, and Mayo checks this before any plugin code runs:
@@ -266,6 +269,17 @@ A plugin adds its own permissions, like WordPress capabilities. No extra permiss
 - `await ctx.users.setRole(userId, 'student')` (permission `users:roles:own`) moves a user between `subscriber` and the plugin's own roles only; it never touches users with any other role.
 - `ctx.auth.can(req.user, 'lms:learn')` checks a permission (super-admins always pass).
 - Roles the plugin no longer declares are removed on the next activation; uninstalling removes them all. Their users become Subscribers.
+
+### 1.13 Shortcodes (`shortcodes`)
+
+```js
+ctx.shortcodes.add('pricing', ({ attrs, post }) => `<p>Plan ${attrs.plan}</p>`);
+```
+
+- Editors write `[pricing plan="pro"]` **as its own paragraph** in a post or page, or add the **Shortcode** element in the visual editor and type it in its settings. Mayo replaces it with your HTML on the public site (every theme type), in the REST API (as a `rawHtml` block) and in the WordPress API.
+- Attributes: `a="1"`, `a='1'`, `a=1`, or bare `a` (= `"true"`); all values are strings (max 20 attributes, 500 characters each). The handler also gets basic fields of the post (`id, slug, title, type`), never its body, or `null`.
+- Output is **always sanitised** with the plugin allowlist (no scripts, styles, event handlers or `javascript:` URLs). At most 20 shortcodes per post; each call has the usual 1 s limit, and a failing plugin renders nothing.
+- Names are `[a-z][a-z0-9_-]{0,31}` and unique across plugins: activating a second plugin with the same name fails. Unknown shortcodes and shortcodes inside other text stay as plain text.
 
 ---
 

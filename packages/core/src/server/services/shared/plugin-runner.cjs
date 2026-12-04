@@ -86,6 +86,21 @@ const ctx = Object.freeze({
       if (list.length === 1) process.send({ type: 'register_slot', slot: String(slot) });
     },
   }),
+  shortcodes: Object.freeze({
+    // Needs `shortcodes`. handler({ name, attrs, post }) returns HTML for a paragraph that is only
+    // [name ...]; Mayo sanitises it. One handler per name; names are unique across plugins.
+    add: (name, handler) => {
+      const key = 'shortcode:' + String(name);
+      const byPriority = new Map();
+      byPriority.set(10, [async (_val, context) => {
+        const out = await handler(context || {});
+        return typeof out === 'string' ? out : '';
+      }]);
+      const isNew = !filterHandlers.has(key);
+      filterHandlers.set(key, byPriority);
+      if (isNew) process.send({ type: 'register_shortcode', name: String(name) });
+    },
+  }),
   routes: Object.freeze({
     // Needs `routes:action`. handler(request) returns { status?, json } | { status?, html } | { redirect }.
     action: (name, handler) => {

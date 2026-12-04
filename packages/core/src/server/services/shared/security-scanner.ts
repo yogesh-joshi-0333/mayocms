@@ -7,6 +7,7 @@
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { optionalAuth } from '../../middleware/auth.js';
+import { claimShortcode, shortcodeFilterName } from '../plugins/shortcodes.js';
 import { dirname, extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fork, type ChildProcess } from 'node:child_process';
@@ -354,6 +355,25 @@ export async function activatePluginInWorkerSandbox(
               const out = await callChild({ type: 'apply_filter', name, value: '', context });
               return String(value ?? '') + sanitizeSlotHtml(slot, out);
             },
+            10,
+            pluginSlug
+          );
+        } else if (msg.type === 'register_shortcode' && !isRestart) {
+          const scName = String(msg.name);
+          const problem = grantedSet.has('shortcodes') ? claimShortcode(scName, pluginSlug) : null;
+          if (!grantedSet.has('shortcodes') || problem) {
+            if (!settled) {
+              settled = true;
+              clearTimeout(initTimer);
+              if (!child.killed) child.kill('SIGKILL');
+              rejectReady(problem ? new Error(`Plugin "${pluginSlug}": ${problem}`) : denyPerm('shortcodes'));
+            }
+            return;
+          }
+          const name = shortcodeFilterName(scName);
+          filters.on(
+            name,
+            async (_value: unknown, context?: unknown) => callChild({ type: 'apply_filter', name, value: '', context, priority: 10 }),
             10,
             pluginSlug
           );

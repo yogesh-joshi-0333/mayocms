@@ -1,4 +1,5 @@
 ---
+import { expandShortcodes } from '../../server/services/plugins/shortcodes';
 import SinglePostTemplate from '../../../themes/default/templates/SinglePostTemplate.astro';
 import PageTemplate from '../../../themes/default/templates/PageTemplate.astro';
 import ArchiveTemplate from '../../../themes/default/templates/ArchiveTemplate.astro';
@@ -91,7 +92,7 @@ if (singlePost) {
     contentBlocks: isMembersLocked
       ? []
       : Array.isArray(filteredContent)
-        ? filteredContent
+        ? await expandShortcodes(filteredContent, singlePost)
         : typeof filteredContent === 'string'
           ? [{ type: 'rawHtml', attrs: { html: sanitizePluginHtml(filteredContent) } }]
           : singlePost.contentBlocks,

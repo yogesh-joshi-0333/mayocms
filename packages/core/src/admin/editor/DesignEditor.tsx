@@ -100,6 +100,7 @@ export const BLOCKS: BlockDef[] = [
   { id: 'w-header', label: 'Header bar', category: 'Site', media: I.section, content: '<header class="m-header"><div data-mayo-widget="site-logo"></div><nav class="m-menu" data-mayo-widget="site-menu"></nav></header>' },
   { id: 'w-footer', label: 'Footer bar', category: 'Site', media: I.section, content: '<footer class="m-footer"><p data-mayo-widget="site-title"></p><nav class="m-menu" data-mayo-widget="site-menu"></nav><p>© Your company. All rights reserved.</p></footer>' },
   { id: 'w-form', label: 'Form', category: 'Basic', media: I.list, content: '<div class="m-form" data-mayo-widget="form" data-mayo-form=""></div>' },
+  { id: 'w-shortcode', label: 'Shortcode', category: 'Basic', media: I.list, content: '<div class="m-shortcode" data-mayo-widget="shortcode" data-mayo-shortcode=""></div>' },
   { id: 'w-archive-title', label: 'Archive title', category: 'Archive', media: I.heading, content: '<h1 data-mayo-widget="archive-title"></h1>' },
   { id: 'w-posts-grid', label: 'Posts grid', category: 'Archive', media: I.cols3, content: '<div class="m-grid" data-mayo-widget="posts-grid"></div>' },
 ];
@@ -213,11 +214,23 @@ export function DesignEditor({ value, adminColor, title = 'Visual design', toolb
                   ]);
                   this.on('change:attributes', () => this.view?.render());
                 }
+                if (this.getAttributes()['data-mayo-widget'] === 'shortcode') {
+                  // A plugin shortcode such as [pricing plan="pro"]; the plugin's HTML shows on the live page.
+                  this.set('traits', [{ type: 'text', name: 'data-mayo-shortcode', label: 'Shortcode', placeholder: '[name attr="value"]' }]);
+                  this.on('change:attributes', () => this.view?.render());
+                }
               },
             },
             view: {
               onRender({ el }: { el: HTMLElement }) {
                 const name = el.getAttribute('data-mayo-widget') ?? '';
+                if (name === 'shortcode') {
+                  const code = (el.getAttribute('data-mayo-shortcode') ?? '').trim();
+                  el.innerHTML = code
+                    ? `<div style="padding:20px;border:1px dashed #8b5cf6;border-radius:10px;font:14px system-ui"><strong>Shortcode: ${code.replace(/</g, '&lt;')}</strong><br><span style="color:#6b7280">The plugin's output shows on the live page.</span></div>`
+                    : '<div style="padding:20px;border:1px dashed #8b5cf6;border-radius:10px;font:14px system-ui;color:#6d28d9">Select this element and type a shortcode in the settings (gear) panel.</div>';
+                  return;
+                }
                 if (name === 'form') {
                   const slug = el.getAttribute('data-mayo-form') ?? '';
                   const label = slug ? formName(slug) ?? slug : '';

@@ -46,7 +46,16 @@ export type MayoPermission =
   | `http:fetch:${string}`
   | 'admin:page'
   | 'site:render'
+  | 'shortcodes'
   | 'routes:action';
+
+export interface MayoShortcodeContext {
+  name: string;
+  /** Attribute values as strings; a bare attribute (`[x flag]`) is "true". */
+  attrs: Record<string, string>;
+  /** Basic fields of the post being shown (never its body), or null. */
+  post: { id: string; slug: string; title: string; type: string } | null;
+}
 
 export type MayoModelRecord = Record<string, unknown> & { id: string; created_at: string; updated_at: string };
 
@@ -277,6 +286,13 @@ export interface MayoPluginContext {
   };
   /** Needs `users:roles:own`. Moves a user between 'subscriber' and one of this plugin's roles (short name) only. */
   users: { setRole(userId: string, role: string): Promise<{ id: string; roleId: string }> };
+  shortcodes: {
+    /**
+     * Needs `shortcodes`. A post paragraph that is only `[name a="1"]` is replaced by the HTML you
+     * return (sanitised: no scripts or event handlers). Names are unique across plugins.
+     */
+    add(name: string, handler: (ctx: MayoShortcodeContext) => string | Promise<string>): void;
+  };
   /** Like WordPress current_user_can: true for super-admins or when `user.permissions` has it. */
   auth: { can(user: MayoRouteUser | null, capability: string): boolean };
   /** The plugin's own models (plugin.json "models"), by short name. Needs `models:own`. */
