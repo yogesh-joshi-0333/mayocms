@@ -18,6 +18,8 @@ import { requireAuth, requirePermission } from '../middleware/auth.js';
 import { visiblePluginAdmin } from '../services/plugins/plugin-admin-pages.js';
 import { describePluginDeclarations } from '../services/plugins/plugin-declarations.js';
 import { availablePluginBlocks } from '../services/plugins/shortcodes.js';
+import { noticesFor } from '../services/plugins/plugin-notices.js';
+import { lifecycleFilterName } from '../services/shared/security-scanner.js';
 import { PluginCapabilityError, removePluginCapabilities, syncPluginCapabilities } from '../services/plugins/plugin-capabilities.js';
 import { PluginRoleError, removePluginRoles, syncPluginRoles } from '../services/plugins/plugin-roles.js';
 import { deletePluginModels, ownedPluginModels, PluginModelError, pluginModelInputs, syncPluginModels } from '../services/plugins/plugin-models.js';
@@ -222,6 +224,15 @@ export function pluginsRouter(): Router {
       .filter((p) => p.isActive)
       .map((p) => ({ slug: p.manifest.slug, name: p.manifest.name, blocks: p.manifest.blocks }));
     res.status(200).json({ success: true, data: { items: availablePluginBlocks(active) }, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+  });
+
+  /**
+   * GET /api/v1/plugins/notices
+   * Text notices from running plugins (ctx.admin.notice) that this user may see.
+   */
+  router.get('/notices', requireAuth(), (req: Request, res: Response) => {
+    const user = req.userSession!.user;
+    res.status(200).json({ success: true, data: { items: noticesFor({ roleId: user.roleId, permissions: user.permissions }) }, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
   });
 
   router.get('/', requirePermission('plugins:manage'), async (_req: Request, res: Response) => {
@@ -537,7 +548,18 @@ export function pluginsRouter(): Router {
             },
             granted.map(String)
           );
+          // Lifecycle: the plugin's activate({ version, previousVersion }) export, e.g. to upgrade its data.
+          const versionKey = `plugin_version:${slug}`;
+          const previousVersion = (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, versionKey))))?.value ?? null;
+          await pluginEngine.filters.apply(lifecycleFilterName(slug, 'activate'), null, { version: target.manifest.version, previousVersion }).catch(() => null);
+          const nowIso = new Date().toISOString();
+          await execRun(
+            db.insert(siteSettings)
+              .values({ key: versionKey, value: target.manifest.version, isPublic: false, updatedAt: nowIso })
+              .onConflictDoUpdate({ target: siteSettings.key, set: { value: target.manifest.version, updatedAt: nowIso } })
+          );
         } else if (!nextState) {
+          await pluginEngine.filters.apply(lifecycleFilterName(slug, 'deactivate'), null, {}).catch(() => null);
           await deactivatePluginRuntime(slug, (prefix) => {
             mountedPluginRouters.delete(prefix);
           });
@@ -576,9 +598,11 @@ export function pluginsRouter(): Router {
       try {
         const { db } = getDatabase(getDbPath());
         const slug = String(req.params.slug);
+        await pluginEngine.filters.apply(lifecycleFilterName(slug, 'deactivate'), null, {}).catch(() => null);
         await deactivatePluginRuntime(slug, (prefix) => {
           mountedPluginRouters.delete(prefix);
         });
+        await execRun(db.delete(siteSettings).where(eq(siteSettings.key, `plugin_version:${slug}`)));
         // ?deleteData=true also drops the plugin's own tables (a backup is taken first); by default
         // they are kept, so reinstalling the plugin finds its records again.
         const deletedModels = req.query.deleteData === 'true' ? await deletePluginModels(getDatabase(getDbPath()), slug) : [];

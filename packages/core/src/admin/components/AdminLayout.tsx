@@ -352,6 +352,7 @@ export function AdminLayout({
 
         {/* Page Body */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto">
+          <PluginNotices />
           {/* Keyed by route so each screen plays its entrance once. */}
           <div key={currentPath} className="page-enter">
             {children}
@@ -384,6 +385,72 @@ export function AdminLayout({
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+interface PluginNoticeItem {
+  plugin: string;
+  id: string;
+  text: string;
+  tone: 'info' | 'success' | 'warning' | 'error';
+}
+
+const NOTICE_TONES: Record<PluginNoticeItem['tone'], string> = {
+  info: 'border-sky-500/40 bg-sky-500/10',
+  success: 'border-emerald-500/40 bg-emerald-500/10',
+  warning: 'border-amber-500/40 bg-amber-500/10',
+  error: 'border-red-500/40 bg-red-500/10',
+};
+
+/** Text notices from running plugins (ctx.admin.notice); dismissed ones stay hidden for this browser session. */
+function PluginNotices() {
+  const [items, setItems] = useState<PluginNoticeItem[]>([]);
+  const [hidden, setHidden] = useState<Set<string>>(() => {
+    try {
+      return new Set(JSON.parse(sessionStorage.getItem('mayo.hiddenNotices') ?? '[]') as string[]);
+    } catch {
+      return new Set();
+    }
+  });
+  useEffect(() => {
+    const load = () =>
+      fetch('/api/v1/plugins/notices')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((json: { data?: { items?: PluginNoticeItem[] } } | null) => setItems(json?.data?.items ?? []))
+        .catch(() => undefined);
+    void load();
+    window.addEventListener('mayo:plugins-changed', load);
+    return () => window.removeEventListener('mayo:plugins-changed', load);
+  }, []);
+  const keyOf = (n: PluginNoticeItem) => `${n.plugin}/${n.id}`;
+  const visible = items.filter((n) => !hidden.has(keyOf(n)));
+  if (visible.length === 0) return null;
+  const dismiss = (key: string) => {
+    const next = new Set(hidden).add(key);
+    setHidden(next);
+    try {
+      sessionStorage.setItem('mayo.hiddenNotices', JSON.stringify([...next]));
+    } catch {
+      // Not remembered.
+    }
+  };
+  return (
+    <div className="space-y-2 mb-4">
+      {visible.map((n) => {
+        const key = keyOf(n);
+        return (
+          <div key={key} role={n.tone === 'error' ? 'alert' : 'status'} className={`flex items-start gap-3 p-3 rounded border text-sm text-slate-100 ${NOTICE_TONES[n.tone] ?? NOTICE_TONES.info}`}>
+            <span className="flex-1">
+              <span className="font-semibold">{n.plugin}: </span>
+              {n.text}
+            </span>
+            <button type="button" onClick={() => dismiss(key)} className="text-slate-300 hover:text-slate-50" aria-label={`Dismiss notice from ${n.plugin}`}>
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+        );
+      })}
     </div>
   );
 }

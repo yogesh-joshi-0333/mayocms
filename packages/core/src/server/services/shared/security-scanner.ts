@@ -9,6 +9,11 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { optionalAuth } from '../../middleware/auth.js';
 import { claimShortcode, shortcodeFilterName } from '../plugins/shortcodes.js';
 import { claimPluginPage, pageFilterName } from '../plugins/plugin-pages.js';
+import { checkSchedule, scheduleFilterName, startSchedule } from '../plugins/plugin-schedules.js';
+
+/** Engine filter for a plugin's activate/deactivate export (called by the plugins routes). */
+export const commandFilterName = (plugin: string, name: string) => `plugin_command:${plugin}:${name}`;
+export const lifecycleFilterName = (plugin: string, event: 'activate' | 'deactivate') => `plugin_lifecycle:${plugin}:${event}`;
 import { dirname, extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fork, type ChildProcess } from 'node:child_process';
@@ -175,6 +180,8 @@ export interface SandboxOptions {
   onFailure?: (pluginSlug: string, kind: 'crash' | 'timeout') => void;
   crashBackoffMs?: readonly number[];
   crashWindowMs?: number;
+  /** Site language for ctx.i18n (e.g. 'en', 'fr'). */
+  locale?: string;
 }
 
 function resolveRunnerPath(): string {
@@ -247,7 +254,7 @@ export async function activatePluginInWorkerSandbox(
         // means that Function (and eval) cannot compile anything there either.
         '--disallow-code-generation-from-strings',
       ];
-      const child = fork(runnerPath, [entryPath], {
+      const child = fork(runnerPath, [entryPath, options?.locale ?? 'en'], {
         execArgv,
         env: {},
         stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
@@ -356,6 +363,51 @@ export async function activatePluginInWorkerSandbox(
               const out = await callChild({ type: 'apply_filter', name, value: '', context });
               return String(value ?? '') + sanitizeSlotHtml(slot, out);
             },
+            10,
+            pluginSlug
+          );
+        } else if (msg.type === 'register_schedule' && !isRestart) {
+          const scName = String(msg.name);
+          const problem = grantedSet.has('schedules') ? checkSchedule(pluginSlug, scName, msg.every) : null;
+          if (!grantedSet.has('schedules') || problem) {
+            if (!settled) {
+              settled = true;
+              clearTimeout(initTimer);
+              if (!child.killed) child.kill('SIGKILL');
+              rejectReady(problem ? new Error(`Plugin "${pluginSlug}": ${problem}`) : denyPerm('schedules'));
+            }
+            return;
+          }
+          const key = `schedule:${scName}`;
+          filters.on(
+            scheduleFilterName(pluginSlug, scName),
+            async (_value: unknown, context?: unknown) => callChild({ type: 'apply_filter', name: key, value: null, context, priority: 10 }),
+            10,
+            pluginSlug
+          );
+          void startSchedule(pluginSlug, scName, String(msg.every));
+        } else if (msg.type === 'register_command' && !isRestart) {
+          const cmd = String(msg.name);
+          if (!grantedSet.has('cli:commands') || !/^[a-z][a-z0-9_-]{0,31}$/.test(cmd)) {
+            if (!settled) {
+              settled = true;
+              clearTimeout(initTimer);
+              if (!child.killed) child.kill('SIGKILL');
+              rejectReady(grantedSet.has('cli:commands') ? new Error(`Plugin "${pluginSlug}": invalid command name "${cmd}".`) : denyPerm('cli:commands'));
+            }
+            return;
+          }
+          filters.on(
+            commandFilterName(pluginSlug, cmd),
+            async (_value: unknown, context?: unknown) => callChild({ type: 'apply_filter', name: `command:${cmd}`, value: null, context, priority: 10 }),
+            10,
+            pluginSlug
+          );
+        } else if (msg.type === 'register_lifecycle' && !isRestart) {
+          const ev = msg.event === 'deactivate' ? 'deactivate' : 'activate';
+          filters.on(
+            lifecycleFilterName(pluginSlug, ev),
+            async (_value: unknown, context?: unknown) => callChild({ type: 'apply_filter', name: `lifecycle:${ev}`, value: null, context, priority: 10 }),
             10,
             pluginSlug
           );

@@ -14,6 +14,8 @@
  */
 
 const entryPath = process.argv[2];
+// Site language (set by Mayo) for ctx.i18n.
+const siteLocale = /^[a-z]{2,3}(?:-[a-z0-9]{2,8})?$/i.test(process.argv[3] || '') ? process.argv[3] : 'en';
 if (!entryPath) {
   process.send({ type: 'init_error', error: 'Missing plugin entryPath argument.' });
   process.exit(1);
@@ -58,6 +60,13 @@ const removeHandler = (map, name, handler) => {
   }
 };
 
+const messages = Object.create(null);
+function setBridge(key, fn) {
+  const byPriority = new Map();
+  byPriority.set(10, [fn]);
+  filterHandlers.set(key, byPriority);
+}
+
 const ctx = Object.freeze({
   hooks: Object.freeze({
     on: (action, handler, opts) => addHandler(actionHandlers, String(action), priorityOf(opts), handler, 'hook'),
@@ -97,6 +106,43 @@ const ctx = Object.freeze({
       const isNew = !filterHandlers.has(key);
       filterHandlers.set(key, byPriority);
       if (isNew) process.send({ type: 'register_page', path: String(path) });
+    },
+  }),
+  // A bridge handler the host calls by name (schedules, lifecycle); one handler per key.
+  // (defined below as setBridge)
+  schedules: Object.freeze({
+    // Needs `schedules`. Runs handler({ name, scheduledAt }) every '5m' | '15m' | '30m' | '1h' | '6h' | '12h' | '1d' | '1w'.
+    every: (name, every, handler) => {
+      setBridge('schedule:' + String(name), async (_v, c) => { await handler(c || {}); return true; });
+      process.send({ type: 'register_schedule', name: String(name), every: String(every) });
+    },
+  }),
+  cli: Object.freeze({
+    // Needs `cli:commands`. "mayo plugin:run <slug> <name> [args...]" runs handler({ args }) and prints the returned text.
+    command: (name, handler) => {
+      setBridge('command:' + String(name), async (_v, c) => {
+        const out = await handler(c || { args: [] });
+        return out === undefined || out === null ? '' : String(out);
+      });
+      process.send({ type: 'register_command', name: String(name) });
+    },
+  }),
+  mail: Object.freeze({
+    // Needs `mail:send`. Plain-text email to one address; rate limited per plugin.
+    send: (message) => callHostApi('mail.send', { message: message || {} }),
+  }),
+  admin: Object.freeze({
+    // Needs `admin:notices`. A text notice at the top of the admin for users with `capability` (default settings:manage).
+    notice: (id, notice) => callHostApi('admin.notice', { id, notice: notice || {} }),
+    clearNotice: (id) => callHostApi('admin.clearNotice', { id }),
+  }),
+  i18n: Object.freeze({
+    // Messages from languages/<locale>.json (site language, then 'en'); {name} placeholders are filled from vars.
+    locale: siteLocale,
+    t: (key, vars) => {
+      const k = String(key);
+      const msg = (messages[siteLocale] && messages[siteLocale][k]) || (messages[siteLocale.split('-')[0]] && messages[siteLocale.split('-')[0]][k]) || (messages.en && messages.en[k]) || k;
+      return String(msg).replace(/\{([a-zA-Z0-9_]+)\}/g, (m, n) => (vars && Object.prototype.hasOwnProperty.call(vars, n) ? String(vars[n]) : m));
     },
   }),
   shortcodes: Object.freeze({
@@ -225,9 +271,31 @@ process.on('uncaughtException', reportInitCrash);
     const fn = script.runInContext(context, { timeout: 1000 });
     fn(moduleObj.exports, sandboxRequire, moduleObj);
 
+    // languages/<locale>.json beside the entry file (max 256 KB each), for ctx.i18n.t.
+    try {
+      const langDir = require('node:path').join(require('node:path').dirname(entryPath), 'languages');
+      for (const file of fs.readdirSync(langDir)) {
+        const m = /^([a-z]{2,3}(?:-[a-z0-9]{2,8})?)\.json$/i.exec(file);
+        if (!m) continue;
+        const full = require('node:path').join(langDir, file);
+        if (fs.statSync(full).size > 256 * 1024) continue;
+        const data = JSON.parse(fs.readFileSync(full, 'utf8'));
+        if (data && typeof data === 'object' && !Array.isArray(data)) messages[m[1]] = data;
+      }
+    } catch {
+      // No languages folder: keys are shown as written.
+    }
+
     const mod = moduleObj.exports;
     if (mod && typeof mod.register === 'function') {
       await mod.register(ctx);
+    }
+    // Lifecycle: activate({ version, previousVersion }) after approval or an update; deactivate() before stopping.
+    for (const ev of ['activate', 'deactivate']) {
+      if (mod && typeof mod[ev] === 'function') {
+        setBridge('lifecycle:' + ev, async (_v, c) => { await mod[ev](ctx, c || {}); return true; });
+        process.send({ type: 'register_lifecycle', event: ev });
+      }
     }
     process.send({ type: 'ready' });
     process.off('uncaughtException', reportInitCrash);

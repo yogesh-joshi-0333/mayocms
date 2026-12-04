@@ -10,6 +10,9 @@
  *   - scaffold:plugin <slug>
  */
 
+import { activatePluginRuntime, deactivatePluginRuntime, syncPluginsWithDatabase } from './services/plugins/plugin-loader.js';
+import { pluginEngine } from './services/plugins/plugin-engine.js';
+import { commandFilterName } from './services/shared/security-scanner.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -185,6 +188,7 @@ export async function runCli(
       '  ai:context                                    Write AGENTS.md (site context for AI tools) into the site folder',
       '  ai "<prompt>" [--user <login>] [--json]       Ask the AI assistant (provider set in Admin → AI Policy & Log); writes become proposals per the AI policy',
       '  ai:tool [<name> --json \'{...}\'] [--user <login>] [--ai]\n                                                List AI tools, or run one as a user (default: first super admin); --ai = as an AI client',
+      '  plugin:run <slug> <command> [args...]         Run a command an active plugin provides (permission cli:commands)',
       '  marketplace:keygen [keyId]                    Create an Ed25519 publisher keypair',
       '  marketplace:sign <zip> --key <private-key-file> Print the SHA-256 and signature for a package',
     ].join('\n');
@@ -208,6 +212,26 @@ export async function runCli(
   if (command === 'dev') {
     process.env.NODE_ENV = 'development';
     return runCli(['start', ...args], options);
+  }
+
+  if (command === 'plugin:run') {
+    const [slug, name, ...rest] = args;
+    if (!slug || !name) throw new Error('Usage: mayo plugin:run <slug> <command> [args...]');
+    if (!existsSync(join(baseDir, 'data', 'installed.lock'))) throw new Error('This site is not set up yet.');
+    const { db } = getDatabase(dbPath);
+    const plugin = (await syncPluginsWithDatabase(db, baseDir)).find((p) => p.manifest.slug === slug);
+    if (!plugin) throw new Error(`Plugin "${slug}" is not installed.`);
+    if (!plugin.isActive) throw new Error(`Plugin "${slug}" is not active. Activate it in Admin → Plugins first.`);
+    if (!(plugin.manifest.permissions ?? []).includes('cli:commands')) throw new Error(`Plugin "${slug}" does not provide commands (permission cli:commands).`);
+    // An active plugin's manifest permissions are the ones the admin approved (re-upload deactivates).
+    await activatePluginRuntime(db, plugin, () => undefined);
+    try {
+      const out = await pluginEngine.filters.apply(commandFilterName(slug, name), null, { args: rest.slice(0, 50).map((a) => String(a).slice(0, 1000)) });
+      if (out === null || out === undefined) throw new Error(`Plugin "${slug}" has no command "${name}".`);
+      return String(out);
+    } finally {
+      await deactivatePluginRuntime(slug);
+    }
   }
 
   if (command === 'models:sync') {

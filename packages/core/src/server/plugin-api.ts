@@ -48,6 +48,10 @@ export type MayoPermission =
   | 'site:render'
   | 'shortcodes'
   | 'site:pages'
+  | 'schedules'
+  | 'mail:send'
+  | 'admin:notices'
+  | 'cli:commands'
   | 'routes:action';
 
 export interface MayoPageContext {
@@ -304,6 +308,29 @@ export interface MayoPluginContext {
   };
   /** Needs `users:roles:own`. Moves a user between 'subscriber' and one of this plugin's roles (short name) only. */
   users: { setRole(userId: string, role: string): Promise<{ id: string; roleId: string }> };
+  schedules: {
+    /** Needs `schedules`. Runs while the plugin is active; runs never overlap. */
+    every(name: string, every: '5m' | '15m' | '30m' | '1h' | '6h' | '12h' | '1d' | '1w', handler: (info: { name: string; scheduledAt: string }) => void | Promise<void>): void;
+  };
+  mail: {
+    /** Needs `mail:send`. Plain text to one address; 50 per hour per plugin. */
+    send(message: { to: string; subject: string; text: string }): Promise<{ sent: boolean; reason?: string }>;
+  };
+  admin: {
+    /** Needs `admin:notices`. A text notice at the top of the admin (max 5 per plugin). */
+    notice(id: string, notice: { text: string; tone?: 'info' | 'success' | 'warning' | 'error'; capability?: MayoCapability }): Promise<{ id: string }>;
+    clearNotice(id: string): Promise<boolean>;
+  };
+  cli: {
+    /** Needs `cli:commands`. "mayo plugin:run <slug> <name> [args...]" prints what the handler returns. */
+    command(name: string, handler: (input: { args: string[] }) => string | void | Promise<string | void>): void;
+  };
+  i18n: {
+    /** The site language. */
+    locale: string;
+    /** Message from languages/<locale>.json (then en.json, then the key); {name} placeholders filled from vars. */
+    t(key: string, vars?: Record<string, string | number>): string;
+  };
   shortcodes: {
     /**
      * Needs `shortcodes`. A post paragraph that is only `[name a="1"]` is replaced by the HTML you
@@ -335,4 +362,8 @@ export interface MayoPluginContext {
 /** What a plugin's entry file exports. */
 export interface MayoPlugin {
   register(ctx: MayoPluginContext): void | Promise<void>;
+  /** After the admin approves it or after an update (`previousVersion` is null the first time). */
+  activate?(ctx: MayoPluginContext, info: { version: string; previousVersion: string | null }): void | Promise<void>;
+  /** Before it is deactivated or deleted. */
+  deactivate?(ctx: MayoPluginContext, info: Record<string, never>): void | Promise<void>;
 }

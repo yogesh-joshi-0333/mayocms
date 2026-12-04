@@ -20,6 +20,10 @@ const EXACT_PERMISSIONS = new Set([
   'site:render',
   'shortcodes',
   'site:pages',
+  'schedules',
+  'mail:send',
+  'admin:notices',
+  'cli:commands',
   'routes:action',
 ]);
 
@@ -86,6 +90,10 @@ export function describePermissionPlainEnglish(perm: string): string {
   if (perm.startsWith('http:fetch:')) return `Make outbound HTTPS requests to "${perm.slice(11)}"`;
   if (perm === 'admin:page') return 'Add a custom admin page';
   if (perm === 'routes:action') return 'Provide actions that admin-defined public routes (Admin → Routes) can run; HTML output is sanitised';
+  if (perm === 'schedules') return 'Run its own tasks on a schedule (every 5 minutes or longer) while it is active';
+  if (perm === 'mail:send') return 'Send plain-text emails to any address through your site (max 50 per hour)';
+  if (perm === 'cli:commands') return 'Provide commands the site owner can run with "mayo plugin:run"';
+  if (perm === 'admin:notices') return 'Show short text notices at the top of the admin';
   if (perm === 'site:pages') return 'Add its own public pages (like /cart) shown inside your theme; the HTML is always sanitised';
   if (perm === 'shortcodes') return 'Provide shortcodes like [name] that editors put in posts; the output is always sanitised';
   if (perm === 'site:render') return 'Add content to public pages (meta tags, page start/end, after posts); always sanitised';

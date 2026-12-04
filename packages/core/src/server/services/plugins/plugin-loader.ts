@@ -12,6 +12,11 @@ import { CapabilitiesSchema } from './plugin-capabilities.js';
 import { PluginRolesSchema, setUserPluginRole } from './plugin-roles.js';
 import { PluginBlocksSchema, releasePluginShortcodes } from './shortcodes.js';
 import { releasePluginPages } from './plugin-pages.js';
+import { stopPluginSchedules } from './plugin-schedules.js';
+import { clearPluginNotice, clearPluginNotices, setPluginNotice } from './plugin-notices.js';
+import { sendMail } from '../email/mailer.js';
+import { getLocaleConfig } from '../content/i18n-service.js';
+
 import { MAX_PLUGIN_MODELS, ownModelSlug, pluginModelInputs } from './plugin-models.js';
 import { getDatabase } from '../../db/client.js';
 import { createRecord, deleteRecord, getRecord, listRecords, updateRecord } from '../schema/model-service.js';
@@ -57,6 +62,20 @@ export function getRunningPluginPermissions(slug: string): string[] | undefined 
   return runningPermissionsBySlug.get(slug);
 }
 import { pluginEngine, type PluginEngine } from './plugin-engine.js';
+
+/** Emails a plugin may send per hour (ctx.mail.send). */
+export const MAIL_PER_HOUR = 50;
+const mailWindows = new Map<string, { start: number; count: number }>();
+function takeMailToken(plugin: string, now = Date.now()): boolean {
+  const w = mailWindows.get(plugin);
+  if (!w || now - w.start >= 3_600_000) {
+    mailWindows.set(plugin, { start: now, count: 1 });
+    return true;
+  }
+  if (w.count >= MAIL_PER_HOUR) return false;
+  w.count += 1;
+  return true;
+}
 
 const FORBIDDEN_SETTING_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
@@ -411,6 +430,8 @@ export async function deactivatePluginRuntime(
   removeRouteActionsForPlugin(slug);
   releasePluginShortcodes(slug);
   releasePluginPages(slug);
+  stopPluginSchedules(slug);
+  clearPluginNotices(slug);
   runningPermissionsBySlug.delete(slug);
   const handle = activePluginWorkers.get(slug);
   if (handle) {
@@ -487,6 +508,7 @@ export async function activatePluginRuntime(
       {
         pluginDir: plugin.directory,
         grantedPermissions,
+        locale: await getLocaleConfig(db).then((c) => c.defaultLocale).catch(() => 'en'),
         apiHandler: async (method, args) => {
           const slug = plugin.manifest.slug;
           if (method === 'posts.list') {
@@ -586,6 +608,28 @@ export async function activatePluginRuntime(
             if (method === 'models.update') return updateRecord(conn, model, id, args.data, { canPublish: true }).catch(explain);
             if (method === 'models.delete') return deleteRecord(conn, model, id);
             throw new Error(`Unknown method ${method}`);
+          }
+          if (method === 'mail.send') {
+            // Plain text, one recipient per call, rate limited per plugin (no HTML: no phishing pages).
+            requirePerm('mail:send');
+            const m = (args.message ?? {}) as Record<string, unknown>;
+            const to = typeof m.to === 'string' ? m.to.trim() : '';
+            const subject = typeof m.subject === 'string' ? m.subject.trim() : '';
+            const text = typeof m.text === 'string' ? m.text : '';
+            if (!/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(to) || to.length > 254) throw new Error('mail.send: "to" must be one email address.');
+            if (!subject || subject.length > 200 || /[\r\n]/.test(subject)) throw new Error('mail.send: "subject" is required (one line, max 200 characters).');
+            if (!text || text.length > 20_000) throw new Error('mail.send: "text" is required (max 20000 characters).');
+            if (!takeMailToken(slug)) throw new Error(`mail.send: rate limit reached (${MAIL_PER_HOUR} emails per hour per plugin).`);
+            return sendMail({ to, subject, text });
+          }
+          if (method === 'admin.notice') {
+            requirePerm('admin:notices');
+            const n = setPluginNotice(slug, args.id, args.notice);
+            return { id: n.id };
+          }
+          if (method === 'admin.clearNotice') {
+            requirePerm('admin:notices');
+            return clearPluginNotice(slug, args.id);
           }
           if (method === 'users.setRole') {
             // Only between subscriber and this plugin's own roles (plugin-roles.ts).

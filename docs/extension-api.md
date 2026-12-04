@@ -94,6 +94,11 @@ module.exports = {
 | `site.render(slot, fn)` | — | `site:render` |
 | `shortcodes.add(name, fn)` | — | `shortcodes` (§1.13) |
 | `site.page(path, fn)` | — | `site:pages` (§1.14) |
+| `schedules.every(name, every, fn)` | — | `schedules` (§1.15) |
+| `mail.send({ to, subject, text })` | Promise | `mail:send` (§1.15) |
+| `admin.notice(id, { text, tone, capability })`, `admin.clearNotice(id)` | Promise | `admin:notices` (§1.15) |
+| `cli.command(name, fn)` | — | `cli:commands` (§1.15) |
+| `i18n.t(key, vars)`, `i18n.locale` | string | — (§1.15) |
 | `users.setRole(userId, role)` | Promise | `users:roles:own` (§1.12) |
 | `auth.can(user, capability)` | boolean | — |
 | `routes.action(name, fn)` | — | `routes:action` |
@@ -305,6 +310,27 @@ ctx.site.page('/checkout', () => ({ redirect: '/cart' }));
 - The handler gets `{ path, params, query, user }` (`user` like `req.user`, or null). HTML is sanitised with the plugin allowlist; responses are `Cache-Control: private, no-store`.
 - **Real content wins:** a published page, post or archive at the same address is shown instead. Paths are lowercase segments with up to 4 `:param`s; Mayo's own paths (`/admin`, `/api`, `/wp-json`, `/uploads`, `/search`, `/category`, `/tag`, `/login`, `/feed`, …) are refused, and each path belongs to one plugin.
 - Astro themes need `route.redirect` / `route.pluginPage` handled in their router: the generated router and the premium themes' shared router do this; rebuild older theme builds.
+
+### 1.15 Schedules, email, notices, lifecycle, CLI and translations
+
+```js
+module.exports = {
+  register(ctx) {
+    ctx.schedules.every('digest', '1h', async () => { /* … */ });            // schedules
+    await ctx.mail.send({ to, subject: ctx.i18n.t('subject', { n: 3 }), text }); // mail:send
+    ctx.cli.command('reindex', ({ args }) => 'Done');                           // cli:commands
+  },
+  async activate(ctx, { version, previousVersion }) { /* first install or update */ },
+  async deactivate(ctx) { /* before it stops */ },
+};
+```
+
+- **Schedules** (`schedules`): every `5m`, `15m`, `30m`, `1h`, `6h`, `12h`, `1d` or `1w` while the plugin is active (max 10 per plugin). The last run time is stored, so restarts keep the cadence; runs never overlap; each call has the usual 1 s limit.
+- **Email** (`mail:send`): plain text only (no HTML), one address per call, one-line subject (max 200), text up to 20 000 characters, **50 per hour per plugin**. Uses the site's SMTP settings; returns `{ sent, reason? }`.
+- **Admin notices** (`admin:notices`): `ctx.admin.notice('setup', { text, tone: 'warning', capability: 'settings:manage' })`: plain text (max 300) shown at the top of every admin screen to users with `capability` (default `settings:manage`); max 5 per plugin; users can dismiss them for their session; cleared when the plugin stops (`GET /api/v1/plugins/notices`).
+- **Lifecycle**: export `activate(ctx, { version, previousVersion })` (runs after approval and after each update; `previousVersion` is null the first time) and `deactivate(ctx)` (before it is deactivated or deleted). Errors are logged and do not block.
+- **CLI** (`cli:commands`): `mayo plugin:run <slug> <name> [args...]` starts the active plugin in the CLI process, runs the handler with `{ args }` and prints what it returns.
+- **Translations**: put `languages/<locale>.json` (flat `{ "key": "Text with {name}" }`, max 256 KB each) next to the entry file. `ctx.i18n.t(key, vars)` uses the site language, then its base language, then `en`, then the key. `ctx.i18n.locale` is the site language.
 
 ---
 
