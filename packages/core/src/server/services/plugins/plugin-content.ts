@@ -202,3 +202,18 @@ export async function deletePluginContent(db: MayoDB, plugin: string): Promise<s
   await saveOwned(db, plugin, { postTypes: [], taxonomies: [] });
   return deleted;
 }
+
+/** The plugin that owns this post type, or null (admin-made types and post/page). */
+export async function postTypeOwner(db: MayoDB, slug: string): Promise<string | null> {
+  const rows = await execAll(db.select().from(siteSettings));
+  for (const row of rows) {
+    if (!row.key.startsWith('plugin_content:')) continue;
+    try {
+      const owned = JSON.parse(row.value) as Partial<Owned>;
+      if (Array.isArray(owned.postTypes) && owned.postTypes.includes(slug)) return row.key.slice('plugin_content:'.length);
+    } catch {
+      // Ignore a damaged entry.
+    }
+  }
+  return null;
+}

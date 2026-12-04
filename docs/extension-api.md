@@ -377,7 +377,7 @@ module.exports = {
 
 - Created when the plugin is activated, through the same services as Admin → Post Types & Fields, so a plugin type works everywhere a type does: admin Content menu and editor, `/api/v1/content/<type>`, public `/<type>/<slug>` and the `/<type>` archive, `/wp-json/wp/v2/<type>` (now for every custom type, listed in `/wp/v2/types`), the theme API and the visual editor.
 - Field types: `text textarea number boolean date image select multiselect media json` (max 50 per type). Taxonomy terms use `/api/v1/taxonomies/<slug>/terms`; link the terms screen from your admin menu with `{ "taxonomy": "course_topic" }` (§1.9).
-- **Ownership:** a plugin never takes over an existing type or taxonomy, and `post`, `page`, `category`, `post_tag` and other Mayo names are refused (`409 CONTENT_CONFLICT`). Updates add new types, taxonomies and fields and refresh labels; nothing is removed automatically.
+- **Ownership:** Admin → Post Types & Fields cannot change or delete a plugin's type or its fields (`409 PLUGIN_OWNED`); the post editor offers each custom taxonomy's terms on custom post types. A plugin never takes over an existing type or taxonomy, and `post`, `page`, `category`, `post_tag` and other Mayo names are refused (`409 CONTENT_CONFLICT`). Updates add new types, taxonomies and fields and refresh labels; nothing is removed automatically.
 - **Uninstall** keeps the content unless the admin chooses "delete data too" (`?deleteData=true`), which deletes the types with their posts and the taxonomies with their terms. Listed on the approval screen.
 
 ---

@@ -42,7 +42,7 @@ describe('plugin post types and taxonomies', () => {
   };
   const activate = (slug: string) => send('POST', `/api/v1/plugins/${slug}/toggle`, { grantedPermissions: ['content:types'] });
   const typeSlugs = async () =>
-    ((await (await send('GET', '/api/v1/schema/post-types')).json()) as { data: { items: Array<{ slug: string; fields: Array<{ fieldKey: string }> }> } }).data.items;
+    ((await (await send('GET', '/api/v1/schema/post-types')).json()) as { data: { items: Array<{ id: string; slug: string; fields: Array<{ id: string; fieldKey: string }> }> } }).data.items;
 
   beforeAll(async () => {
     siteDir = mkdtempSync(join(tmpdir(), 'mayo-plugin-content-'));
@@ -91,6 +91,12 @@ describe('plugin post types and taxonomies', () => {
     expect(JSON.stringify(await (await fetch(`${baseUrl}/wp-json/wp/v2/types`)).json())).toContain('"course"');
     const menus = ((await (await send('GET', '/api/v1/plugins/admin-pages')).json()) as { data: { menus: Array<{ items: Array<{ path: string }> }> } }).data.menus;
     expect(menus.flatMap((m) => m.items.map((i) => i.path))).toContain('/admin/taxonomies/course_topic');
+
+    // The type belongs to the plugin: Admin → Post Types & Fields cannot change or delete it.
+    const course = (await typeSlugs()).find((t) => t.slug === 'course')!;
+    expect((await send('PATCH', `/api/v1/schema/post-types/${course.id}`, { pluralName: 'Lessons' })).status).toBe(409);
+    expect((await send('DELETE', `/api/v1/schema/post-types/${course.id}`)).status).toBe(409);
+    expect((await send('DELETE', `/api/v1/schema/fields/${course.fields[0]!.id}`)).status).toBe(409);
   });
 
   it('an update adds new fields; other plugins cannot take the slugs; reserved slugs are refused', async () => {
