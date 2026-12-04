@@ -163,3 +163,13 @@ describe('design CSS can never close its <style> element', () => {
     expect(sanitizeDesignCss('@media (max-width: 600px) { .a { padding: 8px } }', 'x')).toBe('@media (max-width: 600px) {\n.mayo-design-x .a { padding: 8px }\n}');
   });
 });
+
+describe('link and image URL checks', () => {
+  it('refuses javascript: and data: in image and gallery blocks', async () => {
+    const { validateContentBlocks } = await import('../../src/server/services/content/block-validator.js');
+    expect(validateContentBlocks([{ type: 'image', attrs: { src: 'javascript:alert(1)' } }]).valid).toBe(false);
+    expect(validateContentBlocks([{ type: 'image', attrs: { src: '/uploads/a.webp' } }]).valid).toBe(true);
+    expect(validateContentBlocks([{ type: 'gallery', attrs: { images: [{ url: 'data:text/html,x' }] } }]).valid).toBe(false);
+    expect(validateContentBlocks([{ type: 'gallery', attrs: { images: [{ url: 'https://cdn.example.com/a.jpg' }] } }]).valid).toBe(true);
+  });
+});

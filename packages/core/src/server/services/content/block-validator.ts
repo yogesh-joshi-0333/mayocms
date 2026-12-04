@@ -150,6 +150,9 @@ function validateLevel(blocks: unknown[], depth: number, seen: { nodes: number }
       if (!isOptionalString(attrs?.src) || !isOptionalString(attrs?.alt)) {
         return { valid: false, message: 'Image block src and alt must be strings.' };
       }
+      if (typeof attrs?.src === 'string' && !isSafeUrl(attrs.src)) {
+        return { valid: false, message: 'Image block src must be an http(s) URL or a site path.' };
+      }
     }
 
     if (node.type === 'hero') {
@@ -172,7 +175,7 @@ function validateLevel(blocks: unknown[], depth: number, seen: { nodes: number }
     if (node.type === 'gallery' && !isUnset(attrs?.images)) {
       if (
         !Array.isArray(attrs.images) ||
-        attrs.images.some((img) => !isRecord(img) || typeof img.url !== 'string' || !isOptionalString(img.alt))
+        attrs.images.some((img) => !isRecord(img) || typeof img.url !== 'string' || !isSafeUrl(img.url) || !isOptionalString(img.alt))
       ) {
         return { valid: false, message: 'Gallery images must be an array of { url: string, alt?: string }.' };
       }

@@ -4,6 +4,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { sanitizeHref } from '../services/content/tiptap-html.js';
 import { join } from 'node:path';
 import { Router, type Request, type Response } from 'express';
 import { eq } from 'drizzle-orm';
@@ -25,6 +26,9 @@ const MenuItemSchema = z
     refId: z.string().max(64).optional(),
     /** Id of the top-level item this one sits under (one submenu level). */
     parentId: z.string().max(64).nullish(),
+  })
+  .refine((i) => i.type !== 'custom' || sanitizeHref(i.url) !== '#' || i.url === '#', {
+    message: 'Menu links must be http(s), mailto:, tel:, # or a site path.',
   })
   .refine((i) => (i.type === 'custom' ? i.url.length > 0 : Boolean(i.refId)), {
     message: 'Custom links need a URL; page/post links need the selected item.',
