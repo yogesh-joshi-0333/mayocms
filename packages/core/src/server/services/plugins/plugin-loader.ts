@@ -298,6 +298,13 @@ export async function installPluginFromZip(
       }
     }
 
+    const declared = new Set((parsed.data.models ?? []).map((m) => m.slug));
+    const menuModels = (parsed.data.admin?.menu ?? []).flatMap((m) => m.children.flatMap((c) => (c.model ? [c.model] : [])));
+    const unknownModel = menuModels.find((m) => !declared.has(m));
+    if (unknownModel) {
+      throw new PluginError('INVALID_PLUGIN_MANIFEST', `Admin menu links to model "${unknownModel}", which plugin.json "models" does not declare.`);
+    }
+
     parsedManifest = parsed.data;
     return join(customDir, parsed.data.slug);
   });

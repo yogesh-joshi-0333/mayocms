@@ -50,12 +50,19 @@ describe('plugin admin pages manifest', () => {
     const parsed = PluginAdminSchema.parse(admin);
     const plugins = [{ slug: 'shop', admin: parsed }];
     const author = visiblePluginAdmin(plugins, { roleId: 'author', permissions: ['posts:create'] });
-    expect(author.menus[0]!.items.map((i) => i.page)).toEqual(['mine']);
+    expect(author.menus[0]!.items.map((i) => i.path)).toEqual(['/admin/p/shop/mine']);
     expect(Object.keys(author.pages)).toEqual(['shop/mine']);
     const manager = visiblePluginAdmin(plugins, { roleId: 'admin', permissions: ['settings:manage'] });
     expect(Object.keys(manager.pages).sort()).toEqual(['shop/mine', 'shop/orders']);
     const root = visiblePluginAdmin(plugins, { roleId: 'super-admin', permissions: [] });
     expect(Object.keys(root.pages)).toHaveLength(2);
+  });
+
+  it('a model menu entry links to the records screen of the plugin model', () => {
+    const parsed = PluginAdminSchema.parse({ menu: [{ id: 'm', label: 'Desk', children: [{ id: 't', label: 'Tickets', model: 'ticket' }] }], pages: {} });
+    const out = visiblePluginAdmin([{ slug: 'help-desk', admin: parsed }], { roleId: 'admin', permissions: ['settings:manage'] });
+    expect(out.menus[0]!.items).toEqual([{ id: 't', label: 'Tickets', path: '/admin/data/help_desk_ticket' }]);
+    expect(PluginAdminSchema.safeParse({ menu: [{ id: 'm', label: 'M', children: [{ id: 't', label: 'T', model: 'x', page: 'p' }] }], pages: {} }).success).toBe(false);
   });
 
   it('a page capability stricter than its menu entry still hides it', () => {

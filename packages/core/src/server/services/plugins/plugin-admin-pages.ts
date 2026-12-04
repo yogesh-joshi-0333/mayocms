@@ -8,6 +8,7 @@
  */
 
 import { z } from 'zod';
+import { pluginModelSlug } from './plugin-models.js';
 
 /** Who may see a menu item or page: 'user' (any signed-in user) or one permission name. */
 const CAPABILITY = /^(?:user|[a-z0-9_-]+(?::[a-z0-9_./-]+)+)$/i;
@@ -92,7 +93,10 @@ const AdminPageSchema = z.object({
   components: z.array(AdminComponentSchema).min(1).max(20),
 });
 
-const MenuChildSchema = z.object({ id: Id, label: Label, page: Id, capability: Capability.optional() });
+/** A child opens a declarative page, or (`model`) the list/create/edit screen of one of the plugin's models. */
+const MenuChildSchema = z
+  .object({ id: Id, label: Label, page: Id.optional(), model: z.string().regex(/^[a-z][a-z0-9_]{0,23}$/).optional(), capability: Capability.optional() })
+  .refine((c) => (c.page === undefined) !== (c.model === undefined), 'A menu child needs either "page" or "model".');
 const MenuItemSchema = z.object({
   id: Id,
   label: Label,
@@ -118,7 +122,7 @@ export const PluginAdminSchema = z
       if (!item.page && item.children.length === 0) {
         ctx.addIssue({ code: 'custom', path: ['menu', i], message: 'A menu item needs a page or children.' });
       }
-      for (const ref of [item.page, ...item.children.map((c) => c.page)]) {
+      for (const ref of [item.page, ...item.children.flatMap((c) => (c.page ? [c.page] : []))]) {
         if (ref && !pageIds.has(ref)) {
           ctx.addIssue({ code: 'custom', path: ['menu', i], message: `Unknown page "${ref}".` });
         }
@@ -145,7 +149,8 @@ export interface VisiblePluginMenu {
   label: string;
   icon: string | null;
   position: number;
-  items: Array<{ id: string; label: string; page: string }>;
+  /** `path`: the admin URL the entry opens. */
+  items: Array<{ id: string; label: string; path: string }>;
 }
 
 export interface VisiblePluginAdmin {
@@ -166,14 +171,22 @@ export function visiblePluginAdmin(
   for (const { slug, admin } of plugins) {
     if (!admin) continue;
     for (const item of admin.menu) {
-      const entries = item.page ? [{ id: item.id, label: item.label, page: item.page, capability: item.capability }] : [];
+      const entries: Array<{ id: string; label: string; page?: string; model?: string; capability: string }> = item.page
+        ? [{ id: item.id, label: item.label, page: item.page, capability: item.capability }]
+        : [];
       for (const child of item.children) entries.push({ ...child, capability: child.capability ?? item.capability });
       const items: VisiblePluginMenu['items'] = [];
       for (const entry of entries) {
+        if (entry.model) {
+          // The records screen itself checks model:<slug>:read; the menu capability only hides the link.
+          if (allowed(viewer, entry.capability)) items.push({ id: entry.id, label: entry.label, path: `/admin/data/${pluginModelSlug(slug, entry.model)}` });
+          continue;
+        }
+        if (!entry.page) continue;
         const page = admin.pages[entry.page];
         if (!page) continue;
         if (!allowed(viewer, entry.capability) || !allowed(viewer, page.capability ?? entry.capability)) continue;
-        items.push({ id: entry.id, label: entry.label, page: entry.page });
+        items.push({ id: entry.id, label: entry.label, path: `/admin/p/${slug}/${entry.page}` });
         out.pages[`${slug}/${entry.page}`] = { slug, id: entry.page, title: page.title, components: page.components };
       }
       if (items.length > 0) {

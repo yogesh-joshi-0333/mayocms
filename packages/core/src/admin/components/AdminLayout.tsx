@@ -41,7 +41,7 @@ import type { AccessibleModel } from '../views/model-types';
 
 /** Admin menus and pages from active plugins (GET /api/v1/plugins/admin-pages). */
 export interface PluginAdminData {
-  menus: Array<{ slug: string; id: string; label: string; icon: string | null; position: number; items: Array<{ id: string; label: string; page: string }> }>;
+  menus: Array<{ slug: string; id: string; label: string; icon: string | null; position: number; items: Array<{ id: string; label: string; path: string }> }>;
   pages: Record<string, import('../views/PluginPageView').PluginPage>;
 }
 
@@ -160,6 +160,9 @@ export function AdminLayout({
     return user.role === 'super-admin' || user.permissions.includes(perm);
   };
 
+  // Models a plugin menu already links to are listed there, not again under Data.
+  const pluginLinked = new Set(pluginMenus.flatMap((m) => m.items.map((i) => i.path)));
+  const dataModels = models.filter((m) => !pluginLinked.has(`/admin/data/${m.slug}`));
   const visibleSystemNav = SYSTEM_NAV_ITEMS.filter((item) =>
     hasPermission(item.requiredPermission)
   );
@@ -274,17 +277,17 @@ export function AdminLayout({
             </div>
           )}
 
-          {models.length > 0 && (
+          {dataModels.length > 0 && (
             <div className="space-y-1">
               <p className={`px-3.5 text-sm text-slate-400 ${labelCls}`}>Data</p>
-              {models.map((m) => navButton(`/admin/data/${m.slug}`, m.label, Table2))}
+              {dataModels.map((m) => navButton(`/admin/data/${m.slug}`, m.label, Table2))}
             </div>
           )}
 
           {pluginMenus.map((menu) => (
             <div key={`${menu.slug}/${menu.id}`} className="space-y-1">
               <p className={`px-3.5 text-sm text-slate-400 ${labelCls}`}>{menu.label}</p>
-              {menu.items.map((item) => navButton(`/admin/p/${menu.slug}/${item.page}`, item.label, postTypeIcon(menu.icon ?? undefined)))}
+              {menu.items.map((item) => navButton(item.path, item.label, postTypeIcon(menu.icon)))}
             </div>
           ))}
 
