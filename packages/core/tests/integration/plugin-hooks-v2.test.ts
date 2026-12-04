@@ -130,4 +130,21 @@ describe('Hooks v2: plugin-defined actions and filters with priorities', () => {
     expect(res.status).toBeGreaterThanOrEqual(400);
     expect(JSON.stringify(await res.json())).toContain('hooks:shop/order_paid');
   });
+
+  it('a plugin cannot reach the runner process through objects handed into the sandbox', async () => {
+    const code = `module.exports = { register(ctx) {
+      const r = ctx.createRouter();
+      r.get('/probe', (req, res) => {
+        const out = {};
+        try { out.viaCtx = typeof ctx.hooks.on.constructor('return process')(); } catch (e) { out.viaCtx = 'blocked'; }
+        try { out.viaModule = typeof module.constructor.constructor('return process')(); } catch (e) { out.viaModule = 'blocked'; }
+        res.json(out);
+      });
+      ctx.mountApiRouter('/', r);
+    } };`;
+    expect((await install('probe', { permissions: ['rest:register'] }, code)).status).toBe(201);
+    expect((await activate('probe', ['rest:register'])).status).toBe(200);
+    const res = await send('GET', '/api/v1/probe/probe');
+    expect(await res.json()).toEqual({ viaCtx: 'blocked', viaModule: 'blocked' });
+  });
 });

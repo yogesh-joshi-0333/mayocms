@@ -1,3 +1,5 @@
+'use strict';
+// Strict mode: stack-trace hooks (Error.prepareStackTrace) cannot reach this file's functions or `this`.
 /**
  * @module services/shared/plugin-runner.cjs
  * @description Isolated OS child-process runner for third-party plugins.

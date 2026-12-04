@@ -232,6 +232,10 @@ export async function activatePluginInWorkerSandbox(
         `--allow-fs-read=${pluginDir}`,
         `--allow-fs-read=${runnerDir}`,
         '--max-old-space-size=64',
+        // Objects handed into the vm sandbox belong to the runner's realm, so `x.constructor.constructor`
+        // reaches the runner's Function. Forbidding code generation from strings in the whole process
+        // means that Function (and eval) cannot compile anything there either.
+        '--disallow-code-generation-from-strings',
       ];
       const child = fork(runnerPath, [entryPath], {
         execArgv,
