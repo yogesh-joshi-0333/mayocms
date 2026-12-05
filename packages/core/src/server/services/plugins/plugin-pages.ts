@@ -1,0 +1,134 @@
+/**
+ * @module services/plugins/plugin-pages.ts
+ * @description Plugin public pages (Plugin Platform v2, P1-8), e.g. a shop's `/cart`.
+ *
+ * `ctx.site.page('/cart', handler)` (permission `site:pages`). When no real page, post or archive
+ * has the address, Mayo asks the plugin and shows its result as a virtual *page* through the active
+ * theme's normal page template (Default, Astro and HTML-template themes), so it gets the theme's
+ * header, menus, footer and design parts. The HTML is sanitised; pages are never cached.
+ *
+ * Paths: `/segment(/segment|/:param)*`, lowercase. Mayo's own paths (/admin, /api, /search,
+ * /category, /tag, /login, …) are refused, and each path belongs to one plugin.
+ */
+
+import { isReservedPath } from '../content/redirect-service.js';
+import { sanitizePluginHtml, stripAllTags } from '../content/html-sanitizer.js';
+import type { PublicPostDTO } from '../content/public-content-service.js';
+import { pluginEngine } from './plugin-engine.js';
+
+export const PAGE_PATH = /^\/[a-z0-9][a-z0-9-]{0,63}(?:\/(?:[a-z0-9][a-z0-9-]{0,63}|:[a-z][a-z0-9_]{0,31})){0,4}$/;
+const THEME_PATHS = ['/search', '/category', '/tag', '/login', '/logout', '/register', '/feed', '/rss', '/__preview', '/post', '/page'];
+
+interface Entry {
+  plugin: string;
+  path: string;
+  regex: RegExp;
+  keys: string[];
+}
+
+// One registry per process: the Astro SSR bundle has its own copy of this module.
+const GLOBAL_KEY = '__mayo_plugin_pages__';
+const g = globalThis as unknown as Record<string, Map<string, Entry> | undefined>;
+const pages: Map<string, Entry> = g[GLOBAL_KEY] ?? (g[GLOBAL_KEY] = new Map<string, Entry>());
+
+/** Engine filter name; ':' keeps it apart from hook names a plugin could listen to. */
+export const pageFilterName = (path: string) => `site_page:${path}`;
+
+/** Claims a public path for a plugin. Returns an error message when invalid, reserved or taken. */
+export function claimPluginPage(path: unknown, pluginSlug: string): string | null {
+  if (typeof path !== 'string' || !PAGE_PATH.test(path)) {
+    return `Invalid page path "${String(path)}": use lowercase segments like /cart or /courses/:slug.`;
+  }
+  const first = `/${path.split('/')[1]}`;
+  if (isReservedPath(path) || THEME_PATHS.includes(first)) return `The path "${path}" is reserved by Mayo.`;
+  const owner = pages.get(path);
+  if (owner && owner.plugin !== pluginSlug) return `The path "${path}" is already used by the plugin "${owner.plugin}".`;
+  const keys: string[] = [];
+  const pattern = path
+    .split('/')
+    .map((seg) => {
+      if (seg.startsWith(':')) {
+        keys.push(seg.slice(1));
+        return '([a-z0-9][a-z0-9_-]{0,127})';
+      }
+      return seg;
+    })
+    .join('/');
+  pages.set(path, { plugin: pluginSlug, path, regex: new RegExp(`^${pattern}/?$`, 'i'), keys });
+  return null;
+}
+
+export function releasePluginPages(pluginSlug: string): void {
+  for (const [path, e] of pages) if (e.plugin === pluginSlug) pages.delete(path);
+}
+
+/** Fixed paths first (`/shop/cart` before `/shop/:slug`), then longer ones. */
+function match(pathname: string): { entry: Entry; params: Record<string, string> } | null {
+  const sorted = [...pages.values()].sort((a, b) => a.keys.length - b.keys.length || b.path.length - a.path.length);
+  for (const entry of sorted) {
+    const m = entry.regex.exec(pathname);
+    if (!m) continue;
+    const params: Record<string, string> = {};
+    entry.keys.forEach((k, i) => (params[k] = (m[i + 1] ?? '').toLowerCase()));
+    return { entry, params };
+  }
+  return null;
+}
+
+export interface PluginPageViewer {
+  id: string;
+  username: string;
+  displayName: string;
+  roleId: string;
+  permissions: string[];
+}
+
+export type PluginPageResult =
+  | { kind: 'page'; status: 200 | 404; post: PublicPostDTO }
+  | { kind: 'redirect'; location: string };
+
+/**
+ * Runs the plugin page for this path, if any. Returns null when no plugin page matches (callers then
+ * show their own 404). The plugin returns `{ title, html, status? }` or `{ redirect: '/path' }`.
+ */
+export async function resolvePluginPage(url: URL, user: PluginPageViewer | null): Promise<PluginPageResult | null> {
+  const pathname = url.pathname.replace(/\/+$/, '') || '/';
+  const found = pages.size ? match(pathname) : null;
+  if (!found) return null;
+  const query: Record<string, string> = {};
+  for (const [k, v] of url.searchParams) if (Object.keys(query).length < 30) query[k.slice(0, 64)] = v.slice(0, 500);
+  let out: unknown;
+  try {
+    out = await pluginEngine.filters.apply(pageFilterName(found.entry.path), null, { path: pathname, params: found.params, query, user });
+  } catch {
+    out = null;
+  }
+  const o = (out && typeof out === 'object' ? out : {}) as { title?: unknown; html?: unknown; status?: unknown; redirect?: unknown };
+  if (typeof o.redirect === 'string' && /^\/(?!\/)[^\s\\]*$/.test(o.redirect)) return { kind: 'redirect', location: o.redirect };
+  const failed = typeof o.html !== 'string';
+  const status = o.status === 404 || failed ? 404 : 200;
+  const title = stripAllTags(typeof o.title === 'string' ? o.title : failed ? 'Not available' : '').slice(0, 200) || 'Page';
+  const html = failed ? '<p>This page is not available right now.</p>' : sanitizePluginHtml(o.html as string);
+  const post: PublicPostDTO = {
+    id: `plugin-page:${found.entry.plugin}:${pathname}`,
+    postTypeSlug: 'page',
+    title,
+    slug: pathname.slice(1).replace(/\//g, '-'),
+    excerpt: null,
+    contentBlocks: [{ type: 'rawHtml', attrs: { html } }],
+    authorName: '',
+    publishedAt: null,
+    updatedAt: new Date().toISOString(),
+    seoTitle: null,
+    seoDescription: null,
+    visibility: 'public',
+    locked: false,
+    customFields: {},
+  };
+  return { kind: 'page', status, post };
+}
+
+/** True for the virtual posts built above (callers mark the response as not cacheable). */
+export function isPluginPagePost(post: { id?: unknown } | null | undefined): boolean {
+  return typeof post?.id === 'string' && post.id.startsWith('plugin-page:');
+}

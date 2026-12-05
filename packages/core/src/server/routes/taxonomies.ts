@@ -13,6 +13,7 @@ import { execAll, execGet, execRun } from '../db/async-adapter.js';
 import { taxonomies, terms } from '../db/schema.js';
 import { requirePermission } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
+import { fireHook } from '../services/plugins/core-hooks.js';
 import { getSiteDir } from '../config/paths.js';
 
 const CreateTermSchema = z.object({
@@ -123,6 +124,7 @@ export function taxonomiesRouter(): Router {
 
     publicRouteCache.invalidateAll();
     const term = await execGet(db.select().from(terms).where(eq(terms.id, id)));
+    fireHook('created_term', { termId: id, taxonomy: taxSlug, slug, name: parsed.data.name, parentId: term?.parentId ?? null });
     res.status(201).json({
       success: true,
       data: { term },
@@ -133,7 +135,9 @@ export function taxonomiesRouter(): Router {
   router.delete('/terms/:termId', requirePermission('posts:delete'), async (req: Request, res: Response) => {
     const termId = String(req.params.termId);
     const { db } = getDatabase(getDbPath());
+    const gone = await execGet(db.select().from(terms).where(eq(terms.id, termId)));
     await execRun(db.delete(terms).where(eq(terms.id, termId)));
+    if (gone) fireHook('delete_term', { termId, taxonomy: gone.taxonomySlug, slug: gone.slug });
     publicRouteCache.invalidateAll();
     res.status(200).json({
       success: true,

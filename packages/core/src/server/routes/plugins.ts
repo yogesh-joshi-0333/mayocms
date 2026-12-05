@@ -14,7 +14,16 @@ import { eq } from 'drizzle-orm';
 import { getDatabase } from '../db/client.js';
 import { execGet, execRun } from '../db/async-adapter.js';
 import { plugins, siteSettings } from '../db/schema.js';
-import { requirePermission } from '../middleware/auth.js';
+import { requireAuth, requirePermission } from '../middleware/auth.js';
+import { visiblePluginAdmin } from '../services/plugins/plugin-admin-pages.js';
+import { describePluginDeclarations } from '../services/plugins/plugin-declarations.js';
+import { availablePluginBlocks } from '../services/plugins/shortcodes.js';
+import { noticesFor } from '../services/plugins/plugin-notices.js';
+import { deletePluginContent, ownedPluginContent, PluginContentError, syncPluginContent } from '../services/plugins/plugin-content.js';
+import { lifecycleFilterName } from '../services/shared/security-scanner.js';
+import { PluginCapabilityError, removePluginCapabilities, syncPluginCapabilities } from '../services/plugins/plugin-capabilities.js';
+import { PluginRoleError, removePluginRoles, syncPluginRoles } from '../services/plugins/plugin-roles.js';
+import { deletePluginModels, ownedPluginModels, PluginModelError, pluginModelInputs, syncPluginModels } from '../services/plugins/plugin-models.js';
 import {
   activatePluginRuntime,
   deactivatePluginRuntime,
@@ -51,6 +60,22 @@ function getDbPath(): string {
 }
 
 function handlePluginError(err: unknown, res: Response, next: NextFunction): void {
+  if (err instanceof PluginCapabilityError || err instanceof PluginRoleError || err instanceof PluginContentError) {
+    res.status(err.httpStatus).json({
+      success: false,
+      error: { code: err.code, message: err.message, httpStatus: err.httpStatus },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+    return;
+  }
+  if (err instanceof PluginModelError) {
+    res.status(err.httpStatus).json({
+      success: false,
+      error: { code: err.code, message: err.message, httpStatus: err.httpStatus, details: err.details },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+    return;
+  }
   if (err instanceof PluginError || err instanceof ZipSecurityError) {
     res.status(err.httpStatus).json({
       success: false,
@@ -173,9 +198,58 @@ export function pluginsRouter(): Router {
     res.status(200).send(starterZip('plugin', slug));
   });
 
+  /**
+   * GET /api/v1/plugins/admin-pages
+   * Menus and declarative pages of active plugins that the signed-in user may see.
+   */
+  router.get('/admin-pages', requireAuth(), async (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const user = req.userSession!.user;
+    const active = (await syncPluginsWithDatabase(db, getBaseDir()))
+      .filter((p) => p.isActive)
+      .map((p) => ({ slug: p.manifest.slug, admin: p.manifest.admin }));
+    res.status(200).json({
+      success: true,
+      data: visiblePluginAdmin(active, { roleId: user.roleId, permissions: user.permissions }),
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  });
+
+  /**
+   * GET /api/v1/plugins/blocks
+   * Post-editor blocks of active plugins (each inserts one of the plugin's shortcodes).
+   */
+  router.get('/blocks', requireAuth(), async (_req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const active = (await syncPluginsWithDatabase(db, getBaseDir()))
+      .filter((p) => p.isActive)
+      .map((p) => ({ slug: p.manifest.slug, name: p.manifest.name, blocks: p.manifest.blocks }));
+    res.status(200).json({ success: true, data: { items: availablePluginBlocks(active) }, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+  });
+
+  /**
+   * GET /api/v1/plugins/notices
+   * Text notices from running plugins (ctx.admin.notice) that this user may see.
+   */
+  router.get('/notices', requireAuth(), (req: Request, res: Response) => {
+    const user = req.userSession!.user;
+    res.status(200).json({ success: true, data: { items: noticesFor({ roleId: user.roleId, permissions: user.permissions }) }, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+  });
+
   router.get('/', requirePermission('plugins:manage'), async (_req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    const items = (await syncPluginsWithDatabase(db, getBaseDir())).map((p) => ({
+    const discovered = await syncPluginsWithDatabase(db, getBaseDir());
+    const conn = getDatabase(getDbPath());
+    const owned = new Map(await Promise.all(discovered.map(async (p) => [p.manifest.slug, await ownedPluginModels(conn, p.manifest.slug)] as const)));
+    const ownedContent = new Map(
+      await Promise.all(
+        discovered.map(async (p) => {
+          const c = await ownedPluginContent(db, p.manifest.slug);
+          return [p.manifest.slug, [...c.postTypes.map((t) => `post type ${t} (with its posts)`), ...c.taxonomies.map((t) => `taxonomy ${t} (with its terms)`)]] as const;
+        })
+      )
+    );
+    const items = discovered.map((p) => ({
       slug: p.manifest.slug,
       name: p.manifest.name,
       version: p.manifest.version,
@@ -192,6 +266,9 @@ export function pluginsRouter(): Router {
       security: p.security,
       adminPath: p.manifest.adminPath ?? null,
       settings: p.manifest.settings ?? [],
+      dataModels: owned.get(p.manifest.slug) ?? [],
+      dataContent: ownedContent.get(p.manifest.slug) ?? [],
+      declarations: describePluginDeclarations(p.manifest),
       failureCount: getPluginFailureCount(p.manifest.slug),
     }));
 
@@ -463,6 +540,17 @@ export function pluginsRouter(): Router {
             });
             return;
           }
+          // Its capabilities (plugin.json "capabilities") become permissions in the roles editor.
+          await syncPluginCapabilities(db, slug, target.manifest.capabilities ?? []);
+          await syncPluginRoles(db, slug, target.manifest.roles ?? []);
+          if (granted.map(String).includes('content:types')) await syncPluginContent(db, slug, target.manifest.content);
+          // The plugin's own tables (plugin.json "models"), created or upgraded at consent time.
+          // Changes that can delete records need confirmDataChanges (a backup is taken first).
+          if (target.manifest.models?.length && granted.map(String).includes('models:own')) {
+            await syncPluginModels(getDatabase(getDbPath()), slug, pluginModelInputs(slug, target.manifest.models), {
+              confirm: req.body?.confirmDataChanges === true,
+            });
+          }
           await activatePluginRuntime(
             db,
             target,
@@ -471,7 +559,18 @@ export function pluginsRouter(): Router {
             },
             granted.map(String)
           );
+          // Lifecycle: the plugin's activate({ version, previousVersion }) export, e.g. to upgrade its data.
+          const versionKey = `plugin_version:${slug}`;
+          const previousVersion = (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, versionKey))))?.value ?? null;
+          await pluginEngine.filters.apply(lifecycleFilterName(slug, 'activate'), null, { version: target.manifest.version, previousVersion }).catch(() => null);
+          const nowIso = new Date().toISOString();
+          await execRun(
+            db.insert(siteSettings)
+              .values({ key: versionKey, value: target.manifest.version, isPublic: false, updatedAt: nowIso })
+              .onConflictDoUpdate({ target: siteSettings.key, set: { value: target.manifest.version, updatedAt: nowIso } })
+          );
         } else if (!nextState) {
+          await pluginEngine.filters.apply(lifecycleFilterName(slug, 'deactivate'), null, {}).catch(() => null);
           await deactivatePluginRuntime(slug, (prefix) => {
             mountedPluginRouters.delete(prefix);
           });
@@ -510,13 +609,22 @@ export function pluginsRouter(): Router {
       try {
         const { db } = getDatabase(getDbPath());
         const slug = String(req.params.slug);
+        await pluginEngine.filters.apply(lifecycleFilterName(slug, 'deactivate'), null, {}).catch(() => null);
         await deactivatePluginRuntime(slug, (prefix) => {
           mountedPluginRouters.delete(prefix);
         });
+        await execRun(db.delete(siteSettings).where(eq(siteSettings.key, `plugin_version:${slug}`)));
+        // ?deleteData=true also drops the plugin's own tables (a backup is taken first); by default
+        // they are kept, so reinstalling the plugin finds its records again.
+        const deletedModels = req.query.deleteData === 'true' ? await deletePluginModels(getDatabase(getDbPath()), slug) : [];
+        const deletedContent = req.query.deleteData === 'true' ? await deletePluginContent(db, slug) : [];
         await deleteCustomPlugin(db, slug, getBaseDir());
+        // Users of its roles become subscribers; then its roles and capabilities go.
+        await removePluginRoles(db, slug);
+        await removePluginCapabilities(db, slug);
         res.status(200).json({
           success: true,
-          data: { deletedSlug: slug },
+          data: { deletedSlug: slug, deletedModels, deletedContent },
           meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
         });
       } catch (err) {

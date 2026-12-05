@@ -6,6 +6,14 @@
  */
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { optionalAuth } from '../../middleware/auth.js';
+import { claimShortcode, shortcodeFilterName } from '../plugins/shortcodes.js';
+import { claimPluginPage, pageFilterName } from '../plugins/plugin-pages.js';
+import { checkSchedule, scheduleFilterName, startSchedule } from '../plugins/plugin-schedules.js';
+
+/** Engine filter for a plugin's activate/deactivate export (called by the plugins routes). */
+export const commandFilterName = (plugin: string, name: string) => `plugin_command:${plugin}:${name}`;
+export const lifecycleFilterName = (plugin: string, event: 'activate' | 'deactivate') => `plugin_lifecycle:${plugin}:${event}`;
 import { dirname, extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fork, type ChildProcess } from 'node:child_process';
@@ -147,6 +155,18 @@ const SAFE_SANDBOX_MODULES = new Set([
  * Executes a CommonJS plugin entry file inside a locked-down Node `vm` context.
  * Prevents access to `fs`, `child_process`, `os`, `net`, `process`, and `eval`.
  */
+/** Hooks v2 priority from the plugin process: an integer in [-1000, 1000], default 10. */
+function hookPriority(v: unknown): number {
+  return Number.isInteger(v) && (v as number) >= -1000 && (v as number) <= 1000 ? (v as number) : 10;
+}
+
+/** A plugin route's `auth` option: 'public' (default), 'user', or one permission name; null if invalid. */
+function routeAuth(v: unknown): string | null {
+  if (v === undefined || v === null || v === 'public') return 'public';
+  if (v === 'user') return 'user';
+  return typeof v === 'string' && /^[a-z0-9_-]+(?::[a-z0-9_./-]+)+$/i.test(v) && !v.includes('*') ? v : null;
+}
+
 export interface SandboxedPluginHandle {
   terminate: () => Promise<void>;
   getPid: () => number | undefined;
@@ -160,6 +180,8 @@ export interface SandboxOptions {
   onFailure?: (pluginSlug: string, kind: 'crash' | 'timeout') => void;
   crashBackoffMs?: readonly number[];
   crashWindowMs?: number;
+  /** Site language for ctx.i18n (e.g. 'en', 'fr'). */
+  locale?: string;
 }
 
 function resolveRunnerPath(): string {
@@ -227,8 +249,12 @@ export async function activatePluginInWorkerSandbox(
         `--allow-fs-read=${pluginDir}`,
         `--allow-fs-read=${runnerDir}`,
         '--max-old-space-size=64',
+        // Objects handed into the vm sandbox belong to the runner's realm, so `x.constructor.constructor`
+        // reaches the runner's Function. Forbidding code generation from strings in the whole process
+        // means that Function (and eval) cannot compile anything there either.
+        '--disallow-code-generation-from-strings',
       ];
-      const child = fork(runnerPath, [entryPath], {
+      const child = fork(runnerPath, [entryPath, options?.locale ?? 'en'], {
         execArgv,
         env: {},
         stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
@@ -289,12 +315,13 @@ export async function activatePluginInWorkerSandbox(
             }
             return;
           }
+          const priority = hookPriority(msg.priority);
           hooks.on(
             action,
             async (payload: unknown) => {
-              await callChild({ type: 'emit_hook', action, payload });
+              await callChild({ type: 'emit_hook', action, payload, priority });
             },
-            10,
+            priority,
             pluginSlug
           );
         } else if (msg.type === 'register_filter' && !isRestart) {
@@ -308,12 +335,13 @@ export async function activatePluginInWorkerSandbox(
             }
             return;
           }
+          const priority = hookPriority(msg.priority);
           filters.on(
             name,
             async (value: unknown, context?: unknown) => {
-              return await callChild({ type: 'apply_filter', name, value, context });
+              return await callChild({ type: 'apply_filter', name, value, context, priority });
             },
-            10,
+            priority,
             pluginSlug
           );
         } else if (msg.type === 'register_slot' && !isRestart) {
@@ -335,6 +363,89 @@ export async function activatePluginInWorkerSandbox(
               const out = await callChild({ type: 'apply_filter', name, value: '', context });
               return String(value ?? '') + sanitizeSlotHtml(slot, out);
             },
+            10,
+            pluginSlug
+          );
+        } else if (msg.type === 'register_schedule' && !isRestart) {
+          const scName = String(msg.name);
+          const problem = grantedSet.has('schedules') ? checkSchedule(pluginSlug, scName, msg.every) : null;
+          if (!grantedSet.has('schedules') || problem) {
+            if (!settled) {
+              settled = true;
+              clearTimeout(initTimer);
+              if (!child.killed) child.kill('SIGKILL');
+              rejectReady(problem ? new Error(`Plugin "${pluginSlug}": ${problem}`) : denyPerm('schedules'));
+            }
+            return;
+          }
+          const key = `schedule:${scName}`;
+          filters.on(
+            scheduleFilterName(pluginSlug, scName),
+            async (_value: unknown, context?: unknown) => callChild({ type: 'apply_filter', name: key, value: null, context, priority: 10 }),
+            10,
+            pluginSlug
+          );
+          void startSchedule(pluginSlug, scName, String(msg.every));
+        } else if (msg.type === 'register_command' && !isRestart) {
+          const cmd = String(msg.name);
+          if (!grantedSet.has('cli:commands') || !/^[a-z][a-z0-9_-]{0,31}$/.test(cmd)) {
+            if (!settled) {
+              settled = true;
+              clearTimeout(initTimer);
+              if (!child.killed) child.kill('SIGKILL');
+              rejectReady(grantedSet.has('cli:commands') ? new Error(`Plugin "${pluginSlug}": invalid command name "${cmd}".`) : denyPerm('cli:commands'));
+            }
+            return;
+          }
+          filters.on(
+            commandFilterName(pluginSlug, cmd),
+            async (_value: unknown, context?: unknown) => callChild({ type: 'apply_filter', name: `command:${cmd}`, value: null, context, priority: 10 }),
+            10,
+            pluginSlug
+          );
+        } else if (msg.type === 'register_lifecycle' && !isRestart) {
+          const ev = msg.event === 'deactivate' ? 'deactivate' : 'activate';
+          filters.on(
+            lifecycleFilterName(pluginSlug, ev),
+            async (_value: unknown, context?: unknown) => callChild({ type: 'apply_filter', name: `lifecycle:${ev}`, value: null, context, priority: 10 }),
+            10,
+            pluginSlug
+          );
+        } else if (msg.type === 'register_page' && !isRestart) {
+          const pagePath = String(msg.path);
+          const problem = grantedSet.has('site:pages') ? claimPluginPage(pagePath, pluginSlug) : null;
+          if (!grantedSet.has('site:pages') || problem) {
+            if (!settled) {
+              settled = true;
+              clearTimeout(initTimer);
+              if (!child.killed) child.kill('SIGKILL');
+              rejectReady(problem ? new Error(`Plugin "${pluginSlug}": ${problem}`) : denyPerm('site:pages'));
+            }
+            return;
+          }
+          const name = pageFilterName(pagePath);
+          filters.on(
+            name,
+            async (_value: unknown, context?: unknown) => callChild({ type: 'apply_filter', name, value: null, context, priority: 10 }),
+            10,
+            pluginSlug
+          );
+        } else if (msg.type === 'register_shortcode' && !isRestart) {
+          const scName = String(msg.name);
+          const problem = grantedSet.has('shortcodes') ? claimShortcode(scName, pluginSlug) : null;
+          if (!grantedSet.has('shortcodes') || problem) {
+            if (!settled) {
+              settled = true;
+              clearTimeout(initTimer);
+              if (!child.killed) child.kill('SIGKILL');
+              rejectReady(problem ? new Error(`Plugin "${pluginSlug}": ${problem}`) : denyPerm('shortcodes'));
+            }
+            return;
+          }
+          const name = shortcodeFilterName(scName);
+          filters.on(
+            name,
+            async (_value: unknown, context?: unknown) => callChild({ type: 'apply_filter', name, value: '', context, priority: 10 }),
             10,
             pluginSlug
           );
@@ -369,12 +480,37 @@ export async function activatePluginInWorkerSandbox(
             return;
           }
           const prefix = String(msg.prefix);
-          const routes = (msg.routes as Array<{ method: string; path: string; idx: number }>) ?? [];
+          const routes = (msg.routes as Array<{ method: string; path: string; idx: number; auth?: unknown }>) ?? [];
           const subRouter = Router();
+          // Who is calling (session cookie or application password); never rejects by itself.
+          subRouter.use(optionalAuth());
           for (const r of routes) {
             const method = r.method as 'get' | 'post' | 'put' | 'patch' | 'delete';
+            // Route protection declared by the plugin (like WordPress's permission_callback), enforced
+            // here before any plugin code runs: 'public' (default), 'user' (signed in) or a permission.
+            const auth = routeAuth(r.auth);
+            if (auth === null) {
+              if (!settled) {
+                settled = true;
+                clearTimeout(initTimer);
+                if (!child.killed) child.kill('SIGKILL');
+                rejectReady(new Error(`Plugin "${pluginSlug}" route ${r.method.toUpperCase()} ${r.path}: invalid auth option.`));
+              }
+              return;
+            }
             if (typeof subRouter[method] === 'function') {
               subRouter[method](r.path, async (req: Request, res: Response) => {
+                const user = req.userSession?.user ?? null;
+                if (auth !== 'public') {
+                  if (!user) {
+                    res.status(401).json({ success: false, error: { code: 'AUTH_REQUIRED', message: 'Sign in first.', httpStatus: 401 } });
+                    return;
+                  }
+                  if (auth !== 'user' && user.roleId !== 'super-admin' && !user.permissions.includes(auth)) {
+                    res.status(403).json({ success: false, error: { code: 'AUTH_FORBIDDEN', message: `Insufficient permissions. Required: ${auth}`, httpStatus: 403 } });
+                    return;
+                  }
+                }
                 try {
                   const out = (await callChild({
                     type: 'http_req',
@@ -385,6 +521,10 @@ export async function activatePluginInWorkerSandbox(
                       query: req.query,
                       params: req.params,
                       body: req.body,
+                      // Who is calling: never the session id, cookies, tokens or the password hash.
+                      user: user
+                        ? { id: user.id, username: user.username, displayName: user.displayName ?? user.username, roleId: user.roleId, permissions: [...user.permissions] }
+                        : null,
                     },
                   })) as { status?: number; body?: unknown };
                   res.status(out?.status ?? 200).json(out?.body ?? null);

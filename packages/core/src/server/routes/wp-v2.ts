@@ -5,9 +5,11 @@
  * pluginEngine) and formats responses/errors per WordPress REST API v2.
  */
 
+import { expandShortcodes } from '../services/plugins/shortcodes.js';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import express, { Router, type Request, type Response } from 'express';
+import express, { Router, type NextFunction, type Request, type Response } from 'express';
+import { getPostTypeBySlug, listPostTypes } from '../services/schema/schema-service.js';
 import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import { getEnvConfig } from '../config/env.js';
 import { getDatabase } from '../db/client.js';
@@ -127,7 +129,12 @@ async function formatWpPost(
 
   const isMembersLocked = row.visibility === 'members' && options.context !== 'edit';
   let renderedTitle = row.title;
-  let renderedContent = isMembersLocked ? '' : blocksToHtml(row.contentBlocks);
+  // Published posts: [shortcodes] become plugin HTML (sanitised), like the public site.
+  let renderedContent = isMembersLocked
+    ? ''
+    : row.status === 'published'
+      ? blocksToHtml(await expandShortcodes(parseBlocks(row.contentBlocks), { id: row.id, slug: row.slug, title: row.title, postTypeSlug: row.postTypeSlug }))
+      : blocksToHtml(row.contentBlocks);
   let renderedExcerpt = row.excerpt ? `<p>${escapeHtml(row.excerpt)}</p>` : '';
 
   if (row.status === 'published') {
@@ -203,6 +210,16 @@ async function formatWpPost(
   return base;
 }
 
+/** Stored content blocks (JSON text) as an array; [] when unreadable. */
+function parseBlocks(raw: unknown): Array<Record<string, unknown>> {
+  try {
+    const v = typeof raw === 'string' ? (JSON.parse(raw) as unknown) : raw;
+    return Array.isArray(v) ? (v as Array<Record<string, unknown>>) : [];
+  } catch {
+    return [];
+  }
+}
+
 export function wpJsonRouter(): Router {
   const router = Router();
 
@@ -239,10 +256,14 @@ export function wpJsonRouter(): Router {
 
   const v2 = Router();
 
-  v2.get('/types', (_req: Request, res: Response) => {
+  v2.get('/types', async (_req: Request, res: Response) => {
+    const custom = (await listPostTypes(getDatabase(getDbPath()).db).catch(() => []))
+      .filter((t) => t.slug !== 'post' && t.slug !== 'page')
+      .map((t) => [t.slug, { name: t.pluralName, slug: t.slug, rest_base: t.slug, hierarchical: false }] as const);
     res.status(200).json({
       post: { name: 'Posts', slug: 'post', rest_base: 'posts', hierarchical: false },
       page: { name: 'Pages', slug: 'page', rest_base: 'pages', hierarchical: true },
+      ...Object.fromEntries(custom),
     });
   });
 
@@ -580,8 +601,8 @@ export function wpJsonRouter(): Router {
   );
 
   // Posts & Pages
-  const mountPostTypeEndpoints = (restBase: 'posts' | 'pages', postTypeSlug: 'post' | 'page') => {
-    v2.get(`/${restBase}`, optionalAuth(), async (req: Request, res: Response) => {
+  const mountPostTypeEndpoints = (restBase: string, postTypeSlug: string, r: Router = v2) => {
+    r.get(`/${restBase}`, optionalAuth(), async (req: Request, res: Response) => {
       const { db } = getDatabase(getDbPath());
       const perPage = Math.min(Math.max(Number(req.query.per_page ?? 10), 1), 100);
       const page = Math.max(Number(req.query.page ?? 1), 1);
@@ -720,7 +741,7 @@ export function wpJsonRouter(): Router {
       );
     };
 
-    v2.get(`/${restBase}/:id`, optionalAuth(), async (req: Request, res: Response) => {
+    r.get(`/${restBase}/:id`, optionalAuth(), async (req: Request, res: Response) => {
       const { db } = getDatabase(getDbPath());
       const idOrSlug = String(req.params.id);
       const context = req.query.context === 'edit' ? 'edit' : 'view';
@@ -794,7 +815,7 @@ export function wpJsonRouter(): Router {
       res.status(200).json(applyFieldsFilter(item, req.query._fields));
     });
 
-    v2.post(`/${restBase}`, requirePermission('posts:create'), async (req: Request, res: Response) => {
+    r.post(`/${restBase}`, requirePermission('posts:create'), async (req: Request, res: Response) => {
       const body = req.body as Record<string, unknown>;
       const title =
         typeof body.title === 'object' && body.title !== null
@@ -984,10 +1005,10 @@ export function wpJsonRouter(): Router {
       res.status(200).json(await formatWpPost(updated, { siteUrl }));
     };
 
-    v2.put(`/${restBase}/:id`, requirePermission('posts:update'), handleWpUpdate);
-    v2.patch(`/${restBase}/:id`, requirePermission('posts:update'), handleWpUpdate);
+    r.put(`/${restBase}/:id`, requirePermission('posts:update'), handleWpUpdate);
+    r.patch(`/${restBase}/:id`, requirePermission('posts:update'), handleWpUpdate);
 
-    v2.delete(`/${restBase}/:id`, requirePermission('posts:delete'), async (req: Request, res: Response) => {
+    r.delete(`/${restBase}/:id`, requirePermission('posts:delete'), async (req: Request, res: Response) => {
       const { db, sqlite } = getDatabase(getDbPath());
       const rawId = String(req.params.id);
       const existing = await findPostByParam(db, rawId, false);
@@ -1013,6 +1034,25 @@ export function wpJsonRouter(): Router {
 
   mountPostTypeEndpoints('posts', 'post');
   mountPostTypeEndpoints('pages', 'page');
+
+  // Custom post types (admin- or plugin-created, also ones added while running): /wp/v2/<slug>,
+  // same endpoints and permissions as posts. Built per type on first use.
+  const customTypeRouters = new Map<string, Router>();
+  v2.use((req: Request, res: Response, next: NextFunction) => {
+    const seg = req.path.split('/')[1] ?? '';
+    if (!/^[a-z][a-z0-9_-]{1,31}$/.test(seg) || seg === 'post' || seg === 'page') return next();
+    void (async () => {
+      const type = await getPostTypeBySlug(getDatabase(getDbPath()).db, seg).catch(() => null);
+      if (!type) return next();
+      let router = customTypeRouters.get(seg);
+      if (!router) {
+        router = Router();
+        mountPostTypeEndpoints(seg, seg, router);
+        customTypeRouters.set(seg, router);
+      }
+      router(req, res, next);
+    })().catch(next);
+  });
 
   // Model Builder records, WordPress-shaped (read only). Registered last and never for a core WP name,
   // so they cannot shadow core routes; slugs that are WP names are refused when a model is created.

@@ -23,7 +23,7 @@ export interface ModelSyncReport {
 
 const EXTENSIONS = new Set(['.ts', '.js', '.mjs']);
 /** Key order never matters when comparing stored and file definitions. */
-const canonical = (v: unknown) =>
+export const canonical = (v: unknown) =>
   JSON.stringify(v, (_k, x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b))) : x));
 
 /** Reads every model file. Paths in the result are relative to the site folder, with "/" on every OS. */
@@ -48,7 +48,7 @@ export async function loadModelFiles(siteDir: string): Promise<{ models: Array<{
 }
 
 /** File fields usually have no `id`: they keep the stored field's id by name, so unchanged fields are not re-created. */
-function withStoredIds(input: ModelInput, prev: ModelDefinition | undefined): ModelInput {
+export function withStoredIds(input: ModelInput, prev: ModelDefinition | undefined): ModelInput {
   if (!prev) return input;
   const byName = new Map(prev.fields.map((f) => [f.name, f.id]));
   return { ...input, fields: input.fields.map((f) => (f.id || !byName.has(f.name) ? f : { ...f, id: byName.get(f.name)! })) };
@@ -110,7 +110,8 @@ export async function syncModelFiles(conn: DatabaseConnection, siteDir: string, 
   // A deleted model file deletes its model (and data) only with --confirm.
   const present = new Set(models.map((m) => m.file).concat(errors.map((e) => e.file)));
   for (const m of await listModels(conn)) {
-    if (!m.file || present.has(m.file)) continue;
+    // Plugin-owned models (file "plugin:<slug>") are synced by their plugin, not by this folder.
+    if (!m.file || m.file.startsWith('plugin:') || present.has(m.file)) continue;
     if (!opts.confirm) {
       report.pending.push({ slug: m.slug, file: m.file, impact: [`Delete model "${m.slug}" and all its records (its file is gone)`] });
       continue;

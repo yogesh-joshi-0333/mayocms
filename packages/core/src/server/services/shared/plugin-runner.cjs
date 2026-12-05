@@ -1,3 +1,5 @@
+'use strict';
+// Strict mode: stack-trace hooks (Error.prepareStackTrace) cannot reach this file's functions or `this`.
 /**
  * @module services/shared/plugin-runner.cjs
  * @description Isolated OS child-process runner for third-party plugins.
@@ -12,6 +14,8 @@
  */
 
 const entryPath = process.argv[2];
+// Site language (set by Mayo) for ctx.i18n.
+const siteLocale = /^[a-z]{2,3}(?:-[a-z0-9]{2,8})?$/i.test(process.argv[3] || '') ? process.argv[3] : 'en';
 if (!entryPath) {
   process.send({ type: 'init_error', error: 'Missing plugin entryPath argument.' });
   process.exit(1);
@@ -32,34 +36,128 @@ function callHostApi(method, args) {
   });
 }
 
+/** Hooks v2 priority: integer, lower runs first (like WordPress), default 10. */
+const priorityOf = (opts) => {
+  const p = opts && typeof opts === 'object' ? opts.priority : opts;
+  return Number.isInteger(p) && p >= -1000 && p <= 1000 ? p : 10;
+};
+/** handlers per hook name and priority; the host gets one bridge per (name, priority). */
+const addHandler = (map, name, priority, handler, type) => {
+  if (typeof handler !== 'function') throw new Error('Hook handler must be a function.');
+  let byPriority = map.get(name);
+  if (!byPriority) map.set(name, (byPriority = new Map()));
+  let list = byPriority.get(priority);
+  if (!list) {
+    byPriority.set(priority, (list = []));
+    process.send(type === 'hook' ? { type: 'register_hook', action: name, priority } : { type: 'register_filter', name, priority });
+  }
+  list.push(handler);
+};
+const removeHandler = (map, name, handler) => {
+  for (const list of (map.get(name) || new Map()).values()) {
+    const i = list.indexOf(handler);
+    if (i >= 0) list.splice(i, 1);
+  }
+};
+
+const messages = Object.create(null);
+function setBridge(key, fn) {
+  const byPriority = new Map();
+  byPriority.set(10, [fn]);
+  filterHandlers.set(key, byPriority);
+}
+
 const ctx = Object.freeze({
   hooks: Object.freeze({
-    on: (action, handler) => {
-      const list = actionHandlers.get(action) || [];
-      list.push(handler);
-      actionHandlers.set(action, list);
-      process.send({ type: 'register_hook', action });
-    },
+    on: (action, handler, opts) => addHandler(actionHandlers, String(action), priorityOf(opts), handler, 'hook'),
+    off: (action, handler) => removeHandler(actionHandlers, String(action), handler),
+    // Fire one of your own hooks (declared in plugin.json "provides.actions"): "<slug>/<name>".
+    emit: (name, payload) => callHostApi('hooks.emit', { name: String(name), payload: payload === undefined ? null : payload }),
   }),
   filters: Object.freeze({
-    on: (name, handler) => {
-      const list = filterHandlers.get(name) || [];
-      list.push(handler);
-      filterHandlers.set(name, list);
-      process.send({ type: 'register_filter', name });
-    },
+    on: (name, handler, opts) => addHandler(filterHandlers, String(name), priorityOf(opts), handler, 'filter'),
+    off: (name, handler) => removeHandler(filterHandlers, String(name), handler),
+    // Run one of your own filters (declared in plugin.json "provides.filters"); resolves to the filtered value.
+    apply: (name, value, context) => callHostApi('filters.apply', { name: String(name), value: value === undefined ? null : value, context: context === undefined ? null : context }),
   }),
   site: Object.freeze({
     // Needs `site:render`. handler(context) returns HTML for one public-site slot.
     render: (slot, handler) => {
       const name = 'site_slot:' + String(slot);
-      const list = filterHandlers.get(name) || [];
+      let byPriority = filterHandlers.get(name);
+      if (!byPriority) filterHandlers.set(name, (byPriority = new Map()));
+      let list = byPriority.get(10);
+      if (!list) byPriority.set(10, (list = []));
       list.push(async (val, context) => {
         const out = await handler(context);
         return String(val || '') + (typeof out === 'string' ? out : '');
       });
-      filterHandlers.set(name, list);
       if (list.length === 1) process.send({ type: 'register_slot', slot: String(slot) });
+    },
+    // Needs `site:pages`. A public page such as '/cart' or '/courses/:slug' inside the theme layout.
+    // handler({ path, params, query, user }) returns { title, html, status? } or { redirect: '/path' }.
+    page: (path, handler) => {
+      const key = 'site_page:' + String(path);
+      const byPriority = new Map();
+      byPriority.set(10, [async (_val, context) => {
+        const out = await handler(context || {});
+        return out && typeof out === 'object' ? out : null;
+      }]);
+      const isNew = !filterHandlers.has(key);
+      filterHandlers.set(key, byPriority);
+      if (isNew) process.send({ type: 'register_page', path: String(path) });
+    },
+  }),
+  // A bridge handler the host calls by name (schedules, lifecycle); one handler per key.
+  // (defined below as setBridge)
+  schedules: Object.freeze({
+    // Needs `schedules`. Runs handler({ name, scheduledAt }) every '5m' | '15m' | '30m' | '1h' | '6h' | '12h' | '1d' | '1w'.
+    every: (name, every, handler) => {
+      setBridge('schedule:' + String(name), async (_v, c) => { await handler(c || {}); return true; });
+      process.send({ type: 'register_schedule', name: String(name), every: String(every) });
+    },
+  }),
+  cli: Object.freeze({
+    // Needs `cli:commands`. "mayo plugin:run <slug> <name> [args...]" runs handler({ args }) and prints the returned text.
+    command: (name, handler) => {
+      setBridge('command:' + String(name), async (_v, c) => {
+        const out = await handler(c || { args: [] });
+        return out === undefined || out === null ? '' : String(out);
+      });
+      process.send({ type: 'register_command', name: String(name) });
+    },
+  }),
+  mail: Object.freeze({
+    // Needs `mail:send`. Plain-text email to one address; rate limited per plugin.
+    send: (message) => callHostApi('mail.send', { message: message || {} }),
+  }),
+  admin: Object.freeze({
+    // Needs `admin:notices`. A text notice at the top of the admin for users with `capability` (default settings:manage).
+    notice: (id, notice) => callHostApi('admin.notice', { id, notice: notice || {} }),
+    clearNotice: (id) => callHostApi('admin.clearNotice', { id }),
+  }),
+  i18n: Object.freeze({
+    // Messages from languages/<locale>.json (site language, then 'en'); {name} placeholders are filled from vars.
+    locale: siteLocale,
+    t: (key, vars) => {
+      const k = String(key);
+      const msg = (messages[siteLocale] && messages[siteLocale][k]) || (messages[siteLocale.split('-')[0]] && messages[siteLocale.split('-')[0]][k]) || (messages.en && messages.en[k]) || k;
+      return String(msg).replace(/\{([a-zA-Z0-9_]+)\}/g, (m, n) => (vars && Object.prototype.hasOwnProperty.call(vars, n) ? String(vars[n]) : m));
+    },
+  }),
+  shortcodes: Object.freeze({
+    // Needs `shortcodes`. handler({ name, attrs, post }) returns HTML for a paragraph that is only
+    // [name ...]; Mayo sanitises it. One handler per name; names are unique across plugins.
+    add: (name, handler) => {
+      const key = 'shortcode:' + String(name);
+      const byPriority = new Map();
+      byPriority.set(10, [async (_val, context) => {
+        const out = await handler(context || {});
+        return typeof out === 'string' ? out : '';
+      }]);
+      const isNew = !filterHandlers.has(key);
+      filterHandlers.set(key, byPriority);
+      if (isNew) process.send({ type: 'register_shortcode', name: String(name) });
     },
   }),
   routes: Object.freeze({
@@ -71,18 +169,20 @@ const ctx = Object.freeze({
   }),
   createRouter: () => {
     const routes = [];
-    const registerRoute = (method, path, handler) => {
+    // opts.auth: 'public' (default), 'user' (signed in) or a permission such as 'settings:manage'.
+    // Mayo checks it before the handler runs; req.user tells the handler who is calling.
+    const registerRoute = (method, path, handler, opts) => {
       const idx = routeHandlers.length;
       routeHandlers.push(handler);
-      routes.push({ method, path, idx });
+      routes.push({ method, path, idx, auth: opts && typeof opts === 'object' ? opts.auth : undefined });
     };
     return {
       _routes: routes,
-      get: (p, h) => registerRoute('get', p, h),
-      post: (p, h) => registerRoute('post', p, h),
-      put: (p, h) => registerRoute('put', p, h),
-      patch: (p, h) => registerRoute('patch', p, h),
-      delete: (p, h) => registerRoute('delete', p, h),
+      get: (p, h, o) => registerRoute('get', p, h, o),
+      post: (p, h, o) => registerRoute('post', p, h, o),
+      put: (p, h, o) => registerRoute('put', p, h, o),
+      patch: (p, h, o) => registerRoute('patch', p, h, o),
+      delete: (p, h, o) => registerRoute('delete', p, h, o),
     };
   },
   mountApiRouter: (prefix, router) => {
@@ -101,6 +201,23 @@ const ctx = Object.freeze({
     get: (key) => callHostApi('options.get', { key }),
     set: (key, value) => callHostApi('options.set', { key, value }),
     readCore: (key) => callHostApi('options.readCore', { key }),
+  }),
+  // Move a user between 'subscriber' and this plugin's own roles (permission users:roles:own).
+  users: Object.freeze({
+    setRole: (userId, role) => callHostApi('users.setRole', { userId, role }),
+  }),
+  // Permission check for req.user (super-admins pass everything), like WordPress current_user_can.
+  auth: Object.freeze({
+    can: (user, capability) =>
+      !!user && typeof capability === 'string' && (user.roleId === 'super-admin' || (Array.isArray(user.permissions) && user.permissions.includes(capability))),
+  }),
+  // The plugin's own tables (plugin.json "models", permission models:own), by short model name.
+  models: Object.freeze({
+    list: (model, query) => callHostApi('models.list', { model, query: query || {} }),
+    get: (model, id) => callHostApi('models.get', { model, id }),
+    create: (model, data) => callHostApi('models.create', { model, data }),
+    update: (model, id, data) => callHostApi('models.update', { model, id, data }),
+    delete: (model, id) => callHostApi('models.delete', { model, id }),
   }),
   storage: Object.freeze({
     get: (key) => callHostApi('storage.get', { key }),
@@ -154,9 +271,31 @@ process.on('uncaughtException', reportInitCrash);
     const fn = script.runInContext(context, { timeout: 1000 });
     fn(moduleObj.exports, sandboxRequire, moduleObj);
 
+    // languages/<locale>.json beside the entry file (max 256 KB each), for ctx.i18n.t.
+    try {
+      const langDir = require('node:path').join(require('node:path').dirname(entryPath), 'languages');
+      for (const file of fs.readdirSync(langDir)) {
+        const m = /^([a-z]{2,3}(?:-[a-z0-9]{2,8})?)\.json$/i.exec(file);
+        if (!m) continue;
+        const full = require('node:path').join(langDir, file);
+        if (fs.statSync(full).size > 256 * 1024) continue;
+        const data = JSON.parse(fs.readFileSync(full, 'utf8'));
+        if (data && typeof data === 'object' && !Array.isArray(data)) messages[m[1]] = data;
+      }
+    } catch {
+      // No languages folder: keys are shown as written.
+    }
+
     const mod = moduleObj.exports;
     if (mod && typeof mod.register === 'function') {
       await mod.register(ctx);
+    }
+    // Lifecycle: activate({ version, previousVersion }) after approval or an update; deactivate() before stopping.
+    for (const ev of ['activate', 'deactivate']) {
+      if (mod && typeof mod[ev] === 'function') {
+        setBridge('lifecycle:' + ev, async (_v, c) => { await mod[ev](ctx, c || {}); return true; });
+        process.send({ type: 'register_lifecycle', event: ev });
+      }
     }
     process.send({ type: 'ready' });
     process.off('uncaughtException', reportInitCrash);
@@ -178,13 +317,15 @@ process.on('message', async (msg) => {
   }
   try {
     if (msg.type === 'emit_hook') {
-      for (const h of actionHandlers.get(msg.action) || []) {
+      const prio = Number.isInteger(msg.priority) ? msg.priority : 10;
+      for (const h of [...((actionHandlers.get(msg.action) || new Map()).get(prio) || [])]) {
         await h(msg.payload);
       }
       process.send({ type: 'rpc_res', id: msg.id, result: null });
     } else if (msg.type === 'apply_filter') {
+      const prio = Number.isInteger(msg.priority) ? msg.priority : 10;
       let val = msg.value;
-      for (const h of filterHandlers.get(msg.name) || []) {
+      for (const h of [...((filterHandlers.get(msg.name) || new Map()).get(prio) || [])]) {
         val = await h(val, msg.context);
       }
       process.send({ type: 'rpc_res', id: msg.id, result: val });

@@ -9,6 +9,10 @@ import { join } from 'node:path';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { getDatabase } from '../db/client.js';
+import { eq } from 'drizzle-orm';
+import { execGet } from '../db/async-adapter.js';
+import { customFieldDefinitions, customPostTypes } from '../db/schema.js';
+import { postTypeOwner } from '../services/plugins/plugin-content.js';
 import { requirePermission } from '../middleware/auth.js';
 import {
   addCustomField,
@@ -119,6 +123,35 @@ function handleSchemaError(err: unknown, res: Response, next: NextFunction): voi
   next(err);
 }
 
+
+/**
+ * Post types a plugin created (plugin.json content) change only through the plugin, like
+ * code-owned models: refuse admin edits and deletes of the type and its fields.
+ */
+function refusePluginOwned(kind: 'postType' | 'field'): (req: Request, res: Response, next: NextFunction) => void {
+  return (req, res, next) => {
+    void (async () => {
+      const { db } = getDatabase(getDbPath());
+      let typeId: string | null = kind === 'postType' ? String(req.params.id) : null;
+      if (kind === 'field') {
+        const field = await execGet(db.select({ postTypeId: customFieldDefinitions.postTypeId }).from(customFieldDefinitions).where(eq(customFieldDefinitions.id, String(req.params.fieldId))));
+        typeId = field?.postTypeId ?? null;
+      }
+      const type = typeId ? await execGet(db.select({ slug: customPostTypes.slug }).from(customPostTypes).where(eq(customPostTypes.id, typeId))) : undefined;
+      const owner = type ? await postTypeOwner(db, type.slug) : null;
+      if (owner) {
+        res.status(409).json({
+          success: false,
+          error: { code: 'PLUGIN_OWNED', message: `The post type "${type!.slug}" belongs to the plugin "${owner}". Change it by updating the plugin.`, httpStatus: 409 },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+      next();
+    })().catch(next);
+  };
+}
+
 export function schemaRouter(): Router {
   const router = Router();
 
@@ -215,6 +248,7 @@ export function schemaRouter(): Router {
   router.delete(
     '/post-types/:id',
     requirePermission('schema:manage'),
+    refusePluginOwned('postType'),
     async (req: Request, res: Response, next: NextFunction) => {
       try {
         const { db } = getDatabase(getDbPath());
@@ -234,7 +268,7 @@ export function schemaRouter(): Router {
   /**
    * PATCH /api/v1/schema/post-types/:id: edit names, description, archive and supports flags.
    */
-  router.patch('/post-types/:id', requirePermission('schema:manage'), async (req: Request, res: Response, next: NextFunction) => {
+  router.patch('/post-types/:id', requirePermission('schema:manage'), refusePluginOwned('postType'), async (req: Request, res: Response, next: NextFunction) => {
     const parsed = UpdatePostTypeSchema.safeParse(req.body);
     if (!parsed.success) return validationError(res, 'Invalid post type update.', parsed.error.issues);
     try {
@@ -249,7 +283,7 @@ export function schemaRouter(): Router {
   /**
    * PUT /api/v1/schema/post-types/:id/field-order  { fieldIds: [...] }
    */
-  router.put('/post-types/:id/field-order', requirePermission('schema:manage'), async (req: Request, res: Response, next: NextFunction) => {
+  router.put('/post-types/:id/field-order', requirePermission('schema:manage'), refusePluginOwned('postType'), async (req: Request, res: Response, next: NextFunction) => {
     const parsed = ReorderFieldsSchema.safeParse(req.body);
     if (!parsed.success) return validationError(res, 'Invalid field order.', parsed.error.issues);
     try {
@@ -264,7 +298,7 @@ export function schemaRouter(): Router {
   /**
    * PATCH /api/v1/schema/fields/:fieldId: edit label, required, options, default.
    */
-  router.patch('/fields/:fieldId', requirePermission('schema:manage'), async (req: Request, res: Response, next: NextFunction) => {
+  router.patch('/fields/:fieldId', requirePermission('schema:manage'), refusePluginOwned('field'), async (req: Request, res: Response, next: NextFunction) => {
     const parsed = UpdateFieldSchema.safeParse(req.body);
     if (!parsed.success) return validationError(res, 'Invalid custom field update.', parsed.error.issues);
     try {
@@ -282,6 +316,7 @@ export function schemaRouter(): Router {
   router.post(
     '/post-types/:id/fields',
     requirePermission('schema:manage'),
+    refusePluginOwned('postType'),
     async (req: Request, res: Response, next: NextFunction) => {
       const parsed = CreateFieldSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -321,6 +356,7 @@ export function schemaRouter(): Router {
   router.delete(
     '/fields/:fieldId',
     requirePermission('schema:manage'),
+    refusePluginOwned('field'),
     async (req: Request, res: Response, next: NextFunction) => {
       try {
         const { db } = getDatabase(getDbPath());

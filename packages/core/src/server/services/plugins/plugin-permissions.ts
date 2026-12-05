@@ -13,9 +13,18 @@ const EXACT_PERMISSIONS = new Set([
   'users:read',
   'options:own',
   'storage',
+  'models:own',
+  'users:roles:own',
   'rest:register',
   'admin:page',
   'site:render',
+  'shortcodes',
+  'site:pages',
+  'schedules',
+  'mail:send',
+  'admin:notices',
+  'cli:commands',
+  'content:types',
   'routes:action',
 ]);
 
@@ -25,7 +34,8 @@ export function isValidPluginPermission(perm: string): boolean {
   if (perm.startsWith('hooks:')) {
     const hookName = perm.slice('hooks:'.length);
     if (!hookName || hookName === '*') return false;
-    return /^[a-z0-9_]+$/.test(hookName);
+    // Core hooks (`save_post`), or another plugin's hook (`<plugin-slug>/<name>`, Hooks v2).
+    return /^[a-z0-9_]+$/.test(hookName) || /^[a-z0-9-]+\/[a-z0-9_]+(?:[._-][a-z0-9_]+)*$/.test(hookName);
   }
 
   if (perm.startsWith('options:read:')) {
@@ -62,7 +72,11 @@ export function permissionSetsMatch(granted: string[], declared: string[]): bool
 
 export function describePermissionPlainEnglish(perm: string): string {
   if (perm.startsWith('hooks:')) {
-    return `Listen to or filter the "${perm.slice(6)}" lifecycle hook`;
+    const hook = perm.slice(6);
+    if (hook === 'form_submitted') return 'Receive every form submission, including what visitors typed (personal data)';
+    if (hook === 'wp_login_failed') return 'Be told about failed sign-ins (with the IP address)';
+    if (hook.includes('/')) return `Listen to the "${hook.split('/')[1]}" hook of the plugin "${hook.split('/')[0]}"`;
+    return `Listen to or filter the "${hook}" lifecycle hook`;
   }
   if (perm === 'posts:read') return 'Read published posts and pages';
   if (perm === 'posts:read:all') return 'Read all posts and pages including drafts and private content';
@@ -73,10 +87,19 @@ export function describePermissionPlainEnglish(perm: string): string {
   if (perm === 'options:own') return 'Read and write settings scoped to this plugin';
   if (perm.startsWith('options:read:')) return `Read core site option "${perm.slice(13)}"`;
   if (perm === 'storage') return 'Store plugin key/value data (up to 1 MB)';
+  if (perm === 'users:roles:own') return "Move users between Subscriber and this plugin's own roles (never any other role)";
+  if (perm === 'models:own') return 'Create its own database tables (listed in plugin.json) and read and write their records';
   if (perm === 'rest:register') return 'Register custom REST API routes under its plugin prefix';
   if (perm.startsWith('http:fetch:')) return `Make outbound HTTPS requests to "${perm.slice(11)}"`;
   if (perm === 'admin:page') return 'Add a custom admin page';
   if (perm === 'routes:action') return 'Provide actions that admin-defined public routes (Admin → Routes) can run; HTML output is sanitised';
+  if (perm === 'schedules') return 'Run its own tasks on a schedule (every 5 minutes or longer) while it is active';
+  if (perm === 'mail:send') return 'Send plain-text emails to any address through your site (max 50 per hour)';
+  if (perm === 'content:types') return 'Add its own post types, custom fields and taxonomies (listed below)';
+  if (perm === 'cli:commands') return 'Provide commands the site owner can run with "mayo plugin:run"';
+  if (perm === 'admin:notices') return 'Show short text notices at the top of the admin';
+  if (perm === 'site:pages') return 'Add its own public pages (like /cart) shown inside your theme; the HTML is always sanitised';
+  if (perm === 'shortcodes') return 'Provide shortcodes like [name] that editors put in posts; the output is always sanitised';
   if (perm === 'site:render') return 'Add content to public pages (meta tags, page start/end, after posts); always sanitised';
   return perm;
 }

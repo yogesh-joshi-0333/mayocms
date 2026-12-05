@@ -3,6 +3,7 @@
  * @description WordPress-equivalent Comments & Moderation API (/api/v1/comments).
  */
 
+import { fireHook } from '../services/plugins/core-hooks.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
 import { getEnvConfig } from '../config/env.js';
 import { randomUUID } from 'node:crypto';
@@ -13,7 +14,7 @@ import { z } from 'zod';
 import { getDatabase } from '../db/client.js';
 import { execAll, execGet, execRun } from '../db/async-adapter.js';
 import { comments, posts, siteSettings, users } from '../db/schema.js';
-import { optionalAuth, requirePermission } from '../middleware/auth.js';
+import { optionalAuth, requireEditorLevel, requirePermission } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import { getSiteDir } from '../config/paths.js';
 import { sendMail } from '../services/email/mailer.js';
@@ -46,7 +47,8 @@ async function getBoolSetting(key: string, fallback: boolean): Promise<boolean> 
 export function commentsRouter(): Router {
   const router = Router();
 
-  router.get('/', requirePermission('posts:update'), async (req: Request, res: Response) => {
+  // All comments (incl. pending/spam and commenters' emails) and moderation: editors and up, like WordPress.
+  router.get('/', requireEditorLevel('posts:update'), async (req: Request, res: Response) => {
     const status = String(req.query.status ?? 'all');
     const { db } = getDatabase(getDbPath());
 
@@ -149,6 +151,8 @@ export function commentsRouter(): Router {
     if (status === 'approved') {
       publicRouteCache.invalidateAll();
     }
+    // The commenter's email is personal data: not sent to plugins.
+    fireHook('comment_post', { commentId: id, postId: parsed.data.postId, status, authorName: parsed.data.authorName, userId: req.userSession?.user.id ?? null, parentId: parsed.data.parentId ?? null, content: parsed.data.content });
 
     // Tell the post's author, unless they wrote the comment. Mail never delays or fails the comment.
     if (req.userSession?.user.id !== post.authorId) {
@@ -184,7 +188,7 @@ export function commentsRouter(): Router {
     });
   });
 
-  router.patch('/:id', requirePermission('posts:update'), async (req: Request, res: Response) => {
+  router.patch('/:id', requireEditorLevel('posts:update'), async (req: Request, res: Response) => {
     const id = String(req.params.id);
     const parsed = ModerateCommentSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -197,8 +201,12 @@ export function commentsRouter(): Router {
     }
 
     const { db } = getDatabase(getDbPath());
+    const before = await execGet(db.select({ status: comments.status, postId: comments.postId }).from(comments).where(eq(comments.id, id)));
     await execRun(db.update(comments).set({ status: parsed.data.status }).where(eq(comments.id, id)));
     publicRouteCache.invalidateAll();
+    if (before && before.status !== parsed.data.status) {
+      fireHook('transition_comment_status', { commentId: id, postId: before.postId, oldStatus: before.status, newStatus: parsed.data.status });
+    }
 
     res.status(200).json({
       success: true,
@@ -207,10 +215,12 @@ export function commentsRouter(): Router {
     });
   });
 
-  router.delete('/:id', requirePermission('posts:delete'), async (req: Request, res: Response) => {
+  router.delete('/:id', requireEditorLevel('posts:delete'), async (req: Request, res: Response) => {
     const id = String(req.params.id);
     const { db } = getDatabase(getDbPath());
+    const gone = await execGet(db.select({ postId: comments.postId }).from(comments).where(eq(comments.id, id)));
     await execRun(db.delete(comments).where(eq(comments.id, id)));
+    if (gone) fireHook('delete_comment', { commentId: id, postId: gone.postId });
     publicRouteCache.invalidateAll();
 
     res.status(200).json({

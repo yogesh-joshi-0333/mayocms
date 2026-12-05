@@ -34,9 +34,11 @@ function getCandidates(kind: string, slugOrType?: string): string[] {
 
 // Members-only posts come back locked (no body, no fields) unless the cookie holds a valid session.
 const route = await resolveRoute(Astro.url, { cookie: Astro.request.headers.get('cookie') });
+if (route.redirect) return Astro.redirect(route.redirect, 302);
 const site = await getSite();
 Astro.response.status = route.status;
-if (route.post?.visibility === 'members') {
+// Plugin public pages (and members-only posts) differ per viewer: never cached.
+if (route.pluginPage || route.post?.visibility === 'members') {
   Astro.response.headers.set('Cache-Control', 'private, no-store');
 }
 const isMembersLocked = route.post?.locked === true;

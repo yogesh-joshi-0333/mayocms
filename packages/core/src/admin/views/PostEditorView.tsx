@@ -54,6 +54,8 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
   const [selectedTermIds, setSelectedTermIds] = useState<string[]>([]);
   const [categories, setCategories] = useState<TermOption[]>([]);
   const [tags, setTags] = useState<TermOption[]>([]);
+  // Custom taxonomies (e.g. a plugin's course_topic) with their terms, offered on custom post types.
+  const [customTaxonomies, setCustomTaxonomies] = useState<Array<{ slug: string; name: string; terms: TermOption[] }>>([]);
   const [revisions, setRevisions] = useState<PostRevision[]>([]);
   const [imageFieldTarget, setImageFieldTarget] = useState<string | null>(null);
   const [editorKey, setEditorKey] = useState(0);
@@ -72,6 +74,21 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
       if (tagRes.ok) {
         const tagJson = (await tagRes.json()) as { data?: { items: TermOption[] } };
         setTags(tagJson.data?.items ?? []);
+      }
+      if (postType.slug !== 'post' && postType.slug !== 'page') {
+        const taxRes = await fetch('/api/v1/taxonomies');
+        if (taxRes.ok) {
+          const taxJson = (await taxRes.json()) as { data?: { items: Array<{ slug: string; name: string }> } };
+          const custom = (taxJson.data?.items ?? []).filter((t) => t.slug !== 'category' && t.slug !== 'post_tag');
+          const withTerms = await Promise.all(
+            custom.map(async (t) => {
+              const r = await fetch(`/api/v1/taxonomies/${encodeURIComponent(t.slug)}/terms`);
+              const j = r.ok ? ((await r.json()) as { data?: { items: TermOption[] } }) : null;
+              return { slug: t.slug, name: t.name, terms: j?.data?.items ?? [] };
+            })
+          );
+          setCustomTaxonomies(withTerms.filter((t) => t.terms.length > 0));
+        }
       }
       if (postType.slug === 'page') {
         const pagesRes = await fetch('/api/v1/content/page?limit=100');
@@ -663,6 +680,26 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
               )}
             </div>
           )}
+
+          {customTaxonomies.map((tax) => (
+            <div key={tax.slug} className="rounded-3xl glass p-5 space-y-2">
+              <h2 className="text-sm font-semibold text-slate-100">{tax.name}</h2>
+              <div className="space-y-1 max-h-40 overflow-y-auto">
+                {tax.terms.map((term) => (
+                  <label key={term.id} className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={selectedTermIds.includes(term.id)}
+                      onChange={(e) =>
+                        setSelectedTermIds((prev) => (e.target.checked ? [...prev, term.id] : prev.filter((id) => id !== term.id)))
+                      }
+                    />
+                    <span>{term.name}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          ))}
 
           {postType.fields.length > 0 && (
             <div className="rounded-3xl glass p-5 space-y-3">

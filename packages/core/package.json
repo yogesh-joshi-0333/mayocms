@@ -60,7 +60,8 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
-    "test:watch": "vitest watch"
+    "test:watch": "vitest watch",
+    "plugin:schema": "node --input-type=module -e \"const m = await import('./dist/server/services/plugins/plugin-loader.js'); (await import('node:fs')).writeFileSync('../../docs/plugins/plugin.schema.json', JSON.stringify(m.pluginManifestJsonSchema(), null, 2) + '\\n');\""
   },
   "dependencies": {
     "@astrojs/check": "^0.9.12",

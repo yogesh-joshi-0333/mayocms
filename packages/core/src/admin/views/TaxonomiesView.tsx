@@ -12,13 +12,17 @@ interface TermItem {
 }
 
 interface TaxonomiesViewProps {
-  taxonomySlug: 'category' | 'post_tag';
+  /** 'category', 'post_tag' or a plugin taxonomy. */
+  taxonomySlug: string;
+  /** Screen title for plugin taxonomies (their admin menu label). */
+  label?: string;
   settings: SiteBrandingSettings;
 }
 
-export function TaxonomiesView({ taxonomySlug, settings }: TaxonomiesViewProps) {
+export function TaxonomiesView({ taxonomySlug, label, settings }: TaxonomiesViewProps) {
   const isCategory = taxonomySlug === 'category';
-  const title = isCategory ? 'Categories' : 'Tags';
+  const isCore = isCategory || taxonomySlug === 'post_tag';
+  const title = label ?? (isCategory ? 'Categories' : isCore ? 'Tags' : taxonomySlug);
 
   const [terms, setTerms] = useState<TermItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -99,8 +103,12 @@ export function TaxonomiesView({ taxonomySlug, settings }: TaxonomiesViewProps) 
           {title}
         </h1>
         <p className="text-sm text-slate-400 mt-1">
-          Organize your posts with {title.toLowerCase()}. Public archive URL:{' '}
-          <code className="text-slate-300">/{isCategory ? 'category' : 'tag'}/:slug</code>
+          Organize your posts with {title.toLowerCase()}.
+          {isCore && (
+            <>
+              {' '}Public archive URL: <code className="text-slate-300">/{isCategory ? 'category' : 'tag'}/:slug</code>
+            </>
+          )}
         </p>
       </div>
 
@@ -116,7 +124,7 @@ export function TaxonomiesView({ taxonomySlug, settings }: TaxonomiesViewProps) 
           className="rounded-3xl glass p-5 space-y-4 h-fit"
         >
           <h2 className="text-base font-bold text-slate-100">
-            Add New {isCategory ? 'Category' : 'Tag'}
+            Add New {isCore ? (isCategory ? 'Category' : 'Tag') : 'Term'}
           </h2>
           <div>
             <label htmlFor="taxonomies-name" className="block text-xs font-medium text-slate-300 mb-1">Name</label>
@@ -157,7 +165,7 @@ export function TaxonomiesView({ taxonomySlug, settings }: TaxonomiesViewProps) 
             style={brandStyle(settings.adminColor)}
           >
             <Plus className="w-4 h-4" />
-            <span>{saving ? 'Adding...' : `Add ${isCategory ? 'Category' : 'Tag'}`}</span>
+            <span>{saving ? 'Adding...' : `Add ${isCore ? (isCategory ? 'Category' : 'Tag') : 'Term'}`}</span>
           </button>
         </form>
 

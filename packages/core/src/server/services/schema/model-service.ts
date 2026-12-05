@@ -411,7 +411,8 @@ function refuseWpSlug(slug: string): void {
 /** Code-owned models (from the site's `models/` folder) change only through their file. */
 function refuseCodeOwned(prev: ModelDefinition, file: string | undefined): void {
   if (prev.file && !file) {
-    throw new SchemaError('CODE_OWNED', `Model '${prev.slug}' is defined in ${prev.file}. Edit that file instead.`, 409);
+    const owner = prev.file.startsWith('plugin:') ? `the plugin "${prev.file.slice(7)}". Update the plugin instead` : `${prev.file}. Edit that file instead`;
+    throw new SchemaError('CODE_OWNED', `Model '${prev.slug}' is defined in ${owner}.`, 409);
   }
 }
 

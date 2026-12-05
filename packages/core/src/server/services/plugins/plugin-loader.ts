@@ -7,6 +7,21 @@
  * Related: TASK-602, FR-PLUGIN-001
  */
 
+import { PluginAdminSchema } from './plugin-admin-pages.js';
+import { CapabilitiesSchema } from './plugin-capabilities.js';
+import { PluginRolesSchema, setUserPluginRole } from './plugin-roles.js';
+import { PluginBlocksSchema, releasePluginShortcodes } from './shortcodes.js';
+import { releasePluginPages } from './plugin-pages.js';
+import { PluginAssetsSchema, registerPluginAssets, releasePluginAssets } from './plugin-assets.js';
+import { PluginContentSchema } from './plugin-content.js';
+import { stopPluginSchedules } from './plugin-schedules.js';
+import { clearPluginNotice, clearPluginNotices, setPluginNotice } from './plugin-notices.js';
+import { sendMail } from '../email/mailer.js';
+import { getLocaleConfig } from '../content/i18n-service.js';
+
+import { MAX_PLUGIN_MODELS, ownModelSlug, pluginModelInputs } from './plugin-models.js';
+import { getDatabase } from '../../db/client.js';
+import { createRecord, deleteRecord, getRecord, listRecords, updateRecord } from '../schema/model-service.js';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -50,6 +65,20 @@ export function getRunningPluginPermissions(slug: string): string[] | undefined 
 }
 import { pluginEngine, type PluginEngine } from './plugin-engine.js';
 
+/** Emails a plugin may send per hour (ctx.mail.send). */
+export const MAIL_PER_HOUR = 50;
+const mailWindows = new Map<string, { start: number; count: number }>();
+function takeMailToken(plugin: string, now = Date.now()): boolean {
+  const w = mailWindows.get(plugin);
+  if (!w || now - w.start >= 3_600_000) {
+    mailWindows.set(plugin, { start: now, count: 1 });
+    return true;
+  }
+  if (w.count >= MAIL_PER_HOUR) return false;
+  w.count += 1;
+  return true;
+}
+
 const FORBIDDEN_SETTING_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 export const PluginSettingFieldSchema = z
@@ -80,7 +109,16 @@ export const PluginSettingFieldSchema = z
 
 export type PluginSettingField = z.infer<typeof PluginSettingFieldSchema>;
 
+/** A hook a plugin provides: a name, or { name, description }. */
+const PROVIDED_HOOK_NAME = /^[a-z0-9_]+(?:[._-][a-z0-9_]+)*$/;
+const ProvidedHookSchema = z.union([
+  z.string().regex(PROVIDED_HOOK_NAME).max(64),
+  z.object({ name: z.string().regex(PROVIDED_HOOK_NAME).max(64), description: z.string().max(300).optional() }),
+]);
+
 export const PluginManifestSchema = z.object({
+  /** 2 for Plugin Platform v2 manifests; optional (every v2 field is optional, so v1 manifests still work). */
+  manifestVersion: z.union([z.literal(1), z.literal(2)]).optional(),
   slug: z.string().regex(/^[a-z0-9-]+$/),
   name: z.string().min(1),
   version: z.string().min(1),
@@ -96,9 +134,55 @@ export const PluginManifestSchema = z.object({
     .array(PluginSettingFieldSchema)
     .refine((fields) => new Set(fields.map((f) => f.key)).size === fields.length, 'Setting keys must be unique.')
     .optional(),
+  /**
+   * Hooks this plugin fires for other plugins (Hooks v2): names without the slug prefix; the full
+   * name is `<slug>/<name>`. A plugin may only emit/apply hooks it declares here.
+   */
+  provides: z
+    .object({
+      actions: z.array(ProvidedHookSchema).max(100).optional().default([]),
+      filters: z.array(ProvidedHookSchema).max(100).optional().default([]),
+    })
+    .optional(),
+  /** Admin menus and pages, rendered by Mayo from this description (no plugin code in the admin). */
+  admin: PluginAdminSchema.optional(),
+  /** The plugin's own tables, in the Model Builder format (checked by pluginModelInputs; needs models:own). */
+  models: z.array(z.record(z.string(), z.unknown())).max(MAX_PLUGIN_MODELS).optional(),
+  /** Permissions this plugin adds to the roles editor, named `<slug>:<name>`. */
+  capabilities: CapabilitiesSchema.optional(),
+  /** Roles like "customer" or "student" (id `<slug>-<name>`), limited to subscriber + own capabilities. */
+  roles: PluginRolesSchema.optional(),
+  /** Post-editor blocks: a settings form that inserts one of this plugin's shortcodes. */
+  blocks: PluginBlocksSchema.optional(),
+  /** CSS, images and fonts in assets/, served at /plugin-assets/<slug>/ (never JavaScript). */
+  assets: PluginAssetsSchema.optional(),
+  /** Post types (with fields) and taxonomies, like register_post_type; needs content:types. */
+  content: PluginContentSchema.optional(),
 });
 
+const MAX_HOOK_PAYLOAD = 64 * 1024;
+const MAX_HOOK_DEPTH = 32;
+/**
+ * Hook calls a plugin has in flight. Plugins firing hooks at each other in a loop pile these up
+ * quickly; past the limit further calls are refused (each listener also keeps its 1 s timeout).
+ */
+const hookDepth = new Map<string, number>();
+
+/** Full name of a hook a plugin provides. */
+export function providedHookName(slug: string, name: string): string {
+  return `${slug}/${name}`;
+}
+
 export type PluginManifest = z.infer<typeof PluginManifestSchema>;
+
+/** JSON Schema of plugin.json (published as docs/plugins/plugin.schema.json; editors use it for autocomplete). */
+export function pluginManifestJsonSchema(): Record<string, unknown> {
+  return {
+    $id: 'https://mayo.devyogesh.com/schemas/plugin.schema.json',
+    title: 'Mayo plugin.json',
+    ...(z.toJSONSchema(PluginManifestSchema, { io: 'input', unrepresentable: 'any' }) as Record<string, unknown>),
+  };
+}
 
 export interface DiscoveredPlugin {
   manifest: PluginManifest;
@@ -249,6 +333,38 @@ export async function installPluginFromZip(
       );
     }
 
+    if (parsed.data.models?.length) {
+      if (!(parsed.data.permissions ?? []).includes('models:own')) {
+        throw new PluginError('INVALID_PLUGIN_MANIFEST', 'Plugins with "models" must request the "models:own" permission.');
+      }
+      try {
+        pluginModelInputs(parsed.data.slug, parsed.data.models);
+      } catch (err) {
+        throw new PluginError('INVALID_PLUGIN_MANIFEST', err instanceof Error ? err.message : String(err));
+      }
+    }
+
+    const content = parsed.data.content;
+    if ((content?.postTypes.length ?? 0) + (content?.taxonomies.length ?? 0) > 0 && !(parsed.data.permissions ?? []).includes('content:types')) {
+      throw new PluginError('INVALID_PLUGIN_MANIFEST', 'Plugins with "content" must request the "content:types" permission.');
+    }
+    const ownCaps = new Set((parsed.data.capabilities ?? []).map((c) => `${parsed.data.slug}:${c.name}`));
+    for (const role of parsed.data.roles ?? []) {
+      const missing = role.capabilities.find((c) => c.startsWith(`${parsed.data.slug}:`) && !ownCaps.has(c));
+      if (missing) throw new PluginError('INVALID_PLUGIN_MANIFEST', `Role "${role.name}" uses capability "${missing}", which plugin.json "capabilities" does not declare.`);
+    }
+    const declared = new Set((parsed.data.models ?? []).map((m) => m.slug));
+    const menuModels = (parsed.data.admin?.menu ?? []).flatMap((m) => m.children.flatMap((c) => (c.model ? [c.model] : [])));
+    const unknownModel = menuModels.find((m) => !declared.has(m));
+    const ownTaxonomies = new Set((parsed.data.content?.taxonomies ?? []).map((t) => t.slug));
+    const unknownTaxonomy = (parsed.data.admin?.menu ?? []).flatMap((m) => m.children.flatMap((c) => (c.taxonomy ? [c.taxonomy] : []))).find((t) => !ownTaxonomies.has(t));
+    if (unknownTaxonomy) {
+      throw new PluginError('INVALID_PLUGIN_MANIFEST', `Admin menu links to taxonomy "${unknownTaxonomy}", which plugin.json "content.taxonomies" does not declare.`);
+    }
+    if (unknownModel) {
+      throw new PluginError('INVALID_PLUGIN_MANIFEST', `Admin menu links to model "${unknownModel}", which plugin.json "models" does not declare.`);
+    }
+
     parsedManifest = parsed.data;
     return join(customDir, parsed.data.slug);
   });
@@ -338,6 +454,11 @@ export async function deactivatePluginRuntime(
 ): Promise<void> {
   pluginEngine.removeAllForPlugin(slug);
   removeRouteActionsForPlugin(slug);
+  releasePluginShortcodes(slug);
+  releasePluginPages(slug);
+  releasePluginAssets(slug);
+  stopPluginSchedules(slug);
+  clearPluginNotices(slug);
   runningPermissionsBySlug.delete(slug);
   const handle = activePluginWorkers.get(slug);
   if (handle) {
@@ -397,6 +518,7 @@ export async function activatePluginRuntime(
       );
     }
     const grantedSet = new Set(grantedPermissions);
+    const declaredModels = grantedSet.has('models:own') ? pluginModelInputs(plugin.manifest.slug, plugin.manifest.models) : [];
     runningPermissionsBySlug.set(plugin.manifest.slug, [...grantedPermissions]);
     const requirePerm = (perm: string) => {
       if (!grantedSet.has(perm)) {
@@ -413,6 +535,7 @@ export async function activatePluginRuntime(
       {
         pluginDir: plugin.directory,
         grantedPermissions,
+        locale: await getLocaleConfig(db).then((c) => c.defaultLocale).catch(() => 'en'),
         apiHandler: async (method, args) => {
           const slug = plugin.manifest.slug;
           if (method === 'posts.list') {
@@ -476,6 +599,70 @@ export async function activatePluginRuntime(
               .onConflictDoUpdate({ target: siteSettings.key, set: { value: String(args.value ?? ''), updatedAt: nowIso } }));
             return true;
           }
+          if (method.startsWith('models.')) {
+            // Only this plugin's own models (plugin.json "models"), by short name.
+            requirePerm('models:own');
+            const model = ownModelSlug(slug, declaredModels, args.model);
+            if (!model) throw new Error(`Unknown model "${String(args.model)}": declare it in plugin.json "models".`);
+            const conn = getDatabase();
+            const id = typeof args.id === 'string' && args.id.length <= 100 ? args.id : null;
+            if (method === 'models.list') {
+              const q = (args.query ?? {}) as Record<string, unknown>;
+              const filters: Record<string, string> = {};
+              if (q.where && typeof q.where === 'object') {
+                for (const [k, v] of Object.entries(q.where as Record<string, unknown>).slice(0, 20)) {
+                  if (['string', 'number', 'boolean'].includes(typeof v)) filters[k] = String(v);
+                }
+              }
+              return listRecords(conn, model, {
+                page: Number.isInteger(q.page) ? Number(q.page) : undefined,
+                limit: Number.isInteger(q.limit) ? Number(q.limit) : undefined,
+                search: typeof q.search === 'string' ? q.search.slice(0, 200) : undefined,
+                sort: typeof q.sort === 'string' ? q.sort.slice(0, 64) : undefined,
+                filters,
+              });
+            }
+            // Field problems travel in the message: only the message crosses into the sandbox.
+            const explain = (err: unknown): never => {
+              const issues = Array.isArray((err as { details?: unknown }).details)
+                ? ((err as { details: Array<{ path?: string; message?: string }> }).details).map((d) => `${d.path ?? ''}: ${d.message ?? ''}`).join('; ')
+                : '';
+              throw new Error(`${err instanceof Error ? err.message : String(err)}${issues ? ` ${issues}` : ''}`);
+            };
+            if (method === 'models.create') return createRecord(conn, model, args.data, { canPublish: true }).catch(explain);
+            if (!id) throw new Error('A record id is required.');
+            if (method === 'models.get') return getRecord(conn, model, id);
+            if (method === 'models.update') return updateRecord(conn, model, id, args.data, { canPublish: true }).catch(explain);
+            if (method === 'models.delete') return deleteRecord(conn, model, id);
+            throw new Error(`Unknown method ${method}`);
+          }
+          if (method === 'mail.send') {
+            // Plain text, one recipient per call, rate limited per plugin (no HTML: no phishing pages).
+            requirePerm('mail:send');
+            const m = (args.message ?? {}) as Record<string, unknown>;
+            const to = typeof m.to === 'string' ? m.to.trim() : '';
+            const subject = typeof m.subject === 'string' ? m.subject.trim() : '';
+            const text = typeof m.text === 'string' ? m.text : '';
+            if (!/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(to) || to.length > 254) throw new Error('mail.send: "to" must be one email address.');
+            if (!subject || subject.length > 200 || /[\r\n]/.test(subject)) throw new Error('mail.send: "subject" is required (one line, max 200 characters).');
+            if (!text || text.length > 20_000) throw new Error('mail.send: "text" is required (max 20000 characters).');
+            if (!takeMailToken(slug)) throw new Error(`mail.send: rate limit reached (${MAIL_PER_HOUR} emails per hour per plugin).`);
+            return sendMail({ to, subject, text });
+          }
+          if (method === 'admin.notice') {
+            requirePerm('admin:notices');
+            const n = setPluginNotice(slug, args.id, args.notice);
+            return { id: n.id };
+          }
+          if (method === 'admin.clearNotice') {
+            requirePerm('admin:notices');
+            return clearPluginNotice(slug, args.id);
+          }
+          if (method === 'users.setRole') {
+            // Only between subscriber and this plugin's own roles (plugin-roles.ts).
+            requirePerm('users:roles:own');
+            return setUserPluginRole(db, slug, args.userId, args.role);
+          }
           if (method === 'options.readCore') {
             const key = String(args.key ?? '');
             requirePerm(`options:read:${key}`);
@@ -498,6 +685,31 @@ export async function activatePluginRuntime(
           if (method === 'http.fetch') {
             const urlStr = String(args.url ?? '');
             return await safePluginFetch(urlStr, requirePerm);
+          }
+          if (method === 'hooks.emit' || method === 'filters.apply') {
+            // Hooks v2: a plugin fires only hooks it declares in plugin.json "provides", in its own
+            // namespace (<slug>/<name>). Listeners need the usual "hooks:<slug>/<name>" permission.
+            const name = String(args.name ?? '');
+            const kind = method === 'hooks.emit' ? 'actions' : 'filters';
+            const declared = (plugin.manifest.provides?.[kind] ?? []).map((h) => (typeof h === 'string' ? h : h.name));
+            const local = name.startsWith(`${slug}/`) ? name.slice(slug.length + 1) : null;
+            if (!local || !declared.includes(local)) {
+              throw new Error(`Plugin "${slug}" may only fire ${kind} it declares in plugin.json "provides" (got "${name}").`);
+            }
+            const size = JSON.stringify(method === 'hooks.emit' ? (args.payload ?? null) : [args.value ?? null, args.context ?? null]).length;
+            if (size > MAX_HOOK_PAYLOAD) throw new Error(`Hook payload is larger than ${MAX_HOOK_PAYLOAD} bytes.`);
+            const depth = hookDepth.get(slug) ?? 0;
+            if (depth >= MAX_HOOK_DEPTH) throw new Error(`Plugin "${slug}" has ${MAX_HOOK_DEPTH} hook calls in flight (a loop between plugins?).`);
+            hookDepth.set(slug, depth + 1);
+            try {
+              if (method === 'hooks.emit') {
+                await pluginEngine.hooks.emit(name, args.payload ?? null);
+                return true;
+              }
+              return await pluginEngine.filters.apply(name, args.value ?? null, args.context ?? null);
+            } finally {
+              hookDepth.set(slug, Math.max(0, (hookDepth.get(slug) ?? 1) - 1));
+            }
           }
           throw new Error(`Unknown plugin API method: ${method}`);
         },
@@ -541,6 +753,7 @@ export async function activatePluginRuntime(
       throw new PluginError('PLUGIN_INIT_FAILED', err instanceof Error ? err.message : String(err), 500);
     });
     activePluginWorkers.set(plugin.manifest.slug, worker);
+    registerPluginAssets(plugin.manifest.slug, plugin.directory, plugin.manifest.assets);
     return;
   }
 

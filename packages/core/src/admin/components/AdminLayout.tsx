@@ -39,12 +39,22 @@ import {
 import type { AdminUser, CustomPostType, SiteBrandingSettings } from '../types';
 import type { AccessibleModel } from '../views/model-types';
 
+/** Admin menus and pages from active plugins (GET /api/v1/plugins/admin-pages). */
+export interface PluginAdminData {
+  menus: Array<{ slug: string; id: string; label: string; icon: string | null; position: number; items: Array<{ id: string; label: string; path: string }> }>;
+  pages: Record<string, import('../views/PluginPageView').PluginPage>;
+}
+
 interface AdminLayoutProps {
   user: AdminUser;
   settings: SiteBrandingSettings;
   postTypes: CustomPostType[];
   /** Model Builder models the user can read. */
   models?: AccessibleModel[];
+  /** Sidebar sections added by plugins. */
+  pluginMenus?: PluginAdminData['menus'];
+  /** Top bar title for screens the layout does not know (plugin pages). */
+  pageTitleOverride?: string;
   currentPath: string;
   onNavigate: (path: string) => void;
   onLogout: () => Promise<void>;
@@ -121,6 +131,8 @@ export function AdminLayout({
   settings,
   postTypes,
   models = [],
+  pluginMenus = [],
+  pageTitleOverride,
   currentPath,
   onNavigate,
   onLogout,
@@ -148,14 +160,17 @@ export function AdminLayout({
     return user.role === 'super-admin' || user.permissions.includes(perm);
   };
 
+  // Models a plugin menu already links to are listed there, not again under Data.
+  const pluginLinked = new Set(pluginMenus.flatMap((m) => m.items.map((i) => i.path)));
+  const dataModels = models.filter((m) => !pluginLinked.has(`/admin/data/${m.slug}`));
   const visibleSystemNav = SYSTEM_NAV_ITEMS.filter((item) =>
     hasPermission(item.requiredPermission)
   );
   const matchedPostType = postTypes.find((t) => `/admin/content/${t.slug}` === currentPath);
   const matchedModel = models.find((m) => `/admin/data/${m.slug}` === currentPath);
-  const pageTitle = matchedPostType
+  const pageTitle = pageTitleOverride ?? (matchedPostType
     ? matchedPostType.pluralName
-    : matchedModel?.label ?? BREADCRUMB_LABELS[currentPath] ?? 'Dashboard';
+    : matchedModel?.label ?? BREADCRUMB_LABELS[currentPath] ?? 'Dashboard');
 
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
@@ -262,12 +277,19 @@ export function AdminLayout({
             </div>
           )}
 
-          {models.length > 0 && (
+          {dataModels.length > 0 && (
             <div className="space-y-1">
               <p className={`px-3.5 text-sm text-slate-400 ${labelCls}`}>Data</p>
-              {models.map((m) => navButton(`/admin/data/${m.slug}`, m.label, Table2))}
+              {dataModels.map((m) => navButton(`/admin/data/${m.slug}`, m.label, Table2))}
             </div>
           )}
+
+          {pluginMenus.map((menu) => (
+            <div key={`${menu.slug}/${menu.id}`} className="space-y-1">
+              <p className={`px-3.5 text-sm text-slate-400 ${labelCls}`}>{menu.label}</p>
+              {menu.items.map((item) => navButton(item.path, item.label, postTypeIcon(menu.icon)))}
+            </div>
+          ))}
 
           {visibleSystemNav.length > 0 && (
             <div className="space-y-1">
@@ -330,6 +352,7 @@ export function AdminLayout({
 
         {/* Page Body */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto">
+          <PluginNotices />
           {/* Keyed by route so each screen plays its entrance once. */}
           <div key={currentPath} className="page-enter">
             {children}
@@ -362,6 +385,72 @@ export function AdminLayout({
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+interface PluginNoticeItem {
+  plugin: string;
+  id: string;
+  text: string;
+  tone: 'info' | 'success' | 'warning' | 'error';
+}
+
+const NOTICE_TONES: Record<PluginNoticeItem['tone'], string> = {
+  info: 'border-sky-500/40 bg-sky-500/10',
+  success: 'border-emerald-500/40 bg-emerald-500/10',
+  warning: 'border-amber-500/40 bg-amber-500/10',
+  error: 'border-red-500/40 bg-red-500/10',
+};
+
+/** Text notices from running plugins (ctx.admin.notice); dismissed ones stay hidden for this browser session. */
+function PluginNotices() {
+  const [items, setItems] = useState<PluginNoticeItem[]>([]);
+  const [hidden, setHidden] = useState<Set<string>>(() => {
+    try {
+      return new Set(JSON.parse(sessionStorage.getItem('mayo.hiddenNotices') ?? '[]') as string[]);
+    } catch {
+      return new Set();
+    }
+  });
+  useEffect(() => {
+    const load = () =>
+      fetch('/api/v1/plugins/notices')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((json: { data?: { items?: PluginNoticeItem[] } } | null) => setItems(json?.data?.items ?? []))
+        .catch(() => undefined);
+    void load();
+    window.addEventListener('mayo:plugins-changed', load);
+    return () => window.removeEventListener('mayo:plugins-changed', load);
+  }, []);
+  const keyOf = (n: PluginNoticeItem) => `${n.plugin}/${n.id}`;
+  const visible = items.filter((n) => !hidden.has(keyOf(n)));
+  if (visible.length === 0) return null;
+  const dismiss = (key: string) => {
+    const next = new Set(hidden).add(key);
+    setHidden(next);
+    try {
+      sessionStorage.setItem('mayo.hiddenNotices', JSON.stringify([...next]));
+    } catch {
+      // Not remembered.
+    }
+  };
+  return (
+    <div className="space-y-2 mb-4">
+      {visible.map((n) => {
+        const key = keyOf(n);
+        return (
+          <div key={key} role={n.tone === 'error' ? 'alert' : 'status'} className={`flex items-start gap-3 p-3 rounded border text-sm text-slate-100 ${NOTICE_TONES[n.tone] ?? NOTICE_TONES.info}`}>
+            <span className="flex-1">
+              <span className="font-semibold">{n.plugin}: </span>
+              {n.text}
+            </span>
+            <button type="button" onClick={() => dismiss(key)} className="text-slate-300 hover:text-slate-50" aria-label={`Dismiss notice from ${n.plugin}`}>
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+        );
+      })}
     </div>
   );
 }

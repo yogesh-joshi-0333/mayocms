@@ -45,6 +45,7 @@ Updated 2026-12-03 by the owner's request. Pick the first open task, write `TAKE
 13. **Convert the owner's theme ZIPs into Mayo free themes.** The owner supplies ZIP files. **Licence check (2026-12-03):** HTML Codex free templates (CC BY 4.0 + own terms) must not be uploaded to template collections, resold or sub-licensed without written permission, and the "Designed by HTML Codex" credit must stay: do not ship them in the repo or marketplace unless HTML Codex agrees in writing. ThemeWagon is a distributor: the original author's licence decides (e.g. MAC by Hummingbird UI is MIT, OK); ThemeWagon's own page forbids using its themes in "generators" or to build a competing service. Use MIT/CC0 templates. For each: check the licence first (it must allow modification and redistribution; keep the original licence and credit), then convert to a Mayo theme (Astro theme using `mayocms/theme`, template hierarchy, no inline scripts, passes the upload security scan), add screenshots, and ship it through the marketplace (task 6).
 
 **E. WordPress-style plugin collection (concept ports)**
+> **Plan:** `docs/planning/implementation/wordpress-parity-plan.md` (2026-12-04): WordPress capability gap, clean-room porting rules (GPL), Plugin Platform v2 (hooks v2 + plugin-defined hooks, admin menus/pages, post types, models, roles, shortcodes, blocks, routes, schedules, email, payments), flagship plugins Members / Shop / LMS, phases P0–P4 with acceptance criteria. Start with P0.
 14. **Mayo versions of the most popular WordPress plugins** (SEO, contact forms, caching, security/2FA, redirects, sitemaps, backups, page builder blocks, analytics, galleries, sliders, social sharing, cookie consent, e-commerce later), so developers recognise the concepts. Rules, because WordPress plugins are GPL and their names are trademarks:
     - **Rebuild the features, do not copy WordPress plugin code.** Copied or translated GPL code makes the Mayo plugin GPL too (it could not be MIT or sold under a closed licence). Read the public feature list and docs, then write Mayo code from scratch.
     - **Use our own names** ("Mayo SEO", not "Yoast"); don't use other plugins' names, logos or wording.
@@ -1451,3 +1452,126 @@ PRs #22 and #24–#31 were merged overnight while the planned reviews were cut o
 - Antigravity could not be used unattended (every action needs a click in its UI); all work above was done directly.
 - CI: everything since commit 63f0844 was pushed with `[skip ci]`; this commit runs the full CI once. Local Vitest is still broken on the owner's PC.
 - Open: browser click-through of the visual editor (Chrome extension not connected), MAC/premium themes' archive pages do not use `getArchiveLayout` yet, licence keys + payments for paid items, Practice/Bistro demo content (models menu_item/team_member/faq) for nicer screenshots.
+
+## 2026-12-04 — branch `docs/wordpress-parity-plan`
+- Wrote `docs/planning/implementation/wordpress-parity-plan.md` (owner request: WordPress plugin parity, plugin-defined hooks, Membership/Shop/LMS plugins, porting WordPress plugins). Plan only; nothing built. Next: P0 tasks.
+
+## 2026-12-04 — branch `feat/hooks-v2` (Plugin Platform v2, P1-1)
+- **Hooks v2:** priorities (`{ priority }`, -1000..1000, default 10), `off()`, plugin-defined actions/filters (`ctx.hooks.emit`, `ctx.filters.apply`) restricted to the plugin's own `<slug>/<name>` hooks declared in `plugin.json` `provides`; listeners need `hooks:<slug>/<name>` (permission validator and plain-English consent text updated); 64 KB payload cap; 32 in-flight hook calls per plugin. Types in `mayocms/plugin`. Docs: extension-api §1.4a.
+- **Bug fixed:** registering the same hook twice in one plugin ran every handler twice (one host bridge per `on()` call that ran all handlers). Now one bridge per (hook, priority).
+- Verified live on the preview site with three plugins (shop/lms/nosy): priority order, filter chain (100+1)*2=202, off(), once-each, spoofing and undeclared hooks refused, missing permission refused. Tests: `tests/integration/plugin-hooks-v2.test.ts`, `tests/unit/plugin-permissions-hooks-v2.test.ts`.
+- Local Vitest on the owner's PC fails at random ("failed to find the current suite"), even for unit files; CI is the test run.
+
+## 2026-12-04 — security review of the core (branch `feat/hooks-v2`)
+Independent review by the Antigravity CLI (`agy -p … --mode plan --sandbox`, read-only) plus own checks; every finding verified against the code (and live where possible) before fixing. Fixed, each with a test:
+1. **Plugin sandbox escape** (high, confirmed live with a probe plugin): objects handed into the `vm` belong to the runner realm, so `x.constructor.constructor('return process')()` reached the runner's `process`. Fix: plugin processes run with `--disallow-code-generation-from-strings`; runner in strict mode. Probe now blocked; SEO/Share/Related plugins still work.
+2. **Admin → server code via theme upload** (high): the `plugins:manage` check ran after the ZIP replaced `themes/<slug>`; overwriting the active Astro theme could not be rolled back. Fix: `installThemeFromZip(…, { allowServerCode })` refuses Astro themes before extraction.
+3. **Design CSS `<style>` breakout** (high): single-pass stripping and a loose `@media` header check. Fix: no `<` and no `\` survive in design CSS at all; `@media/@supports/@container` headers limited to condition characters.
+4. **Drafts by id** (high): `GET /api/v1/content/:type/:id` and `/translations` let authors/contributors read anyone's unpublished posts. Fix: editors+ or own posts only.
+5. **Form submissions and comments** (high): subscribers (self-registration) could download form submissions (PII); authors/contributors could list/moderate all comments. Fix: `requireEditorLevel()` for submissions/CSV and comment list/moderation; form list needs `posts:create`; public form endpoint hides `notifyEmail`.
+6. **2FA brute force** (medium): a correct password reset the login rate limit before the TOTP step. Fix: counters reset only after the full login; max 10 code tickets per account per 15 min.
+7. **URL schemes** (medium/low): image/gallery URLs and custom menu links limited to http(s)/mailto/tel/#/site paths.
+8. **Export secrets** (low): `/tools/export` no longer includes `preview_secret`, plugin options/storage or key/token/password settings.
+9. **SSRF**: IPv6 now public only for global unicast (blocks `::127.0.0.1`, NAT64, 6to4, Teredo); marketplace download hosts must resolve to public addresses.
+Also: theme duplicate never copies symlinks; session cookies `Secure` on HTTPS requests/https sites even without `NODE_ENV=production`.
+**Open:** DNS-rebinding pinning for plugin `http.fetch` is **fixed** (`plugin-http.ts` `safePluginFetch` now uses `https.request` with a custom `lookup` returning the pre-validated IP + family, keeping TLS SNI `servername` and `Host` header; webhooks in `webhook-service.ts` and marketplace downloads in `marketplace-service.ts` still perform a separate DNS check before `fetch()`); `/wp-json/wp/v2/*?context=edit` returns raw blocks of others' published posts (no new exposure: any signed-in user can read members-only posts); local Vitest still fails at random on the owner's PC (two unit tests reported failing in three runs but could not be named locally; CI will show them).
+
+## 2026-12-04 — plugin route auth + admin menus/pages (branch `feat/hooks-v2`, P1-3 part 1)
+- **Plugin REST route auth:** `router.get(path, handler, { auth })` with `'public'` (default), `'user'` or a permission; core checks it before plugin code runs (401/403); invalid values stop activation. Handlers get `req.user` (`id, username, displayName, roleId, permissions`, never tokens/cookies/hash). Files: `security-scanner.ts` (mount_router), `plugin-runner.cjs`, `plugin-api.ts`. Test: `tests/integration/plugin-route-auth.test.ts`.
+- **Declarative admin menus/pages:** manifest `admin.menu` / `admin.pages` (schema + visibility filter in `services/plugins/plugin-admin-pages.ts`), `GET /api/v1/plugins/admin-pages` (only what the user may open), admin sidebar sections and `/admin/p/<slug>/<page>` rendered by `src/admin/views/PluginPageView.tsx` (`markdown`, `notice`, `stats`, `table` with row actions + Mayo confirm dialog, `form`). Data only from `rest:/…` on the plugin's own API (other hosts/APIs, `..`, `//`, query strings rejected). Docs: `extension-api.md` §1.4 (route protection) and §1.9. Test: `tests/unit/plugin-admin-pages.test.ts`.
+- **Verified:** typecheck (server + admin), lint 0 errors; route auth and schema assertions run with node against `dist` (local Vitest still hits "failed to find the current suite"); live on the preview site (port 4700) with a demo "Demo Tickets" plugin: sidebar section, stats, create form, table Close/Delete with confirm, markdown help page; anonymous call to its routes → 401.
+- **Open (P1-3):** `chart`, `detail`, `tabs` components; model-backed tables/forms (after P1-5 plugin models); table pagination/search/filters; plugin-defined capabilities (P1-6). Demo plugin `demo-tickets` is installed only on the local preview site.
+
+## 2026-12-04 — plugin models (branch `feat/hooks-v2`, P1-5)
+- `plugin.json` `models` (Model Builder format, short slugs) + permission `models:own`. Real slug `<plugin>_<name>`; validated at upload (`services/plugins/plugin-models.ts` `pluginModelInputs`: valid definitions, relations only to own models, max 20). Synced in the toggle route at consent time (`syncPluginModels`), owned via `file: "plugin:<slug>"` (admin/models folder cannot change them; models-folder sync skips them). Destructive upgrades → `409 DATA_CHANGE_CONFIRMATION` with impact; `confirmDataChanges: true` applies with a backup; PluginsView asks with Mayo's dialog. `ctx.models.list/get/create/update/delete` in the runner → apiHandler, own models only; validation errors name the fields.
+- **Verified:** typecheck (server + admin), lint 0 errors; node script against `dist` covering every case in `tests/integration/plugin-models.test.ts` (local Vitest still broken).
+- **Model shortcut (same day):** admin menu child `{ "model": "ticket" }` links to `/admin/data/<plugin>_<model>` (Model Builder records screen); install refuses menu models the plugin does not declare; such models are not repeated under Data. Checked live on the preview site with a "Help Desk (demo)" plugin (model + overview page using ctx.models).
+- **Uninstall (same day):** plugin delete now asks in Mayo's dialog (it had no confirmation at all), then asks separately whether to delete the plugin's data; `?deleteData=true` drops its models (relation order handled, backup each); default keeps them and a reinstall adopts them. `GET /api/v1/plugins` lists `dataModels`.
+- **Open:** built-in (in-process) plugins do not get `ctx.models`; dev watcher reload does not re-sync models.
+
+## 2026-12-04 — plugin capabilities (branch `feat/hooks-v2`, P1-6 part 1)
+- `plugin.json` `capabilities: [{ name, description, roles }]` → permissions `<slug>:<name>` (`services/plugins/plugin-capabilities.ts`), synced in the toggle route at activation, removed on uninstall. Ownership in site_settings `plugin_capabilities:<slug>`; an existing permission not owned by the plugin → `409 CAPABILITY_CONFLICT` (blocks a plugin named `posts` granting `posts:create`). Default roles only on first creation. Permissions are loaded per request, so they apply immediately.
+- **Verified:** typecheck, lint 0 errors; node script against `dist` covering `tests/integration/plugin-capabilities.test.ts` (editor 200 / author 403 on a route with `auth: "help-desk:manage"`, conflict, removal).
+- **Roles (same day):** `plugin.json` `roles` → role `<slug>-<name>` (`services/plugins/plugin-roles.ts`), limited to own capabilities + subscriber's (checked at activation; own caps must be declared, checked at upload; widened roles are trimmed on reactivation). `ctx.users.setRole` (permission `users:roles:own`) only between subscriber and own roles. `ctx.auth.can(user, cap)` in the runner. Uninstall/removal moves users to subscriber. Verified with node against `dist` (= `tests/integration/plugin-roles.test.ts`).
+- **Open (P1-6):** namespaced user meta (plugin models with a user field cover most needs for now).
+
+## 2026-12-04 — consent screen v2 (branch `feat/hooks-v2`, P1-11)
+- `services/plugins/plugin-declarations.ts` turns admin menus, models (fields, public read), capabilities (+ default roles), roles (+ permissions) and provided hooks into plain-language lines; `GET /api/v1/plugins` returns `declarations`; PluginsView approval dialog lists them under the permissions. Re-upload already deactivates, so new declarations need a new approval.
+- Admin shell reloads plugin menus/models after activate/deactivate/delete (`mayo:plugins-changed` event) instead of only at page load.
+- **Verified:** typecheck, lint; node assertions against `dist` (= `tests/unit/plugin-declarations.test.ts`); live on the preview site: "Demo LMS" approval dialog showed all sections, approving created the Courses menu, role `demo-lms-student` and capability `demo-lms:teach` (checked through the API; the browser extension disconnected before the event-reload could be seen live).
+
+## 2026-12-05 — shortcodes (branch `feat/hooks-v2`, P1-7 part 1)
+- `ctx.shortcodes.add(name, handler)` (permission `shortcodes`) via the site.render-style filter bridge (`shortcode:<name>`), names unique across plugins (`services/plugins/shortcodes.ts`, registry on `globalThis` because the Astro SSR bundle has its own module copy; released on deactivate).
+- `expandShortcodes` turns a paragraph that is only a registered shortcode into a sanitised `rawHtml` block, after `the_content`, in: Default theme page (`[...slug].astro`), theme API (HTML/Astro themes), REST single post, WP API rendered content. `blocksToHtml` now renders `rawHtml` (sanitised) — it silently dropped those blocks before. Visual editor: new **Shortcode** element (`data-mayo-widget="shortcode" data-mayo-shortcode="[…]"`), filled in full-layout designs and header/footer/archive parts.
+- **Verified:** full `npm run build`, typecheck, lint; node script against `dist` covering `tests/integration/plugin-shortcodes.test.ts` (page/REST/WP/design widget, script/`javascript:`/onclick stripped, unknown + inline left as text, permission and duplicate-name refusals) and `tests/unit/shortcodes.test.ts`.
+- **Plugin blocks (same day):** `plugin.json` `blocks` (settings form tied to one of the plugin's shortcodes, `PluginBlocksSchema` in shortcodes.ts); `GET /api/v1/plugins/blocks` lists blocks whose shortcode that plugin registered; post editor **Plugin block** button → Mayo form dialog → inserts `[shortcode k="v"]` paragraph (`src/admin/editor/plugin-blocks.ts` `buildShortcode`, strips quotes/]/newlines). Listed on the approval screen. Verified in a real browser with Playwright + installed Chrome (`channel: "chrome"`; Playwright's own browsers are not downloaded): dialog → `[pricing plan="Pro" price="$49" featured]` → published post shows the plugin card. Demo plugin `demo-pricing` on the preview site.
+- **Open (P1-7):** live preview of plugin blocks inside the editor (they show as shortcode text there).
+
+## 2026-12-05 — plugin public pages (branch `feat/hooks-v2`, P1-8)
+- `ctx.site.page(path, handler)` (permission `site:pages`, `services/plugins/plugin-pages.ts`): registry on `globalThis`, paths `/seg(/seg|/:param)*`, reserved paths refused, one owner per path, released on deactivate. `resolvePluginPage` builds a virtual `PublicPostDTO` page (sanitised `rawHtml`) or a same-site redirect.
+- Wired where nothing of the site's own matched: `resolveRoute` (Default theme, generated Astro-theme router, premium `_shared` router: redirect + `private, no-store`), and HTML-template themes in `handleCustomThemeRequest` (now also 404 for 3+ segment paths instead of an empty index page). Real pages/posts/archives always win.
+- **Verified:** full build, typecheck, lint; node script against `dist` = `tests/integration/plugin-pages.test.ts` (Default + HTML-template theme: layout, sanitising, user/query/params, 404, redirect, no-store, real page wins, reserved/duplicate/permission refusals). Premium Astro themes not run (need a theme build); their router change is the same two lines.
+- **Open (P1-8):** plugin pages in the sitemap/menus picker; POST handling for forms on plugin pages (use plugin REST routes for now).
+
+## 2026-12-05 — schedules, email, notices, lifecycle, CLI, i18n (branch `feat/hooks-v2`, P1-9)
+- New permissions `schedules`, `mail:send`, `admin:notices`, `cli:commands`. Runner: `ctx.schedules.every`, `ctx.mail.send`, `ctx.admin.notice/clearNotice`, `ctx.cli.command`, `ctx.i18n.t/locale` (languages/*.json loaded by the runner; site locale passed as a fork argument), `activate`/`deactivate` exports. Host: `plugin-schedules.ts` (timers, stored last run, no overlap), `plugin-notices.ts` (+ `GET /api/v1/plugins/notices`, admin banner in AdminLayout), mail validation + 50/hour limit in plugin-loader, lifecycle calls in the toggle/delete routes (`plugin_version:<slug>` setting), `mayo plugin:run` in cli.ts.
+- **Verified:** typecheck, lint; node script against `dist` = `tests/integration/plugin-p19.test.ts` (schedule run sends translated mail, notice from activate with previous version, mail validation + rate limit, deactivate hook, cleanup, CLI output).
+- **Note:** `mayo plugin:run` starts its own copy of the plugin; in the same process as a running server it would stop the server's copy (only relevant to tests).
+
+## 2026-12-05 — static plugin assets (branch `feat/hooks-v2`, P1-10)
+- `services/plugins/plugin-assets.ts`: registry (globalThis) filled when a sandboxed plugin starts, released on deactivate; `GET /plugin-assets/<slug>/<file>` (app.ts) serves CSS/images/fonts only, realpath containment (no symlink escape), 5 MB cap, `nosniff` + `sandbox` CSP. `plugin.json` `assets.styles` → `<link>` appended by `renderSlot('head')` (all theme types). `/plugin-assets` added to reserved paths. Listed on the approval screen.
+- **Decision taken:** no JavaScript assets (same-origin JS = admin-session takeover risk). The plan said "loads its CSS/JS"; the owner should confirm, or we design an opt-in later (e.g. a separate origin or sandboxed iframe).
+- **Verified:** full build, typecheck, lint; node script against `dist` = `tests/integration/plugin-assets.test.ts`.
+
+## 2026-12-05 — plugin post types, fields, taxonomies (branch `feat/hooks-v2`, P1-4)
+- `plugin.json` `content` + permission `content:types` (`services/plugins/plugin-content.ts`): synced in the toggle route via registerPostType/updatePostType/addCustomField and the taxonomies table; ownership in site_settings `plugin_content:<slug>`; reserved/existing slugs → `CONTENT_CONFLICT`; uninstall with deleteData deletes types (posts cascade) and taxonomies (terms cascade). Admin: generic `/admin/taxonomies/<slug>` screen (TaxonomiesView now takes any taxonomy + label), admin menu child `{ taxonomy }`; delete dialog lists content too.
+- **Also fixed:** `/wp-json/wp/v2/<type>` now works for every custom post type (it only served posts/pages); `/wp/v2/types` lists them.
+- **Verified:** full build, typecheck, lint; node script against `dist` = `tests/integration/plugin-content.test.ts`.
+- **Follow-ups (same day):** schema routes refuse edits/deletes of plugin-owned post types and their fields (`409 PLUGIN_OWNED`, `postTypeOwner`), tested; post editor shows a checkbox panel per custom taxonomy (with terms) on custom post types, saved through the existing `termIds` (typechecked; not clicked through in a browser).
+- **Open:** taxonomies are not linked to specific post types (every custom taxonomy shows on every custom type); "meta boxes" beyond custom fields.
+
+## 2026-12-05 — core hooks wave 1 (branch `feat/hooks-v2`, P1-2 part 1)
+- `services/plugins/core-hooks.ts` `fireHook` (fire-and-forget). New actions: plugins_loaded, save_post_<type> (engine rule), before_delete_post (awaited), created_term, delete_term, comment_post, transition_comment_status, delete_comment, profile_update, set_user_role, delete_user, password_reset, wp_login_failed, delete_attachment, form_submitted, updated_option (keys only), job_failed, wp_mail_failed. Privacy: no commenter/user emails, passwords or setting values; form_submitted and wp_login_failed have explicit consent wording.
+- **Verified:** node script against `dist` = `tests/integration/core-hooks-wave1.test.ts` (13 hooks received, no email/password leaks).
+- **Filters (same day):** `wp_nav_menu_items` in getPublicNavigation (all themes; result validated, untouched when no plugin listens) and `comment_text` in getApprovedCommentsForPost (plain text). Verified with node against a full build = `tests/integration/core-filters-wave1.test.ts`.
+- **Open (P1-2):** document_title_parts, body_class, excerpt_length, post_link, authenticate/registration filters, edited_term (no term edit endpoint yet), admin_init.
+
+## 2026-12-05 — P0 docs: manifest JSON Schema, hook inventory, WordPress cheat sheet
+- `plugin.json` gets optional `manifestVersion` (1|2); `pluginManifestJsonSchema()` (zod 4 `toJSONSchema`) → `docs/plugins/plugin.schema.json`, regenerated with `npm run plugin:schema -w mayocms` after a build; `tests/unit/plugin-schema.test.ts` fails if it drifts and checks v1 manifests still parse.
+- `docs/plugins/hook-inventory.md` (WordPress hook → Mayo name/alternative/status) and `docs/plugins/wordpress-cheat-sheet.md` (function-by-function table + what is different on purpose + porting rule). Linked from extension-api.md.
+- **Open:** publish both pages and the schema on mayo.devyogesh.com (the `$id` URL).
+
+---
+
+## 2026-12-05 — branch `feat/ag-platform-followups` (Plugin Platform follow-ups: Parts 1–3)
+
+### What was done
+- **Part 1 (DNS-rebinding pinning in `safePluginFetch`, commit `f87a4ca`):**
+  - Updated `packages/core/src/server/services/plugins/plugin-http.ts` (`safePluginFetch`) to connect via `node:https` `https.request` with a custom `lookup` returning the pre-validated IP and address family while preserving TLS SNI (`servername`) and `Host` header, HTTPS-only, `redirect: 'manual'` hop re-validation (max 3), response size/timeout limits, and `requirePerm`. Added `requestFn` injection in `SafePluginFetchOptions` for unit testing.
+  - Added `packages/core/tests/unit/plugin-http-pinning.test.ts` covering DNS-rebinding refusal, pinned IP usage, redirect-to-private refusal, and IPv6/mapped-IPv4 private/loopback checks.
+  - Note: `webhook-service.ts` and `marketplace-service.ts` still perform a separate DNS check before `fetch()`.
+- **Part 2 (`chart`, `detail`, `tabs` admin components, commit `1b11a02`):**
+  - Added `ChartComponent`, `DetailComponent`, and `TabsComponent` (using `LeafComponentSchema` so `tabs` cannot nest, max 6 tabs, max 10 components per tab) to `packages/core/src/server/services/plugins/plugin-admin-pages.ts` and `MayoAdminLeafComponent` / `MayoAdminComponent` in `packages/core/src/server/plugin-api.ts`.
+  - Implemented `Chart` (accessible React-only inline SVG `bar` and `line` charts, empty/non-numeric/negative handling, 200-point cap + `sr-only` list), `Detail` (key/value rows hiding `_`-prefixed keys by default, optional `actions` with confirm/tone and reload), and `Tabs` (`role="tablist"`, `role="tab"`, `role="tabpanel"`, Left/Right/Home/End keyboard navigation, shared `renderComponent` helper) in `packages/core/src/admin/views/PluginPageView.tsx`.
+  - Documented all three components with JSON examples in `docs/extension-api.md` §1.9 and added schema tests in `packages/core/tests/unit/plugin-admin-pages.test.ts`.
+  - Manual check: built `packages/core`, zipped a temp `demo-analytics` plugin with `adm-zip`, uploaded via `POST /api/v1/plugins/upload`, approved via `POST /api/v1/plugins/demo-analytics/toggle`, and verified `GET /api/v1/plugins/admin-pages` returned `chart`, `detail`, and `tabs` (2 tabs), `/api/v1/demo-analytics/visits`, `/profile`, `/profile/sync` responded 200, and `/admin/p/demo-analytics/overview` served 200 (`DEMO_PART2_OK`).
+- **Part 3 (Table paging and debounced search, commit `f29c9ec`):**
+  - Added optional `search` (`boolean`) and `pageSize` (`1..100`) to `TableComponent` in `plugin-admin-pages.ts` and `MayoAdminLeafComponent` in `plugin-api.ts`.
+  - Exported `buildTableUrl` and `normalizeTableResponse` from `PluginPageView.tsx`; updated `useSource` with `AbortController` + request sequence counter to drop stale responses; added 300 ms debounced search input (resets to page 1) and `Page X of Y` / `Previous` / `Next` controls when `{ items, total }` is returned while keeping plain-array compatibility.
+  - Documented `search`, `pageSize`, query params, and an example paged plugin route in `docs/extension-api.md` §1.9; added unit tests for schema bounds, `buildTableUrl`, and `normalizeTableResponse` in `packages/core/tests/unit/plugin-admin-pages.test.ts`.
+- Updated `docs/planning/implementation/wordpress-parity-plan.md` (P1-3 marked done + DNS rebinding security note).
+
+### Verified by
+- `cd packages/core && npx vitest run tests/unit/plugin-admin-pages.test.ts` — **10/10 passed**.
+- `cd packages/core && npx vitest run tests/unit/plugin-http-pinning.test.ts` — **4/4 passed**.
+- `cd packages/core && npx tsc --noEmit -p . && npx tsc --noEmit -p tsconfig.admin.json` — **0 errors**.
+- `npm run lint` — **0 errors** (12 pre-existing warnings).
+- `cd packages/core && npm run build` — **passed**.
+
+### Open
+- `webhook-service.ts` and `marketplace-service.ts` still perform a separate DNS check before `fetch()`.
+
+## 2026-12-05 — review of `feat/ag-platform-followups`
+- **Regression found and fixed:** the DNS-pinning change made `isPrivateOrReservedIp` return true for any non-IP string. Marketplace downloads and webhooks pass host names to it, so every normal domain would have been refused. Host names return false again; resolved DNS records that are not IP addresses are refused where they are resolved. Pinned requests use `agent: false` so a pooled socket cannot skip the pinned lookup.
+- **Checks:** typecheck, lint 0 errors; `plugin-http-pinning`, `plugin-http`, marketplace and webhook tests passed (15 tests).
+- **Still open:** webhooks still resolve and then connect separately (rebinding gap); the pinned request has an idle timeout but no overall deadline. Chart/detail/tabs and table paging reviewed only by typecheck, lint and their schema tests, not in a browser.

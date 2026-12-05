@@ -1,3 +1,4 @@
+import { expandShortcodes } from './services/plugins/shortcodes.js';
 import { resolveArchiveLayout, resolveDesignLayout, resolveDesignPart } from './services/content/design-layout.js';
 import { renderDesignBlock, type DesignBlockAttrs } from './services/content/design-sanitizer.js';
 import { join } from 'node:path';
@@ -144,9 +145,9 @@ function blocksToThemeHtml(blocks: TipTapNode[]): string {
 async function toThemePost(source: PublicPostDTO, isMember: boolean, withLayout = false): Promise<ThemePost> {
   const dto = lockForViewer(source, isMember);
   const locked = dto.locked === true;
-  const filtered = locked
-    ? ''
-    : await pluginEngine.filters.apply('the_content', dto.contentBlocks, { post: dto });
+  const applied = locked ? '' : await pluginEngine.filters.apply('the_content', dto.contentBlocks, { post: dto });
+  // Paragraphs that are only a registered [shortcode] become the plugin's sanitised HTML.
+  const filtered = Array.isArray(applied) ? await expandShortcodes(applied, { ...dto, type: dto.postTypeSlug }) : applied;
   // Text blocks keep the strict content allowlist; visual designs have their own sanitizer
   // (design-sanitizer.ts) because they need layout tags, classes and scoped styles.
   const html =

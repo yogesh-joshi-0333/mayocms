@@ -6,6 +6,7 @@
  * Related: TASK-304, FR-CPT-001, FR-CPT-002, architecture/api-design.md
  */
 
+import { expandShortcodes } from '../services/plugins/shortcodes.js';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { Router, type Request, type Response } from 'express';
@@ -38,6 +39,9 @@ import {
 import { getSiteDir } from '../config/paths.js';
 import { createPreviewToken } from '../services/content/preview-service.js';
 import { canMutatePost as canMutatePostRule, canPublish, PUBLISH_STATUSES } from '../services/content/content-rules.js';
+
+/** Roles that may see every user's unpublished content. */
+const EDITOR_LEVEL_ROLES: readonly string[] = ['super-admin', 'admin', 'editor'];
 
 const STATUS = z.enum(['draft', 'pending', 'published', 'private', 'scheduled', 'archived', 'trash']);
 
@@ -541,10 +545,12 @@ export function contentDynamicRouter(): Router {
     }
 
     if (row.status !== 'published') {
+      // Unpublished posts: editors and up see any; authors/contributors only their own (as in the lists).
+      const viewer = req.userSession?.user;
       const canView =
-        req.userSession?.user.roleId === 'super-admin' ||
-        req.userSession?.user.permissions.includes('posts:update') ||
-        req.userSession?.user.permissions.includes('posts:create');
+        !!viewer &&
+        (EDITOR_LEVEL_ROLES.includes(viewer.roleId) ||
+          (row.authorId === viewer.id && (viewer.permissions.includes('posts:update') || viewer.permissions.includes('posts:create'))));
       if (!canView) {
         res.status(403).json({
           success: false,
@@ -588,7 +594,7 @@ export function contentDynamicRouter(): Router {
         const cleanHtml = sanitizePluginHtml(filteredContent);
         finalContentBlocks = [{ type: 'paragraph', content: [{ type: 'text', text: stripAllTags(cleanHtml) }] }];
       } else if (Array.isArray(filteredContent)) {
-        finalContentBlocks = filteredContent;
+        finalContentBlocks = await expandShortcodes(filteredContent, { id: row.id, slug: row.slug, title: row.title, postTypeSlug: row.postTypeSlug });
       }
     }
 
@@ -1029,6 +1035,8 @@ export function contentDynamicRouter(): Router {
       return;
     }
 
+    // Awaited, like WordPress: listeners still see the post (e.g. to clean up their own records).
+    await pluginEngine.hooks.emit('before_delete_post', { postId: id, postTypeSlug });
     await execRun(db.delete(posts).where(eq(posts.id, id)));
     const searchConnection = getDatabase(getDbPath());
     if (searchConnection.dialect === 'sqlite') deletePostFromFts(searchConnection.sqlite!, id);
@@ -1049,8 +1057,8 @@ export function contentDynamicRouter(): Router {
     const { db } = getDatabase(getDbPath());
     const all = await getPostTranslations(db, String(req.params.id ?? ''));
     const user = req.userSession?.user;
-    const privileged =
-      user?.roleId === 'super-admin' || user?.permissions.includes('posts:update') || user?.permissions.includes('posts:create');
+    // Unpublished or members-only translations only for editors and up.
+    const privileged = !!user && EDITOR_LEVEL_ROLES.includes(user.roleId);
     const translations = privileged ? all : all.filter((t) => t.status === 'published' && t.visibility === 'public');
     res.status(200).json({
       success: true,

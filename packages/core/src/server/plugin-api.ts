@@ -40,11 +40,50 @@ export type MayoPermission =
   | 'options:own'
   | `options:read:${string}`
   | 'storage'
+  | 'models:own'
+  | 'users:roles:own'
   | 'rest:register'
   | `http:fetch:${string}`
   | 'admin:page'
   | 'site:render'
+  | 'shortcodes'
+  | 'site:pages'
+  | 'schedules'
+  | 'mail:send'
+  | 'admin:notices'
+  | 'cli:commands'
   | 'routes:action';
+
+export interface MayoPageContext {
+  path: string;
+  /** Values of `:name` segments (lowercase). */
+  params: Record<string, string>;
+  query: Record<string, string>;
+  /** The signed-in visitor, or null. */
+  user: MayoRouteUser | null;
+}
+
+/** `{ title, html, status? }` (status 404 shows a not-found page) or `{ redirect: '/same-site/path' }`. */
+export type MayoPageResult = { title: string; html: string; status?: 200 | 404 } | { redirect: string };
+
+export interface MayoShortcodeContext {
+  name: string;
+  /** Attribute values as strings; a bare attribute (`[x flag]`) is "true". */
+  attrs: Record<string, string>;
+  /** Basic fields of the post being shown (never its body), or null. */
+  post: { id: string; slug: string; title: string; type: string } | null;
+}
+
+export type MayoModelRecord = Record<string, unknown> & { id: string; created_at: string; updated_at: string };
+
+/** `where`: `{ field: value }` (equals) or `{ 'field.op': value }`, op: eq ne gt gte lt lte like. `sort`: `field` or `-field`. */
+export interface MayoModelQuery {
+  page?: number;
+  limit?: number;
+  search?: string;
+  sort?: string;
+  where?: Record<string, string | number | boolean>;
+}
 
 /** Public-site places a plugin can render into with `ctx.site.render` (see docs/extension-api.md §1.7). */
 export type MayoSiteSlot = 'head' | 'body:start' | 'body:end' | 'post:after-content';
@@ -78,6 +117,79 @@ export interface MayoPluginManifest {
   permissions?: MayoPermission[];
   /** Declarative settings rendered in Admin -> Plugins -> Settings (requires `admin:page`). */
   settings?: PluginSettingField[];
+  /** Hooks this plugin fires for others, without the slug prefix (full name `<slug>/<name>`). */
+  provides?: { actions?: MayoProvidedHook[]; filters?: MayoProvidedHook[] };
+  /** Admin menus and pages that Mayo renders from this description (see extension-api.md §1.9). */
+  admin?: MayoPluginAdmin;
+  /** The plugin's own tables in the Model Builder format; slugs are short names (table `<plugin>_<name>`). Needs `models:own`. */
+  models?: Array<Record<string, unknown>>;
+  /** Permissions `<slug>:<name>` for the roles editor; `roles` get them when first created. */
+  capabilities?: Array<{ name: string; description: string; roles?: string[] }>;
+  /** Roles (id `<slug>-<name>`) holding only this plugin's capabilities and the subscriber's. */
+  roles?: Array<{ name: string; label: string; description?: string; capabilities?: string[] }>;
+}
+
+/** 'user' (any signed-in user) or a permission such as 'settings:manage'. */
+export type MayoCapability = 'user' | (string & {});
+/** A path on the plugin's own API, e.g. 'rest:/orders' or 'rest:/orders/:id/refund'. */
+export type MayoRestPath = `rest:/${string}`;
+
+export type MayoAdminLeafComponent =
+  | { type: 'markdown'; text: string }
+  | { type: 'notice'; tone?: 'info' | 'success' | 'warning' | 'error'; text: string }
+  | { type: 'stats'; title?: string; source: MayoRestPath }
+  | {
+      type: 'table';
+      title?: string;
+      source: MayoRestPath;
+      columns: Array<string | { key: string; label: string }>;
+      rowKey?: string;
+      rowActions?: Array<{ label: string; method: 'post' | 'put' | 'patch' | 'delete'; path: MayoRestPath; confirm?: string; tone?: 'default' | 'danger' }>;
+      emptyText?: string;
+      search?: boolean;
+      pageSize?: number;
+    }
+  | {
+      type: 'form';
+      title?: string;
+      source?: MayoRestPath;
+      fields: Array<{ key: string; label: string; type: 'text' | 'textarea' | 'number' | 'boolean' | 'select' | 'email' | 'url' | 'date'; options?: string[]; required?: boolean; help?: string }>;
+      submit: { label?: string; method?: 'post' | 'put' | 'patch'; path: MayoRestPath };
+    }
+  | {
+      type: 'chart';
+      title?: string;
+      source: MayoRestPath;
+      kind: 'bar' | 'line';
+      labelKey?: string;
+      valueKey?: string;
+    }
+  | {
+      type: 'detail';
+      title?: string;
+      source: MayoRestPath;
+      fields?: Array<{ key: string; label: string }>;
+      actions?: Array<{ label: string; method: 'post' | 'put' | 'patch' | 'delete'; path: MayoRestPath; confirm?: string; tone?: 'default' | 'danger' }>;
+    };
+
+export type MayoAdminComponent =
+  | MayoAdminLeafComponent
+  | {
+      type: 'tabs';
+      tabs: Array<{ id: string; label: string; components: MayoAdminLeafComponent[] }>;
+    };
+
+export interface MayoPluginAdmin {
+  menu?: Array<{
+    id: string;
+    label: string;
+    icon?: string;
+    position?: number;
+    capability?: MayoCapability;
+    page?: string;
+    children?: Array<{ id: string; label: string; page: string; capability?: MayoCapability }>;
+  }>;
+  pages?: Record<string, { title: string; capability?: MayoCapability; components: MayoAdminComponent[] }>;
 }
 
 /** Request seen by a plugin route handler (plain data copied from the host). */
@@ -87,6 +199,25 @@ export interface MayoRouteRequest {
   query: Record<string, unknown>;
   params: Record<string, string>;
   body: unknown;
+  /** The signed-in user (no secrets), or null for a visitor. */
+  user: MayoRouteUser | null;
+}
+
+/** Safe copy of the signed-in user handed to plugin routes. */
+export interface MayoRouteUser {
+  id: string;
+  username: string;
+  displayName: string;
+  roleId: string;
+  permissions: string[];
+}
+
+/**
+ * Who may call a plugin route. 'public' (default): anyone. 'user': any signed-in user.
+ * A permission such as 'settings:manage' or 'posts:create': users with that permission.
+ */
+export interface MayoRouteOptions {
+  auth?: 'public' | 'user' | (string & {});
 }
 
 /** Response helper given to a plugin route handler. */
@@ -99,12 +230,21 @@ export interface MayoRouteResponse {
 export type MayoRouteHandler = (req: MayoRouteRequest, res: MayoRouteResponse) => void | Promise<void>;
 
 export interface MayoRouter {
-  get(path: string, handler: MayoRouteHandler): void;
-  post(path: string, handler: MayoRouteHandler): void;
-  put(path: string, handler: MayoRouteHandler): void;
-  patch(path: string, handler: MayoRouteHandler): void;
-  delete(path: string, handler: MayoRouteHandler): void;
+  get(path: string, handler: MayoRouteHandler, options?: MayoRouteOptions): void;
+  post(path: string, handler: MayoRouteHandler, options?: MayoRouteOptions): void;
+  put(path: string, handler: MayoRouteHandler, options?: MayoRouteOptions): void;
+  patch(path: string, handler: MayoRouteHandler, options?: MayoRouteOptions): void;
+  delete(path: string, handler: MayoRouteHandler, options?: MayoRouteOptions): void;
 }
+
+/** Options for hooks.on / filters.on. */
+export interface MayoHookOptions {
+  /** Lower runs first, like WordPress. Integer -1000..1000, default 10. */
+  priority?: number;
+}
+
+/** A hook a plugin provides to others (plugin.json `provides.actions` / `provides.filters`). */
+export type MayoProvidedHook = string | { name: string; description?: string };
 
 export interface MayoPostSummary {
   id: string;
@@ -133,12 +273,24 @@ export type MayoRouteActionResult = { status?: number; json: unknown } | { statu
 
 export interface MayoPluginContext {
   hooks: {
-    /** Needs `hooks:<action>`. */
-    on<A extends keyof MayoActionPayloads>(action: A, handler: (payload: MayoActionPayloads[A]) => void | Promise<void>): void;
+    /** Needs `hooks:<action>`. Lower priority runs first (default 10, range -1000..1000). */
+    on<A extends keyof MayoActionPayloads>(action: A, handler: (payload: MayoActionPayloads[A]) => void | Promise<void>, opts?: MayoHookOptions): void;
+    /** Another plugin's action (`<plugin-slug>/<name>`); needs `hooks:<plugin-slug>/<name>`. */
+    on(action: `${string}/${string}`, handler: (payload: unknown) => void | Promise<void>, opts?: MayoHookOptions): void;
+    /** Remove one of your own handlers. */
+    off(action: string, handler: (payload: never) => void | Promise<void>): void;
+    /** Fire your own action `<your-slug>/<name>`; the name must be declared in plugin.json `provides.actions`. */
+    emit(action: `${string}/${string}`, payload?: unknown): Promise<void>;
   };
   filters: {
-    /** Needs `hooks:<name>`. Return the (possibly changed) value; HTML results are sanitised. */
-    on(name: MayoFilterName, handler: (value: string, context?: unknown) => string | Promise<string>): void;
+    /** Needs `hooks:<name>`. Return the (possibly changed) value; HTML results are sanitised. Lower priority runs first. */
+    on(name: MayoFilterName, handler: (value: string, context?: unknown) => string | Promise<string>, opts?: MayoHookOptions): void;
+    /** Another plugin's filter (`<plugin-slug>/<name>`); needs `hooks:<plugin-slug>/<name>`. */
+    on(name: `${string}/${string}`, handler: (value: unknown, context?: unknown) => unknown, opts?: MayoHookOptions): void;
+    /** Remove one of your own handlers. */
+    off(name: string, handler: (value: never, context?: unknown) => unknown): void;
+    /** Run your own filter `<your-slug>/<name>` (declared in `provides.filters`); resolves to the filtered value. */
+    apply<T>(name: `${string}/${string}`, value: T, context?: unknown): Promise<T>;
   };
   site: {
     /**
@@ -146,6 +298,11 @@ export interface MayoPluginContext {
      * `<meta name|property content>`, other slots keep the `the_content` allowlist (no scripts).
      */
     render(slot: MayoSiteSlot, handler: (context: MayoSlotContext) => string | Promise<string>): void;
+    /**
+     * Needs `site:pages`. A public page such as '/cart' or '/courses/:slug', shown inside the active
+     * theme's page template when no real page has that address. HTML is sanitised; never cached.
+     */
+    page(path: string, handler: (context: MayoPageContext) => MayoPageResult | Promise<MayoPageResult>): void;
   };
   routes: {
     /**
@@ -173,6 +330,48 @@ export interface MayoPluginContext {
     /** Needs `options:read:<key>`. */
     readCore(key: string): Promise<unknown>;
   };
+  /** Needs `users:roles:own`. Moves a user between 'subscriber' and one of this plugin's roles (short name) only. */
+  users: { setRole(userId: string, role: string): Promise<{ id: string; roleId: string }> };
+  schedules: {
+    /** Needs `schedules`. Runs while the plugin is active; runs never overlap. */
+    every(name: string, every: '5m' | '15m' | '30m' | '1h' | '6h' | '12h' | '1d' | '1w', handler: (info: { name: string; scheduledAt: string }) => void | Promise<void>): void;
+  };
+  mail: {
+    /** Needs `mail:send`. Plain text to one address; 50 per hour per plugin. */
+    send(message: { to: string; subject: string; text: string }): Promise<{ sent: boolean; reason?: string }>;
+  };
+  admin: {
+    /** Needs `admin:notices`. A text notice at the top of the admin (max 5 per plugin). */
+    notice(id: string, notice: { text: string; tone?: 'info' | 'success' | 'warning' | 'error'; capability?: MayoCapability }): Promise<{ id: string }>;
+    clearNotice(id: string): Promise<boolean>;
+  };
+  cli: {
+    /** Needs `cli:commands`. "mayo plugin:run <slug> <name> [args...]" prints what the handler returns. */
+    command(name: string, handler: (input: { args: string[] }) => string | void | Promise<string | void>): void;
+  };
+  i18n: {
+    /** The site language. */
+    locale: string;
+    /** Message from languages/<locale>.json (then en.json, then the key); {name} placeholders filled from vars. */
+    t(key: string, vars?: Record<string, string | number>): string;
+  };
+  shortcodes: {
+    /**
+     * Needs `shortcodes`. A post paragraph that is only `[name a="1"]` is replaced by the HTML you
+     * return (sanitised: no scripts or event handlers). Names are unique across plugins.
+     */
+    add(name: string, handler: (ctx: MayoShortcodeContext) => string | Promise<string>): void;
+  };
+  /** Like WordPress current_user_can: true for super-admins or when `user.permissions` has it. */
+  auth: { can(user: MayoRouteUser | null, capability: string): boolean };
+  /** The plugin's own models (plugin.json "models"), by short name. Needs `models:own`. */
+  models: {
+    list(model: string, query?: MayoModelQuery): Promise<{ items: MayoModelRecord[]; total: number; page: number; limit: number }>;
+    get(model: string, idOrSlug: string): Promise<MayoModelRecord | null>;
+    create(model: string, data: Record<string, unknown>): Promise<MayoModelRecord>;
+    update(model: string, id: string, data: Record<string, unknown>): Promise<MayoModelRecord | null>;
+    delete(model: string, id: string): Promise<boolean>;
+  };
   storage: {
     /** Needs `storage`. */
     get(key: string): Promise<unknown>;
@@ -187,4 +386,8 @@ export interface MayoPluginContext {
 /** What a plugin's entry file exports. */
 export interface MayoPlugin {
   register(ctx: MayoPluginContext): void | Promise<void>;
+  /** After the admin approves it or after an update (`previousVersion` is null the first time). */
+  activate?(ctx: MayoPluginContext, info: { version: string; previousVersion: string | null }): void | Promise<void>;
+  /** Before it is deactivated or deleted. */
+  deactivate?(ctx: MayoPluginContext, info: Record<string, never>): void | Promise<void>;
 }

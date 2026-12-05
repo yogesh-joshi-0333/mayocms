@@ -5,13 +5,14 @@
  * Related: TASK-602, TASK-603, FR-FORM-001
  */
 
+import { fireHook } from '../../server/services/plugins/core-hooks.js';
 import { createRateLimiter } from '../../server/middleware/rate-limit.js';
 import { getEnvConfig } from '../../server/config/env.js';
 import { join } from 'node:path';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { getDatabase } from '../../server/db/client.js';
-import { requirePermission } from '../../server/middleware/auth.js';
+import { requireEditorLevel, requirePermission } from '../../server/middleware/auth.js';
 import type { PluginContext } from '../../server/services/plugins/plugin-loader.js';
 import {
   createForm,
@@ -96,7 +97,8 @@ export function createFormsRouter(): Router {
     }
   });
 
-  router.get('/', requirePermission('posts:read'), async (_req: Request, res: Response) => {
+  // Authors and up list forms (to insert them in posts); subscribers have posts:read but not posts:create.
+  router.get('/', requirePermission('posts:create'), async (_req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const items = await listForms(db);
     res.status(200).json({
@@ -117,9 +119,11 @@ export function createFormsRouter(): Router {
       });
       return;
     }
+    // Public endpoint (forms render on the site): never reveal where notifications are sent.
+    const { notifyEmail: _notifyEmail, ...publicForm } = form;
     res.status(200).json({
       success: true,
-      data: { form },
+      data: { form: publicForm },
       meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
     });
   });
@@ -199,7 +203,8 @@ export function createFormsRouter(): Router {
     }
   });
 
-  router.get('/:id/submissions.csv', requirePermission('posts:read'), async (req: Request, res: Response) => {
+  // Submissions hold visitors' personal data (names, emails, IPs): editors and up only.
+  router.get('/:id/submissions.csv', requireEditorLevel('posts:read'), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const form = await getFormByIdOrSlug(db, String(req.params.id));
     if (!form) {
@@ -216,7 +221,7 @@ export function createFormsRouter(): Router {
     res.status(200).send(csv);
   });
 
-  router.get('/:id/submissions', requirePermission('posts:read'), async (req: Request, res: Response) => {
+  router.get('/:id/submissions', requireEditorLevel('posts:read'), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const items = await listFormSubmissions(db, String(req.params.id));
     res.status(200).json({
@@ -242,6 +247,8 @@ export function createFormsRouter(): Router {
         payload,
         ipAddress: req.ip ?? req.socket.remoteAddress,
       });
+      // Visitors' entered data: the consent screen says so for hooks:form_submitted.
+      fireHook('form_submitted', { form: String(req.params.formId), submissionId: result.submissionId, fields: payload });
 
       if (isBrowserFormPost(req)) {
         sendFormPage(res, 200, 'Thank you', result.message, backLink(req));

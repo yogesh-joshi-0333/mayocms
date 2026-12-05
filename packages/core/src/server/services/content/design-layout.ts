@@ -19,7 +19,8 @@ import { getSiteDir } from '../../config/paths.js';
 import { getDatabase, type MayoDB } from '../../db/client.js';
 import { execGet, execRun } from '../../db/async-adapter.js';
 import { siteSettings } from '../../db/schema.js';
-import { renderDesignBlock } from './design-sanitizer.js';
+import { decodeEntities, renderDesignBlock } from './design-sanitizer.js';
+import { MAX_SHORTCODES_PER_POST, renderShortcodeText } from '../plugins/shortcodes.js';
 import { sanitizePluginHtml } from './html-sanitizer.js';
 import { getFormByIdOrSlug, type FormDTO } from '../../../plugins/form-builder/form-service.js';
 import { blocksToHtml, type TipTapNode } from './tiptap-html.js';
@@ -56,6 +57,7 @@ export const WIDGETS = [
   'archive-title',
   'posts-grid',
   'form',
+  'shortcode',
 ] as const;
 export type WidgetName = (typeof WIDGETS)[number];
 
@@ -147,6 +149,8 @@ export interface WidgetContext {
   archiveTitle?: string;
   /** Forms used by `form` widgets, by slug. */
   forms?: Map<string, FormDTO>;
+  /** Output of `shortcode` widgets, keyed by their data-mayo-shortcode value as written in the HTML. */
+  shortcodes?: Map<string, string>;
   site: { title: string; tagline: string; logoUrl: string };
   categories: Array<{ name: string; slug: string }>;
   tags: Array<{ name: string; slug: string }>;
@@ -209,6 +213,20 @@ export async function loadDesignForms(html: string): Promise<Map<string, FormDTO
   return out;
 }
 
+/**
+ * Runs the plugin shortcodes a design's `shortcode` widgets name (`data-mayo-shortcode="[x a=1]"`),
+ * from the already-sanitised design HTML. Output is sanitised by renderShortcodeText.
+ */
+export async function loadDesignShortcodes(renderedHtml: string, post?: PublicPostDTO | null): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const raws = [...new Set([...renderedHtml.matchAll(/data-mayo-shortcode="([^"]{1,600})"/gi)].map((m) => m[1]!))].slice(0, MAX_SHORTCODES_PER_POST);
+  for (const raw of raws) {
+    const html = await renderShortcodeText(decodeEntities(raw), post ? { id: post.id, slug: post.slug, title: post.title, postTypeSlug: post.postTypeSlug } : null);
+    if (html !== null) out.set(raw, html);
+  }
+  return out;
+}
+
 /** Inner HTML for one widget (escaped). post-content returns a marker that callers replace. */
 export function widgetHtml(name: string, ctx: WidgetContext): string {
   const p = ctx.post;
@@ -263,6 +281,10 @@ export function fillWidgets(html: string, ctx: WidgetContext): string {
         const form = slug ? ctx.forms?.get(slug) : undefined;
         return `<${tag}${attrs}>${form ? formHtml(form) : ''}</${tag}>`;
       }
+      if (name === 'shortcode') {
+        const raw = /\sdata-mayo-shortcode="([^"]*)"/i.exec(attrs)?.[1] ?? '';
+        return `<${tag}${attrs}>${ctx.shortcodes?.get(raw) ?? ''}</${tag}>`;
+      }
       return `<${tag}${attrs}>${widgetHtml(name, ctx)}</${tag}>`;
     }
   );
@@ -302,8 +324,13 @@ export async function resolveDesignLayout(post: PublicPostDTO): Promise<Resolved
     attrs = { id: `tpl-${post.postTypeSlug}`, html: tpl.html, css: tpl.css };
     source = 'template';
   }
-  const ctx = { ...(await buildWidgetContext(post)), forms: await loadDesignForms(String(attrs.html ?? '')) };
-  const filled = fillWidgets(renderDesignBlock({ id: attrs.id, html: attrs.html, css: attrs.css }), ctx);
+  const rendered = renderDesignBlock({ id: attrs.id, html: attrs.html, css: attrs.css });
+  const ctx = {
+    ...(await buildWidgetContext(post)),
+    forms: await loadDesignForms(String(attrs.html ?? '')),
+    shortcodes: await loadDesignShortcodes(rendered, post),
+  };
+  const filled = fillWidgets(rendered, ctx);
   const at = filled.indexOf(CONTENT_MARK);
   return {
     source,
@@ -352,8 +379,9 @@ const SAMPLE_POST: PublicPostDTO = {
 async function renderPart(key: string, ctx: WidgetContext): Promise<string | null> {
   const tpl = await getDesignTemplate(key).catch(() => null);
   if (!tpl?.enabled || !tpl.html.trim()) return null;
-  const withForms = { ...ctx, forms: await loadDesignForms(tpl.html) };
-  return fillWidgets(renderDesignBlock({ id: key.replace(/^_/, 'part-'), html: tpl.html, css: tpl.css }), withForms).split(CONTENT_MARK).join('');
+  const rendered = renderDesignBlock({ id: key.replace(/^_/, 'part-'), html: tpl.html, css: tpl.css });
+  const withForms = { ...ctx, forms: await loadDesignForms(tpl.html), shortcodes: await loadDesignShortcodes(rendered) };
+  return fillWidgets(rendered, withForms).split(CONTENT_MARK).join('');
 }
 
 /** The designed site header or footer (finished HTML), or null when the theme's own is used. */

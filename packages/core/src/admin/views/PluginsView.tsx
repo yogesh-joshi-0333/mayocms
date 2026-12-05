@@ -1,3 +1,4 @@
+import { confirmDialog } from '../components/Dialog';
 import { brandStyle } from '../ui';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Loader2, Plug, Power, Settings, ShieldAlert, ShieldCheck, Trash2, Upload, Download, X } from 'lucide-react';
@@ -30,6 +31,12 @@ interface PluginItem {
   permissionDescriptions?: Array<{ permission: string; description: string }>;
   security?: SecurityReport;
   settings?: PluginSettingField[];
+  /** Database models this plugin owns (plugin.json "models"). */
+  dataModels?: string[];
+  /** Post types and taxonomies this plugin created. */
+  dataContent?: string[];
+  /** What activating it creates besides permissions (consent screen v2). */
+  declarations?: Array<{ kind: string; title: string; items: string[] }>;
   failureCount?: number;
 }
 
@@ -74,7 +81,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
     void loadPlugins();
   }, [loadPlugins]);
 
-  const handleToggle = async (plugin: PluginItem, approvedPermissions?: string[]) => {
+  const handleToggle = async (plugin: PluginItem, approvedPermissions?: string[], confirmDataChanges = false) => {
     if (!plugin.isActive && !plugin.isBuiltin && approvedPermissions === undefined) {
       setConsentPlugin(plugin);
       return;
@@ -85,15 +92,29 @@ export function PluginsView({ settings }: PluginsViewProps) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         grantedPermissions: approvedPermissions ?? plugin.permissions ?? [],
+        ...(confirmDataChanges ? { confirmDataChanges: true } : {}),
       }),
     });
     if (!res.ok) {
-      const json = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+      const json = (await res.json().catch(() => ({}))) as { error?: { code?: string; message?: string; details?: { pending?: string[] } } };
+      // The new version changes its own tables in ways that can delete records: ask, then retry.
+      if (json.error?.code === 'DATA_CHANGE_CONFIRMATION' && !confirmDataChanges) {
+        const ok = await confirmDialog({
+          title: 'This update can delete data',
+          message: `${(json.error.details?.pending ?? []).join('\n')}\n\nA full backup is taken first. Apply these changes?`,
+          confirmText: 'Apply and activate',
+          danger: true,
+        });
+        if (ok) await handleToggle(plugin, approvedPermissions, true);
+        return;
+      }
       setError(json.error?.message ?? 'Failed to toggle plugin.');
       return;
     }
     setConsentPlugin(null);
     await loadPlugins();
+    // Plugins add sidebar menus, models and roles: let the admin shell reload them.
+    window.dispatchEvent(new Event('mayo:plugins-changed'));
   };
 
   const handleUploadZip = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -122,11 +143,34 @@ export function PluginsView({ settings }: PluginsViewProps) {
     }
   };
 
-  const handleDelete = async (slug: string) => {
-    const res = await fetch(`/api/v1/plugins/${slug}`, { method: 'DELETE' });
-    if (res.ok) {
-      await loadPlugins();
+  const handleDelete = async (plugin: PluginItem) => {
+    const ok = await confirmDialog({
+      title: `Delete ${plugin.name}?`,
+      message: 'The plugin files are removed. You can upload it again later.',
+      confirmText: 'Delete plugin',
+      danger: true,
+    });
+    if (!ok) return;
+    const models = [...(plugin.dataModels ?? []), ...(plugin.dataContent ?? [])];
+    // Its own tables are kept unless the admin explicitly chooses to delete them too.
+    const deleteData =
+      models.length > 0 &&
+      (await confirmDialog({
+        title: 'Also delete its data?',
+        message: `${plugin.name} stores records in: ${models.join(', ')}. Keep them to find them again if you reinstall, or delete them for good (a full backup is taken first).`,
+        confirmText: 'Delete data too',
+        cancelText: 'Keep data',
+        danger: true,
+      }));
+    setError(null);
+    const res = await fetch(`/api/v1/plugins/${plugin.slug}${deleteData ? '?deleteData=true' : ''}`, { method: 'DELETE' });
+    if (!res.ok) {
+      const json = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+      setError(json.error?.message ?? 'Failed to delete plugin.');
+      return;
     }
+    await loadPlugins();
+    window.dispatchEvent(new Event('mayo:plugins-changed'));
   };
 
   const openSettings = async (plugin: PluginItem) => {
@@ -299,7 +343,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
                 {!plugin.isBuiltin && (
                   <button
                     type="button"
-                    onClick={() => void handleDelete(plugin.slug)}
+                    onClick={() => void handleDelete(plugin)}
                     className="p-2 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10"
                     aria-label={`Delete ${plugin.name}`}
                   >
@@ -339,6 +383,16 @@ export function PluginsView({ settings }: PluginsViewProps) {
                 ))}
               </ul>
             )}
+            {(consentPlugin.declarations ?? []).map((d) => (
+              <div key={d.kind} className="space-y-1.5">
+                <p className="text-xs font-semibold text-slate-200">{d.title}</p>
+                <ul className="space-y-1 text-xs text-slate-300">
+                  {d.items.map((item) => (
+                    <li key={item} className="p-2 rounded bg-slate-950 border border-slate-800 break-words">{item}</li>
+                  ))}
+                </ul>
+              </div>
+            ))}
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"

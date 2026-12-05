@@ -5,7 +5,9 @@
  * Related: TASK-201, FR-AUTH-001, architecture/api-design.md
  */
 
+import { fireHook } from '../services/plugins/core-hooks.js';
 import { randomUUID } from 'node:crypto';
+import { secureCookie } from '../config/secure-cookie.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
 import {
   confirmPasswordReset,
@@ -66,6 +68,9 @@ const LoginInputSchema = z.object({
 });
 
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+/** Two-factor code tickets per account per window (each allows 5 code guesses). */
+const MAX_TOTP_TICKETS = 10;
+const TOTP_TICKET_WINDOW_MS = 15 * 60_000;
 
 function getDbPath(): string {
   const baseDir = getSiteDir();
@@ -116,7 +121,7 @@ async function completeLogin(
   res.cookie(getSessionCookieName(), session.sessionId, {
     httpOnly: true,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    secure: secureCookie(req),
     maxAge: getSessionTtlMs(),
     path: '/',
   });
@@ -184,12 +189,15 @@ export function authRouter(): Router {
         password: parsed.data.password,
       });
 
-      // Reset rate limit counters on a correct password
-      await getSharedState().take('login', `ip:${clientIp}`);
-      await getSharedState().take('login', `acct:${parsed.data.email.trim().toLowerCase()}`);
-
-      // Two-factor: no session until the authenticator code is verified.
+      // Two-factor: no session until the authenticator code is verified. The login rate limit is NOT
+      // reset here (only after the code is verified), and each account gets at most
+      // MAX_TOTP_TICKETS code tickets per window (5 guesses each), so a known password does not allow
+      // unlimited guessing of the 6-digit code from many IPs.
       if (await isTotpEnabled(db, user.id)) {
+        const { count } = await getSharedState().hit('totp-ticket', `user:${user.id}`, TOTP_TICKET_WINDOW_MS, Date.now());
+        if (count > MAX_TOTP_TICKETS) {
+          throw new AuthError('AUTH_RATE_LIMITED', 'Too many sign-in attempts for this account. Try again in 15 minutes.', 429);
+        }
         res.status(200).json({
           success: true,
           data: { mfaRequired: true, mfaTicket: await issueLoginTicket(user.id) },
@@ -198,8 +206,13 @@ export function authRouter(): Router {
         return;
       }
 
+      // Correct password and no second factor: reset the login rate limit counters.
+      await getSharedState().take('login', `ip:${clientIp}`);
+      await getSharedState().take('login', `acct:${parsed.data.email.trim().toLowerCase()}`);
       await completeLogin(req, res, user, clientIp);
     } catch (err) {
+      // For security plugins (e.g. blocking an IP after many failures); never the password.
+      if (err instanceof AuthError) fireHook('wp_login_failed', { reason: err.code, ip: clientIp });
       if (err instanceof AuthError) {
         res.status(err.httpStatus).json({
           success: false,
@@ -274,7 +287,13 @@ export function authRouter(): Router {
       if (!user || user.status !== 'active') {
         throw new AuthError('AUTH_ACCOUNT_DISABLED', 'Your account is currently suspended or pending activation.', 403);
       }
-      await completeLogin(req, res, user, req.ip ?? req.socket.remoteAddress ?? 'unknown');
+      // Fully signed in (password + code): now reset the login and code-ticket counters.
+      const ip = req.ip ?? req.socket.remoteAddress ?? 'unknown';
+      await getSharedState().take('login', `ip:${ip}`);
+      await getSharedState().take('login', `acct:${String(user.email).trim().toLowerCase()}`);
+      await getSharedState().take('login', `acct:${String(user.username).trim().toLowerCase()}`);
+      await getSharedState().take('totp-ticket', `user:${user.id}`);
+      await completeLogin(req, res, user, ip);
     } catch (err) {
       fail(res, err, next);
     }
@@ -365,7 +384,8 @@ export function authRouter(): Router {
     }
     try {
       const { db } = getDatabase(getDbPath());
-      await confirmPasswordReset(db, parsed.data.token, parsed.data.newPassword);
+      const { userId } = await confirmPasswordReset(db, parsed.data.token, parsed.data.newPassword);
+      fireHook('password_reset', { userId });
       res.status(200).json({
         success: true,
         data: { message: 'Your password was changed. Sign in with your new password.' },
@@ -589,7 +609,7 @@ export function authRouter(): Router {
       res.cookie(getSessionCookieName(), session.sessionId, {
         httpOnly: true,
         sameSite: 'lax',
-        secure: process.env.NODE_ENV === 'production',
+        secure: secureCookie(req),
         maxAge: getSessionTtlMs(),
         path: '/',
       });

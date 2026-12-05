@@ -8,6 +8,8 @@ Everything here is taken from the code: `services/plugins/*`, `services/shared/p
 
 ---
 
+**Also:** [WordPress → Mayo cheat sheet](plugins/wordpress-cheat-sheet.md) · [hook inventory](plugins/hook-inventory.md) · [plugin.json JSON Schema](plugins/plugin.schema.json) (add `"$schema": "https://mayo.devyogesh.com/schemas/plugin.schema.json"` or point your editor at the file for autocomplete; `"manifestVersion": 2` is optional).
+
 ## 1. Plugins
 
 ### 1.1 Package layout
@@ -47,11 +49,15 @@ my-plugin/
 | `options:own` | `ctx.options.get/set` in the plugin's own namespace |
 | `options:read:<key>` | `ctx.options.readCore(key)` for one core setting |
 | `storage` | `ctx.storage.get/set` key-value store |
+| `users:roles:own` | `ctx.users.setRole`: move users between Subscriber and its own roles (§1.12) |
+| `models:own` | its own database tables from `plugin.json` `models` (§1.10) and `ctx.models` |
 | `rest:register` | `ctx.createRouter()` + `ctx.mountApiRouter()` |
 | `http:fetch:<host>` | `ctx.http.fetch(url)` to exactly that host (HTTPS only; private/loopback IPs blocked; no cross-host redirects) |
 | `admin:page` | Add an admin page |
 | `site:render` | `ctx.site.render(slot, fn)`: add sanitised HTML to public pages (see 1.7) |
 | `routes:action` | `ctx.routes.action(name, fn)`: actions Admin → Routes can run (see 1.8) |
+
+**Approval screen (consent v2):** before activation the admin sees every requested permission in plain words **and** everything else the plugin declares: admin menus and who sees them, database tables and their fields, capabilities and which roles get them, user roles and their permissions, and hooks it provides. `GET /api/v1/plugins` returns these as `declarations`. Re-uploading a plugin always deactivates it, so a new version with new declarations needs a new approval.
 
 ### 1.4 Runtime and `ctx`
 
@@ -78,20 +84,53 @@ module.exports = {
 |---|---|---|
 | `hooks.on(name, fn)` | — | `hooks:<name>` |
 | `filters.on(name, fn)` | — | `hooks:<name>` |
-| `createRouter()` → `get/post/put/patch/delete(path, handler)` | router | `rest:register` |
+| `createRouter()` → `get/post/put/patch/delete(path, handler, { auth })` | router | `rest:register` |
 | `mountApiRouter(prefix, router)` | — (prefix is forced to `/<slug>`) | `rest:register` |
 | `posts.list(opts)`, `posts.get(idOrSlug)` | Promise | `posts:read` / `posts:read:all` |
 | `posts.create(data)` | Promise | `posts:write` |
 | `options.get(key)`, `options.set(key, value)` | Promise | `options:own` |
 | `options.readCore(key)` | Promise | `options:read:<key>` |
 | `storage.get(key)`, `storage.set(key, value)` | Promise | `storage` |
+| `models.list(model, { page, limit, search, sort, where })`, `models.get(model, id)`, `models.create(model, data)`, `models.update(model, id, data)`, `models.delete(model, id)` | Promise | `models:own` |
 | `http.fetch(url)` | Promise `{ status, body }` | `http:fetch:<host>` |
 | `site.render(slot, fn)` | — | `site:render` |
+| `shortcodes.add(name, fn)` | — | `shortcodes` (§1.13) |
+| `site.page(path, fn)` | — | `site:pages` (§1.14) |
+| `schedules.every(name, every, fn)` | — | `schedules` (§1.15) |
+| `mail.send({ to, subject, text })` | Promise | `mail:send` (§1.15) |
+| `admin.notice(id, { text, tone, capability })`, `admin.clearNotice(id)` | Promise | `admin:notices` (§1.15) |
+| `cli.command(name, fn)` | — | `cli:commands` (§1.15) |
+| `i18n.t(key, vars)`, `i18n.locale` | string | — (§1.15) |
+| `users.setRole(userId, role)` | Promise | `users:roles:own` (§1.12) |
+| `auth.can(user, capability)` | boolean | — |
 | `routes.action(name, fn)` | — | `routes:action` |
+
+**Route protection.** Every route is public unless it says otherwise. The third argument sets who may call it, and Mayo checks this before any plugin code runs:
+
+- `{ auth: 'public' }` (default): anyone.
+- `{ auth: 'user' }`: any signed-in user; visitors get 401.
+- `{ auth: '<permission>' }`, such as `'settings:manage'` or `'posts:create'`: users with that permission (super-admins always pass); others get 403. Wildcards and malformed values stop activation.
+
+Handlers get `req.user`: `{ id, username, displayName, roleId, permissions }` for a signed-in user (session or application password), or `null`. Session ids, cookies, tokens and password hashes are never passed. Use `auth` on every admin or personal-data route; never trust a user id sent in the body.
 
 Limits: 5 s to start, 1 s per hook/filter/route call (the process is killed on timeout), 64 MB heap, crash backoff and auto-restart.
 
 **Live reload (development):** with `NODE_ENV=development` (the default), saving a file in an active plugin's folder restarts that plugin with the new code. If you change `permissions` in `plugin.json`, the plugin is deactivated instead and must be approved again in Admin → Plugins — new permissions are never granted automatically.
+
+### 1.4a Hooks v2: priorities and plugin-defined hooks
+
+```js
+ctx.hooks.on('save_post', handler, { priority: 20 });   // lower runs first, default 10 (-1000..1000)
+ctx.hooks.off('save_post', handler);                      // remove your own handler
+await ctx.hooks.emit('mayo-shop/order_paid', { orderId }); // fire YOUR hook (do_action)
+const price = await ctx.filters.apply('mayo-shop/price', 100, { productId }); // run YOUR filter (apply_filters)
+ctx.hooks.on('mayo-shop/order_paid', fn);                 // listen to ANOTHER plugin's hook
+```
+
+- **Declare what you fire** in `plugin.json`: `"provides": { "actions": ["order_paid"], "filters": [{ "name": "price", "description": "Final product price" }] }`. Names: lowercase letters, digits, `_`, `.`, `-` (max 64). The full name is `<your-slug>/<name>`.
+- A plugin can only `emit`/`apply` hooks it declares, in its own namespace (otherwise an error). Listening to another plugin's hook needs the permission `hooks:<plugin-slug>/<name>` (approved by the admin like any permission).
+- Order: priority, then registration order. Each listener keeps the 1 s limit. Payloads are JSON (max 64 KB). At most 32 hook calls per plugin can be in flight (stops loops between plugins).
+- Registering the same hook several times runs each handler once (Mayo bridges one call per hook and priority).
 
 ### 1.5 Hooks (actions)
 
@@ -108,6 +147,26 @@ Limits: 5 s to start, 1 s per hook/filter/route call (the process is killed on t
 | `add_attachment` | `{ mediaId, fileName, mimeType, uploadedBy }` |
 | `switch_theme` | `{ slug, name }` |
 | `pre_get_posts` | `{ path, isSearch }` |
+| `plugins_loaded` | `{}` (after active plugins start at boot) |
+| `save_post_<type>` | same as `save_post`, for one post type (e.g. `save_post_course`) |
+| `before_delete_post` | `{ postId, postTypeSlug }` (awaited: the post still exists) |
+| `created_term` / `delete_term` | `{ termId, taxonomy, slug, name?, parentId? }` |
+| `comment_post` | `{ commentId, postId, status, authorName, userId, parentId, content }` (never the commenter's email) |
+| `transition_comment_status` | `{ commentId, postId, oldStatus, newStatus }` |
+| `delete_comment` | `{ commentId, postId }` |
+| `profile_update` | `{ userId, username, displayName, roleId, status }` |
+| `set_user_role` | `{ userId, oldRole, newRole }` |
+| `delete_user` | `{ userId, roleId }` |
+| `password_reset` | `{ userId }` |
+| `wp_login_failed` | `{ reason, ip }` (never the password) |
+| `delete_attachment` | `{ mediaId }` |
+| `form_submitted` | `{ form, submissionId, fields }`: **visitors' entered data**; the approval screen says so |
+| `updated_option` | `{ keys }` (setting keys only, never values) |
+| `job_failed` | `{ jobId, type, attempts, dead, error }` |
+| `wp_mail_failed` | `{ subject, error }` |
+| `activated_plugin` / `deactivated_plugin` | `{ slug, isBuiltin }` |
+
+Core actions fire after the change succeeded and never delay or break the request (except `before_delete_post`, which runs before the delete). Payloads carry ids and names, never passwords, tokens or secret settings.
 
 ### 1.6 Filters
 
@@ -117,6 +176,9 @@ Limits: 5 s to start, 1 s per hook/filter/route call (the process is killed on t
 | `the_content` | HTML string | Result is sanitised (allowlist) |
 | `the_excerpt` | string | |
 | `wp_head`, `wp_footer` | HTML string | Result is sanitised: `wp_head` keeps only `<meta name/property content>` tags; `wp_footer` uses the content allowlist (no scripts, no event handlers) |
+
+
+**More filters (wave 1):** `wp_nav_menu_items` (value: the menu links `[{ label, href, children? }]`, context `{ location }`; the result is checked: safe hrefs, labels max 100, one submenu level, max 50 links; every theme type) and `comment_text` (value: an approved comment's text, context `{ commentId, postId }`; plain text out, tags are removed).
 
 ### 1.7 Public-site slots (`site:render`)
 
@@ -157,6 +219,192 @@ ctx.routes.action('hello', async (request) => {
 - **Failures:** 1 s per call (the process is killed and restarted with backoff); a thrown error or timeout counts as a plugin failure and the visitor gets a generic 500 page; 3 crashes in 60 s deactivate the plugin. While the plugin is inactive the route answers 503.
 - **Only listed when running:** Admin → Routes offers an action only while its plugin is active with the approved permission, and saving a route checks it.
 - **Custom code:** each route in Admin → Routes has a button that downloads a ready plugin skeleton (`GET /api/v1/routes/:id/plugin.zip`: `plugin.json` with only `routes:action`, `index.cjs` with one handler). Upload it in Admin → Plugins, approve, then pick `<slug>/handle` for the route. Mayo never runs code typed into the admin.
+
+### 1.9 Admin menus and pages (`admin` in `plugin.json`)
+
+Plugins add sidebar sections and admin screens by **describing** them; Mayo renders them with its own components. No plugin code or HTML runs in the admin. No extra permission is needed beyond `rest:register` for the routes the page calls.
+
+```json
+"admin": {
+  "menu": [
+    { "id": "support", "label": "Support", "icon": "users", "position": 20, "capability": "settings:manage",
+      "children": [
+        { "id": "tickets", "label": "Tickets", "page": "tickets" },
+        { "id": "help", "label": "Help", "page": "help", "capability": "user" }
+      ] }
+  ],
+  "pages": {
+    "tickets": { "title": "Tickets", "components": [
+      { "type": "stats", "source": "rest:/stats" },
+      { "type": "form", "title": "New ticket", "fields": [ { "key": "subject", "label": "Subject", "type": "text", "required": true } ],
+        "submit": { "label": "Create", "method": "post", "path": "rest:/tickets" } },
+      { "type": "table", "source": "rest:/tickets", "columns": ["id", "subject", { "key": "status", "label": "State" }],
+        "rowActions": [ { "label": "Delete", "method": "delete", "path": "rest:/tickets/:id", "confirm": "Delete it?", "tone": "danger" } ] }
+    ] },
+    "help": { "title": "Help", "capability": "user", "components": [ { "type": "markdown", "text": "# Help\n\nUse **Tickets** to…" } ] }
+  }
+}
+```
+
+- **Menu:** up to 5 top-level items per plugin, each a sidebar section with its children (or one `page`). A child opens a `page`, or with `"model": "ticket"` the full list/search/create/edit screen of one of the plugin's own models (§1.10; access checked by `model:<slug>:*` permissions). That model is then not listed again under Data. `icon` uses the post type icon names (`users`, `shopping-bag`, `calendar`, …). Lower `position` comes first.
+- **Who sees it:** `capability` is `"user"` or one permission; default `"settings:manage"`. A child inherits its parent's; a page's own `capability` must also pass. Hidden pages are not sent to the browser at all (`GET /api/v1/plugins/admin-pages`).
+- **Data:** `source` and `path` must be `rest:/…` on the plugin's own API (`/api/v1/<slug>/…`); other hosts, other APIs, query strings and `..` are rejected at upload. **Protect those routes with `auth`** (§1.4): hiding a menu item is not access control.
+- **Components:** `markdown` (headings, lists, **bold**, `code`, http(s) links; no HTML), `notice` (`info|success|warning|error`), `stats` (GET returns `[{ label, value }]` or `{ items }`), `table` (GET returns an array or `{ items, total }` — when `total` is present, pagination controls are shown; optional `search: true` adds a debounced search box and `pageSize` sets the page limit, default `20`, max `100`, sent as `?page=<n>&limit=<pageSize>&search=<text>`; `columns` may use dot paths; `rowActions` call `path` with `:id` replaced by the row's `rowKey`, default `id`; POST/PUT/PATCH send `{ id }`), `form` (fields `text|textarea|number|boolean|select|email|url|date`; optional `source` GET supplies starting values; submits JSON to `submit.path`), `chart` (`kind`: `bar|line`; GET returns an array or `{ items }`; `labelKey` default `"label"`, `valueKey` default `"value"`; up to 200 points, rendered as an accessible SVG with text summary), `detail` (GET returns one object; optional `fields: [{ key, label }]` — otherwise shows all top-level scalar keys not starting with `_`; optional `actions` same shape as `rowActions`), `tabs` (up to 6 tabs, each with `id`, `label`, and up to 10 non-tab `components`; accessible keyboard navigation). After a form or action succeeds, the page's data reloads. Error bodies `{ "error": "message" }` are shown to the user.
+
+```json
+{ "type": "table", "title": "Orders", "source": "rest:/orders", "search": true, "pageSize": 20, "columns": ["id", "customer", "total"] }
+{ "type": "chart", "title": "Daily orders", "source": "rest:/orders/daily", "kind": "bar", "labelKey": "day", "valueKey": "count" }
+{ "type": "detail", "title": "Store profile", "source": "rest:/profile", "fields": [{ "key": "name", "label": "Name" }],
+  "actions": [{ "label": "Sync", "method": "post", "path": "rest:/profile/sync", "confirm": "Sync now?" }] }
+{ "type": "tabs", "tabs": [
+  { "id": "summary", "label": "Summary", "components": [{ "type": "stats", "source": "rest:/stats" }] },
+  { "id": "chart", "label": "Trend", "components": [{ "type": "chart", "source": "rest:/orders/daily", "kind": "line" }] }
+] }
+```
+
+Example paged + searchable plugin route:
+
+```js
+r.get('/orders', async (req, res) => {
+  const page = Math.max(1, Number(req.query.page ?? 1));
+  const limit = Math.min(100, Math.max(1, Number(req.query.limit ?? 20)));
+  const search = String(req.query.search ?? '');
+  const result = await ctx.models.list('order', { page, limit, search });
+  res.json({ items: result.items, total: result.total });
+}, { auth: 'settings:manage' });
+```
+- Pages open at `/admin/p/<slug>/<page>`.
+
+### 1.10 Plugin models (`models` in `plugin.json`, permission `models:own`)
+
+A plugin declares its own tables in the Model Builder format (same field types, validation and relations as Admin → Models). The `slug` is a short name; the real model is `<plugin>_<name>` with dashes turned into underscores (`help-desk` + `ticket` → table `m_help_desk_ticket`), at most 24 characters.
+
+```json
+"permissions": ["rest:register", "models:own"],
+"models": [
+  { "slug": "customer", "label": "Customers", "fields": [ { "name": "name", "label": "Name", "type": "text", "required": true } ] },
+  { "slug": "ticket", "label": "Tickets", "fields": [
+    { "name": "subject", "label": "Subject", "type": "text", "required": true },
+    { "name": "priority", "label": "Priority", "type": "select", "options": ["low", "high"] },
+    { "name": "customer", "label": "Customer", "type": "belongsTo", "target": "customer" } ] }
+]
+```
+
+- **Checked at upload:** valid Model Builder definitions, `models:own` requested, relations only to the plugin's own models (by short name), at most 20 models.
+- **Created at activation** (when the admin approves), through Model Builder: same DDL, audit log and `model:<slug>:*` permissions. They are **plugin-owned**: Admin → Models and the `models/` folder cannot change them.
+- **Upgrades:** a new version that adds models or fields applies on activation. Removing or renaming a field or model can delete records, so activation answers `409 DATA_CHANGE_CONFIRMATION` with the impact; the admin confirms (`confirmDataChanges: true`, Admin → Plugins asks) and a full backup is taken first.
+- **Deactivating keeps** the tables and records. **Uninstalling** (Admin → Plugins → delete) asks: keep the data (default; reinstalling the plugin finds the records again) or delete it too (`DELETE /api/v1/plugins/<slug>?deleteData=true`, a full backup is taken first).
+- **In code:** `await ctx.models.create('ticket', { subject: 'Hi' })`, `ctx.models.list('ticket', { where: { priority: 'high' }, sort: '-created_at', limit: 20 })` → `{ items, total, page, limit }`. Only the plugin's own models; validation errors name the fields. Protect routes that expose records with `auth` (§1.4).
+
+### 1.11 Capabilities (`capabilities` in `plugin.json`)
+
+A plugin adds its own permissions, like WordPress capabilities. No extra permission is needed.
+
+```json
+"capabilities": [
+  { "name": "manage", "description": "Manage help desk tickets", "roles": ["admin", "editor"] }
+]
+```
+
+- The permission id is `<plugin-slug>:<name>` (`help-desk:manage`). Use it in route `auth` (§1.4) and in admin menu/page `capability` (§1.9); handlers see it in `req.user.permissions`.
+- Created when the plugin is activated. `roles` (existing roles only) get it **only when it is first created**; after that Admin → Users & Roles decides, also across updates. Super-admins always pass.
+- A capability the plugin no longer declares is removed on the next activation; uninstalling removes them all.
+- A plugin can never take over a permission it did not create (`409 CAPABILITY_CONFLICT`), e.g. a plugin called `posts` declaring `create`.
+
+### 1.12 Roles (`roles` in `plugin.json`)
+
+```json
+"capabilities": [ { "name": "learn", "description": "Take courses" } ],
+"roles": [ { "name": "student", "label": "Student", "capabilities": ["lms:learn", "posts:read"] } ]
+```
+
+- Role id `<plugin-slug>-<name>` (`lms-student`), created at activation and shown in Admin → Users & Roles.
+- A plugin role may hold **only the plugin's own capabilities and what Subscriber has**, so it is never more powerful than "Subscriber + this plugin". Anything else stops activation (`ROLE_CAPABILITY_NOT_ALLOWED`); wider permissions added later in the roles editor are removed on the next activation.
+- `await ctx.users.setRole(userId, 'student')` (permission `users:roles:own`) moves a user between `subscriber` and the plugin's own roles only; it never touches users with any other role.
+- `ctx.auth.can(req.user, 'lms:learn')` checks a permission (super-admins always pass).
+- Roles the plugin no longer declares are removed on the next activation; uninstalling removes them all. Their users become Subscribers.
+
+### 1.13 Shortcodes (`shortcodes`)
+
+```js
+ctx.shortcodes.add('pricing', ({ attrs, post }) => `<p>Plan ${attrs.plan}</p>`);
+```
+
+- Editors write `[pricing plan="pro"]` **as its own paragraph** in a post or page, or add the **Shortcode** element in the visual editor and type it in its settings. Mayo replaces it with your HTML on the public site (every theme type), in the REST API (as a `rawHtml` block) and in the WordPress API.
+- Attributes: `a="1"`, `a='1'`, `a=1`, or bare `a` (= `"true"`); all values are strings (max 20 attributes, 500 characters each). The handler also gets basic fields of the post (`id, slug, title, type`), never its body, or `null`.
+- Output is **always sanitised** with the plugin allowlist (no scripts, styles, event handlers or `javascript:` URLs). At most 20 shortcodes per post; each call has the usual 1 s limit, and a failing plugin renders nothing.
+- Names are `[a-z][a-z0-9_-]{0,31}` and unique across plugins: activating a second plugin with the same name fails. Unknown shortcodes and shortcodes inside other text stay as plain text.
+
+**Post editor blocks (`blocks` in `plugin.json`).** A block is a settings form for one of your shortcodes. Editors click **Plugin block** in the post editor, pick it, fill the form in Mayo's own dialog, and Mayo inserts the shortcode as its own paragraph; it renders exactly like the shortcode.
+
+```json
+"blocks": [ { "name": "pricing-box", "label": "Pricing box", "description": "A price card for one plan.", "shortcode": "pricing",
+  "fields": [ { "key": "plan", "label": "Plan", "type": "select", "options": ["Starter", "Pro"], "required": true },
+              { "key": "price", "label": "Price", "default": "$29" },
+              { "key": "featured", "label": "Highlight it", "type": "boolean" } ] } ]
+```
+
+Field types: `text` (default), `number`, `select`, `boolean` (Yes adds a bare `featured`, read as `"true"`). Up to 20 blocks and 20 fields each. A block is offered only while its plugin is active and has registered that shortcode (`GET /api/v1/plugins/blocks`). Blocks are listed on the approval screen.
+
+### 1.14 Public pages (`site:pages`)
+
+```js
+ctx.site.page('/cart', ({ user, query }) => ({ title: 'Your cart', html: '<p>…</p>' }));
+ctx.site.page('/shop/:item', ({ params }) => ({ title: params.item, html: '…' }));
+ctx.site.page('/checkout', () => ({ redirect: '/cart' }));
+```
+
+- Shown as a **page inside the active theme** (Default theme, Astro themes and premium themes via `resolveRoute`, HTML-template themes via `post.html`), with its header, menus, footer and Theme Builder layout. Return `{ title, html, status? }` (`status: 404` shows it as not found) or `{ redirect: '/same-site/path' }`.
+- The handler gets `{ path, params, query, user }` (`user` like `req.user`, or null). HTML is sanitised with the plugin allowlist; responses are `Cache-Control: private, no-store`.
+- **Real content wins:** a published page, post or archive at the same address is shown instead. Paths are lowercase segments with up to 4 `:param`s; Mayo's own paths (`/admin`, `/api`, `/wp-json`, `/uploads`, `/search`, `/category`, `/tag`, `/login`, `/feed`, …) are refused, and each path belongs to one plugin.
+- Astro themes need `route.redirect` / `route.pluginPage` handled in their router: the generated router and the premium themes' shared router do this; rebuild older theme builds.
+
+### 1.15 Schedules, email, notices, lifecycle, CLI and translations
+
+```js
+module.exports = {
+  register(ctx) {
+    ctx.schedules.every('digest', '1h', async () => { /* … */ });            // schedules
+    await ctx.mail.send({ to, subject: ctx.i18n.t('subject', { n: 3 }), text }); // mail:send
+    ctx.cli.command('reindex', ({ args }) => 'Done');                           // cli:commands
+  },
+  async activate(ctx, { version, previousVersion }) { /* first install or update */ },
+  async deactivate(ctx) { /* before it stops */ },
+};
+```
+
+- **Schedules** (`schedules`): every `5m`, `15m`, `30m`, `1h`, `6h`, `12h`, `1d` or `1w` while the plugin is active (max 10 per plugin). The last run time is stored, so restarts keep the cadence; runs never overlap; each call has the usual 1 s limit.
+- **Email** (`mail:send`): plain text only (no HTML), one address per call, one-line subject (max 200), text up to 20 000 characters, **50 per hour per plugin**. Uses the site's SMTP settings; returns `{ sent, reason? }`.
+- **Admin notices** (`admin:notices`): `ctx.admin.notice('setup', { text, tone: 'warning', capability: 'settings:manage' })`: plain text (max 300) shown at the top of every admin screen to users with `capability` (default `settings:manage`); max 5 per plugin; users can dismiss them for their session; cleared when the plugin stops (`GET /api/v1/plugins/notices`).
+- **Lifecycle**: export `activate(ctx, { version, previousVersion })` (runs after approval and after each update; `previousVersion` is null the first time) and `deactivate(ctx)` (before it is deactivated or deleted). Errors are logged and do not block.
+- **CLI** (`cli:commands`): `mayo plugin:run <slug> <name> [args...]` starts the active plugin in the CLI process, runs the handler with `{ args }` and prints what it returns.
+- **Translations**: put `languages/<locale>.json` (flat `{ "key": "Text with {name}" }`, max 256 KB each) next to the entry file. `ctx.i18n.t(key, vars)` uses the site language, then its base language, then `en`, then the key. `ctx.i18n.locale` is the site language.
+
+### 1.16 Static assets (`assets` in `plugin.json`)
+
+```json
+"assets": { "styles": ["assets/shop.css"] }
+```
+
+- Files in the plugin's `assets/` folder are served at `/plugin-assets/<slug>/<path>` **while the plugin is active**: `.css`, images (`.png .jpg .jpeg .gif .webp .avif .svg .ico`) and fonts (`.woff .woff2`), max 5 MB each. Use them in your HTML (`<img src="/plugin-assets/shop/cart.png">`).
+- `styles` (max 5, inside `assets/`) are linked in the `<head>` of every public page on every theme type, and listed on the approval screen.
+- **No JavaScript.** Scripts served from the site's own address would run with the powers of any signed-in admin who visits the site, which the sandbox exists to prevent. Interactive features use forms and your plugin's REST routes. Responses carry `X-Content-Type-Options: nosniff` and a `sandbox` CSP, so a file opened directly (an SVG with a script, say) cannot run anything. The site CSP is unchanged.
+
+### 1.17 Post types, fields and taxonomies (`content`, permission `content:types`)
+
+```json
+"content": {
+  "postTypes": [ { "slug": "course", "singular": "Course", "plural": "Courses", "icon": "book-open", "hasArchive": true,
+                   "supports": { "editor": true, "thumbnail": true, "excerpt": true },
+                   "fields": [ { "key": "level", "label": "Level", "type": "select", "options": ["Beginner", "Advanced"] } ] } ],
+  "taxonomies": [ { "slug": "course_topic", "name": "Topics", "hierarchical": true } ]
+}
+```
+
+- Created when the plugin is activated, through the same services as Admin → Post Types & Fields, so a plugin type works everywhere a type does: admin Content menu and editor, `/api/v1/content/<type>`, public `/<type>/<slug>` and the `/<type>` archive, `/wp-json/wp/v2/<type>` (now for every custom type, listed in `/wp/v2/types`), the theme API and the visual editor.
+- Field types: `text textarea number boolean date image select multiselect media json` (max 50 per type). Taxonomy terms use `/api/v1/taxonomies/<slug>/terms`; link the terms screen from your admin menu with `{ "taxonomy": "course_topic" }` (§1.9).
+- **Ownership:** Admin → Post Types & Fields cannot change or delete a plugin's type or its fields (`409 PLUGIN_OWNED`); the post editor offers each custom taxonomy's terms on custom post types. A plugin never takes over an existing type or taxonomy, and `post`, `page`, `category`, `post_tag` and other Mayo names are refused (`409 CONTENT_CONFLICT`). Updates add new types, taxonomies and fields and refresh labels; nothing is removed automatically.
+- **Uninstall** keeps the content unless the admin chooses "delete data too" (`?deleteData=true`), which deletes the types with their posts and the taxonomies with their terms. Listed on the approval screen.
 
 ---
 

@@ -152,5 +152,8 @@ describe('visual design layouts (Theme Builder)', () => {
     expect(JSON.stringify(asWriter.json)).not.toContain('OWNER-SECRET-DRAFT');
     const asOwner = await call('owner', 'GET', `/api/v1/design/preview/post?id=${id}`);
     expect(JSON.stringify(asOwner.json)).toContain('OWNER-SECRET-DRAFT');
+    // The content API's single-post read follows the same rule (no reading other people's drafts by id).
+    expect((await call('writer', 'GET', `/api/v1/content/post/${id}`)).status).toBe(403);
+    expect((await call('owner', 'GET', `/api/v1/content/post/${id}`)).status).toBe(200);
   });
 });

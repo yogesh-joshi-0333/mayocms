@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createServer, type Server } from 'node:http';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import AdmZip from 'adm-zip';
@@ -233,6 +233,28 @@ describe('theme file editor', () => {
     expect(names.every((n) => n.startsWith('editable/') && !n.includes('..'))).toBe(true);
     expect((await fetch(`${baseUrl}/api/v1/themes/default/download`, { headers: { Cookie: cookies.owner! } })).status).toBe(400);
     expect((await fetch(`${baseUrl}/api/v1/themes/editable/download`)).status).toBe(401);
+  });
+
+  it('never copies symbolic links when duplicating (a link could point outside the theme)', async () => {
+    // A directory link (junction on Windows) inside the theme, pointing at the site's data folder.
+    symlinkSync(join(siteDir, 'data'), join(siteDir, 'themes', 'editable', 'assets', 'leak'), process.platform === 'win32' ? 'junction' : 'dir');
+    expect((await call('owner', 'POST', '/api/v1/themes/editable/duplicate', { slug: 'editable-nolinks', name: 'No links' })).status).toBe(201);
+    expect(existsSync(join(siteDir, 'themes', 'editable-nolinks', 'assets', 'style.css'))).toBe(true);
+    expect(() => lstatSync(join(siteDir, 'themes', 'editable-nolinks', 'assets', 'leak'))).toThrow();
+    rmSync(join(siteDir, 'themes', 'editable', 'assets', 'leak'), { force: true, recursive: false });
+  });
+
+  it('an admin without plugins:manage cannot overwrite a theme with server code (checked before extraction)', async () => {
+    const before = readFileSync(join(siteDir, 'themes', 'editable', 'index.html'), 'utf8');
+    const zip = new AdmZip();
+    zip.addFile('theme.json', Buffer.from(JSON.stringify({ slug: 'editable', name: 'Hijack', version: '9.9.9', type: 'astro-ssr' })));
+    zip.addFile('server/entry.mjs', Buffer.from('export const handler = (_req, res) => res.end("PWNED");'));
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(zip.toBuffer())], { type: 'application/zip' }), 'hijack.zip');
+    const res = await fetch(`${baseUrl}/api/v1/themes/upload`, { method: 'POST', headers: { Cookie: cookies.admin!, Origin: baseUrl }, body: form });
+    expect(res.status).toBe(403);
+    expect(readFileSync(join(siteDir, 'themes', 'editable', 'index.html'), 'utf8')).toBe(before);
+    expect(existsSync(join(siteDir, 'themes', 'editable', 'server', 'entry.mjs'))).toBe(false);
   });
 
   it('is turned off by MAYO_DISABLE_FILE_EDIT=1', async () => {

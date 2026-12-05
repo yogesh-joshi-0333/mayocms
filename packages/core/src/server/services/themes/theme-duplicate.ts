@@ -9,7 +9,7 @@
  * hidden folders are not copied; the copy is security-scanned like an upload.
  */
 
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { getSiteDir } from '../../config/paths.js';
 import type { MayoDB } from '../../db/client.js';
@@ -67,7 +67,8 @@ export async function duplicateTheme(
 
   cpSync(source, target, {
     recursive: true,
-    filter: (src) => !(SKIPPED.has(basename(src)) || (basename(src).startsWith('.') && src !== source)),
+    // Symbolic links are never copied: a link could point outside the theme folder.
+    filter: (src) => !(SKIPPED.has(basename(src)) || (basename(src).startsWith('.') && src !== source) || lstatSync(src).isSymbolicLink()),
   });
 
   const manifest = { ...JSON.parse(readFileSync(join(source, 'theme.json'), 'utf8')), slug: newSlug, name };
