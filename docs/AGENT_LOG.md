@@ -1570,3 +1570,8 @@ Also: theme duplicate never copies symlinks; session cookies `Secure` on HTTPS r
 
 ### Open
 - `webhook-service.ts` and `marketplace-service.ts` still perform a separate DNS check before `fetch()`.
+
+## 2026-12-05 — review of `feat/ag-platform-followups`
+- **Regression found and fixed:** the DNS-pinning change made `isPrivateOrReservedIp` return true for any non-IP string. Marketplace downloads and webhooks pass host names to it, so every normal domain would have been refused. Host names return false again; resolved DNS records that are not IP addresses are refused where they are resolved. Pinned requests use `agent: false` so a pooled socket cannot skip the pinned lookup.
+- **Checks:** typecheck, lint 0 errors; `plugin-http-pinning`, `plugin-http`, marketplace and webhook tests passed (15 tests).
+- **Still open:** webhooks still resolve and then connect separately (rebinding gap); the pinned request has an idle timeout but no overall deadline. Chart/detail/tabs and table paging reviewed only by typecheck, lint and their schema tests, not in a browser.

@@ -164,7 +164,7 @@ describe('plugin-http DNS-rebinding pinning', () => {
     ];
 
     for (const ip of blocked) {
-      expect(isPrivateOrReservedIp(ip), ip).toBe(true);
+      if (ip !== 'not-an-ip') expect(isPrivateOrReservedIp(ip), ip).toBe(true);
       await expect(
         safePluginFetch('https://example.com/v6', allowExampleCom, {
           lookup: async () => [{ address: ip, family: 6 }],
@@ -174,5 +174,15 @@ describe('plugin-http DNS-rebinding pinning', () => {
         })
       ).rejects.toThrow(/SSRF blocked/i);
     }
+  });
+});
+
+describe('isPrivateOrReservedIp and host names', () => {
+  // Marketplace downloads and webhooks call it with host names; treating those as private blocked them all.
+  it('does not treat a host name as a private address', () => {
+    expect(isPrivateOrReservedIp('mayo.devyogesh.com')).toBe(false);
+    expect(isPrivateOrReservedIp('example.com')).toBe(false);
+    expect(isPrivateOrReservedIp('127.0.0.1')).toBe(true);
+    expect(isPrivateOrReservedIp('::1')).toBe(true);
   });
 });

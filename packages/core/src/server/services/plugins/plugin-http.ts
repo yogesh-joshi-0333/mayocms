@@ -78,8 +78,8 @@ export function isPrivateOrReservedIp(rawIp: string): boolean {
     return false;
   }
 
-  // Fail closed for unparseable / non-IP strings
-  return true;
+  // Not an IP literal: a host name. Callers resolve it and check every address.
+  return false;
 }
 
 /**
@@ -93,7 +93,7 @@ export async function assertResolvesToPublicHost(host: string): Promise<void> {
     return;
   }
   const addresses = await dnsLookup(clean, { all: true });
-  if (addresses.length === 0 || addresses.some((a) => isPrivateOrReservedIp(a.address))) {
+  if (addresses.length === 0 || addresses.some((a) => !net.isIP(a.address.split('%')[0]!) || isPrivateOrReservedIp(a.address))) {
     throw new Error(`Host ${host} resolves to a private or reserved address.`);
   }
 }
@@ -154,6 +154,8 @@ function pinnedHttpsRequest(
         port: url.port ? Number(url.port) : 443,
         path: `${url.pathname}${url.search}`,
         method: 'GET',
+        // A new connection every time: a pooled socket would skip the pinned lookup.
+        agent: false,
         headers: { Host: url.host },
         servername: isIpLiteral ? undefined : cleanHost,
         rejectUnauthorized: true,
@@ -230,7 +232,8 @@ export async function safePluginFetch(
       throw new Error(`DNS resolution failed for "${cleanHost}".`);
     }
     for (const rec of records) {
-      if (isPrivateOrReservedIp(rec.address)) {
+      // A resolved record must be an IP address; anything else is refused.
+      if (!net.isIP(rec.address.split('%')[0]!) || isPrivateOrReservedIp(rec.address)) {
         throw new Error(
           `SSRF blocked: "${cleanHost}" resolved to private/loopback/link-local IP "${rec.address}".`
         );
