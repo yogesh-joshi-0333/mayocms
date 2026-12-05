@@ -134,7 +134,7 @@ export type MayoCapability = 'user' | (string & {});
 /** A path on the plugin's own API, e.g. 'rest:/orders' or 'rest:/orders/:id/refund'. */
 export type MayoRestPath = `rest:/${string}`;
 
-export type MayoAdminComponent =
+export type MayoAdminLeafComponent =
   | { type: 'markdown'; text: string }
   | { type: 'notice'; tone?: 'info' | 'success' | 'warning' | 'error'; text: string }
   | { type: 'stats'; title?: string; source: MayoRestPath }
@@ -153,6 +153,28 @@ export type MayoAdminComponent =
       source?: MayoRestPath;
       fields: Array<{ key: string; label: string; type: 'text' | 'textarea' | 'number' | 'boolean' | 'select' | 'email' | 'url' | 'date'; options?: string[]; required?: boolean; help?: string }>;
       submit: { label?: string; method?: 'post' | 'put' | 'patch'; path: MayoRestPath };
+    }
+  | {
+      type: 'chart';
+      title?: string;
+      source: MayoRestPath;
+      kind: 'bar' | 'line';
+      labelKey?: string;
+      valueKey?: string;
+    }
+  | {
+      type: 'detail';
+      title?: string;
+      source: MayoRestPath;
+      fields?: Array<{ key: string; label: string }>;
+      actions?: Array<{ label: string; method: 'post' | 'put' | 'patch' | 'delete'; path: MayoRestPath; confirm?: string; tone?: 'default' | 'danger' }>;
+    };
+
+export type MayoAdminComponent =
+  | MayoAdminLeafComponent
+  | {
+      type: 'tabs';
+      tabs: Array<{ id: string; label: string; components: MayoAdminLeafComponent[] }>;
     };
 
 export interface MayoPluginAdmin {

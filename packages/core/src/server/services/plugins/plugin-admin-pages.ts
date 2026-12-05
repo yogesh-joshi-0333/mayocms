@@ -78,12 +78,58 @@ const FormComponent = z.object({
   }),
 });
 
+const ChartComponent = z.object({
+  type: z.literal('chart'),
+  title: Label.optional(),
+  source: RestPath,
+  kind: z.enum(['bar', 'line']),
+  labelKey: Key.optional().default('label'),
+  valueKey: Key.optional().default('value'),
+});
+
+const DetailField = z.object({ key: Key, label: Label });
+const DetailComponent = z.object({
+  type: z.literal('detail'),
+  title: Label.optional(),
+  source: RestPath,
+  fields: z.array(DetailField).min(1).max(50).optional(),
+  actions: z.array(RowAction).max(6).optional().default([]),
+});
+
+const LeafComponentSchema = z.discriminatedUnion('type', [
+  MarkdownComponent,
+  NoticeComponent,
+  StatsComponent,
+  TableComponent,
+  FormComponent,
+  ChartComponent,
+  DetailComponent,
+]);
+
+const TabItemSchema = z.object({
+  id: Id,
+  label: Label,
+  components: z.array(LeafComponentSchema).min(1).max(10),
+});
+
+const TabsComponent = z.object({
+  type: z.literal('tabs'),
+  tabs: z
+    .array(TabItemSchema)
+    .min(1)
+    .max(6)
+    .refine((tabs) => new Set(tabs.map((t) => t.id)).size === tabs.length, 'Tab ids must be unique.'),
+});
+
 export const AdminComponentSchema = z.discriminatedUnion('type', [
   MarkdownComponent,
   NoticeComponent,
   StatsComponent,
   TableComponent,
   FormComponent,
+  ChartComponent,
+  DetailComponent,
+  TabsComponent,
 ]);
 
 const AdminPageSchema = z.object({

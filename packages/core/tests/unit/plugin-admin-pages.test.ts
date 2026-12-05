@@ -74,4 +74,81 @@ describe('plugin admin pages manifest', () => {
     expect(out.menus).toEqual([]);
     expect(out.pages).toEqual({});
   });
+
+  it('accepts valid chart, detail, and tabs components with defaults', () => {
+    const parsed = PluginAdminSchema.parse({
+      menu: [{ id: 'm', label: 'Analytics', page: 'overview' }],
+      pages: {
+        overview: {
+          title: 'Overview',
+          components: [
+            { type: 'chart', title: 'Visits', source: 'rest:/visits', kind: 'bar' },
+            { type: 'chart', source: 'rest:/revenue', kind: 'line', labelKey: 'day', valueKey: 'amount' },
+            {
+              type: 'detail',
+              title: 'Profile',
+              source: 'rest:/profile',
+              fields: [{ key: 'name', label: 'Name' }],
+              actions: [{ label: 'Sync', method: 'post', path: 'rest:/profile/sync', confirm: 'Sync now?' }],
+            },
+            {
+              type: 'tabs',
+              tabs: [
+                { id: 'a', label: 'Summary', components: [{ type: 'markdown', text: 'Hello' }] },
+                { id: 'b', label: 'Metrics', components: [{ type: 'chart', source: 'rest:/visits', kind: 'line' }] },
+              ],
+            },
+          ],
+        },
+      },
+    });
+    const comps = parsed.pages.overview!.components;
+    const chart0 = comps[0]!;
+    expect(chart0.type === 'chart' && chart0.labelKey).toBe('label');
+    expect(chart0.type === 'chart' && chart0.valueKey).toBe('value');
+    const detail = comps[2]!;
+    expect(detail.type === 'detail' && detail.actions).toHaveLength(1);
+    const tabs = comps[3]!;
+    expect(tabs.type === 'tabs' && tabs.tabs).toHaveLength(2);
+  });
+
+  it('rejects nested tabs, more than 6 tabs, and bad source on chart/detail', () => {
+    const wrap = (component: unknown) =>
+      PluginAdminSchema.safeParse({
+        menu: [{ id: 'm', label: 'M', page: 'p' }],
+        pages: { p: { title: 'P', components: [component] } },
+      }).success;
+
+    // Nested tabs rejected
+    expect(
+      wrap({
+        type: 'tabs',
+        tabs: [
+          {
+            id: 'outer',
+            label: 'Outer',
+            components: [{ type: 'tabs', tabs: [{ id: 'inner', label: 'Inner', components: [{ type: 'markdown', text: 'x' }] }] }],
+          },
+        ],
+      })
+    ).toBe(false);
+
+    // More than 6 tabs rejected
+    expect(
+      wrap({
+        type: 'tabs',
+        tabs: Array.from({ length: 7 }, (_, i) => ({
+          id: `t${i}`,
+          label: `Tab ${i}`,
+          components: [{ type: 'markdown', text: 'x' }],
+        })),
+      })
+    ).toBe(false);
+
+    // Bad source rejected for chart and detail
+    for (const badSource of ['https://evil.test/data', '/api/v1/posts', 'rest:/../secret', 'rest:/a?x=1']) {
+      expect(wrap({ type: 'chart', source: badSource, kind: 'bar' }), `chart ${badSource}`).toBe(false);
+      expect(wrap({ type: 'detail', source: badSource }), `detail ${badSource}`).toBe(false);
+    }
+  });
 });

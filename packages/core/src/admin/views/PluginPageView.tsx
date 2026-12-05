@@ -4,7 +4,7 @@
  * (`rest:/path` → `/api/v1/<slug>/path`); those routes check their own `auth` on the server.
  * Everything is rendered as text (no HTML from the plugin).
  */
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { AlertTriangle, CheckCircle2, Info, Loader2, XCircle } from 'lucide-react';
 import { alertDialog, confirmDialog } from '../components/Dialog';
 import { brandStyle } from '../ui';
@@ -15,12 +15,18 @@ interface Column { key: string; label: string }
 interface RowAction { label: string; method: string; path: RestPath; confirm?: string; tone?: 'default' | 'danger' }
 interface FieldDef { key: string; label: string; type: string; options?: string[]; required?: boolean; help?: string }
 
-export type PluginComponent =
+export type PluginLeafComponent =
   | { type: 'markdown'; text: string }
   | { type: 'notice'; tone: 'info' | 'success' | 'warning' | 'error'; text: string }
   | { type: 'stats'; title?: string; source: RestPath }
   | { type: 'table'; title?: string; source: RestPath; columns: Array<string | Column>; rowKey: string; rowActions: RowAction[]; emptyText?: string }
-  | { type: 'form'; title?: string; source?: RestPath; fields: FieldDef[]; submit: { label: string; method: string; path: RestPath } };
+  | { type: 'form'; title?: string; source?: RestPath; fields: FieldDef[]; submit: { label: string; method: string; path: RestPath } }
+  | { type: 'chart'; title?: string; source: RestPath; kind: 'bar' | 'line'; labelKey?: string; valueKey?: string }
+  | { type: 'detail'; title?: string; source: RestPath; fields?: Column[]; actions?: RowAction[] };
+
+export type PluginComponent =
+  | PluginLeafComponent
+  | { type: 'tabs'; tabs: Array<{ id: string; label: string; components: PluginLeafComponent[] }> };
 
 export interface PluginPage {
   slug: string;
@@ -340,29 +346,296 @@ function Form({ slug, c, reloadKey, onChanged, settings, formId }: {
   );
 }
 
+const MAX_CHART_POINTS = 200;
+
+function Chart({ slug, c, reloadKey, settings }: {
+  slug: string; c: Extract<PluginComponent, { type: 'chart' }>; reloadKey: number; settings: SiteBrandingSettings;
+}) {
+  const { loading, data, error } = useSource(pluginApiUrl(slug, c.source), reloadKey);
+  const labelKey = c.labelKey ?? 'label';
+  const valueKey = c.valueKey ?? 'value';
+  const rawRows = asList(data);
+
+  const parsed: Array<{ label: string; value: number }> = [];
+  for (const row of rawRows) {
+    const rawVal = readKey(row, valueKey);
+    const num = typeof rawVal === 'number' ? rawVal : typeof rawVal === 'string' && rawVal.trim() !== '' ? Number(rawVal) : NaN;
+    if (!Number.isFinite(num)) continue;
+    parsed.push({ label: cellText(readKey(row, labelKey)), value: num });
+  }
+
+  const truncated = parsed.length > MAX_CHART_POINTS;
+  const points = truncated ? parsed.slice(0, MAX_CHART_POINTS) : parsed;
+
+  const width = 640;
+  const height = 240;
+  const padLeft = 48;
+  const padRight = 16;
+  const padTop = 16;
+  const padBottom = 36;
+  const plotW = width - padLeft - padRight;
+  const plotH = height - padTop - padBottom;
+
+  const minVal = points.length > 0 ? Math.min(0, ...points.map((p) => p.value)) : 0;
+  const maxRaw = points.length > 0 ? Math.max(0, ...points.map((p) => p.value)) : 1;
+  const maxVal = maxRaw === minVal ? minVal + 1 : maxRaw;
+  const yOf = (v: number) => padTop + plotH - ((v - minVal) / (maxVal - minVal)) * plotH;
+  const zeroY = yOf(0);
+  const accent = settings.adminColor || '#6366f1';
+  const summary = points.map((p) => `${p.label}: ${p.value}`).join(', ');
+  const labelStep = Math.max(1, Math.ceil(points.length / 8));
+
+  return (
+    <Card title={c.title}>
+      {loading ? <Loading /> : error ? <Notice tone="error" text={error} /> : points.length === 0 ? (
+        <p className="text-sm text-slate-400">No data yet.</p>
+      ) : (
+        <div className="space-y-2">
+          <svg
+            viewBox={`0 0 ${width} ${height}`}
+            role="img"
+            aria-label={`${c.title ?? 'Chart'}: ${summary}`}
+            className="w-full h-auto overflow-visible"
+          >
+            <title>{c.title ? `${c.title} — ${summary}` : summary}</title>
+            <line x1={padLeft} y1={zeroY} x2={width - padRight} y2={zeroY} stroke="currentColor" className="text-slate-600" strokeWidth={1} />
+            <text x={padLeft - 6} y={padTop + 4} textAnchor="end" fontSize={10} fill="currentColor" className="text-slate-400">{maxVal}</text>
+            {minVal < 0 && (
+              <text x={padLeft - 6} y={padTop + plotH} textAnchor="end" fontSize={10} fill="currentColor" className="text-slate-400">{minVal}</text>
+            )}
+            {minVal < 0 && maxVal > 0 && (
+              <text x={padLeft - 6} y={zeroY + 3} textAnchor="end" fontSize={10} fill="currentColor" className="text-slate-400">0</text>
+            )}
+
+            {c.kind === 'bar' ? (
+              points.map((p, i) => {
+                const slotW = plotW / points.length;
+                const barW = Math.max(2, slotW * 0.65);
+                const x = padLeft + i * slotW + (slotW - barW) / 2;
+                const valY = yOf(p.value);
+                const barY = p.value >= 0 ? valY : zeroY;
+                const barH = Math.max(1, Math.abs(zeroY - valY));
+                return (
+                  <g key={i}>
+                    <title>{`${p.label}: ${p.value}`}</title>
+                    <rect x={x} y={barY} width={barW} height={barH} rx={2} fill={accent} />
+                    {i % labelStep === 0 && (
+                      <text x={x + barW / 2} y={height - 10} textAnchor="middle" fontSize={10} fill="currentColor" className="text-slate-400">
+                        {p.label.slice(0, 12)}
+                      </text>
+                    )}
+                  </g>
+                );
+              })
+            ) : (
+              <>
+                <polyline
+                  fill="none"
+                  stroke={accent}
+                  strokeWidth={2}
+                  points={points
+                    .map((p, i) => {
+                      const x = points.length === 1 ? padLeft + plotW / 2 : padLeft + (i / (points.length - 1)) * plotW;
+                      return `${x},${yOf(p.value)}`;
+                    })
+                    .join(' ')}
+                />
+                {points.map((p, i) => {
+                  const x = points.length === 1 ? padLeft + plotW / 2 : padLeft + (i / (points.length - 1)) * plotW;
+                  const y = yOf(p.value);
+                  return (
+                    <g key={i}>
+                      <title>{`${p.label}: ${p.value}`}</title>
+                      <circle cx={x} cy={y} r={3.5} fill={accent} />
+                      {i % labelStep === 0 && (
+                        <text x={x} y={height - 10} textAnchor="middle" fontSize={10} fill="currentColor" className="text-slate-400">
+                          {p.label.slice(0, 12)}
+                        </text>
+                      )}
+                    </g>
+                  );
+                })}
+              </>
+            )}
+          </svg>
+          {truncated && (
+            <p className="text-xs text-slate-400">Showing first {MAX_CHART_POINTS} of {parsed.length} points.</p>
+          )}
+          <ul className="sr-only">
+            {points.map((p, i) => (
+              <li key={i}>{p.label}: {p.value}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function Detail({ slug, c, reloadKey, onChanged, settings }: {
+  slug: string; c: Extract<PluginComponent, { type: 'detail' }>; reloadKey: number; onChanged: () => void; settings: SiteBrandingSettings;
+}) {
+  const { loading, data, error } = useSource(pluginApiUrl(slug, c.source), reloadKey);
+  const [busy, setBusy] = useState<string | null>(null);
+  const obj = data && typeof data === 'object' && !Array.isArray(data) ? (data as Record<string, unknown>) : null;
+  const fields: Column[] = c.fields ?? (obj
+    ? Object.entries(obj)
+        .filter(([k, v]) => !k.startsWith('_') && (v === null || v === undefined || typeof v !== 'object'))
+        .map(([k]) => ({ key: k, label: k.replace(/[_.]/g, ' ') }))
+    : []);
+
+  const run = async (action: RowAction) => {
+    const id = obj && obj.id !== undefined ? cellText(obj.id) : undefined;
+    if (action.confirm && !(await confirmDialog({ title: action.label, message: action.confirm, confirmText: action.label, danger: action.tone === 'danger' }))) return;
+    setBusy(action.label);
+    try {
+      const body = action.method === 'delete' || id === undefined ? undefined : { id };
+      await callPlugin(pluginApiUrl(slug, action.path, id), action.method.toUpperCase(), body);
+      onChanged();
+    } catch (err) {
+      await alertDialog({ title: `${action.label} failed`, message: err instanceof Error ? err.message : 'Something went wrong.' });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <Card title={c.title}>
+      {loading ? <Loading /> : error ? <Notice tone="error" text={error} /> : !obj ? (
+        <p className="text-sm text-slate-400">Nothing here yet.</p>
+      ) : (
+        <div className="space-y-4">
+          <dl className="divide-y divide-white/5 text-sm">
+            {fields.map((f) => {
+              const val = cellText(readKey(obj, f.key));
+              return (
+                <div key={f.key} className="py-2 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <dt className="text-slate-400 font-medium capitalize">{f.label}</dt>
+                  <dd className="sm:col-span-2 text-slate-100 break-words">{val || '—'}</dd>
+                </div>
+              );
+            })}
+          </dl>
+          {(c.actions?.length ?? 0) > 0 && (
+            <div className="flex flex-wrap justify-end gap-2 pt-2">
+              {(c.actions ?? []).map((a) => (
+                <button
+                  key={a.label}
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => void run(a)}
+                  className={`px-3 py-1.5 rounded text-xs font-semibold disabled:opacity-50 ${a.tone === 'danger' ? 'bg-red-600 text-white' : ''}`}
+                  style={a.tone === 'danger' ? undefined : brandStyle(settings.adminColor)}
+                >
+                  {busy === a.label ? <Loader2 className="w-3 h-3 animate-spin inline" aria-label="Working" /> : a.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function renderComponent(
+  c: PluginComponent,
+  key: string,
+  slug: string,
+  reloadKey: number,
+  onChanged: () => void,
+  settings: SiteBrandingSettings
+): ReactNode {
+  switch (c.type) {
+    case 'markdown':
+      return <Card key={key}><Markdown text={c.text} /></Card>;
+    case 'notice':
+      return <Notice key={key} tone={c.tone} text={c.text} />;
+    case 'stats':
+      return <Stats key={key} slug={slug} c={c} reloadKey={reloadKey} />;
+    case 'table':
+      return <Table key={key} slug={slug} c={c} reloadKey={reloadKey} onChanged={onChanged} settings={settings} />;
+    case 'form':
+      return <Form key={key} slug={slug} c={c} reloadKey={reloadKey} onChanged={onChanged} settings={settings} formId={key} />;
+    case 'chart':
+      return <Chart key={key} slug={slug} c={c} reloadKey={reloadKey} settings={settings} />;
+    case 'detail':
+      return <Detail key={key} slug={slug} c={c} reloadKey={reloadKey} onChanged={onChanged} settings={settings} />;
+    case 'tabs':
+      return <Tabs key={key} baseKey={key} slug={slug} c={c} reloadKey={reloadKey} onChanged={onChanged} settings={settings} />;
+    default:
+      return null;
+  }
+}
+
+function Tabs({ baseKey, slug, c, reloadKey, onChanged, settings }: {
+  baseKey: string; slug: string; c: Extract<PluginComponent, { type: 'tabs' }>; reloadKey: number; onChanged: () => void; settings: SiteBrandingSettings;
+}) {
+  const [activeIdx, setActiveIdx] = useState(0);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const safeIdx = activeIdx < c.tabs.length ? activeIdx : 0;
+  const activeTab = c.tabs[safeIdx];
+
+  const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>, idx: number) => {
+    let next = idx;
+    if (e.key === 'ArrowRight') next = (idx + 1) % c.tabs.length;
+    else if (e.key === 'ArrowLeft') next = (idx - 1 + c.tabs.length) % c.tabs.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = c.tabs.length - 1;
+    else return;
+    e.preventDefault();
+    setActiveIdx(next);
+    tabRefs.current[next]?.focus();
+  };
+
+  if (!activeTab) return null;
+
+  return (
+    <div className="space-y-4">
+      <div role="tablist" aria-label="Sections" className="flex flex-wrap gap-2 border-b border-white/10 pb-2">
+        {c.tabs.map((tab, i) => {
+          const selected = i === safeIdx;
+          return (
+            <button
+              key={tab.id}
+              ref={(el) => { tabRefs.current[i] = el; }}
+              id={`${baseKey}-tab-${tab.id}`}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              aria-controls={`${baseKey}-panel-${tab.id}`}
+              tabIndex={selected ? 0 : -1}
+              onClick={() => setActiveIdx(i)}
+              onKeyDown={(e) => onKeyDown(e, i)}
+              className={`px-3 py-1.5 rounded text-sm font-medium transition-colors ${selected ? '' : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'}`}
+              style={selected ? brandStyle(settings.adminColor) : undefined}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+      <div
+        role="tabpanel"
+        id={`${baseKey}-panel-${activeTab.id}`}
+        aria-labelledby={`${baseKey}-tab-${activeTab.id}`}
+        className="space-y-4"
+      >
+        {activeTab.components.map((child, i) =>
+          renderComponent(child, `${baseKey}-${activeTab.id}-${i}`, slug, reloadKey, onChanged, settings)
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function PluginPageView({ page, settings }: { page: PluginPage; settings: SiteBrandingSettings }) {
   const [reloadKey, setReloadKey] = useState(0);
   const onChanged = useCallback(() => setReloadKey((k) => k + 1), []);
   return (
     <div className="space-y-6 max-w-5xl">
       <h1 className="text-2xl font-bold text-slate-100">{page.title}</h1>
-      {page.components.map((c, i) => {
-        const key = `${page.slug}-${page.id}-${i}`;
-        switch (c.type) {
-          case 'markdown':
-            return <Card key={key}><Markdown text={c.text} /></Card>;
-          case 'notice':
-            return <Notice key={key} tone={c.tone} text={c.text} />;
-          case 'stats':
-            return <Stats key={key} slug={page.slug} c={c} reloadKey={reloadKey} />;
-          case 'table':
-            return <Table key={key} slug={page.slug} c={c} reloadKey={reloadKey} onChanged={onChanged} settings={settings} />;
-          case 'form':
-            return <Form key={key} slug={page.slug} c={c} reloadKey={reloadKey} onChanged={onChanged} settings={settings} formId={key} />;
-          default:
-            return null;
-        }
-      })}
+      {page.components.map((c, i) => renderComponent(c, `${page.slug}-${page.id}-${i}`, page.slug, reloadKey, onChanged, settings))}
     </div>
   );
 }
