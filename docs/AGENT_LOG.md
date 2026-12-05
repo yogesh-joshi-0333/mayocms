@@ -1540,3 +1540,33 @@ Also: theme duplicate never copies symlinks; session cookies `Secure` on HTTPS r
 - `plugin.json` gets optional `manifestVersion` (1|2); `pluginManifestJsonSchema()` (zod 4 `toJSONSchema`) → `docs/plugins/plugin.schema.json`, regenerated with `npm run plugin:schema -w mayocms` after a build; `tests/unit/plugin-schema.test.ts` fails if it drifts and checks v1 manifests still parse.
 - `docs/plugins/hook-inventory.md` (WordPress hook → Mayo name/alternative/status) and `docs/plugins/wordpress-cheat-sheet.md` (function-by-function table + what is different on purpose + porting rule). Linked from extension-api.md.
 - **Open:** publish both pages and the schema on mayo.devyogesh.com (the `$id` URL).
+
+---
+
+## 2026-12-05 — branch `feat/ag-platform-followups` (Plugin Platform follow-ups: Parts 1–3)
+
+### What was done
+- **Part 1 (DNS-rebinding pinning in `safePluginFetch`, commit `f87a4ca`):**
+  - Updated `packages/core/src/server/services/plugins/plugin-http.ts` (`safePluginFetch`) to connect via `node:https` `https.request` with a custom `lookup` returning the pre-validated IP and address family while preserving TLS SNI (`servername`) and `Host` header, HTTPS-only, `redirect: 'manual'` hop re-validation (max 3), response size/timeout limits, and `requirePerm`. Added `requestFn` injection in `SafePluginFetchOptions` for unit testing.
+  - Added `packages/core/tests/unit/plugin-http-pinning.test.ts` covering DNS-rebinding refusal, pinned IP usage, redirect-to-private refusal, and IPv6/mapped-IPv4 private/loopback checks.
+  - Note: `webhook-service.ts` and `marketplace-service.ts` still perform a separate DNS check before `fetch()`.
+- **Part 2 (`chart`, `detail`, `tabs` admin components, commit `1b11a02`):**
+  - Added `ChartComponent`, `DetailComponent`, and `TabsComponent` (using `LeafComponentSchema` so `tabs` cannot nest, max 6 tabs, max 10 components per tab) to `packages/core/src/server/services/plugins/plugin-admin-pages.ts` and `MayoAdminLeafComponent` / `MayoAdminComponent` in `packages/core/src/server/plugin-api.ts`.
+  - Implemented `Chart` (accessible React-only inline SVG `bar` and `line` charts, empty/non-numeric/negative handling, 200-point cap + `sr-only` list), `Detail` (key/value rows hiding `_`-prefixed keys by default, optional `actions` with confirm/tone and reload), and `Tabs` (`role="tablist"`, `role="tab"`, `role="tabpanel"`, Left/Right/Home/End keyboard navigation, shared `renderComponent` helper) in `packages/core/src/admin/views/PluginPageView.tsx`.
+  - Documented all three components with JSON examples in `docs/extension-api.md` §1.9 and added schema tests in `packages/core/tests/unit/plugin-admin-pages.test.ts`.
+  - Manual check: built `packages/core`, zipped a temp `demo-analytics` plugin with `adm-zip`, uploaded via `POST /api/v1/plugins/upload`, approved via `POST /api/v1/plugins/demo-analytics/toggle`, and verified `GET /api/v1/plugins/admin-pages` returned `chart`, `detail`, and `tabs` (2 tabs), `/api/v1/demo-analytics/visits`, `/profile`, `/profile/sync` responded 200, and `/admin/p/demo-analytics/overview` served 200 (`DEMO_PART2_OK`).
+- **Part 3 (Table paging and debounced search, commit `f29c9ec`):**
+  - Added optional `search` (`boolean`) and `pageSize` (`1..100`) to `TableComponent` in `plugin-admin-pages.ts` and `MayoAdminLeafComponent` in `plugin-api.ts`.
+  - Exported `buildTableUrl` and `normalizeTableResponse` from `PluginPageView.tsx`; updated `useSource` with `AbortController` + request sequence counter to drop stale responses; added 300 ms debounced search input (resets to page 1) and `Page X of Y` / `Previous` / `Next` controls when `{ items, total }` is returned while keeping plain-array compatibility.
+  - Documented `search`, `pageSize`, query params, and an example paged plugin route in `docs/extension-api.md` §1.9; added unit tests for schema bounds, `buildTableUrl`, and `normalizeTableResponse` in `packages/core/tests/unit/plugin-admin-pages.test.ts`.
+- Updated `docs/planning/implementation/wordpress-parity-plan.md` (P1-3 marked done + DNS rebinding security note).
+
+### Verified by
+- `cd packages/core && npx vitest run tests/unit/plugin-admin-pages.test.ts` — **10/10 passed**.
+- `cd packages/core && npx vitest run tests/unit/plugin-http-pinning.test.ts` — **4/4 passed**.
+- `cd packages/core && npx tsc --noEmit -p . && npx tsc --noEmit -p tsconfig.admin.json` — **0 errors**.
+- `npm run lint` — **0 errors** (12 pre-existing warnings).
+- `cd packages/core && npm run build` — **passed**.
+
+### Open
+- `webhook-service.ts` and `marketplace-service.ts` still perform a separate DNS check before `fetch()`.
