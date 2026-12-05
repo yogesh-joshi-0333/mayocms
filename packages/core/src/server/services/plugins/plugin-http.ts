@@ -5,6 +5,7 @@
  */
 
 import { lookup as dnsLookup } from 'node:dns/promises';
+import https from 'node:https';
 import net from 'node:net';
 
 function isPrivateIpv4(ip: string): boolean {
@@ -71,10 +72,14 @@ export function isPrivateOrReservedIp(rawIp: string): boolean {
       if ((firstVal & 0xffc0) === 0xfe80) return true;
       // ff00::/8 (Multicast IPv6: 0xff00 - 0xffff)
       if ((firstVal & 0xff00) === 0xff00) return true;
+      // 2001:db8::/32 (Documentation)
+      if (firstVal === 0x2001 && secondHextet === 0x0db8) return true;
     }
+    return false;
   }
 
-  return false;
+  // Fail closed for unparseable / non-IP strings
+  return true;
 }
 
 /**
@@ -94,8 +99,104 @@ export async function assertResolvesToPublicHost(host: string): Promise<void> {
 }
 
 export interface SafePluginFetchOptions {
-  lookup?: (hostname: string) => Promise<Array<{ address: string }>>;
+  lookup?: (hostname: string) => Promise<Array<{ address: string; family?: number }>>;
   fetchFn?: typeof fetch;
+  requestFn?: typeof https.request;
+  timeoutMs?: number;
+  maxBytes?: number;
+}
+
+const DEFAULT_TIMEOUT_MS = 15_000;
+const DEFAULT_MAX_BYTES = 5 * 1024 * 1024;
+
+interface PinnedAddress {
+  address: string;
+  family: 4 | 6;
+}
+
+function pinnedHttpsRequest(
+  url: URL,
+  pinned: PinnedAddress,
+  requestFn: typeof https.request,
+  timeoutMs: number,
+  maxBytes: number
+): Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: string }> {
+  const cleanHost = url.hostname.replace(/^\[|\]$/g, '');
+  const isIpLiteral = net.isIP(cleanHost) !== 0;
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const fail = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
+
+    const pinnedLookup = (
+      _hostname: string,
+      optsOrCb: unknown,
+      maybeCb?: (...args: unknown[]) => void
+    ) => {
+      const cb = typeof optsOrCb === 'function' ? (optsOrCb as (...args: unknown[]) => void) : maybeCb;
+      const opts = typeof optsOrCb === 'object' && optsOrCb !== null ? (optsOrCb as { all?: boolean }) : undefined;
+      if (!cb) return;
+      if (opts?.all) {
+        cb(null, [{ address: pinned.address, family: pinned.family }]);
+      } else {
+        cb(null, pinned.address, pinned.family);
+      }
+    };
+
+    const req = requestFn(
+      {
+        protocol: 'https:',
+        hostname: cleanHost,
+        port: url.port ? Number(url.port) : 443,
+        path: `${url.pathname}${url.search}`,
+        method: 'GET',
+        headers: { Host: url.host },
+        servername: isIpLiteral ? undefined : cleanHost,
+        rejectUnauthorized: true,
+        lookup: pinnedLookup as never,
+        timeout: timeoutMs,
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        let totalBytes = 0;
+
+        res.on('data', (chunk: Buffer | string) => {
+          const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+          totalBytes += buf.length;
+          if (totalBytes > maxBytes) {
+            req.destroy();
+            fail(new Error(`Response exceeded maximum size of ${maxBytes} bytes.`));
+            return;
+          }
+          chunks.push(buf);
+        });
+
+        res.on('end', () => {
+          if (settled) return;
+          settled = true;
+          resolve({
+            status: res.statusCode ?? 0,
+            headers: res.headers,
+            body: Buffer.concat(chunks).toString('utf8'),
+          });
+        });
+
+        res.on('error', (err) => fail(err));
+      }
+    );
+
+    req.on('timeout', () => {
+      req.destroy();
+      fail(new Error(`Request timed out after ${timeoutMs}ms.`));
+    });
+
+    req.on('error', (err) => fail(err));
+    req.end();
+  });
 }
 
 export async function safePluginFetch(
@@ -110,15 +211,19 @@ export async function safePluginFetch(
   requirePerm(`http:fetch:${initialUrl.host}`);
 
   const lookupFn = options?.lookup ?? ((host: string) => dnsLookup(host, { all: true }));
-  const fetchFn = options?.fetchFn ?? fetch;
+  const fetchFn = options?.fetchFn;
+  const requestFn = options?.requestFn ?? https.request;
+  const timeoutMs = options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const maxBytes = options?.maxBytes ?? DEFAULT_MAX_BYTES;
 
-  const assertPublicHost = async (hostname: string) => {
+  const resolveAndAssertPublic = async (hostname: string): Promise<PinnedAddress> => {
     const cleanHost = hostname.replace(/^\[|\]$/g, '');
-    if (net.isIP(cleanHost)) {
+    const ipFamily = net.isIP(cleanHost);
+    if (ipFamily === 4 || ipFamily === 6) {
       if (isPrivateOrReservedIp(cleanHost)) {
         throw new Error(`SSRF blocked: private/loopback/link-local IP "${cleanHost}" is not allowed.`);
       }
-      return;
+      return { address: cleanHost, family: ipFamily };
     }
     const records = await lookupFn(cleanHost);
     if (!records || records.length === 0) {
@@ -131,21 +236,40 @@ export async function safePluginFetch(
         );
       }
     }
+    const first = records[0]!;
+    const detectedFamily = net.isIP(first.address);
+    const family: 4 | 6 = first.family === 6 || detectedFamily === 6 ? 6 : 4;
+    return { address: first.address, family };
   };
 
   let currentUrl = initialUrl;
   const maxRedirects = 3;
 
   for (let hop = 0; hop <= maxRedirects; hop++) {
-    await assertPublicHost(currentUrl.hostname);
+    const pinned = await resolveAndAssertPublic(currentUrl.hostname);
 
-    const resp = await fetchFn(currentUrl.toString(), { redirect: 'manual' });
-    if (resp.status >= 300 && resp.status < 400) {
-      const location = resp.headers.get('location');
-      if (!location) {
+    let status: number;
+    let locationHeader: string | undefined;
+    let body: string;
+
+    if (fetchFn) {
+      const resp = await fetchFn(currentUrl.toString(), { redirect: 'manual' });
+      status = resp.status;
+      locationHeader = resp.headers.get('location') ?? undefined;
+      body = status >= 300 && status < 400 ? '' : await resp.text();
+    } else {
+      const resp = await pinnedHttpsRequest(currentUrl, pinned, requestFn, timeoutMs, maxBytes);
+      status = resp.status;
+      const rawLoc = resp.headers.location;
+      locationHeader = Array.isArray(rawLoc) ? rawLoc[0] : rawLoc;
+      body = resp.body;
+    }
+
+    if (status >= 300 && status < 400) {
+      if (!locationHeader) {
         throw new Error('Redirect response missing Location header.');
       }
-      const nextUrl = new URL(location, currentUrl);
+      const nextUrl = new URL(locationHeader, currentUrl);
       if (nextUrl.protocol !== 'https:') {
         throw new Error('Redirect to non-HTTPS URL is not allowed.');
       }
@@ -159,7 +283,7 @@ export async function safePluginFetch(
       continue;
     }
 
-    return { status: resp.status, body: await resp.text() };
+    return { status, body };
   }
 
   throw new Error('Too many redirects.');
