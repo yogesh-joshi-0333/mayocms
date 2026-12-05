@@ -19,7 +19,7 @@ export type PluginLeafComponent =
   | { type: 'markdown'; text: string }
   | { type: 'notice'; tone: 'info' | 'success' | 'warning' | 'error'; text: string }
   | { type: 'stats'; title?: string; source: RestPath }
-  | { type: 'table'; title?: string; source: RestPath; columns: Array<string | Column>; rowKey: string; rowActions: RowAction[]; emptyText?: string }
+  | { type: 'table'; title?: string; source: RestPath; columns: Array<string | Column>; rowKey: string; rowActions: RowAction[]; emptyText?: string; search?: boolean; pageSize?: number }
   | { type: 'form'; title?: string; source?: RestPath; fields: FieldDef[]; submit: { label: string; method: string; path: RestPath } }
   | { type: 'chart'; title?: string; source: RestPath; kind: 'bar' | 'line'; labelKey?: string; valueKey?: string }
   | { type: 'detail'; title?: string; source: RestPath; fields?: Column[]; actions?: RowAction[] };
@@ -42,11 +42,41 @@ export function pluginApiUrl(slug: string, path: RestPath, id?: string): string 
   return `/api/v1/${encodeURIComponent(slug)}${p === '/' ? '' : p}`;
 }
 
-async function callPlugin(url: string, method = 'GET', body?: unknown): Promise<unknown> {
+export function buildTableUrl(
+  slug: string,
+  source: RestPath,
+  query?: { page?: number; limit?: number; search?: string }
+): string {
+  const base = pluginApiUrl(slug, source);
+  const params = new URLSearchParams();
+  if (query?.page !== undefined && Number.isInteger(query.page) && query.page >= 1) {
+    params.set('page', String(query.page));
+  }
+  if (query?.limit !== undefined && Number.isInteger(query.limit) && query.limit >= 1) {
+    params.set('limit', String(query.limit));
+  }
+  const q = query?.search?.trim();
+  if (q) params.set('search', q);
+  const qs = params.toString();
+  return qs ? `${base}?${qs}` : base;
+}
+
+export function normalizeTableResponse(data: unknown): { items: Array<Record<string, unknown>>; total: number | null } {
+  if (Array.isArray(data)) return { items: asList(data), total: null };
+  if (data && typeof data === 'object') {
+    const rawTotal = (data as { total?: unknown }).total;
+    const total = typeof rawTotal === 'number' && Number.isFinite(rawTotal) && rawTotal >= 0 ? Math.floor(rawTotal) : null;
+    return { items: asList(data), total };
+  }
+  return { items: [], total: null };
+}
+
+async function callPlugin(url: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<unknown> {
   const res = await fetch(url, {
     method,
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
+    signal,
   });
   let json: unknown = null;
   try {
@@ -144,15 +174,22 @@ function Notice({ tone, text }: { tone: keyof typeof NOTICE; text: string }) {
 
 function useSource(url: string | null, reloadKey: number) {
   const [state, setState] = useState<{ loading: boolean; data: unknown; error: string | null }>({ loading: !!url, data: null, error: null });
+  const reqSeq = useRef(0);
   useEffect(() => {
     if (!url) return;
-    let alive = true;
+    const seq = ++reqSeq.current;
+    const ac = new AbortController();
     setState((s) => ({ ...s, loading: true, error: null }));
-    callPlugin(url)
-      .then((data) => alive && setState({ loading: false, data, error: null }))
-      .catch((err: unknown) => alive && setState({ loading: false, data: null, error: err instanceof Error ? err.message : 'Failed to load.' }));
+    callPlugin(url, 'GET', undefined, ac.signal)
+      .then((data) => {
+        if (seq === reqSeq.current) setState({ loading: false, data, error: null });
+      })
+      .catch((err: unknown) => {
+        if (seq !== reqSeq.current || ac.signal.aborted) return;
+        setState({ loading: false, data: null, error: err instanceof Error ? err.message : 'Failed to load.' });
+      });
     return () => {
-      alive = false;
+      ac.abort();
     };
   }, [url, reloadKey]);
   return state;
@@ -193,10 +230,29 @@ function Stats({ slug, c, reloadKey }: { slug: string; c: Extract<PluginComponen
 function Table({ slug, c, reloadKey, onChanged, settings }: {
   slug: string; c: Extract<PluginComponent, { type: 'table' }>; reloadKey: number; onChanged: () => void; settings: SiteBrandingSettings;
 }) {
-  const { loading, data, error } = useSource(pluginApiUrl(slug, c.source), reloadKey);
+  const [page, setPage] = useState(1);
+  const [searchInput, setSearchInput] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(searchInput.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [searchInput]);
+
+  const limit = c.pageSize ?? 20;
+  const useQuery = Boolean(c.search || c.pageSize !== undefined || page > 1 || debouncedSearch !== '');
+  const tableUrl = useQuery
+    ? buildTableUrl(slug, c.source, { page, limit, search: debouncedSearch })
+    : pluginApiUrl(slug, c.source);
+
+  const { loading, data, error } = useSource(tableUrl, reloadKey);
   const [busy, setBusy] = useState<string | null>(null);
   const columns: Column[] = c.columns.map((col) => (typeof col === 'string' ? { key: col, label: col.replace(/[_.]/g, ' ') } : col));
-  const rows = asList(data);
+  const { items: rows, total } = normalizeTableResponse(data);
+  const totalPages = total !== null ? Math.max(1, Math.ceil(total / limit)) : 1;
 
   const run = async (action: RowAction, row: Record<string, unknown>) => {
     const id = cellText(readKey(row, c.rowKey));
@@ -214,44 +270,81 @@ function Table({ slug, c, reloadKey, onChanged, settings }: {
 
   return (
     <Card title={c.title}>
+      {c.search && (
+        <div className="flex justify-end">
+          <input
+            type="search"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder="Search…"
+            aria-label={c.title ? `Search ${c.title}` : 'Search table'}
+            className="w-full sm:w-64 px-3 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+          />
+        </div>
+      )}
       {loading ? <Loading /> : error ? <Notice tone="error" text={error} /> : rows.length === 0 ? (
         <p className="text-sm text-slate-400">{c.emptyText ?? 'Nothing here yet.'}</p>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm text-left">
-            <thead className="text-slate-400 border-b border-white/10">
-              <tr>
-                {columns.map((col) => <th key={col.key} scope="col" className="py-2 pr-4 font-medium capitalize">{col.label}</th>)}
-                {c.rowActions.length > 0 && <th scope="col" className="py-2"><span className="sr-only">Actions</span></th>}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row, i) => (
-                <tr key={cellText(readKey(row, c.rowKey)) || i} className="border-b border-white/5 text-slate-200">
-                  {columns.map((col) => <td key={col.key} className="py-2 pr-4 align-top">{cellText(readKey(row, col.key))}</td>)}
-                  {c.rowActions.length > 0 && (
-                    <td className="py-2 text-right whitespace-nowrap space-x-2">
-                      {c.rowActions.map((a) => {
-                        const key = `${a.label}:${cellText(readKey(row, c.rowKey))}`;
-                        return (
-                          <button
-                            key={a.label}
-                            type="button"
-                            disabled={busy !== null}
-                            onClick={() => void run(a, row)}
-                            className={`px-2.5 py-1 rounded text-xs font-semibold disabled:opacity-50 ${a.tone === 'danger' ? 'bg-red-600 text-white' : ''}`}
-                            style={a.tone === 'danger' ? undefined : brandStyle(settings.adminColor)}
-                          >
-                            {busy === key ? <Loader2 className="w-3 h-3 animate-spin inline" aria-label="Working" /> : a.label}
-                          </button>
-                        );
-                      })}
-                    </td>
-                  )}
+        <div className="space-y-3">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="text-slate-400 border-b border-white/10">
+                <tr>
+                  {columns.map((col) => <th key={col.key} scope="col" className="py-2 pr-4 font-medium capitalize">{col.label}</th>)}
+                  {c.rowActions.length > 0 && <th scope="col" className="py-2"><span className="sr-only">Actions</span></th>}
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {rows.map((row, i) => (
+                  <tr key={cellText(readKey(row, c.rowKey)) || i} className="border-b border-white/5 text-slate-200">
+                    {columns.map((col) => <td key={col.key} className="py-2 pr-4 align-top">{cellText(readKey(row, col.key))}</td>)}
+                    {c.rowActions.length > 0 && (
+                      <td className="py-2 text-right whitespace-nowrap space-x-2">
+                        {c.rowActions.map((a) => {
+                          const key = `${a.label}:${cellText(readKey(row, c.rowKey))}`;
+                          return (
+                            <button
+                              key={a.label}
+                              type="button"
+                              disabled={busy !== null}
+                              onClick={() => void run(a, row)}
+                              className={`px-2.5 py-1 rounded text-xs font-semibold disabled:opacity-50 ${a.tone === 'danger' ? 'bg-red-600 text-white' : ''}`}
+                              style={a.tone === 'danger' ? undefined : brandStyle(settings.adminColor)}
+                            >
+                              {busy === key ? <Loader2 className="w-3 h-3 animate-spin inline" aria-label="Working" /> : a.label}
+                            </button>
+                          );
+                        })}
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {total !== null && (
+            <div className="flex items-center justify-between text-xs text-slate-400 pt-1">
+              <span>Page {page} of {totalPages}</span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={page <= 1 || loading}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="px-2.5 py-1 rounded border border-white/10 text-slate-200 disabled:opacity-40"
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  disabled={page >= totalPages || loading}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  className="px-2.5 py-1 rounded border border-white/10 text-slate-200 disabled:opacity-40"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </Card>

@@ -146,6 +146,8 @@ export type MayoAdminLeafComponent =
       rowKey?: string;
       rowActions?: Array<{ label: string; method: 'post' | 'put' | 'patch' | 'delete'; path: MayoRestPath; confirm?: string; tone?: 'default' | 'danger' }>;
       emptyText?: string;
+      search?: boolean;
+      pageSize?: number;
     }
   | {
       type: 'form';

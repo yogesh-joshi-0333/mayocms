@@ -249,9 +249,10 @@ Plugins add sidebar sections and admin screens by **describing** them; Mayo rend
 - **Menu:** up to 5 top-level items per plugin, each a sidebar section with its children (or one `page`). A child opens a `page`, or with `"model": "ticket"` the full list/search/create/edit screen of one of the plugin's own models (§1.10; access checked by `model:<slug>:*` permissions). That model is then not listed again under Data. `icon` uses the post type icon names (`users`, `shopping-bag`, `calendar`, …). Lower `position` comes first.
 - **Who sees it:** `capability` is `"user"` or one permission; default `"settings:manage"`. A child inherits its parent's; a page's own `capability` must also pass. Hidden pages are not sent to the browser at all (`GET /api/v1/plugins/admin-pages`).
 - **Data:** `source` and `path` must be `rest:/…` on the plugin's own API (`/api/v1/<slug>/…`); other hosts, other APIs, query strings and `..` are rejected at upload. **Protect those routes with `auth`** (§1.4): hiding a menu item is not access control.
-- **Components:** `markdown` (headings, lists, **bold**, `code`, http(s) links; no HTML), `notice` (`info|success|warning|error`), `stats` (GET returns `[{ label, value }]` or `{ items }`), `table` (GET returns an array or `{ items }`; `columns` may use dot paths; `rowActions` call `path` with `:id` replaced by the row's `rowKey`, default `id`; POST/PUT/PATCH send `{ id }`), `form` (fields `text|textarea|number|boolean|select|email|url|date`; optional `source` GET supplies starting values; submits JSON to `submit.path`), `chart` (`kind`: `bar|line`; GET returns an array or `{ items }`; `labelKey` default `"label"`, `valueKey` default `"value"`; up to 200 points, rendered as an accessible SVG with text summary), `detail` (GET returns one object; optional `fields: [{ key, label }]` — otherwise shows all top-level scalar keys not starting with `_`; optional `actions` same shape as `rowActions`), `tabs` (up to 6 tabs, each with `id`, `label`, and up to 10 non-tab `components`; accessible keyboard navigation). After a form or action succeeds, the page's data reloads. Error bodies `{ "error": "message" }` are shown to the user.
+- **Components:** `markdown` (headings, lists, **bold**, `code`, http(s) links; no HTML), `notice` (`info|success|warning|error`), `stats` (GET returns `[{ label, value }]` or `{ items }`), `table` (GET returns an array or `{ items, total }` — when `total` is present, pagination controls are shown; optional `search: true` adds a debounced search box and `pageSize` sets the page limit, default `20`, max `100`, sent as `?page=<n>&limit=<pageSize>&search=<text>`; `columns` may use dot paths; `rowActions` call `path` with `:id` replaced by the row's `rowKey`, default `id`; POST/PUT/PATCH send `{ id }`), `form` (fields `text|textarea|number|boolean|select|email|url|date`; optional `source` GET supplies starting values; submits JSON to `submit.path`), `chart` (`kind`: `bar|line`; GET returns an array or `{ items }`; `labelKey` default `"label"`, `valueKey` default `"value"`; up to 200 points, rendered as an accessible SVG with text summary), `detail` (GET returns one object; optional `fields: [{ key, label }]` — otherwise shows all top-level scalar keys not starting with `_`; optional `actions` same shape as `rowActions`), `tabs` (up to 6 tabs, each with `id`, `label`, and up to 10 non-tab `components`; accessible keyboard navigation). After a form or action succeeds, the page's data reloads. Error bodies `{ "error": "message" }` are shown to the user.
 
 ```json
+{ "type": "table", "title": "Orders", "source": "rest:/orders", "search": true, "pageSize": 20, "columns": ["id", "customer", "total"] }
 { "type": "chart", "title": "Daily orders", "source": "rest:/orders/daily", "kind": "bar", "labelKey": "day", "valueKey": "count" }
 { "type": "detail", "title": "Store profile", "source": "rest:/profile", "fields": [{ "key": "name", "label": "Name" }],
   "actions": [{ "label": "Sync", "method": "post", "path": "rest:/profile/sync", "confirm": "Sync now?" }] }
@@ -259,6 +260,18 @@ Plugins add sidebar sections and admin screens by **describing** them; Mayo rend
   { "id": "summary", "label": "Summary", "components": [{ "type": "stats", "source": "rest:/stats" }] },
   { "id": "chart", "label": "Trend", "components": [{ "type": "chart", "source": "rest:/orders/daily", "kind": "line" }] }
 ] }
+```
+
+Example paged + searchable plugin route:
+
+```js
+r.get('/orders', async (req, res) => {
+  const page = Math.max(1, Number(req.query.page ?? 1));
+  const limit = Math.min(100, Math.max(1, Number(req.query.limit ?? 20)));
+  const search = String(req.query.search ?? '');
+  const result = await ctx.models.list('order', { page, limit, search });
+  res.json({ items: result.items, total: result.total });
+}, { auth: 'settings:manage' });
 ```
 - Pages open at `/admin/p/<slug>/<page>`.
 

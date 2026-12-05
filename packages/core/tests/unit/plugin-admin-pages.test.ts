@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { PluginAdminSchema, visiblePluginAdmin } from '../../src/server/services/plugins/plugin-admin-pages.js';
+import { buildTableUrl, normalizeTableResponse } from '../../src/admin/views/PluginPageView.js';
 
 const admin = {
   menu: [
@@ -150,5 +151,33 @@ describe('plugin admin pages manifest', () => {
       expect(wrap({ type: 'chart', source: badSource, kind: 'bar' }), `chart ${badSource}`).toBe(false);
       expect(wrap({ type: 'detail', source: badSource }), `detail ${badSource}`).toBe(false);
     }
+  });
+
+  it('accepts table search and pageSize within bounds and rejects out-of-range pageSize', () => {
+    const wrap = (extra: Record<string, unknown>) =>
+      PluginAdminSchema.safeParse({
+        menu: [{ id: 'm', label: 'M', page: 'p' }],
+        pages: { p: { title: 'P', components: [{ type: 'table', source: 'rest:/orders', columns: ['id'], ...extra }] } },
+      }).success;
+    expect(wrap({ search: true, pageSize: 25 })).toBe(true);
+    expect(wrap({ pageSize: 100 })).toBe(true);
+    expect(wrap({ pageSize: 0 })).toBe(false);
+    expect(wrap({ pageSize: 101 })).toBe(false);
+  });
+
+  it('builds table URLs with only set query parameters', () => {
+    expect(buildTableUrl('shop', 'rest:/orders')).toBe('/api/v1/shop/orders');
+    expect(buildTableUrl('shop', 'rest:/orders', { page: 2, limit: 20 })).toBe('/api/v1/shop/orders?page=2&limit=20');
+    expect(buildTableUrl('shop', 'rest:/orders', { page: 1, limit: 20, search: '  alice smith  ' })).toBe(
+      '/api/v1/shop/orders?page=1&limit=20&search=alice+smith'
+    );
+    expect(buildTableUrl('shop', 'rest:/orders', { page: 1, search: '   ' })).toBe('/api/v1/shop/orders?page=1');
+  });
+
+  it('normalizes table responses from plain arrays or { items, total } objects', () => {
+    expect(normalizeTableResponse([{ id: 1 }, { id: 2 }])).toEqual({ items: [{ id: 1 }, { id: 2 }], total: null });
+    expect(normalizeTableResponse({ items: [{ id: 1 }], total: 42 })).toEqual({ items: [{ id: 1 }], total: 42 });
+    expect(normalizeTableResponse({ items: [{ id: 1 }] })).toEqual({ items: [{ id: 1 }], total: null });
+    expect(normalizeTableResponse(null)).toEqual({ items: [], total: null });
   });
 });

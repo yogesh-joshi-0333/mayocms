@@ -53,6 +53,8 @@ const TableComponent = z.object({
   rowKey: Key.optional().default('id'),
   rowActions: z.array(RowAction).max(6).optional().default([]),
   emptyText: z.string().max(200).optional(),
+  search: z.boolean().optional(),
+  pageSize: z.number().int().min(1).max(100).optional(),
 });
 
 const FormField = z
