@@ -175,7 +175,8 @@ export interface SandboxedPluginHandle {
 export interface SandboxOptions {
   pluginDir: string;
   grantedPermissions?: string[];
-  apiHandler?: (method: string, args: Record<string, unknown>) => Promise<unknown>;
+  /** `caller` is the web visitor whose request the plugin was handling when it made the call, if any. */
+  apiHandler?: (method: string, args: Record<string, unknown>, caller?: { ip?: string; userId?: string }) => Promise<unknown>;
   onCrashAutoDeactivate?: (pluginSlug: string, reason: string) => void;
   onFailure?: (pluginSlug: string, kind: 'crash' | 'timeout') => void;
   crashBackoffMs?: readonly number[];
@@ -236,10 +237,21 @@ export async function activatePluginInWorkerSandbox(
 
   // Shared by every (re)spawned child: hooks and actions registered by the first child call the
   // current one, so its replies must land in the same table.
-  const pending = new Map<
-    number,
-    { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }
-  >();
+  interface PendingCall {
+    resolve: (v: unknown) => void;
+    reject: (e: Error) => void;
+    timer: ReturnType<typeof setTimeout>;
+    caller?: { ip?: string; userId?: string };
+    /** Slow host calls (payments, mail, HTTP, hooks) this request is waiting on. */
+    waiting: number;
+    /** What is left of the plugin's own 1 s, and when the current stretch of it began. */
+    budget: number;
+    since: number;
+    /** Hard limit for the whole request, however many host calls it makes. */
+    deadline: number;
+    arm: (ms: number) => void;
+  }
+  const pending = new Map<number, PendingCall>();
   let nextId = 1;
 
   const spawnSupervisedChild = (isRestart: boolean): Promise<void> =>
@@ -272,7 +284,7 @@ export async function activatePluginInWorkerSandbox(
         }
       }, 5000); // generous: a cold node --permission start can take >1.5s on a loaded or 1-CPU host
 
-      const callChild = (payload: Record<string, unknown>): Promise<unknown> =>
+      const callChild = (payload: Record<string, unknown>, caller?: { ip?: string; userId?: string }): Promise<unknown> =>
         new Promise((resolveRpc, rejectRpc) => {
           const active = currentChild;
           if (!active || active.killed || active.exitCode !== null) {
@@ -280,13 +292,30 @@ export async function activatePluginInWorkerSandbox(
             return;
           }
           const id = nextId++;
-          const timer = setTimeout(() => {
+          const kill = (ms: number) => () => {
             pending.delete(id);
             options?.onFailure?.(pluginSlug, 'timeout');
             if (!active.killed) active.kill('SIGKILL');
-            rejectRpc(new Error(`Plugin '${pluginSlug}' execution timed out (1000ms) and was killed.`));
-          }, 1000);
-          pending.set(id, { resolve: resolveRpc, reject: rejectRpc, timer });
+            rejectRpc(new Error(`Plugin '${pluginSlug}' execution timed out (${ms}ms) and was killed.`));
+          };
+          // The plugin's own code gets 1 s. While it waits for a slow host call the clock is replaced
+          // (see api_call), never beyond the overall deadline.
+          const entry: PendingCall = {
+            resolve: resolveRpc,
+            reject: rejectRpc,
+            timer: setTimeout(kill(1000), 1000),
+            caller,
+            waiting: 0,
+            budget: 1000,
+            since: Date.now(),
+            deadline: Date.now() + 45_000,
+            arm: (ms) => {
+              clearTimeout(entry.timer);
+              const wait = Math.max(1, Math.min(ms, entry.deadline - Date.now()));
+              entry.timer = setTimeout(kill(ms), wait);
+            },
+          };
+          pending.set(id, entry);
           active.send({ ...payload, id });
         });
 
@@ -526,7 +555,7 @@ export async function activatePluginInWorkerSandbox(
                         ? { id: user.id, username: user.username, displayName: user.displayName ?? user.username, roleId: user.roleId, permissions: [...user.permissions] }
                         : null,
                     },
-                  })) as { status?: number; body?: unknown };
+                  }, { ip: req.ip, userId: user?.id })) as { status?: number; body?: unknown };
                   res.status(out?.status ?? 200).json(out?.body ?? null);
                 } catch (err) {
                   res.status(500).json({
@@ -545,12 +574,27 @@ export async function activatePluginInWorkerSandbox(
           const apiId = Number(msg.id);
           const method = String(msg.method ?? '');
           const args = (msg.args ?? {}) as Record<string, unknown>;
+          // Waiting on Stripe, SMTP or a remote server is not the plugin hanging: extend its clock.
+          // hooks.emit and filters.apply run other listeners, which may themselves wait on such calls.
+          const slow = method.startsWith('payments.') || method === 'mail.send' || method === 'http.fetch' || method === 'hooks.emit' || method === 'filters.apply';
+          const parent = pending.get(Number(msg.parent));
+          if (parent && slow && parent.waiting++ === 0) {
+            parent.budget = Math.max(100, parent.budget - (Date.now() - parent.since));
+            parent.arm(30_000);
+          }
           Promise.resolve()
             .then(async () => {
               if (!options?.apiHandler) {
                 throw new Error('Core plugin API handler not configured.');
               }
-              return await options.apiHandler(method, args);
+              return await options.apiHandler(method, args, parent?.caller);
+            })
+            .finally(() => {
+              // Only what is left of the plugin's own time: many quick calls cannot add up to more.
+              if (parent && slow && --parent.waiting === 0 && pending.has(Number(msg.parent))) {
+                parent.since = Date.now();
+                parent.arm(parent.budget);
+              }
             })
             .then((result) => child.send({ type: 'api_res', id: apiId, result }))
             .catch((err) =>

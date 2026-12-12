@@ -406,6 +406,10 @@ module.exports = {
 - **Ownership:** Admin → Post Types & Fields cannot change or delete a plugin's type or its fields (`409 PLUGIN_OWNED`); the post editor offers each custom taxonomy's terms on custom post types. A plugin never takes over an existing type or taxonomy, and `post`, `page`, `category`, `post_tag` and other Mayo names are refused (`409 CONTENT_CONFLICT`). Updates add new types, taxonomies and fields and refresh labels; nothing is removed automatically.
 - **Uninstall** keeps the content unless the admin chooses "delete data too" (`?deleteData=true`), which deletes the types with their posts and the taxonomies with their terms. Listed on the approval screen.
 
+### 1.18 Payments
+
+`ctx.payments` starts Stripe Checkout, reads the plugin's own orders and refunds them (permissions `payments:checkout`, `payments:refund`), with payment hooks delivered only to the owning plugin. Full guide: [payments.md](payments.md).
+
 ---
 
 ## 2. Themes

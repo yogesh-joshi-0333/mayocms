@@ -13,7 +13,7 @@ import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import { webhookDeliveries, webhooks } from '../../db/schema.js';
 import { enqueueJob } from '../jobs/job-queue.js';
 import { pluginEngine } from '../plugins/plugin-engine.js';
-import { isPrivateOrReservedIp } from '../plugins/plugin-http.js';
+import { isPrivateOrReservedIp, pinnedRequest, resolvePublicAddress } from '../plugins/plugin-http.js';
 
 export const SUPPORTED_WEBHOOK_EVENTS = [
   'save_post',
@@ -282,7 +282,7 @@ export async function dispatchWebhookEvent(
 export async function deliverWebhookJob(
   db: MayoDB,
   deliveryId: string,
-  options: { fetchFn?: typeof fetch; allowPrivate?: boolean } = {}
+  options: { fetchFn?: typeof fetch; allowPrivate?: boolean; lookup?: (hostname: string) => Promise<Array<{ address: string; family?: number }>> } = {}
 ): Promise<WebhookDeliveryDTO> {
   const delivery = await execGet(db
     .select()
@@ -304,30 +304,39 @@ export async function deliverWebhookJob(
   const fetchImpl = options.fetchFn ?? fetch;
   const attempts = delivery.attempts + 1;
 
-  try {
-    const res = await fetchImpl(hook.url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'User-Agent': 'Mayo-Webhooks/1.0',
-        'X-Mayo-Event': delivery.event,
-        'X-Mayo-Delivery': delivery.id,
-        'X-Mayo-Timestamp': timestamp,
-        'X-Mayo-Signature-256': signature,
-      },
-      body: delivery.payloadJson,
-      redirect: 'error',
-      signal: AbortSignal.timeout(10_000),
-    });
+  const headers = {
+    'Content-Type': 'application/json',
+    'User-Agent': 'Mayo-Webhooks/1.0',
+    'X-Mayo-Event': delivery.event,
+    'X-Mayo-Delivery': delivery.id,
+    'X-Mayo-Timestamp': timestamp,
+    'X-Mayo-Signature-256': signature,
+  };
 
-    const respText = (await res.text()).slice(0, 1000);
+  try {
+    let status: number;
+    let respText: string;
+    if (options.fetchFn || options.allowPrivate) {
+      // Tests and explicitly allowed private targets: plain fetch.
+      const res = await fetchImpl(hook.url, { method: 'POST', headers, body: delivery.payloadJson, redirect: 'error', signal: AbortSignal.timeout(10_000) });
+      status = res.status;
+      respText = (await res.text()).slice(0, 1000);
+    } else {
+      // Connect to the address that was just checked (no second DNS lookup: DNS rebinding), with an
+      // overall 10 s limit and a small response cap. Redirects are never followed.
+      const target = new URL(hook.url);
+      const pinned = await resolvePublicAddress(target.hostname, options.lookup);
+      const res = await pinnedRequest(target, pinned, { method: 'POST', headers, body: delivery.payloadJson, timeoutMs: 10_000, deadlineMs: 10_000, maxBytes: 64 * 1024, truncate: true });
+      status = res.status;
+      respText = res.body.slice(0, 1000);
+    }
     const nowIso = new Date().toISOString();
-    const ok = res.status >= 200 && res.status < 300;
+    const ok = status >= 200 && status < 300;
 
     await execRun(db.update(webhookDeliveries)
       .set({
         status: ok ? 'success' : 'failed',
-        responseStatus: res.status,
+        responseStatus: status,
         responseBody: respText,
         attempts,
         deliveredAt: ok ? nowIso : null,
@@ -335,7 +344,7 @@ export async function deliverWebhookJob(
       .where(eq(webhookDeliveries.id, delivery.id)));
 
     if (!ok) {
-      throw new Error(`Webhook endpoint returned HTTP ${res.status}`);
+      throw new Error(`Webhook endpoint returned HTTP ${status}`);
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

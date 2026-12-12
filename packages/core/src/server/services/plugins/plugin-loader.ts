@@ -18,9 +18,10 @@ import { stopPluginSchedules } from './plugin-schedules.js';
 import { clearPluginNotice, clearPluginNotices, setPluginNotice } from './plugin-notices.js';
 import { sendMail } from '../email/mailer.js';
 import { getLocaleConfig } from '../content/i18n-service.js';
+import { cancelOrderSubscription, createCheckout, getOrder, refundOrder, type AdminOrder } from '../payments/payment-service.js';
 
 import { MAX_PLUGIN_MODELS, ownModelSlug, pluginModelInputs } from './plugin-models.js';
-import { getDatabase } from '../../db/client.js';
+import { getDatabase, schemaFor } from '../../db/client.js';
 import { createRecord, deleteRecord, getRecord, listRecords, updateRecord } from '../schema/model-service.js';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -536,7 +537,7 @@ export async function activatePluginRuntime(
         pluginDir: plugin.directory,
         grantedPermissions,
         locale: await getLocaleConfig(db).then((c) => c.defaultLocale).catch(() => 'en'),
-        apiHandler: async (method, args) => {
+        apiHandler: async (method, args, caller) => {
           const slug = plugin.manifest.slug;
           if (method === 'posts.list') {
             if (!grantedSet.has('posts:read:all')) requirePerm('posts:read');
@@ -657,6 +658,37 @@ export async function activatePluginRuntime(
           if (method === 'admin.clearNotice') {
             requirePerm('admin:notices');
             return clearPluginNotice(slug, args.id);
+          }
+          if (method.startsWith('payments.')) {
+            // Payments run in the host: the plugin only describes what to charge. Plugins touch their own orders only.
+            const conn = getDatabase();
+            const strip = (o: AdminOrder | null) => {
+              if (!o) return null;
+              // No customer email and no Stripe ids for plugins.
+              const { customerEmail: _e, providerSessionId: _s, providerPaymentIntent: _p, providerSubscriptionId: _u, ...pub } = o;
+              return pub;
+            };
+            if (method === 'payments.checkout') {
+              requirePerm('payments:checkout');
+              return createCheckout(conn, slug, args.input, caller ?? {}, async (userId) => {
+                const { users } = schemaFor(db);
+                return (await execGet(db.select({ email: users.email }).from(users).where(eq(users.id, userId))))?.email ?? null;
+              });
+            }
+            if (method === 'payments.getOrder') {
+              requirePerm('payments:checkout');
+              return strip(await getOrder(conn, String(args.id ?? ''), { plugin: slug }));
+            }
+            if (method === 'payments.refund') {
+              requirePerm('payments:refund');
+              const amount = typeof args.amount === 'number' ? args.amount : undefined;
+              return strip(await refundOrder(conn, String(args.id ?? ''), amount, `plugin:${slug}`, { plugin: slug }));
+            }
+            if (method === 'payments.cancelSubscription') {
+              requirePerm('payments:refund');
+              return strip(await cancelOrderSubscription(conn, String(args.id ?? ''), `plugin:${slug}`, { plugin: slug }));
+            }
+            throw new Error(`Unknown method ${method}`);
           }
           if (method === 'users.setRole') {
             // Only between subscriber and this plugin's own roles (plugin-roles.ts).

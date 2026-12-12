@@ -15,6 +15,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { schemaFor, type MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
+import { ownedPluginCapabilities } from './plugin-capabilities.js';
 
 export const PluginRoleSchema = z.object({
   name: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/, 'Role names use lowercase letters, numbers and -.'),
@@ -80,7 +81,10 @@ async function subscriberPermissions(db: MayoDB): Promise<Set<string>> {
 async function allowedFor(db: MayoDB, pluginSlug: string): Promise<(perm: string) => boolean> {
   const { rolePermissions, roles, siteSettings, users } = schemaFor(db);
   const base = await subscriberPermissions(db);
-  return (perm) => perm.startsWith(`${pluginSlug}:`) || base.has(perm);
+  // Only capabilities this plugin actually created: the slug prefix alone is not enough, or a plugin
+  // named "payments" could put the core permission payments:manage into its own role.
+  const own = new Set(await ownedPluginCapabilities(db, pluginSlug));
+  return (perm) => own.has(perm) || base.has(perm);
 }
 
 /** Moves users out of the given roles (to subscriber), then deletes the roles. */

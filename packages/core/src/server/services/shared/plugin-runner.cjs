@@ -26,13 +26,19 @@ const filterHandlers = new Map();
 const routeHandlers = [];
 const routeActions = new Map();
 const pendingApiCalls = new Map();
+// Which host request the running plugin code belongs to (follows awaits).
+const { AsyncLocalStorage } = require('node:async_hooks');
+const requestScope = new AsyncLocalStorage();
 let apiSeq = 1;
 
 function callHostApi(method, args) {
   return new Promise((resolve, reject) => {
     const id = apiSeq++;
     pendingApiCalls.set(id, { resolve, reject });
-    process.send({ type: 'api_call', id, method, args });
+    // "parent" is the host request being handled, kept by the runner (plugin code cannot set it).
+    // No prototype: plugin code can reach the runner's Object.prototype (through objects handed to it)
+    // and could otherwise add a toJSON there that rewrites "parent" to another visitor's request.
+    process.send({ __proto__: null, toJSON: undefined, type: 'api_call', id, method, args, parent: requestScope.getStore() });
   });
 }
 
@@ -116,6 +122,17 @@ const ctx = Object.freeze({
       setBridge('schedule:' + String(name), async (_v, c) => { await handler(c || {}); return true; });
       process.send({ type: 'register_schedule', name: String(name), every: String(every) });
     },
+  }),
+  payments: Object.freeze({
+    // Needs `payments:checkout`. Starts a Stripe Checkout: resolves to { orderId, url }; send the visitor to url.
+    // Amounts are whole numbers in the currency's smallest unit (cents). Never trust a success page: wait for
+    // the payment_succeeded hook (permission hooks:payment_succeeded).
+    checkout: (input) => callHostApi('payments.checkout', { input }),
+    // Your own orders only (no email, no provider ids).
+    getOrder: (id) => callHostApi('payments.getOrder', { id }),
+    // Needs `payments:refund`. Refund (all, or amount) or cancel the subscription of one of your orders.
+    refund: (id, amount) => callHostApi('payments.refund', { id, amount }),
+    cancelSubscription: (id) => callHostApi('payments.cancelSubscription', { id }),
   }),
   cli: Object.freeze({
     // Needs `cli:commands`. "mayo plugin:run <slug> <name> [args...]" runs handler({ args }) and prints the returned text.
@@ -304,8 +321,13 @@ process.on('uncaughtException', reportInitCrash);
   }
 })();
 
-process.on('message', async (msg) => {
+process.on('message', (msg) => {
   if (!msg || typeof msg !== 'object') return;
+  if (msg.type === 'api_res') void handleMessage(msg);
+  else void requestScope.run(msg.id, () => handleMessage(msg));
+});
+
+async function handleMessage(msg) {
   if (msg.type === 'api_res') {
     const entry = pendingApiCalls.get(msg.id);
     if (entry) {
@@ -388,4 +410,4 @@ process.on('message', async (msg) => {
       error: err && err.message ? err.message : String(err),
     });
   }
-});
+}

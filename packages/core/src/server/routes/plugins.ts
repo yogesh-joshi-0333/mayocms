@@ -15,6 +15,7 @@ import { getDatabase, schemaFor } from '../db/client.js';
 import { execGet, execRun } from '../db/async-adapter.js';
 import { plugins, siteSettings } from '../db/schema.js';
 import { requireAuth, requirePermission } from '../middleware/auth.js';
+import { retryPaymentHooksFor } from '../services/payments/payment-service.js';
 import { visiblePluginAdmin } from '../services/plugins/plugin-admin-pages.js';
 import { describePluginDeclarations } from '../services/plugins/plugin-declarations.js';
 import { availablePluginBlocks } from '../services/plugins/shortcodes.js';
@@ -560,6 +561,8 @@ export function pluginsRouter(): Router {
             },
             granted.map(String)
           );
+          // Payment hooks that waited while the plugin was off are delivered now.
+          if (granted.map(String).includes('payments:checkout')) void retryPaymentHooksFor(getDatabase(getDbPath()), slug).catch(() => undefined);
           // Lifecycle: the plugin's activate({ version, previousVersion }) export, e.g. to upgrade its data.
           const versionKey = `plugin_version:${slug}`;
           const { siteSettings } = schemaFor(db);

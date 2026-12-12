@@ -36,7 +36,7 @@ export class PluginCapabilityError extends Error {
   readonly httpStatus = 409;
 }
 
-async function owned(db: MayoDB, pluginSlug: string): Promise<string[]> {
+export async function ownedPluginCapabilities(db: MayoDB, pluginSlug: string): Promise<string[]> {
   const { permissions, rolePermissions, roles, siteSettings } = schemaFor(db);
   const row = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, ownershipKey(pluginSlug))));
   try {
@@ -75,7 +75,7 @@ async function removePermissions(db: MayoDB, ids: string[]): Promise<void> {
  */
 export async function syncPluginCapabilities(db: MayoDB, pluginSlug: string, caps: PluginCapability[]): Promise<{ created: string[]; removed: string[] }> {
   const { permissions, rolePermissions, roles } = schemaFor(db);
-  const mine = new Set(await owned(db, pluginSlug));
+  const mine = new Set(await ownedPluginCapabilities(db, pluginSlug));
   const wanted = caps.map((c) => ({ ...c, id: capabilityId(pluginSlug, c.name) }));
   const ids = wanted.map((c) => c.id);
   const existing = ids.length ? await execAll(db.select({ id: permissions.id }).from(permissions).where(inArray(permissions.id, ids))) : [];
@@ -108,7 +108,7 @@ export async function syncPluginCapabilities(db: MayoDB, pluginSlug: string, cap
 /** Removes every capability the plugin created (on uninstall). */
 export async function removePluginCapabilities(db: MayoDB, pluginSlug: string): Promise<string[]> {
   const { permissions, rolePermissions, roles, siteSettings } = schemaFor(db);
-  const ids = await owned(db, pluginSlug);
+  const ids = await ownedPluginCapabilities(db, pluginSlug);
   await removePermissions(db, ids);
   await saveOwned(db, pluginSlug, []);
   return ids;

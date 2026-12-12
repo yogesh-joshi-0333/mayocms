@@ -83,7 +83,7 @@ describe('plugin public pages', () => {
     expect((await installPlugin('shop', ['site:pages'], SHOP)).status).toBe(201);
     expect((await activate('shop', ['site:pages'])).status).toBe(200);
     expect((await installPlugin('shop2', ['site:pages'], one('/cart'))).status).toBe(201);
-    expect(await (await activate('shop2', ['site:pages'])).text()).toContain('already used by the plugin "shop"');
+    expect(JSON.stringify(await (await activate('shop2', ['site:pages'])).json())).toContain('already used by the plugin \\"shop\\"');
   });
 
   it('renders inside the Default theme, sanitised, per viewer and never cached', async () => {

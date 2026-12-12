@@ -1584,3 +1584,11 @@ CI on `main` (run 47550104290) failed: 9 tests in 4 files on every OS and MySQL/
 - **plugin-schema:** the published `docs/plugins/plugin.schema.json` had drifted (new admin components); regenerated.
 - **Verified locally (SQLite):** plugin-roles, capabilities, content and P1-9 tests pass; server and admin typecheck, lint 0 errors. Local Vitest still crashes before running plugin-pages, plugin-shortcodes, security-hardening, plugin-site-slots, starter-kit and plugin-settings-page on this PC, so those are checked by CI only. **PostgreSQL could not be run locally.**
 - Note for later: `npx tsc --noEmit -p .` only checks the client config; use `-p tsconfig.server.json` for server code.
+
+## 2026-12-12 — Stripe payments (P2), webhook rebinding fix, Windows test crash (branch `fix/ci-plugin-platform`)
+- **Vitest "failed to find the current suite" on Windows: fixed.** Cause: a lower-case drive (`c:\\`, as VS Code starts shells) made Vitest load itself twice. `vitest.config.ts` now uses the on-disk path case.
+- **Webhooks** connect to the address that was checked (shared `resolvePublicAddress` + `pinnedRequest`), with an overall deadline and a truncated response.
+- **Payments:** `services/payments/` (Stripe over fetch, no SDK), `/api/v1/payments`, `ctx.payments`, permissions `payments:checkout`, `payments:refund`, `payments:manage`, admin Payments screen, outbox delivery of payment hooks, payment tables in backups and db:switch. Guide: `docs/payments.md`.
+- **Security review** found 17 defects in the first version (lost events, lost hooks, no subscription refunds, plugin killed during slow Stripe calls, email disclosure through checkout userId, and more); all were fixed and have tests.
+- **Also fixed for all plugins:** slow host calls (mail, http.fetch, payments) no longer count against the 1 s plugin time limit; a plugin role can only hold capabilities its plugin actually created.
+- **Not done:** a real Stripe test-mode purchase (needs the owner's test keys), marketplace licence keys (P2-3).

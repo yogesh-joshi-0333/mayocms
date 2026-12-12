@@ -12,6 +12,7 @@
  */
 
 import { fireHook } from './services/plugins/core-hooks.js';
+import { ensurePaymentPermission, startPaymentDelivery } from './services/payments/payment-service.js';
 import { servePluginAsset } from './services/plugins/plugin-assets.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -204,6 +205,10 @@ export async function createApp(config: AppConfig): Promise<Express> {
   };
   app.use(['/api/v1', '/wp-json'], csrfOriginGuard);
 
+  // Stripe webhooks must be verified against the exact bytes Stripe sent, so this one path is read raw
+  // (before the JSON parser, which then skips it).
+  app.use('/api/v1/payments/webhooks/stripe', express.raw({ type: 'application/json', limit: '1mb' }));
+
   // Parse JSON & URL-encoded bodies (tight 2MB limit; file uploads use multer)
   app.use(express.json({ limit: '2mb' }));
   app.use(express.urlencoded({ extended: true, limit: '2mb' }));
@@ -268,6 +273,10 @@ export async function createApp(config: AppConfig): Promise<Express> {
     config.logger.error({ err, slug }, `Plugin '${slug}' failed to start; it stays marked active.`)
   );
   fireHook('plugins_loaded', {});
+  // Sites installed before payments existed get the payments:manage permission at boot.
+  if (isSystemInstalled(getSiteDir())) await ensurePaymentPermission(getDatabase());
+  // Payment hooks a plugin has not accepted yet are retried until it does.
+  app.locals.stopPaymentDelivery = startPaymentDelivery(() => getDatabase());
   if (isSystemInstalled(getSiteDir())) {
     const baseDir = getSiteDir();
     const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');

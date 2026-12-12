@@ -47,6 +47,29 @@ export class PluginEngine {
       this.actionListeners.set(action, list);
     },
 
+    /**
+     * Runs the listeners of one plugin only (payment events). 'delivered': its listeners ran; 'failed':
+     * one threw (deliver again); 'unheard': the plugin runs but does not listen to this hook;
+     * 'offline': the plugin has no listeners at all (not running).
+     */
+    emitToPlugin: async <T = unknown>(pluginSlug: string, action: string, payload: T): Promise<'delivered' | 'failed' | 'unheard' | 'offline'> => {
+      let ran = false;
+      let failed = false;
+      for (const listener of this.actionListeners.get(action) ?? []) {
+        if (listener.pluginSlug !== pluginSlug) continue;
+        ran = true;
+        try {
+          await listener.fn(payload);
+        } catch (err) {
+          failed = true;
+          this.logger.error({ err, action, pluginSlug }, `Plugin action '${action}' threw an error in '${pluginSlug}' (isolated)`);
+        }
+      }
+      if (ran) return failed ? 'failed' : 'delivered';
+      const running = [...this.actionListeners.values()].some((list) => list.some((l) => l.pluginSlug === pluginSlug));
+      return running ? 'unheard' : 'offline';
+    },
+
     emit: async <T = unknown>(action: string, payload: T): Promise<void> => {
       const list = this.actionListeners.get(action) ?? [];
       for (const listener of list) {

@@ -67,6 +67,14 @@ export const EnvSchema = z.object({
   SMTP_USER: z.string().trim().default(''),
   SMTP_PASS: z.string().trim().default(''),
   SMTP_FROM: z.string().trim().default('noreply@yourdomain.com'),
+  // Payments (Stripe). Secrets live in the environment only: never in the database, settings or exports.
+  STRIPE_SECRET_KEY: z.string().trim().default(''),
+  STRIPE_WEBHOOK_SECRET: z.string().trim().default(''),
+  STRIPE_API_VERSION: z.string().trim().default(''),
+  /** Only if your Stripe account uses a custom Checkout domain, e.g. pay.example.com. */
+  STRIPE_CHECKOUT_HOST: z.string().trim().default(''),
+  /** Currencies plugins may charge in (ISO 4217, lower case, comma separated). */
+  PAYMENTS_CURRENCIES: z.string().trim().default('usd,eur,gbp,inr,aud,cad,sgd,jpy'),
 });
 
 export type EnvConfig = z.infer<typeof EnvSchema>;

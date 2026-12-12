@@ -34,6 +34,7 @@ const ModelRecordsView = lazy(() => import('./views/ModelRecordsView').then((m) 
 const AiProposalsView = lazy(() => import('./views/AiProposalsView').then((m) => ({ default: m.AiProposalsView })));
 const AiAssistantView = lazy(() => import('./views/AiAssistantView').then((m) => ({ default: m.AiAssistantView })));
 const AiSettingsView = lazy(() => import('./views/AiSettingsView').then((m) => ({ default: m.AiSettingsView })));
+const PaymentsView = lazy(() => import('./views/PaymentsView').then((m) => ({ default: m.PaymentsView })));
 const PluginPageView = lazy(() => import('./views/PluginPageView').then((m) => ({ default: m.PluginPageView })));
 const MarketplaceView = lazy(() => import('./views/MarketplaceView').then((m) => ({ default: m.MarketplaceView })));
 
@@ -263,6 +264,8 @@ export function AdminApp() {
           label={pluginAdmin.menus.flatMap((m) => m.items).find((i) => i.path === currentPath)?.label}
           settings={settings}
         />
+      ) : currentPath === '/admin/payments' ? (
+        <PaymentsView settings={settings} />
       ) : currentPath === '/admin/comments' ? (
         <CommentsView />
       ) : currentPath === '/admin/theme-builder' ? (
