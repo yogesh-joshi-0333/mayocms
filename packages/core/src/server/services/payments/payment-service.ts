@@ -75,6 +75,8 @@ export interface Order {
   metadata: Record<string, string>;
   userId: string | null;
   subscriptionStatus: string | null;
+  /** Cancelled, but still running until the paid period ends. */
+  cancelAtPeriodEnd: boolean;
   createdAt: string;
   paidAt: string | null;
 }
@@ -246,6 +248,7 @@ function toOrder(r: Row): Order {
     metadata: parseJson<Record<string, string>>(r.metadata_json, {}),
     userId: str(r.user_id),
     subscriptionStatus: str(r.subscription_status),
+    cancelAtPeriodEnd: num(r.cancel_at_period_end) === 1,
     createdAt: String(r.created_at),
     paidAt: str(r.paid_at),
   };
@@ -683,9 +686,12 @@ export async function cancelOrderSubscription(conn: DatabaseConnection, id: stri
   if (!order) throw new PaymentError('ORDER_NOT_FOUND', 'Order not found.', 404);
   if (order.kind !== 'subscription' || !order.providerSubscriptionId) throw new PaymentError('NOT_A_SUBSCRIPTION', 'This order has no active subscription.', 409);
   const provider = getPaymentProvider();
-  await provider.cancelSubscription({ subscriptionId: order.providerSubscriptionId, idempotencyKey: `mayo-cancel-${order.id}` });
-  await audit(await ensurePaymentTables(conn), order.id, 'subscription_cancel_requested', actor);
-  return order;
+  await provider.cancelSubscription({ subscriptionId: order.providerSubscriptionId, idempotencyKey: `mayo-cancel-${order.id}-${randomUUID()}` });
+  const sql = await ensurePaymentTables(conn);
+  // Shown at once; Stripe's customer.subscription.updated event confirms it.
+  await sql.run('UPDATE mayo_payment_orders SET cancel_at_period_end = 1, updated_at = ? WHERE id = ?', [now(), order.id]);
+  await audit(sql, order.id, 'subscription_cancel_requested', actor);
+  return { ...order, cancelAtPeriodEnd: true };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -808,18 +814,21 @@ async function applyEvent(conn: DatabaseConnection, sql: Sql, event: StripeEvent
       const status = deleted ? 'canceled' : String(obj.status ?? '');
       if (!/^[a-z_]{1,32}$/.test(status)) return false;
       const created = num(event.created);
+      // Flexible billing can set only the date (cancel_at), without the flag. It counts when it falls in the current period.
+      const periodEnd = num((obj.items as { data?: Array<{ current_period_end?: unknown }> } | undefined)?.data?.[0]?.current_period_end ?? obj.current_period_end);
+      const ending = !deleted && (obj.cancel_at_period_end === true || (typeof obj.cancel_at === 'number' && obj.cancel_at <= periodEnd));
       // Stripe does not promise order: cancelled is final, and an older update never replaces a newer one.
       if (String(row.subscription_status) === 'canceled' || (created && created < num(row.subscription_event_at))) return true;
       await sql.run(
-        'UPDATE mayo_payment_orders SET subscription_status = ?, subscription_event_at = ?, provider_subscription_id = COALESCE(provider_subscription_id, ?), updated_at = ? WHERE id = ?',
-        [status, created || null, idOf(obj.id), now(), String(row.id)]
+        'UPDATE mayo_payment_orders SET subscription_status = ?, cancel_at_period_end = ?, subscription_event_at = ?, provider_subscription_id = COALESCE(provider_subscription_id, ?), updated_at = ? WHERE id = ?',
+        [status, ending ? 1 : 0, created || null, idOf(obj.id), now(), String(row.id)]
       );
       await enqueueHook(sql, String(row.id), String(row.plugin), deleted ? 'subscription_canceled' : 'subscription_updated', {
         orderId: String(row.id),
         reference: str(row.reference),
         userId: str(row.user_id),
         status,
-        cancelAtPeriodEnd: obj.cancel_at_period_end === true,
+        cancelAtPeriodEnd: ending,
       });
       return true;
     }

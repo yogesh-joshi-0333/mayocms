@@ -23,7 +23,7 @@ export async function ensurePaymentTables(conn: DatabaseConnection): Promise<Sql
       'livemode INTEGER NOT NULL, currency VARCHAR(8) NOT NULL, amount_total BIGINT NOT NULL, refunded_amount BIGINT NOT NULL, ' +
       'items_json TEXT NOT NULL, metadata_json TEXT NOT NULL, user_id VARCHAR(64), customer_email VARCHAR(254), ' +
       'provider_session_id VARCHAR(255) UNIQUE, provider_payment_intent VARCHAR(255), provider_subscription_id VARCHAR(255), provider_customer_id VARCHAR(255), ' +
-      'subscription_status VARCHAR(32), subscription_event_at BIGINT, created_at VARCHAR(40) NOT NULL, updated_at VARCHAR(40) NOT NULL, paid_at VARCHAR(40))' +
+      'subscription_status VARCHAR(32), subscription_event_at BIGINT, cancel_at_period_end INTEGER, created_at VARCHAR(40) NOT NULL, updated_at VARCHAR(40) NOT NULL, paid_at VARCHAR(40))' +
       options
   );
   // One row per charge: a one-time order has one, a subscription one per paid invoice.

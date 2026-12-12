@@ -59,6 +59,8 @@ ctx.hooks.on('payment_succeeded', async ({ orderId, reference, userId }) => {
 | `subscription_updated`, `subscription_canceled` | `{ orderId, reference, userId, status, cancelAtPeriodEnd }` |
 | `subscription_payment_failed` | `{ orderId, reference, userId }` |
 
+A cancelled subscription keeps `status: "active"` until the paid period ends. The order then has `cancelAtPeriodEnd: true`, so check that rather than the status to tell "cancelling" from "running".
+
 Each hook goes only to the plugin that created the order.
 
 ## Refunds

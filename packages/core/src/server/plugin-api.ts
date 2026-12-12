@@ -99,6 +99,8 @@ export interface MayoOrder {
   metadata: Record<string, string>;
   userId: string | null;
   subscriptionStatus: string | null;
+  /** Cancelled, but still running until the paid period ends. */
+  cancelAtPeriodEnd: boolean;
   createdAt: string;
   paidAt: string | null;
 }

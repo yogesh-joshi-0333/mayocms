@@ -54,6 +54,7 @@ describe('payments (Stripe)', () => {
   let sessionCounter = 0;
   let slowMs = 0;
   const invoiceLookups: string[] = [];
+  const cancelKeys: string[] = [];
   const prev = { site: process.env.MAYO_SITE_DIR, db: process.env.DATABASE_PATH, wh: process.env.STRIPE_WEBHOOK_SECRET, url: process.env.SITE_URL };
 
   const provider: PaymentProvider = {
@@ -69,7 +70,9 @@ describe('payments (Stripe)', () => {
       refunds.push({ paymentIntent: req.paymentIntent, amount: req.amount });
       return { id: `re_${refunds.length}` };
     },
-    async cancelSubscription() {},
+    async cancelSubscription(req) {
+      cancelKeys.push(req.idempotencyKey);
+    },
     async invoicePaymentIntent(invoiceId) {
       invoiceLookups.push(invoiceId);
       return 'pi_looked_up';
@@ -314,6 +317,21 @@ describe('payments (Stripe)', () => {
     await webhook(event('invoice.paid', { subscription: 'sub_123', billing_reason: 'subscription_create', amount_paid: 900, currency: 'usd' }));
     await webhook(event('invoice.paid', { parent: { subscription_details: { subscription: 'sub_123' } }, billing_reason: 'subscription_cycle', amount_paid: 900, currency: 'usd' }));
     await webhook(event('invoice.payment_failed', { subscription: 'sub_123' }));
+    // Cancelling ends it at the period end: the status stays active, so the order has to say it is ending.
+    const cancel = await send('admin', 'POST', `/api/v1/payments/orders/${r.json.orderId}/cancel-subscription`, {});
+    expect(cancel.status).toBe(200);
+    expect(await order(r.json.orderId!)).toMatchObject({ subscriptionStatus: 'active', cancelAtPeriodEnd: true });
+    // Resumed in Stripe, then cancelled there with only a date set (flexible billing).
+    await webhook(event('customer.subscription.updated', { id: 'sub_123', status: 'active', cancel_at_period_end: false, cancel_at: null }));
+    expect(await order(r.json.orderId!)).toMatchObject({ cancelAtPeriodEnd: false });
+    await webhook(event('customer.subscription.updated', { id: 'sub_123', status: 'active', cancel_at_period_end: false, cancel_at: 1799753963, items: { data: [{ current_period_end: 1799753963 }] } }));
+    expect(await order(r.json.orderId!)).toMatchObject({ cancelAtPeriodEnd: true });
+    // A date many periods away is not "ending": the admin must still be able to cancel.
+    await webhook(event('customer.subscription.updated', { id: 'sub_123', status: 'active', cancel_at_period_end: false, cancel_at: 1830000000, items: { data: [{ current_period_end: 1799753963 }] } }));
+    expect(await order(r.json.orderId!)).toMatchObject({ cancelAtPeriodEnd: false });
+    // Cancelling again must reach Stripe: a reused idempotency key only replays the first answer.
+    await send('admin', 'POST', `/api/v1/payments/orders/${r.json.orderId}/cancel-subscription`, {});
+    expect(new Set(cancelKeys.slice(-2)).size).toBe(2);
     await webhook(event('customer.subscription.deleted', { id: 'sub_123', status: 'canceled' }));
     expect(await order(r.json.orderId!)).toMatchObject({ subscriptionStatus: 'canceled' });
     const hooks = ((await pluginLog('admin', 'shop')) as Array<[string, { orderId: string }]>).filter((e) => e[1].orderId === r.json.orderId).map((e) => e[0]);

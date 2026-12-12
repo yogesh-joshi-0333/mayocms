@@ -21,6 +21,7 @@ interface Order {
   refundedAmount: number;
   customerEmail: string | null;
   subscriptionStatus: string | null;
+  cancelAtPeriodEnd: boolean;
   createdAt: string;
 }
 
@@ -207,7 +208,7 @@ export function PaymentsView({ settings }: { settings: SiteBrandingSettings }) {
                     </td>
                     <td className="py-2 pr-4">
                       {o.status.replace('_', ' ')}
-                      {o.kind === 'subscription' && <span className="block text-xs text-slate-400">subscription {o.subscriptionStatus ?? ''}</span>}
+                      {o.kind === 'subscription' && <span className="block text-xs text-slate-400">subscription {o.subscriptionStatus ?? ''}{o.cancelAtPeriodEnd && ', cancels at period end'}</span>}
                       {!o.livemode && <span className="block text-xs text-slate-400">test</span>}
                     </td>
                     <td className="py-2 text-right whitespace-nowrap space-x-2">
@@ -216,7 +217,7 @@ export function PaymentsView({ settings }: { settings: SiteBrandingSettings }) {
                           Refund
                         </button>
                       )}
-                      {o.kind === 'subscription' && o.subscriptionStatus && o.subscriptionStatus !== 'canceled' && (
+                      {o.kind === 'subscription' && o.subscriptionStatus && o.subscriptionStatus !== 'canceled' && !o.cancelAtPeriodEnd && (
                         <button type="button" disabled={busy !== null} onClick={() => void cancel(o)} className="px-2.5 py-1 rounded text-xs font-semibold disabled:opacity-50" style={brandStyle(settings.adminColor)}>
                           Cancel subscription
                         </button>

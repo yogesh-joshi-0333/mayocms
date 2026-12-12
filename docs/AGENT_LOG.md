@@ -1592,3 +1592,8 @@ CI on `main` (run 47550104290) failed: 9 tests in 4 files on every OS and MySQL/
 - **Security review** found 17 defects in the first version (lost events, lost hooks, no subscription refunds, plugin killed during slow Stripe calls, email disclosure through checkout userId, and more); all were fixed and have tests.
 - **Also fixed for all plugins:** slow host calls (mail, http.fetch, payments) no longer count against the 1 s plugin time limit; a plugin role can only hold capabilities its plugin actually created.
 - **Not done:** a real Stripe test-mode purchase (needs the owner's test keys), marketplace licence keys (P2-3).
+
+## 2026-12-12 — Stripe checked against a real sandbox (branch `fix/ci-plugin-platform`)
+- **Verified on a real Stripe test sandbox** (API `2026-11-18.endive`): one-time payment with 3D Secure, partial and full refund, over-refund refused, subscription checkout, subscription refund and cancel. Events were fetched from Stripe and delivered to the local webhook signed with a local secret, including `invoice.paid` arriving before `checkout.session.completed` and repeated deliveries.
+- **Fixed, found by that run:** a subscription cancelled at period end stays `active` in Stripe and Mayo did not record that it was ending. Orders now have `cancelAtPeriodEnd` (the flag, or a `cancel_at` inside the current period), the admin shows it and hides the cancel button. Each cancel request now uses its own idempotency key, so cancelling again after a resume reaches Stripe.
+- **Not tested against real Stripe:** delivery by Stripe to a public webhook URL (needs a public HTTPS site), a subscription renewal (needs a test clock), live mode.
