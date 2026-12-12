@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
 import { eq } from 'drizzle-orm';
-import { getDatabase } from '../db/client.js';
+import { getDatabase, schemaFor } from '../db/client.js';
 import { execGet, execRun } from '../db/async-adapter.js';
 import { plugins, siteSettings } from '../db/schema.js';
 import { requireAuth, requirePermission } from '../middleware/auth.js';
@@ -240,15 +240,15 @@ export function pluginsRouter(): Router {
     const { db } = getDatabase(getDbPath());
     const discovered = await syncPluginsWithDatabase(db, getBaseDir());
     const conn = getDatabase(getDbPath());
-    const owned = new Map(await Promise.all(discovered.map(async (p) => [p.manifest.slug, await ownedPluginModels(conn, p.manifest.slug)] as const)));
-    const ownedContent = new Map(
-      await Promise.all(
-        discovered.map(async (p) => {
-          const c = await ownedPluginContent(db, p.manifest.slug);
-          return [p.manifest.slug, [...c.postTypes.map((t) => `post type ${t} (with its posts)`), ...c.taxonomies.map((t) => `taxonomy ${t} (with its terms)`)]] as const;
-        })
-      )
-    );
+    // One at a time: the first model lookup creates the model tables and seeds their permissions,
+    // and concurrent first calls collide on PostgreSQL (unique violation).
+    const owned = new Map<string, string[]>();
+    const ownedContent = new Map<string, string[]>();
+    for (const p of discovered) {
+      owned.set(p.manifest.slug, await ownedPluginModels(conn, p.manifest.slug));
+      const c = await ownedPluginContent(db, p.manifest.slug);
+      ownedContent.set(p.manifest.slug, [...c.postTypes.map((t) => `post type ${t} (with its posts)`), ...c.taxonomies.map((t) => `taxonomy ${t} (with its terms)`)]);
+    }
     const items = discovered.map((p) => ({
       slug: p.manifest.slug,
       name: p.manifest.name,
@@ -434,6 +434,7 @@ export function pluginsRouter(): Router {
     const nowIso = new Date().toISOString();
     for (const item of validated) {
       const optionKey = `plugin_${slug}_${item.key}`;
+      const { siteSettings } = schemaFor(db); // dialect tables: PostgreSQL stores is_public as a real boolean
       await execRun(
         db
           .insert(siteSettings)
@@ -561,6 +562,7 @@ export function pluginsRouter(): Router {
           );
           // Lifecycle: the plugin's activate({ version, previousVersion }) export, e.g. to upgrade its data.
           const versionKey = `plugin_version:${slug}`;
+          const { siteSettings } = schemaFor(db);
           const previousVersion = (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, versionKey))))?.value ?? null;
           await pluginEngine.filters.apply(lifecycleFilterName(slug, 'activate'), null, { version: target.manifest.version, previousVersion }).catch(() => null);
           const nowIso = new Date().toISOString();
@@ -613,7 +615,7 @@ export function pluginsRouter(): Router {
         await deactivatePluginRuntime(slug, (prefix) => {
           mountedPluginRouters.delete(prefix);
         });
-        await execRun(db.delete(siteSettings).where(eq(siteSettings.key, `plugin_version:${slug}`)));
+        await execRun(db.delete(schemaFor(db).siteSettings).where(eq(schemaFor(db).siteSettings.key, `plugin_version:${slug}`)));
         // ?deleteData=true also drops the plugin's own tables (a backup is taken first); by default
         // they are kept, so reinstalling the plugin finds its records again.
         const deletedModels = req.query.deleteData === 'true' ? await deletePluginModels(getDatabase(getDbPath()), slug) : [];

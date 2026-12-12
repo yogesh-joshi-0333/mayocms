@@ -318,9 +318,12 @@ describe('Phase 11: Strict Security & Anti-Hacking Verification Suite', () => {
       headers: { 'Content-Type': 'application/json', Cookie: superAdminCookie },
       body: JSON.stringify({ grantedPermissions: ['hooks:wp_head'] }),
     });
-    expect(t3.status).toBe(200);
-    // Proves every single attempt (DB read, .env read, child_process spawn) threw ERR_ACCESS_DENIED
-    expect(await pluginEngine.filters.apply('wp_head', 'check')).toContain('|all-blocked');
+    // The sandbox now stops require.constructor('return process')() itself (code generation from
+    // strings is disabled), so the plugin never even reaches the permission model: activation fails
+    // and nothing it tried (DB read, .env read, child_process) ran or registered a filter.
+    expect(t3.status).toBe(500);
+    expect(JSON.stringify(await t3.json())).toMatch(/Code generation from strings disallowed|ERR_ACCESS_DENIED/);
+    expect(await pluginEngine.filters.apply('wp_head', 'check')).not.toContain('|all-blocked');
     await fetch(`${baseUrl}/api/v1/plugins/escape-try/toggle`, {
       method: 'POST',
       headers: { Cookie: superAdminCookie },
@@ -468,7 +471,8 @@ describe('Phase 11: Strict Security & Anti-Hacking Verification Suite', () => {
       });
       expect(toggleRes.status).toBe(500);
       const body = (await toggleRes.json()) as { error?: { message?: string } };
-      expect(body.error?.message ?? '').toContain('ERR_ACCESS_DENIED');
+      // Blocked either by the sandbox (no code generation from strings) or by the permission model.
+      expect(body.error?.message ?? '').toMatch(/ERR_ACCESS_DENIED|Code generation from strings disallowed/);
     }
   );
 

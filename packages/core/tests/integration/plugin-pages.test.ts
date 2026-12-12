@@ -77,7 +77,7 @@ describe('plugin public pages', () => {
 
   it('needs site:pages, refuses reserved paths and paths another plugin uses', async () => {
     expect((await installPlugin('np', ['rest:register'], SHOP)).status).toBe(201);
-    expect(await (await activate('np', ['rest:register'])).text()).toContain('lacks permission "site:pages"');
+    expect(JSON.stringify(await (await activate('np', ['rest:register'])).json())).toContain('lacks permission \\"site:pages\\"');
     expect((await installPlugin('rs', ['site:pages'], one('/admin/x'))).status).toBe(201);
     expect(await (await activate('rs', ['site:pages'])).text()).toContain('reserved by Mayo');
     expect((await installPlugin('shop', ['site:pages'], SHOP)).status).toBe(201);

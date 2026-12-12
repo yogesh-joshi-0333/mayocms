@@ -15,9 +15,8 @@
 import { eq, inArray } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import type { MayoDB } from '../../db/client.js';
+import { schemaFor, type MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
-import { customPostTypes, siteSettings, taxonomies } from '../../db/schema.js';
 import { addCustomField, deletePostType, getPostTypeBySlug, registerPostType, updatePostType, type FieldType } from '../schema/schema-service.js';
 
 const Slug = z.string().regex(/^[a-z][a-z0-9_-]{1,31}$/, 'Use 2-32 lowercase letters, numbers, - or _.');
@@ -91,6 +90,7 @@ export class PluginContentError extends Error {
 const ownershipKey = (plugin: string) => `plugin_content:${plugin}`;
 
 export async function ownedPluginContent(db: MayoDB, plugin: string): Promise<Owned> {
+  const { customPostTypes, siteSettings, taxonomies } = schemaFor(db);
   const row = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, ownershipKey(plugin))));
   try {
     const v = JSON.parse(row?.value ?? '{}') as Partial<Owned>;
@@ -101,6 +101,7 @@ export async function ownedPluginContent(db: MayoDB, plugin: string): Promise<Ow
 }
 
 async function saveOwned(db: MayoDB, plugin: string, owned: Owned): Promise<void> {
+  const { customPostTypes, siteSettings, taxonomies } = schemaFor(db);
   const key = ownershipKey(plugin);
   if (owned.postTypes.length === 0 && owned.taxonomies.length === 0) {
     await execRun(db.delete(siteSettings).where(eq(siteSettings.key, key)));
@@ -118,6 +119,7 @@ async function saveOwned(db: MayoDB, plugin: string, owned: Owned): Promise<void
  * labels of ones it owns. Checks every slug first, so a conflict changes nothing.
  */
 export async function syncPluginContent(db: MayoDB, plugin: string, content: PluginContent | undefined): Promise<{ created: string[] }> {
+  const { customPostTypes, taxonomies } = schemaFor(db);
   const wanted = content ?? { postTypes: [], taxonomies: [] };
   const owned = await ownedPluginContent(db, plugin);
   const conflicts: string[] = [];
@@ -185,6 +187,7 @@ export async function syncPluginContent(db: MayoDB, plugin: string, content: Plu
 
 /** For "delete the plugin and its data": its post types (with their posts) and taxonomies (with terms). */
 export async function deletePluginContent(db: MayoDB, plugin: string): Promise<string[]> {
+  const { customPostTypes, siteSettings, taxonomies } = schemaFor(db);
   const owned = await ownedPluginContent(db, plugin);
   const deleted: string[] = [];
   for (const slug of owned.postTypes) {
@@ -205,6 +208,7 @@ export async function deletePluginContent(db: MayoDB, plugin: string): Promise<s
 
 /** The plugin that owns this post type, or null (admin-made types and post/page). */
 export async function postTypeOwner(db: MayoDB, slug: string): Promise<string | null> {
+  const { customPostTypes, siteSettings, taxonomies } = schemaFor(db);
   const rows = await execAll(db.select().from(siteSettings));
   for (const row of rows) {
     if (!row.key.startsWith('plugin_content:')) continue;

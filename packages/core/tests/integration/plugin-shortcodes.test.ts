@@ -67,7 +67,7 @@ describe('plugin shortcodes', () => {
 
   it('needs the shortcodes permission and a free name', async () => {
     expect((await install('nope', ['rest:register'])).status).toBe(201);
-    expect(await (await activate('nope', ['rest:register'])).text()).toContain('lacks permission "shortcodes"');
+    expect(JSON.stringify(await (await activate('nope', ['rest:register'])).json())).toContain('lacks permission \\"shortcodes\\"');
     expect((await install('prices', ['shortcodes'])).status).toBe(201);
     expect((await activate('prices', ['shortcodes'])).status).toBe(200);
     expect((await install('prices2', ['shortcodes'])).status).toBe(201);
