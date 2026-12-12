@@ -29,7 +29,7 @@ Core actions fire after the change succeeded, except `before_delete_post`.
 |---|---|
 | `save_post` | `{ postId, postTypeSlug, title, status, isNew }` |
 | `save_post_<type>` | The same, for one post type, such as `save_post_course`. Not fired for a type with `-` in its slug |
-| `transition_post_status` | `{ postId, oldStatus, newStatus }`. `oldStatus` is `null` for a new post. `postTypeSlug` is included only when a scheduled post is published |
+| `transition_post_status` | `{ postId, postTypeSlug, oldStatus, newStatus }`. `oldStatus` is `null` for a new post |
 | `before_delete_post` | `{ postId, postTypeSlug }`. The delete waits for you |
 | `deleted_post` | `{ postId, postTypeSlug }` |
 | `created_term`, `delete_term` | `{ termId, taxonomy, slug }`; `created_term` adds `name, parentId` |
@@ -100,6 +100,7 @@ To add something to the page head or footer, prefer [page slots](/docs/plugins/p
 
 The value is the post's **list of editor blocks** in the default theme, Astro themes and `/api/v1/content`, and an **HTML string** in the WordPress API (`/wp-json`). Handle both:
 
+{/* example:the_content */}
 ```js
 ctx.filters.on('the_content', (value) => {
   if (typeof value === 'string') return value + '<p>Thanks for reading!</p>';

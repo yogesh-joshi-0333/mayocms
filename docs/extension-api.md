@@ -44,8 +44,8 @@ my-plugin/
 | `posts:read` | `ctx.posts.list/get` for published content |
 | `posts:read:all` | Same, including drafts/private |
 | `posts:write` | `ctx.posts.create` |
-| `terms:read`, `terms:write` | Taxonomy terms |
-| `users:read` | Read users (no password data) |
+| `terms:read`, `terms:write` | Reserved: accepted, but no `ctx` member uses them yet |
+| `users:read` | Reserved: accepted, but no `ctx` member uses it yet |
 | `options:own` | `ctx.options.get/set` in the plugin's own namespace |
 | `options:read:<key>` | `ctx.options.readCore(key)` for one core setting |
 | `storage` | `ctx.storage.get/set` key-value store |
@@ -71,8 +71,6 @@ Third-party plugins run in a **separate Node process** started with `--permissio
 module.exports = {
   register(ctx) {
     ctx.hooks.on('save_post', async (payload) => { /* action */ });
-    ctx.filters.on('the_content', async (html) => html + '<p>Thanks for reading</p>');
-
     const router = ctx.createRouter();
     router.get('/hello', (req, res) => res.json({ hello: 'world' }));
     ctx.mountApiRouter('/', router); // served at /api/v1/<slug>/hello
@@ -104,6 +102,8 @@ module.exports = {
 | `users.setRole(userId, role)` | Promise | `users:roles:own` (§1.12) |
 | `auth.can(user, capability)` | boolean | — |
 | `routes.action(name, fn)` | — | `routes:action` |
+
+`options.set` stores text (pass strings). `storage.set` stores JSON, and `storage.get` returns that JSON as text: read it with `JSON.parse(await ctx.storage.get(key) ?? 'null')`.
 
 **Route protection.** Every route is public unless it says otherwise. The third argument sets who may call it, and Mayo checks this before any plugin code runs:
 
@@ -173,9 +173,19 @@ Core actions fire after the change succeeded and never delay or break the reques
 | Filter | Value | Notes |
 |---|---|---|
 | `the_title` | string | Tags are stripped from the result |
-| `the_content` | HTML string | Result is sanitised (allowlist) |
+| `the_content` | editor blocks (array) on the public site and `/api/v1/content`; HTML string in `/wp-json` | A returned string is sanitised (allowlist) |
 | `the_excerpt` | string | |
 | `wp_head`, `wp_footer` | HTML string | Result is sanitised: `wp_head` keeps only `<meta name/property content>` tags; `wp_footer` uses the content allowlist (no scripts, no event handlers) |
+
+<!-- example:the_content -->
+```js
+ctx.filters.on('the_content', (value) => {
+  if (typeof value === 'string') return value + '<p>Thanks for reading!</p>';
+  return [...value, { type: 'paragraph', content: [{ type: 'text', text: 'Thanks for reading!' }] }];
+});
+```
+
+Return the same kind of value you received. A string returned for blocks replaces the whole post body, without its images and layout. HTML template themes do not run `the_title`, `the_content` or `the_excerpt`. To add HTML after a post, use the `post:after-content` slot with `ctx.site.render` (permission `site:render`).
 
 
 **More filters (wave 1):** `wp_nav_menu_items` (value: the menu links `[{ label, href, children? }]`, context `{ location }`; the result is checked: safe hrefs, labels max 100, one submenu level, max 50 links; every theme type) and `comment_text` (value: an approved comment's text, context `{ commentId, postId }`; plain text out, tags are removed).
@@ -386,9 +396,9 @@ module.exports = {
 "assets": { "styles": ["assets/shop.css"] }
 ```
 
-- Files in the plugin's `assets/` folder are served at `/plugin-assets/<slug>/<path>` **while the plugin is active**: `.css`, images (`.png .jpg .jpeg .gif .webp .avif .svg .ico`) and fonts (`.woff .woff2`), max 5 MB each. Use them in your HTML (`<img src="/plugin-assets/shop/cart.png">`).
+- Files in the plugin's `assets/` folder are served at `/plugin-assets/<slug>/<path>` **while the plugin is active**: `.css`, images (`.png .jpg .jpeg .gif .webp .avif .svg .ico`) and fonts (`.woff .woff2`), max 5 MB each. Use images and fonts from your stylesheet (`url('/plugin-assets/shop/cart.png')`): the HTML sanitiser removes `<img>` from plugin output.
 - `styles` (max 5, inside `assets/`) are linked in the `<head>` of every public page on every theme type, and listed on the approval screen.
-- **No JavaScript.** Scripts served from the site's own address would run with the powers of any signed-in admin who visits the site, which the sandbox exists to prevent. Interactive features use forms and your plugin's REST routes. Responses carry `X-Content-Type-Options: nosniff` and a `sandbox` CSP, so a file opened directly (an SVG with a script, say) cannot run anything. The site CSP is unchanged.
+- **No JavaScript.** Scripts served from the site's own address would run with the powers of any signed-in admin who visits the site, which the sandbox exists to prevent. Plugin HTML cannot contain scripts, forms, inputs or buttons either; for visitor input, add a Form block (the built-in form builder) to a post or page. Responses carry `X-Content-Type-Options: nosniff` and a `sandbox` CSP, so a file opened directly (an SVG with a script, say) cannot run anything. The site CSP is unchanged.
 
 ### 1.17 Post types, fields and taxonomies (`content`, permission `content:types`)
 

@@ -1611,3 +1611,8 @@ CI on `main` (run 47550104290) failed: 9 tests in 4 files on every OS and MySQL/
 - **Verified:** docs build; `scripts/site-links.mjs` (0 broken); `scripts/site-check.mjs` (axe clean, no overflow, light/dark, desktop/mobile).
 - **Published 2026-12-12** to mayo.devyogesh.com over key-based SSH (key "claude-desktop-mayo" added in hPanel; previous site backed up on the host in `~/backups/mayo-site-2026-12-12.tar.gz`).
 - **Found while writing docs, not fixed (code and `docs/extension-api.md` disagree):** (1) `the_content` receives editor blocks (array) on the public site and `/api/v1`, a string only in `/wp-json`; the documented string example would corrupt content. (2) `transition_post_status` has `postTypeSlug` only for scheduled publishing. (3) Plugin HTML strips `form`, `input`, `button`, `img`, `div`, but §1.16 says to use them. (4) `terms:read`, `terms:write`, `users:read` are grantable permissions with no `ctx` members.
+
+## 2026-12-12 — Plugin docs mismatches fixed (branch `fix/plugin-docs-mismatches`, on top of PR #60)
+- **Code:** `transition_post_status` now always carries `postTypeSlug` (it was missing for REST and AI-tool changes).
+- **Docs/types:** `the_content` is documented as blocks (site, `/api/v1`) or HTML (`/wp-json`), with an example that `tests/integration/plugin-docs-contract.test.ts` runs; plugin HTML cannot hold images or forms; `terms:*` and `users:read` are marked reserved (also on the approval screen); `options`/`storage` value types explained.
+- **Open product decision:** plugin public pages cannot show images, forms or buttons (sanitiser). A shop plugin needs a theme for its Buy button. Allowing a safe subset is the owner's call.

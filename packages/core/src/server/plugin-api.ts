@@ -15,7 +15,7 @@ export interface MayoActionPayloads {
   init: { version: string };
   rest_api_init: { namespaces: string[] };
   save_post: { postId: string; postTypeSlug: string; title: string; status: string; isNew: boolean };
-  transition_post_status: { postId: string; postTypeSlug: string; oldStatus: string; newStatus: string };
+  transition_post_status: { postId: string; postTypeSlug: string; oldStatus: string | null; newStatus: string };
   deleted_post: { postId: string; postTypeSlug: string };
   user_register: { userId: string; username: string; email: string; roleId: string };
   wp_login: { userId: string; username: string; ipAddress: string };
@@ -34,6 +34,7 @@ export type MayoPermission =
   | 'posts:read'
   | 'posts:read:all'
   | 'posts:write'
+  /** Reserved: `terms:*` and `users:read` can be requested, but no `ctx` member uses them yet. */
   | 'terms:read'
   | 'terms:write'
   | 'users:read'
@@ -323,7 +324,12 @@ export interface MayoPluginContext {
   };
   filters: {
     /** Needs `hooks:<name>`. Return the (possibly changed) value; HTML results are sanitised. Lower priority runs first. */
-    on(name: MayoFilterName, handler: (value: string, context?: unknown) => string | Promise<string>, opts?: MayoHookOptions): void;
+    on(name: Exclude<MayoFilterName, 'the_content'>, handler: (value: string, context?: unknown) => string | Promise<string>, opts?: MayoHookOptions): void;
+    /**
+     * Needs `hooks:the_content`. The value is the editor blocks (an array) on the public site and in
+     * `/api/v1/content`, and an HTML string in `/wp-json`. Return the same kind you received.
+     */
+    on(name: 'the_content', handler: (value: string | unknown[], context?: unknown) => string | unknown[] | Promise<string | unknown[]>, opts?: MayoHookOptions): void;
     /** Another plugin's filter (`<plugin-slug>/<name>`); needs `hooks:<plugin-slug>/<name>`. */
     on(name: `${string}/${string}`, handler: (value: unknown, context?: unknown) => unknown, opts?: MayoHookOptions): void;
     /** Remove one of your own handlers. */
