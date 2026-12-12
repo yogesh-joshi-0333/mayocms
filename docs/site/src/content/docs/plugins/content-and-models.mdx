@@ -1,0 +1,77 @@
+---
+title: Post types and models
+description: Add post types, taxonomies and database tables from a plugin.
+---
+
+Use a **post type** for content people write in the editor. Use a **model** for structured data, such as orders or tickets.
+
+## Post types and taxonomies
+
+Needs `content:types`.
+
+```json title="plugin.json"
+"permissions": ["content:types"],
+"content": {
+  "postTypes": [
+    { "slug": "course", "singular": "Course", "plural": "Courses", "icon": "book-open",
+      "fields": [{ "key": "level", "label": "Level", "type": "select", "options": ["Beginner", "Advanced"] }] }
+  ],
+  "taxonomies": [{ "slug": "course_topic", "name": "Topics", "hierarchical": true }]
+}
+```
+
+Mayo creates them on activation. The type then works like any other: it has an editor in the admin, public `/course/<slug>` pages and a `/course` archive, and it is in the REST and WordPress APIs.
+
+- Field types: `text`, `textarea`, `number`, `boolean`, `date`, `image`, `select`, `multiselect`, `media`, `json`.
+- At most 10 post types, 10 taxonomies and 50 fields per type.
+- `hasArchive` and `supports` (`editor`, `thumbnail`, `excerpt`) are on by default.
+- A plugin cannot take over an existing type or taxonomy, and names such as `post`, `page` and `category` are refused.
+- Updates add new types, taxonomies and fields. Nothing is removed automatically.
+- Admins cannot change or delete a plugin's type in **Post Types & Fields**.
+
+To react when one is saved, listen to `save_post_course`.
+
+## Plugin models
+
+Needs `models:own`. A model is a real database table, in the [Model Builder](/docs/develop/models/) format.
+
+```json title="plugin.json"
+"permissions": ["rest:register", "models:own"],
+"models": [
+  { "slug": "customer", "label": "Customers",
+    "fields": [{ "name": "name", "label": "Name", "type": "text", "required": true }] },
+  { "slug": "ticket", "label": "Tickets", "fields": [
+    { "name": "subject", "label": "Subject", "type": "text", "required": true },
+    { "name": "priority", "label": "Priority", "type": "select", "options": ["low", "high"] },
+    { "name": "customer", "label": "Customer", "type": "belongsTo", "target": "customer" }
+  ] }
+]
+```
+
+Use the short name in your code:
+
+```js
+await ctx.models.create('ticket', { subject: 'Hi', priority: 'high' });
+const { items, total } = await ctx.models.list('ticket', {
+  where: { priority: 'high' },
+  sort: '-created_at',
+  limit: 20,
+});
+await ctx.models.update('ticket', items[0].id, { priority: 'low' });
+await ctx.models.delete('ticket', items[0].id);
+```
+
+`where` takes `{ field: value }`, or `{ 'field.op': value }` with `eq`, `ne`, `gt`, `gte`, `lt`, `lte` or `like`.
+
+- At most 20 models. Relations can point only to your own models.
+- The full name is the plugin slug and model name, such as `help_desk_ticket`: at most 24 characters.
+- `"publicRead": true` on a model lets anyone read its records through the [REST API](/docs/reference/rest-api/#models). The approval screen says so.
+- The plugin owns the model. Admins cannot change its fields.
+- To give admins screens for it, add a [menu child](/docs/plugins/admin-pages/#menu-items) with `"model": "ticket"`.
+
+## Updates and removal
+
+- New models and fields are created when the new version is activated.
+- Removing or renaming a model or field can delete records, so the admin must confirm. Mayo takes a full backup first.
+- Turning a plugin off keeps everything.
+- Deleting a plugin keeps its records, posts and terms, unless the admin chooses to delete the data too.

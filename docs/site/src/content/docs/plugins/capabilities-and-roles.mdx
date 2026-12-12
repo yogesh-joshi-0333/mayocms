@@ -1,0 +1,64 @@
+---
+title: Capabilities and roles
+description: Add your own permissions and user roles, and check who may do what.
+---
+
+A plugin adds its own permissions (capabilities) and roles in `plugin.json`. Mayo creates them when an admin activates the plugin.
+
+```json title="plugin.json"
+"permissions": ["rest:register", "users:roles:own"],
+"capabilities": [
+  { "name": "manage", "description": "Manage courses", "roles": ["admin", "editor"] },
+  { "name": "learn", "description": "Take courses" }
+],
+"roles": [
+  { "name": "student", "label": "Student", "capabilities": ["lms:learn"] }
+]
+```
+
+For a plugin with the slug `lms`, this creates the permissions `lms:manage` and `lms:learn`, and the role `lms-student`.
+
+## Protect a route or page
+
+Use the permission in a route's `auth`, or as the `capability` of an [admin menu or page](/docs/plugins/admin-pages/):
+
+```js
+router.get('/courses/all', listAll, { auth: 'lms:manage' });
+```
+
+Inside a handler, check with `ctx.auth.can`. Super-admins always pass.
+
+```js
+if (ctx.auth.can(req.user, 'lms:manage')) { /* show more */ }
+```
+
+## Give a user your role
+
+With `users:roles:own`, a plugin moves a user between `subscriber` and its own roles:
+
+```js
+router.post('/enrol', async (req, res) => {
+  await ctx.users.setRole(req.user.id, 'student'); // short name, or 'subscriber'
+  res.json({ ok: true });
+}, { auth: 'user' });
+```
+
+It never changes a user who has any other role, so this fails for an editor or admin.
+
+## Rules
+
+**Capabilities**
+
+- At most 30. Names use lowercase letters, numbers, `-` and `_`.
+- `roles` lists existing roles that get the capability when it is **first created**. After that, **Users → Roles** decides, also across updates.
+- A plugin cannot take over a permission it did not create. Activation fails.
+
+**Roles**
+
+- At most 10.
+- A plugin role can hold only the plugin's own capabilities and what Subscriber already has. Anything else stops activation.
+
+**Removal**
+
+- A capability or role the plugin no longer declares is removed on the next activation.
+- Deleting the plugin removes them all. Users of its roles become subscribers.

@@ -1,77 +1,141 @@
 ---
 title: Hooks and filters
-description: The actions, filters and page slots a Mayo plugin can use.
+description: Run code when something happens, change content, and offer your own hooks.
 ---
 
-Each hook or filter needs the permission `hooks:<name>` in `plugin.json`.
-
-## Actions (hooks)
-
-Run code when something happens:
+A hook (action) runs your code when something happens. A filter changes a value and returns it. Each one needs the permission `hooks:<name>` in `plugin.json`.
 
 ```js
-ctx.hooks.on('transition_post_status', async ({ postId, oldStatus, newStatus }) => {
-  if (newStatus === 'published') { /* … */ }
-});
+ctx.hooks.on('save_post', async ({ postId, isNew }) => { /* … */ });
+ctx.filters.on('the_excerpt', (text) => `${text} (read more)`);
 ```
+
+## Priority
+
+Lower numbers run first. The default is 10; use an integer from -1000 to 1000.
+
+```js
+ctx.hooks.on('save_post', handler, { priority: 20 });
+ctx.hooks.off('save_post', handler); // removes your own handler
+```
+
+## Actions
+
+Core actions fire after the change succeeded, except `before_delete_post`.
+
+### Content
 
 | Hook | Payload |
 |---|---|
-| `init` | `{ version }` |
-| `rest_api_init` | `{ namespaces }` |
 | `save_post` | `{ postId, postTypeSlug, title, status, isNew }` |
-| `transition_post_status` | `{ postId, postTypeSlug, oldStatus, newStatus }` |
+| `save_post_<type>` | The same, for one post type, such as `save_post_course`. Not fired for a type with `-` in its slug |
+| `transition_post_status` | `{ postId, oldStatus, newStatus }`. `oldStatus` is `null` for a new post. `postTypeSlug` is included only when a scheduled post is published |
+| `before_delete_post` | `{ postId, postTypeSlug }`. The delete waits for you |
 | `deleted_post` | `{ postId, postTypeSlug }` |
+| `created_term`, `delete_term` | `{ termId, taxonomy, slug }`; `created_term` adds `name, parentId` |
+| `comment_post` | `{ commentId, postId, status, authorName, userId, parentId, content }` |
+| `transition_comment_status` | `{ commentId, postId, oldStatus, newStatus }` |
+| `delete_comment` | `{ commentId, postId }` |
+| `add_attachment` | `{ mediaId, fileName, mimeType, uploadedBy }` |
+| `delete_attachment` | `{ mediaId }` |
+| `form_submitted` | `{ form, submissionId, fields }`. Includes what visitors typed |
+
+### Users
+
+| Hook | Payload |
+|---|---|
 | `user_register` | `{ userId, username, email, roleId }` |
+| `profile_update` | `{ userId, username, displayName, roleId, status }` |
+| `set_user_role` | `{ userId, oldRole, newRole }` |
+| `delete_user` | `{ userId, roleId }` |
 | `wp_login` | `{ userId, username, ipAddress }` |
 | `wp_logout` | `{ userId }` |
-| `add_attachment` | `{ mediaId, fileName, mimeType, uploadedBy }` |
+| `wp_login_failed` | `{ reason, ip }` |
+| `password_reset` | `{ userId }` |
+
+### System
+
+| Hook | Payload |
+|---|---|
+| `init` | `{ version }`, at server start |
+| `rest_api_init` | `{ namespaces }`, at server start |
+| `plugins_loaded` | `{}`, after active plugins start |
+| `activated_plugin`, `deactivated_plugin` | `{ slug, isBuiltin }` |
 | `switch_theme` | `{ slug, name }` |
-| `pre_get_posts` | `{ path, isSearch }` |
+| `pre_get_posts` | `{ path, isSearch }`. A notification from the default theme; you cannot change the query |
+| `updated_option` | `{ keys }`, never values |
+| `job_failed` | `{ jobId, type, attempts, dead, error }` |
+| `wp_mail_failed` | `{ subject, error }` |
+
+To run code when your own plugin is activated or deactivated, use the [lifecycle exports](/docs/plugins/schedules-and-mail/#activate-and-deactivate).
+
+### Payments
+
+Only the plugin that created the order receives these (see [Payments](/docs/guides/payments/)). They are delivered at least once, so make your handler safe to run twice.
+
+| Hook | Payload |
+|---|---|
+| `payment_succeeded` | `{ orderId, reference, kind, currency, amountTotal, userId, metadata }` |
+| `payment_failed` | `{ orderId, reference, reason, userId }` |
+| `payment_refunded` | `{ orderId, reference, refundedAmount, amountTotal, currency }` |
+| `subscription_renewed` | `{ orderId, reference, userId, amount, currency }` |
+| `subscription_updated`, `subscription_canceled` | `{ orderId, reference, userId, status, cancelAtPeriodEnd }` |
+| `subscription_payment_failed` | `{ orderId, reference, userId }` |
 
 ## Filters
 
-Change a value and return it:
-
-```js
-ctx.filters.on('the_content', async (html) => html + '<p>Thanks for reading!</p>');
-```
-
 | Filter | Value | Notes |
 |---|---|---|
-| `the_title` | text | HTML tags are removed from the result |
-| `the_content` | HTML | The result is sanitised |
-| `the_excerpt` | text | |
-| `wp_head` | HTML | Only `<meta>` tags are kept |
-| `wp_footer` | HTML | Sanitised: no scripts, no event handlers |
+| `the_title` | Text | HTML tags are removed. Default theme and content APIs |
+| `the_excerpt` | Text | Default theme and content APIs |
+| `the_content` | Blocks or HTML | See below. The result is sanitised |
+| `wp_head` | HTML | Only `<meta>` tags are kept. Default theme, and Astro themes that use `<MayoHead />` |
+| `wp_footer` | HTML | Sanitised. Default theme, and Astro themes that use `<MayoFooter />` |
+| `wp_nav_menu_items` | `[{ label, href, children? }]` | Context `{ location }`. One submenu level, at most 50 links |
+| `comment_text` | Text of an approved comment | Context `{ commentId, postId }`. HTML tags are removed |
 
-## Page slots
+To add something to the page head or footer, prefer [page slots](/docs/plugins/pages-and-shortcodes/#page-slots): they also work in HTML template themes.
 
-With the `site:render` permission, a plugin can add HTML to public pages:
+### `the_content`
 
-```js
-ctx.site.render('post:after-content', (context) => `<p>Thanks for reading ${context.post.title}</p>`);
-ctx.site.render('head', () => '<meta name="example-verification" content="abc123">');
-```
-
-| Slot | Where | Allowed output |
-|---|---|---|
-| `head` | End of `<head>` | Only `<meta>` tags with `name` or `property` and `content` |
-| `body:start` | Start of `<body>` | Simple text HTML: `p`, `a`, `strong`, `em`, lists, headings, … |
-| `body:end` | End of `<body>` | Same |
-| `post:after-content` | After a single post or page | Same |
-
-Output is always sanitised on the server: scripts, event handlers, styles, iframes, images and forms are removed. A plugin never receives the post body, and `post:after-content` is not called for a members-only post the visitor cannot read. If a plugin fails or is too slow, the page still renders without its output.
-
-## Route actions
-
-With `routes:action`, a plugin provides actions for [no-code routes](/docs/develop/no-code-routes/):
+The value is the post's **list of editor blocks** in the default theme, Astro themes and `/api/v1/content`, and an **HTML string** in the WordPress API (`/wp-json`). Handle both:
 
 ```js
-ctx.routes.action('hello', async (request) => {
-  // request: { method, path, params, query, body, viewer: { isMember, roleId } }
-  return { html: '<h1>Hello</h1>' }; // or { status: 201, json: {...} } or { redirect: '/thanks' }
+ctx.filters.on('the_content', (value) => {
+  if (typeof value === 'string') return value + '<p>Thanks for reading!</p>';
+  return [...value, { type: 'paragraph', content: [{ type: 'text', text: 'Thanks for reading!' }] }];
 });
 ```
 
-The action never sees cookies, headers or tokens.
+HTML template themes do not run `the_title`, `the_content` or `the_excerpt`.
+
+To only add HTML after a post, `ctx.site.render('post:after-content', fn)` is simpler.
+
+## Your own hooks
+
+A plugin can fire hooks that other plugins listen to. Declare them in `plugin.json`:
+
+```json title="plugin.json"
+"provides": {
+  "actions": ["order_paid"],
+  "filters": [{ "name": "price", "description": "Final product price" }]
+}
+```
+
+Fire them with the full name, `<your-slug>/<name>`:
+
+```js
+await ctx.hooks.emit('mayo-shop/order_paid', { orderId });
+const price = await ctx.filters.apply('mayo-shop/price', 100, { productId });
+```
+
+Another plugin listens with the permission `hooks:mayo-shop/order_paid`:
+
+```js
+ctx.hooks.on('mayo-shop/order_paid', ({ orderId }) => { /* … */ });
+```
+
+- You can only fire hooks you declare, under your own slug.
+- Names use lowercase letters, numbers, `_`, `.` and `-`, at most 64 characters.
+- Listeners run by priority, then in the order they registered. Each has 1 second.
+- Payloads are JSON, at most 64 KB. A plugin can have 32 hook calls in flight.

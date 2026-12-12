@@ -1,0 +1,98 @@
+---
+title: Schedules, email and more
+description: Scheduled tasks, email, admin notices, CLI commands, translations and static files.
+---
+
+## Schedules
+
+With `schedules`, run a task while the plugin is active:
+
+```js
+ctx.schedules.every('digest', '1h', async ({ name, scheduledAt }) => { /* … */ });
+```
+
+- Intervals: `5m`, `15m`, `30m`, `1h`, `6h`, `12h`, `1d`, `1w`.
+- At most 10 per plugin. Names start with a letter and use lowercase letters, numbers, `-` and `_`.
+- Runs never overlap. A restart keeps the timing.
+- With [several servers](/docs/deploy/#run-more-than-one-process), every server runs the schedule, so make the task safe to repeat.
+- Each run has the usual [time limit](/docs/reference/plugin-api/#limits), so do work in small batches.
+
+## Email
+
+With `mail:send`, send plain text to one address. It uses the site's `SMTP_*` settings.
+
+```js
+const { sent, reason } = await ctx.mail.send({ to: 'jane@example.com', subject: 'Your ticket', text: 'We got it.' });
+```
+
+No HTML. The subject is one line of at most 200 characters, the text at most 20,000. The limit is 50 emails per hour per plugin. If a public route sends email, do not let the visitor choose the address or the text.
+
+## Admin notices
+
+With `admin:notices`, show a message at the top of the admin:
+
+```js
+await ctx.admin.notice('setup', { text: 'Add your API key in the settings.', tone: 'warning' });
+await ctx.admin.clearNotice('setup');
+```
+
+- Plain text, at most 300 characters. At most 5 per plugin.
+- `tone`: `info`, `success`, `warning`, `error`.
+- `capability` sets who sees it: `"user"` or a permission. The default is `settings:manage`.
+- Notices are removed when the plugin stops, so set them again in `register`.
+
+## Activate and deactivate
+
+Export these next to `register`:
+
+```js
+module.exports = {
+  register(ctx) { /* … */ },
+  async activate(ctx, { version, previousVersion }) { /* first activation: previousVersion is null */ },
+  async deactivate(ctx) { /* before the plugin is turned off or deleted */ },
+};
+```
+
+`activate` runs when an admin activates the plugin, including after an update. It does not run on a server restart. Errors do not block activation or deactivation.
+
+## CLI commands
+
+With `cli:commands`:
+
+```js
+ctx.cli.command('reindex', ({ args }) => `Done: ${args.join(' ')}`);
+```
+
+```sh
+npm run cli -- plugin:run my-plugin reindex posts
+```
+
+In an installed site, use `npx mayo plugin:run …`. The plugin must be active. The returned text is printed.
+
+## Translations
+
+Put one JSON file per language in a `languages` folder next to your entry file:
+
+```json title="languages/fr.json"
+{ "hello": "Bonjour {name}" }
+```
+
+```js
+ctx.i18n.t('hello', { name: 'Ana' });
+ctx.i18n.locale; // the site language
+```
+
+Mayo tries the site language, then its base language, then `en`, then shows the key. Each file can be at most 256 KB. No permission is needed.
+
+## Static assets
+
+Files in the plugin's `assets/` folder are served at `/plugin-assets/<slug>/<path>` while the plugin is active.
+
+```json title="plugin.json"
+"assets": { "styles": ["assets/shop.css"] }
+```
+
+- `styles` (at most 5) are linked on every public page.
+- Allowed files: `.css`, images (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.svg`, `.ico`) and fonts (`.woff`, `.woff2`), at most 5 MB each.
+- **No JavaScript.** A script served from your site's address would run with the rights of a signed-in admin.
+- Image tags are removed from plugin HTML, so show images through your stylesheet.

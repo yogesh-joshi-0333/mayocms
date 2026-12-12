@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Security in Mayo CMS</title>
+  <meta name="description" content="How Mayo sandboxes plugins, protects sign-in and validates uploads, the limits to know about, and how to report a vulnerability.">
+  <link rel="canonical" href="https://mayo.devyogesh.com/security/">
+  <link rel="icon" href="/img/logo.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#f5b700">
+  <meta property="og:site_name" content="Mayo CMS">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Security in Mayo CMS">
+  <meta property="og:description" content="How Mayo sandboxes plugins, protects sign-in and validates uploads, the limits to know about, and how to report a vulnerability.">
+  <meta property="og:url" content="https://mayo.devyogesh.com/security/">
+  <meta property="og:image" content="https://mayo.devyogesh.com/img/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://mayo.devyogesh.com/img/og.png">
+  <link rel="stylesheet" href="/style.css?v=3a78155b">
+  <script src="/site.js?v=7c2af21f" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <aside class="beta-bar" aria-label="Beta notice"><strong>Beta:</strong> Mayo is in active development and not yet ready for important live sites. <a href="https://github.com/yogesh-joshi-0333/mayocms/issues">Report an issue</a></aside>
+  <header class="nav">
+    <div class="wrap nav-in">
+      <a class="brand" href="/" aria-label="Mayo home"><img src="/img/logo.svg" alt="" width="28" height="28"> Mayo</a>
+      <nav class="nav-wide" aria-label="Main"><a href="/#features">Features</a><a href="/themes/">Themes</a><a href="/#developers">Developers</a><a href="/security/" aria-current="page">Security</a><a href="/docs/">Docs</a><a class="gh" href="https://github.com/yogesh-joshi-0333/mayocms">GitHub</a></nav>
+      <details class="nav-menu">
+        <summary>Menu</summary>
+        <nav aria-label="Main (mobile)"><a href="/#features">Features</a><a href="/themes/">Themes</a><a href="/#developers">Developers</a><a href="/security/" aria-current="page">Security</a><a href="/docs/">Docs</a><a href="https://github.com/yogesh-joshi-0333/mayocms">GitHub</a></nav>
+      </details>
+    </div>
+  </header>
+  <main id="main">
+  <section class="hero compact">
+    <div class="wrap center">
+      <h1>Security</h1>
+      <p class="lead">What Mayo does to protect a site, and where the limits are.</p>
+    </div>
+  </section>
+  <section class="section">
+    <div class="wrap">
+      <h2>Protections</h2>
+      <div class="grid"><article class="card"><h3>Plugin sandbox</h3><p>Third-party plugins run in a separate Node.js process with the permission model and a JavaScript sandbox. They cannot write files, and reach the network only for hosts an administrator approves.</p></article><article class="card"><h3>Permission consent</h3><p>A plugin lists what it needs. An administrator approves it before activation.</p></article><article class="card"><h3>Sign-in</h3><p>Argon2id password hashing, two-factor codes, passkeys, app passwords and rate limits.</p></article><article class="card"><h3>Browser protections</h3><p>A Content Security Policy that blocks inline scripts, frame protection and a same-origin check against cross-site requests.</p></article><article class="card"><h3>Input and uploads</h3><p>Request validation, HTML sanitising and scanning of uploaded themes and plugins.</p></article><article class="card"><h3>Outbound requests</h3><p>Plugin and webhook requests connect only to the address that was checked, which blocks DNS rebinding to private networks.</p></article></div>
+    </div>
+  </section>
+  <section class="section alt">
+    <div class="wrap narrow">
+      <h2>Limits you should know</h2>
+      <ul class="ticks">
+        <li>Mayo is beta software and has not completed an external security audit.</li>
+        <li>The plugin sandbox is defence in depth, not a hard boundary against deliberately malicious code. Install only plugins you trust.</li>
+        <li>A sandboxed plugin with permission to change content can still change it. Approve only what you trust.</li>
+        <li>Astro themes are code that runs inside the main server process. Install only themes you trust.</li>
+        <li>Upload scanning catches known patterns. It is not proof that a package is safe.</li>
+      </ul>
+      <h2 class="spaced">Report a vulnerability</h2>
+      <p>Please report privately, as described in the <a href="https://github.com/yogesh-joshi-0333/mayocms/blob/main/SECURITY.md">security policy</a>. Do not open a public issue.</p>
+    </div>
+  </section></main>
+  <footer class="foot">
+    <div class="wrap foot-grid">
+      <div>
+        <p class="brand"><img src="/img/logo.svg" alt="" width="24" height="24"> Mayo</p>
+        <p>An open-source CMS in modern JavaScript. MIT licensed. Premium themes are licensed separately.</p>
+      </div>
+      <nav aria-label="Product"><h2>Product</h2><a href="/#features">Features</a><a href="/themes/">Themes and plugins</a><a href="/security/">Security</a><a href="https://github.com/yogesh-joshi-0333/mayocms/blob/main/CHANGELOG.md">Changelog</a></nav>
+      <nav aria-label="Documentation"><h2>Documentation</h2><a href="/docs/getting-started/">Getting started</a><a href="/docs/themes/">Build a theme</a><a href="/docs/plugins/">Build a plugin</a><a href="/docs/reference/rest-api/">REST API</a></nav>
+      <nav aria-label="Community"><h2>Community</h2><a href="https://github.com/yogesh-joshi-0333/mayocms">Source code</a><a href="https://github.com/yogesh-joshi-0333/mayocms/issues">Issues</a><a href="https://github.com/yogesh-joshi-0333/mayocms/blob/main/CONTRIBUTING.md">Contributing</a><a href="https://github.com/yogesh-joshi-0333/mayocms/blob/main/SECURITY.md">Report a vulnerability</a></nav>
+    </div>
+    <p class="wrap foot-note">© 2026 Mayo. WordPress is a trademark of the WordPress Foundation. Mayo is not affiliated with or endorsed by it.</p>
+  </footer>
+</body>
+</html>

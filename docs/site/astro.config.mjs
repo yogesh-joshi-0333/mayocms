@@ -17,6 +17,11 @@ export default defineConfig({
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/yogesh-joshi-0333/mayocms' }],
       editLink: { baseUrl: 'https://github.com/yogesh-joshi-0333/mayocms/edit/main/docs/site/' },
       customCss: ['./src/styles/custom.css'],
+      // Image shown when a docs page is shared (the file is part of the homepage).
+      head: [
+        { tag: 'meta', attrs: { property: 'og:image', content: 'https://mayo.devyogesh.com/img/og.png' } },
+        { tag: 'meta', attrs: { name: 'twitter:image', content: 'https://mayo.devyogesh.com/img/og.png' } },
+      ],
       sidebar: [
         {
           label: 'Start here',
@@ -34,6 +39,8 @@ export default defineConfig({
             { label: 'Users and roles', slug: 'basics/users-and-roles' },
             { label: 'Import from WordPress', slug: 'guides/wordpress-import' },
             { label: 'Backups', slug: 'guides/backups' },
+            { label: 'Payments', slug: 'guides/payments' },
+            { label: 'Security', slug: 'basics/security' },
           ],
         },
         {
@@ -42,6 +49,7 @@ export default defineConfig({
             { label: 'Themes overview', slug: 'themes' },
             { label: 'HTML template themes', slug: 'themes/html-templates' },
             { label: 'Astro themes', slug: 'themes/astro' },
+            { label: 'Visual editor', slug: 'themes/visual-editor' },
             { label: 'Theme data API', slug: 'themes/data-api' },
           ],
         },
@@ -51,6 +59,11 @@ export default defineConfig({
             { label: 'Plugins overview', slug: 'plugins' },
             { label: 'Build a plugin', slug: 'plugins/build' },
             { label: 'Hooks and filters', slug: 'plugins/hooks-and-filters' },
+            { label: 'Capabilities and roles', slug: 'plugins/capabilities-and-roles' },
+            { label: 'Admin pages and settings', slug: 'plugins/admin-pages' },
+            { label: 'Post types and models', slug: 'plugins/content-and-models' },
+            { label: 'Public pages and shortcodes', slug: 'plugins/pages-and-shortcodes' },
+            { label: 'Schedules, email and more', slug: 'plugins/schedules-and-mail' },
           ],
         },
         {

@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://mayo.devyogesh.com/sitemap.xml
+Sitemap: https://mayo.devyogesh.com/docs/sitemap-index.xml

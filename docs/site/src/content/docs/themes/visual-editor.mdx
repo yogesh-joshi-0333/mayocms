@@ -1,0 +1,97 @@
+---
+title: Visual editor
+description: Design pages, headers and HTML themes by drag and drop, or edit theme files in the admin.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+Mayo has four ways to change how your site looks from the admin:
+
+| Tool | Changes | Who can use it |
+|---|---|---|
+| Visual editor | One post or page | Anyone who can edit it |
+| Theme Builder | All posts, pages, the header, footer and blog archive | `settings:manage` |
+| Visual edit | The files of an HTML template theme | Super-admins |
+| Theme file editor | The code of an uploaded theme | Super-admins |
+
+## Design one post or page
+
+<Steps>
+
+1. Open the post or page and save it.
+
+2. Click **Visual editor**. It opens full screen in a new tab.
+
+3. Choose **Design for: Only this post** (or page).
+
+4. Drag in elements, change their style, and click **Save**.
+
+</Steps>
+
+The design starts as a copy of the template and is not changed by later template edits. **Use the template again** removes it.
+
+:::note
+Without that choice, the editor may open the template for **all** posts or pages (users with `settings:manage`). Check **Design for** before you save.
+:::
+
+## Theme Builder
+
+**Admin → Theme Builder** has one design for each of these:
+
+- Header
+- Footer
+- Blog archive (blog, category and tag pages)
+- Blog posts
+- Pages
+- Each custom post type
+
+Click **Create design** or **Edit design**. Each design has a switch to turn it on or off. When it is off, the theme's own layout is used.
+
+Theme support differs:
+
+| Design | Works with |
+|---|---|
+| Single posts and pages | The default theme, HTML template themes and the Astro starter theme |
+| Header and footer | The default theme, and Astro themes that call `getDesignPart()` |
+| Blog archive | The default theme, and Astro themes that call `getArchiveLayout()` |
+
+See the [theme data API](/docs/themes/data-api/) if you build an Astro theme.
+
+## What you can drag in
+
+- **Layout:** section, container, 2 to 4 columns, spacer, divider.
+- **Basic:** heading, text, image, button, list, quote, [form](/docs/basics/admin/#forms-and-marketplace), shortcode.
+- **Sections:** hero, features, pricing, team, testimonial, FAQ, call to action and more.
+- **Live content:** post title, content, featured image, author, date, categories, tags, site logo, menu, recent posts, posts grid. These fill in with real values on each page.
+
+You can preview desktop, tablet and mobile widths. Designs are cleaned before they are shown: scripts and frames are removed, and the styles only affect the design.
+
+## Visual edit for HTML template themes
+
+On **Admin → Themes**, an uploaded HTML template theme has a **Visual edit** button (super-admins).
+
+1. Choose a template file, for example `index.html`.
+2. Click an element to change it, or drag in blocks.
+3. Click **Save**.
+
+The purple boxes show where posts and the menu appear. You can move them but not delete them. The change is live at once.
+
+## Theme file editor
+
+On **Admin → Themes**, click **Edit files** to edit an uploaded theme's code.
+
+- Every save keeps the previous version. Open **Older versions** to restore one.
+- Every save is security-scanned. A blocked save is undone.
+- HTML template themes change at once.
+- Astro themes do not rebuild on each save. Edit what you need, then click **Build** once. If the build fails, the site keeps the previous build.
+- Text files up to 512 KB can be edited.
+
+The default theme, bundled themes and prebuilt (`astro-ssr`) themes cannot be edited. To change the default theme, make an editable copy with **Duplicate**.
+
+To turn the editor off, for example on a site that deploys themes from Git, set this in `.env`:
+
+```ini
+MAYO_DISABLE_FILE_EDIT=1
+```
+
+This also stops **Visual edit**, which saves through the same editor.

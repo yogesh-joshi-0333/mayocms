@@ -1,0 +1,133 @@
+---
+title: Payments
+description: Take one-time payments and subscriptions with your own Stripe account.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+Mayo takes payments through your own Stripe account, on Stripe's hosted Checkout page. Card details are typed on Stripe's site. They never reach your server or any plugin.
+
+Checkouts are started by plugins. You see and refund the orders in **Admin → Payments**.
+
+## Set up Stripe
+
+<Steps>
+
+1. In the Stripe Dashboard, copy your secret key. Start with a test key (`sk_test_…`).
+
+2. Add a webhook endpoint, `https://YOUR-SITE/api/v1/payments/webhooks/stripe`, with these events:
+
+   - `checkout.session.completed`
+   - `checkout.session.async_payment_succeeded`
+   - `checkout.session.async_payment_failed`
+   - `checkout.session.expired`
+   - `charge.refunded`
+   - `customer.subscription.updated`
+   - `customer.subscription.deleted`
+   - `invoice.paid`
+   - `invoice.payment_failed`
+
+3. Put both secrets in the site's `.env`:
+
+   ```ini
+   STRIPE_SECRET_KEY=sk_test_...
+   STRIPE_WEBHOOK_SECRET=whsec_...
+   PAYMENTS_CURRENCIES=usd,eur,inr
+   SITE_URL=https://your-site.example
+   # only if your Stripe account uses a custom Checkout domain:
+   # STRIPE_CHECKOUT_HOST=pay.example.com
+   ```
+
+4. Restart Mayo.
+
+</Steps>
+
+Mayo does not start a checkout unless both secrets are set, because without the webhook nothing could be delivered.
+
+The secrets are read from the environment only. They are not stored in the database, the admin or site exports, and plugins cannot read them.
+
+To test on your own computer, forward Stripe events with the Stripe CLI:
+
+```sh
+stripe listen --forward-to localhost:4444/api/v1/payments/webhooks/stripe
+```
+
+## Take a payment from a plugin
+
+A plugin needs these [permissions](/docs/reference/plugin-api/#permissions):
+
+| Permission | Allows |
+|---|---|
+| `payments:checkout` | Start checkouts and read its own orders |
+| `payments:refund` | Refund its own orders and cancel its own subscriptions |
+| `hooks:<name>` | Receive that payment hook, for example `hooks:payment_succeeded` |
+
+In a route with `{ auth: 'user' }`, so that `req.user` is set:
+
+```js
+const { url } = await ctx.payments.checkout({
+  reference: 'course-42',
+  currency: 'usd',
+  items: [{ name: 'Astro course', amount: 4900, quantity: 1 }], // cents
+  userId: req.user.id,
+  successPath: '/thanks',
+  cancelPath: '/courses',
+});
+// send the visitor to url
+
+ctx.hooks.on('payment_succeeded', async ({ orderId, reference, userId }) => {
+  // give access here, and only here
+});
+```
+
+For a subscription, add `kind: 'subscription'` and `recurring: { interval: 'month' }`. The interval can be `day`, `week`, `month` or `year`.
+
+Other calls: `ctx.payments.getOrder(id)`, `ctx.payments.refund(id, amount)` and `ctx.payments.cancelSubscription(id)`.
+
+### Rules for plugin authors
+
+- Calculate prices on the server from your own data. Never pass an amount that came from the browser.
+- Deliver only from `payment_succeeded`. Anyone can open the success page.
+- Make delivery safe to run twice. Hooks are delivered **at least once**: if your plugin is off, crashes or your handler throws, Mayo tries again. Each payload has an `eventId` you can remember.
+- Amounts are in the currency's smallest unit (cents). Zero-decimal currencies such as JPY use whole units.
+
+### Limits
+
+- 1 to 20 items in a checkout.
+- `successPath` and `cancelPath` must be paths on your own site.
+- The currency must be listed in `PAYMENTS_CURRENCIES`.
+- 20 checkouts a minute for each visitor, and 600 a minute in total, per plugin. With more than one server, each server counts separately.
+- The account email is filled into Stripe's page only when `userId` is the signed-in visitor who made the request.
+
+## Payment hooks
+
+Each hook goes only to the plugin that created the order.
+
+| Hook | Payload |
+|---|---|
+| `payment_succeeded` | `orderId`, `reference`, `kind`, `currency`, `amountTotal`, `userId`, `metadata` |
+| `payment_failed` | `orderId`, `reference`, `reason`, `userId` |
+| `payment_refunded` | `orderId`, `reference`, `refundedAmount`, `amountTotal`, `currency` |
+| `subscription_renewed` | `orderId`, `reference`, `userId`, `amount`, `currency` |
+| `subscription_updated`, `subscription_canceled` | `orderId`, `reference`, `userId`, `status`, `cancelAtPeriodEnd` |
+| `subscription_payment_failed` | `orderId`, `reference`, `userId` |
+
+After a cancel request, the subscription `status` stays `active` until the paid period ends. Check `cancelAtPeriodEnd` to tell "cancelling" from "running".
+
+## Refunds and subscriptions
+
+Admins and super-admins (permission `payments:manage`) can refund orders and cancel subscriptions in **Admin → Payments**, or with the [REST API](/docs/reference/rest-api/#payments).
+
+- A refund applies to the latest payment that still has money left on it. A subscription has one payment per period, so refund again for an earlier one.
+- One refund per payment runs at a time.
+- Refunds made in the Stripe Dashboard are picked up by the webhook.
+- Cancelling a subscription ends it at the end of the paid period.
+
+## How orders are protected
+
+- Prices, currency and totals are checked and stored on the server before Stripe is called.
+- A webhook must have a valid signature and a timestamp less than 5 minutes old. Each event is processed once.
+- An order is marked paid only for its own Checkout session. If the paid amount, currency or mode differs from what was stored, the order is flagged and nothing is delivered.
+- Test-mode events cannot change live orders, and the reverse.
+- Order changes are recorded in an audit table (`mayo_payment_log`).
+- If handling an event fails, Stripe is told and sends it again.
