@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-// Builds the first-party premium themes (premium-themes/<slug>/) into marketplace ZIPs.
+// Builds the paid themes into marketplace ZIPs. Their source is in the private mayo-premium repository:
+// set MAYO_PREMIUM_DIR to its themes/ folder.
 //   npm run themes:pack                         all themes
 //   npm run themes:pack -- studio journal       some themes
 //   npm run themes:pack -- --key publisher.pem  also sign each ZIP (marketplace:sign)
-// Each theme is staged with premium-themes/_shared (components -> components/shared,
+// Each theme is staged with <themes>/_shared (components -> components/shared,
 // public -> public/<slug>, pages -> pages), then built with `mayo theme:build` into an astro-ssr ZIP in
-// premium-themes/dist/<slug>-<version>.zip. Run `npm run build` first.
+// <themes>/dist/<slug>-<version>.zip. Run `npm run build` first.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -13,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
-const themesDir = join(root, 'premium-themes');
+const themesDir = process.env.MAYO_PREMIUM_DIR ? resolve(process.env.MAYO_PREMIUM_DIR) : '';
 const sharedDir = join(themesDir, '_shared');
 const outDir = join(themesDir, 'dist');
 const cli = join(root, 'packages', 'core', 'dist', 'server', 'cli.js');
@@ -29,6 +30,7 @@ function fail(message) {
   process.exit(1);
 }
 
+if (!themesDir || !existsSync(themesDir)) fail('set MAYO_PREMIUM_DIR to the themes folder of the mayo-premium repository.');
 if (!existsSync(cli)) fail('packages/core/dist is missing: run `npm run build` first.');
 if (keyFile && !existsSync(resolve(keyFile))) fail(`key file not found: ${keyFile}`);
 

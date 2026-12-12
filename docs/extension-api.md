@@ -630,7 +630,7 @@ The admin Marketplace (`/api/v1/marketplace/*`, needs `plugins:manage`) reads a 
 } ] }
 ```
 
-- `price` (default `"free"`) is shown as a **Free** badge or the price text; `tags` (up to 10) and `screenshotUrl` (https) are shown on the card. Paid items cannot be installed yet (no licence keys).
+- `price` (default `"free"`) is shown as a **Free** badge or the price text; `tags` (up to 10) and `screenshotUrl` (https) are shown on the card. A paid item (`price` other than `"free"`) needs a licence key; `buyUrl` (https) adds a Buy link. Mayo then POSTs `{ licence, slug, site }` to `downloadUrl`, which must be on the same origin as the catalog, and expects the ZIP back, checked against `sha256` and `signature` as usual (`{ action: "deactivate", … }` releases the site). Refusals: `{ error: { code, message } }` with `LICENCE_INVALID`, `LICENCE_SITE_LIMIT`, `LICENCE_UPDATES_EXPIRED`, `LICENCE_REVOKED` or `STORE_UNAVAILABLE`.
 - Mayo's own catalog is https://mayo.devyogesh.com/api/marketplace/catalog.json (source: `docs/site/marketplace/catalog.json`). Themes are published as **source** ZIPs so an installed theme can be edited and duplicated.
 
 - **Signature format:** pure Ed25519 (RFC 8032) over the **raw bytes of the ZIP file** exactly as served from `downloadUrl`, base64-encoded (64 bytes). `publisherKeyId` names the key that signed it.

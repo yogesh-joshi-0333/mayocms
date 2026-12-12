@@ -38,7 +38,7 @@ describe('marketplace catalog price and tags', () => {
 });
 
 describe('paid marketplace items', () => {
-  it('are never installed (no licence check yet)', async () => {
+  it('are never downloaded without a licence key', async () => {
     const { installOrUpdateFromMarketplace } = await import('../../src/server/services/marketplace/marketplace-service.js');
     const fetchFn = (async () =>
       new Response(JSON.stringify({ items: [{ slug: 'pro', kind: 'theme', name: 'Pro', version: '1.0.0', price: '$29', downloadUrl: 'https://example.test/pro.zip' }] }), {
@@ -46,6 +46,6 @@ describe('paid marketplace items', () => {
         headers: { 'Content-Type': 'application/json' },
       })) as typeof fetch;
     const err = await installOrUpdateFromMarketplace({} as never, 'pro', 'theme', 'unused', { registryUrl: 'https://example.test/catalog.json', fetchFn }).catch((e: unknown) => e);
-    expect(err).toMatchObject({ code: 'PAID_ITEM', httpStatus: 402 });
+    expect(err).toMatchObject({ code: 'LICENCE_REQUIRED', httpStatus: 402 });
   });
 });
