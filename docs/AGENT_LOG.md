@@ -1621,3 +1621,4 @@ CI on `main` (run 47550104290) failed: 9 tests in 4 files on every OS and MySQL/
 - `docs/site/homepage/install.sh` (macOS, Linux) and `install.ps1` (Windows PowerShell 5.1+): clone or download, private checksum-verified Node 26 if missing, `npm ci`, build, launcher `start.sh` / `start.cmd`, update on rerun. CI job `installer` runs both with the Node download on all three systems.
 - Verified on the owner's PC (system Node): install, start, update. The Node download path is checked in CI only.
 - Publish both scripts to the website root after CI is green.
+- Review fixes: updates for pinned installs, staged download, no-Git copies say they are not updated, BusyBox wget, terminal stdin, trailing backslash, PowerShell stderr. Also: the WordPress API now fires `save_post`, `transition_post_status`, `before_delete_post` and `deleted_post` like `/api/v1` (test added).

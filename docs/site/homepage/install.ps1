@@ -18,13 +18,20 @@ function Install-Mayo {
   $dir = Join-Path $HOME 'mayo'
   if ($env:MAYO_DIR) { $dir = $env:MAYO_DIR }
   $dir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($dir)
+  # Windows PowerShell mangles a trailing backslash in an argument to git or tar.
+  if ($dir -ne [IO.Path]::GetPathRoot($dir)) { $dir = $dir.TrimEnd('\', '/') }
 
   function Say($text) { Write-Host "`n==> $text" -ForegroundColor Yellow }
   function Stop-Install($text) { throw "Mayo install failed: $text" }
+  # npm and git write notices to stderr; some PowerShell hosts would treat those as fatal under 'Stop'.
+  function Invoke-Tool([scriptblock]$command) {
+    $ErrorActionPreference = 'Continue'
+    & $command
+  }
   function Test-Command($name) { [bool](Get-Command $name -ErrorAction SilentlyContinue) }
   function Test-Node {
     if (-not ((Test-Command 'node') -and (Test-Command 'npm.cmd'))) { return $false }
-    $version = (& node -p 'process.versions.node').Split('.')
+    $version = (Invoke-Tool { & node -p 'process.versions.node' }).Split('.')
     return ([int]$version[0] -eq 26 -and [int]$version[1] -ge 13)
   }
   function Test-Mayo {
@@ -36,7 +43,7 @@ function Install-Mayo {
     New-Item -ItemType Directory -Force -Path $target | Out-Null
     $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
     if (Test-Path $tar) {
-      & $tar -xf $zip -C $target --strip-components 1
+      Invoke-Tool { & $tar -xf $zip -C $target --strip-components 1 }
       if ($LASTEXITCODE -ne 0) { Stop-Install "could not unpack $zip." }
     } else {
       $unpacked = Join-Path $tmp ([IO.Path]::GetRandomFileName())
@@ -52,30 +59,48 @@ function Install-Mayo {
   try {
     $git = (Test-Command 'git') -and -not $env:MAYO_NO_GIT
     if (Test-Mayo) {
-      if ($git -and (Test-Path -LiteralPath (Join-Path $dir '.git'))) {
-        Say "Updating Mayo in $dir"
-        & git -C $dir pull --ff-only --quiet
-        if ($LASTEXITCODE -ne 0) { Stop-Install "could not update $dir. Do you have local changes there?" }
+      if (-not (Test-Path -LiteralPath (Join-Path $dir '.git'))) {
+        Say 'This copy was installed without Git, so it is NOT being updated. See the install guide.'
+      } elseif (-not $git) {
+        Say "Git is not available, so Mayo in $dir is NOT being updated."
+      } elseif ($ref) {
+        Say "Switching Mayo in $dir to $ref"
+        Invoke-Tool { & git -C $dir fetch --quiet --depth 1 origin $ref }
+        if ($LASTEXITCODE -ne 0) { Stop-Install "could not download $ref." }
+        Invoke-Tool { & git -C $dir checkout --quiet FETCH_HEAD }
+        if ($LASTEXITCODE -ne 0) { Stop-Install "could not switch to $ref. Do you have local changes in $dir?" }
       } else {
-        Say "Using the copy of Mayo in $dir"
+        Invoke-Tool { & git -C $dir symbolic-ref -q HEAD | Out-Null }
+        if ($LASTEXITCODE -eq 0) {
+          Say "Updating Mayo in $dir"
+          Invoke-Tool { & git -C $dir pull --ff-only --quiet }
+          if ($LASTEXITCODE -ne 0) { Stop-Install "could not update $dir. Do you have local changes there?" }
+        } else {
+          Say "Mayo in $dir is pinned to one version. Set MAYO_REF to change it."
+        }
       }
     } else {
       if ((Test-Path -LiteralPath $dir) -and (Get-ChildItem -LiteralPath $dir -Force | Select-Object -First 1)) {
         Stop-Install "$dir exists and is not a Mayo folder. Set MAYO_DIR to another folder."
       }
       Say "Downloading Mayo to $dir"
+      # Download into a staging folder and rename it, so an interrupted run never leaves half an install.
+      $staging = "$dir.mayo-partial"
+      if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
       if ($git) {
         $branch = @()
         if ($ref) { $branch = @('--branch', $ref) }
-        & git clone --quiet --depth 1 @branch $repo $dir
+        Invoke-Tool { & git clone --quiet --depth 1 @branch $repo $staging }
         if ($LASTEXITCODE -ne 0) { Stop-Install 'git could not download Mayo.' }
       } else {
         $name = $ref
         if (-not $name) { $name = 'main' }
         $zip = Join-Path $tmp 'mayo.zip'
         Invoke-WebRequest -UseBasicParsing -Uri (($repo -replace '\.git$', '') + "/archive/$name.zip") -OutFile $zip
-        Expand-Flat $zip $dir
+        Expand-Flat $zip $staging
       }
+      if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Force }
+      Move-Item -LiteralPath $staging -Destination $dir
     }
 
     $nodeDir = Join-Path $dir '.node'
@@ -106,10 +131,10 @@ function Install-Mayo {
     Push-Location -LiteralPath $dir
     try {
       Say 'Installing packages (a few minutes the first time)'
-      & npm.cmd ci --include=dev --no-audit --no-fund
+      Invoke-Tool { & npm.cmd ci --include=dev --no-audit --no-fund }
       if ($LASTEXITCODE -ne 0) { Stop-Install 'npm could not install the packages.' }
       Say 'Building'
-      & npm.cmd run build
+      Invoke-Tool { & npm.cmd run build }
       if ($LASTEXITCODE -ne 0) { Stop-Install 'the build failed.' }
     } finally {
       Pop-Location
@@ -135,7 +160,7 @@ function Install-Mayo {
     Write-Host "Then open: http://localhost:$port/setup"
     if (-not $env:MAYO_NO_START) {
       Say 'Starting Mayo (press Ctrl+C to stop)'
-      & (Join-Path $dir 'start.cmd')
+      Invoke-Tool { & (Join-Path $dir 'start.cmd') }
     }
   } finally {
     $env:PATH = $oldPath

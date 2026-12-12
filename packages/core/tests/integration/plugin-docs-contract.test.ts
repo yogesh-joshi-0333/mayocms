@@ -15,7 +15,7 @@ const repo = resolve(import.meta.dirname, '../../../..');
 const EXAMPLE = /(?:<!--|\{\/\*) example:the_content (?:-->|\*\/\})\r?\n+```js\r?\n([\s\S]*?)```/;
 const exampleIn = (file: string) => EXAMPLE.exec(readFileSync(join(repo, file), 'utf8'))?.[1]?.replaceAll('\r\n', '\n').trim();
 
-const PERMS = ['rest:register', 'hooks:the_content', 'hooks:transition_post_status'];
+const PERMS = ['rest:register', 'hooks:the_content', 'hooks:transition_post_status', 'hooks:save_post', 'hooks:before_delete_post', 'hooks:deleted_post'];
 
 describe('plugin docs contract', () => {
   let siteDir: string;
@@ -42,10 +42,11 @@ describe('plugin docs contract', () => {
     await send('POST', '/api/v1/setup/install', { siteTitle: 'D', adminUsername: 'admin', adminEmail: 'a@d.test', adminPassword: 'Password123' }, false);
     cookie = ((await send('POST', '/api/v1/auth/login', { email: 'a@d.test', password: 'Password123' }, false)).headers.get('set-cookie') ?? '').split(';')[0] ?? '';
 
-    const code = `const seen = []; module.exports = { register(ctx) {
+    const code = `const seen = []; const all = []; module.exports = { register(ctx) {
       ${exampleIn('docs/extension-api.md') ?? ''}
       ctx.hooks.on('transition_post_status', (p) => { seen.push(p); });
-      const r = ctx.createRouter(); r.get('/seen', (q, s) => s.json(seen), { auth: 'settings:manage' }); ctx.mountApiRouter('/', r);
+      for (const h of ['save_post', 'transition_post_status', 'before_delete_post', 'deleted_post']) ctx.hooks.on(h, (p) => { all.push([h, p.postId, p.postTypeSlug]); });
+      const r = ctx.createRouter(); r.get('/seen', (q, s) => s.json(seen), { auth: 'settings:manage' }); r.get('/all', (q, s) => s.json(all), { auth: 'settings:manage' }); ctx.mountApiRouter('/', r);
     } };`;
     const zip = new AdmZip();
     zip.addFile('docs-demo/plugin.json', Buffer.from(JSON.stringify({ slug: 'docs-demo', name: 'Docs demo', version: '1.0.0', entry: 'index.cjs', permissions: PERMS })));
@@ -101,5 +102,23 @@ describe('plugin docs contract', () => {
       { postId: id, postTypeSlug: 'post', oldStatus: null, newStatus: 'draft' },
       { postId: id, postTypeSlug: 'post', oldStatus: 'draft', newStatus: 'published' },
     ]);
+  });
+
+  it('changes made through the WordPress API fire the same hooks', async () => {
+    const created = await send('POST', '/wp-json/wp/v2/posts', { title: 'From WordPress', content: 'Body', status: 'draft' });
+    expect(created.status).toBe(201);
+    const wpId = ((await created.json()) as { id: number }).id;
+    expect((await send('PUT', `/wp-json/wp/v2/posts/${wpId}`, { status: 'publish' })).status).toBe(200);
+    expect((await send('DELETE', `/wp-json/wp/v2/posts/${wpId}`)).status).toBe(200);
+
+    let mine: Array<[string, string, string]> = [];
+    for (let i = 0; i < 50 && mine.length < 6; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      const all = (await (await send('GET', '/api/v1/docs-demo/all')).json()) as Array<[string, string, string]>;
+      const last = all.findLast((e) => e[0] === 'deleted_post')?.[1];
+      mine = all.filter((e) => e[1] === last);
+    }
+    expect(mine.map((e) => e[0]).sort()).toEqual(['before_delete_post', 'deleted_post', 'save_post', 'save_post', 'transition_post_status', 'transition_post_status']);
+    expect(new Set(mine.map((e) => e[2]))).toEqual(new Set(['post']));
   });
 });
