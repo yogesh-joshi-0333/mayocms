@@ -7,7 +7,9 @@ import { join } from 'node:path';
 import AdmZip from 'adm-zip';
 import pino from 'pino';
 import { createApp } from '../../src/server/app.js';
-import { closeDatabase } from '../../src/server/db/client.js';
+import { eq } from 'drizzle-orm';
+import { closeDatabase, getDatabase, schemaFor } from '../../src/server/db/client.js';
+import { execGet } from '../../src/server/db/async-adapter.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 
 // Plugin roles (P1-6): roles limited to subscriber + the plugin's own capabilities; plugins move
@@ -87,6 +89,10 @@ describe('plugin roles', () => {
   it('moves subscribers into its role, which grants its capability', async () => {
     expect((await install({ roles: [{ name: 'student', label: 'Student', capabilities: ['lms:learn', 'posts:read'] }] })).status).toBe(201);
     expect((await activate()).status).toBe(200);
+    // PostgreSQL has description NOT NULL, so a role declared without one must still store text.
+    const conn = getDatabase();
+    const { roles } = schemaFor(conn.db);
+    expect((await execGet(conn.db.select().from(roles).where(eq(roles.id, 'lms-student'))))?.description).toBe('');
     expect((await send('learner', 'GET', '/api/v1/lms/course')).status).toBe(403);
     expect((await send('admin', 'POST', '/api/v1/lms/enroll', { userId: ids.learner, role: 'student' })).status).toBe(200);
     const course = await send('learner', 'GET', '/api/v1/lms/course');

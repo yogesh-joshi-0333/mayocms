@@ -1597,3 +1597,9 @@ CI on `main` (run 47550104290) failed: 9 tests in 4 files on every OS and MySQL/
 - **Verified on a real Stripe test sandbox** (API `2026-11-18.endive`): one-time payment with 3D Secure, partial and full refund, over-refund refused, subscription checkout, subscription refund and cancel. Events were fetched from Stripe and delivered to the local webhook signed with a local secret, including `invoice.paid` arriving before `checkout.session.completed` and repeated deliveries.
 - **Fixed, found by that run:** a subscription cancelled at period end stays `active` in Stripe and Mayo did not record that it was ending. Orders now have `cancelAtPeriodEnd` (the flag, or a `cancel_at` inside the current period), the admin shows it and hides the cancel button. Each cancel request now uses its own idempotency key, so cancelling again after a resume reaches Stripe.
 - **Not tested against real Stripe:** delivery by Stripe to a public webhook URL (needs a public HTTPS site), a subscription renewal (needs a test clock), live mode.
+
+## 2026-12-12 — PostgreSQL / MySQL / MariaDB CI fixes (branch `fix/server-db-ci`)
+- CI on `main` (after PR #58) failed only on the server databases.
+- **Product bug (PostgreSQL):** a plugin role declared without a description inserted `null` into the `NOT NULL` column, so plugin activation failed. Now stored as `''` (test added).
+- **Test bugs:** two payment tests used the SQLite handle directly; `db:switch` test did not expect the empty payment tables.
+- Verified on a local throwaway MariaDB 10.4 and SQLite. PostgreSQL: CI only.

@@ -125,14 +125,14 @@ export async function syncPluginRoles(db: MayoDB, pluginSlug: string, declared: 
   const created: string[] = [];
   for (const role of wanted) {
     if (existingIds.has(role.id)) {
-      await execRun(db.update(roles).set({ name: role.label, description: role.description ?? null }).where(eq(roles.id, role.id)));
+      await execRun(db.update(roles).set({ name: role.label, description: role.description ?? '' }).where(eq(roles.id, role.id)));
       // Keep the limit even if someone widened the role in the roles editor.
       const held = await execAll(db.select({ id: rolePermissions.permissionId }).from(rolePermissions).where(eq(rolePermissions.roleId, role.id)));
       const strip = held.map((h) => h.id).filter((p) => !allowed(p));
       if (strip.length) await execRun(db.delete(rolePermissions).where(and(eq(rolePermissions.roleId, role.id), inArray(rolePermissions.permissionId, strip))));
       continue;
     }
-    await execRun(db.insert(roles).values({ id: role.id, name: role.label, description: role.description ?? null, isSystem: false }));
+    await execRun(db.insert(roles).values({ id: role.id, name: role.label, description: role.description ?? '', isSystem: false }));
     for (const cap of new Set(role.capabilities)) await execRun(db.insert(rolePermissions).values({ roleId: role.id, permissionId: cap }));
     created.push(role.id);
   }

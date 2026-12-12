@@ -13,6 +13,7 @@ import { createLogicalBackup, restoreLogicalBackup } from '../../src/server/serv
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 import { deliverPaymentHooks, resetCheckoutLimits, setPaymentProvider, type CheckoutRequest, type PaymentProvider } from '../../src/server/services/payments/payment-service.js';
 import { signStripePayload } from '../../src/server/services/payments/stripe.js';
+import { sqlFor } from '../../src/server/services/schema/model-service.js';
 
 // P2: Stripe checkout, signed webhooks (one-time, amount-checked), refunds, plugin isolation, subscriptions.
 
@@ -346,12 +347,13 @@ describe('payments (Stripe)', () => {
 
   it('a database failure is not acknowledged: nothing is recorded and the retry processes the event', async () => {
     const { id, o } = await paidOrder();
-    const sqlite = getDatabase().sqlite!;
-    sqlite.exec("CREATE TRIGGER block_events BEFORE INSERT ON mayo_payment_events BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+    // Breaking the events table makes the insert fail on every database.
+    const sql = sqlFor(getDatabase());
+    await sql.run('ALTER TABLE mayo_payment_events RENAME TO mayo_payment_events_off');
     const ev = event('checkout.session.completed', session(o));
     expect((await webhook(ev)).status).toBe(500);
     expect((await order(id)).status).toBe('pending');
-    sqlite.exec('DROP TRIGGER block_events');
+    await sql.run('ALTER TABLE mayo_payment_events_off RENAME TO mayo_payment_events');
     expect(await webhook(ev)).toMatchObject({ status: 200, json: { result: 'processed' } });
     expect((await order(id)).status).toBe('paid');
   });
@@ -448,7 +450,7 @@ describe('payments (Stripe)', () => {
     const r = await buy({ reference: 'cart-backup', items, currency: 'usd', ...paths });
     const conn = getDatabase();
     const backup = await createLogicalBackup(conn);
-    await conn.sqlite!.prepare('DELETE FROM mayo_payment_orders').run();
+    await sqlFor(conn).run('DELETE FROM mayo_payment_orders');
     expect((await send('admin', 'GET', `/api/v1/payments/orders/${r.json.orderId}`)).status).toBe(404);
     await restoreLogicalBackup(getDatabase(), { fileName: backup.fileName });
     expect(await order(r.json.orderId!)).toMatchObject({ reference: 'cart-backup', amountTotal: 2000 });
