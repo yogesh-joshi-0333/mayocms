@@ -9,18 +9,25 @@ import { z } from 'zod';
 import { getDatabase } from '../db/client.js';
 import { requirePermission } from '../middleware/auth.js';
 import { getSiteDir } from '../config/paths.js';
+import { getEnvConfig } from '../config/env.js';
 import {
   checkInstalledUpdates,
   claimedSigner,
   fetchMarketplaceCatalog,
   installOrUpdateFromMarketplace,
   MarketplaceError,
+  removeLicence,
 } from '../services/marketplace/marketplace-service.js';
+import { getLicence, LICENCE_KEY_PATTERN } from '../services/marketplace/licences.js';
 
 const InstallSchema = z.object({
   slug: z.string().regex(/^[a-z0-9-]+$/),
   kind: z.enum(['plugin', 'theme']),
+  /** For paid items. Stored after a successful install and reused for updates. */
+  licenceKey: z.string().trim().regex(LICENCE_KEY_PATTERN).optional(),
 });
+
+const LicenceParams = InstallSchema.pick({ slug: true, kind: true });
 
 function getBaseDir(): string {
   return getSiteDir();
@@ -35,7 +42,12 @@ export function marketplaceRouter(): Router {
 
   router.get('/catalog', requirePermission('plugins:manage'), async (_req: Request, res: Response, next: NextFunction) => {
     try {
-      const items = (await fetchMarketplaceCatalog()).map((item) => ({ ...item, signedBy: claimedSigner(item) }));
+      const items = (await fetchMarketplaceCatalog()).map((item) => ({
+        ...item,
+        signedBy: claimedSigner(item),
+        // Only whether a key is stored; the key itself is never sent to the browser.
+        licensed: getLicence(getBaseDir(), item.kind, item.slug, getEnvConfig().MARKETPLACE_URL) !== null,
+      }));
       res.status(200).json({
         success: true,
         data: { items },
@@ -89,7 +101,9 @@ export function marketplaceRouter(): Router {
 
     try {
       const { db } = getDatabase(getDbPath());
-      const result = await installOrUpdateFromMarketplace(db, parsed.data.slug, parsed.data.kind, getBaseDir());
+      const result = await installOrUpdateFromMarketplace(db, parsed.data.slug, parsed.data.kind, getBaseDir(), {
+        licenceKey: parsed.data.licenceKey,
+      });
       res.status(201).json({
         success: true,
         data: result,
@@ -104,6 +118,24 @@ export function marketplaceRouter(): Router {
         });
         return;
       }
+      next(err);
+    }
+  });
+
+  router.delete('/licences/:kind/:slug', requirePermission('plugins:manage'), async (req: Request, res: Response, next: NextFunction) => {
+    const parsed = LicenceParams.safeParse(req.params);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Invalid licence request.', httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+    try {
+      const data = await removeLicence(parsed.data.slug, parsed.data.kind, getBaseDir());
+      res.status(200).json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+    } catch (err) {
       next(err);
     }
   });

@@ -16,6 +16,8 @@ import {
 import { assertResolvesToPublicHost, isPrivateOrReservedIp } from '../plugins/plugin-http.js';
 import { installThemeFromZip, listInstalledThemes } from '../themes/theme-service.js';
 import { getTrustedMarketplaceKeys, verifyPackageSignature } from './package-signing.js';
+import { stripAllTags } from '../content/html-sanitizer.js';
+import { getLicence, removeStoredLicence, saveLicence } from './licences.js';
 
 /** The trusted key id an item claims to be signed by, or null when it would install unsigned. */
 export function claimedSigner(item: MarketplaceItem): string | null {
@@ -37,8 +39,10 @@ export const MarketplaceItemSchema = z.object({
   signature: z.string().regex(/^[A-Za-z0-9+/]{86}==$/).optional(),
   publisherKeyId: z.string().regex(/^[A-Za-z0-9._-]{1,64}$/).optional(),
   permissions: z.array(z.string()).optional().default([]),
-  /** 'free' or a display price such as '$29'. Paid items cannot be installed yet (no licence keys). */
+  /** 'free' or a display price such as '$29'. A paid item needs a licence key from its store. */
   price: z.string().max(20).optional().default('free'),
+  /** Where to buy a paid item. */
+  buyUrl: z.string().url().startsWith('https://').optional(),
   /** Short labels shown on the card, e.g. ['free', 'astro', 'business']. */
   tags: z.array(z.string().max(30)).max(10).optional().default([]),
   /** Optional preview image (https) shown on the card. */
@@ -172,24 +176,82 @@ export async function checkInstalledUpdates(
 
 const MAX_PACKAGE_BYTES = 25 * 1024 * 1024;
 
+const isPaid = (item: MarketplaceItem) => (item.price ?? 'free').trim().toLowerCase() !== 'free';
+/** What the store knows a site by: the host of SITE_URL. */
+const siteName = () => new URL(getEnvConfig().SITE_URL).host;
+
+/**
+ * A licence key is only ever sent to the catalog's own origin, so no catalog entry can have it posted
+ * to another host.
+ */
+function assertStoreUrl(item: MarketplaceItem, registryUrl: string): void {
+  if (new URL(item.downloadUrl).origin !== new URL(registryUrl).origin) {
+    throw new MarketplaceError('UNSAFE_DOWNLOAD_URL', 'A paid package must be downloaded from the marketplace itself.', 400);
+  }
+}
+
+const STORE_ERRORS = new Set(['LICENCE_INVALID', 'LICENCE_SITE_LIMIT', 'LICENCE_UPDATES_EXPIRED', 'LICENCE_REVOKED', 'STORE_UNAVAILABLE']);
+
+/** The store's own refusal, passed on with a known code and a short plain-text message. */
+async function storeError(res: Response): Promise<MarketplaceError> {
+  const body = (await res.json().catch(() => null)) as { error?: { code?: unknown; message?: unknown } } | null;
+  const code = String(body?.error?.code ?? '');
+  if (!STORE_ERRORS.has(code)) return new MarketplaceError('DOWNLOAD_FAILED', `Failed to download package (HTTP ${res.status}).`, 502);
+  const message = stripAllTags(String(body?.error?.message ?? 'The store refused this licence.')).slice(0, 200);
+  return new MarketplaceError(code, message, res.status >= 400 && res.status < 500 ? res.status : 502);
+}
+
+/** Forgets a licence key and tells the store this site no longer uses it. */
+export async function removeLicence(
+  slug: string,
+  kind: 'plugin' | 'theme',
+  baseDir: string,
+  options: { registryUrl?: string; fetchFn?: typeof fetch } = {}
+): Promise<{ released: boolean }> {
+  const registryUrl = options.registryUrl ?? getEnvConfig().MARKETPLACE_URL;
+  const stored = getLicence(baseDir, kind, slug, registryUrl);
+  if (!stored) return { released: false };
+  let released = false;
+  try {
+    const item = (await fetchMarketplaceCatalog(options)).find((e) => e.slug === slug && e.kind === kind);
+    if (item) {
+      assertStoreUrl(item, registryUrl);
+      const res = await (options.fetchFn ?? fetch)(item.downloadUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'User-Agent': 'Mayo-Marketplace/1.0' },
+        body: JSON.stringify({ action: 'deactivate', licence: stored.key, slug, site: stored.site }),
+        redirect: 'error',
+        signal: AbortSignal.timeout(15_000),
+      });
+      released = res.ok;
+    }
+  } catch {
+    // The key is removed here even when the store cannot be reached.
+  }
+  removeStoredLicence(baseDir, kind, slug);
+  return { released };
+}
+
 export async function installOrUpdateFromMarketplace(
   db: MayoDB,
   slug: string,
   kind: 'plugin' | 'theme',
   baseDir: string,
-  options: { registryUrl?: string; fetchFn?: typeof fetch } = {}
+  options: { registryUrl?: string; fetchFn?: typeof fetch; licenceKey?: string } = {}
 ): Promise<{ slug: string; kind: 'plugin' | 'theme'; version: string; requiresConsent: boolean; signedBy: string | null }> {
   const catalog = await fetchMarketplaceCatalog(options);
   const item = catalog.find((entry) => entry.slug === slug && entry.kind === kind);
   if (!item) {
     throw new MarketplaceError('PACKAGE_NOT_FOUND', `${kind} '${slug}' not found in marketplace.`, 404);
   }
-  // Paid items need a licence, which Mayo cannot check yet: never install them for free.
-  if ((item.price ?? 'free').trim().toLowerCase() !== 'free') {
-    throw new MarketplaceError('PAID_ITEM', `${item.name} is a paid ${kind}. Buying from the marketplace is not available yet.`, 402);
+  const registryUrl = options.registryUrl ?? getEnvConfig().MARKETPLACE_URL;
+  let licence: string | null = null;
+  if (isPaid(item)) {
+    assertStoreUrl(item, registryUrl);
+    licence = options.licenceKey ?? getLicence(baseDir, kind, slug, registryUrl)?.key ?? null;
+    if (!licence) throw new MarketplaceError('LICENCE_REQUIRED', `${item.name} is a paid ${kind}. Enter your licence key to install it.`, 402);
   }
 
-  const registryUrl = options.registryUrl ?? getEnvConfig().MARKETPLACE_URL;
   const registryParsed = new URL(registryUrl);
   const isLocalTestRegistry =
     registryParsed.hostname === '127.0.0.1' || registryParsed.hostname === 'localhost';
@@ -220,7 +282,13 @@ export async function installOrUpdateFromMarketplace(
   let res: Response;
   try {
     res = await fetchImpl(item.downloadUrl, {
-      headers: { 'User-Agent': 'Mayo-Marketplace/1.0' },
+      ...(licence
+        ? {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'User-Agent': 'Mayo-Marketplace/1.0' },
+            body: JSON.stringify({ licence, slug, site: siteName() }),
+          }
+        : { headers: { 'User-Agent': 'Mayo-Marketplace/1.0' } }),
       redirect: 'error',
       signal: AbortSignal.timeout(30_000),
     });
@@ -228,8 +296,12 @@ export async function installOrUpdateFromMarketplace(
     throw new MarketplaceError('DOWNLOAD_FAILED', 'Failed to download package (network error or redirect).', 502);
   }
   if (!res.ok) {
+    if (licence) throw await storeError(res);
     throw new MarketplaceError('DOWNLOAD_FAILED', `Failed to download package (HTTP ${res.status}).`, 502);
   }
+
+  // The store has counted this site now, so keep the key even if the checks below fail.
+  if (licence) saveLicence(baseDir, kind, slug, { key: licence, origin: new URL(registryUrl).origin, site: siteName() });
 
   const buf = Buffer.from(await res.arrayBuffer());
   if (buf.length > MAX_PACKAGE_BYTES) {
@@ -269,7 +341,7 @@ export async function installOrUpdateFromMarketplace(
   if (kind === 'plugin') {
     const installed = await installPluginFromZip(db, buf, baseDir);
     await deactivatePluginRuntime(installed.manifest.slug);
-    return {
+      return {
       slug: installed.manifest.slug,
       kind: 'plugin',
       version: installed.manifest.version,

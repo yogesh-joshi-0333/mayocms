@@ -5,16 +5,19 @@ import { test, expect, request, type APIRequestContext, type Page } from '@playw
 import sharp from 'sharp';
 import { expectAccessible } from './helpers';
 
-// M4: every first-party premium theme (premium-themes/<slug>) is packed with `npm run themes:pack`,
+// M4: every paid theme (from the private mayo-premium repository, MAYO_PREMIUM_DIR=<its themes/ folder>;
+// without it this file has no tests) is packed with `npm run themes:pack`,
 // uploaded and activated through the theme API, then home, a post, a page, search and 404 must
 // render with landmarks, no inline scripts and no serious/critical axe violations.
-// MAYO_THEME_SCREENSHOTS=1 also saves the marketplace screenshots into premium-themes/<slug>/screenshots/.
+// MAYO_THEME_SCREENSHOTS=1 also saves the marketplace screenshots into <theme>/screenshots/.
 
 const repoRoot = resolve(import.meta.dirname, '..', '..', '..', '..');
-const themesDir = join(repoRoot, 'premium-themes');
-const slugs = readdirSync(themesDir, { withFileTypes: true })
-  .filter((e) => e.isDirectory() && existsSync(join(themesDir, e.name, 'theme.json')))
-  .map((e) => e.name);
+const themesDir = process.env.MAYO_PREMIUM_DIR ? resolve(process.env.MAYO_PREMIUM_DIR) : '';
+const slugs = themesDir
+  ? readdirSync(themesDir, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && existsSync(join(themesDir, e.name, 'theme.json')))
+      .map((e) => e.name)
+  : [];
 const screenshots = process.env.MAYO_THEME_SCREENSHOTS === '1';
 
 let api: APIRequestContext;

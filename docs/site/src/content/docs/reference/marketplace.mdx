@@ -18,6 +18,16 @@ The admin **Marketplace** (needs `plugins:manage`) reads a JSON catalog from `MA
 } ] }
 ```
 
+## Paid items and licence keys
+
+Give a paid item a `price` other than `"free"` and, if you like, a `buyUrl` (https). In Admin → Marketplace the buyer enters a licence key; Mayo keeps it in `data/licences.json` in the site folder and never sends it back to the browser.
+
+Mayo then sends `POST downloadUrl` with `{ "licence", "slug", "site" }` and expects the ZIP. `downloadUrl` must be on the same origin as the catalog, so a key never goes anywhere else. **Remove licence** sends the same request with `"action": "deactivate"`.
+
+To refuse, your store answers with an error status and `{ "error": { "code", "message" } }`, using `LICENCE_INVALID`, `LICENCE_SITE_LIMIT`, `LICENCE_UPDATES_EXPIRED`, `LICENCE_REVOKED` or `STORE_UNAVAILABLE`.
+
+A licence controls downloads and updates only. An installed theme or plugin keeps working.
+
 ## Sign your packages
 
 ```sh

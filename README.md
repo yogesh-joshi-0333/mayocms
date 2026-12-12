@@ -148,7 +148,6 @@ One Node.js process serves everything:
 packages/core           the CMS (package "mayocms")
 packages/create-mayo    site scaffolder, for after the npm release
 free-themes, free-plugins
-premium-themes          paid themes (commercial licence)
 docs                    guides; docs/site is the website and documentation site
 ```
 
@@ -202,6 +201,6 @@ Bug reports and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.m
 
 [MIT](LICENSE).
 
-Exception: the premium themes in [`premium-themes/`](premium-themes/) are **not** MIT. They are covered by a [provisional commercial licence](premium-themes/LICENSE-COMMERCIAL) with all rights reserved (final terms will be published with the marketplace), and are not part of the `mayocms` npm package.
+The paid themes (Studio, Journal, Launch, Practice, Bistro) are sold separately under their own licence and are not part of this repository.
 
 WordPress is a trademark of the WordPress Foundation. Mayo is not affiliated with or endorsed by it.

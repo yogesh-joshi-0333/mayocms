@@ -16,6 +16,9 @@ interface CatalogItem {
   price?: string;
   tags?: string[];
   screenshotUrl?: string;
+  buyUrl?: string;
+  /** A licence key for this item is stored on the server. */
+  licensed?: boolean;
 }
 
 interface UpdateItem {
@@ -34,6 +37,7 @@ export function MarketplaceView({ settings }: { settings: SiteBrandingSettings }
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [kind, setKind] = useState<'all' | 'plugin' | 'theme'>('all');
+  const [keys, setKeys] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -56,6 +60,8 @@ export function MarketplaceView({ settings }: { settings: SiteBrandingSettings }
     void load();
   }, [load]);
 
+  const forgetTypedKey = (id: string) => setKeys((k) => Object.fromEntries(Object.entries(k).filter(([name]) => name !== id)));
+
   const install = async (item: CatalogItem) => {
     const key = `${item.kind}:${item.slug}`;
     setBusy(key);
@@ -65,7 +71,7 @@ export function MarketplaceView({ settings }: { settings: SiteBrandingSettings }
       const res = await fetch('/api/v1/marketplace/install', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ slug: item.slug, kind: item.kind }),
+        body: JSON.stringify({ slug: item.slug, kind: item.kind, licenceKey: keys[key]?.trim() || undefined }),
       });
       const json = (await res.json()) as { data?: { version: string; requiresConsent: boolean; signedBy: string | null }; error?: { message: string } };
       if (!res.ok || !json.data) throw new Error(json.error?.message ?? 'Install failed.');
@@ -75,9 +81,32 @@ export function MarketplaceView({ settings }: { settings: SiteBrandingSettings }
           ? `${item.name} ${json.data.version} installed.${signature} Turn it on in Plugins to review and approve what it may do.`
           : `${item.name} ${json.data.version} installed.${signature}${item.kind === 'theme' ? ' Activate it in Themes.' : ''}`
       );
+      forgetTypedKey(key);
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Install failed.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const removeLicence = async (item: CatalogItem) => {
+    setBusy(`${item.kind}:${item.slug}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch(`/api/v1/marketplace/licences/${item.kind}/${item.slug}`, { method: 'DELETE' });
+      const json = (await res.json()) as { data?: { released: boolean }; error?: { message: string } };
+      if (!res.ok || !json.data) throw new Error(json.error?.message ?? 'The licence could not be removed.');
+      forgetTypedKey(`${item.kind}:${item.slug}`);
+      setNotice(
+        json.data.released
+          ? `Licence removed. It can now be used on another site; ${item.name} stays installed here.`
+          : 'Licence removed from this site, but the store did not release it. Contact support if you cannot use it elsewhere.'
+      );
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The licence could not be removed.');
     } finally {
       setBusy(null);
     }
@@ -122,6 +151,7 @@ export function MarketplaceView({ settings }: { settings: SiteBrandingSettings }
           {shown.map((item) => {
             const upd = updates.find((u) => u.slug === item.slug && u.kind === item.kind);
             const key = `${item.kind}:${item.slug}`;
+            const paid = (item.price ?? 'free').toLowerCase() !== 'free';
             return (
               <div key={key} className="rounded-3xl glass p-5 flex flex-col gap-3">
                 <div>
@@ -153,18 +183,46 @@ export function MarketplaceView({ settings }: { settings: SiteBrandingSettings }
                 {item.permissions.length > 0 && (
                   <p className="text-xs text-slate-400">Asks for: {item.permissions.join(', ')}</p>
                 )}
+                {paid && (
+                  <div className="space-y-2">
+                    {item.licensed ? (
+                      <p className="text-xs text-slate-400">
+                        Licence key saved.{' '}
+                        <button type="button" onClick={() => void removeLicence(item)} className="underline text-slate-300">
+                          Remove licence
+                        </button>
+                      </p>
+                    ) : (
+                      <>
+                        <label className="block text-xs text-slate-400">
+                          Licence key
+                          <input
+                            type="text"
+                            autoComplete="off"
+                            spellCheck={false}
+                            value={keys[key] ?? ''}
+                            onChange={(e) => setKeys((k) => ({ ...k, [key]: e.target.value }))}
+                            placeholder="MAYO-XXXXX-XXXXX-XXXXX-XXXXX"
+                            className="mt-1 w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm font-mono"
+                          />
+                        </label>
+                        {item.buyUrl && (
+                          <a href={item.buyUrl} target="_blank" rel="noreferrer" className="inline-block text-xs underline text-amber-300">
+                            Buy {item.name} ({item.price})
+                          </a>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs text-slate-400">
                     {upd ? (upd.updateAvailable ? `Installed ${upd.installedVersion}, update available` : `Installed ${upd.installedVersion}`) : 'Not installed'}
                   </span>
-                  {(item.price ?? 'free').toLowerCase() !== 'free' ? (
-                    <span className="text-xs font-medium px-3 py-1.5 rounded border border-amber-500/40 text-amber-300" title="Buying themes and plugins in Mayo is coming soon">
-                      Coming soon
-                    </span>
-                  ) : (!upd || upd.updateAvailable) && (
+                  {(!upd || upd.updateAvailable) && (
                     <button
                       type="button"
-                      disabled={busy === key}
+                      disabled={busy === key || (paid && !item.licensed && !keys[key]?.trim())}
                       onClick={() => void install(item)}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold disabled:opacity-50"
                       style={brandStyle(settings.adminColor)}

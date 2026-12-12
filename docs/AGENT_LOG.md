@@ -1622,3 +1622,9 @@ CI on `main` (run 47550104290) failed: 9 tests in 4 files on every OS and MySQL/
 - Verified on the owner's PC (system Node): install, start, update. The Node download path is checked in CI only.
 - Publish both scripts to the website root after CI is green.
 - Review fixes: updates for pinned installs, staged download, no-Git copies say they are not updated, BusyBox wget, terminal stdin, trailing backslash, PowerShell stderr. Also: the WordPress API now fires `save_post`, `transition_post_status`, `before_delete_post` and `deleted_post` like `/api/v1` (test added).
+
+## 2026-12-13 — Licence keys for paid themes (branch `feat/licence-keys`)
+- **Mayo:** paid marketplace items take a licence key (Admin → Marketplace). The key is POSTed only to the catalog's own origin, stored in `data/licences.json` (not in settings), never returned to the browser; the ZIP still needs its hash and signature. Remove licence frees the site at the store.
+- **Paid themes moved** to the private repo `mayo-premium`, which also holds the store (plain PHP: Stripe Checkout, signed webhook, key page, licensed download, support CLI). `MAYO_PREMIUM_DIR` points `themes:pack` and the premium e2e test at it. Old versions remain in this repo's history (owner's choice).
+- Terms (owner): one key, one theme, one live site, one year of updates; installed themes keep working; localhost and `.test` do not count.
+- **Not live yet:** needs the Stripe keys and webhook on the host, signed releases, catalog entries with `sha256`/`signature`/`downloadUrl=/store/download.php`, and Buy buttons on the website.
