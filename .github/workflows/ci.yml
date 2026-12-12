@@ -61,6 +61,39 @@ jobs:
 
   # Browser tests (G16): axe WCAG 2.2 AA scan of the public site and admin, plus login,
   # publish, media upload and Customise flows, against the built site.
+  # The one-line installers, on a clean folder, with their own checksum-verified Node.js download.
+  installer:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      MAYO_NO_START: "1"
+      MAYO_PRIVATE_NODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install and start (macOS, Linux)
+        if: runner.os != 'Windows'
+        run: |
+          export MAYO_DIR="$RUNNER_TEMP/mayo" MAYO_REPO="file://$GITHUB_WORKSPACE"
+          sh < docs/site/homepage/install.sh
+          PORT=4790 "$MAYO_DIR/start.sh" > server.log 2>&1 &
+          curl --fail --silent --show-error --retry 30 --retry-delay 2 --retry-all-errors -o /dev/null http://localhost:4790/setup || { cat server.log; exit 1; }
+
+      - name: Install and start (Windows PowerShell 5.1)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $env:MAYO_DIR = Join-Path $env:RUNNER_TEMP 'mayo'
+          $env:MAYO_REPO = 'file:///' + $env:GITHUB_WORKSPACE.Replace('\', '/')
+          Get-Content -Raw docs/site/homepage/install.ps1 | Invoke-Expression
+          $env:PORT = '4790'
+          Start-Process -FilePath (Join-Path $env:MAYO_DIR 'start.cmd') -RedirectStandardOutput server.log
+          curl.exe --fail --silent --show-error --retry 30 --retry-delay 2 --retry-all-errors -o NUL http://localhost:4790/setup
+          if ($LASTEXITCODE -ne 0) { Get-Content server.log; exit 1 }
+
   e2e:
     runs-on: ubuntu-latest
     steps:

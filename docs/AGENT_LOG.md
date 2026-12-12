@@ -1616,3 +1616,8 @@ CI on `main` (run 47550104290) failed: 9 tests in 4 files on every OS and MySQL/
 - **Code:** `transition_post_status` now always carries `postTypeSlug` (it was missing for REST and AI-tool changes).
 - **Docs/types:** `the_content` is documented as blocks (site, `/api/v1`) or HTML (`/wp-json`), with an example that `tests/integration/plugin-docs-contract.test.ts` runs; plugin HTML cannot hold images or forms; `terms:*` and `users:read` are marked reserved (also on the approval screen); `options`/`storage` value types explained.
 - **Open product decision:** plugin public pages cannot show images, forms or buttons (sanitiser). A shop plugin needs a theme for its Buy button. Allowing a safe subset is the owner's call.
+
+## 2026-12-12 — One-line installer (branch `feat/installer`)
+- `docs/site/homepage/install.sh` (macOS, Linux) and `install.ps1` (Windows PowerShell 5.1+): clone or download, private checksum-verified Node 26 if missing, `npm ci`, build, launcher `start.sh` / `start.cmd`, update on rerun. CI job `installer` runs both with the Node download on all three systems.
+- Verified on the owner's PC (system Node): install, start, update. The Node download path is checked in CI only.
+- Publish both scripts to the website root after CI is green.

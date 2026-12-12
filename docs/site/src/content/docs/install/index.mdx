@@ -7,6 +7,33 @@ import { Steps, Tabs, TabItem } from '@astrojs/starlight/components';
 
 Mayo works the same on **Windows, macOS and Linux**. There are no OS-specific steps.
 
+## One line
+
+The installer puts Mayo in a `mayo` folder in your home folder, builds it and starts it.
+
+<Tabs>
+<TabItem label="macOS and Linux">
+
+```sh
+curl -fsSL https://mayo.devyogesh.com/install.sh | sh
+```
+
+</TabItem>
+<TabItem label="Windows">
+
+```powershell
+irm https://mayo.devyogesh.com/install.ps1 | iex
+```
+
+</TabItem>
+</Tabs>
+
+Then open `http://localhost:4444/setup`. Later, start Mayo with `start.sh` (Windows: `start.cmd`) in that folder. To update, stop Mayo, back up the `site` folder and run the same line again (needs Git).
+
+It needs no administrator rights. If Node.js 26 is missing, it downloads the official build into the folder and verifies its checksum; Git is used when present. Settings: `MAYO_DIR` (folder), `PORT`, `MAYO_REF` (branch or tag), `MAYO_NO_START=1`.
+
+The rest of this page is the manual way.
+
 ## Requirements
 
 - **Node.js 26** (`>=26.13.0 <27`). Check with `node -v`.

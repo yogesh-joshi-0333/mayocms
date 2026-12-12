@@ -100,6 +100,7 @@ h2.spaced { margin-top: 56px; }
 .split { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: 48px; align-items: center; }
 .term { background: var(--term); color: #e9e7df; border-radius: var(--radius); overflow: hidden; border: 1px solid #2c2c34; min-width: 0; }
 .term-bar { background: #1f1f25; }
+.installs { display: grid; gap: 16px; min-width: 0; }
 .term-bar span { margin-left: 8px; font-size: 12px; color: #a5a3ad; }
 .term pre { margin: 0; padding: 20px 22px; overflow-x: auto; font: 14px/1.75 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .term .c { color: #94929d; }

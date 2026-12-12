@@ -103,7 +103,7 @@ const faq = [
   ['Can I move my WordPress site to Mayo?', 'You can import posts, pages, categories and tags from a WordPress export (WXR) file. WordPress themes and PHP plugins do not run on Mayo.'],
   ['What do I need to run it?', 'Node.js 26 on Windows, macOS or Linux. SQLite is built in, so there is no database server to install. PostgreSQL and MySQL or MariaDB are supported experimentally.'],
   ['What does it cost?', 'Mayo is free and open source under the MIT licence. Some themes are planned as paid products; buying them is not available yet.'],
-  ['Can I try it online?', 'There is no hosted demo yet. A local install takes a few minutes with the commands on this page.'],
+  ['Can I try it online?', 'There is no hosted demo yet. A local install takes a few minutes with one of the commands on this page.'],
 ];
 
 const home = `
@@ -219,18 +219,21 @@ module.exports = {
   <section class="section" id="install">
     <div class="wrap split">
       <div>
-        <h2>Try it in a few minutes</h2>
-        <p class="sub">Clone, build and start, then finish the setup wizard in your browser.</p>
+        <h2>Install with one line</h2>
+        <p class="sub">The installer downloads, builds and starts Mayo in a <code>mayo</code> folder in your home folder. It needs no administrator rights, and fetches Node.js 26 for itself if you do not have it.</p>
         <div class="cta"><a class="btn primary" href="/docs/install/">Installation guide</a><a class="btn" href="/docs/deploy/">Deploying</a></div>
+        <p class="small">Read the scripts first: <a href="/install.sh">install.sh</a> · <a href="/install.ps1">install.ps1</a></p>
       </div>
-      <div class="term">
-        <div class="term-bar"><i></i><i></i><i></i><span>terminal</span><button type="button" class="copy" data-copy="#install-commands" hidden>Copy</button></div>
-<pre tabindex="0"><code id="install-commands">git clone ${REPO}.git
-cd mayocms
-npm install
-npm run build
-npm start</code></pre>
-        <p class="term-note">Then open <span class="g">http://localhost:4444/setup</span></p>
+      <div class="installs">
+        <div class="term">
+          <div class="term-bar"><i></i><i></i><i></i><span>macOS and Linux</span><button type="button" class="copy" data-copy="#install-sh" hidden>Copy</button></div>
+<pre tabindex="0"><code id="install-sh">curl -fsSL https://mayo.devyogesh.com/install.sh | sh</code></pre>
+        </div>
+        <div class="term">
+          <div class="term-bar"><i></i><i></i><i></i><span>Windows PowerShell</span><button type="button" class="copy" data-copy="#install-ps1" hidden>Copy</button></div>
+<pre tabindex="0"><code id="install-ps1">irm https://mayo.devyogesh.com/install.ps1 | iex</code></pre>
+          <p class="term-note">Then open <span class="g">http://localhost:4444/setup</span></p>
+        </div>
       </div>
     </div>
   </section>

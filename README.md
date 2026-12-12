@@ -30,7 +30,27 @@ Posts, pages, themes and plugins, in one Node.js process with no PHP and no data
 
 ## Quick start
 
-You need **Node.js 26** (`>=26.13.0 <27`; check with `node -v`). Mayo runs on Windows, macOS and Linux, and CI tests all three.
+One line installs, builds and starts Mayo in a `mayo` folder in your home folder.
+
+**macOS and Linux**
+
+```bash
+curl -fsSL https://mayo.devyogesh.com/install.sh | sh
+```
+
+**Windows** (PowerShell)
+
+```powershell
+irm https://mayo.devyogesh.com/install.ps1 | iex
+```
+
+Then open `http://localhost:4444/setup`. Start it again later with `~/mayo/start.sh` (Windows: `mayo\start.cmd`).
+
+The installer needs no administrator rights and changes nothing outside that folder. If Node.js 26 is missing, it downloads the official build into the folder and verifies its checksum. Set `MAYO_DIR` to install somewhere else, or `PORT` for another port. You can read the scripts first: [install.sh](docs/site/homepage/install.sh), [install.ps1](docs/site/homepage/install.ps1).
+
+### Manual install
+
+You need **Node.js 26** (`>=26.13.0 <27`; check with `node -v`) and Git. CI tests Windows, macOS and Linux.
 
 ```bash
 git clone https://github.com/yogesh-joshi-0333/mayocms.git
