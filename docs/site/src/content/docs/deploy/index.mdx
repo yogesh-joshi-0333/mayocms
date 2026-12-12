@@ -67,7 +67,34 @@ server {
 - `TRUST_PROXY` is set behind a proxy, so rate limits and logs see real visitor IPs. See `SECURITY.md`.
 - `.env` is not readable by other users and is not in Git.
 - Backups are on (Mayo makes a daily one), and you copy `data/backups`, `uploads/` and `.env` off the server.
-- Run **one** Mayo process per site.
+- Run **one** Mayo process per site, unless you set up [shared state](#run-more-than-one-process).
+
+## Run more than one process
+
+One process is enough for most sites. By default, rate limits, the page cache and sign-in challenges are held in memory, so a second process would not share them.
+
+To run several processes against one database, set this on **every** one of them:
+
+```ini
+MAYO_SHARED_STATE=db
+```
+
+Use PostgreSQL or MySQL for several servers (see [Databases](/docs/develop/databases/); both are experimental). SQLite works for several processes on one machine. Set up the site first: shared state starts after the setup wizard is finished.
+
+What is shared:
+
+- Rate-limit counters, passkey challenges and two-factor sign-in steps.
+- Sessions, which are always in the database.
+- Page cache and redirect changes: other servers catch up within about 2 seconds.
+- Background work: one server at a time runs the post scheduler, clean-up and the daily backup. If it stops, another takes over within about 30 seconds. All servers process queued jobs, and each job is taken by one.
+
+The limits:
+
+- **Files are not shared.** Give every server the same site folder (a shared disk), or use `STORAGE_PROVIDER=s3` for media. Themes and plugins stay in the site folder.
+- Activating or deactivating a plugin reaches the other servers only after they restart. Theme switches apply everywhere.
+- Plugin [schedules](/docs/plugins/schedules-and-mail/#schedules) run on every server, not on one.
+- The limit on new payment checkouts is counted on each server separately.
+- The unsaved preview in **Customise** is kept in one server's memory. Use sticky sessions on your load balancer if you need it.
 
 ## Update Mayo
 

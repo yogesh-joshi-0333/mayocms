@@ -1,0 +1,78 @@
+---
+title: Security
+description: What Mayo protects, where its limits are, and what you should set up yourself.
+---
+
+This page says what Mayo does to protect a site, and what it does not do. Mayo is in beta.
+
+## Report a vulnerability
+
+Do not open a public GitHub issue. Report it privately through [GitHub Security Advisories](https://github.com/yogesh-joshi-0333/mayocms/security/advisories/new).
+
+## Plugins
+
+Third-party plugins run in a separate Node.js process with Node's permission model:
+
+- They can read their own folder and Mayo's plugin runner. They cannot write files, start processes or worker threads, load native addons or open network connections.
+- They get an empty environment, so they do not see your `.env`.
+- Memory and run time are limited (64 MB heap, 5 seconds to start, 1 second per call). A plugin that crashes 3 times in 60 seconds is turned off.
+- Network requests go through Mayo. The plugin needs an `http:fetch:<host>` permission for each host, and requests to private and local addresses are blocked.
+- A plugin can use only the permissions that an admin approved.
+
+The built-in form builder is part of Mayo and runs in the main process.
+
+:::caution[The sandbox is not a guarantee]
+Node.js documents its permission model as a "seat belt", not a hard boundary against intentionally malicious code. Install plugins only from sources you trust, and read the permissions before you approve them.
+:::
+
+## Themes
+
+| Theme type | Server code |
+|---|---|
+| HTML template | None. Mayo renders it. |
+| `astro`, `astro-ssr` | Runs inside the main Mayo process, **without the plugin sandbox** |
+
+Treat an Astro theme like software you install on your server. Uploading or activating one needs the `plugins:manage` permission (super-admins by default).
+
+Uploads are scanned for unsafe code. A scan cannot prove that code is safe.
+
+The [theme file editor](/docs/themes/visual-editor/#theme-file-editor) is for super-admins only. Turn it off with `MAYO_DISABLE_FILE_EDIT=1`.
+
+## Accounts and sign-in
+
+- Passwords are hashed with Argon2id. Session tokens are stored as SHA-256 hashes.
+- Passkeys are checked against your configured address (`PASSKEY_ORIGINS` or `SITE_URL`), never against the request's `Host` header.
+- Two-factor login with an authenticator app is optional. Turning it off needs the current password. Passkey and application-password sign-ins skip it.
+- Lost the phone? Run `npm run cli -- user:reset-2fa <username>`.
+- Writes made with a session cookie must come from your own site (CSRF protection).
+
+See [Users and roles](/docs/basics/users-and-roles/).
+
+## Rate limits
+
+Password sign-in is limited per IP address and per account (`LOGIN_RATE_LIMIT_MAX`). Comments, forms, passkey sign-in, two-factor codes, registration, setup and password reset are limited per IP address by `PUBLIC_RATE_LIMIT_MAX`. Search and signed-out model API requests use `SEARCH_RATE_LIMIT_MAX`.
+
+:::caution[Behind a proxy]
+Set `TRUST_PROXY` when Mayo runs behind Nginx, Caddy or a load balancer. Without it, all visitors appear to have the proxy's IP address and share one limit. Leave it empty when Mayo is reachable directly, or clients could fake their address.
+:::
+
+## Payments
+
+Card details are typed on Stripe's page and never reach your server. See [how orders are protected](/docs/guides/payments/#how-orders-are-protected).
+
+## AI assistant keys
+
+The API key for the [AI assistant](/docs/ai/) is encrypted in the database with a key made from `MAYO_SECRET_KEY` in `.env`. The API never returns it. If you change `MAYO_SECRET_KEY`, enter the API key again.
+
+An admin can point the assistant at any HTTP address, including a local model server, and Mayo will send requests there.
+
+## Telemetry
+
+Mayo sends nothing unless an admin turns it on. It is off by default. **Settings → Privacy** shows exactly what is sent: a random install id, versions, operating system, database type, rough counts and a few feature flags, with no URLs, names, emails or content. Set `MAYO_TELEMETRY=off` to force it off.
+
+## What you should do
+
+- Serve the site over HTTPS. See [Deploy your site](/docs/deploy/).
+- Keep `.env` private and out of Git.
+- Copy [backups](/docs/guides/backups/) off the server.
+- Install only themes and plugins you trust.

@@ -463,7 +463,7 @@ export function contentDynamicRouter(): Router {
     });
     publicRouteCache.invalidateAll();
     void pluginEngine.hooks.emit('save_post', { postId, postTypeSlug, title: input.title, status: input.status, isNew: true });
-    void pluginEngine.hooks.emit('transition_post_status', { postId, oldStatus: null, newStatus: input.status });
+    void pluginEngine.hooks.emit('transition_post_status', { postId, postTypeSlug, oldStatus: null, newStatus: input.status });
 
     res.status(201).json({
       success: true,
@@ -816,6 +816,7 @@ export function contentDynamicRouter(): Router {
     if (input.status !== undefined && input.status !== existing.status) {
       void pluginEngine.hooks.emit('transition_post_status', {
         postId: id,
+        postTypeSlug,
         oldStatus: existing.status,
         newStatus: input.status,
       });

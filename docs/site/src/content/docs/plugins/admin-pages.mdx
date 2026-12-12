@@ -1,0 +1,87 @@
+---
+title: Admin pages and settings
+description: Add menus, pages and a settings form to the admin by describing them in plugin.json.
+---
+
+You describe admin screens in `plugin.json` and Mayo draws them. No plugin code or HTML runs in the admin.
+
+## Settings form
+
+For a few options, declare `settings`. The form appears under **Admin → Plugins**. It needs the `admin:page` permission.
+
+```json title="plugin.json"
+"permissions": ["admin:page", "options:own"],
+"settings": [
+  { "key": "greeting", "label": "Greeting", "type": "text", "default": "Hello" },
+  { "key": "enabled", "label": "Enabled", "type": "boolean", "default": true }
+]
+```
+
+Types: `text`, `textarea`, `number`, `boolean`, `select` (with `options`).
+
+`ctx.options.get(key)` returns the saved value as a string, or `null` if nothing was saved yet. Apply your default in code.
+
+```js
+const greeting = (await ctx.options.get('greeting')) ?? 'Hello';
+const enabled = (await ctx.options.get('enabled')) !== 'false';
+```
+
+## Menus and pages
+
+```json title="plugin.json"
+"permissions": ["rest:register"],
+"admin": {
+  "menu": [
+    { "id": "support", "label": "Support", "icon": "users", "children": [
+      { "id": "tickets", "label": "Tickets", "page": "tickets" }
+    ] }
+  ],
+  "pages": {
+    "tickets": { "title": "Tickets", "components": [
+      { "type": "form", "title": "New ticket",
+        "fields": [{ "key": "subject", "label": "Subject", "type": "text", "required": true }],
+        "submit": { "label": "Create", "path": "rest:/tickets" } },
+      { "type": "table", "source": "rest:/tickets", "columns": ["id", "subject"],
+        "rowActions": [{ "label": "Delete", "method": "delete", "path": "rest:/tickets/:id", "confirm": "Delete it?", "tone": "danger" }] }
+    ] }
+  }
+}
+```
+
+`rest:/tickets` means your own route `/api/v1/<slug>/tickets`. **Protect it with `auth`**: hiding a menu item does not stop anyone calling the route.
+
+```js
+router.get('/tickets', listTickets, { auth: 'settings:manage' });
+router.post('/tickets', createTicket, { auth: 'settings:manage' });
+router.delete('/tickets/:id', deleteTicket, { auth: 'settings:manage' });
+```
+
+Pages open at `/admin/p/<slug>/<page>`.
+
+## Menu items
+
+- Up to 5 top-level items. Each has a `page`, or `children` (up to 20).
+- A child has one of `page`, `model` (the screens for one of your [models](/docs/plugins/content-and-models/#plugin-models)) or `taxonomy` (the terms screen of one of your taxonomies).
+- `capability` is `"user"` (any signed-in user) or a permission. The default is `"settings:manage"`. A child inherits it from its parent, and a page's own `capability` must pass too.
+- A lower `position` comes first.
+
+## Components
+
+| Type | Shows | Data |
+|---|---|---|
+| `markdown` | Headings, lists, bold, code, links | `text` in `plugin.json` |
+| `notice` | A message: `info`, `success`, `warning`, `error` | `text` in `plugin.json` |
+| `stats` | Number cards | Your route returns `[{ label, value }]` or `{ items }` |
+| `table` | Rows with optional actions | Your route returns an array, or `{ items, total }` for paging |
+| `form` | Input fields | `submit.path` receives JSON; an optional `source` gives starting values |
+| `chart` | A `bar` or `line` chart | An array or `{ items }` with `label` and `value`; at most 200 points |
+| `detail` | One record | Your route returns one object; optional `fields` and `actions` |
+| `tabs` | Up to 6 tabs of the components above | |
+
+- A table takes `search: true` and `pageSize` (default 20, at most 100). Your route then gets `?page=&limit=&search=`.
+- `columns` can use dot paths. In a row action, `:id` is replaced by the row's `id`, or by the field named in `rowKey`.
+- Form field types: `text`, `textarea`, `number`, `boolean`, `select`, `email`, `url`, `date`.
+- On error, answer with an error status and `{ "error": "message" }`, for example `res.status(400).json(…)`. The message is shown to the user.
+- At most 30 pages, and 20 components per page.
+
+To show a short message on every admin screen, use [notices](/docs/plugins/schedules-and-mail/#admin-notices).

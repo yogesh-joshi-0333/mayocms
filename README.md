@@ -1,15 +1,56 @@
 # Mayo
 
+**The CMS you know, rebuilt in modern JavaScript.**
+Posts, pages, themes and plugins, in one Node.js process with no PHP and no database server to set up.
+
+[![CI](https://github.com/yogesh-joshi-0333/mayocms/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yogesh-joshi-0333/mayocms/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Node.js 26](https://img.shields.io/badge/node-26-339933.svg)
+![Status: beta](https://img.shields.io/badge/status-beta-f5b700.svg)
+
+[Website](https://mayo.devyogesh.com) · [Documentation](https://mayo.devyogesh.com/docs/) · [Developer guide](docs/developer-guide.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md)
+
 > [!WARNING]
-> **Beta: Mayo is under active development and not ready for production sites.** Features, APIs, the theme and plugin format and the database schema can still change, and there may be bugs and missing features. Try it, test it and [report issues](https://github.com/yogesh-joshi-0333/mayocms/issues), but keep backups and do not rely on it for important sites yet.
+> **Beta: Mayo is under active development and not ready for production sites.** Features, APIs, the theme and plugin format and the database schema can still change. Try it and [report issues](https://github.com/yogesh-joshi-0333/mayocms/issues), but keep backups.
 
-An open-source, WordPress-style CMS built with Express 5, Astro 7 SSR, React, and SQLite.
+![The Mayo admin dashboard](docs/site/homepage/img/admin-dashboard.webp)
 
-**Website:** https://mayo.devyogesh.com · **Docs:** https://mayo.devyogesh.com/docs/
+## Contents
 
-## Quick Start
+- [Quick start](#quick-start)
+- [Features](#features)
+- [For developers](#for-developers)
+- [Architecture](#architecture)
+- [Security](#security)
+- [Documentation](#documentation)
+- [Limitations](#limitations)
+- [Troubleshooting](#troubleshooting)
+- [Contributing](#contributing)
+- [License](#license)
 
-> Mayo is in beta (pre-release) and not yet published to npm. Run it from a clone with **Node.js 26** (check with `node -v`; with nvm: `nvm use 26`):
+## Quick start
+
+One line installs, builds and starts Mayo in a `mayo` folder in your home folder.
+
+**macOS and Linux**
+
+```bash
+curl -fsSL https://mayo.devyogesh.com/install.sh | sh
+```
+
+**Windows** (PowerShell)
+
+```powershell
+irm https://mayo.devyogesh.com/install.ps1 | iex
+```
+
+Then open `http://localhost:4444/setup`. Start it again later with `~/mayo/start.sh` (Windows: `mayo\start.cmd`).
+
+The installer needs no administrator rights and changes nothing outside that folder. If Node.js 26 is missing, it downloads the official build into the folder and verifies its checksum. Set `MAYO_DIR` to install somewhere else, or `PORT` for another port. You can read the scripts first: [install.sh](docs/site/homepage/install.sh), [install.ps1](docs/site/homepage/install.ps1).
+
+### Manual install
+
+You need **Node.js 26** (`>=26.13.0 <27`; check with `node -v`) and Git. CI tests Windows, macOS and Linux.
 
 ```bash
 git clone https://github.com/yogesh-joshi-0333/mayocms.git
@@ -19,75 +60,148 @@ npm run build
 npm start
 ```
 
-Then open `http://localhost:4444/setup` to complete the visual setup wizard.
-To use another port: `npm start -- --port 5000` (or set `PORT` in `.env`). If the port is busy, Mayo asks you for another one when started from a terminal.
+Open `http://localhost:4444/setup` and follow the setup wizard.
 
-Site data (SQLite database, uploads, uploaded themes and plugins) is stored in `site/` at the repo root, which git ignores. Set `MAYO_SITE_DIR` to use another folder. (Older versions used `packages/core/data` and `packages/core/uploads`; Mayo prints a warning if it finds data there, and you can move those folders into `site/`.)
-
-Works on Windows, macOS and Linux (CI runs on all three).
-
-After the first release, new sites will be created with `npm create mayo@latest my-site`.
-
-### Command line
-
-```bash
-npm run cli -- make:model product --fields "price:number!,size:select(s|m|l)"   # content type + fields
-npm run cli -- make:theme my-theme        # working HTML template theme
-npm run cli -- make:plugin my-plugin      # sandboxed plugin starter (typed, with permissions)
-npm run cli -- make:controller ShopController   # MVC: controllers/, middleware/, views/, routes.ts
-npm run cli -- db:switch --to postgres --url postgres://…   # move a site's data to PostgreSQL (experimental)
-npm run cli -- db:switch --to mysql --url mysql://…         # or to MySQL / MariaDB (experimental)
-npm run cli -- --help                     # all commands
-```
-
-Developers can add `mayo.config.ts`, a `routes.ts` route table, controllers, middleware, views and SQL migrations to the site folder: see [docs/developer-guide.md](docs/developer-guide.md).
+- **Another port:** `npm start -- --port 5000`, or set `PORT` in `.env`.
+- **Your data** (database, uploads, themes and plugins) is stored in `site/`, which git ignores. Set `MAYO_SITE_DIR` to use another folder. Older versions used `packages/core/data` and `packages/core/uploads`; Mayo warns if it finds data there.
+- Mayo is not on npm yet. After the first release, new sites will be created with `npm create mayo@latest my-site`.
 
 ## Features
 
-- **Visual Setup Wizard** (`/setup`) with Argon2id password hashing and automatic SQLite migrations
-- **WordPress-Compatible REST API** (`/wp-json/wp/v2`) alongside a modern `/api/v1` API
-- **Dynamic Content & Taxonomies** with custom post types, custom fields, revisions, and FTS5 full-text search
-- **Block Editor (TipTap)** with autosave, media library, and WebP/image resizing via Sharp
-- **Role-Based Access Control** (super-admin, admin, editor, author, contributor, subscriber) + passkeys, two-factor login (authenticator apps), password reset by email & application passwords
-- **Theme & Plugin System** with ZIP upload, runtime hot-swap, and isolated child-process plugin execution
-- **WordPress (WXR) Importer** and MCP endpoint support
-- **Visual editor like Elementor:** drag-and-drop page designs and a **Theme Builder** (one design for all blog posts, all pages, the header, the footer and the blog archive, with live post title / content / featured image / menu / form widgets); give any single post or page its own design
-- **Free plugins** in the marketplace (signed): **Mayo SEO** (verification codes, social tags, no-index for search pages), **Social Share** (plain share links), **Related Posts**
-- **Free themes** in the marketplace: MAC, Business, Landing, Magazine, Portfolio (editable source)
+| | |
+|---|---|
+| **Writing** | Block editor, revisions, previews, scheduled publishing, media library with WebP images, SEO fields |
+| **Design** | One-click themes, customiser with draft preview, drag-and-drop visual editor, Theme Builder (header, footer and archive designs need theme support), theme file editor |
+| **Content modelling** | Custom post types and fields, Model Builder with real database tables, no-code routes |
+| **People** | Six built-in roles and custom roles, passkeys, two-factor login, application passwords |
+| **Extending** | Sandboxed plugins with hooks, filters, REST routes and admin pages; Astro or HTML themes |
+| **Integrations** | `/api/v1`, a WordPress-style `/wp-json/wp/v2` API, WordPress (WXR) import, webhooks, MCP |
+| **Commerce** | Stripe Checkout for one-time and subscription payments, refunds, signed webhooks ([guide](docs/payments.md)) |
+| **Operations** | Database backups, background jobs, page cache, redirects, sitemap, white-label admin |
+| **AI (optional)** | Assistant with your own API key; by default, AI changes wait for a person to approve them |
 
-## Current Limitations (beta)
+| Block editor | Theme Builder |
+|---|---|
+| ![Editing a post](docs/site/homepage/img/admin-editor.webp) | ![Theme Builder](docs/site/homepage/img/admin-theme-builder.webp) |
 
-- **Beta software:** expect bugs and breaking changes until v1.0. Back up your site folder before every update.
-- **Marketplace:** the theme and plugin marketplace is not live yet.
-- **Themes:** only themes built for Mayo (HTML templates with Mayo placeholders or Astro themes using `mayocms/theme`) can show your posts and pages. There is no theme file editor or visual theme editor yet.
+### Themes and plugins
 
-- **Database:** SQLite is the default and recommended database. PostgreSQL and MySQL 8.0+ / MariaDB 10.6+ are **experimental**: they install and pass smoke tests in CI, but they have not been tested on real sites yet. Enable them in `/setup` with `MAYO_EXPERIMENTAL_POSTGRES=1` or `MAYO_EXPERIMENTAL_MYSQL=1` (or set `DATABASE_CLIENT` + `DATABASE_URL`); backups work on every engine (logical `.json.gz` backups on PostgreSQL/MySQL); some raw database tools still need SQLite. See [docs/developer-guide.md](docs/developer-guide.md#databases) for MySQL notes.
-- **Several servers:** one Mayo process per site by default. To run several against one database, set `MAYO_SHARED_STATE=db` (see `SECURITY.md`, "Running more than one server").
-- **Email:** configure SMTP (`SMTP_*` in `.env`) for password-reset emails; without it, reset passwords with the CLI (`npm run cli -- user:reset-password`).
-- **Not on npm yet:** run from a clone as shown above.
-- **Telemetry:** off by default. If you opt in (setup wizard or Settings → Privacy), Mayo sends a small anonymous report once a week; `MAYO_TELEMETRY=off` forces it off. What is sent: `SECURITY.md`, "Telemetry".
-- Behind a reverse proxy, set `TRUST_PROXY` (see `packages/core/.env.example` and `SECURITY.md`).
+- **Free themes** in the marketplace: MAC, Business, Landing, Magazine, Portfolio.
+- **Free plugins** in the marketplace: Mayo SEO, Social Share, Related Posts.
+- **Premium themes** (Studio, Journal, Launch, Practice, Bistro) are listed but cannot be bought yet.
+
+Packages in the official catalogue are signed and verified before install.
+
+## For developers
+
+```bash
+npm run cli -- make:model product --fields "price:number!,size:select(s|m|l)"   # content type and fields
+npm run cli -- make:theme my-theme                 # working HTML template theme
+npm run cli -- make:plugin my-plugin               # sandboxed plugin starter
+npm run cli -- make:controller ShopController      # controllers, middleware, views, routes.ts
+npm run cli -- db:switch --to postgres --url postgres://…   # move a site to PostgreSQL (experimental)
+npm run cli -- --help                              # all commands
+```
+
+A plugin declares what it needs, and an administrator approves it:
+
+```js
+// permissions: "hooks:save_post", "rest:register"
+module.exports = {
+  register(ctx) {
+    ctx.hooks.on('save_post', async (post) => {
+      // react to a saved post
+    });
+
+    const router = ctx.createRouter();
+    router.get('/hello', (req, res) => res.json({ ok: true }));
+    ctx.mountApiRouter('/', router);
+  },
+};
+```
+
+Plugin routes are public unless you protect them with `{ auth }`. The full contract is in [docs/extension-api.md](docs/extension-api.md).
+
+### Working on Mayo
+
+| Command | What it does |
+|---|---|
+| `npm run build` | Build the admin, the server and the default theme (do this before testing) |
+| `npm test` | Unit and integration tests |
+| `npm run test:e2e` | Browser and accessibility tests |
+| `npm run test:postgres` / `npm run test:mysql` | The test suite against a database server |
+| `npm run typecheck` / `npm run lint` | Static checks |
+
+## Architecture
+
+One Node.js process serves everything:
+
+| Part | Built with |
+|---|---|
+| HTTP server and REST APIs | Express 5, zod validation |
+| Public site (server-rendered) | Astro 7 |
+| Admin | React, Tailwind, TipTap |
+| Database | SQLite by default (Drizzle ORM); PostgreSQL and MySQL/MariaDB experimental |
+| Plugins | A separate Node.js process with the permission model and a JavaScript sandbox |
+
+```
+packages/core           the CMS (package "mayocms")
+packages/create-mayo    site scaffolder, for after the npm release
+free-themes, free-plugins
+premium-themes          paid themes (commercial licence)
+docs                    guides; docs/site is the website and documentation site
+```
+
+## Security
+
+- Argon2id password hashing, two-factor login, passkeys and rate limits.
+- A Content Security Policy that blocks inline scripts, and a same-origin check against cross-site requests.
+- Third-party plugins cannot write files, and reach only the network hosts an administrator approves.
+- Uploaded themes and plugins are scanned; official marketplace packages are signed.
+
+Limits to know: the plugin sandbox is defence in depth, not a hard boundary against deliberately malicious code, so install only plugins you trust. Mayo has not completed an external security audit, Astro themes run inside the server process (install only themes you trust), and a plugin you allow to change content can change it.
+
+**Report vulnerabilities privately**, as described in [SECURITY.md](SECURITY.md).
+
+## Documentation
+
+| Topic | Link |
+|---|---|
+| Install and first steps | [Getting started](https://mayo.devyogesh.com/docs/getting-started/) |
+| Themes | [Theme guide](https://mayo.devyogesh.com/docs/themes/) |
+| Plugins | [Plugin guide](https://mayo.devyogesh.com/docs/plugins/) · [Extension API](docs/extension-api.md) |
+| Building apps | [Developer guide](docs/developer-guide.md) |
+| Payments | [Stripe payments](docs/payments.md) |
+| Coming from WordPress | [Cheat sheet](docs/plugins/wordpress-cheat-sheet.md) |
+
+## Limitations
+
+- **Beta software:** expect bugs and breaking changes until v1.0. Back up your site folder before every update (the built-in backups cover the database only).
+- **Themes and plugins:** WordPress themes and PHP plugins do not run. Themes must be built for Mayo.
+- **Marketplace:** free items install; paid items cannot be bought yet.
+- **Databases:** SQLite is recommended. PostgreSQL and MySQL 8.0+ / MariaDB 10.6+ are **experimental**: tested in CI, not yet on real sites. Enable them with `MAYO_EXPERIMENTAL_POSTGRES=1` or `MAYO_EXPERIMENTAL_MYSQL=1`. Some raw database tools need SQLite ([details](docs/developer-guide.md#databases)).
+- **Payments:** Stripe only, and new. Test with Stripe test keys before taking real money.
+- **Several servers:** one process per site by default. To run several against one database, set `MAYO_SHARED_STATE=db` ([details](SECURITY.md)).
+- **Email:** password-reset email needs `SMTP_*` settings. Without them, use `npm run cli -- user:reset-password`.
+- **Reverse proxy:** set `TRUST_PROXY` (see `packages/core/.env.example`).
+- **Telemetry:** off by default. If you opt in, a small anonymous report is sent weekly; `MAYO_TELEMETRY=off` forces it off.
 
 ## Troubleshooting
 
 | You see | Fix |
 |---|---|
-| `npm error engine Unsupported engine … Required: {"node":">=26.13.0 <27"}` | You're on an older Node.js. Install Node 26 (with nvm: `nvm install 26 && nvm use 26`; the repo's `.nvmrc` says 26), then `npm install` again. |
-| `A native module was built for a different Node.js version` | You switched Node versions after installing. Run `npm rebuild` with Node 26, then `npm start`. |
+| `npm error engine Unsupported engine … Required: {"node":">=26.13.0 <27"}` | Install Node 26 (with nvm: `nvm install 26 && nvm use 26`), then `npm install` again. |
+| `A native module was built for a different Node.js version` | Run `npm rebuild` with Node 26, then `npm start`. |
 | `port 4444 is already in use` | `npm start -- --port 5000`, or set `PORT` in `.env`. |
 
-## Requirements
+## Contributing
 
-- **Node.js 26 LTS** (`>=26.13.0 <27`)
-
-## Links
-
-- Website: https://mayo.devyogesh.com
-- Documentation: https://mayo.devyogesh.com/docs
-- Repository: https://github.com/yogesh-joshi-0333/mayocms
+Bug reports and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first: every change needs a test, and must work on Windows, macOS and Linux.
 
 ## License
 
-MIT — see [LICENSE](./LICENSE).
+[MIT](LICENSE).
 
-Exception: the first-party premium themes in [`premium-themes/`](./premium-themes/) are **not** MIT. They are paid marketplace products under a commercial licence ([premium-themes/LICENSE-COMMERCIAL](./premium-themes/LICENSE-COMMERCIAL)) and are not part of the `mayocms` npm package.
+Exception: the premium themes in [`premium-themes/`](premium-themes/) are **not** MIT. They are covered by a [provisional commercial licence](premium-themes/LICENSE-COMMERCIAL) with all rights reserved (final terms will be published with the marketplace), and are not part of the `mayocms` npm package.
+
+WordPress is a trademark of the WordPress Foundation. Mayo is not affiliated with or endorsed by it.

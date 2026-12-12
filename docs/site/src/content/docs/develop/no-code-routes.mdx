@@ -23,7 +23,7 @@ For example `/shop`, `/products/:slug` or `/feeds/featured`: lowercase letters, 
 | `json` | GET | JSON for a model: a list, or one record |
 | `update` | PUT / PATCH | Updates one record (JSON) |
 | `delete` | DELETE | Deletes one record (JSON) |
-| `plugin` | GET / POST | Runs a plugin's [route action](/docs/plugins/hooks-and-filters/#route-actions) |
+| `plugin` | GET / POST | Runs a plugin's [route action](/docs/plugins/pages-and-shortcodes/#route-actions) |
 
 A route publishes data on purpose, so the model does not need public read. To save a route for a model you must be allowed to read it (and to create, update or delete for those actions). `update` and `delete` routes must have a sign-in or role rule.
 

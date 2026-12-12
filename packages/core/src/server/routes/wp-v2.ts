@@ -919,6 +919,7 @@ export function wpJsonRouter(): Router {
       if (sqlite) syncPostToFts(sqlite, created);
       publicRouteCache.invalidateAll();
       void pluginEngine.hooks.emit('save_post', { postId: id, postTypeSlug, title, status, isNew: true });
+      void pluginEngine.hooks.emit('transition_post_status', { postId: id, postTypeSlug, oldStatus: null, newStatus: status });
 
       const siteUrl =
         (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'site_url'))))?.value ??
@@ -999,6 +1000,11 @@ export function wpJsonRouter(): Router {
       const updated = (await execGet(db.select().from(posts).where(eq(posts.id, id))))!;
       if (sqlite) syncPostToFts(sqlite, updated);
       publicRouteCache.invalidateAll();
+      const type = updated.postTypeSlug;
+      void pluginEngine.hooks.emit('save_post', { postId: id, postTypeSlug: type, title: updated.title, status: updated.status, isNew: false });
+      if (updated.status !== existing.status) {
+        void pluginEngine.hooks.emit('transition_post_status', { postId: id, postTypeSlug: type, oldStatus: existing.status, newStatus: updated.status });
+      }
       const siteUrl =
         (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'site_url'))))?.value ??
         'http://localhost:4444';
@@ -1022,9 +1028,12 @@ export function wpJsonRouter(): Router {
         wpError(res, 403, 'rest_cannot_delete', 'You can only delete your own posts.');
         return;
       }
+      // Awaited, like the /api/v1 delete: listeners still see the post.
+      await pluginEngine.hooks.emit('before_delete_post', { postId: id, postTypeSlug: existing.postTypeSlug });
       await execRun(db.delete(posts).where(eq(posts.id, id)));
       if (sqlite) deletePostFromFts(sqlite, id);
       publicRouteCache.invalidateAll();
+      void pluginEngine.hooks.emit('deleted_post', { postId: id, postTypeSlug: existing.postTypeSlug });
       const siteUrl =
         (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'site_url'))))?.value ??
         'http://localhost:4444';

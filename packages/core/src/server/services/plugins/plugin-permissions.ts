@@ -83,9 +83,9 @@ export function describePermissionPlainEnglish(perm: string): string {
   if (perm === 'posts:read') return 'Read published posts and pages';
   if (perm === 'posts:read:all') return 'Read all posts and pages including drafts and private content';
   if (perm === 'posts:write') return 'Create, update, and delete posts and pages';
-  if (perm === 'terms:read') return 'Read categories and tags';
-  if (perm === 'terms:write') return 'Create and modify categories and tags';
-  if (perm === 'users:read') return 'Read basic user profiles (never emails or passwords)';
+  if (perm === 'terms:read') return 'Read categories and tags (reserved: gives no access yet)';
+  if (perm === 'terms:write') return 'Create and modify categories and tags (reserved: gives no access yet)';
+  if (perm === 'users:read') return 'Read basic user profiles (never emails or passwords) (reserved: gives no access yet)';
   if (perm === 'options:own') return 'Read and write settings scoped to this plugin';
   if (perm.startsWith('options:read:')) return `Read core site option "${perm.slice(13)}"`;
   if (perm === 'storage') return 'Store plugin key/value data (up to 1 MB)';

@@ -1,47 +1,169 @@
 ---
 title: Plugin API reference
-description: Permissions, the ctx object and runtime limits for Mayo plugins.
+description: Manifest fields, permissions, the ctx object and limits for Mayo plugins.
 ---
+
+Everything a plugin can declare, request and call. For a first plugin, start with [Build a plugin](/docs/plugins/build/).
+
+## `plugin.json`
+
+| Field | Notes |
+|---|---|
+| `slug` | Required. Lowercase letters, numbers and `-`. Also the API prefix `/api/v1/<slug>` |
+| `name`, `version` | Required. Use semver for the version |
+| `entry` | Required for uploaded plugins: a `.cjs` or `.js` (CommonJS) file |
+| `description`, `author` | Optional |
+| `permissions` | See [Permissions](#permissions) |
+| `settings` | [Settings form](/docs/plugins/admin-pages/#settings-form) (needs `admin:page`) |
+| `admin` | [Admin menus and pages](/docs/plugins/admin-pages/) |
+| `capabilities`, `roles` | [Capabilities and roles](/docs/plugins/capabilities-and-roles/) |
+| `models` | [Database tables](/docs/plugins/content-and-models/#plugin-models) (needs `models:own`) |
+| `content` | [Post types and taxonomies](/docs/plugins/content-and-models/#post-types-and-taxonomies) (needs `content:types`) |
+| `blocks` | [Editor blocks](/docs/plugins/pages-and-shortcodes/#editor-blocks) |
+| `assets` | [Stylesheets](/docs/plugins/schedules-and-mail/#static-assets) |
+| `provides` | [Your own hooks](/docs/plugins/hooks-and-filters/#your-own-hooks) |
+| `manifestVersion` | Optional, `1` or `2` |
+
+For editor autocomplete, add `"$schema": "https://mayo.devyogesh.com/schemas/plugin.schema.json"`.
 
 ## Permissions
 
-Declare every permission in `plugin.json`. An admin must approve them; anything not declared is denied.
+Declare every permission in `plugin.json`. An admin must approve them. Anything not declared is denied, and an unknown permission stops the upload.
 
 | Permission | Grants |
 |---|---|
 | `hooks:<name>` | Listen to the action or filter `<name>` (no wildcards) |
-| `posts:read` | Read published content |
-| `posts:read:all` | Read all content, including drafts and private posts |
-| `posts:write` | Create posts |
-| `terms:read`, `terms:write` | Categories and tags |
-| `users:read` | Read users (never password data) |
+| `hooks:<plugin-slug>/<name>` | Listen to another plugin's hook |
+| `posts:read` | Read published posts and pages |
+| `posts:read:all` | Read all posts and pages, including drafts and private ones |
+| `posts:write` | Create draft posts |
+| `terms:read`, `terms:write` | Accepted and shown to the admin; `ctx` has no members for them yet |
+| `users:read` | Accepted and shown to the admin; `ctx` has no members for it yet |
+| `users:roles:own` | Move users between Subscriber and the plugin's own roles |
 | `options:own` | The plugin's own settings |
 | `options:read:<key>` | Read one core setting |
-| `storage` | A key-value store |
-| `rest:register` | Add REST routes under `/api/v1/<slug>` |
-| `http:fetch:<host>` | HTTPS requests to exactly that host (private and loopback addresses are blocked) |
-| `admin:page` | An admin page and settings form |
+| `storage` | A key-value store, up to 1 MB per value |
+| `models:own` | The plugin's own database tables |
+| `content:types` | The plugin's own post types, fields and taxonomies |
+| `rest:register` | REST routes under `/api/v1/<slug>` |
+| `http:fetch:<host>` | HTTPS requests to exactly that host |
+| `admin:page` | The settings form |
+| `admin:notices` | Text notices at the top of the admin |
 | `site:render` | Add HTML to public pages |
-| `routes:action` | Provide actions for no-code routes |
+| `site:pages` | Add public pages |
+| `shortcodes` | Shortcodes in posts and pages |
+| `routes:action` | Actions for no-code routes |
+| `schedules` | Run tasks on a schedule |
+| `mail:send` | Send plain-text email |
+| `cli:commands` | Commands for `mayo plugin:run` |
+| `payments:checkout` | Start Stripe Checkout and read the plugin's own orders |
+| `payments:refund` | Refund the plugin's own orders and cancel its subscriptions |
+
+Admin menus, `capabilities` and `roles` need no permission of their own. The approval screen lists them anyway.
 
 ## `ctx`
 
+`register(ctx)` receives this object. Register hooks, routes, pages, shortcodes, schedules and commands inside `register`.
+
+### Hooks and filters
+
 | Member | Permission |
 |---|---|
-| `hooks.on(name, fn)` | `hooks:<name>` |
-| `filters.on(name, fn)` | `hooks:<name>` |
-| `createRouter()` → `get / post / put / patch / delete(path, handler)` | `rest:register` |
-| `mountApiRouter(prefix, router)` | `rest:register` (always mounted under `/api/v1/<slug>`) |
-| `posts.list(opts)`, `posts.get(idOrSlug)` | `posts:read` / `posts:read:all` |
-| `posts.create(data)` | `posts:write` |
-| `options.get(key)`, `options.set(key, value)` | `options:own` |
-| `options.readCore(key)` | `options:read:<key>` |
-| `storage.get(key)`, `storage.set(key, value)` | `storage` |
-| `http.fetch(url)` → `{ status, body }` | `http:fetch:<host>` |
-| `site.render(slot, fn)` | `site:render` |
-| `routes.action(name, fn)` | `routes:action` |
+| `hooks.on(name, fn, { priority })` | `hooks:<name>` |
+| `hooks.off(name, fn)` | None (your own handlers) |
+| `hooks.emit('<slug>/<name>', payload)` | None; the name must be in `provides.actions` |
+| `filters.on(name, fn, { priority })` | `hooks:<name>` |
+| `filters.off(name, fn)` | None (your own handlers) |
+| `filters.apply('<slug>/<name>', value, context)` | None; the name must be in `provides.filters` |
 
-All calls return promises.
+### Site and routes
+
+| Member | Permission |
+|---|---|
+| `site.render(slot, fn)` | `site:render` |
+| `site.page(path, fn)` | `site:pages` |
+| `shortcodes.add(name, fn)` | `shortcodes` |
+| `routes.action(name, fn)` | `routes:action` |
+| `createRouter()`, then `get / post / put / patch / delete(path, fn, { auth })` | `rest:register` |
+| `mountApiRouter(prefix, router)` | `rest:register` (always mounted under `/api/v1/<slug>`) |
+
+### Data
+
+| Member | Returns | Permission |
+|---|---|---|
+| `posts.list({ type, limit })` | `id, title, slug, status, type, excerpt, publishedAt`; newest first, at most 50 | `posts:read` or `posts:read:all` |
+| `posts.get(idOrSlug)` | `id, title, slug, status`, or `null` | `posts:read` or `posts:read:all` |
+| `posts.create({ title })` | A draft: `{ id, title, status }` | `posts:write` |
+| `options.get(key)` | A string, or `null` | `options:own` |
+| `options.set(key, value)` | Stored as a string | `options:own` |
+| `options.readCore(key)` | The core setting | `options:read:<key>` |
+| `storage.get(key)` | The stored JSON text, or `null` (use `JSON.parse`) | `storage` |
+| `storage.set(key, value)` | Stored as JSON, up to 1 MB | `storage` |
+| `models.list(model, { page, limit, search, sort, where })` | `{ items, total, page, limit }` | `models:own` |
+| `models.get / create / update / delete` | See [plugin models](/docs/plugins/content-and-models/#plugin-models) | `models:own` |
+| `users.setRole(userId, role)` | `{ id, roleId }` | `users:roles:own` |
+| `auth.can(user, capability)` | `true` or `false` (not a promise) | None |
+| `http.fetch(url)` | `{ status, body }` (GET only) | `http:fetch:<host>` |
+
+### Services
+
+| Member | Permission |
+|---|---|
+| `schedules.every(name, interval, fn)` | `schedules` |
+| `mail.send({ to, subject, text })` returns `{ sent, reason? }` | `mail:send` |
+| `admin.notice(id, { text, tone, capability })`, `admin.clearNotice(id)` | `admin:notices` |
+| `cli.command(name, fn)` | `cli:commands` |
+| `i18n.locale`, `i18n.t(key, vars)` | None |
+
+### Payments
+
+| Member | Permission |
+|---|---|
+| `payments.checkout(input)` returns `{ orderId, url }` | `payments:checkout` |
+| `payments.getOrder(id)` returns your own order, or `null` | `payments:checkout` |
+| `payments.refund(id, amount)` | `payments:refund` |
+| `payments.cancelSubscription(id)` | `payments:refund` |
+
+Card details are typed on Stripe's page and never reach the plugin. Grant access only from the `payment_succeeded` hook, never from the success page. The site needs Stripe keys and a webhook; see the [payments guide](/docs/guides/payments/).
+
+Data, service and payment calls return promises.
+
+## REST route access
+
+Routes are **public unless you say otherwise**. Mayo checks `auth` before any plugin code runs.
+
+| `auth` | Who can call | Otherwise |
+|---|---|---|
+| `'public'` (default) | Anyone, signed in or not | |
+| `'user'` | Any signed-in user | 401 |
+| A permission, such as `'settings:manage'` or `'help-desk:manage'` | Users with that permission; super-admins always pass | 401 if signed out, 403 if signed in without it |
+
+Wildcards and malformed values stop activation.
+
+```js
+router.post('/tickets', handler, { auth: 'user' });
+```
+
+The handler gets `req` with `method, path, query, params, body, user`. `user` is `{ id, username, displayName, roleId, permissions }` or `null`. Cookies, tokens and password hashes are never passed. Do not trust a user id sent in the body; use `req.user`. Answer with `res.status(code).json(data)` or `res.send(data)`; both send JSON.
+
+## Limits
+
+| Limit | Value |
+|---|---|
+| Start-up | 5 seconds |
+| Each hook, filter, route, action, schedule, command or lifecycle call | 1 second of the plugin's own time |
+| While waiting on `payments`, `mail.send`, `http.fetch`, `hooks.emit` or `filters.apply` | Up to 30 seconds; 45 seconds for the whole call |
+| Memory | 64 MB |
+| Crashes and timeouts | The process is restarted; the plugin is turned off after 3 crashes in 60 seconds |
+| `http.fetch` | HTTPS only, 25 seconds, 5 MB, redirects only on the same host, no private or loopback addresses |
+| Hook payloads you emit | 64 KB, at most 32 calls in flight |
+| `mail.send` | 50 per hour |
+
+A call that runs over its time kills the plugin process.
+
+## Sandbox
+
+The plugin runs in its own Node.js process with read-only access to its folder. It has no file writes, no direct network, no child processes, no workers and no native add-ons. `require` works only for `crypto`, `url` and `querystring`, so keep your code in the entry file. Uploads are also scanned, and code that imports `fs` or `child_process`, or uses `eval`, is refused.
 
 ## Types
 
@@ -50,27 +172,9 @@ All calls return promises.
 ```js
 // @ts-check
 /** @type {import('mayocms/plugin').MayoPlugin} */
-module.exports = { register(ctx) { /* … */ } };
+module.exports = {
+  register(ctx) { /* … */ },
+  async activate(ctx, { version, previousVersion }) { /* optional */ },
+  async deactivate(ctx) { /* optional */ },
+};
 ```
-
-## Runtime limits
-
-| Limit | Value |
-|---|---|
-| Start-up | 5 seconds |
-| Each hook, filter or route call | 1 second (the process is stopped if it runs over) |
-| Memory | 64 MB |
-| Crashes | Restarted with backoff; turned off after 3 crashes in 60 seconds |
-
-The plugin process has read-only access to its own folder, and no file writes, network (except approved hosts through `ctx.http.fetch`), child processes, workers or native add-ons.
-
-## Settings form
-
-```json title="plugin.json"
-"settings": [
-  { "key": "greeting", "label": "Greeting", "type": "text", "default": "Hello" },
-  { "key": "enabled", "label": "Enabled", "type": "boolean", "default": true }
-]
-```
-
-Types: `text`, `textarea`, `number`, `boolean`, `select` (with `options`). Read values with `ctx.options.get(key)`. Needs `admin:page`.

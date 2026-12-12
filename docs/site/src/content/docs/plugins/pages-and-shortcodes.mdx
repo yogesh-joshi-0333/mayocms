@@ -1,0 +1,101 @@
+---
+title: Public pages and shortcodes
+description: Add pages, shortcodes, editor blocks and page slots to the public site.
+---
+
+## Allowed HTML
+
+HTML from page slots, public pages, shortcodes and route actions is sanitised on the server.
+
+- **Kept:** `p`, `a` (`href` only), `strong`, `em`, `code`, `pre`, `s`, `blockquote`, `br`, `ul`, `ol`, `li`, `h1` to `h6`, `table`, `thead`, `tbody`, `tr`, `th`, `td`, and `span` with `class`.
+- **Removed:** scripts, styles, forms, inputs, buttons, images, iframes, `div` and event handlers.
+
+To style your output, put a `class` on a `span` and ship a [stylesheet](/docs/plugins/schedules-and-mail/#static-assets).
+
+## Public pages
+
+With `site:pages`, a plugin adds pages inside the active theme.
+
+```js
+ctx.site.page('/courses', async () => ({
+  title: 'Courses',
+  html: '<ul><li><a href="/courses/astro">Astro</a></li></ul>',
+}));
+
+ctx.site.page('/courses/:slug', ({ params, user }) => ({
+  title: params.slug,
+  html: user ? '<p>Welcome back.</p>' : '<p><a href="/login">Sign in</a></p>',
+}));
+
+ctx.site.page('/course-list', () => ({ redirect: '/courses' }));
+```
+
+- The handler gets `{ path, params, query, user }`. `user` is `null` for a visitor. Check it yourself for private pages.
+- Return `{ title, html, status? }` (`status: 404` for not found) or `{ redirect: '/path' }` on the same site.
+- A real published page or post at the same address is shown instead.
+- Paths are lowercase, with up to five segments. Mayo's own paths, such as `/admin`, `/api`, `/search`, `/category`, `/tag` and `/login`, are refused. Each path belongs to one plugin.
+- These pages are never cached.
+
+## Shortcodes
+
+With `shortcodes`, editors can write `[pricing plan="pro"]` **as its own paragraph**, and Mayo replaces it with your HTML. HTML template themes show the paragraph as written, except in [visual editor](/docs/themes/visual-editor/) designs that use the shortcode element.
+
+```js
+const escapeHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+ctx.shortcodes.add('pricing', ({ attrs }) => `<p>Plan: <strong>${escapeHtml(attrs.plan ?? '')}</strong></p>`);
+```
+
+- `attrs` values are strings. A bare `featured` is `"true"`.
+- The handler also gets `post`: `{ id, slug, title, type }` or `null`. Plugins never get the post body.
+- At most 20 shortcodes per post. A name belongs to one plugin.
+- A shortcode inside other text stays as text.
+
+## Editor blocks
+
+A block is a form for one of your shortcodes, so the plugin needs `shortcodes` and must register that shortcode. Editors click **Plugin block**, fill in the form, and Mayo inserts the shortcode.
+
+```json title="plugin.json"
+"blocks": [
+  { "name": "pricing-box", "label": "Pricing box", "shortcode": "pricing",
+    "fields": [
+      { "key": "plan", "label": "Plan", "type": "select", "options": ["Starter", "Pro"], "required": true },
+      { "key": "featured", "label": "Highlight it", "type": "boolean" }
+    ] }
+]
+```
+
+Field types: `text`, `number`, `select`, `boolean`. Up to 20 blocks, with 20 fields each.
+
+## Page slots
+
+With `site:render`, add HTML to existing pages:
+
+```js
+ctx.site.render('post:after-content', () => '<p>Thanks for reading.</p>');
+ctx.site.render('head', () => '<meta name="example-verification" content="abc123">');
+```
+
+| Slot | Where | Allowed |
+|---|---|---|
+| `head` | End of `<head>` | Only `<meta>` with `name` or `property`, and `content` |
+| `body:start` | Start of `<body>` | [Allowed HTML](#allowed-html) |
+| `body:end` | End of `<body>` | [Allowed HTML](#allowed-html) |
+| `post:after-content` | After a single post or page | [Allowed HTML](#allowed-html) |
+
+The default theme shows all four slots. HTML template themes do too. An Astro theme shows a slot only if it calls `getSlot()`; `<MayoHead />` covers `head` and `<MayoFooter />` covers `body:end`.
+
+The handler gets `{ slot, path, url, post? }`. `post:after-content` is not called for a members-only post the visitor cannot read. If a plugin fails or is too slow, the page renders without its output.
+
+## Route actions
+
+With `routes:action`, a plugin provides actions for [no-code routes](/docs/develop/no-code-routes/):
+
+```js
+ctx.routes.action('hello', async (request) => {
+  // { method, path, params, query, body, viewer: { isMember, roleId } }
+  return { html: '<h1>Hello</h1>' };
+});
+```
+
+Return `{ status?, json }`, `{ status?, html }` or `{ redirect }`. The action never sees cookies, headers or tokens. While the plugin is off, the route answers 503.

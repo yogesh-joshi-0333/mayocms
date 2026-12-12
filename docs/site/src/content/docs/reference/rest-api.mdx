@@ -1,6 +1,6 @@
 ---
 title: REST API
-description: Mayo's own API, the WordPress-compatible API, models, MCP and AI endpoints.
+description: Mayo's own API, the WordPress-compatible API, models, payments, MCP and AI endpoints.
 ---
 
 ## APIs at a glance
@@ -12,6 +12,8 @@ description: Mayo's own API, the WordPress-compatible API, models, MCP and AI en
 | Plugins | `/api/v1/<plugin-slug>/*` | Defined by the plugin |
 | Models | `/api/v1/models/:model` | Per-model permissions |
 | Models, WordPress shape | `/wp-json/wp/v2/:model` | Read only |
+| Payments | `/api/v1/payments/*` | `payments:manage` |
+| Stripe webhook | `POST /api/v1/payments/webhooks/stripe` | Stripe signature |
 | MCP | `POST /api/v1/mcp` | Application password |
 | AI context | `GET /api/v1/ai/context` (`?format=markdown`) | Editor level |
 | AI tools | `GET /api/v1/ai/tools`, `POST /api/v1/ai/tools/:name` | Signed in; each tool checks its own permission |
@@ -60,6 +62,30 @@ curl "https://example.com/api/v1/models/product?price.lte=50&sort=name&limit=12"
 ```
 
 Lists return `{ items, pagination: { total, page, limit, totalPages } }`.
+
+## Payments
+
+These need `payments:manage` (admins and super-admins). See [Payments](/docs/guides/payments/).
+
+| Method | Path | |
+|---|---|---|
+| `GET` | `/api/v1/payments/status` | `configured`, `provider`, `mode` (`test` or `live`), `webhookConfigured` |
+| `GET` | `/api/v1/payments/orders` | `{ items, total }`. Options: `?status=`, `?plugin=`, `?limit=` (1–100, default 25), `?offset=` |
+| `GET` | `/api/v1/payments/orders/:id` | One order |
+| `POST` | `/api/v1/payments/orders/:id/refund` | `{ "amount": 500 }` in the smallest unit, or `{}` for what is left of the latest payment |
+| `POST` | `/api/v1/payments/orders/:id/cancel-subscription` | Ends at the end of the paid period |
+
+### Stripe webhook
+
+`POST /api/v1/payments/webhooks/stripe` is called by Stripe, not by you. It uses no cookie or password: the `Stripe-Signature` header is checked against `STRIPE_WEBHOOK_SECRET`.
+
+| Answer | Meaning |
+|---|---|
+| `200` `{ "received": true, "result": "…" }` | `result` is `processed`, `duplicate` or `ignored` |
+| `400` | The signature, body or event is not valid |
+| `503` `PAYMENTS_NOT_CONFIGURED` | No webhook secret is set |
+
+The body limit is 1 MB.
 
 ## Errors
 
