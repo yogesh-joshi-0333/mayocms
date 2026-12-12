@@ -195,7 +195,10 @@ describe.each(targets)('F11: mayo db:switch SQLite -> %s -> SQLite', (_name, cli
     expect(envBack).toContain('DATABASE_CLIENT=sqlite\n');
     expect(envBack).not.toContain('DATABASE_URL=');
     expect(envBack).toContain('DATABASE_PATH=data/back.db\n');
-    expect(sqliteCounts(backPath)).toEqual(before);
+    // db:switch also creates bookkeeping tables the source never needed (payments); they must be empty.
+    const back = sqliteCounts(backPath);
+    expect(back).toMatchObject(before);
+    for (const [table, n] of Object.entries(back)) if (!(table in before)) expect(n, table).toBe(0);
 
     const db = new Database(backPath, { readonly: true });
     expect(db.prepare("SELECT title FROM posts WHERE slug = 'moved-post'").get()).toEqual({ title: 'Moved Post' });
