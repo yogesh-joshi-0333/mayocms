@@ -10,9 +10,8 @@
  */
 
 import { eq } from 'drizzle-orm';
-import { getDatabase } from '../../db/client.js';
+import { getDatabase, schemaFor } from '../../db/client.js';
 import { execGet, execRun } from '../../db/async-adapter.js';
-import { siteSettings } from '../../db/schema.js';
 import { pluginEngine } from './plugin-engine.js';
 
 export const SCHEDULE_INTERVALS: Record<string, number> = {
@@ -57,6 +56,7 @@ export function checkSchedule(plugin: string, name: unknown, every: unknown): st
 async function lastRun(plugin: string, name: string): Promise<number> {
   try {
     const { db } = getDatabase();
+    const { siteSettings } = schemaFor(db);
     const row = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, settingKey(plugin, name))));
     const t = Date.parse(row?.value ?? '');
     return Number.isFinite(t) ? t : 0;
@@ -67,6 +67,7 @@ async function lastRun(plugin: string, name: string): Promise<number> {
 
 async function saveRun(plugin: string, name: string, at: Date): Promise<void> {
   const { db } = getDatabase();
+  const { siteSettings } = schemaFor(db);
   const key = settingKey(plugin, name);
   const value = at.toISOString();
   await execRun(

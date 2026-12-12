@@ -23,6 +23,7 @@ import { publicRouteCache } from '../cache/route-cache.js';
 import { ensureFtsIndex } from '../content/search-service.js';
 import { invalidateRedirectCache } from '../content/redirect-service.js';
 import { ensureRoutesTable, invalidateNoCodeRoutes } from '../routes/no-code-routes.js';
+import { ensurePaymentTables } from '../payments/tables.js';
 import { dialectDdl, inTransaction, listModels, sqlFor, type ModelDefinition } from '../schema/model-service.js';
 import {
   BackupError,
@@ -109,6 +110,7 @@ export async function createLogicalBackup(
   const backupsDir = options.backupsDir ?? getBackupsDir();
   await listModels(conn); // creates the bookkeeping tables when missing
   await ensureRoutesTable(conn);
+  await ensurePaymentTables(conn);
   const { quote } = dialectDdl(conn.dialect);
   const tables = coreTables(conn);
 
@@ -178,6 +180,7 @@ export async function readLogicalBackup(path: string): Promise<{ manifest: Logic
 async function writeBackupData(conn: DatabaseConnection, data: BackupData): Promise<Record<string, number>> {
   await listModels(conn);
   await ensureRoutesTable(conn);
+  await ensurePaymentTables(conn);
   const destModels = await listModels(conn);
   const tables = coreTables(conn);
   const db = conn.db as unknown as LooseDb;

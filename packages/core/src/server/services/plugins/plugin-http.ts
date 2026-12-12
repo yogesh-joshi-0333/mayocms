@@ -5,6 +5,7 @@
  */
 
 import { lookup as dnsLookup } from 'node:dns/promises';
+import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 
@@ -108,95 +109,153 @@ export interface SafePluginFetchOptions {
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 const DEFAULT_MAX_BYTES = 5 * 1024 * 1024;
+const DEFAULT_DEADLINE_MS = 30_000;
+/** A plugin fetch (DNS and every redirect) ends before the plugin's own 30 s host-call limit. */
+const PLUGIN_FETCH_DEADLINE_MS = 25_000;
 
-interface PinnedAddress {
+export interface PinnedAddress {
   address: string;
   family: 4 | 6;
 }
 
-function pinnedHttpsRequest(
+/**
+ * Resolves a host name and returns ONE address that is checked to be public. Callers must connect to
+ * exactly this address (see pinnedRequest): connecting by name would look the name up a second time,
+ * and a DNS server controlled by an attacker can answer differently the second time (DNS rebinding).
+ */
+export async function resolvePublicAddress(
+  hostname: string,
+  lookupFn: (hostname: string) => Promise<Array<{ address: string; family?: number }>> = (h) => dnsLookup(h, { all: true })
+): Promise<PinnedAddress> {
+  const cleanHost = hostname.replace(/^\[|\]$/g, '');
+  const ipFamily = net.isIP(cleanHost);
+  if (ipFamily === 4 || ipFamily === 6) {
+    if (isPrivateOrReservedIp(cleanHost)) {
+      throw new Error(`SSRF blocked: private/loopback/link-local IP "${cleanHost}" is not allowed.`);
+    }
+    return { address: cleanHost, family: ipFamily };
+  }
+  const records = await lookupFn(cleanHost);
+  if (!records || records.length === 0) {
+    throw new Error(`DNS resolution failed for "${cleanHost}".`);
+  }
+  for (const rec of records) {
+    // A resolved record must be an IP address; anything else is refused.
+    if (!net.isIP(rec.address.split('%')[0]!) || isPrivateOrReservedIp(rec.address)) {
+      throw new Error(`SSRF blocked: "${cleanHost}" resolved to private/loopback/link-local IP "${rec.address}".`);
+    }
+  }
+  const first = records[0]!;
+  const family: 4 | 6 = first.family === 6 || net.isIP(first.address) === 6 ? 6 : 4;
+  return { address: first.address, family };
+}
+
+export interface PinnedRequestOptions {
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string;
+  /** Injection point for tests (https only). */
+  requestFn?: typeof https.request;
+  /** Longest silence on the socket. */
+  timeoutMs?: number;
+  /** Longest total time for the whole request, however slowly the server answers. */
+  deadlineMs?: number;
+  maxBytes?: number;
+  /** Past maxBytes, keep the first bytes and resolve instead of failing (webhook receivers may reply at length). */
+  truncate?: boolean;
+}
+
+/**
+ * One request to a pre-checked address. Uses a custom lookup that returns that address (TLS still
+ * checks the certificate against the host name, and Host/SNI keep the original name), a fresh
+ * connection every time, an idle timeout AND an overall deadline, and a response size cap.
+ */
+export function pinnedRequest(
   url: URL,
   pinned: PinnedAddress,
-  requestFn: typeof https.request,
-  timeoutMs: number,
-  maxBytes: number
+  opts: PinnedRequestOptions = {}
 ): Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: string }> {
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const deadlineMs = opts.deadlineMs ?? DEFAULT_DEADLINE_MS;
+  const maxBytes = opts.maxBytes ?? DEFAULT_MAX_BYTES;
+  const isHttps = url.protocol === 'https:';
+  const requestFn = isHttps ? (opts.requestFn ?? https.request) : (http.request as unknown as typeof https.request);
   const cleanHost = url.hostname.replace(/^\[|\]$/g, '');
   const isIpLiteral = net.isIP(cleanHost) !== 0;
 
   return new Promise((resolve, reject) => {
     let settled = false;
+    // Set after the request exists; the handlers below only run later.
+    const active: { deadline?: ReturnType<typeof setTimeout>; req?: ReturnType<typeof https.request> } = {};
     const fail = (err: Error) => {
       if (settled) return;
       settled = true;
+      if (active.deadline) clearTimeout(active.deadline);
+      active.req?.destroy();
       reject(err);
     };
 
-    const pinnedLookup = (
-      _hostname: string,
-      optsOrCb: unknown,
-      maybeCb?: (...args: unknown[]) => void
-    ) => {
+    const pinnedLookup = (_hostname: string, optsOrCb: unknown, maybeCb?: (...args: unknown[]) => void) => {
       const cb = typeof optsOrCb === 'function' ? (optsOrCb as (...args: unknown[]) => void) : maybeCb;
-      const opts = typeof optsOrCb === 'object' && optsOrCb !== null ? (optsOrCb as { all?: boolean }) : undefined;
+      const lookupOpts = typeof optsOrCb === 'object' && optsOrCb !== null ? (optsOrCb as { all?: boolean }) : undefined;
       if (!cb) return;
-      if (opts?.all) {
-        cb(null, [{ address: pinned.address, family: pinned.family }]);
-      } else {
-        cb(null, pinned.address, pinned.family);
-      }
+      if (lookupOpts?.all) cb(null, [{ address: pinned.address, family: pinned.family }]);
+      else cb(null, pinned.address, pinned.family);
     };
 
-    const req = requestFn(
+    const headers: Record<string, string> = { ...(opts.headers ?? {}), Host: url.host };
+    if (opts.body !== undefined) headers['Content-Length'] = String(Buffer.byteLength(opts.body));
+
+    const req = (active.req = requestFn(
       {
-        protocol: 'https:',
+        protocol: url.protocol,
         hostname: cleanHost,
-        port: url.port ? Number(url.port) : 443,
+        port: url.port ? Number(url.port) : isHttps ? 443 : 80,
         path: `${url.pathname}${url.search}`,
-        method: 'GET',
+        method: opts.method ?? 'GET',
+        headers,
+        servername: isHttps && !isIpLiteral ? cleanHost : undefined,
+        rejectUnauthorized: true,
         // A new connection every time: a pooled socket would skip the pinned lookup.
         agent: false,
-        headers: { Host: url.host },
-        servername: isIpLiteral ? undefined : cleanHost,
-        rejectUnauthorized: true,
         lookup: pinnedLookup as never,
         timeout: timeoutMs,
       },
       (res) => {
         const chunks: Buffer[] = [];
-        let totalBytes = 0;
-
+        let total = 0;
         res.on('data', (chunk: Buffer | string) => {
           const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
-          totalBytes += buf.length;
-          if (totalBytes > maxBytes) {
-            req.destroy();
+          total += buf.length;
+          if (total > maxBytes) {
+            if (opts.truncate) {
+              if (settled) return;
+              settled = true;
+              if (active.deadline) clearTimeout(active.deadline);
+              chunks.push(buf.subarray(0, Math.max(0, buf.length - (total - maxBytes))));
+              resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') });
+              active.req?.destroy();
+              return;
+            }
             fail(new Error(`Response exceeded maximum size of ${maxBytes} bytes.`));
             return;
           }
           chunks.push(buf);
         });
-
         res.on('end', () => {
           if (settled) return;
           settled = true;
-          resolve({
-            status: res.statusCode ?? 0,
-            headers: res.headers,
-            body: Buffer.concat(chunks).toString('utf8'),
-          });
+          if (active.deadline) clearTimeout(active.deadline);
+          resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') });
         });
-
-        res.on('error', (err) => fail(err));
+        res.on('error', fail);
       }
-    );
+    ));
 
-    req.on('timeout', () => {
-      req.destroy();
-      fail(new Error(`Request timed out after ${timeoutMs}ms.`));
-    });
-
-    req.on('error', (err) => fail(err));
+    active.deadline = setTimeout(() => fail(new Error(`Request exceeded the overall limit of ${deadlineMs}ms.`)), deadlineMs);
+    req.on('timeout', () => fail(new Error(`Request timed out after ${timeoutMs}ms.`)));
+    req.on('error', fail);
+    if (opts.body !== undefined) req.write(opts.body);
     req.end();
   });
 }
@@ -218,38 +277,12 @@ export async function safePluginFetch(
   const timeoutMs = options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const maxBytes = options?.maxBytes ?? DEFAULT_MAX_BYTES;
 
-  const resolveAndAssertPublic = async (hostname: string): Promise<PinnedAddress> => {
-    const cleanHost = hostname.replace(/^\[|\]$/g, '');
-    const ipFamily = net.isIP(cleanHost);
-    if (ipFamily === 4 || ipFamily === 6) {
-      if (isPrivateOrReservedIp(cleanHost)) {
-        throw new Error(`SSRF blocked: private/loopback/link-local IP "${cleanHost}" is not allowed.`);
-      }
-      return { address: cleanHost, family: ipFamily };
-    }
-    const records = await lookupFn(cleanHost);
-    if (!records || records.length === 0) {
-      throw new Error(`DNS resolution failed for "${cleanHost}".`);
-    }
-    for (const rec of records) {
-      // A resolved record must be an IP address; anything else is refused.
-      if (!net.isIP(rec.address.split('%')[0]!) || isPrivateOrReservedIp(rec.address)) {
-        throw new Error(
-          `SSRF blocked: "${cleanHost}" resolved to private/loopback/link-local IP "${rec.address}".`
-        );
-      }
-    }
-    const first = records[0]!;
-    const detectedFamily = net.isIP(first.address);
-    const family: 4 | 6 = first.family === 6 || detectedFamily === 6 ? 6 : 4;
-    return { address: first.address, family };
-  };
-
+  const endsAt = Date.now() + PLUGIN_FETCH_DEADLINE_MS;
   let currentUrl = initialUrl;
   const maxRedirects = 3;
 
   for (let hop = 0; hop <= maxRedirects; hop++) {
-    const pinned = await resolveAndAssertPublic(currentUrl.hostname);
+    const pinned = await resolvePublicAddress(currentUrl.hostname, lookupFn);
 
     let status: number;
     let locationHeader: string | undefined;
@@ -261,7 +294,7 @@ export async function safePluginFetch(
       locationHeader = resp.headers.get('location') ?? undefined;
       body = status >= 300 && status < 400 ? '' : await resp.text();
     } else {
-      const resp = await pinnedHttpsRequest(currentUrl, pinned, requestFn, timeoutMs, maxBytes);
+      const resp = await pinnedRequest(currentUrl, pinned, { requestFn, timeoutMs, maxBytes, deadlineMs: Math.max(1, endsAt - Date.now()) });
       status = resp.status;
       const rawLoc = resp.headers.location;
       locationHeader = Array.isArray(rawLoc) ? rawLoc[0] : rawLoc;

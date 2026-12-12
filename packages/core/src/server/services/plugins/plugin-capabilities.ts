@@ -12,9 +12,8 @@
 
 import { eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
-import type { MayoDB } from '../../db/client.js';
+import { schemaFor, type MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
-import { permissions, rolePermissions, roles, siteSettings } from '../../db/schema.js';
 
 export const CapabilitySchema = z.object({
   name: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/, 'Capability names use lowercase letters, numbers, - and _.'),
@@ -37,7 +36,8 @@ export class PluginCapabilityError extends Error {
   readonly httpStatus = 409;
 }
 
-async function owned(db: MayoDB, pluginSlug: string): Promise<string[]> {
+export async function ownedPluginCapabilities(db: MayoDB, pluginSlug: string): Promise<string[]> {
+  const { permissions, rolePermissions, roles, siteSettings } = schemaFor(db);
   const row = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, ownershipKey(pluginSlug))));
   try {
     const list = JSON.parse(row?.value ?? '[]') as unknown;
@@ -48,6 +48,7 @@ async function owned(db: MayoDB, pluginSlug: string): Promise<string[]> {
 }
 
 async function saveOwned(db: MayoDB, pluginSlug: string, ids: string[]): Promise<void> {
+  const { permissions, rolePermissions, roles, siteSettings } = schemaFor(db);
   const key = ownershipKey(pluginSlug);
   if (ids.length === 0) {
     await execRun(db.delete(siteSettings).where(eq(siteSettings.key, key)));
@@ -61,6 +62,7 @@ async function saveOwned(db: MayoDB, pluginSlug: string, ids: string[]): Promise
 }
 
 async function removePermissions(db: MayoDB, ids: string[]): Promise<void> {
+  const { permissions, rolePermissions, roles, siteSettings } = schemaFor(db);
   if (ids.length === 0) return;
   await execRun(db.delete(rolePermissions).where(inArray(rolePermissions.permissionId, ids)));
   await execRun(db.delete(permissions).where(inArray(permissions.id, ids)));
@@ -72,7 +74,8 @@ async function removePermissions(db: MayoDB, ids: string[]): Promise<void> {
  * if a declared capability already exists and belongs to someone else.
  */
 export async function syncPluginCapabilities(db: MayoDB, pluginSlug: string, caps: PluginCapability[]): Promise<{ created: string[]; removed: string[] }> {
-  const mine = new Set(await owned(db, pluginSlug));
+  const { permissions, rolePermissions, roles } = schemaFor(db);
+  const mine = new Set(await ownedPluginCapabilities(db, pluginSlug));
   const wanted = caps.map((c) => ({ ...c, id: capabilityId(pluginSlug, c.name) }));
   const ids = wanted.map((c) => c.id);
   const existing = ids.length ? await execAll(db.select({ id: permissions.id }).from(permissions).where(inArray(permissions.id, ids))) : [];
@@ -104,7 +107,8 @@ export async function syncPluginCapabilities(db: MayoDB, pluginSlug: string, cap
 
 /** Removes every capability the plugin created (on uninstall). */
 export async function removePluginCapabilities(db: MayoDB, pluginSlug: string): Promise<string[]> {
-  const ids = await owned(db, pluginSlug);
+  const { permissions, rolePermissions, roles, siteSettings } = schemaFor(db);
+  const ids = await ownedPluginCapabilities(db, pluginSlug);
   await removePermissions(db, ids);
   await saveOwned(db, pluginSlug, []);
   return ids;

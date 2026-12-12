@@ -52,6 +52,8 @@ export type MayoPermission =
   | 'mail:send'
   | 'admin:notices'
   | 'cli:commands'
+  | 'payments:checkout'
+  | 'payments:refund'
   | 'routes:action';
 
 export interface MayoPageContext {
@@ -65,6 +67,43 @@ export interface MayoPageContext {
 
 /** `{ title, html, status? }` (status 404 shows a not-found page) or `{ redirect: '/same-site/path' }`. */
 export type MayoPageResult = { title: string; html: string; status?: 200 | 404 } | { redirect: string };
+
+export interface MayoCheckoutInput {
+  /** Your own id (cart, course, plan); returned in payment hooks. */
+  reference?: string;
+  kind?: 'payment' | 'subscription';
+  /** ISO 4217, lower case; must be enabled in PAYMENTS_CURRENCIES. */
+  currency: string;
+  /** `amount` is the unit price in the currency's smallest unit (cents). */
+  items: Array<{ name: string; description?: string; amount: number; quantity?: number }>;
+  /** Required for subscriptions. */
+  recurring?: { interval: 'day' | 'week' | 'month' | 'year' };
+  userId?: string;
+  customerEmail?: string;
+  /** Paths on this site, e.g. '/thanks'. */
+  successPath: string;
+  cancelPath: string;
+  metadata?: Record<string, string>;
+}
+
+export interface MayoOrder {
+  id: string;
+  reference: string | null;
+  status: 'pending' | 'paid' | 'failed' | 'expired' | 'flagged' | 'refunded' | 'partially_refunded';
+  kind: 'payment' | 'subscription';
+  livemode: boolean;
+  currency: string;
+  amountTotal: number;
+  refundedAmount: number;
+  items: Array<{ name: string; amount: number; quantity: number }>;
+  metadata: Record<string, string>;
+  userId: string | null;
+  subscriptionStatus: string | null;
+  /** Cancelled, but still running until the paid period ends. */
+  cancelAtPeriodEnd: boolean;
+  createdAt: string;
+  paidAt: string | null;
+}
 
 export interface MayoShortcodeContext {
   name: string;
@@ -344,6 +383,15 @@ export interface MayoPluginContext {
     /** Needs `admin:notices`. A text notice at the top of the admin (max 5 per plugin). */
     notice(id: string, notice: { text: string; tone?: 'info' | 'success' | 'warning' | 'error'; capability?: MayoCapability }): Promise<{ id: string }>;
     clearNotice(id: string): Promise<boolean>;
+  };
+  payments: {
+    /** Needs `payments:checkout`. Starts a hosted Stripe Checkout; send the visitor to `url`. Wait for the `payment_succeeded` hook before giving anything. */
+    checkout(input: MayoCheckoutInput): Promise<{ orderId: string; url: string }>;
+    /** One of this plugin's own orders, or null. */
+    getOrder(id: string): Promise<MayoOrder | null>;
+    /** Needs `payments:refund`. All that is left, or `amount`. */
+    refund(id: string, amount?: number): Promise<MayoOrder>;
+    cancelSubscription(id: string): Promise<MayoOrder>;
   };
   cli: {
     /** Needs `cli:commands`. "mayo plugin:run <slug> <name> [args...]" prints what the handler returns. */

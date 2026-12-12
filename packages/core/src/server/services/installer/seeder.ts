@@ -74,6 +74,7 @@ const DEFAULT_PERMISSIONS = [
   { id: 'users:manage', description: 'Create, edit, and assign roles to users' },
   { id: 'settings:manage', description: 'Modify white-label branding and global settings' },
   { id: 'plugins:manage', description: 'Install, activate, and configure plugins' },
+  { id: 'payments:manage', description: 'View orders and refund payments' },
 ] as const;
 
 const ROLE_PERMISSION_MATRIX: Record<string, readonly string[]> = {

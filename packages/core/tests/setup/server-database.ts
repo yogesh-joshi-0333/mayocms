@@ -62,9 +62,8 @@ vi.mock('../../src/server/app.js', async (importOriginal) => {
   };
 });
 
-// Code that opens the database without createApp() (CLI, services) gets the file's own database.
-await freshDatabase();
-
+// Register the hook before the top-level await below: after an await Vitest can lose track of the
+// current suite ("failed to find the current suite", random).
 const fileClient = serverClient();
 
 afterAll(async () => {
@@ -77,3 +76,6 @@ afterAll(async () => {
     await adminQuery(client, `DROP DATABASE IF EXISTS ${name}${client === 'postgres' ? ' WITH (FORCE)' : ''}`).catch(() => undefined);
   }
 });
+
+// Code that opens the database without createApp() (CLI, services) gets the file's own database.
+await freshDatabase();

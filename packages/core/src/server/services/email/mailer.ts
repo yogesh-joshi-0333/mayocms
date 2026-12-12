@@ -183,7 +183,19 @@ export async function smtpSend(config: SmtpConfig, msg: MailMessage): Promise<vo
 }
 
 /** Sends an email using the configured transport. Never throws; returns a result. */
+/** Longest a send may take in total (each SMTP step also has its own idle timeout). */
+const SEND_DEADLINE_MS = 25_000;
+
 export async function sendMail(msg: MailMessage): Promise<MailResult> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<MailResult>((resolve) => {
+    timer = setTimeout(() => resolve({ sent: false, reason: 'error', error: 'Sending took too long.' }), SEND_DEADLINE_MS);
+    timer.unref();
+  });
+  return Promise.race([deliverMail(msg), late]).finally(() => clearTimeout(timer));
+}
+
+async function deliverMail(msg: MailMessage): Promise<MailResult> {
   try {
     if (transportOverride) return await transportOverride(msg);
     const env = getEnvConfig();

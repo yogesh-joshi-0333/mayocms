@@ -13,9 +13,9 @@
 
 import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
-import type { MayoDB } from '../../db/client.js';
+import { schemaFor, type MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
-import { rolePermissions, roles, siteSettings, users } from '../../db/schema.js';
+import { ownedPluginCapabilities } from './plugin-capabilities.js';
 
 export const PluginRoleSchema = z.object({
   name: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/, 'Role names use lowercase letters, numbers and -.'),
@@ -47,6 +47,7 @@ export class PluginRoleError extends Error {
 }
 
 export async function ownedPluginRoles(db: MayoDB, pluginSlug: string): Promise<string[]> {
+  const { rolePermissions, roles, siteSettings, users } = schemaFor(db);
   const row = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, ownershipKey(pluginSlug))));
   try {
     const list = JSON.parse(row?.value ?? '[]') as unknown;
@@ -57,6 +58,7 @@ export async function ownedPluginRoles(db: MayoDB, pluginSlug: string): Promise<
 }
 
 async function saveOwned(db: MayoDB, pluginSlug: string, ids: string[]): Promise<void> {
+  const { rolePermissions, roles, siteSettings, users } = schemaFor(db);
   const key = ownershipKey(pluginSlug);
   if (ids.length === 0) {
     await execRun(db.delete(siteSettings).where(eq(siteSettings.key, key)));
@@ -70,18 +72,24 @@ async function saveOwned(db: MayoDB, pluginSlug: string, ids: string[]): Promise
 }
 
 async function subscriberPermissions(db: MayoDB): Promise<Set<string>> {
+  const { rolePermissions, roles, siteSettings, users } = schemaFor(db);
   const rows = await execAll(db.select({ id: rolePermissions.permissionId }).from(rolePermissions).where(eq(rolePermissions.roleId, FALLBACK_ROLE)));
   return new Set(rows.map((r) => r.id));
 }
 
 /** Capabilities a plugin role may hold: the plugin's own (`<slug>:…`) and the subscriber's. */
 async function allowedFor(db: MayoDB, pluginSlug: string): Promise<(perm: string) => boolean> {
+  const { rolePermissions, roles, siteSettings, users } = schemaFor(db);
   const base = await subscriberPermissions(db);
-  return (perm) => perm.startsWith(`${pluginSlug}:`) || base.has(perm);
+  // Only capabilities this plugin actually created: the slug prefix alone is not enough, or a plugin
+  // named "payments" could put the core permission payments:manage into its own role.
+  const own = new Set(await ownedPluginCapabilities(db, pluginSlug));
+  return (perm) => own.has(perm) || base.has(perm);
 }
 
 /** Moves users out of the given roles (to subscriber), then deletes the roles. */
 async function removeRoles(db: MayoDB, ids: string[]): Promise<void> {
+  const { rolePermissions, roles, siteSettings, users } = schemaFor(db);
   if (ids.length === 0) return;
   await execRun(db.update(users).set({ roleId: FALLBACK_ROLE }).where(inArray(users.roleId, ids)));
   await execRun(db.delete(rolePermissions).where(inArray(rolePermissions.roleId, ids)));
@@ -94,6 +102,7 @@ async function removeRoles(db: MayoDB, ids: string[]): Promise<void> {
  * editor), and removes roles the plugin no longer declares (their users become subscribers).
  */
 export async function syncPluginRoles(db: MayoDB, pluginSlug: string, declared: PluginRole[]): Promise<{ created: string[]; removed: string[] }> {
+  const { rolePermissions, roles } = schemaFor(db);
   const allowed = await allowedFor(db, pluginSlug);
   for (const role of declared) {
     const bad = role.capabilities.filter((c) => !allowed(c));
@@ -135,6 +144,7 @@ export async function syncPluginRoles(db: MayoDB, pluginSlug: string, declared: 
 
 /** On uninstall: users of the plugin's roles become subscribers and the roles are deleted. */
 export async function removePluginRoles(db: MayoDB, pluginSlug: string): Promise<string[]> {
+  const { rolePermissions, roles, siteSettings, users } = schemaFor(db);
   const ids = await ownedPluginRoles(db, pluginSlug);
   await removeRoles(db, ids);
   await saveOwned(db, pluginSlug, []);
@@ -146,6 +156,7 @@ export async function removePluginRoles(db: MayoDB, pluginSlug: string): Promise
  * `role` is the short name, or "subscriber".
  */
 export async function setUserPluginRole(db: MayoDB, pluginSlug: string, userId: unknown, role: unknown): Promise<{ id: string; roleId: string }> {
+  const { users } = schemaFor(db);
   if (typeof userId !== 'string' || userId.length > 100) throw new PluginRoleError('ROLE_CHANGE_FORBIDDEN', 'A user id is required.', 400);
   const mine = new Set(await ownedPluginRoles(db, pluginSlug));
   const next = role === FALLBACK_ROLE ? FALLBACK_ROLE : typeof role === 'string' ? pluginRoleId(pluginSlug, role) : '';

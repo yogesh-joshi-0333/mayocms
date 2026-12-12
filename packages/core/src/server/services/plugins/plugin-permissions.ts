@@ -24,6 +24,8 @@ const EXACT_PERMISSIONS = new Set([
   'mail:send',
   'admin:notices',
   'cli:commands',
+  'payments:checkout',
+  'payments:refund',
   'content:types',
   'routes:action',
 ]);
@@ -96,6 +98,8 @@ export function describePermissionPlainEnglish(perm: string): string {
   if (perm === 'schedules') return 'Run its own tasks on a schedule (every 5 minutes or longer) while it is active';
   if (perm === 'mail:send') return 'Send plain-text emails to any address through your site (max 50 per hour)';
   if (perm === 'content:types') return 'Add its own post types, custom fields and taxonomies (listed below)';
+  if (perm === 'payments:checkout') return 'Take payments through your Stripe account (hosted Stripe checkout; the plugin never sees card details) and read its own orders';
+  if (perm === 'payments:refund') return 'Refund its own orders and cancel its own subscriptions';
   if (perm === 'cli:commands') return 'Provide commands the site owner can run with "mayo plugin:run"';
   if (perm === 'admin:notices') return 'Show short text notices at the top of the admin';
   if (perm === 'site:pages') return 'Add its own public pages (like /cart) shown inside your theme; the HTML is always sanitised';

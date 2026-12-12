@@ -57,10 +57,10 @@
     "cli": "tsx src/server/cli.ts",
     "typecheck": "astro check && tsc --noEmit --project tsconfig.server.json && tsc --noEmit --project tsconfig.admin.json",
     "lint": "eslint .",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage",
+    "test": "node scripts/run-vitest.mjs run",
+    "test:coverage": "node scripts/run-vitest.mjs run --coverage",
     "test:e2e": "playwright test",
-    "test:watch": "vitest watch",
+    "test:watch": "node scripts/run-vitest.mjs watch",
     "plugin:schema": "node --input-type=module -e \"const m = await import('./dist/server/services/plugins/plugin-loader.js'); (await import('node:fs')).writeFileSync('../../docs/plugins/plugin.schema.json', JSON.stringify(m.pluginManifestJsonSchema(), null, 2) + '\\n');\""
   },
   "dependencies": {

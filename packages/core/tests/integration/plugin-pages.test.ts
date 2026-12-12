@@ -77,13 +77,13 @@ describe('plugin public pages', () => {
 
   it('needs site:pages, refuses reserved paths and paths another plugin uses', async () => {
     expect((await installPlugin('np', ['rest:register'], SHOP)).status).toBe(201);
-    expect(await (await activate('np', ['rest:register'])).text()).toContain('lacks permission "site:pages"');
+    expect(JSON.stringify(await (await activate('np', ['rest:register'])).json())).toContain('lacks permission \\"site:pages\\"');
     expect((await installPlugin('rs', ['site:pages'], one('/admin/x'))).status).toBe(201);
     expect(await (await activate('rs', ['site:pages'])).text()).toContain('reserved by Mayo');
     expect((await installPlugin('shop', ['site:pages'], SHOP)).status).toBe(201);
     expect((await activate('shop', ['site:pages'])).status).toBe(200);
     expect((await installPlugin('shop2', ['site:pages'], one('/cart'))).status).toBe(201);
-    expect(await (await activate('shop2', ['site:pages'])).text()).toContain('already used by the plugin "shop"');
+    expect(JSON.stringify(await (await activate('shop2', ['site:pages'])).json())).toContain('already used by the plugin \\"shop\\"');
   });
 
   it('renders inside the Default theme, sanitised, per viewer and never cached', async () => {

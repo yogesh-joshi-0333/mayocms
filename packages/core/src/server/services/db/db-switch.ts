@@ -19,6 +19,7 @@ import { runDialectMigrations } from '../../db/migrate.js';
 import { execAll, execRun } from '../../db/async-adapter.js';
 import { ensureFtsIndex } from '../content/search-service.js';
 import { ensureRoutesTable } from '../routes/no-code-routes.js';
+import { ensurePaymentTables, PAYMENT_TABLES } from '../payments/tables.js';
 import { dialectDdl, hasColumn, joinTableName, listModels, planModelChange, sqlFor, tableName, type ModelDefinition, type Sql } from '../schema/model-service.js';
 
 export type SwitchTarget = { client: 'sqlite'; path: string } | { client: ServerDialect; url: string };
@@ -102,6 +103,8 @@ async function copyRuntimeTables(source: DatabaseConnection, dest: DatabaseConne
   const models = await listModels(source); // also creates the bookkeeping tables when missing
   await ensureRoutesTable(source);
   await ensureRoutesTable(dest);
+  await ensurePaymentTables(source);
+  await ensurePaymentTables(dest);
   const srcQuote = dialectDdl(source.dialect).quote;
   const src = sqlFor(source);
   return writeRuntimeTables({ models, rows: (table) => src.all(`SELECT * FROM ${srcQuote(table)}`) }, sqlFor(dest), dest.dialect, await listModels(dest));
@@ -115,7 +118,7 @@ export interface RuntimeTablesSource {
 }
 
 /** Runtime tables in the order they are written (also the tables a logical backup holds besides the core ones). */
-export const BOOKKEEPING_TABLES = ['mayo_models', 'mayo_model_changes', 'mayo_routes'];
+export const BOOKKEEPING_TABLES = ['mayo_models', 'mayo_model_changes', 'mayo_routes', ...PAYMENT_TABLES];
 export const modelTablesOf = (m: ModelDefinition) => [...m.fields.filter((f) => f.type === 'manyToMany').map((f) => joinTableName(m.slug, f.name)), tableName(m.slug)];
 
 /**
