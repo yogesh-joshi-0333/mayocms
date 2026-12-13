@@ -20,6 +20,7 @@ const EXACT_PERMISSIONS = new Set([
   'site:render',
   'shortcodes',
   'site:pages',
+  'site:session',
   'schedules',
   'mail:send',
   'admin:notices',
@@ -102,6 +103,7 @@ export function describePermissionPlainEnglish(perm: string): string {
   if (perm === 'payments:refund') return 'Refund its own orders and cancel its own subscriptions';
   if (perm === 'cli:commands') return 'Provide commands the site owner can run with "mayo plugin:run"';
   if (perm === 'admin:notices') return 'Show short text notices at the top of the admin';
+  if (perm === 'site:session') return 'Recognise a returning visitor with a cookie, for example to keep a shopping cart';
   if (perm === 'site:pages') return 'Add its own public pages (like /cart) shown inside your theme; the HTML is always sanitised';
   if (perm === 'shortcodes') return 'Provide shortcodes like [name] that editors put in posts; the output is always sanitised';
   if (perm === 'site:render') return 'Add content to public pages (meta tags, page start/end, after posts); always sanitised';

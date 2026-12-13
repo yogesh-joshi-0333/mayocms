@@ -5,6 +5,9 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 ## [Unreleased]
 
 ### Added
+- Plugin permission `site:session` (a per-plugin visitor id, for carts) and `sections` with pictures on plugin pages
+
+### Added
 - **Razorpay** as a second payment gateway (hosted Payment Links, signed webhooks, refunds); plugins use the same `ctx.payments` API
 
 ## [0.1.0] - 2026-12-13
