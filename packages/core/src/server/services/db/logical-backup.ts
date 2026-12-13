@@ -7,15 +7,23 @@
  * engine, and checks the row counts. It runs in one transaction on SQLite and PostgreSQL; MySQL commits
  * schema changes on its own, so there a safety backup taken first is the way back.
  *
+ * The file is gzipped lines of JSON, so a large site is never held in memory: a header, then rows in
+ * batches of one table each, then a last line with the row counts and the SHA-256 of all lines before
+ * it. Format 1 (one JSON document, Mayo 0.1.0 before this change) is still restored.
+ *
  * `createSiteBackup` / `restoreSiteBackup` are what the API, CLI, scheduler and Model Builder call:
  * SQLite sites keep their file copies (`*.db`), PostgreSQL and MySQL sites get logical backups.
  */
 
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { promisify } from 'node:util';
-import { gunzip, gzip } from 'node:zlib';
-import { getTableName, sql as dsql } from 'drizzle-orm';
+import { once } from 'node:events';
+import { appendFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { pipeline } from 'node:stream/promises';
+import { createGunzip, createGzip } from 'node:zlib';
+import { getTableColumns, getTableName, sql as dsql } from 'drizzle-orm';
 import { schemaFor, TABLE_KEYS, type DatabaseConnection, type DatabaseDialect } from '../../db/client.js';
 import * as sqliteSchema from '../../db/schema.js';
 import { execAll, execTransaction } from '../../db/async-adapter.js';
@@ -39,17 +47,19 @@ import { BOOKKEEPING_TABLES, modelTablesOf, writeRuntimeTables } from './db-swit
 type Row = Record<string, unknown>;
 const FORMAT = 'mayo-logical-backup';
 const CHUNK = 200;
+/** Rows read from the database and written per line. */
+const BATCH = 500;
 
 export interface LogicalBackupManifest {
   format: typeof FORMAT;
-  formatVersion: 1;
+  formatVersion: 1 | 2;
   dialect: DatabaseDialect;
   /** Mayo migrations applied on the source (per engine). */
   schemaVersion: number;
   createdAt: string;
   /** Row count per table: core tables by their SQL name, then runtime tables. */
   tables: Record<string, number>;
-  /** SHA-256 of `JSON.stringify(data)`. */
+  /** Format 2: SHA-256 of every line before the last one. Format 1: of `JSON.stringify(data)`. */
   sha256: string;
 }
 interface BackupData {
@@ -58,11 +68,19 @@ interface BackupData {
   /** Runtime tables (mayo_models, mayo_model_changes, mayo_routes, m_*) by SQL name, raw values. */
   runtime: Record<string, Row[]>;
 }
+type Section = 'core' | 'runtime';
+/** A verified backup, read one batch at a time. */
+interface OpenBackup {
+  manifest: LogicalBackupManifest;
+  models: ModelDefinition[];
+  rows(section: Section, table: string): AsyncIterable<Row[]>;
+  /** Removes the temporary files. */
+  close(): void;
+}
 
-const gzipAsync = promisify(gzip);
-const gunzipAsync = promisify(gunzip);
+type Paged = PromiseLike<Row[]> & { all: () => Row[] };
 type LooseDb = {
-  select: () => { from: (table: unknown) => PromiseLike<Row[]> & { all: () => Row[] } };
+  select: () => { from: (table: unknown) => { orderBy: (...by: unknown[]) => { limit: (n: number) => { offset: (n: number) => Paged } } } };
   insert: (table: unknown) => { values: (rows: unknown[]) => { toSQL: () => { sql: string; params: unknown[] } } };
   delete: (table: unknown) => { toSQL: () => { sql: string; params: unknown[] } };
 };
@@ -102,6 +120,23 @@ function backupFileName(prefix: string): string {
   return `${prefix}-${new Date().toISOString().replace(/[:.]/g, '-')}-${randomBytes(3).toString('hex')}.json.gz`;
 }
 
+/** A stable order for reading in batches: the primary key, or every column of an id-pair table. */
+function keyColumns(table: unknown): unknown[] {
+  const columns = Object.values(getTableColumns(table as Parameters<typeof getTableColumns>[0]));
+  const primary = columns.filter((c) => c.primary);
+  return primary.length ? primary : columns;
+}
+const runtimeKey = (table: string, joins: Set<string>) =>
+  joins.has(table) ? ['source_id', 'target_id'] : table === 'mayo_models' ? ['slug'] : table === 'mayo_payment_charges' || table === 'mayo_payment_unmatched' ? ['payment_intent'] : ['id'];
+
+async function eachBatch(read: (offset: number) => Promise<Row[]>, use: (rows: Row[]) => Promise<void>): Promise<void> {
+  for (let offset = 0; ; offset += BATCH) {
+    const rows = await read(offset);
+    if (rows.length > 0) await use(rows);
+    if (rows.length < BATCH) return;
+  }
+}
+
 /** Writes a logical backup of the whole database; works on every engine. */
 export async function createLogicalBackup(
   conn: DatabaseConnection,
@@ -113,71 +148,197 @@ export async function createLogicalBackup(
   await ensurePaymentTables(conn);
   const { quote } = dialectDdl(conn.dialect);
   const tables = coreTables(conn);
-
-  const { data, schemaVersion } = await snapshot(conn, async (db, raw) => {
-    const core: BackupData['core'] = {};
-    for (const key of TABLE_KEYS) core[key] = await execAll(db.select().from(tables[key]));
-    const runtime: BackupData['runtime'] = {};
-    for (const table of BOOKKEEPING_TABLES) runtime[table] = await raw(`SELECT * FROM ${quote(table)}`);
-    const models = runtime.mayo_models!.map((r) => JSON.parse(String(r.definition)) as ModelDefinition);
-    for (const m of models) for (const table of modelTablesOf(m)) runtime[table] = await raw(`SELECT * FROM ${quote(table)}`);
-    return { data: { core, runtime }, schemaVersion: await migrationCount(raw, conn.dialect) };
-  });
-
-  const body = JSON.stringify(data);
-  const manifest: LogicalBackupManifest = {
-    format: FORMAT,
-    formatVersion: 1,
-    dialect: conn.dialect,
-    schemaVersion,
-    createdAt: new Date().toISOString(),
-    tables: Object.fromEntries([
-      ...TABLE_KEYS.map((k) => [getTableName(tables[k] as Parameters<typeof getTableName>[0]), data.core[k]!.length]),
-      ...Object.entries(data.runtime).map(([t, rows]) => [t, rows.length]),
-    ]),
-    sha256: createHash('sha256').update(body).digest('hex'),
-  };
   mkdirSync(backupsDir, { recursive: true });
   const fileName = backupFileName(options.prefix ?? 'mayo-backup');
   const path = resolveBackupFilePath(fileName, backupsDir);
-  // The manifest comes first so it can be read without parsing the data.
-  writeFileSync(path, await gzipAsync(Buffer.from(`{"manifest":${JSON.stringify(manifest)},"data":${body}}`, 'utf8')));
+
+  // Written under another name, so a backup cut off by a crash or a full disk is never listed.
+  const partial = `${path}.tmp`;
+  const gzip = createGzip();
+  const written = pipeline(gzip, createWriteStream(partial, { mode: 0o600 }));
+  written.catch(() => undefined); // reported by the await below
+  const hash = createHash('sha256');
+  const writeLine = async (value: unknown) => {
+    const line = `${JSON.stringify(value)}\n`;
+    hash.update(line);
+    if (!gzip.write(line)) await Promise.race([once(gzip, 'drain'), written]);
+  };
+
+  try {
+    await snapshot(conn, async (db, raw) => {
+      await writeLine({ format: FORMAT, formatVersion: 2, dialect: conn.dialect, schemaVersion: await migrationCount(raw, conn.dialect), createdAt: new Date().toISOString() });
+      const counts: Record<string, number> = {};
+      for (const key of TABLE_KEYS) {
+        const name = getTableName(tables[key] as Parameters<typeof getTableName>[0]);
+        const order = keyColumns(tables[key]);
+        counts[name] = 0;
+        await eachBatch(
+          (offset) => execAll(db.select().from(tables[key]).orderBy(...order).limit(BATCH).offset(offset)),
+          async (rows) => {
+            counts[name]! += rows.length;
+            await writeLine({ core: key, rows });
+          }
+        );
+      }
+      const models: ModelDefinition[] = [];
+      const joins = new Set<string>();
+      const dumpRuntime = async (table: string) => {
+        counts[table] = 0;
+        const order = runtimeKey(table, joins).map(quote).join(', ');
+        await eachBatch(
+          (offset) => raw(`SELECT * FROM ${quote(table)} ORDER BY ${order} LIMIT ${BATCH} OFFSET ${offset}`),
+          async (rows) => {
+            counts[table]! += rows.length;
+            if (table === 'mayo_models') models.push(...rows.map((r) => JSON.parse(String(r.definition)) as ModelDefinition));
+            await writeLine({ table, rows });
+          }
+        );
+      };
+      for (const table of BOOKKEEPING_TABLES) await dumpRuntime(table);
+      for (const m of models) {
+        const own = modelTablesOf(m);
+        for (const join of own.slice(0, -1)) joins.add(join); // join tables come first, the model's table last
+        for (const table of own) await dumpRuntime(table);
+      }
+      gzip.write(`${JSON.stringify({ end: true, tables: counts, sha256: hash.digest('hex') })}\n`);
+    });
+    gzip.end();
+    await written;
+    renameSync(partial, path);
+  } catch (err) {
+    gzip.destroy();
+    await written.catch(() => undefined);
+    rmSync(partial, { force: true });
+    throw err;
+  }
   if (options.maxRetained && options.maxRetained > 0) pruneOldBackups(backupsDir, options.maxRetained);
   const stats = statSync(path);
   return { fileName, sizeBytes: stats.size, createdAt: stats.mtime.toISOString() };
 }
 
-/** Reads and verifies a logical backup (gzip, JSON shape, sha256, row counts). */
-export async function readLogicalBackup(path: string): Promise<{ manifest: LogicalBackupManifest; data: BackupData }> {
-  if (!existsSync(path)) throw new BackupError('BACKUP_NOT_FOUND', 'Backup file not found.', 404);
-  let parsed: { manifest?: LogicalBackupManifest; data?: BackupData };
-  try {
-    parsed = JSON.parse((await gunzipAsync(readFileSync(path))).toString('utf8')) as typeof parsed;
-  } catch {
-    throw new BackupError('BACKUP_CORRUPT', 'Backup file is not a readable gzip JSON backup.', 400);
-  }
-  const { manifest, data } = parsed;
-  if (manifest?.format !== FORMAT || manifest.formatVersion !== 1 || !data || typeof data.core !== 'object' || typeof data.runtime !== 'object') {
-    throw new BackupError('BACKUP_INVALID_SCHEMA', 'File is not a Mayo logical backup.', 400);
-  }
-  if (createHash('sha256').update(JSON.stringify(data)).digest('hex') !== manifest.sha256) {
-    throw new BackupError('BACKUP_CORRUPT', 'Backup checksum does not match its manifest.', 400);
-  }
-  // Table names are the same on every engine.
+const corrupt = (message: string) => new BackupError('BACKUP_CORRUPT', message, 400);
+const notABackup = () => new BackupError('BACKUP_INVALID_SCHEMA', 'File is not a Mayo logical backup.', 400);
+
+/** Every core table must be listed with the number of rows found. Table names are the same on every engine. */
+function checkCounts(manifest: LogicalBackupManifest, found: Map<string, number>): void {
   for (const key of TABLE_KEYS) {
-    const rows = data.core[key];
-    if (!Array.isArray(rows) || manifest.tables[getTableName(sqliteSchema[key] as Parameters<typeof getTableName>[0])] !== rows.length) {
-      throw new BackupError('BACKUP_CORRUPT', `Row count of ${key} does not match the manifest.`, 400);
+    const name = getTableName(sqliteSchema[key] as Parameters<typeof getTableName>[0]);
+    if (manifest.tables?.[name] !== (found.get(`core:${key}`) ?? 0)) throw corrupt(`Row count of ${key} does not match the manifest.`);
+  }
+  const coreNames = new Set(TABLE_KEYS.map((k) => getTableName(sqliteSchema[k] as Parameters<typeof getTableName>[0])));
+  for (const [table, expected] of Object.entries(manifest.tables)) {
+    if (!coreNames.has(table) && expected !== (found.get(`runtime:${table}`) ?? 0)) throw corrupt(`Row count of ${table} does not match the manifest.`);
+  }
+}
+
+/** Format 1: the whole document is one line and is already in memory. */
+function openSingleDocument(parsed: { manifest?: LogicalBackupManifest; data?: BackupData }): OpenBackup {
+  const { manifest, data } = parsed;
+  if (manifest?.format !== FORMAT || manifest.formatVersion !== 1 || !data || typeof data.core !== 'object' || typeof data.runtime !== 'object') throw notABackup();
+  if (createHash('sha256').update(JSON.stringify(data)).digest('hex') !== manifest.sha256) throw corrupt('Backup checksum does not match its manifest.');
+  const found = new Map<string, number>();
+  for (const section of ['core', 'runtime'] as const) {
+    for (const [table, rows] of Object.entries(data[section])) {
+      if (!Array.isArray(rows)) throw corrupt(`Row count of ${table} does not match the manifest.`);
+      found.set(`${section}:${table}`, rows.length);
     }
   }
-  for (const [table, rows] of Object.entries(data.runtime)) {
-    if (!Array.isArray(rows) || manifest.tables[table] !== rows.length) throw new BackupError('BACKUP_CORRUPT', `Row count of ${table} does not match the manifest.`, 400);
+  checkCounts(manifest, found);
+  return {
+    manifest,
+    models: (data.runtime.mayo_models ?? []).map((r) => JSON.parse(String(r.definition)) as ModelDefinition),
+    rows: async function* (section, table) {
+      const rows = data[section][table] ?? [];
+      for (let i = 0; i < rows.length; i += BATCH) yield rows.slice(i, i + BATCH);
+    },
+    close: () => undefined,
+  };
+}
+
+/**
+ * Verifies a logical backup (gzip, shape, sha256, row counts) before anything is written. Format 2
+ * batches are spooled to one temporary file per table, because restore does not read them in file order.
+ */
+async function openBackup(path: string): Promise<OpenBackup> {
+  if (!existsSync(path)) throw new BackupError('BACKUP_NOT_FOUND', 'Backup file not found.', 404);
+  const spool = mkdtempSync(join(tmpdir(), 'mayo-restore-'));
+  const close = () => rmSync(spool, { recursive: true, force: true });
+  const source = createReadStream(path);
+  const gunzip = createGunzip();
+  let readError: unknown;
+  source.on('error', (err) => gunzip.destroy(err));
+  gunzip.on('error', (err) => (readError = err));
+  const unreadable = () => new BackupError('BACKUP_CORRUPT', 'Backup file is not a readable gzip JSON backup.', 400);
+  try {
+    const lines = createInterface({ input: source.pipe(gunzip), crlfDelay: Infinity });
+    const hash = createHash('sha256');
+    // Table names from the file never become paths: the spool files are numbered.
+    const files = new Map<string, string>();
+    const found = new Map<string, number>();
+    const models: ModelDefinition[] = [];
+    let header: LogicalBackupManifest | undefined;
+    let manifest: LogicalBackupManifest | undefined;
+    for await (const line of lines) {
+      if (!line) continue;
+      let entry: Record<string, unknown>;
+      try {
+        entry = JSON.parse(line) as Record<string, unknown>;
+      } catch {
+        throw unreadable();
+      }
+      if (!header) {
+        if (entry.manifest) {
+          close();
+          return openSingleDocument(entry as Parameters<typeof openSingleDocument>[0]);
+        }
+        if (entry.format !== FORMAT || entry.formatVersion !== 2) throw notABackup();
+        header = entry as unknown as LogicalBackupManifest;
+      } else if (manifest) {
+        throw corrupt('Backup has data after its last line.');
+      } else if (entry.end) {
+        if (hash.digest('hex') !== entry.sha256) throw corrupt('Backup checksum does not match its manifest.');
+        manifest = { ...header, tables: entry.tables as Record<string, number>, sha256: String(entry.sha256) };
+        continue;
+      } else {
+        const section: Section = entry.core !== undefined ? 'core' : 'runtime';
+        const table = String(entry.core ?? entry.table);
+        const rows = entry.rows;
+        if (!Array.isArray(rows) || (section === 'core' && !(TABLE_KEYS as readonly string[]).includes(table))) throw notABackup();
+        const id = `${section}:${table}`;
+        let file = files.get(id);
+        if (!file) files.set(id, (file = join(spool, `${files.size}.ndjson`)));
+        appendFileSync(file, `${JSON.stringify(rows)}\n`, { mode: 0o600 });
+        found.set(id, (found.get(id) ?? 0) + rows.length);
+        if (id === 'runtime:mayo_models') models.push(...(rows as Row[]).map((r) => JSON.parse(String(r.definition)) as ModelDefinition));
+      }
+      hash.update(`${line}\n`);
+    }
+    if (readError) throw unreadable();
+    if (!header) throw unreadable();
+    if (!manifest) throw corrupt('Backup is incomplete: its last line is missing.');
+    checkCounts(manifest, found);
+    return {
+      manifest,
+      models,
+      rows: async function* (section, table) {
+        const file = files.get(`${section}:${table}`);
+        if (!file) return;
+        for await (const line of createInterface({ input: createReadStream(file, 'utf8'), crlfDelay: Infinity })) {
+          if (line) yield JSON.parse(line) as Row[];
+        }
+      },
+      close,
+    };
+  } catch (err) {
+    close();
+    source.destroy();
+    if (err instanceof BackupError) throw err;
+    throw unreadable();
   }
-  return { manifest, data };
 }
 
 /** Replaces all Mayo data in `conn` with the backup's. Returns row counts per table. */
-async function writeBackupData(conn: DatabaseConnection, data: BackupData): Promise<Record<string, number>> {
+async function writeBackupData(conn: DatabaseConnection, backup: OpenBackup): Promise<Record<string, number>> {
   await listModels(conn);
   await ensureRoutesTable(conn);
   await ensurePaymentTables(conn);
@@ -185,7 +346,7 @@ async function writeBackupData(conn: DatabaseConnection, data: BackupData): Prom
   const tables = coreTables(conn);
   const db = conn.db as unknown as LooseDb;
   const { quote } = dialectDdl(conn.dialect);
-  const models = (data.runtime.mayo_models ?? []).map((r) => JSON.parse(String(r.definition)) as ModelDefinition);
+  const { models } = backup;
 
   return inTransaction(conn, async (sql) => {
     // Foreign keys are checked at commit (SQLite) or not during the load (MySQL); PostgreSQL: parents first.
@@ -198,17 +359,20 @@ async function writeBackupData(conn: DatabaseConnection, data: BackupData): Prom
         await sql.run(q.sql, q.params);
       }
       for (const key of TABLE_KEYS) {
-        const rows = data.core[key] ?? [];
-        for (let i = 0; i < rows.length; i += CHUNK) {
-          const q = db.insert(tables[key]).values(rows.slice(i, i + CHUNK)).toSQL();
-          await sql.run(q.sql, q.params);
+        let expected = 0;
+        for await (const rows of backup.rows('core', key)) {
+          expected += rows.length;
+          for (let i = 0; i < rows.length; i += CHUNK) {
+            const q = db.insert(tables[key]).values(rows.slice(i, i + CHUNK)).toSQL();
+            await sql.run(q.sql, q.params);
+          }
         }
         const name = getTableName(tables[key] as Parameters<typeof getTableName>[0]);
         const [row] = await sql.all(`SELECT COUNT(*) AS n FROM ${quote(name)}`);
-        if (Number(row?.n ?? 0) !== rows.length) throw new Error(`Restore check failed for ${name}: ${rows.length} rows in the backup, ${Number(row?.n ?? 0)} restored.`);
-        counts[name] = rows.length;
+        if (Number(row?.n ?? 0) !== expected) throw new Error(`Restore check failed for ${name}: ${expected} rows in the backup, ${Number(row?.n ?? 0)} restored.`);
+        counts[name] = expected;
       }
-      const runtime = await writeRuntimeTables({ models, rows: async (t) => data.runtime[t] ?? [] }, sql, conn.dialect, destModels);
+      const runtime = await writeRuntimeTables({ models, rows: (t) => backup.rows('runtime', t) }, sql, conn.dialect, destModels);
       return { ...counts, ...runtime };
     } finally {
       if (conn.mysql) await sql.run('SET FOREIGN_KEY_CHECKS = 1');
@@ -222,22 +386,28 @@ export async function restoreLogicalBackup(
   options: { fileName: string; backupsDir?: string }
 ): Promise<{ restoredFrom: string; safetyBackup: BackupInfo; tables: Record<string, number> }> {
   const backupsDir = options.backupsDir ?? getBackupsDir();
-  const { manifest, data } = await readLogicalBackup(resolveBackupFilePath(options.fileName, backupsDir));
-  if (manifest.dialect === conn.dialect) {
-    const current = await migrationCount((text) => sqlFor(conn).all(text), conn.dialect);
-    if (manifest.schemaVersion > current) {
-      throw new BackupError('BACKUP_TOO_NEW', `The backup was made by a newer Mayo (${manifest.schemaVersion} migrations, this site has ${current}). Update Mayo first.`, 400);
-    }
-  }
-  const safetyBackup = await createSiteBackup(conn, { backupsDir, prefix: 'pre-restore' });
+  const backup = await openBackup(resolveBackupFilePath(options.fileName, backupsDir));
+  let safetyBackup: BackupInfo;
   let tables: Record<string, number>;
   try {
-    tables = await writeBackupData(conn, data);
-  } catch (err) {
-    const state = conn.mysql
-      ? `MySQL may have applied part of it (schema changes cannot be rolled back there); restore ${safetyBackup.fileName} to go back`
-      : 'nothing was changed';
-    throw new BackupError('RESTORE_FAILED', `Restore failed, ${state}: ${err instanceof Error ? err.message : String(err)}`, 500);
+    const { manifest } = backup;
+    if (manifest.dialect === conn.dialect) {
+      const current = await migrationCount((text) => sqlFor(conn).all(text), conn.dialect);
+      if (manifest.schemaVersion > current) {
+        throw new BackupError('BACKUP_TOO_NEW', `The backup was made by a newer Mayo (${manifest.schemaVersion} migrations, this site has ${current}). Update Mayo first.`, 400);
+      }
+    }
+    safetyBackup = await createSiteBackup(conn, { backupsDir, prefix: 'pre-restore' });
+    try {
+      tables = await writeBackupData(conn, backup);
+    } catch (err) {
+      const state = conn.mysql
+        ? `MySQL may have applied part of it (schema changes cannot be rolled back there); restore ${safetyBackup.fileName} to go back`
+        : 'nothing was changed';
+      throw new BackupError('RESTORE_FAILED', `Restore failed, ${state}: ${err instanceof Error ? err.message : String(err)}`, 500);
+    }
+  } finally {
+    backup.close();
   }
   if (conn.sqlite) {
     conn.sqlite.exec('DROP TABLE IF EXISTS posts_fts');

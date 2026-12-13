@@ -1667,3 +1667,4 @@ Owner asked the agent to decide what a framework needs.
 - **Two-factor secrets** are encrypted at rest; setup writes `MAYO_SECRET_KEY` to the site's `.env`, and older plain rows are re-encrypted on next use.
 - **CLI startup:** each command imports only what it needs (`--help` 18 s → 1 s on Windows).
 - **Shutdown** ends plugin processes and closes the database. **Admin user list** is paged (50 a page) with search; `GET /api/v1/users` takes `page`, `perPage`, `search` and returns `total`.
+- **PostgreSQL/MySQL backups** are written and restored in batches (format 2; format 1 still restores). `db:switch` still reads one table at a time into memory.
