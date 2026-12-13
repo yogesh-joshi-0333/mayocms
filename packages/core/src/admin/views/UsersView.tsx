@@ -1,5 +1,5 @@
 import { brandStyle } from '../ui';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Fingerprint, KeyRound, Loader2, Mail, Plus, Trash2, Users, X } from 'lucide-react';
 import { RolesSection } from '../components/RolesSection';
 import { TwoFactorCard } from '../components/TwoFactorCard';
@@ -41,6 +41,11 @@ interface UsersViewProps {
 
 export function UsersView({ currentUser, settings }: UsersViewProps) {
   const [users, setUsers] = useState<ManagedUser[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  // While someone types a search, an older answer can arrive last; only the newest one is shown.
+  const latestRequest = useRef(0);
   const [roles, setRoles] = useState<RoleOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -76,9 +81,10 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
   const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
+    const request = ++latestRequest.current;
     try {
       const [usersRes, rolesRes, appPassRes, passkeysRes] = await Promise.all([
-        fetch('/api/v1/users'),
+        fetch(`/api/v1/users?${new URLSearchParams({ page: String(page), search })}`),
         fetch('/api/v1/users/roles'),
         fetch('/api/v1/auth/app-passwords'),
         fetch('/api/v1/auth/passkeys'),
@@ -86,7 +92,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
 
       const usersJson = (await usersRes.json()) as {
         success: boolean;
-        data?: { items: ManagedUser[] };
+        data?: { items: ManagedUser[]; total: number };
         error?: { message: string };
       };
       const rolesJson = (await rolesRes.json()) as {
@@ -102,7 +108,11 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
         throw new Error(rolesJson.error?.message ?? 'Failed to load roles.');
       }
 
+      if (request !== latestRequest.current) return;
       setUsers(usersJson.data.items);
+      setTotal(usersJson.data.total);
+      // Deleting the last user of the last page leaves it empty: go back one.
+      if (usersJson.data.items.length === 0 && page > 1) setPage(page - 1);
       setRoles(rolesJson.data.items);
 
       if (appPassRes.ok) {
@@ -128,7 +138,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [page, search]);
 
   useEffect(() => {
     void loadData();
@@ -261,7 +271,19 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
         </div>
       )}
 
-      {loading ? (
+      <input
+        type="search"
+        value={search}
+        onChange={(e) => {
+          setSearch(e.target.value);
+          setPage(1);
+        }}
+        aria-label="Search users"
+        placeholder="Search by name, username or email"
+        className="w-full sm:max-w-sm px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+      />
+
+      {loading && users.length === 0 ? (
         <div className="flex items-center justify-center py-12 text-slate-400">
           <Loader2 className="w-6 h-6 animate-spin mr-2" /> Loading users...
         </div>
@@ -321,6 +343,21 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
               ))}
             </tbody>
           </table>
+          {total > 50 && (
+            <div className="flex items-center justify-between gap-3 px-5 py-3 border-t border-slate-800 text-xs text-slate-400">
+              <span>
+                {total} users · page {page} of {Math.ceil(total / 50)}
+              </span>
+              <span className="flex gap-2">
+                <button type="button" disabled={page === 1} onClick={() => setPage(page - 1)} className="px-3 py-1.5 rounded bg-slate-800 text-slate-100 disabled:opacity-40">
+                  Previous
+                </button>
+                <button type="button" disabled={page * 50 >= total} onClick={() => setPage(page + 1)} className="px-3 py-1.5 rounded bg-slate-800 text-slate-100 disabled:opacity-40">
+                  Next
+                </button>
+              </span>
+            </div>
+          )}
         </div>
       )}
 

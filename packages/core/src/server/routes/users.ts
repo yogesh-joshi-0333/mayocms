@@ -9,7 +9,7 @@ import { fireHook } from '../services/plugins/core-hooks.js';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { Router, type Request, type Response } from 'express';
-import { eq, or } from 'drizzle-orm';
+import { asc, count, eq, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDatabase } from '../db/client.js';
 import { execAll, execGet, execRun, execTransaction } from '../db/async-adapter.js';
@@ -117,10 +117,10 @@ export function usersRouter(): Router {
    */
   router.get('/roles', requirePermission('users:manage'), async (_req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    const [allRoles, allRolePerms, allUsers, allPermissions] = await Promise.all([
+    const [allRoles, allRolePerms, usersPerRole, allPermissions] = await Promise.all([
       execAll(db.select().from(roles)),
       execAll(db.select().from(rolePermissions)),
-      execAll(db.select({ roleId: users.roleId }).from(users)),
+      execAll(db.select({ roleId: users.roleId, total: count() }).from(users).groupBy(users.roleId)),
       execAll(db.select().from(permissions)),
     ]);
 
@@ -131,10 +131,7 @@ export function usersRouter(): Router {
       permsByRole.set(rp.roleId, list);
     }
 
-    const userCountByRole = new Map<string, number>();
-    for (const u of allUsers) {
-      userCountByRole.set(u.roleId, (userCountByRole.get(u.roleId) ?? 0) + 1);
-    }
+    const userCountByRole = new Map(usersPerRole.map((row) => [row.roleId, Number(row.total)]));
 
     const items = allRoles.map((r) => ({
       ...r,
@@ -415,11 +412,20 @@ export function usersRouter(): Router {
   });
 
   /**
-   * GET /api/v1/users
-   * Lists all users (excluding password hashes).
+   * GET /api/v1/users?page=&perPage=&search=
+   * Lists users (excluding password hashes), oldest first, 50 a page (at most 200).
    */
-  router.get('/', requirePermission('users:manage'), async (_req: Request, res: Response) => {
+  router.get('/', requirePermission('users:manage'), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
+    const page = Math.max(1, Math.trunc(Number(req.query.page)) || 1);
+    const perPage = Math.min(200, Math.max(1, Math.trunc(Number(req.query.perPage)) || 50));
+    const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase().slice(0, 100) : '';
+    // "!" escapes LIKE wildcards the same way on SQLite, PostgreSQL and MySQL.
+    const pattern = `%${search.replace(/[!%_]/g, '!$&')}%`;
+    const filter = search
+      ? or(...[users.username, users.email, users.displayName].map((column) => sql`lower(${column}) like ${pattern} escape '!'`))
+      : undefined;
+    const [totalRow] = await execAll(db.select({ total: count() }).from(users).where(filter));
     const items = await execAll(db
       .select({
         id: users.id,
@@ -432,11 +438,15 @@ export function usersRouter(): Router {
         createdAt: users.createdAt,
         updatedAt: users.updatedAt,
       })
-      .from(users));
+      .from(users)
+      .where(filter)
+      .orderBy(asc(users.createdAt), asc(users.id))
+      .limit(perPage)
+      .offset((page - 1) * perPage));
 
     res.status(200).json({
       success: true,
-      data: { items },
+      data: { items, total: Number(totalRow?.total ?? 0), page, perPage },
       meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
     });
   });

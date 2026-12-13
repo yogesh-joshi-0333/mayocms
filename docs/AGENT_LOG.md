@@ -1666,3 +1666,4 @@ Owner asked the agent to decide what a framework needs.
 - **Decided:** one installation per customer; no shared-database multi-tenancy.
 - **Two-factor secrets** are encrypted at rest; setup writes `MAYO_SECRET_KEY` to the site's `.env`, and older plain rows are re-encrypted on next use.
 - **CLI startup:** each command imports only what it needs (`--help` 18 s → 1 s on Windows).
+- **Shutdown** ends plugin processes and closes the database. **Admin user list** is paged (50 a page) with search; `GET /api/v1/users` takes `page`, `perPage`, `search` and returns `total`.
