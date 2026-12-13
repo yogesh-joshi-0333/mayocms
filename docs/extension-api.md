@@ -103,6 +103,8 @@ module.exports = {
 | `auth.can(user, capability)` | boolean | — |
 | `routes.action(name, fn)` | — | `routes:action` |
 
+`posts.create({ title })` saves a draft post owned by the signed-in visitor whose request you are handling, else the first administrator. A post created from inside your `save_post` or `transition_post_status` handler does not fire those hooks again.
+
 `options.set` stores text (pass strings). `storage.set` stores JSON, and `storage.get` returns that JSON as text: read it with `JSON.parse(await ctx.storage.get(key) ?? 'null')`.
 
 **Route protection.** Every route is public unless it says otherwise. The third argument sets who may call it, and Mayo checks this before any plugin code runs:
