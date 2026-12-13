@@ -1681,3 +1681,8 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - `/terms/`, `/refunds/` (14 days), `/privacy/` and `/contact/` are live (PR #74), built by `scripts/site-pages.mjs`; support address `support@devyogesh.com`.
 - Added the three Hostinger DKIM CNAME records for `devyogesh.com`.
 - **Open:** one test purchase with a real Dodo test key; upload the store and register its webhook; Dodo verification (owner submits); Mayo's built-in payments are still Stripe-only.
+
+## 2026-12-13 — Store deployed in test mode
+- A real Dodo **test-mode purchase** worked end to end on a local copy (checkout, test card, licence key, download).
+- The private store is uploaded to the website host in **test mode with placeholder releases**; without the two secrets it answers "Not on sale yet". Test webhook registered.
+- **Open:** owner pastes the API key and webhook secret into the server config, then a purchase to prove the webhook. Before going live: Dodo approval, live product ids, real releases, `allow_test` off, live webhook, Buy buttons on `/themes/`.
