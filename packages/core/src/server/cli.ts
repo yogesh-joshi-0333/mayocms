@@ -30,7 +30,6 @@ import { loadSiteConfig } from './config/site-config.js';
 import { getSiteDir, PACKAGE_DIR } from './config/paths.js';
 import type { DatabaseConnection } from './db/client.js';
 import type { SwitchTarget } from './services/db/db-switch.js';
-import type { ModelInput } from './services/schema/model-service.js';
 
 /** Database helpers, for the commands that read or write it. */
 async function database() {

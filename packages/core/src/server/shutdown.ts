@@ -4,7 +4,7 @@
  */
 
 import type { Server } from 'node:http';
-import { closeDatabase } from './db/client.js';
+import { closeDatabaseAndWait } from './db/client.js';
 import { stopAllPluginRuntimes } from './services/plugins/plugin-loader.js';
 
 export async function shutdownServer(server: Server, stops: Array<() => unknown>): Promise<void> {
@@ -12,5 +12,5 @@ export async function shutdownServer(server: Server, stops: Array<() => unknown>
   // Requests in flight finish first: they may still call a plugin or write to the database.
   await new Promise<void>((done) => server.close(() => done()));
   await stopAllPluginRuntimes();
-  await closeDatabase();
+  await closeDatabaseAndWait();
 }
