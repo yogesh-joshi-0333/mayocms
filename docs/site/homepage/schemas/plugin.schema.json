@@ -28,6 +28,10 @@
       "type": "string",
       "minLength": 1
     },
+    "mayo": {
+      "type": "string",
+      "maxLength": 60
+    },
     "description": {
       "default": "",
       "type": "string"
