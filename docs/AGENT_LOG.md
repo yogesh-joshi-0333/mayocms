@@ -1628,3 +1628,7 @@ CI on `main` (run 47550104290) failed: 9 tests in 4 files on every OS and MySQL/
 - **Paid themes moved** to the private repo `mayo-premium`, which also holds the store (plain PHP: Stripe Checkout, signed webhook, key page, licensed download, support CLI). `MAYO_PREMIUM_DIR` points `themes:pack` and the premium e2e test at it. Old versions remain in this repo's history (owner's choice).
 - Terms (owner): one key, one theme, one live site, one year of updates; installed themes keep working; localhost and `.test` do not count.
 - **Not live yet:** needs the Stripe keys and webhook on the host, signed releases, catalog entries with `sha256`/`signature`/`downloadUrl=/store/download.php`, and Buy buttons on the website.
+
+## 2026-12-13 — WordPress API no longer loses content (branch `fix/wp-api-writes`)
+- `content.raw` is HTML (was block JSON); unchanged content keeps the stored blocks; Mayo-only blocks travel as `<!-- mayo:block N -->`; HTML and Gutenberg are read into headings, lists, links, images, tables (`services/content/wp-content.ts`).
+- Updates: `POST /:id` works; excerpt, slug, parent, date, categories, tags and featured image are applied; a revision is kept; duplicate slugs get `-2` instead of a 500.
