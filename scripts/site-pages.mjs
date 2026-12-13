@@ -8,6 +8,9 @@ import { fileURLToPath } from 'node:url';
 const out = join(dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'site', 'homepage');
 const SITE = 'https://mayo.devyogesh.com';
 const REPO = 'https://github.com/yogesh-joshi-0333/mayocms';
+// Where buyers write. Set it to an empty string to leave the legal pages out.
+const SUPPORT_EMAIL = process.env.MAYO_SUPPORT_EMAIL ?? 'support@devyogesh.com';
+const SELLER = 'Yogesh Joshi';
 
 // Browsers cache CSS and JS for a long time, so the links change whenever the file does.
 const versioned = (name) => `/${name}?v=${createHash('sha256').update(readFileSync(join(out, name))).digest('hex').slice(0, 8)}`;
@@ -76,7 +79,7 @@ function page({ path, title, description, body, jsonld }) {
       <nav aria-label="Documentation"><h2>Documentation</h2><a href="/docs/getting-started/">Getting started</a><a href="/docs/themes/">Build a theme</a><a href="/docs/plugins/">Build a plugin</a><a href="/docs/reference/rest-api/">REST API</a></nav>
       <nav aria-label="Community"><h2>Community</h2><a href="${REPO}">Source code</a><a href="${REPO}/issues">Issues</a><a href="${REPO}/blob/main/CONTRIBUTING.md">Contributing</a><a href="${REPO}/blob/main/SECURITY.md">Report a vulnerability</a></nav>
     </div>
-    <p class="wrap foot-note">© 2026 Mayo. WordPress is a trademark of the WordPress Foundation. Mayo is not affiliated with or endorsed by it.</p>
+    <p class="wrap foot-note">© 2026 Mayo. WordPress is a trademark of the WordPress Foundation. Mayo is not affiliated with or endorsed by it.${SUPPORT_EMAIL ? ' · <a href="/terms/">Terms</a> · <a href="/refunds/">Refunds</a> · <a href="/privacy/">Privacy</a> · <a href="/contact/">Contact</a>' : ''}</p>
   </footer>
 </body>
 </html>
@@ -331,6 +334,66 @@ const security = `
     </div>
   </section>`;
 
+const mail = `<a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a>`;
+const legal = (title, intro, sections) => `
+  <section class="hero compact">
+    <div class="wrap center">
+      <h1>${title}</h1>
+      <p class="lead">${intro}</p>
+    </div>
+  </section>
+  <section class="section">
+    <div class="wrap narrow">${sections.map(([h, t]) => `<h2>${h}</h2><p>${t}</p>`).join('')}</div>
+  </section>`;
+
+const legalPages = [
+  {
+    slug: 'terms',
+    title: 'Terms of sale',
+    description: 'Terms for buying premium Mayo themes.',
+    body: legal('Terms of sale', 'What you get when you buy a premium Mayo theme.', [
+      ['Who sells', `Mayo premium themes are made by ${SELLER}, an individual developer in India. Payments are handled by Dodo Payments as merchant of record: Dodo is the seller on your invoice and collects any tax.`],
+      ['Your licence', 'One licence key lets you install one theme on one live website and change it for that website. Copies used for development on your own computer do not count. You may not resell, share or publish the theme, or bundle it with another product.'],
+      ['Updates', 'A purchase includes one year of updates. After that the theme you installed keeps working.'],
+      ['The Mayo CMS', 'Mayo itself is free, open source under the MIT licence, and currently in beta. Do not rely on it for an important live site without your own backups and testing.'],
+      ['Warranty and liability', 'Themes are provided as they are. To the extent the law allows, our total liability for a purchase is limited to the amount you paid for it. Rights that the law gives you as a consumer are not affected.'],
+      ['Law', `These terms are governed by the laws of India. Questions: ${mail}.`],
+    ]),
+  },
+  {
+    slug: 'refunds',
+    title: 'Refund policy',
+    description: 'Refunds for premium Mayo themes.',
+    body: legal('Refund policy', 'You can get your money back within 14 days.', [
+      ['How to ask', `Write to ${mail} within 14 days of your purchase, from the address you bought with. You do not have to give a reason, though it helps us improve.`],
+      ['What happens', 'The payment is refunded in full through Dodo Payments to the method you paid with. Your bank decides how many days it takes to appear. The licence key then stops working, so please remove the theme from your site.'],
+      ['After 14 days', `If something in the theme is broken, write to us anyway and we will try to fix it.`],
+    ]),
+  },
+  {
+    slug: 'privacy',
+    title: 'Privacy policy',
+    description: 'What this website and the theme store record about you.',
+    body: legal('Privacy policy', 'We collect only what is needed to sell and support themes.', [
+      ['This website', 'The pages set no advertising or analytics cookies. Our hosting company, Hostinger, keeps ordinary server logs such as IP address, browser and time.'],
+      ['When you buy', 'Dodo Payments takes your payment details; we never see your card or bank details. We store your email address, the theme you bought, the payment reference, a fingerprint of your licence key and, when you install the theme, the name of your website. Short-lived request counts by IP address protect the store against abuse.'],
+      ['Why, and how long', 'We use this to deliver your key, give you updates and answer you. We keep purchase records as long as the licence and tax rules require. We do not sell your data or send marketing mail.'],
+      ['Mayo installations', 'A Mayo site that you install is yours. It does not send your content or visitors to us. It contacts this website to read the theme catalogue and to download what you install.'],
+      ['Your choices', `Write to ${mail} to see, correct or delete your data.`],
+    ]),
+  },
+  {
+    slug: 'contact',
+    title: 'Contact',
+    description: 'How to reach the maker of Mayo.',
+    body: legal('Contact', `Write to ${mail}.`, [
+      ['Purchases and licences', 'Send the message from the email address you bought with, and include the theme name. Never send your full card number or any password.'],
+      ['Bugs and ideas', `Open an issue on <a href="${REPO}/issues">GitHub</a>. For a security problem, follow <a href="${REPO}/blob/main/SECURITY.md">the security policy</a> instead of posting it publicly.`],
+      ['Who we are', `Mayo is made by ${SELLER} in India.`],
+    ]),
+  },
+].map((p) => ({ file: `${p.slug}/index.html`, path: `/${p.slug}/`, title: `${p.title} · Mayo CMS`, description: p.description, body: p.body }));
+
 const pages = [
   {
     file: 'index.html',
@@ -352,6 +415,7 @@ const pages = [
   },
   { file: 'themes/index.html', path: '/themes/', title: 'Mayo themes and plugins', description: 'Free and premium themes and free plugins for Mayo, the open-source CMS in modern JavaScript.', body: themes },
   { file: 'security/index.html', path: '/security/', title: 'Security in Mayo CMS', description: 'How Mayo sandboxes plugins, protects sign-in and validates uploads, the limits to know about, and how to report a vulnerability.', body: security },
+  ...(SUPPORT_EMAIL ? legalPages : []),
 ];
 
 for (const p of pages) {
