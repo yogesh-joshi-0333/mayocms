@@ -1,12 +1,12 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import { createApp } from '../../src/server/app.js';
-import { closeDatabase } from '../../src/server/db/client.js';
+import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 import { base32Decode, currentStep, hotp } from '../../src/server/services/auth/totp-service.js';
 import { runCli } from '../../src/server/cli.js';
@@ -20,7 +20,7 @@ describe('C19: two-factor login (TOTP)', () => {
   let baseUrl: string;
   let cookie = '';
   let secret = '';
-  const prev = { site: process.env.MAYO_SITE_DIR, db: process.env.DATABASE_PATH };
+  const prev = { site: process.env.MAYO_SITE_DIR, db: process.env.DATABASE_PATH, secret: process.env.MAYO_SECRET_KEY };
 
   const post = (path: string, body: unknown, c = cookie) =>
     fetch(`${baseUrl}${path}`, {
@@ -36,6 +36,7 @@ describe('C19: two-factor login (TOTP)', () => {
     dbPath = join(tempBaseDir, 'data', 'mayo.db');
     process.env.MAYO_SITE_DIR = tempBaseDir;
     process.env.DATABASE_PATH = dbPath;
+    delete process.env.MAYO_SECRET_KEY;
     resetRateLimiters();
     const app = await createApp({ logger: pino({ level: 'silent' }) });
     server = app.listen(0);
@@ -83,6 +84,13 @@ describe('C19: two-factor login (TOTP)', () => {
     const good = await post('/api/v1/auth/totp/enable', { code: codeAt(secret) });
     expect(good.status).toBe(200);
     expect((await json(await fetch(`${baseUrl}/api/v1/auth/totp`, { headers: { Cookie: cookie } }))).data?.enabled).toBe(true);
+  });
+
+  it('keeps the authenticator secret encrypted, with a key the installer wrote to .env', () => {
+    const stored = getDatabase(dbPath).sqlite!.prepare('SELECT secret FROM user_totp').get() as { secret: string };
+    expect(stored.secret).toMatch(/^v1:/);
+    expect(stored.secret).not.toContain(secret);
+    expect(readFileSync(join(tempBaseDir, '.env'), 'utf8')).toMatch(/^MAYO_SECRET_KEY=[0-9a-f]{64}$/m);
   });
 
   it('password login now needs a code; no session cookie before it', async () => {

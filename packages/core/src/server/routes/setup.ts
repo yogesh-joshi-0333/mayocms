@@ -10,6 +10,8 @@ import { updateEnvFile } from '../config/env-file.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
 import { getEnvConfig } from '../config/env.js';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { secretKeyConfigured } from '../services/ai/secret-box.js';
 import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { Router, type NextFunction, type Request, type Response } from 'express';
@@ -76,6 +78,14 @@ const SERVER_DATABASES: Record<ServerDialect, { label: string; flag: string; val
   postgres: { label: 'PostgreSQL', flag: 'MAYO_EXPERIMENTAL_POSTGRES', validateUrl: validatePostgresUrl },
   mysql: { label: 'MySQL', flag: 'MAYO_EXPERIMENTAL_MYSQL', validateUrl: validateMysqlUrl },
 };
+
+/** A new site gets its own key for the secrets it stores (two-factor seeds, AI keys). */
+function ensureSecretKey(siteDir: string): void {
+  if (secretKeyConfigured() || process.env.MAYO_SECRET_KEY) return;
+  const key = randomBytes(32).toString('hex');
+  updateEnvFile(siteDir, { MAYO_SECRET_KEY: key });
+  process.env.MAYO_SECRET_KEY = key;
+}
 
 /** Null when the engine is enabled, otherwise the message to show. */
 function serverDatabaseDisabled(type: ServerDialect): string | null {
@@ -310,6 +320,7 @@ export function setupRouter(): Router {
         });
       }
 
+      ensureSecretKey(baseDir);
       if (input.telemetry) await setTelemetryEnabled(getDatabase(dbPath).db, true);
 
       mkdirSync(dirname(lockPath), { recursive: true });
