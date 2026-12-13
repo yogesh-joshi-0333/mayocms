@@ -1649,3 +1649,9 @@ CI on `main` (run 47550104290) failed: 9 tests in 4 files on every OS and MySQL/
 ## 2026-12-13 — Busy plugins are no longer killed (branch `fix/plugin-timeouts`)
 - The 1 s clock started when a request was sent, so queued requests expired: a burst killed a healthy plugin, and three bursts switched it off. A request now keeps waiting while the plugin is answering others (10 s limit); a stuck plugin is still killed.
 - **Still open:** upgrade lifecycle is capped at 1 s, swallows errors and records the new version anyway; plugin code can reach the runner's `process` through host objects (see the private audit notes).
+
+## 2026-12-13 — Audit fixes, round 2 (branch `fix/audit-round-2`, on top of round 1)
+- **Sandbox:** the runner disables signals, debugger and priority changes before plugin code loads (a plugin could reach the runner's `process` and kill other programs). Still damage limitation, not isolation: see SECURITY.md.
+- **Upgrades:** `activate()` gets 30 s; a failure shows in the admin and `previousVersion` is kept so it runs again.
+- **Archives:** category, tag and type pages show 50 posts per page instead of loading everything.
+- **AI:** in `direct` mode only drafts are written at once; publishing or changing live content needs approval.
