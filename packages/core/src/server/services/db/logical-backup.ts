@@ -23,10 +23,10 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip, createGzip } from 'node:zlib';
-import { getTableColumns, getTableName, sql as dsql } from 'drizzle-orm';
+import { getTableName } from 'drizzle-orm';
 import { schemaFor, TABLE_KEYS, type DatabaseConnection, type DatabaseDialect } from '../../db/client.js';
 import * as sqliteSchema from '../../db/schema.js';
-import { execAll, execTransaction } from '../../db/async-adapter.js';
+import { execAll } from '../../db/async-adapter.js';
 import { publicRouteCache } from '../cache/route-cache.js';
 import { ensureFtsIndex } from '../content/search-service.js';
 import { invalidateRedirectCache } from '../content/redirect-service.js';
@@ -42,13 +42,12 @@ import {
   restoreDatabaseBackup,
   type BackupInfo,
 } from './backup-service.js';
+import { BATCH, eachBatch, keyColumns, runtimeKey, snapshot, type LooseDb } from './batches.js';
 import { BOOKKEEPING_TABLES, modelTablesOf, writeRuntimeTables } from './db-switch.js';
 
 type Row = Record<string, unknown>;
 const FORMAT = 'mayo-logical-backup';
 const CHUNK = 200;
-/** Rows read from the database and written per line. */
-const BATCH = 500;
 
 export interface LogicalBackupManifest {
   format: typeof FORMAT;
@@ -78,12 +77,6 @@ interface OpenBackup {
   close(): void;
 }
 
-type Paged = PromiseLike<Row[]> & { all: () => Row[] };
-type LooseDb = {
-  select: () => { from: (table: unknown) => { orderBy: (...by: unknown[]) => { limit: (n: number) => { offset: (n: number) => Paged } } } };
-  insert: (table: unknown) => { values: (rows: unknown[]) => { toSQL: () => { sql: string; params: unknown[] } } };
-  delete: (table: unknown) => { toSQL: () => { sql: string; params: unknown[] } };
-};
 const coreTables = (conn: DatabaseConnection) => schemaFor(conn.db) as unknown as Record<string, unknown>;
 
 const MIGRATIONS_TABLE: Record<DatabaseDialect, string> = {
@@ -92,25 +85,6 @@ const MIGRATIONS_TABLE: Record<DatabaseDialect, string> = {
   mysql: '__drizzle_migrations',
 };
 
-/**
- * Runs `fn` on one consistent snapshot: a read-only REPEATABLE READ transaction on PostgreSQL/MySQL,
- * a transaction on SQLite. `raw` runs a parameterless SELECT in it.
- */
-async function snapshot<T>(conn: DatabaseConnection, fn: (db: LooseDb, raw: (text: string) => Promise<Row[]>) => Promise<T>): Promise<T> {
-  if (conn.sqlite) {
-    const sqlite = conn.sqlite;
-    return execTransaction(conn.db, (tx) => fn(tx as unknown as LooseDb, async (text) => sqlite.prepare(text).all() as Row[]));
-  }
-  const config = { isolationLevel: 'repeatable read', accessMode: 'read only' } as const;
-  if (conn.mysql) {
-    return conn.mysql.db.transaction(
-      (tx) => fn(tx as unknown as LooseDb, async (text) => ((await tx.execute(dsql.raw(text))) as unknown as [Row[]])[0]),
-      config
-    );
-  }
-  return conn.postgres!.db.transaction((tx) => fn(tx as unknown as LooseDb, async (text) => (await tx.execute(dsql.raw(text))).rows as Row[]), config);
-}
-
 async function migrationCount(raw: (text: string) => Promise<Row[]>, dialect: DatabaseDialect): Promise<number> {
   const [row] = await raw(`SELECT COUNT(*) AS n FROM ${MIGRATIONS_TABLE[dialect]}`);
   return Number(row?.n ?? 0);
@@ -118,23 +92,6 @@ async function migrationCount(raw: (text: string) => Promise<Row[]>, dialect: Da
 
 function backupFileName(prefix: string): string {
   return `${prefix}-${new Date().toISOString().replace(/[:.]/g, '-')}-${randomBytes(3).toString('hex')}.json.gz`;
-}
-
-/** A stable order for reading in batches: the primary key, or every column of an id-pair table. */
-function keyColumns(table: unknown): unknown[] {
-  const columns = Object.values(getTableColumns(table as Parameters<typeof getTableColumns>[0]));
-  const primary = columns.filter((c) => c.primary);
-  return primary.length ? primary : columns;
-}
-const runtimeKey = (table: string, joins: Set<string>) =>
-  joins.has(table) ? ['source_id', 'target_id'] : table === 'mayo_models' ? ['slug'] : table === 'mayo_payment_charges' || table === 'mayo_payment_unmatched' ? ['payment_intent'] : ['id'];
-
-async function eachBatch(read: (offset: number) => Promise<Row[]>, use: (rows: Row[]) => Promise<void>): Promise<void> {
-  for (let offset = 0; ; offset += BATCH) {
-    const rows = await read(offset);
-    if (rows.length > 0) await use(rows);
-    if (rows.length < BATCH) return;
-  }
 }
 
 /** Writes a logical backup of the whole database; works on every engine. */
