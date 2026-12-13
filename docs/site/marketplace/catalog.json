@@ -24,11 +24,11 @@
       "slug": "business",
       "kind": "theme",
       "name": "Business",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "Company and agency Astro theme with hero, services, testimonials, and blog.",
       "author": "Mayo",
-      "downloadUrl": "https://mayo.devyogesh.com/marketplace/themes/business-1.0.0-src.zip",
-      "sha256": "e6b501f2d234e21c223477d55b5dde00ca622cdd1e2dc93acb19c7ce57402de0",
+      "downloadUrl": "https://mayo.devyogesh.com/marketplace/themes/business-1.0.1-src.zip",
+      "sha256": "7f75a5f049366dff242ca66125b3d14db565c58f140cde525cb068db0d551440",
       "permissions": [],
       "price": "free",
       "tags": [
@@ -37,18 +37,18 @@
         "editable",
         "signed"
       ],
-      "signature": "DkXThLVOymNQwyYQ9tZLk/OTiJnoe2QVNPTxUjtfptqAjlT/6n1U0HF+YyB2igtK390/emxLeGBS5lGUvngPAA==",
+      "signature": "apf1wPp0cLHKAunIazltsl9iQ8CJO/64UoRcqAx9yu2lKwkYZUyy3dRBiG4kXe/zcg4WglluDP4KiAtawMMYDw==",
       "publisherKeyId": "mayo-2026"
     },
     {
       "slug": "landing",
       "kind": "theme",
       "name": "Store-ready Landing",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "High-converting product landing Astro theme with features, pricing tiers, accessible FAQ, and CTA.",
       "author": "Mayo",
-      "downloadUrl": "https://mayo.devyogesh.com/marketplace/themes/landing-1.0.0-src.zip",
-      "sha256": "bc55d83e38718ee2a34337ef679cde1466205dbd95200eadefcd807b7a9118ab",
+      "downloadUrl": "https://mayo.devyogesh.com/marketplace/themes/landing-1.0.1-src.zip",
+      "sha256": "4ee8868b432004cf580cae95f57d9f3c4902eda81f245c0b31cf328bb0ba6a07",
       "permissions": [],
       "price": "free",
       "tags": [
@@ -57,18 +57,18 @@
         "editable",
         "signed"
       ],
-      "signature": "jXG9JM3iNPSX6EXyci+xKz8d7K2mQgNqjTsrXO23SlFRhEtUE0WonW1SLwz/TGjRV/8wjESb4hgfJ061NJh4AA==",
+      "signature": "Q6Xqn351AdVEuxkzyKNBXMVSOBWw9z40RYCgGG8FZzcLN9gMvC0Y3gmm4xKN0TH8dxcmMYBAw+q5RgeP5kirBQ==",
       "publisherKeyId": "mayo-2026"
     },
     {
       "slug": "magazine",
       "kind": "theme",
       "name": "Magazine",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "Editorial news and blog Astro theme with featured grid, category sections, and author pages.",
       "author": "Mayo",
-      "downloadUrl": "https://mayo.devyogesh.com/marketplace/themes/magazine-1.0.0-src.zip",
-      "sha256": "55eec52a5ca8d5bb86cacafd630002d9597f18c97209715c6f98d7ea750ec95f",
+      "downloadUrl": "https://mayo.devyogesh.com/marketplace/themes/magazine-1.0.1-src.zip",
+      "sha256": "d92917c1cba05b421899e189c8551c2e05c9d82b4d452ad399c2a1bc346a23b1",
       "permissions": [],
       "price": "free",
       "tags": [
@@ -77,18 +77,18 @@
         "editable",
         "signed"
       ],
-      "signature": "cZ9YNHUYwmB1nc0uYuUbExSisagF/C0J1vAWNG8qtWvJRjJIfdZCvVKBn05qLB4Jf8Igxc3udfNhsACm9i+ADw==",
+      "signature": "ABGxVPMAexmxEZuLn+3LLYtZ8SmqqpZ4+v4kFtgYEujGjIwkvF4jNrzLt2FKiX+8sGvKWNApdkQTnJ39nkJYAw==",
       "publisherKeyId": "mayo-2026"
     },
     {
       "slug": "portfolio",
       "kind": "theme",
       "name": "Portfolio",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "Minimalist creative portfolio Astro theme with project grid, case-study single view, and contact section.",
       "author": "Mayo",
-      "downloadUrl": "https://mayo.devyogesh.com/marketplace/themes/portfolio-1.0.0-src.zip",
-      "sha256": "842e6320c7dd13e87dd0198e5bd29046cae10c66c0fc2f98e5aecc940fd94a68",
+      "downloadUrl": "https://mayo.devyogesh.com/marketplace/themes/portfolio-1.0.1-src.zip",
+      "sha256": "b9504731f864b45e14aceaebeb47d85a1b459fb8ca21a5cba293f3c00414b1e3",
       "permissions": [],
       "price": "free",
       "tags": [
@@ -97,7 +97,7 @@
         "editable",
         "signed"
       ],
-      "signature": "UhrRFGXwaKUVKFYzZInyrSTp/M84xEVtzrBSdUCG5P5D/BJUB4GazsnljnTF1+5XRmt4inSPmxWXNh5bmRpwAA==",
+      "signature": "rNART2dgKGqd8mgc9+a2tAzDrsd7QZQb+JpqrbwNY+WWfNT+qqEG0O9qYAfmIKRQZOvnqv7k5X8XpnWqGOjBAw==",
       "publisherKeyId": "mayo-2026"
     },
     {

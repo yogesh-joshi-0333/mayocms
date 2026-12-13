@@ -1668,3 +1668,9 @@ Owner asked the agent to decide what a framework needs.
 - **CLI startup:** each command imports only what it needs (`--help` 18 s → 1 s on Windows).
 - **Shutdown** ends plugin processes and closes the database. **Admin user list** is paged (50 a page) with search; `GET /api/v1/users` takes `page`, `perPage`, `search` and returns `total`.
 - **PostgreSQL/MySQL backups** are written and restored in batches (format 2; format 1 still restores). `db:switch` still reads one table at a time into memory.
+
+## 2026-12-13 — Website and free themes published (branch `chore/theme-versions`)
+Owner approved: website update, theme republish, closing #63, protecting `main`.
+- Uploaded the changed docs pages and plugin schema (backup first, upload only).
+- Business, Landing, Magazine and Portfolio **1.0.1** (`"mayo": ">=0.1.0"`, otherwise identical), signed with `mayo-2026` and uploaded beside 1.0.0; all four installed from the live catalogue on a fresh site.
+- `main` is protected: pull request and all 15 CI checks required, admins included, so `[skip ci]` commits cannot be merged.
