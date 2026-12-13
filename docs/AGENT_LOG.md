@@ -1681,3 +1681,6 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - `/terms/`, `/refunds/` (14 days), `/privacy/` and `/contact/` are live (PR #74), built by `scripts/site-pages.mjs`; support address `support@devyogesh.com`.
 - Added the three Hostinger DKIM CNAME records for `devyogesh.com`.
 - **Open:** one test purchase with a real Dodo test key; upload the store and register its webhook; Dodo verification (owner submits); Mayo's built-in payments are still Stripe-only.
+
+## 2026-12-13 — Faster search on large sites
+- SQLite search ranks first and checks visibility and builds snippets only for the best 200, falling back to the full query when those do not fill the page. 100,000 posts, common word: 1.2 s → about 0.25 s. A word in every post is still about 1 s. Other 100k timings (pages, listings, REST) were all under 0.7 s.
