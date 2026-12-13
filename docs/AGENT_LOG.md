@@ -1645,3 +1645,7 @@ CI on `main` (run 47550104290) failed: 9 tests in 4 files on every OS and MySQL/
 - Search and every post save no longer `count(*)` the whole FTS table.
 - Custom fields and related posts are loaded once per list, not once per post.
 - **Still open:** category/tag pages load every post (needs paging in the theme routes); the search "published" filter; deep pages; logical backups load whole tables into memory.
+
+## 2026-12-13 — Busy plugins are no longer killed (branch `fix/plugin-timeouts`)
+- The 1 s clock started when a request was sent, so queued requests expired: a burst killed a healthy plugin, and three bursts switched it off. A request now keeps waiting while the plugin is answering others (10 s limit); a stuck plugin is still killed.
+- **Still open:** upgrade lifecycle is capped at 1 s, swallows errors and records the new version anyway; plugin code can reach the runner's `process` through host objects (see the private audit notes).

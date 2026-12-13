@@ -254,6 +254,10 @@ export async function activatePluginInWorkerSandbox(
     arm: (ms: number) => void;
   }
   const pending = new Map<number, PendingCall>();
+  /** When the plugin last answered anything: a queued request is only "hung" if nothing gets done. */
+  let lastReply = 0;
+  /** However busy the plugin is, one request may not take longer than this. */
+  const QUEUE_LIMIT_MS = 10_000;
   let nextId = 1;
 
   const spawnSupervisedChild = (isRestart: boolean): Promise<void> =>
@@ -294,7 +298,16 @@ export async function activatePluginInWorkerSandbox(
             return;
           }
           const id = nextId++;
+          const sentAt = Date.now();
           const kill = (ms: number) => () => {
+            // The plugin takes one request at a time. While it keeps answering others it is busy, not
+            // stuck, so this one keeps waiting its turn.
+            const quiet = Date.now() - lastReply;
+            const current = pending.get(id);
+            if (current && quiet < ms && Date.now() - sentAt < QUEUE_LIMIT_MS && Date.now() < current.deadline) {
+              current.timer = setTimeout(kill(ms), ms - quiet);
+              return;
+            }
             pending.delete(id);
             options?.onFailure?.(pluginSlug, 'timeout');
             if (!active.killed) active.kill('SIGKILL');
@@ -610,6 +623,7 @@ export async function activatePluginInWorkerSandbox(
         } else if (msg.type === 'rpc_res') {
           const entry = pending.get(Number(msg.id));
           if (entry) {
+            lastReply = Date.now();
             clearTimeout(entry.timer);
             pending.delete(Number(msg.id));
             if (msg.error) entry.reject(Object.assign(new Error(String(msg.error)), { pluginThrew: true }));
