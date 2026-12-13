@@ -5,7 +5,7 @@
  * Money rules (do not weaken):
  * - Prices, totals and currency are decided here on the server from the plugin's validated input and
  *   stored with the order. A browser, a success page or a plugin never marks anything paid.
- * - Only a verified Stripe webhook fulfils an order, and only after the paid amount and currency match
+ * - Only a verified webhook from the gateway (Stripe or Razorpay) fulfils an order, and only after the paid amount and currency match
  *   the order and the event's live/test mode matches the key's mode.
  * - An event id is recorded in the same transaction as its changes: a failure leaves no record, so
  *   Stripe retries; a redelivery changes nothing. Every change locks the order row first.
@@ -24,6 +24,7 @@ import { inTransaction, sqlFor, type Sql } from '../schema/model-service.js';
 import { pluginEngine } from '../plugins/plugin-engine.js';
 import { ensurePaymentTables } from './tables.js';
 import { keyMode, StripeClient, StripeError, type StripeCheckoutSession } from './stripe.js';
+import { isRazorpayCheckoutHost, RazorpayClient, RazorpayError, razorpayKeyMode } from './razorpay.js';
 
 // ---------------------------------------------------------------------------------------------
 // Errors and types
@@ -82,6 +83,7 @@ export interface Order {
 }
 
 export interface AdminOrder extends Order {
+  provider: string;
   customerEmail: string | null;
   providerSessionId: string | null;
   providerPaymentIntent: string | null;
@@ -110,6 +112,57 @@ export interface PaymentProvider {
   cancelSubscription(req: { subscriptionId: string; idempotencyKey: string }): Promise<void>;
   /** The PaymentIntent that paid a subscription invoice (events do not always carry it), or null. */
   invoicePaymentIntent(invoiceId: string): Promise<string | null>;
+}
+
+class RazorpayProvider implements PaymentProvider {
+  readonly name = 'razorpay';
+  constructor(private readonly client: RazorpayClient) {}
+  get mode() {
+    return this.client.mode;
+  }
+
+  async createCheckout(req: CheckoutRequest) {
+    if (req.kind === 'subscription') throw new PaymentError('SUBSCRIPTIONS_NOT_SUPPORTED', 'Subscriptions are not available with Razorpay yet. Use one-time payments.', 400);
+    try {
+      // A payment link takes one total; the lines are listed in its description.
+      const link = await this.client.createPaymentLink({
+        amount: req.items.reduce((sum, i) => sum + i.amount * i.quantity, 0),
+        currency: req.currency.toUpperCase(),
+        accept_partial: false,
+        reference_id: req.orderId,
+        description: req.items.map((i) => `${i.quantity} x ${i.name}`).join(', ').slice(0, 2048),
+        ...(req.customerEmail ? { customer: { email: req.customerEmail } } : {}),
+        notes: { order_id: req.orderId },
+        callback_url: req.successUrl,
+        callback_method: 'get',
+      });
+      const target = link.short_url ? new URL(link.short_url) : null;
+      if (!link.id || !target || target.protocol !== 'https:' || !isRazorpayCheckoutHost(target.hostname)) {
+        throw new RazorpayError('Unexpected checkout URL from Razorpay.', 502, 'bad_response');
+      }
+      return { sessionId: link.id, url: target.href };
+    } catch (err) {
+      throw toPaymentError(err);
+    }
+  }
+
+  async refund(req: { paymentIntent: string; amount: number; orderId: string; idempotencyKey: string }) {
+    try {
+      const receipt = req.idempotencyKey.slice(0, 40);
+      const r = await this.client.refundPayment(req.paymentIntent, { amount: req.amount, receipt, notes: { order_id: req.orderId } }, receipt);
+      return { id: r.id };
+    } catch (err) {
+      throw toPaymentError(err);
+    }
+  }
+
+  async cancelSubscription(): Promise<void> {
+    throw new PaymentError('SUBSCRIPTIONS_NOT_SUPPORTED', 'Subscriptions are not available with Razorpay yet.', 400);
+  }
+
+  async invoicePaymentIntent() {
+    return null;
+  }
 }
 
 class StripeProvider implements PaymentProvider {
@@ -184,7 +237,7 @@ class StripeProvider implements PaymentProvider {
 
 function toPaymentError(err: unknown): PaymentError {
   if (err instanceof PaymentError) return err;
-  if (err instanceof StripeError) return new PaymentError('PROVIDER_ERROR', err.message, err.status >= 400 && err.status < 500 && err.status !== 401 ? 400 : 502);
+  if (err instanceof StripeError || err instanceof RazorpayError) return new PaymentError('PROVIDER_ERROR', err.message, err.status >= 400 && err.status < 500 && err.status !== 401 ? 400 : 502);
   return new PaymentError('PROVIDER_ERROR', 'The payment provider failed.', 502);
 }
 
@@ -196,24 +249,37 @@ export function setPaymentProvider(provider: PaymentProvider | null): void {
   g[GLOBAL_KEY] = provider;
 }
 
+export type ProviderName = 'stripe' | 'razorpay';
+
+/** The gateway new checkouts use: PAYMENTS_PROVIDER, else the one whose keys are set (Stripe first). */
+function activeName(): ProviderName {
+  const env = getEnvConfig();
+  return env.PAYMENTS_PROVIDER || (!keyMode(env.STRIPE_SECRET_KEY) && razorpayKeyMode(env.RAZORPAY_KEY_ID) ? 'razorpay' : 'stripe');
+}
+
 export function paymentsStatus(): { configured: boolean; provider: string; mode: 'test' | 'live' | null; webhookConfigured: boolean } {
   const override = g[GLOBAL_KEY];
   if (override) return { configured: true, provider: override.name, mode: override.mode, webhookConfigured: true };
   const env = getEnvConfig();
-  return { configured: Boolean(keyMode(env.STRIPE_SECRET_KEY)), provider: 'stripe', mode: keyMode(env.STRIPE_SECRET_KEY), webhookConfigured: Boolean(env.STRIPE_WEBHOOK_SECRET) };
+  const provider = activeName();
+  const mode = provider === 'razorpay' ? (env.RAZORPAY_KEY_SECRET ? razorpayKeyMode(env.RAZORPAY_KEY_ID) : null) : keyMode(env.STRIPE_SECRET_KEY);
+  return { configured: Boolean(mode), provider, mode, webhookConfigured: Boolean(provider === 'razorpay' ? env.RAZORPAY_WEBHOOK_SECRET : env.STRIPE_WEBHOOK_SECRET) };
 }
 
-export function getPaymentProvider(): PaymentProvider {
+/** A gateway by name: orders are refunded, and webhooks handled, by the gateway that took the payment. */
+export function getPaymentProvider(name: ProviderName = activeName()): PaymentProvider {
   const override = g[GLOBAL_KEY];
   if (override) return override;
   const env = getEnvConfig();
-  if (!keyMode(env.STRIPE_SECRET_KEY)) {
-    throw new PaymentError('PAYMENTS_NOT_CONFIGURED', "Payments are not set up: add STRIPE_SECRET_KEY (and STRIPE_WEBHOOK_SECRET) to the site's .env.", 503);
+  const missing = (keys: string) => new PaymentError('PAYMENTS_NOT_CONFIGURED', `Payments are not set up: add ${keys} to the site's .env.`, 503);
+  // Without webhooks nothing could ever be fulfilled: refuse to take money.
+  if (name === 'razorpay') {
+    if (!razorpayKeyMode(env.RAZORPAY_KEY_ID) || !env.RAZORPAY_KEY_SECRET) throw missing('RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET (and RAZORPAY_WEBHOOK_SECRET)');
+    if (!env.RAZORPAY_WEBHOOK_SECRET) throw missing('RAZORPAY_WEBHOOK_SECRET');
+    return new RazorpayProvider(new RazorpayClient({ keyId: env.RAZORPAY_KEY_ID, keySecret: env.RAZORPAY_KEY_SECRET }));
   }
-  if (!env.STRIPE_WEBHOOK_SECRET) {
-    // Without webhooks nothing could ever be fulfilled: refuse to take money.
-    throw new PaymentError('PAYMENTS_NOT_CONFIGURED', 'Payments are not set up: STRIPE_WEBHOOK_SECRET is missing.', 503);
-  }
+  if (!keyMode(env.STRIPE_SECRET_KEY)) throw missing('STRIPE_SECRET_KEY (and STRIPE_WEBHOOK_SECRET)');
+  if (!env.STRIPE_WEBHOOK_SECRET) throw missing('STRIPE_WEBHOOK_SECRET');
   return new StripeProvider(new StripeClient({ secretKey: env.STRIPE_SECRET_KEY, apiVersion: env.STRIPE_API_VERSION || undefined }));
 }
 
@@ -257,6 +323,7 @@ function toOrder(r: Row): Order {
 function toAdminOrder(r: Row): AdminOrder {
   return {
     ...toOrder(r),
+    provider: String(r.provider ?? 'stripe'),
     customerEmail: str(r.customer_email),
     providerSessionId: str(r.provider_session_id),
     providerPaymentIntent: str(r.provider_payment_intent),
@@ -498,9 +565,9 @@ export async function createCheckout(
   const id = randomUUID();
   const created = now();
   await sql.run(
-    'INSERT INTO mayo_payment_orders (id, plugin, reference, status, kind, livemode, currency, amount_total, refunded_amount, items_json, metadata_json, user_id, customer_email, created_at, updated_at) ' +
-      "VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)",
-    [id, plugin, input.reference ?? null, input.kind, provider.mode === 'live' ? 1 : 0, input.currency, total, JSON.stringify(input.items), JSON.stringify(input.metadata ?? {}), input.userId ?? null, email, created, created]
+    'INSERT INTO mayo_payment_orders (id, plugin, reference, status, kind, livemode, currency, amount_total, refunded_amount, items_json, metadata_json, user_id, customer_email, created_at, updated_at, provider) ' +
+      "VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)",
+    [id, plugin, input.reference ?? null, input.kind, provider.mode === 'live' ? 1 : 0, input.currency, total, JSON.stringify(input.items), JSON.stringify(input.metadata ?? {}), input.userId ?? null, email, created, created, provider.name]
   );
 
   const site = getEnvConfig().SITE_URL.replace(/\/+$/, '');
@@ -600,7 +667,7 @@ async function applyRefundToCharge(conn: DatabaseConnection, sql: Sql, paymentIn
   if (refunded <= num(charge?.refunded_amount)) return true; // already known
   await sql.run('UPDATE mayo_payment_charges SET refunded_amount = ? WHERE payment_intent = ?', [refunded, paymentIntent]);
   if (await applyRefundTotals(conn, sql, orderId)) {
-    await audit(sql, orderId, 'refunded', 'stripe', { refunded });
+    await audit(sql, orderId, 'refunded', String(order.provider ?? 'stripe'), { refunded });
     await enqueueHook(sql, orderId, String(order.plugin), 'payment_refunded', await refundPayload(sql, orderId));
   }
   return true;
@@ -637,7 +704,7 @@ export async function refundOrder(
   // A subscription that was refunded can have a newer renewal that is still refundable.
   const refundable = ['paid', 'partially_refunded', 'flagged'].includes(order.status) || (order.kind === 'subscription' && order.status === 'refunded');
   if (!refundable) throw new PaymentError('NOT_REFUNDABLE', 'Only paid orders can be refunded.', 409);
-  const provider = getPaymentProvider();
+  const provider = getPaymentProvider(order.provider as ProviderName);
   if ((provider.mode === 'live') !== order.livemode) throw new PaymentError('MODE_MISMATCH', 'This order was made in a different (test/live) mode than the current key.', 409);
   await ensurePaymentTables(conn);
 
@@ -685,7 +752,7 @@ export async function cancelOrderSubscription(conn: DatabaseConnection, id: stri
   const order = await getOrder(conn, id, scope);
   if (!order) throw new PaymentError('ORDER_NOT_FOUND', 'Order not found.', 404);
   if (order.kind !== 'subscription' || !order.providerSubscriptionId) throw new PaymentError('NOT_A_SUBSCRIPTION', 'This order has no active subscription.', 409);
-  const provider = getPaymentProvider();
+  const provider = getPaymentProvider(order.provider as ProviderName);
   await provider.cancelSubscription({ subscriptionId: order.providerSubscriptionId, idempotencyKey: `mayo-cancel-${order.id}-${randomUUID()}` });
   const sql = await ensurePaymentTables(conn);
   // Shown at once; Stripe's customer.subscription.updated event confirms it.
@@ -727,6 +794,40 @@ async function lockBySubscription(conn: DatabaseConnection, sql: Sql, subscripti
   return lockOrder(conn, sql, orderId);
 }
 
+/** A verified "this was paid": fulfils the order, or flags it when the money differs from what was asked. */
+async function settleOrder(sql: Sql, row: Row, actor: string, eventId: string, matches: boolean, paid: unknown, extra: Record<string, unknown> = {}): Promise<void> {
+  if (!matches) {
+    // Never fulfil an order whose paid amount differs from what the server asked for.
+    if (await setStatus(sql, row, 'flagged')) await audit(sql, String(row.id), 'amount_mismatch', actor, { event: eventId, paid, expected: num(row.amount_total) });
+    return;
+  }
+  if (!(await setStatus(sql, row, 'paid', { paid_at: now(), ...extra }))) return;
+  await audit(sql, String(row.id), 'paid', actor, { event: eventId });
+  await enqueueHook(sql, String(row.id), String(row.plugin), 'payment_succeeded', {
+    orderId: String(row.id),
+    reference: str(row.reference),
+    kind: String(row.kind),
+    currency: String(row.currency),
+    amountTotal: num(row.amount_total),
+    userId: str(row.user_id),
+    metadata: parseJson(row.metadata_json, {}),
+  });
+}
+
+async function failOrder(sql: Sql, row: Row, actor: string, eventId: string, expired: boolean): Promise<void> {
+  if (!(await setStatus(sql, row, expired ? 'expired' : 'failed'))) return;
+  await audit(sql, String(row.id), expired ? 'expired' : 'payment_failed', actor, { event: eventId });
+  await enqueueHook(sql, String(row.id), String(row.plugin), 'payment_failed', { orderId: String(row.id), reference: str(row.reference), reason: expired ? 'expired' : 'failed', userId: str(row.user_id) });
+}
+
+/** Records a charge's refunded total, or keeps it until the payment it belongs to is recorded. */
+async function refundOrPark(conn: DatabaseConnection, sql: Sql, payment: string, total: number): Promise<void> {
+  if (await applyRefundToCharge(conn, sql, payment, total)) return;
+  const [parked] = await sql.all('SELECT refunded_amount FROM mayo_payment_unmatched WHERE payment_intent = ?', [payment]);
+  if (!parked) await sql.run('INSERT INTO mayo_payment_unmatched (payment_intent, refunded_amount, created_at) VALUES (?, ?, ?)', [payment, total, now()]);
+  else if (total > num(parked.refunded_amount)) await sql.run('UPDATE mayo_payment_unmatched SET refunded_amount = ? WHERE payment_intent = ?', [total, payment]);
+}
+
 interface Prepared {
   /** Looked up at Stripe before the transaction (network calls never run inside it). */
   invoicePaymentIntent?: string | null;
@@ -734,7 +835,7 @@ interface Prepared {
 
 async function applyEvent(conn: DatabaseConnection, sql: Sql, event: StripeEvent, prepared: Prepared): Promise<boolean> {
   const obj = event.data?.object ?? {};
-  const providerLive = getPaymentProvider().mode === 'live';
+  const providerLive = getPaymentProvider('stripe').mode === 'live';
   // Test events never touch live orders and the other way round.
   if (typeof event.livemode === 'boolean' && event.livemode !== providerLive) {
     await audit(sql, null, 'event_mode_mismatch', 'stripe', { event: event.id, type: event.type });
@@ -759,24 +860,8 @@ async function applyEvent(conn: DatabaseConnection, sql: Sql, event: StripeEvent
       if (session.payment_status !== 'paid') return true; // not paid yet: wait for async_payment_succeeded
       if (session.mode === 'payment') await recordCharge(sql, String(row.id), intent, num(session.amount_total));
       const matches = num(session.amount_total) === num(row.amount_total) && String(session.currency ?? '').toLowerCase() === String(row.currency) && session.mode === String(row.kind);
-      if (!matches) {
-        // Never fulfil an order whose paid amount differs from what the server asked for.
-        if (await setStatus(sql, row, 'flagged')) await audit(sql, String(row.id), 'amount_mismatch', 'stripe', { event: event.id, paid: session.amount_total, expected: num(row.amount_total) });
-        return true;
-      }
-      const subscriptionStatus = session.mode === 'subscription' ? { subscription_status: str(row.subscription_status) ?? 'active' } : {};
-      if (await setStatus(sql, row, 'paid', { paid_at: now(), ...subscriptionStatus })) {
-        await audit(sql, String(row.id), 'paid', 'stripe', { event: event.id });
-        await enqueueHook(sql, String(row.id), String(row.plugin), 'payment_succeeded', {
-          orderId: String(row.id),
-          reference: str(row.reference),
-          kind: String(row.kind),
-          currency: String(row.currency),
-          amountTotal: num(row.amount_total),
-          userId: str(row.user_id),
-          metadata: parseJson(row.metadata_json, {}),
-        });
-      }
+      const subscriptionStatus: Record<string, unknown> = session.mode === 'subscription' ? { subscription_status: str(row.subscription_status) ?? 'active' } : {};
+      await settleOrder(sql, row, 'stripe', event.id, matches, session.amount_total, subscriptionStatus);
       return true;
     }
 
@@ -785,11 +870,7 @@ async function applyEvent(conn: DatabaseConnection, sql: Sql, event: StripeEvent
       const session = obj as unknown as StripeCheckoutSession;
       const row = await lockOrder(conn, sql, session.client_reference_id ?? null);
       if (!row || String(row.provider_session_id) !== session.id) return false;
-      const expired = event.type === 'checkout.session.expired';
-      if (await setStatus(sql, row, expired ? 'expired' : 'failed')) {
-        await audit(sql, String(row.id), expired ? 'expired' : 'payment_failed', 'stripe', { event: event.id });
-        await enqueueHook(sql, String(row.id), String(row.plugin), 'payment_failed', { orderId: String(row.id), reference: str(row.reference), reason: expired ? 'expired' : 'failed', userId: str(row.user_id) });
-      }
+      await failOrder(sql, row, 'stripe', event.id, event.type === 'checkout.session.expired');
       return true;
     }
 
@@ -799,10 +880,7 @@ async function applyEvent(conn: DatabaseConnection, sql: Sql, event: StripeEvent
       if (!intent || total < 1) return false;
       // Wait for a checkout event of the same order that is being processed right now.
       await lockOrder(conn, sql, orderIdIn(obj.metadata));
-      if (await applyRefundToCharge(conn, sql, intent, total)) return true;
-      const [parked] = await sql.all('SELECT refunded_amount FROM mayo_payment_unmatched WHERE payment_intent = ?', [intent]);
-      if (!parked) await sql.run('INSERT INTO mayo_payment_unmatched (payment_intent, refunded_amount, created_at) VALUES (?, ?, ?)', [intent, total, now()]);
-      else if (total > num(parked.refunded_amount)) await sql.run('UPDATE mayo_payment_unmatched SET refunded_amount = ? WHERE payment_intent = ?', [total, intent]);
+      await refundOrPark(conn, sql, intent, total);
       return true;
     }
 
@@ -882,7 +960,7 @@ export async function handleStripeEvent(conn: DatabaseConnection, event: StripeE
     prepared.invoicePaymentIntent = idOf(obj.payment_intent) ?? idOf(payments?.data?.[0]?.payment?.payment_intent);
     const invoiceId = idOf(obj.id);
     if (!prepared.invoicePaymentIntent && invoiceId && num(obj.amount_paid) > 0 && invoiceRefs(obj).subscription) {
-      prepared.invoicePaymentIntent = await getPaymentProvider().invoicePaymentIntent(invoiceId);
+      prepared.invoicePaymentIntent = await getPaymentProvider('stripe').invoicePaymentIntent(invoiceId);
     }
   }
 
@@ -899,6 +977,73 @@ export async function handleStripeEvent(conn: DatabaseConnection, event: StripeE
     throw err;
   }
   // A refund that was waiting for this payment, then the hooks (in order).
+  await applyUnmatchedRefunds(conn).catch(() => undefined);
+  void deliverPaymentHooks(conn).catch(() => undefined);
+  return handled ? 'processed' : 'ignored';
+}
+
+// ---------------------------------------------------------------------------------------------
+// Razorpay webhooks
+
+export interface RazorpayEvent {
+  event: string;
+  payload?: Record<string, { entity?: Record<string, unknown> } | undefined>;
+}
+
+async function applyRazorpayEvent(conn: DatabaseConnection, sql: Sql, id: string, event: RazorpayEvent): Promise<boolean> {
+  const link = event.payload?.payment_link?.entity ?? {};
+  const payment = event.payload?.payment?.entity ?? {};
+
+  if (event.event === 'refund.processed') {
+    const paymentId = idOf(event.payload?.refund?.entity?.payment_id);
+    // The payment carries the running total of everything refunded on it.
+    const total = num(payment.amount_refunded);
+    if (!paymentId || total < 1) return false;
+    await refundOrPark(conn, sql, paymentId, total);
+    return true;
+  }
+  if (!['payment_link.paid', 'payment_link.expired', 'payment_link.cancelled'].includes(event.event)) return false;
+
+  const row = await lockOrder(conn, sql, typeof link.reference_id === 'string' ? link.reference_id : null);
+  // Only the link Mayo created for this order, on a Razorpay order, counts.
+  if (!row || String(row.provider) !== 'razorpay' || (row.provider_session_id && String(row.provider_session_id) !== link.id)) {
+    await audit(sql, null, 'event_unknown_order', 'razorpay', { event: id });
+    return false;
+  }
+  if (event.event !== 'payment_link.paid') {
+    await failOrder(sql, row, 'razorpay', id, event.event === 'payment_link.expired');
+    return true;
+  }
+  const paymentId = idOf(payment.id);
+  await sql.run('UPDATE mayo_payment_orders SET provider_payment_intent = COALESCE(?, provider_payment_intent) WHERE id = ?', [paymentId, String(row.id)]);
+  await recordCharge(sql, String(row.id), paymentId, num(payment.amount));
+  const matches =
+    Boolean(paymentId) &&
+    num(payment.amount) === num(row.amount_total) &&
+    num(link.amount_paid) === num(row.amount_total) &&
+    String(link.currency ?? '').toLowerCase() === String(row.currency);
+  await settleOrder(sql, row, 'razorpay', id, matches, link.amount_paid);
+  return true;
+}
+
+/** Handles one VERIFIED Razorpay event once (`x-razorpay-event-id`), with the same guarantees as Stripe's. */
+export async function handleRazorpayEvent(conn: DatabaseConnection, eventId: string, event: RazorpayEvent): Promise<WebhookResult> {
+  if (!/^[A-Za-z0-9_-]{4,120}$/.test(eventId) || !event || typeof event.event !== 'string' || event.event.length > 100) {
+    throw new PaymentError('INVALID_EVENT', 'Malformed event.', 400);
+  }
+  const id = `rzp_${eventId}`;
+  const sql = await ensurePaymentTables(conn);
+  if (await seen(sql, id)) return 'duplicate';
+  let handled: boolean;
+  try {
+    handled = await inTransaction(conn, async (tx) => {
+      await tx.run('INSERT INTO mayo_payment_events (id, type, received_at) VALUES (?, ?, ?)', [id, event.event, now()]);
+      return applyRazorpayEvent(conn, tx, id, event);
+    });
+  } catch (err) {
+    if (await seen(sql, id)) return 'duplicate';
+    throw err;
+  }
   await applyUnmatchedRefunds(conn).catch(() => undefined);
   void deliverPaymentHooks(conn).catch(() => undefined);
   return handled ? 'processed' : 'ignored';

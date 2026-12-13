@@ -1,8 +1,28 @@
-# Payments (Stripe)
+# Payments (Stripe or Razorpay)
 
 Mayo takes payments through your own Stripe account using Stripe's hosted Checkout page. Card details are typed on Stripe's site and never reach your server or any plugin.
 
-## Set up
+## Razorpay (India)
+
+Mayo uses Razorpay's hosted **Payment Links** page, so card and UPI details are typed on Razorpay's site.
+
+1. In the Razorpay Dashboard, generate API keys. Start with test keys (`rzp_test_…`).
+2. Add a webhook: `https://YOUR-SITE/api/v1/payments/webhooks/razorpay`, with a secret you choose and the events `payment_link.paid`, `payment_link.expired`, `payment_link.cancelled` and `refund.processed`.
+3. Put them in the site's `.env` and restart:
+
+```
+RAZORPAY_KEY_ID=rzp_test_...
+RAZORPAY_KEY_SECRET=...
+RAZORPAY_WEBHOOK_SECRET=...
+PAYMENTS_CURRENCIES=inr
+SITE_URL=https://your-site.example
+```
+
+With only Razorpay keys set it is used automatically; with both gateways set, choose one with `PAYMENTS_PROVIDER=razorpay` or `stripe`. Orders are always refunded through the gateway that took them.
+
+Limits: one-time payments only (no subscriptions yet), and the Razorpay page has no "cancel" link back to your site. Tested against Razorpay's documented API with a stand-in, not yet with a real Razorpay account.
+
+## Stripe set up
 
 1. In the Stripe Dashboard, copy your secret key. Start with a test key (`sk_test_…`).
 2. Add a webhook endpoint: `https://YOUR-SITE/api/v1/payments/webhooks/stripe`, with these events:
