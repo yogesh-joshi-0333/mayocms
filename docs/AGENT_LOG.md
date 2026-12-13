@@ -1674,3 +1674,10 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - Uploaded the changed docs pages and plugin schema (backup first, upload only).
 - Business, Landing, Magazine and Portfolio **1.0.1** (`"mayo": ">=0.1.0"`, otherwise identical), signed with `mayo-2026` and uploaded beside 1.0.0; all four installed from the live catalogue on a fresh site.
 - `main` is protected: pull request and all 15 CI checks required, admins included, so `[skip ci]` commits cannot be merged.
+
+## 2026-12-13 — Theme store moved to Dodo Payments; legal pages live
+- Stripe cannot be activated for the owner (India is invite-only), so the private store sells through **Dodo Payments** as merchant of record. Five test-mode products; store tests pass against a stand-in (45 checks), **not yet against Dodo itself**.
+- Premium themes cost **$5**; catalogue and themes page published.
+- `/terms/`, `/refunds/` (14 days), `/privacy/` and `/contact/` are live (PR #74), built by `scripts/site-pages.mjs`; support address `support@devyogesh.com`.
+- Added the three Hostinger DKIM CNAME records for `devyogesh.com`.
+- **Open:** one test purchase with a real Dodo test key; upload the store and register its webhook; Dodo verification (owner submits); Mayo's built-in payments are still Stripe-only.
