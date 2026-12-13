@@ -1628,3 +1628,9 @@ CI on `main` (run 47550104290) failed: 9 tests in 4 files on every OS and MySQL/
 - **Paid themes moved** to the private repo `mayo-premium`, which also holds the store (plain PHP: Stripe Checkout, signed webhook, key page, licensed download, support CLI). `MAYO_PREMIUM_DIR` points `themes:pack` and the premium e2e test at it. Old versions remain in this repo's history (owner's choice).
 - Terms (owner): one key, one theme, one live site, one year of updates; installed themes keep working; localhost and `.test` do not count.
 - **Not live yet:** needs the Stripe keys and webhook on the host, signed releases, catalog entries with `sha256`/`signature`/`downloadUrl=/store/download.php`, and Buy buttons on the website.
+
+## 2026-12-13 — Faster listings and search (branch `fix/listing-speed`)
+- Migrations `0017` / pg `0004` / mysql `0002`: indexes for listing by type and status and for the public order.
+- Search and every post save no longer `count(*)` the whole FTS table.
+- Custom fields and related posts are loaded once per list, not once per post.
+- **Still open:** category/tag pages load every post (needs paging in the theme routes); the search "published" filter; deep pages; logical backups load whole tables into memory.

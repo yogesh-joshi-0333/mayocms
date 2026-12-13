@@ -10,7 +10,7 @@ import { expandShortcodes } from '../services/plugins/shortcodes.js';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { Router, type Request, type Response } from 'express';
-import { and, desc, eq, like, or, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, like, or, sql, type SQL, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDatabase, schemaFor } from '../db/client.js';
 import { execAll, execGet, execRun, execTransaction } from '../db/async-adapter.js';
@@ -116,22 +116,13 @@ async function hydrateCustomFieldsForPosts(
   const { db } = getDatabase(getDbPath());
   const { postCustomFields } = schemaFor(db);
 
-  for (const postId of postIds) {
-    const rows = await execAll(
-      db
-        .select()
-        .from(postCustomFields)
-        .where(eq(postCustomFields.postId, postId))
-    );
-
-    const map: Record<string, unknown> = {};
+  // In slices, so a long list never passes a database's limit on query parameters.
+  for (let at = 0; at < postIds.length; at += 500) {
+    const rows = await execAll(db.select().from(postCustomFields).where(inArray(postCustomFields.postId, postIds.slice(at, at + 500))));
     for (const row of rows) {
       const def = defMap.get(row.fieldDefinitionId);
-      if (def) {
-        map[def.fieldKey] = deserializeFieldValue(def.fieldType, row.fieldValue);
-      }
+      if (def) result.get(row.postId)![def.fieldKey] = deserializeFieldValue(def.fieldType, row.fieldValue);
     }
-    result.set(postId, map);
   }
 
   return result;

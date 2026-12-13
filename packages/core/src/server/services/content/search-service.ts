@@ -65,8 +65,9 @@ export function ensureFtsIndex(sqlite: Database.Database): void {
     );
   `);
 
-  const ftsCount = sqlite.prepare('SELECT count(*) as c FROM posts_fts').get() as { c: number }; // Intentional: raw better-sqlite3 FTS5 query, not Drizzle
-  if (ftsCount.c === 0) {
+  // Only "is it empty?": counting the whole search table cost every search and save seconds on large sites.
+  const indexed = sqlite.prepare('SELECT 1 FROM posts_fts LIMIT 1').get(); // Intentional: raw better-sqlite3 FTS5 query, not Drizzle
+  if (!indexed) {
     const rows = sqlite
       .prepare(
         "SELECT id, post_type_slug, slug, title, excerpt, content_blocks FROM posts WHERE status = 'published' AND visibility = 'public'"
