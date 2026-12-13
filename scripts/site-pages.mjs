@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url';
 const out = join(dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'site', 'homepage');
 const SITE = 'https://mayo.devyogesh.com';
 const REPO = 'https://github.com/yogesh-joshi-0333/mayocms';
-// The legal pages are built only once there is a support address buyers can write to.
-const SUPPORT_EMAIL = process.env.MAYO_SUPPORT_EMAIL ?? '';
+// Where buyers write. Set it to an empty string to leave the legal pages out.
+const SUPPORT_EMAIL = process.env.MAYO_SUPPORT_EMAIL ?? 'support@devyogesh.com';
 const SELLER = 'Yogesh Joshi';
 
 // Browsers cache CSS and JS for a long time, so the links change whenever the file does.
