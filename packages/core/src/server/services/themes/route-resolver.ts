@@ -89,7 +89,7 @@ export async function resolveRoute(url: URL, viewer: ThemeViewer = {}): Promise<
   const route = await resolveRouteData(url);
   // Nothing of the site's own here: a plugin public page may answer (real content always wins).
   if (route.kind === '404' && !route.preview) {
-    const page = await resolvePluginPage(url, await pluginPageUser(viewer));
+    const page = await resolvePluginPage(url, await pluginPageUser(viewer), viewer.cookie ?? undefined);
     if (page?.kind === 'redirect') return { ...route, status: 200, pluginPage: true, redirect: page.location };
     if (page?.kind === 'page') {
       return { kind: 'page', slugOrType: page.post.slug, status: page.status, locale: route.locale, post: page.post, pluginPage: true };

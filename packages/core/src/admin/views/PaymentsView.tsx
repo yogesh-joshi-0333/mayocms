@@ -149,7 +149,7 @@ export function PaymentsView({ settings }: { settings: SiteBrandingSettings }) {
 
       {status && (!status.configured || !status.webhookConfigured) && (
         <div role="status" className="p-3.5 rounded border border-amber-500/40 bg-amber-500/10 text-sm text-slate-100">
-          Stripe is not set up yet, so no payments can be taken. Add <code>STRIPE_SECRET_KEY</code> and <code>STRIPE_WEBHOOK_SECRET</code> to the site&apos;s{' '}
+          No payment gateway is set up yet, so no payments can be taken. Add the Stripe or Razorpay keys and webhook secret to the site&apos;s{' '}
           <code>.env</code> file and restart. See docs/payments.md.
         </div>
       )}

@@ -40,6 +40,8 @@ import { getDatabase } from './db/client.js';
 import { assistantKeyWithoutSecret } from './services/ai/assistant-config.js';
 import { SECRET_KEY_HELP } from './services/ai/secret-box.js';
 import { sitemapXml } from './services/content/sitemap.js';
+import { pluginPageOwner } from './services/plugins/plugin-pages.js';
+import { newVisitorValue, usesVisitor, visitorCookie, VISITOR_COOKIE } from './services/plugins/plugin-visitor.js';
 import { invalidateRedirectCache, isReservedPath, matchAndRecordRedirect } from './services/content/redirect-service.js';
 import { ensureActiveThemeBuild, handleCustomThemeRequest } from './services/themes/theme-service.js';
 import { startThemeLiveReload } from './services/themes/live-reload.js';
@@ -205,9 +207,21 @@ export async function createApp(config: AppConfig): Promise<Express> {
   };
   app.use(['/api/v1', '/wp-json'], csrfOriginGuard);
 
+  // A visitor cookie, only on the pages and routes of a plugin allowed to use one (e.g. a shop's cart).
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const plugin = /^\/api\/v1\/([a-z0-9-]+)(?:\/|$)/.exec(req.path)?.[1] ?? pluginPageOwner(req.path);
+    if (plugin && usesVisitor(plugin) && !visitorCookie(req.headers.cookie)) {
+      const value = newVisitorValue();
+      res.cookie(VISITOR_COOKIE, value, { httpOnly: true, sameSite: 'lax', secure: env.SITE_URL.startsWith('https://'), maxAge: 30 * 86_400_000, path: '/' });
+      // Visible to this very request too, so the first page already has an id.
+      req.headers.cookie = `${req.headers.cookie ? `${req.headers.cookie}; ` : ''}${VISITOR_COOKIE}=${value}`;
+    }
+    next();
+  });
+
   // Stripe webhooks must be verified against the exact bytes Stripe sent, so this one path is read raw
   // (before the JSON parser, which then skips it).
-  app.use('/api/v1/payments/webhooks/stripe', express.raw({ type: 'application/json', limit: '1mb' }));
+  app.use(['/api/v1/payments/webhooks/stripe', '/api/v1/payments/webhooks/razorpay'], express.raw({ type: 'application/json', limit: '1mb' }));
 
   // Parse JSON & URL-encoded bodies (tight 2MB limit; file uploads use multer)
   app.use(express.json({ limit: '2mb' }));
