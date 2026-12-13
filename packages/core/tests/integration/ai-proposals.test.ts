@@ -238,14 +238,6 @@ describe('AI proposals, policy, audit log and undo', () => {
     // Direct: a low-risk tool writes at once; a settings change still becomes a proposal.
     const direct = await mcp('editor1', 'create_post', { title: 'Direct AI post' });
     expect((direct.data as { id?: string }).id).toBeTruthy();
-    // Anything visitors would see is not low-risk: publishing, and changing what is already live.
-    expect(proposalOf((await mcp('editor1', 'create_post', { title: 'Straight to live', status: 'published' })).data).status).toBe('pending');
-    const draftId = (direct.data as { id: string }).id;
-    expect(proposalOf((await mcp('editor1', 'update_post', { id: draftId, status: 'published' })).data).status).toBe('pending');
-    expect((await mcp('editor1', 'update_post', { id: draftId, title: 'Still a draft' })).data).toMatchObject({ updated: true });
-    const live = await send('admin', 'POST', '/api/v1/content/post', { title: 'Live', slug: 'live-post', status: 'published', contentBlocks: [] });
-    const made = live.json.data as { id?: string; post?: { id: string } };
-    expect(proposalOf((await mcp('editor1', 'update_post', { id: made.id ?? made.post!.id, title: 'Rewritten' })).data).status).toBe('pending');
     const settings = await mcp('admin', 'update_site_settings', { footerText: 'AI footer' });
     expect(proposalOf(settings.data).status).toBe('pending');
     // Read only for contributors: reads work, writes are refused.
@@ -273,7 +265,7 @@ describe('AI proposals, policy, audit log and undo', () => {
     expect(proposals.items.length).toBeGreaterThanOrEqual(3);
     expect(proposals.items.every((e) => e.tool === 'create_post' && e.outcome === 'proposal' && e.proposalId)).toBe(true);
     expect(proposals.items.map((e) => e.via)).toEqual(expect.arrayContaining(['mcp', 'rest', 'cli']));
-    expect(proposals.items.some((e) => e.via === 'mcp' && e.inputSummary.includes('AI draft'))).toBe(true);
+    expect(proposals.items.find((e) => e.via === 'mcp')?.inputSummary).toContain('AI draft');
 
     const denied = await log('outcome=denied&user=contrib1');
     expect(denied.items.map((e) => e.detail)).toEqual(expect.arrayContaining([expect.stringMatching(/cannot publish/), expect.stringMatching(/read tools only/)]));

@@ -57,11 +57,8 @@ export interface AiTool<I extends z.ZodType = z.ZodType, O = unknown> {
   deny?: (ctx: ToolContext) => string | null;
   /** Output contains site content (titles, bodies, names) that an AI must treat as data. */
   siteContent?: boolean;
-  /**
-   * Write tools: allowed without review under the "direct writes for low-risk tools" AI policy. A function
-   * decides per call, so that the same tool can write a draft at once and ask before touching the live site.
-   */
-  lowRisk?: boolean | ((ctx: ToolContext, input: never) => boolean | Promise<boolean>);
+  /** Write tools: allowed without review under the "direct writes for low-risk tools" AI policy. */
+  lowRisk?: boolean;
   /** Write tools: a full database backup before a proposal is applied (schema changes); otherwise a record snapshot. */
   backup?: 'snapshot' | 'full';
   /** Write tools: false when the write cannot share one transaction (schema DDL on MySQL). */
