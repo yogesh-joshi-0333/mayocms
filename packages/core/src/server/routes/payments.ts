@@ -16,7 +16,9 @@ import {
   cancelOrderSubscription,
   ensurePaymentPermission,
   getOrder,
+  handleRazorpayEvent,
   handleStripeEvent,
+  type RazorpayEvent,
   listOrders,
   PaymentError,
   paymentsStatus,
@@ -24,6 +26,7 @@ import {
   type StripeEvent,
 } from '../services/payments/payment-service.js';
 import { verifyStripeSignature, WebhookSignatureError } from '../services/payments/stripe.js';
+import { razorpaySignatureOk } from '../services/payments/razorpay.js';
 
 const meta = () => ({ timestamp: new Date().toISOString(), version: '1.0.0' });
 
@@ -41,6 +44,28 @@ function handle(fn: (req: Request, res: Response) => Promise<void>) {
 
 export function paymentsRouter(): Router {
   const router = Router();
+
+  // Razorpay → Mayo. No cookies, no CSRF; trust comes from the signature only.
+  router.post(
+    '/webhooks/razorpay',
+    createRateLimiter({ name: 'payments-webhook', max: 600, windowMs: 60_000 }),
+    handle(async (req, res) => {
+      const secret = getEnvConfig().RAZORPAY_WEBHOOK_SECRET;
+      const fail = (status: number, code: string, message: string) =>
+        void res.status(status).json({ success: false, error: { code, message, httpStatus: status }, meta: meta() });
+      if (!secret) return fail(503, 'PAYMENTS_NOT_CONFIGURED', 'Webhook secret is not configured.');
+      if (!Buffer.isBuffer(req.body)) return fail(400, 'INVALID_BODY', 'Expected a raw JSON body.');
+      if (!razorpaySignatureOk(req.body, req.get('x-razorpay-signature'), secret)) return fail(400, 'INVALID_SIGNATURE', 'Signature check failed.');
+      let event: RazorpayEvent;
+      try {
+        event = JSON.parse(req.body.toString('utf8')) as RazorpayEvent;
+      } catch {
+        throw new PaymentError('INVALID_EVENT', 'Malformed event.', 400);
+      }
+      const result = await handleRazorpayEvent(getDatabase(), req.get('x-razorpay-event-id') ?? '', event);
+      res.status(200).json({ success: true, data: { result }, meta: meta() });
+    })
+  );
 
   // Stripe → Mayo. No cookies, no CSRF; trust comes from the signature only.
   router.post(

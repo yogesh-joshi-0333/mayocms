@@ -4,6 +4,9 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 
 ## [Unreleased]
 
+### Added
+- **Razorpay** as a second payment gateway (hosted Payment Links, signed webhooks, refunds); plugins use the same `ctx.payments` API
+
 ## [0.1.0] - 2026-12-13
 
 First public beta: `npm create mayo@latest`. It contains everything listed below, and also:

@@ -207,7 +207,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
 
   // Stripe webhooks must be verified against the exact bytes Stripe sent, so this one path is read raw
   // (before the JSON parser, which then skips it).
-  app.use('/api/v1/payments/webhooks/stripe', express.raw({ type: 'application/json', limit: '1mb' }));
+  app.use(['/api/v1/payments/webhooks/stripe', '/api/v1/payments/webhooks/razorpay'], express.raw({ type: 'application/json', limit: '1mb' }));
 
   // Parse JSON & URL-encoded bodies (tight 2MB limit; file uploads use multer)
   app.use(express.json({ limit: '2mb' }));

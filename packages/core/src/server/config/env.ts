@@ -68,6 +68,11 @@ export const EnvSchema = z.object({
   SMTP_PASS: z.string().trim().default(''),
   SMTP_FROM: z.string().trim().default('noreply@yourdomain.com'),
   // Payments (Stripe). Secrets live in the environment only: never in the database, settings or exports.
+  /** "stripe" or "razorpay"; empty picks the one whose keys are set (Stripe first). */
+  PAYMENTS_PROVIDER: z.enum(['', 'stripe', 'razorpay']).default(''),
+  RAZORPAY_KEY_ID: z.string().trim().default(''),
+  RAZORPAY_KEY_SECRET: z.string().trim().default(''),
+  RAZORPAY_WEBHOOK_SECRET: z.string().trim().default(''),
   STRIPE_SECRET_KEY: z.string().trim().default(''),
   STRIPE_WEBHOOK_SECRET: z.string().trim().default(''),
   STRIPE_API_VERSION: z.string().trim().default(''),

@@ -6,6 +6,7 @@
 
 import { z } from 'zod';
 import { escapeHtml } from '../content/tiptap-html.js';
+import { isRazorpayCheckoutHost } from '../payments/razorpay.js';
 
 const name = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,31}$/);
 const text = z.string().max(200);
@@ -65,14 +66,14 @@ export function renderPluginForm(attrs: unknown): string {
   );
 }
 
-/** Where a plugin route may send the browser: a page of this site, or Stripe's checkout. */
+/** Where a plugin route may send the browser: a page of this site, or a payment gateway's checkout. */
 export function redirectTarget(url: unknown, checkoutHost: string): { kind: 'local' | 'checkout'; url: string } | null {
   if (typeof url !== 'string' || url.length > 2000 || /[\s\\]/.test(url)) return null;
   if (/^\/(?!\/)/.test(url)) return { kind: 'local', url };
   try {
     const parsed = new URL(url);
     const host = parsed.hostname;
-    const allowed = host === 'checkout.stripe.com' || (Boolean(checkoutHost) && host === checkoutHost.toLowerCase());
+    const allowed = host === 'checkout.stripe.com' || isRazorpayCheckoutHost(host) || (Boolean(checkoutHost) && host === checkoutHost.toLowerCase());
     return parsed.protocol === 'https:' && allowed ? { kind: 'checkout', url: parsed.href } : null;
   } catch {
     return null;
