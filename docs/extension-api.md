@@ -371,6 +371,8 @@ ctx.site.page('/checkout', () => ({ redirect: '/cart' }));
 - **Real content wins:** a published page, post or archive at the same address is shown instead. Paths are lowercase segments with up to 4 `:param`s; Mayo's own paths (`/admin`, `/api`, `/wp-json`, `/uploads`, `/search`, `/category`, `/tag`, `/login`, `/feed`, …) are refused, and each path belongs to one plugin.
 - Astro themes need `route.redirect` / `route.pluginPage` handled in their router: the generated router and the premium themes' shared router do this; rebuild older theme builds.
 
+Archive, category and tag routes show 50 posts per page (`?page=N`); the route has `page` and `hasNextPage` for your "Newer" and "Older" links.
+
 ### 1.15 Schedules, email, notices, lifecycle, CLI and translations
 
 ```js

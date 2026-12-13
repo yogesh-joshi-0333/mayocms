@@ -113,7 +113,7 @@ const design = singlePost && !isMembersLocked ? await resolveDesignLayout(single
   ) : singlePost ? (
     <SinglePostTemplate post={singlePost} settings={settings} isMembersLocked={isMembersLocked} design={design} />
   ) : archiveInfo ? (
-    <ArchiveTemplate archive={archiveInfo} items={archiveItems} settings={settings} />
+    <ArchiveTemplate archive={archiveInfo} items={archiveItems} settings={settings} page={route.page} hasNextPage={route.hasNextPage} />
   ) : (
     <NotFoundTemplate settings={settings} />
   )

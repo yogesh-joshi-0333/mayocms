@@ -217,9 +217,8 @@ export async function getPosts(q?: GetPostsQuery): Promise<ThemePost[]> {
   const convert = (dto: PublicPostDTO) => toThemePost(dto, member);
 
   if (q?.term) {
-    const res = await getPublishedPostsByTerm(q.term.taxonomy, q.term.slug);
-    const items = q.type ? res.items.filter((item) => item.postTypeSlug === q.type) : res.items;
-    return Promise.all(items.slice(offset, offset + limit).map(convert));
+    const res = await getPublishedPostsByTerm(q.term.taxonomy, q.term.slug, { limit, offset, type: q.type });
+    return Promise.all(res.items.map(convert));
   }
 
   const items = await getPublishedPosts(q?.type, offset + limit);

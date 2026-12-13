@@ -9,10 +9,12 @@ import type {
 interface Props {
   archive: { slug: string; pluralName: string; description: string | null };
   items: PublicPostDTO[];
+  page?: number;
+  hasNextPage?: boolean;
   settings: PublicSiteSettings;
 }
 
-const { archive, items, settings } = Astro.props;
+const { archive, items, settings, page = 1, hasNextPage = false } = Astro.props;
 // Theme Builder archive layout (Admin → Theme Builder → Blog archive), when switched on.
 const designed = await getArchiveLayout(items, archive.pluralName);
 ---
@@ -58,5 +60,11 @@ const designed = await getArchiveLayout(items, archive.pluralName);
     )
   }
     </>
+  )}
+  {(page > 1 || hasNextPage) && (
+    <nav aria-label="Pages" style="display: flex; justify-content: space-between; margin-top: 2rem;">
+      <span>{page > 1 && <a href={`?page=${page - 1}`} rel="prev">Newer</a>}</span>
+      <span>{hasNextPage && <a href={`?page=${page + 1}`} rel="next">Older</a>}</span>
+    </nav>
   )}
 </ThemeLayout>

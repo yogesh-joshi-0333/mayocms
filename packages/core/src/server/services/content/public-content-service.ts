@@ -242,7 +242,8 @@ export async function getApprovedCommentsForPost(postId: string): Promise<Public
 
 export async function getPublishedPostsByTerm(
   taxonomySlug: string,
-  termSlug: string
+  termSlug: string,
+  options: { limit?: number; offset?: number; type?: string } = {}
 ): Promise<{ term: { name: string; slug: string; description: string | null } | null; items: PublicPostDTO[] }> {
   const { db } = getDatabase(getDbPath());
   const { posts, postTerms, terms, users } = schemaFor(db);
@@ -275,8 +276,11 @@ export async function getPublishedPostsByTerm(
       .from(postTerms)
       .innerJoin(posts, eq(postTerms.postId, posts.id))
       .innerJoin(users, eq(posts.authorId, users.id))
-      .where(and(eq(postTerms.termId, termRow.id), eq(posts.status, 'published')))
-      .orderBy(desc(posts.publishedAt))
+      .where(and(eq(postTerms.termId, termRow.id), eq(posts.status, 'published'), options.type ? eq(posts.postTypeSlug, options.type) : undefined))
+      .orderBy(desc(posts.publishedAt), desc(posts.createdAt))
+      // Never the whole term: a large category would otherwise be read and printed in one request.
+      .limit(options.limit ?? 50)
+      .offset(options.offset ?? 0)
   );
 
   const fields = await customFieldsFor(rows);
@@ -507,7 +511,8 @@ async function relatedPosts(ids: string[]): Promise<Map<string, PublicRelatedPos
 
 export async function getPublishedPosts(
   postTypeSlug?: string,
-  limit: number = 20
+  limit: number = 20,
+  offset: number = 0
 ): Promise<PublicPostDTO[]> {
   const { db } = getDatabase(getDbPath());
   const { posts, users } = schemaFor(db);
@@ -537,6 +542,7 @@ export async function getPublishedPosts(
       .where(condition)
       .orderBy(desc(posts.isSticky), desc(posts.publishedAt), desc(posts.createdAt))
       .limit(limit)
+      .offset(offset)
   );
 
   const fields = await customFieldsFor(rows);
