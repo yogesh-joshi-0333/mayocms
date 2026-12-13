@@ -6,10 +6,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import { createApp } from '../../src/server/app.js';
-import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
+import { closeDatabase } from '../../src/server/db/client.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 import { base32Decode, currentStep, hotp } from '../../src/server/services/auth/totp-service.js';
 import { runCli } from '../../src/server/cli.js';
+import { rawQuery } from '../helpers/dialect.js';
 
 const codeAt = (secret: string, stepOffset = 0) => hotp(base32Decode(secret), currentStep() + stepOffset);
 
@@ -86,8 +87,8 @@ describe('C19: two-factor login (TOTP)', () => {
     expect((await json(await fetch(`${baseUrl}/api/v1/auth/totp`, { headers: { Cookie: cookie } }))).data?.enabled).toBe(true);
   });
 
-  it('keeps the authenticator secret encrypted, with a key the installer wrote to .env', () => {
-    const stored = getDatabase(dbPath).sqlite!.prepare('SELECT secret FROM user_totp').get() as { secret: string };
+  it('keeps the authenticator secret encrypted, with a key the installer wrote to .env', async () => {
+    const stored = (await rawQuery('SELECT secret FROM user_totp'))[0] as { secret: string };
     expect(stored.secret).toMatch(/^v1:/);
     expect(stored.secret).not.toContain(secret);
     expect(readFileSync(join(tempBaseDir, '.env'), 'utf8')).toMatch(/^MAYO_SECRET_KEY=[0-9a-f]{64}$/m);

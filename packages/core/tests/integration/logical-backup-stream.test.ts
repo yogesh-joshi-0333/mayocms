@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { sql } from 'drizzle-orm';
 import pino from 'pino';
+import { readBackupFile } from '../helpers/backup.js';
 import { createApp } from '../../src/server/app.js';
 import { closeDatabase, getDatabase, schemaFor } from '../../src/server/db/client.js';
 import { execAll, execRun } from '../../src/server/db/async-adapter.js';
@@ -81,16 +82,10 @@ describe('logical backup in batches', () => {
 
   it('still restores a backup made in the old single-document format', async () => {
     const { fileName } = await createLogicalBackup(getDatabase(), { backupsDir });
-    const lines = read(fileName).trim().split('\n').map((l) => JSON.parse(l) as Record<string, never>);
-    const [header, end] = [lines[0]!, lines.at(-1)!] as unknown as [Record<string, unknown>, { tables: Record<string, number> }];
-    const data: { core: Record<string, unknown[]>; runtime: Record<string, unknown[]> } = { core: {}, runtime: {} };
+    const { header, tables, data } = readBackupFile(join(backupsDir, fileName));
     const { TABLE_KEYS } = await import('../../src/server/db/client.js');
-    for (const key of TABLE_KEYS) data.core[key] = [];
-    for (const line of lines.slice(1, -1) as unknown as { core?: string; table?: string; rows: unknown[] }[]) {
-      if (line.core) data.core[line.core]!.push(...line.rows);
-      else (data.runtime[line.table!] ??= []).push(...line.rows);
-    }
-    const manifest = { ...header, formatVersion: 1, tables: end.tables, sha256: createHash('sha256').update(JSON.stringify(data)).digest('hex') };
+    for (const key of TABLE_KEYS) data.core[key] ??= [];
+    const manifest = { ...header, formatVersion: 1, tables, sha256: createHash('sha256').update(JSON.stringify(data)).digest('hex') };
     writeFileSync(join(backupsDir, 'v1.json.gz'), gzipSync(JSON.stringify({ manifest, data })));
 
     await clear();
