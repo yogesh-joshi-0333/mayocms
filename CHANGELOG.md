@@ -4,8 +4,12 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 
 ### Added
 - RSS feed at `/feed.xml` (newest public posts), advertised by the default and Astro themes` in the same PR; `npm run release -- <version>` dates it.
+- WordPress import: preview without changing anything, redirects from old addresses, and a count of what was not imported` in the same PR; `npm run release -- <version>` dates it.
 
 ## [Unreleased]
+
+### Added
+- Plugin permission `site:session` (a per-plugin visitor id, for carts) and `sections` with pictures on plugin pages
 
 ### Added
 - **Razorpay** as a second payment gateway (hosted Payment Links, signed webhooks, refunds); plugins use the same `ctx.payments` API

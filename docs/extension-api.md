@@ -368,7 +368,9 @@ ctx.site.page('/checkout', () => ({ redirect: '/cart' }));
 ```
 
 - Shown as a **page inside the active theme** (Default theme, Astro themes and premium themes via `resolveRoute`, HTML-template themes via `post.html`), with its header, menus, footer and Theme Builder layout. Return `{ title, html, status? }` (`status: 404` shows it as not found) or `{ redirect: '/same-site/path' }`.
-- The handler gets `{ path, params, query, user }` (`user` like `req.user`, or null). HTML is sanitised with the plugin allowlist; responses are `Cache-Control: private, no-store`.
+- The handler gets `{ path, params, query, user, visitor }` (`user` like `req.user`, or null).
+- **`visitor`** (permission `site:session`): a stable id for this browser, different for every plugin, for things like a cart. It is null without the permission; it is not proof of who someone is. Mayo sets one `mayo_visitor` cookie (HttpOnly, 30 days) only on the pages and routes of such plugins. Route handlers get it as `req.visitor`.
+- **`sections`**: `[{ image: { src: '/uploads/…', alt }, html }]` shown after `html`. Images must be the site's own uploads. HTML is sanitised with the plugin allowlist; responses are `Cache-Control: private, no-store`.
 - **Real content wins:** a published page, post or archive at the same address is shown instead. Paths are lowercase segments with up to 4 `:param`s; Mayo's own paths (`/admin`, `/api`, `/wp-json`, `/uploads`, `/search`, `/category`, `/tag`, `/login`, `/feed`, …) are refused, and each path belongs to one plugin.
 - Astro themes need `route.redirect` / `route.pluginPage` handled in their router: the generated router and the premium themes' shared router do this; rebuild older theme builds.
 

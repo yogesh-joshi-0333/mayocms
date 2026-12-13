@@ -12,6 +12,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { optionalAuth } from '../../middleware/auth.js';
 import { claimShortcode, shortcodeFilterName } from '../plugins/shortcodes.js';
 import { claimPluginPage, pageFilterName } from '../plugins/plugin-pages.js';
+import { allowVisitor, visitorIdFor } from '../plugins/plugin-visitor.js';
 import { checkSchedule, scheduleFilterName, startSchedule } from '../plugins/plugin-schedules.js';
 
 /** Engine filter for a plugin's activate/deactivate export (called by the plugins routes). */
@@ -480,6 +481,7 @@ export async function activatePluginInWorkerSandbox(
           );
         } else if (msg.type === 'register_page' && !isRestart) {
           const pagePath = String(msg.path);
+          if (grantedSet.has('site:session')) allowVisitor(pluginSlug);
           const problem = grantedSet.has('site:pages') ? claimPluginPage(pagePath, pluginSlug) : null;
           if (!grantedSet.has('site:pages') || problem) {
             if (!settled) {
@@ -547,6 +549,7 @@ export async function activatePluginInWorkerSandbox(
             return;
           }
           const prefix = String(msg.prefix);
+          if (grantedSet.has('site:session')) allowVisitor(pluginSlug);
           const routes = (msg.routes as Array<{ method: string; path: string; idx: number; auth?: unknown }>) ?? [];
           const subRouter = Router();
           // Who is calling (session cookie or application password); never rejects by itself.
@@ -589,6 +592,7 @@ export async function activatePluginInWorkerSandbox(
                       params: req.params,
                       body: req.body,
                       // Who is calling: never the session id, cookies, tokens or the password hash.
+                      visitor: visitorIdFor(pluginSlug, req.headers.cookie),
                       user: user
                         ? { id: user.id, username: user.username, displayName: user.displayName ?? user.username, roleId: user.roleId, permissions: [...user.permissions] }
                         : null,

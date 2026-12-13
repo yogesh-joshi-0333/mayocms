@@ -12,6 +12,7 @@ import { CapabilitiesSchema } from './plugin-capabilities.js';
 import { PluginRolesSchema, setUserPluginRole } from './plugin-roles.js';
 import { PluginBlocksSchema, releasePluginShortcodes } from './shortcodes.js';
 import { releasePluginPages } from './plugin-pages.js';
+import { releaseVisitor } from './plugin-visitor.js';
 import { PluginAssetsSchema, registerPluginAssets, releasePluginAssets } from './plugin-assets.js';
 import { PluginContentSchema } from './plugin-content.js';
 import { stopPluginSchedules } from './plugin-schedules.js';
@@ -468,6 +469,7 @@ export async function deactivatePluginRuntime(
   removeRouteActionsForPlugin(slug);
   releasePluginShortcodes(slug);
   releasePluginPages(slug);
+  releaseVisitor(slug);
   releasePluginAssets(slug);
   stopPluginSchedules(slug);
   clearPluginNotices(slug);

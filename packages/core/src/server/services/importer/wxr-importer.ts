@@ -10,6 +10,7 @@ import { schemaFor, type MayoDB } from '../../db/client.js';
 import { execGet, execRun } from '../../db/async-adapter.js';
 import type { posts as postsTable, terms as termsTable } from '../../db/schema.js';
 import { publicRouteCache } from '../cache/route-cache.js';
+import { createRedirect } from '../content/redirect-service.js';
 import { parseGutenbergToTipTap } from './gutenberg-parser.js';
 
 export interface ImportReport {
@@ -18,6 +19,30 @@ export interface ImportReport {
   importedPages: number;
   skipped: number;
   errors: Array<{ item: string; error: string }>;
+  /** WordPress only: nothing was written, the counts say what an import would do. */
+  preview?: boolean;
+  /** Old addresses that now redirect to the imported post. */
+  redirects?: number;
+  /** Items whose address was already taken and got a new one. */
+  renamed?: number;
+  /** What was skipped, by WordPress type (attachments, menu items, custom types). */
+  skippedTypes?: Record<string, number>;
+}
+
+export interface ImportOptions {
+  preview?: boolean;
+  /** Redirect each published item's old WordPress address to its new one, so links and rankings survive. */
+  redirects?: boolean;
+}
+
+/** The path of an item's old address, or null for `?p=1` style links and the home page. */
+function oldPath(link: string): string | null {
+  try {
+    const url = new URL(link);
+    return url.pathname.length > 1 && !url.search ? url.pathname.replace(/\/+$/, '') : null;
+  } catch {
+    return null;
+  }
 }
 
 const XML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
@@ -90,7 +115,8 @@ function slugify(input: string): string {
 export async function importWxrXml(
   db: MayoDB,
   xmlContent: string,
-  actorUserId: string
+  actorUserId: string,
+  options: ImportOptions = {}
 ): Promise<ImportReport> {
   if (!xmlContent.includes('<rss') || !xmlContent.includes('wordpress.org/export')) {
     throw new Error('Invalid WordPress WXR XML file (missing <rss> or WordPress export namespace).');
@@ -103,6 +129,10 @@ export async function importWxrXml(
     importedPages: 0,
     skipped: 0,
     errors: [],
+    preview: Boolean(options.preview),
+    redirects: 0,
+    renamed: 0,
+    skippedTypes: {},
   };
 
   const nowIso = new Date().toISOString();
@@ -120,7 +150,7 @@ export async function importWxrXml(
       .where(and(eq(terms.taxonomySlug, 'category'), eq(terms.slug, slug))));
 
     if (!existing) {
-      await execRun(db.insert(terms)
+      if (!options.preview) await execRun(db.insert(terms)
         .values({
           id: randomUUID(),
           taxonomySlug: 'category',
@@ -144,7 +174,7 @@ export async function importWxrXml(
       .where(and(eq(terms.taxonomySlug, 'post_tag'), eq(terms.slug, slug))));
 
     if (!existing) {
-      await execRun(db.insert(terms)
+      if (!options.preview) await execRun(db.insert(terms)
         .values({
           id: randomUUID(),
           taxonomySlug: 'post_tag',
@@ -164,6 +194,7 @@ export async function importWxrXml(
       const wpType = extractTag(itemXml, 'wp:post_type') || 'post';
       if (wpType !== 'post' && wpType !== 'page') {
         report.skipped += 1;
+        report.skippedTypes![wpType] = (report.skippedTypes![wpType] ?? 0) + 1;
         continue;
       }
 
@@ -183,8 +214,21 @@ export async function importWxrXml(
         .select({ id: posts.id })
         .from(posts)
         .where(and(eq(posts.postTypeSlug, wpType), eq(posts.slug, slug))));
+      // An address this site already serves must keep showing what it shows now.
+      const taken = dup ? (wpType === 'page' ? `/${slug}` : `/${wpType}/${slug}`) : null;
       if (dup) {
         slug = `${slug}-${Date.now().toString(36)}`;
+        report.renamed! += 1;
+      }
+
+      const old = options.redirects && status === 'published' ? oldPath(extractTag(itemXml, 'link')) : null;
+      const from = old === taken ? null : old;
+      const to = wpType === 'page' ? `/${slug}` : `/${wpType}/${slug}`;
+      if (options.preview) {
+        if (from && from !== to) report.redirects! += 1;
+        if (wpType === 'page') report.importedPages += 1;
+        else report.importedPosts += 1;
+        continue;
       }
 
       const rawHtml = extractTag(itemXml, 'content:encoded');
@@ -223,6 +267,14 @@ export async function importWxrXml(
         }
       }
 
+      if (from && from !== to) {
+        // A reserved or already redirected address is left as it is.
+        await createRedirect(db, { fromPath: from, toUrl: to, statusCode: 301 }).then(
+          () => (report.redirects! += 1),
+          () => undefined
+        );
+      }
+
       if (wpType === 'page') report.importedPages += 1;
       else report.importedPosts += 1;
     } catch (err) {
@@ -233,7 +285,7 @@ export async function importWxrXml(
     }
   }
 
-  publicRouteCache.invalidateAll();
+  if (!options.preview) publicRouteCache.invalidateAll();
   return report;
 }
 

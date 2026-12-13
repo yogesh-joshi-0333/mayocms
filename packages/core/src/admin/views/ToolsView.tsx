@@ -15,11 +15,17 @@ interface ImportReport {
   importedTerms: number;
   skipped: number;
   errors: Array<{ item: string; error: string }>;
+  preview?: boolean;
+  redirects?: number;
+  renamed?: number;
+  skippedTypes?: Record<string, number>;
 }
 
 export function ToolsView({ settings }: ToolsViewProps) {
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
+  const [previewOnly, setPreviewOnly] = useState(true);
+  const [keepLinks, setKeepLinks] = useState(true);
   const [importReport, setImportReport] = useState<ImportReport | null>(null);
 
   // MCP Test state
@@ -117,6 +123,8 @@ export function ToolsView({ settings }: ToolsViewProps) {
     try {
       const formData = new FormData();
       formData.append('file', file);
+      formData.append('preview', String(previewOnly));
+      formData.append('redirects', String(keepLinks));
       const res = await fetch('/api/v1/tools/import', {
         method: 'POST',
         body: formData,
@@ -256,6 +264,17 @@ export function ToolsView({ settings }: ToolsViewProps) {
           <code>.json</code> backup to import posts, pages, categories, and tags.
         </p>
 
+        <div className="space-y-1 text-sm text-slate-300">
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={previewOnly} onChange={(e) => setPreviewOnly(e.target.checked)} />
+            Preview only (WordPress files): count what would be imported, change nothing
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={keepLinks} onChange={(e) => setKeepLinks(e.target.checked)} />
+            Redirect old WordPress addresses to the new ones
+          </label>
+        </div>
+
         <label className="inline-flex items-center gap-2 px-5 py-2.5 rounded text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 cursor-pointer">
           {importing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
           <span>{importing ? 'Importing...' : 'Choose WXR (.xml) or JSON File'}</span>
@@ -276,11 +295,18 @@ export function ToolsView({ settings }: ToolsViewProps) {
 
         {importReport && (
           <div className="p-4 rounded-md border border-emerald-500/30 bg-emerald-500/10 text-sm text-emerald-200 space-y-1">
-            <p className="font-semibold">Import completed:</p>
+            <p className="font-semibold">{importReport.preview ? 'Preview (nothing was changed). Untick "Preview only" and choose the file again to import:' : 'Import completed:'}</p>
             <p>
               Posts: {importReport.importedPosts} · Pages: {importReport.importedPages} · Terms:{' '}
               {importReport.importedTerms} · Skipped: {importReport.skipped}
+              {importReport.redirects !== undefined && ` · Redirects: ${importReport.redirects}`}
+              {importReport.renamed ? ` · Given a new address: ${importReport.renamed}` : ''}
             </p>
+            {importReport.skippedTypes && Object.keys(importReport.skippedTypes).length > 0 && (
+              <p className="text-xs">
+                Not imported: {Object.entries(importReport.skippedTypes).map(([type, n]) => `${n} ${type}`).join(', ')}
+              </p>
+            )}
             {importReport.errors.length > 0 && (
               <p className="text-xs text-amber-300">
                 Warnings: {importReport.errors.map((e) => `${e.item}: ${e.error}`).join('; ')}
