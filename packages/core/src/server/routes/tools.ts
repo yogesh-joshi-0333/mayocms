@@ -212,7 +212,7 @@ export function toolsRouter(): Router {
       const report =
         format === 'json'
           ? await importJsonExport(db, rawContent, actorId)
-          : await importWxrXml(db, rawContent, actorId);
+          : await importWxrXml(db, rawContent, actorId, { preview: req.body?.preview === 'true', redirects: req.body?.redirects !== 'false' });
 
       res.status(200).json({
         success: true,
