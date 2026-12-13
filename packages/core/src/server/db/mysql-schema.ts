@@ -185,6 +185,12 @@ export const myPosts = mysqlTable(
     uniqueIndex('uq_posts_type_slug').on(table.postTypeSlug, table.slug),
     uniqueIndex('idx_posts_wp_id').on(table.wpId),
     index('idx_posts_status').on(table.status),
+    // Listings: by type and status (REST, admin), and by the public order (home, sitemap, archives).
+    index('idx_posts_type_status_created').on(table.postTypeSlug, table.status, table.createdAt),
+    index('idx_posts_type_created').on(table.postTypeSlug, table.createdAt),
+    index('idx_posts_status_order').on(table.status, table.isSticky, table.publishedAt, table.createdAt),
+    // MySQL keys hold 3072 bytes, so this one stops before created_at.
+    index('idx_posts_type_status_order').on(table.postTypeSlug, table.status, table.isSticky, table.publishedAt),
     index('idx_posts_author').on(table.authorId),
     index('idx_posts_published_at').on(table.publishedAt),
     index('idx_posts_locale').on(table.locale),

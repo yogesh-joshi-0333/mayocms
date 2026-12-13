@@ -1639,3 +1639,9 @@ CI on `main` (run 47550104290) failed: 9 tests in 4 files on every OS and MySQL/
 
 ## 2026-12-13 — `ctx.posts.create` works (branch `fix/plugin-content`)
 - It always failed (`author_id` was the non-existent user `system`). Now: real author, free slug, search index, cache and save hooks (skipped inside the plugin's own save hooks, so no loop). Still title-only; no update/delete or post meta yet.
+
+## 2026-12-13 — Faster listings and search (branch `fix/listing-speed`)
+- Migrations `0017` / pg `0004` / mysql `0002`: indexes for listing by type and status and for the public order.
+- Search and every post save no longer `count(*)` the whole FTS table.
+- Custom fields and related posts are loaded once per list, not once per post.
+- **Still open:** category/tag pages load every post (needs paging in the theme routes); the search "published" filter; deep pages; logical backups load whole tables into memory.

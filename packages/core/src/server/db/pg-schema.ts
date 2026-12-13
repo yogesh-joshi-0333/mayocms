@@ -185,6 +185,10 @@ export const pgPosts = pgTable(
   (table) => [
     uniqueIndex('uq_pg_posts_type_slug').on(table.postTypeSlug, table.slug),
     index('idx_pg_posts_status').on(table.status),
+    index('idx_posts_type_status_created').on(table.postTypeSlug, table.status, table.createdAt),
+    index('idx_posts_type_created').on(table.postTypeSlug, table.createdAt),
+    index('idx_posts_status_order').on(table.status, table.isSticky, table.publishedAt, table.createdAt),
+    index('idx_posts_type_status_order').on(table.postTypeSlug, table.status, table.isSticky, table.publishedAt, table.createdAt),
     index('idx_pg_posts_locale').on(table.locale),
   ]
 );

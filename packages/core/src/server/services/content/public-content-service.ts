@@ -279,6 +279,7 @@ export async function getPublishedPostsByTerm(
       .orderBy(desc(posts.publishedAt))
   );
 
+  const fields = await customFieldsFor(rows);
   const items = await Promise.all(
     rows.map(async (r) => ({
       id: r.id,
@@ -293,7 +294,7 @@ export async function getPublishedPostsByTerm(
       seoTitle: r.seoTitle,
       seoDescription: r.seoDescription,
       visibility: (r.visibility === 'members' ? 'members' : 'public') as 'public' | 'members',
-      customFields: await hydratePostCustomFields(r.id, r.postTypeSlug),
+      customFields: fields.get(r.id) ?? {},
     }))
   );
 
@@ -413,6 +414,7 @@ export async function searchPublishedPosts(query: string): Promise<PublicPostDTO
       .limit(30)
   );
 
+  const fields = await customFieldsFor(rows);
   return Promise.all(
     rows.map(async (r) => ({
       id: r.id,
@@ -427,45 +429,47 @@ export async function searchPublishedPosts(query: string): Promise<PublicPostDTO
       seoTitle: r.seoTitle,
       seoDescription: r.seoDescription,
       visibility: (r.visibility === 'members' ? 'members' : 'public') as 'public' | 'members',
-      customFields: await hydratePostCustomFields(r.id, r.postTypeSlug),
+      customFields: fields.get(r.id) ?? {},
     }))
   );
 }
 
-async function hydratePostCustomFields(postId: string, postTypeSlug: string): Promise<Record<string, unknown>> {
+/**
+ * Custom field values for a list of posts: one query for the types, one for their definitions, one for
+ * the values and one for every related post, however long the list is.
+ */
+async function customFieldsFor(rows: Array<{ id: string; postTypeSlug: string }>): Promise<Map<string, Record<string, unknown>>> {
+  const out = new Map<string, Record<string, unknown>>();
+  if (rows.length === 0) return out;
   const { db } = getDatabase(getDbPath());
   const { customFieldDefinitions, customPostTypes, postCustomFields } = schemaFor(db);
-  const cpt = await execGet(
-    db
-      .select()
-      .from(customPostTypes)
-      .where(eq(customPostTypes.slug, postTypeSlug))
-  );
-  if (!cpt) return {};
-
-  const defs = await execAll(
-    db
-      .select()
-      .from(customFieldDefinitions)
-      .where(eq(customFieldDefinitions.postTypeId, cpt.id))
-  );
-  if (defs.length === 0) return {};
+  const slugs = [...new Set(rows.map((r) => r.postTypeSlug))];
+  const types = await execAll(db.select({ id: customPostTypes.id }).from(customPostTypes).where(inArray(customPostTypes.slug, slugs)));
+  if (types.length === 0) return out;
+  const defs = await execAll(db.select().from(customFieldDefinitions).where(inArray(customFieldDefinitions.postTypeId, types.map((t) => t.id))));
+  if (defs.length === 0) return out;
 
   const defMap = new Map(defs.map((d) => [d.id, d]));
-  const values = await execAll(
-    db
-      .select()
-      .from(postCustomFields)
-      .where(eq(postCustomFields.postId, postId))
-  );
+  const values: Array<typeof postCustomFields.$inferSelect> = [];
+  // In slices, so the list never passes a database's limit on query parameters.
+  for (let at = 0; at < rows.length; at += 500) {
+    values.push(...(await execAll(db.select().from(postCustomFields).where(inArray(postCustomFields.postId, rows.slice(at, at + 500).map((r) => r.id))))));
+  }
 
-  const out: Record<string, unknown> = {};
+  const relations: Array<{ postId: string; key: string; value: unknown }> = [];
   for (const v of values) {
     const def = defMap.get(v.fieldDefinitionId);
-    if (def) {
-      const value = deserializeFieldValue(def.fieldType, v.fieldValue);
-      out[def.fieldKey] = def.fieldType === 'relation' ? await resolveRelation(value) : value;
-    }
+    if (!def) continue;
+    const value = deserializeFieldValue(def.fieldType, v.fieldValue);
+    const fields = out.get(v.postId) ?? {};
+    out.set(v.postId, fields);
+    if (def.fieldType === 'relation') relations.push({ postId: v.postId, key: def.fieldKey, value });
+    fields[def.fieldKey] = value;
+  }
+  const linked = await relatedPosts(relations.flatMap((r) => relationIds(r.value)));
+  for (const r of relations) {
+    const found = relationIds(r.value).map((id) => linked.get(id)).filter((p): p is PublicRelatedPost => Boolean(p));
+    out.get(r.postId)![r.key] = Array.isArray(r.value) ? found : (found[0] ?? null);
   }
   return out;
 }
@@ -477,26 +481,28 @@ export interface PublicRelatedPost {
   url: string;
 }
 
+const relationIds = (value: unknown): string[] => (Array.isArray(value) ? value : typeof value === 'string' && value ? [value] : []).map(String);
+
 /**
- * Relation values (post IDs) → the linked posts that are published, in the stored order.
- * Only one level deep: linked posts' own relations are not expanded, so cycles can't loop.
+ * The published posts among `ids` (relation field values), by id. Only one level deep: linked posts' own
+ * relations are not expanded, so cycles can't loop.
  */
-async function resolveRelation(value: unknown): Promise<PublicRelatedPost[] | PublicRelatedPost | null> {
-  const ids = (Array.isArray(value) ? value : typeof value === 'string' && value ? [value] : []).map(String);
-  if (ids.length === 0) return Array.isArray(value) ? [] : null;
+async function relatedPosts(ids: string[]): Promise<Map<string, PublicRelatedPost>> {
+  const wanted = [...new Set(ids)];
+  const found = new Map<string, PublicRelatedPost>();
+  if (wanted.length === 0) return found;
   const { db } = getDatabase(getDbPath());
   const { posts } = schemaFor(db);
-  const rows = await execAll(
-    db
-      .select({ id: posts.id, title: posts.title, slug: posts.slug, postTypeSlug: posts.postTypeSlug })
-      .from(posts)
-      .where(and(inArray(posts.id, ids), eq(posts.status, 'published')))
-  );
-  const byId = new Map(
-    rows.map((r) => [r.id, { id: r.id, title: r.title, slug: r.slug, url: r.postTypeSlug === 'page' ? `/${r.slug}` : `/${r.postTypeSlug}/${r.slug}` }])
-  );
-  const linked = ids.map((id) => byId.get(id)).filter((p): p is PublicRelatedPost => Boolean(p));
-  return Array.isArray(value) ? linked : (linked[0] ?? null);
+  for (let at = 0; at < wanted.length; at += 500) {
+    const rows = await execAll(
+      db
+        .select({ id: posts.id, title: posts.title, slug: posts.slug, postTypeSlug: posts.postTypeSlug })
+        .from(posts)
+        .where(and(inArray(posts.id, wanted.slice(at, at + 500)), eq(posts.status, 'published')))
+    );
+    for (const r of rows) found.set(r.id, { id: r.id, title: r.title, slug: r.slug, url: r.postTypeSlug === 'page' ? `/${r.slug}` : `/${r.postTypeSlug}/${r.slug}` });
+  }
+  return found;
 }
 
 export async function getPublishedPosts(
@@ -533,6 +539,7 @@ export async function getPublishedPosts(
       .limit(limit)
   );
 
+  const fields = await customFieldsFor(rows);
   return Promise.all(
     rows.map(async (r) => ({
       id: r.id,
@@ -547,7 +554,7 @@ export async function getPublishedPosts(
       seoTitle: r.seoTitle,
       seoDescription: r.seoDescription,
       visibility: (r.visibility === 'members' ? 'members' : 'public') as 'public' | 'members',
-      customFields: await hydratePostCustomFields(r.id, r.postTypeSlug),
+      customFields: fields.get(r.id) ?? {},
     }))
   );
 }
@@ -596,7 +603,7 @@ async function loadPostDTO(where: SQL | undefined): Promise<PublicPostDTO | null
     ogImage: row.ogImage ?? null,
     visibility: (row.visibility === 'members' ? 'members' : 'public') as 'public' | 'members',
     featuredImageUrl: row.featuredImageFileName ? `/uploads/${row.featuredImageFileName}` : null,
-    customFields: await hydratePostCustomFields(row.id, row.postTypeSlug),
+    customFields: (await customFieldsFor([row])).get(row.id) ?? {},
   };
 }
 
