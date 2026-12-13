@@ -18,6 +18,8 @@ Mayo runs third-party plugins in an isolated OS child process (`child_process.fo
 ### Known Limits
 Node.js's built-in Permission Model is explicitly documented by Node.js as a defense-in-depth "seat belt" rather than a hardened VM/container boundary against intentionally malicious code. Only install plugins from sources you trust, and review requested permissions before granting them.
 
+In particular, plugin code can reach the runner process's own Node.js internals through the objects it is given. The runner removes the functions that act on other processes (signals, debugger, priority) before loading the plugin, and the permission model still blocks files, child processes and the network, but treat this as damage limitation, not isolation.
+
 ## Themes
 
 - **HTML template themes** are rendered by Mayo and cannot run server code.
