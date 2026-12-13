@@ -235,7 +235,8 @@ const createPost = defineTool({
   description: 'Create a new post or page (requires posts:create).',
   kind: 'write',
   permission: 'posts:create',
-  lowRisk: true,
+  // Only a draft: publishing waits for a person, so injected text cannot put something live.
+  lowRisk: (_ctx: ToolContext, args: { status: string }) => !PUBLISH_STATUSES.includes(args.status as never),
   input: createPostInput,
   inputSchema: {
     type: 'object',
@@ -340,7 +341,11 @@ const updatePost = defineTool({
   description: 'Update an existing post or page by ID (requires posts:update).',
   kind: 'write',
   permission: 'posts:update',
-  lowRisk: true,
+  // Only a draft that stays a draft: anything visitors can see (or will see) is reviewed first.
+  async lowRisk(ctx: ToolContext, args: { id: string; status?: string }) {
+    const post = await execGet(ctx.db.select({ status: posts.status }).from(posts).where(eq(posts.id, args.id)));
+    return Boolean(post) && ![post!.status, args.status ?? post!.status].some((s) => PUBLISH_STATUSES.includes(s as never));
+  },
   input: updatePostInput,
   inputSchema: {
     type: 'object',

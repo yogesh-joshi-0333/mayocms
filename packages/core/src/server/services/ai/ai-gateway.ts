@@ -142,7 +142,8 @@ export async function invokeTool(ctx: ToolContext, name: string, rawInput: unkno
     const mode = effectiveMode(await getAiPolicy(ctx.conn), ctx.user.roleId);
     if (mode === 'off') throw new ToolError('AI_DISABLED', 'AI tools are turned off for this site or your role (Admin → AI Policy & Log).', 403, true);
     if (tool.kind === 'write' && mode === 'read') throw new ToolError('AI_READ_ONLY', 'The AI policy allows read tools only (Admin → AI Policy & Log).', 403, true);
-    if (tool.kind === 'read' || (mode === 'direct' && tool.lowRisk)) {
+    const lowRisk = typeof tool.lowRisk === 'function' ? await tool.lowRisk(ctx, input as never) : Boolean(tool.lowRisk);
+    if (tool.kind === 'read' || (mode === 'direct' && lowRisk)) {
       result = await tool.run(ctx, input);
     } else {
       const p = await createProposal(ctx, tool, input);
