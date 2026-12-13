@@ -4,8 +4,20 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-13
+
+First public beta: `npm create mayo@latest`. It contains everything listed below, and also:
+
+- Owner-only models, record events, record writes from controllers, and plugin forms rendered by Mayo
+- Publishing and changes to live content by an AI client need approval, also in direct mode
+- Two-factor secrets are encrypted at rest; a tighter plugin HTML sanitiser and sandbox
+- Fixes for content loss through the WordPress API, and for plugin posts and timeouts
+- Faster listings, search and command line; the sitemap lists every published post
+- PostgreSQL and MySQL backups are written and restored in batches; clean shutdown; paged user list
+- Known limits: PostgreSQL and MySQL are experimental, upgrades between releases are not yet proven on real sites, and the plugin sandbox limits damage but is not full isolation
+
 ### Added
-- Free theme **MAC** shipped with Mayo (`packages/core/themes/mac`, MIT plus the original template's MIT notice): agency landing page ported from the MAC Astro template by Hummingbird UI. Listed in Admin → Themes without upload (new: free source Astro themes in the package's `themes/` folder are listed as bundled, cannot be deleted, and are built on activation); content from the `home` page, menus, posts and the `case_study` / `testimonial` / `faq` models with the template's demo content as fallback
+- Free theme **MAC** (MIT plus the original template's MIT notice): agency landing page ported from the MAC Astro template by Hummingbird UI, installed from the Marketplace
 - Built-in AI assistant, bring your own key: Admin → AI Assistant chat and `mayo ai "<prompt>"`, with any OpenAI-compatible chat-completions endpoint (configurable base URL, works with local servers) or the Anthropic Messages API, via plain `fetch`. The model gets the site's system prompt and the AI tools; the tool loop runs on the server through the AI policy, proposals and audit log. Limits per turn (tool steps, tokens, timeout) and per user per minute. Settings in Admin → AI Policy & Log → Assistant
 - `MAYO_SECRET_KEY`: secret in `.env` used to encrypt stored secrets (the assistant's API key, AES-256-GCM); the key is never returned (last 4 characters only), logged or put into the AI context
 - AI tool registry: one typed set of tools (zod input/output schemas, read or write, required permission) used by MCP, the new `GET /api/v1/ai/tools` / `POST /api/v1/ai/tools/:name`, the CLI (`mayo ai:tool`) and the admin. New write tools `update_site_settings` and `create_model`
@@ -18,7 +30,6 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 
 ### Fixed
 - The AI site context showed an empty tagline (it read the wrong setting)
-- First-party premium themes for the marketplace in `premium-themes/` (commercial licence, not MIT, not in the npm package): **Studio** (agency/portfolio), **Journal** (magazine/blog), **Launch** (product/SaaS landing with pricing). `npm run themes:pack [-- <slug>…] [--key <pem>]` builds each into an `astro-ssr` ZIP in `premium-themes/dist/`, prints its sha256 and, with a key, its marketplace signature
 - Theme API (`mayocms/theme`): `getTerms(taxonomy, { postId? })`, `getAlternates(postId, origin)`, `ThemePost.blocks` and `ThemePost.featuredImageUrl`, and the block rendering, contrast and font helpers themes need to render stored blocks themselves
 - Astro themes using the generated router now get `<html lang>` (`Astro.locals.mayoLang`), hreflang alternates in `<MayoHead />` and the `Link` / `Content-Language` headers, like the default theme
 
