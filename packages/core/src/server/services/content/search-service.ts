@@ -147,6 +147,9 @@ function sanitizeFtsQuery(raw: string): string {
   return tokens.map((t) => `"${t}"*`).join(' ');
 }
 
+/** Matches ranked before visibility is checked; far more than a page of results. */
+const CANDIDATES = 200;
+
 export function searchPublishedFts(
   sqlite: Database.Database,
   rawQuery: string,
@@ -156,23 +159,24 @@ export function searchPublishedFts(
   const ftsQuery = sanitizeFtsQuery(rawQuery);
   if (!ftsQuery) return [];
 
-  const rows = sqlite
-    .prepare(
-      `SELECT
-         post_id as id,
-         post_type as postTypeSlug,
-         slug,
-         title,
-         excerpt,
-         snippet(posts_fts, 5, '<mark>', '</mark>', '...', 24) as snippet,
-         bm25(posts_fts) as rank
-       FROM posts_fts
-       WHERE posts_fts MATCH ?
-         AND post_id IN (SELECT id FROM posts WHERE status = 'published' AND visibility = 'public')
-       ORDER BY rank ASC
-       LIMIT ?`
-    )
-    .all(ftsQuery, Math.min(Math.max(limit, 1), 50)) as FtsSearchHit[];
+  const size = Math.min(Math.max(limit, 1), 50);
+  const columns = `post_id as id, post_type as postTypeSlug, slug, title, excerpt,
+         snippet(posts_fts, 5, '<mark>', '</mark>', '...', 24) as snippet`;
+  const visible = `EXISTS (SELECT 1 FROM posts p WHERE p.id = posts_fts.post_id AND p.status = 'published' AND p.visibility = 'public')`;
 
-  return rows;
+  // Rank first, then check and print only the best candidates: on a large site a common word matches
+  // tens of thousands of posts, and doing that work for each of them took over a second.
+  const best = sqlite
+    .prepare(
+      `WITH top AS MATERIALIZED (SELECT rowid AS r, bm25(posts_fts) AS score FROM posts_fts WHERE posts_fts MATCH ? ORDER BY score LIMIT ${CANDIDATES})
+       SELECT ${columns}, top.score as rank FROM top CROSS JOIN posts_fts ON posts_fts.rowid = top.r
+       WHERE posts_fts MATCH ? AND ${visible} ORDER BY top.score LIMIT ?`
+    )
+    .all(ftsQuery, ftsQuery, size) as FtsSearchHit[];
+  if (best.length === size) return best;
+
+  // Few matches, or the best ones were hidden (an index entry that outlived its post): check them all.
+  return sqlite
+    .prepare(`SELECT ${columns}, bm25(posts_fts) as rank FROM posts_fts WHERE posts_fts MATCH ? AND ${visible} ORDER BY rank LIMIT ?`)
+    .all(ftsQuery, size) as FtsSearchHit[];
 }
