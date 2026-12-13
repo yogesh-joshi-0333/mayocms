@@ -1692,3 +1692,11 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 
 ## 2026-12-13 — Sitemap lists every post
 - `/sitemap.xml` stopped at 500 entries and read each post in full. It now lists all public published posts (index and `/sitemap-N.xml` past 50,000), reading only address and date.
+
+## 2026-12-13 to 14 — Commerce foundations (overnight)
+- **Razorpay** is a second gateway (PR #82), tested against a stand-in, not a real account.
+- Plugins can keep a cart (`site:session`) and show pictures on their pages (PR #83).
+- WordPress import has a preview and 301 redirects from old addresses (PR #84); RSS at `/feed.xml` (PR #85).
+- `db:switch` copies in batches (PR #81). `npm run speed` times the main pages on a large throwaway site.
+- A shop plugin lives in the private repository; its test is `tests/integration/premium-shop.test.ts` (needs `MAYO_PREMIUM_DIR`).
+- **Open:** shop variants, coupons, shipping, tax; private downloads; PayPal; post locking; session list.
