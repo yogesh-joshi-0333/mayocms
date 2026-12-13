@@ -10,23 +10,13 @@
  *   - scaffold:plugin <slug>
  */
 
-import { activatePluginRuntime, deactivatePluginRuntime, syncPluginsWithDatabase } from './services/plugins/plugin-loader.js';
-import { pluginEngine } from './services/plugins/plugin-engine.js';
-import { commandFilterName } from './services/shared/security-scanner.js';
+// Only light modules are imported here. Each command loads what it needs, so --help, make:* and
+// the other file commands do not wait for the server, Astro and the database drivers.
 import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import AdmZip from 'adm-zip';
-import { eq } from 'drizzle-orm';
-import { closeDatabase, getDatabase } from './db/client.js';
-import { execAll, execGet, execRun } from './db/async-adapter.js';
-import { runDialectMigrations } from './db/migrate.js';
-import { customFieldDefinitions, customPostTypes, users } from './db/schema.js';
-import { startServer } from './server.js';
 import { parsePort } from './listen.js';
-import { hashPassword } from './services/auth/password.js';
-import { disableTotp } from './services/auth/totp-service.js';
 import {
   starterAstroThemeFiles,
   starterControllerFile,
@@ -35,24 +25,23 @@ import {
   starterThemeFiles,
   starterViewFile,
 } from './services/starters/starter-files.js';
-import { switchDatabase, type SwitchTarget } from './services/db/db-switch.js';
-import { runSiteMigrations } from './services/db/site-migrations.js';
 import { updateEnvFile } from './config/env-file.js';
 import { loadSiteConfig } from './config/site-config.js';
-import { buildAstroTheme } from './services/themes/astro-theme-builder.js';
-import { addCustomField, registerPostType } from './services/schema/schema-service.js';
-import { createModel, isValidIdentifier, listModels, MODEL_FIELD_TYPES, modelTypesSource, type ModelInput } from './services/schema/model-service.js';
-import { describeModelSync, syncModelFiles } from './services/schema/model-files.js';
-import { getBackupsDir, listDatabaseBackups } from './services/db/backup-service.js';
-import { createSiteBackup, restoreSiteBackup } from './services/db/logical-backup.js';
 import { getSiteDir, PACKAGE_DIR } from './config/paths.js';
-import { generateMarketplaceKeypair, signMarketplacePackage } from './services/marketplace/package-signing.js';
-import { writeSiteAgentsFile } from './services/ai/site-context.js';
-import { listTools } from './services/ai/tool-registry.js';
-import { invokeTool } from './services/ai/ai-gateway.js';
-import { runAssistant } from './services/ai/assistant.js';
-import './services/ai/builtin-tools.js';
-import { getPermissionsForRole } from './services/auth/auth-service.js';
+import type { DatabaseConnection } from './db/client.js';
+import type { SwitchTarget } from './services/db/db-switch.js';
+import type { ModelInput } from './services/schema/model-service.js';
+
+/** Database helpers, for the commands that read or write it. */
+async function database() {
+  const [client, queries, schema, { eq }] = await Promise.all([
+    import('./db/client.js'),
+    import('./db/async-adapter.js'),
+    import('./db/schema.js'),
+    import('drizzle-orm'),
+  ]);
+  return { ...client, ...queries, ...schema, eq };
+}
 
 function validateSlug(slug: string): string {
   const clean = slug.trim().toLowerCase();
@@ -137,8 +126,8 @@ export function makeSiteFile(baseDir: string, command: string, name: string, for
 const titleCase = (s: string) => s.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
 /** Model Builder fields from `--fields "name:text!,category:belongsTo(category)"`. */
-function modelFieldsFromFlag(args: string[]): ModelInput['fields'] {
-  return parseFieldSpecs(flagValue(args, 'fields') ?? '', MODEL_FIELD_TYPES).map((f) => ({
+function modelFieldsFromFlag<T extends string>(args: string[], types: readonly T[]) {
+  return parseFieldSpecs(flagValue(args, 'fields') ?? '', types).map((f) => ({
     name: f.fieldKey,
     label: titleCase(f.fieldKey),
     type: f.fieldType,
@@ -205,6 +194,7 @@ export async function runCli(
     }
     if (options.baseDir) process.env.MAYO_SITE_DIR = options.baseDir;
     if (options.dbPath) process.env.DATABASE_PATH = options.dbPath;
+    const { startServer } = await import('./server.js');
     await startServer();
     return 'Server started';
   }
@@ -218,6 +208,12 @@ export async function runCli(
     const [slug, name, ...rest] = args;
     if (!slug || !name) throw new Error('Usage: mayo plugin:run <slug> <command> [args...]');
     if (!existsSync(join(baseDir, 'data', 'installed.lock'))) throw new Error('This site is not set up yet.');
+    const [{ getDatabase }, { activatePluginRuntime, deactivatePluginRuntime, syncPluginsWithDatabase }, { pluginEngine }, { commandFilterName }] = await Promise.all([
+      database(),
+      import('./services/plugins/plugin-loader.js'),
+      import('./services/plugins/plugin-engine.js'),
+      import('./services/shared/security-scanner.js'),
+    ]);
     const { db } = getDatabase(dbPath);
     const plugin = (await syncPluginsWithDatabase(db, baseDir)).find((p) => p.manifest.slug === slug);
     if (!plugin) throw new Error(`Plugin "${slug}" is not installed.`);
@@ -238,6 +234,8 @@ export async function runCli(
     if (!existsSync(join(baseDir, 'data', 'installed.lock'))) {
       throw new Error('This site is not set up yet. Start Mayo and finish the setup wizard first.');
     }
+    const { getDatabase } = await database();
+    const { describeModelSync, syncModelFiles } = await import('./services/schema/model-files.js');
     const report = await syncModelFiles(getDatabase(dbPath), baseDir, { confirm: args.includes('--confirm') });
     const problems = describeModelSync(report);
     const summary = `Models from models/: ${report.applied.length ? `applied ${report.applied.join(', ')}` : 'nothing to apply'}.`;
@@ -248,10 +246,11 @@ export async function runCli(
   if (command === 'make:model' && args.includes('--file')) {
     const name = args.find((a) => !a.startsWith('-')) ?? '';
     const slug = name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
+    const { isValidIdentifier, MODEL_FIELD_TYPES } = await import('./services/schema/model-service.js');
     if (!isValidIdentifier(slug)) throw new Error(`Invalid model name '${name}'. Use letters and numbers, e.g. Product or blog_author (at most 24 characters).`);
     const file = join(baseDir, 'models', `${slug}.ts`);
     if (existsSync(file) && !args.includes('--force')) throw new Error(`${file} already exists. Use --force to overwrite it.`);
-    const definition = { slug, label: flagValue(args, 'label') ?? titleCase(slug), publicRead: args.includes('--public'), fields: modelFieldsFromFlag(args) };
+    const definition = { slug, label: flagValue(args, 'label') ?? titleCase(slug), publicRead: args.includes('--public'), fields: modelFieldsFromFlag(args, MODEL_FIELD_TYPES) };
     const body = [
       "import { defineModel } from 'mayocms';",
       '',
@@ -266,6 +265,9 @@ export async function runCli(
   }
 
   if (command === 'migrate' || command === 'db:migrate') {
+    const { getDatabase } = await database();
+    const { runDialectMigrations } = await import('./db/migrate.js');
+    const { runSiteMigrations } = await import('./services/db/site-migrations.js');
     const connection = getDatabase(dbPath);
     await runDialectMigrations(connection);
     const site = await runSiteMigrations(connection, join(baseDir, 'migrations'));
@@ -290,6 +292,8 @@ export async function runCli(
       throw new Error('Usage: mayo db:switch --to postgres|mysql --url <url> | --to sqlite [--path <file>] [--force]');
     }
     let counts: Record<string, number>;
+    const { getDatabase, closeDatabase } = await database();
+    const { switchDatabase } = await import('./services/db/db-switch.js');
     try {
       counts = await switchDatabase(getDatabase(dbPath), target, { force });
     } finally {
@@ -323,6 +327,8 @@ export async function runCli(
       throw new Error('Usage: user:create <login> <email> [--role=<role>]');
     }
     const generatedPassword = randomBytes(12).toString('base64url');
+    const { hashPassword } = await import('./services/auth/password.js');
+    const { getDatabase, execRun, users } = await database();
     const passwordHash = await hashPassword(generatedPassword);
     const { db } = getDatabase(dbPath);
     const nowIso = new Date().toISOString();
@@ -346,6 +352,8 @@ export async function runCli(
     if (!username || !newPassword || newPassword.length < 8) {
       throw new Error('Usage: user:reset-password <username> <newPassword (min 8 chars)>');
     }
+    const { hashPassword } = await import('./services/auth/password.js');
+    const { getDatabase, execGet, execRun, users, eq } = await database();
     const { db } = getDatabase(dbPath);
     const user = await execGet(db.select().from(users).where(eq(users.username, username)));
     if (!user) {
@@ -361,6 +369,8 @@ export async function runCli(
   if (command === 'user:reset-2fa') {
     const [username] = args;
     if (!username) throw new Error('Usage: user:reset-2fa <username>');
+    const { getDatabase, execGet, users, eq } = await database();
+    const { disableTotp } = await import('./services/auth/totp-service.js');
     const { db } = getDatabase(dbPath);
     const user = await execGet(db.select().from(users).where(eq(users.username, username)));
     if (!user) throw new Error(`User '${username}' not found.`);
@@ -375,10 +385,13 @@ export async function runCli(
   if (command === 'make:model' && args.includes('--table')) {
     // Model Builder model: a real table, REST API and admin screens (not a post type).
     const slug = (args[0] ?? '').trim().toLowerCase();
-    const fields = modelFieldsFromFlag(args);
+    const { createModel, MODEL_FIELD_TYPES } = await import('./services/schema/model-service.js');
+    const fields = modelFieldsFromFlag(args, MODEL_FIELD_TYPES);
     if (!existsSync(join(baseDir, 'data', 'installed.lock'))) {
       throw new Error('This site is not set up yet. Start Mayo and finish the setup wizard first.');
     }
+    const { getDatabase } = await database();
+    const { writeSiteAgentsFile } = await import('./services/ai/site-context.js');
     const model = await createModel(
       getDatabase(dbPath),
       {
@@ -408,6 +421,9 @@ export async function runCli(
     if (!existsSync(join(baseDir, 'data', 'installed.lock'))) {
       throw new Error('This site is not set up yet. Start Mayo and finish the setup wizard first.');
     }
+    const { getDatabase } = await database();
+    const { addCustomField, registerPostType } = await import('./services/schema/schema-service.js');
+    const { writeSiteAgentsFile } = await import('./services/ai/site-context.js');
     const { db } = getDatabase(dbPath);
     const singular = titleCase(slug);
     const cpt = await registerPostType(db, {
@@ -468,6 +484,8 @@ export async function runCli(
         join(tempSiteDir, 'node_modules', 'mayocms'),
         process.platform === 'win32' ? 'junction' : 'dir'
       );
+      const { buildAstroTheme } = await import('./services/themes/astro-theme-builder.js');
+      const { default: AdmZip } = await import('adm-zip');
       const build = await buildAstroTheme(themeDir, slug, { siteDir: tempSiteDir });
       const distDir = join(build.dir, 'dist');
       const zip = new AdmZip();
@@ -512,6 +530,8 @@ export async function runCli(
   }
 
   if (command === 'generate:types') {
+    const { getDatabase, execAll, customPostTypes, customFieldDefinitions } = await database();
+    const { listModels, modelTypesSource } = await import('./services/schema/model-service.js');
     const { db } = getDatabase(dbPath);
     const cpts = await execAll(db.select().from(customPostTypes));
     const fields = await execAll(db.select().from(customFieldDefinitions));
@@ -583,6 +603,8 @@ export async function runCli(
     if (!existsSync(join(baseDir, 'data', 'installed.lock'))) {
       throw new Error('This site is not set up yet. Start Mayo and finish the setup wizard first.');
     }
+    const { getDatabase } = await database();
+    const { writeSiteAgentsFile } = await import('./services/ai/site-context.js');
     const file = join(baseDir, 'AGENTS.md');
     const result = await writeSiteAgentsFile(getDatabase(dbPath), baseDir);
     if (result === 'hand-written') {
@@ -592,7 +614,9 @@ export async function runCli(
   }
 
   /** The CLI acts as `--user <login>` or the first super admin. */
-  const cliUser = async (conn: ReturnType<typeof getDatabase>) => {
+  const cliUser = async (conn: DatabaseConnection) => {
+    const { execGet, users, eq } = await database();
+    const { getPermissionsForRole } = await import('./services/auth/auth-service.js');
     const login = flagValue(args, 'user');
     const row = await execGet(
       login
@@ -605,7 +629,11 @@ export async function runCli(
 
   if (command === 'ai:tool') {
     const name = args.find((a, i) => !a.startsWith('-') && !['--json', '--user'].includes(args[i - 1] ?? ''));
+    await import('./services/ai/builtin-tools.js');
+    const { listTools } = await import('./services/ai/tool-registry.js');
     if (!name) return listTools().map((t) => `${t.name}\t${t.kind}\t${t.permission ?? 'signed-in'}\t${t.description}`).join('\n');
+    const { getDatabase } = await database();
+    const { invokeTool } = await import('./services/ai/ai-gateway.js');
     const conn = getDatabase(dbPath);
     let input: unknown = {};
     try {
@@ -621,6 +649,8 @@ export async function runCli(
   if (command === 'ai') {
     const prompt = args.find((a, i) => !a.startsWith('-') && args[i - 1] !== '--user');
     if (!prompt?.trim()) throw new Error('Usage: mayo ai "<prompt>" [--user <login>] [--json]');
+    const { getDatabase } = await database();
+    const { runAssistant } = await import('./services/ai/assistant.js');
     const conn = getDatabase(dbPath);
     const result = await runAssistant(conn, baseDir, await cliUser(conn), [{ role: 'user', content: prompt }], { via: 'cli' });
     if (args.includes('--json')) return JSON.stringify(result, null, 2);
@@ -631,6 +661,7 @@ export async function runCli(
   }
 
   if (command === 'marketplace:keygen') {
+    const { generateMarketplaceKeypair } = await import('./services/marketplace/package-signing.js');
     const pair = generateMarketplaceKeypair(args[0]);
     return [
       `Key id: ${pair.keyId}`,
@@ -645,16 +676,21 @@ export async function runCli(
     const keyFile = keyIdx >= 0 ? args[keyIdx + 1] : undefined;
     const zipFile = args.find((a, i) => !a.startsWith('--') && i !== keyIdx + 1);
     if (!zipFile || !keyFile) throw new Error('Usage: mayo marketplace:sign <zip> --key <private-key-file>');
+    const { signMarketplacePackage } = await import('./services/marketplace/package-signing.js');
     const signed = signMarketplacePackage(readFileSync(resolve(zipFile)), readFileSync(resolve(keyFile), 'utf8'));
     return [`sha256: ${signed.sha256}`, `signature: ${signed.signature}`].join('\n');
   }
 
   if (command === 'backup:create' || command === 'backup') {
+    const { getDatabase } = await database();
+    const { getBackupsDir } = await import('./services/db/backup-service.js');
+    const { createSiteBackup } = await import('./services/db/logical-backup.js');
     const backup = await createSiteBackup(getDatabase(dbPath), { backupsDir: getBackupsDir(baseDir) });
     return `Created backup ${backup.fileName} (${backup.sizeBytes} bytes)`;
   }
 
   if (command === 'backup:list') {
+    const { getBackupsDir, listDatabaseBackups } = await import('./services/db/backup-service.js');
     const items = listDatabaseBackups(getBackupsDir(baseDir));
     if (items.length === 0) return 'No backups found.';
     return items.map((b) => `${b.fileName}\t${b.sizeBytes} bytes\t${b.createdAt}`).join('\n');
@@ -665,6 +701,9 @@ export async function runCli(
     if (!fileName) {
       throw new Error('Usage: mayo backup:restore <fileName>');
     }
+    const { getDatabase } = await database();
+    const { getBackupsDir } = await import('./services/db/backup-service.js');
+    const { restoreSiteBackup } = await import('./services/db/logical-backup.js');
     const result = await restoreSiteBackup(getDatabase(dbPath), {
       fileName,
       dbPath,
