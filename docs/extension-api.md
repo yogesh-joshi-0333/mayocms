@@ -442,7 +442,7 @@ Start from a working starter: `npm run cli -- scaffold:theme my-theme` (HTML tem
 | `name`, `version` | string | |
 | `description`, `author` | string | optional |
 | `type` | `template` (default) \| `astro` \| `astro-ssr` | `astro` (source) and `astro-ssr` (prebuilt) run server code **unsandboxed** in the main process; upload/activation needs `plugins:manage` |
-| `mayo` | string | optional Mayo compatibility range (e.g. `">=1.0.0"`) |
+| `mayo` | string | optional Mayo version range (e.g. `">=0.1.0 <2"`; `>=` `>` `<=` `<` `^` `~`). Outside it, a theme upload shows a warning. In `plugin.json` the same field is enforced: upload and activation are refused (`INCOMPATIBLE_MAYO`) |
 | `entry` | string | `astro-ssr` only, default `server/entry.mjs` (must stay inside the theme folder) |
 | `assetsDir` | string | default `assets`, served at `/theme-assets/*` |
 
@@ -468,7 +468,7 @@ An `astro` theme contains Astro source files that Mayo compiles on activation in
 
 ```
 my-theme/
-  theme.json            { "slug", "name", "version", "type": "astro", "mayo": ">=1.0.0" }
+  theme.json            { "slug", "name", "version", "type": "astro", "mayo": ">=0.1.0" }
   templates/            WordPress-style hierarchy (index.astro, single.astro, page.astro, archive.astro, 404.astro, …)
   pages/                Optional Astro pages with full route control (e.g. pages/index.astro)
   layouts/              Shared layouts (e.g. layouts/Base.astro)

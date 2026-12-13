@@ -113,7 +113,7 @@ export function starterAstroThemeFiles(slug: string): Record<string, string> {
     description: `Custom Mayo Astro theme: ${slug}`,
     author: 'Developer',
     type: 'astro',
-    mayo: '>=1.0.0',
+    mayo: '>=0.1.0',
   };
 
   return {

@@ -64,6 +64,7 @@ export function getRunningPluginPermissions(slug: string): string[] | undefined 
   return runningPermissionsBySlug.get(slug);
 }
 import { pluginEngine, type PluginEngine } from './plugin-engine.js';
+import { incompatibility, isMayoRange } from '../shared/mayo-range.js';
 import { createPluginPost } from './plugin-posts.js';
 
 /** Emails a plugin may send per hour (ctx.mail.send). */
@@ -123,6 +124,8 @@ export const PluginManifestSchema = z.object({
   slug: z.string().regex(/^[a-z0-9-]+$/),
   name: z.string().min(1),
   version: z.string().min(1),
+  /** Which Mayo versions this works on, e.g. ">=0.1.0 <2". Checked on install and activation. */
+  mayo: z.string().max(60).refine(isMayoRange, 'mayo must be a version range such as ">=0.1.0".').optional(),
   description: z.string().optional().default(''),
   author: z.string().optional().default('mayo'),
   entry: z.string().optional().default('index.ts'),
@@ -326,6 +329,9 @@ export async function installPluginFromZip(
       );
     }
 
+    const unfit = incompatibility(parsed.data.name, parsed.data.mayo);
+    if (unfit) throw new PluginError('INCOMPATIBLE_MAYO', unfit);
+
     const permCheck = validateManifestPermissions(parsed.data.permissions ?? []);
     if (!permCheck.valid) {
       throw new PluginError(
@@ -484,6 +490,8 @@ export async function activatePluginRuntime(
   mountApiRouter: (prefix: string, router: Router) => void,
   grantedPermissions: string[] = plugin.manifest.permissions ?? []
 ): Promise<void> {
+  const unfit = incompatibility(plugin.manifest.name, plugin.manifest.mayo);
+  if (unfit) throw new PluginError('INCOMPATIBLE_MAYO', unfit);
   await deactivatePluginRuntime(plugin.manifest.slug);
   const pluginRoot = resolve(plugin.directory);
   const entryTs = resolve(pluginRoot, plugin.manifest.entry);

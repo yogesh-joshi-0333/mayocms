@@ -1654,4 +1654,5 @@ CI on `main` (run 47550104290) failed: 9 tests in 4 files on every OS and MySQL/
 - **Sandbox:** the runner disables signals, debugger and priority changes before plugin code loads (a plugin could reach the runner's `process` and kill other programs). Still damage limitation, not isolation: see SECURITY.md.
 - **Upgrades:** `activate()` gets 30 s; a failure shows in the admin and `previousVersion` is kept so it runs again.
 - **Archives:** category, tag and type pages show 50 posts per page instead of loading everything.
-- **AI:** in `direct` mode only drafts are written at once; publishing or changing live content needs approval.
+- **Versions:** plugins may declare `"mayo": ">=0.1.0"` (enforced); themes only warn, because four published free themes declare `>=1.0.0` and need repackaging.
+- **Owner decision:** should `direct` AI mode still publish without approval? (documented behaviour, unchanged)

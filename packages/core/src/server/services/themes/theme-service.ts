@@ -5,6 +5,7 @@
  * in `site_settings`, and renders active custom themes (compiled Astro SSR or HTML templates).
  */
 
+import { incompatibility, isMayoRange } from '../shared/mayo-range.js';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -40,6 +41,8 @@ export const ThemeManifestSchema = z.object({
   slug: z.string().regex(/^[a-z0-9-]+$/, 'Theme slug must be lowercase alphanumeric/hyphens'),
   name: z.string().min(1).max(80),
   version: z.string().min(1).max(30),
+  /** Which Mayo versions this works on, e.g. ">=0.1.0 <2". Checked on install and activation. */
+  mayo: z.string().max(60).refine(isMayoRange, 'mayo must be a version range such as ">=0.1.0".').optional(),
   description: z.string().optional().default(''),
   author: z.string().optional().default('Community'),
   type: z.enum(['builtin', 'astro', 'astro-ssr', 'template']).default('template'),
@@ -53,6 +56,7 @@ export interface InstalledTheme {
   slug: string;
   name: string;
   version: string;
+  mayo?: string;
   description: string;
   author: string;
   type: 'builtin' | 'astro' | 'astro-ssr' | 'template';
@@ -280,6 +284,9 @@ export async function installThemeFromZip(
 
   const activeSlug = await getActiveThemeSlug(db);
   const warnings = themeCompatibilityWarnings(targetDir, parsedManifest!.type ?? 'template');
+  // A warning only: published themes exist whose range was written too strictly to enforce.
+  const unfit = incompatibility(parsedManifest!.name, parsedManifest!.mayo);
+  if (unfit) warnings.push(unfit);
   return {
     ...parsedManifest!,
     isActive: activeSlug === parsedManifest!.slug,
