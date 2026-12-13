@@ -220,14 +220,14 @@ describe('Phase 10: Plugin/Theme Security Sandbox + EmDash Features (MCP, FTS5, 
     };
     expect(listToolsJson.result.tools.some((t) => t.name === 'create_post')).toBe(true);
 
-    // AI writes become proposals by default; this site lets low-risk AI writes run directly.
+    // AI writes become proposals by default; this site lets low-risk AI writes (drafts) run directly.
     await fetch(`${baseUrl}/api/v1/ai/policy`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
       body: JSON.stringify({ site: 'direct' }),
     });
 
-    // Create a published post via MCP tool
+    // Create a draft via MCP, then publish it as a person (AI publishing waits for approval).
     const callRes = await fetch(`${baseUrl}/api/v1/mcp`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: basicAuth },
@@ -239,13 +239,21 @@ describe('Phase 10: Plugin/Theme Security Sandbox + EmDash Features (MCP, FTS5, 
           name: 'create_post',
           arguments: {
             title: 'Quantum Serverless Architecture',
-            status: 'published',
+            status: 'draft',
             contentText: 'FTS5 ranked search makes Mayo blazing fast.',
           },
         },
       }),
     });
     expect(callRes.status).toBe(200);
+    const made = (await callRes.json()) as { result: { content: Array<{ text: string }> } };
+    const { id: draftId } = JSON.parse(made.result.content[0]!.text) as { id: string };
+    const published = await fetch(`${baseUrl}/api/v1/content/post/${draftId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie, Origin: baseUrl },
+      body: JSON.stringify({ status: 'published' }),
+    });
+    expect(published.status).toBe(200);
 
     // Query FTS5 search API
     const searchRes = await fetch(`${baseUrl}/api/v1/search?q=Quantum`);

@@ -1655,4 +1655,4 @@ CI on `main` (run 47550104290) failed: 9 tests in 4 files on every OS and MySQL/
 - **Upgrades:** `activate()` gets 30 s; a failure shows in the admin and `previousVersion` is kept so it runs again.
 - **Archives:** category, tag and type pages show 50 posts per page instead of loading everything.
 - **Versions:** plugins may declare `"mayo": ">=0.1.0"` (enforced); themes only warn, because four published free themes declare `>=1.0.0` and need repackaging.
-- **Owner decision:** should `direct` AI mode still publish without approval? (documented behaviour, unchanged)
+- **AI (decided):** in `direct` mode only drafts are written at once; publishing and changes to live content need approval.
