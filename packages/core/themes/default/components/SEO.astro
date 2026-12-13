@@ -63,6 +63,7 @@ const jsonLd =
 
 <title>{fullTitle}</title>
 {alternates.map((a) => <link rel="alternate" hreflang={a.locale} href={a.href} />)}
+<link rel="alternate" type="application/rss+xml" title="RSS feed" href="/feed.xml" />
 {description && <meta name="description" content={description} />}
 <meta property="og:type" content={type} />
 <meta property="og:title" content={fullTitle} />

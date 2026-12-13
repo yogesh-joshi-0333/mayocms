@@ -40,6 +40,8 @@ import { getDatabase } from './db/client.js';
 import { assistantKeyWithoutSecret } from './services/ai/assistant-config.js';
 import { SECRET_KEY_HELP } from './services/ai/secret-box.js';
 import { sitemapXml } from './services/content/sitemap.js';
+import { rssFeed } from './services/content/feed.js';
+import { getPublicSiteSettings } from './services/content/public-content-service.js';
 import { pluginPageOwner } from './services/plugins/plugin-pages.js';
 import { newVisitorValue, usesVisitor, visitorCookie, VISITOR_COOKIE } from './services/plugins/plugin-visitor.js';
 import { invalidateRedirectCache, isReservedPath, matchAndRecordRedirect } from './services/content/redirect-service.js';
@@ -313,6 +315,15 @@ export async function createApp(config: AppConfig): Promise<Express> {
   // ---------------------------------------------------------------------------
   // SEO Endpoints: /robots.txt & /sitemap.xml
   // ---------------------------------------------------------------------------
+  app.get('/feed.xml', async (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      const site = await getPublicSiteSettings();
+      res.type('application/rss+xml').send(await rssFeed(env.SITE_URL.replace(/\/+$/, ''), site.siteTitle, site.siteTagline));
+    } catch (err) {
+      next(err);
+    }
+  });
+
   app.get('/robots.txt', (_req: Request, res: Response) => {
     const siteUrl = env.SITE_URL.replace(/\/+$/, '');
     res.type('text/plain').send(`User-agent: *\nAllow: /\nSitemap: ${siteUrl}/sitemap.xml\n`);
