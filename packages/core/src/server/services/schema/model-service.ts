@@ -8,6 +8,7 @@
  * migration is needed. All raw SQL takes identifiers from validated names only and values as parameters.
  */
 
+import { pluginEngine } from '../plugins/plugin-engine.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Pool as MysqlPool, PoolConnection as MysqlConnection } from 'mysql2/promise';
 import type { Pool, PoolClient } from 'pg';
@@ -40,7 +41,8 @@ export interface Sql {
   run(text: string, params?: unknown[]): Promise<void>;
 }
 
-export type ModelAction = 'read' | 'create' | 'update' | 'delete' | 'publish';
+/** `all` exists only for owner-only models: access to every record, not just one's own. */
+export type ModelAction = 'read' | 'create' | 'update' | 'delete' | 'publish' | 'all';
 export const MODEL_ACTIONS: ModelAction[] = ['read', 'create', 'update', 'delete', 'publish'];
 export const modelPermission = (slug: string, action: ModelAction) => `model:${slug}:${action}`;
 /** Roles that get a new model's permission by default. */
@@ -50,9 +52,11 @@ const DEFAULT_ROLES: Record<ModelAction, string[]> = {
   update: ['super-admin', 'admin'],
   delete: ['super-admin', 'admin'],
   publish: ['super-admin', 'admin', 'editor'],
+  all: ['super-admin', 'admin'],
 };
 
 export interface ModelActor {
+  id?: string;
   roleId: string;
   permissions: string[];
 }
@@ -66,6 +70,17 @@ export function canAccessModel(model: ModelDefinition, actor: ModelActor | null 
 /** Readers without update permission see only published records of a publishable model. */
 export function publishedOnlyFor(model: ModelDefinition, actor: ModelActor | null | undefined): boolean {
   return Boolean(model.publishable) && !canAccessModel(model, actor, 'update');
+}
+
+/**
+ * Whose records `actor` is limited to: undefined = no limit, '' = nobody's. Callers acting for a person
+ * pass `actor` (null when signed out); code acting for the site itself leaves it out.
+ */
+export function ownerScope(model: ModelDefinition, opts: { actor?: ModelActor | null }): string | undefined {
+  if (!model.ownerOnly || !('actor' in opts)) return undefined;
+  const actor = opts.actor;
+  if (actor && (actor.roleId === 'super-admin' || actor.permissions.includes(modelPermission(model.slug, 'all')))) return undefined;
+  return actor?.id ?? '';
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -184,6 +199,7 @@ function parseInput(input: unknown): ModelDefinition {
     label: m.label,
     publicRead: m.publicRead,
     ...(m.publishable ? { publishable: true } : {}),
+    ...(m.ownerOnly ? { ownerOnly: true } : {}),
     fields: m.fields.map((f) => {
       const { id, ...rest } = f;
       return { id: id ?? randomUUID(), ...rest };
@@ -314,6 +330,7 @@ async function applyChange(
       }
     }
     await syncPermissions(sql, prev?.slug ?? null, next?.slug ?? null);
+    if (next?.ownerOnly) await addPermission(sql, next.slug, 'all', DEFAULT_ROLES.all);
     await extra?.(sql);
     if (plan.statements.length > 0) {
       const text = plan.statements.join(';\n');
@@ -376,7 +393,9 @@ async function addPermission(sql: Sql, slug: string, action: ModelAction, roles:
 /** Adds, renames or removes the model's permissions (inside the model change's transaction); new ones go to DEFAULT_ROLES. */
 async function syncPermissions(sql: Sql, prevSlug: string | null, nextSlug: string | null): Promise<void> {
   if (prevSlug === nextSlug) return;
-  for (const action of MODEL_ACTIONS) {
+  // "all" is only there for owner-only models (added after this, see applyChange); a rename carries it over.
+  const owned = prevSlug ? (await sql.all('SELECT 1 AS x FROM permissions WHERE id = ?', [modelPermission(prevSlug, 'all')])).length > 0 : false;
+  for (const action of owned ? [...MODEL_ACTIONS, 'all' as const] : MODEL_ACTIONS) {
     if (nextSlug) {
       if (prevSlug) {
         await addPermission(sql, nextSlug, action, []);
@@ -616,6 +635,7 @@ async function loadRecords(conn: DatabaseConnection, model: ModelDefinition, row
   const records = rows.map((row) => {
     const rec: Row = { id: row.id, created_at: row.created_at, updated_at: row.updated_at };
     if (model.publishable) rec.status = row.status;
+    if (model.ownerOnly) rec.owner_id = row.owner_id ?? null;
     for (const f of model.fields) if (hasColumn(f)) rec[f.name] = fromDb(f, row[f.name], conn.dialect);
     return rec as ModelRecord;
   });
@@ -681,11 +701,13 @@ export interface ListRecordsQuery {
   sort?: string;
   /** `{ field: value }` (equals) or `{ 'field.op': value }`, op: eq ne gt gte lt lte like. */
   filters?: Record<string, string>;
+  /** Who is asking, for owner-only models (see ownerScope). */
+  actor?: ModelActor | null;
   /** Only `status = 'published'` records (publishable models; see publishedOnlyFor). */
   publishedOnly?: boolean;
 }
 
-const builtinColumns = (model: ModelDefinition) => ['id', 'created_at', 'updated_at', ...(model.publishable ? ['status'] : [])];
+const builtinColumns = (model: ModelDefinition) => ['id', 'created_at', 'updated_at', ...(model.publishable ? ['status'] : []), ...(model.ownerOnly ? ['owner_id'] : [])];
 
 function filterValue(f: ModelField | undefined, raw: string, conn: DatabaseConnection): unknown {
   if (!f) return raw; // id / created_at / updated_at
@@ -735,6 +757,12 @@ export async function listRecords(conn: DatabaseConnection, slug: string, q: Lis
     }
   }
 
+  const scope = ownerScope(model, q);
+  if (scope !== undefined) {
+    where.push(`${quote('owner_id')} = ?`);
+    params.push(scope);
+  }
+
   if (q.publishedOnly && model.publishable) {
     where.push(`${quote('status')} = ?`);
     params.push('published');
@@ -777,7 +805,7 @@ export async function getRecord(
   conn: DatabaseConnection,
   slug: string,
   idOrSlug: string,
-  opts: { withRelated?: boolean; publishedOnly?: boolean } = {}
+  opts: { withRelated?: boolean; publishedOnly?: boolean; actor?: ModelActor | null } = {}
 ): Promise<ModelRecord | null> {
   const model = await requireModel(conn, slug);
   const { quote } = dialectDdl(conn.dialect);
@@ -787,26 +815,32 @@ export async function getRecord(
   const slugField = model.fields.find((f) => f.type === 'slug');
   if (rows.length === 0 && slugField) rows = await sql.all(`SELECT * FROM ${table} WHERE ${quote(slugField.name)} = ? LIMIT 1`, [idOrSlug]);
   if (rows.length === 0 || (opts.publishedOnly && model.publishable && rows[0]!.status !== 'published')) return null;
+  const scope = ownerScope(model, opts);
+  if (scope !== undefined && rows[0]!.owner_id !== scope) return null;
   const [record] = await loadRecords(conn, model, rows);
-  if (opts.withRelated) record!._related = await hasMany(conn, model.slug, record!.id);
+  if (opts.withRelated) record!._related = await hasMany(conn, model.slug, record!.id, opts);
   return record!;
 }
 
 /** hasMany: ids of records in other models whose belongsTo field points at this record. */
-async function hasMany(conn: DatabaseConnection, slug: string, id: string): Promise<Record<string, Record<string, string[]>>> {
+async function hasMany(conn: DatabaseConnection, slug: string, id: string, opts: { actor?: ModelActor | null }): Promise<Record<string, Record<string, string[]>>> {
   const { quote } = dialectDdl(conn.dialect);
   const out: Record<string, Record<string, string[]>> = {};
   for (const m of await listModels(conn)) {
     for (const f of m.fields) {
       if (f.type !== 'belongsTo' || f.target !== slug) continue;
-      const rows = await sqlFor(conn).all(`SELECT id FROM ${quote(tableName(m.slug))} WHERE ${quote(f.name)} = ? ORDER BY id`, [id]);
+      const scope = ownerScope(m, opts);
+      const rows = await sqlFor(conn).all(
+        `SELECT id FROM ${quote(tableName(m.slug))} WHERE ${quote(f.name)} = ?${scope === undefined ? '' : ` AND ${quote('owner_id')} = ?`} ORDER BY id`,
+        scope === undefined ? [id] : [id, scope]
+      );
       (out[m.slug] ??= {})[f.name] = rows.map((r) => String(r.id));
     }
   }
   return out;
 }
 
-async function validateRecord(conn: DatabaseConnection, model: ModelDefinition, input: unknown, partial: boolean, selfId?: string): Promise<Row> {
+async function validateRecord(conn: DatabaseConnection, model: ModelDefinition, input: unknown, partial: boolean, who: { actor?: ModelActor | null }, selfId?: string): Promise<Row> {
   const computed = model.fields.filter((f) => f.type === 'computed' && input && typeof input === 'object' && Object.hasOwn(input, f.name));
   if (computed.length > 0) {
     throw new SchemaError(
@@ -835,7 +869,13 @@ async function validateRecord(conn: DatabaseConnection, model: ModelDefinition, 
     if (f.type === 'belongsTo' || f.type === 'manyToMany') {
       const ids = f.type === 'belongsTo' ? [v as string] : (v as string[]);
       if (ids.length === 0) continue;
-      const found = await sql.all(`SELECT id FROM ${quote(tableName(f.target!))} WHERE id IN (${ids.map(() => '?').join(', ')})`, ids);
+      // Someone limited to their own records cannot point at another person's.
+      const target = await getModel(conn, f.target!);
+      const scope = target ? ownerScope(target, who) : undefined;
+      const found = await sql.all(
+        `SELECT id FROM ${quote(tableName(f.target!))} WHERE id IN (${ids.map(() => '?').join(', ')})${scope === undefined ? '' : ` AND ${quote('owner_id')} = ?`}`,
+        scope === undefined ? ids : [...ids, scope]
+      );
       if (found.length !== ids.length) issues.push({ path: f.name, message: `Unknown ${f.target} record.` });
     }
     if (f.unique) {
@@ -871,6 +911,12 @@ function uniqueConflict(err: unknown): never {
 }
 
 export interface RecordWriteOptions {
+  /** Who is writing, for owner-only models (see ownerScope). */
+  actor?: ModelActor | null;
+  /** The owner of a new owner-only record, when it is not the actor. */
+  owner?: string | null;
+  /** No `record_*` event: the write comes from inside a handler of one, which must not set itself off. */
+  silent?: boolean;
   /** The caller has `model:<slug>:publish`: may set a publishable record's status to or from published. */
   canPublish?: boolean;
 }
@@ -880,16 +926,22 @@ function refuseUnpublishable(model: ModelDefinition, from: unknown, to: unknown,
   throw new SchemaError('AUTH_FORBIDDEN', `Publishing or unpublishing needs the ${modelPermission(model.slug, 'publish')} permission.`, 403);
 }
 
+/** Tells plugins and webhooks a record changed: ids only, never its contents. */
+function announce(action: 'record_created' | 'record_updated' | 'record_deleted', model: string, id: string, ownerId: unknown, silent?: boolean): void {
+  if (!silent) void pluginEngine.hooks.emit(action, { model, id, ownerId: ownerId ? String(ownerId) : null });
+}
+
 export async function createRecord(conn: DatabaseConnection, slug: string, input: unknown, opts: RecordWriteOptions = {}): Promise<ModelRecord> {
   const model = await requireModel(conn, slug);
-  const data = await validateRecord(conn, model, input, false);
+  const data = await validateRecord(conn, model, input, false, opts);
   if (model.publishable) refuseUnpublishable(model, 'draft', data.status, opts);
   const { quote } = dialectDdl(conn.dialect);
   const id = randomUUID();
   const now = new Date().toISOString();
   const scalar = model.fields.filter((f) => hasColumn(f) && data[f.name] !== undefined);
   const status = model.publishable && data.status !== undefined ? ['status'] : [];
-  const cols = ['id', 'created_at', 'updated_at', ...status, ...scalar.map((f) => f.name)];
+  const owner = model.ownerOnly ? ['owner_id'] : [];
+  const cols = ['id', 'created_at', 'updated_at', ...status, ...owner, ...scalar.map((f) => f.name)];
   await inTransaction(conn, async (sql) => {
     await sql
       .run(`INSERT INTO ${quote(tableName(model.slug))} (${cols.map(quote).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, [
@@ -897,20 +949,24 @@ export async function createRecord(conn: DatabaseConnection, slug: string, input
         now,
         now,
         ...status.map(() => data.status),
+        ...owner.map(() => opts.owner ?? opts.actor?.id ?? null),
         ...scalar.map((f) => toDb(f, data[f.name], conn)),
       ])
       .catch(uniqueConflict);
     await writeLinks(sql, conn, model, id, data);
   });
-  return (await getRecord(conn, model.slug, id))!;
+  const created = (await getRecord(conn, model.slug, id))!;
+  announce('record_created', model.slug, id, created.owner_id, opts.silent);
+  return created;
 }
 
 export async function updateRecord(conn: DatabaseConnection, slug: string, id: string, input: unknown, opts: RecordWriteOptions = {}): Promise<ModelRecord | null> {
   const model = await requireModel(conn, slug);
   const { quote } = dialectDdl(conn.dialect);
   const [exists] = await sqlFor(conn).all(`SELECT * FROM ${quote(tableName(model.slug))} WHERE id = ?`, [id]);
-  if (!exists) return null;
-  const data = await validateRecord(conn, model, input, true, id);
+  const scope = ownerScope(model, opts);
+  if (!exists || (scope !== undefined && exists.owner_id !== scope)) return null;
+  const data = await validateRecord(conn, model, input, true, opts, id);
   if (model.publishable) refuseUnpublishable(model, exists.status, data.status, opts);
   const scalar = model.fields.filter((f) => hasColumn(f) && data[f.name] !== undefined);
   const status = model.publishable && data.status !== undefined ? ['status'] : [];
@@ -923,16 +979,19 @@ export async function updateRecord(conn: DatabaseConnection, slug: string, id: s
       .catch(uniqueConflict);
     await writeLinks(sql, conn, model, id, data);
   });
+  announce('record_updated', model.slug, id, exists.owner_id, opts.silent);
   return getRecord(conn, model.slug, id);
 }
 
-export async function deleteRecord(conn: DatabaseConnection, slug: string, id: string): Promise<boolean> {
+export async function deleteRecord(conn: DatabaseConnection, slug: string, id: string, opts: { actor?: ModelActor | null; silent?: boolean } = {}): Promise<boolean> {
   const model = await requireModel(conn, slug);
   const { quote } = dialectDdl(conn.dialect);
   const sql = sqlFor(conn);
-  const [exists] = await sql.all(`SELECT id FROM ${quote(tableName(model.slug))} WHERE id = ?`, [id]);
-  if (!exists) return false;
+  const [exists] = await sql.all(`SELECT * FROM ${quote(tableName(model.slug))} WHERE id = ?`, [id]);
+  const scope = ownerScope(model, opts);
+  if (!exists || (scope !== undefined && exists.owner_id !== scope)) return false;
   await sql.run(`DELETE FROM ${quote(tableName(model.slug))} WHERE id = ?`, [id]);
+  announce('record_deleted', model.slug, id, exists.owner_id, opts.silent);
   return true;
 }
 
@@ -964,6 +1023,7 @@ export function modelTypesSource(models: ModelDefinition[]): string {
     lines.push(`/** ${m.label.replace(/\*\//g, '* /')} (REST: /api/v1/models/${m.slug}) */`, `export interface ${pascal(m.slug)} {`);
     lines.push('  id: string;', '  created_at: string;', '  updated_at: string;');
     if (m.publishable) lines.push("  status: 'draft' | 'published';");
+    if (m.ownerOnly) lines.push('  owner_id: string | null;');
     const computed = computedTypes(m);
     for (const f of m.fields) {
       const type = tsType(f, computed);

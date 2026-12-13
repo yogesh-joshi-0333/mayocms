@@ -176,7 +176,7 @@ export async function writeRuntimeTables(
     const rows = await source.rows(tableName(m.slug));
     rowsBySlug.set(m.slug, rows);
     const scalar = bare(m).fields.filter(hasColumn);
-    const status = m.publishable ? ['status'] : [];
+    const status = [...(m.publishable ? ['status'] : []), ...(m.ownerOnly ? ['owner_id'] : [])];
     const cols = ['id', 'created_at', 'updated_at', ...status, ...scalar.map((f) => f.name)];
     for (const row of rows) {
       const values = [

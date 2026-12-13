@@ -254,7 +254,7 @@ export async function getModelRecords(model: string, opts: GetModelRecordsQuery 
   const user = await viewerUser(opts.viewer);
   if (!def || !canAccessModel(def, user, 'read')) return [];
   const { viewer: _viewer, ...query } = opts;
-  return (await listRecords(connection, def.slug, { ...query, publishedOnly: publishedOnlyFor(def, user) })).items;
+  return (await listRecords(connection, def.slug, { ...query, publishedOnly: publishedOnlyFor(def, user), actor: user ?? null })).items;
 }
 
 /** One record by id or by its slug field; null when missing or not readable by the viewer. */
@@ -263,7 +263,7 @@ export async function getModelRecord(model: string, idOrSlug: string, viewer?: T
   const def = await getModel(connection, model);
   const user = await viewerUser(viewer);
   if (!def || !canAccessModel(def, user, 'read')) return null;
-  return getRecord(connection, def.slug, idOrSlug, { withRelated: true, publishedOnly: publishedOnlyFor(def, user) });
+  return getRecord(connection, def.slug, idOrSlug, { withRelated: true, publishedOnly: publishedOnlyFor(def, user), actor: user ?? null });
 }
 
 export type ThemeTerm = PublicTermDTO;

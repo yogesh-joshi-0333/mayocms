@@ -54,6 +54,8 @@ export interface ModelDefinition {
   publicRead: boolean;
   /** Records have a built-in `status` column (draft | published); public reads see published ones only. */
   publishable?: boolean;
+  /** Records have a built-in `owner_id`: people see and change only their own, unless they hold `model:<slug>:all`. */
+  ownerOnly?: boolean;
   fields: ModelField[];
   /** Set for models defined in the site's `models/` folder (code-owned, read-only in the admin): the file's path relative to the site folder. */
   file?: string;
@@ -134,10 +136,17 @@ export const ModelInputSchema = z
     label: z.string().trim().min(1).max(80),
     publicRead: z.boolean().default(false),
     publishable: z.boolean().optional(),
+    ownerOnly: z.boolean().optional(),
     fields: z.array(FieldInputSchema).max(100),
   })
   .strict()
   .superRefine((m, ctx) => {
+    if (m.ownerOnly && m.publicRead) {
+      ctx.addIssue({ code: 'custom', message: 'Owner-only records cannot also be readable by everyone.', path: ['publicRead'] });
+    }
+    if (m.ownerOnly && m.fields.some((f) => f.name === 'owner_id')) {
+      ctx.addIssue({ code: 'custom', message: 'Owner-only models have a built-in "owner_id" field; rename yours.', path: ['fields'] });
+    }
     if (m.publishable && m.fields.some((f) => f.name === 'status')) {
       ctx.addIssue({ code: 'custom', message: 'Publishable models have a built-in "status" field; rename your "status" field.', path: ['fields'] });
     }
@@ -243,6 +252,14 @@ function statusColumn(dialect: DatabaseDialect): string {
   return `${d.quote('status')} ${d.types.key} NOT NULL DEFAULT 'draft'`;
 }
 
+/** The built-in owner column of owner-only models, and its index. */
+const ownerColumn = (dialect: DatabaseDialect) => `${dialectDdl(dialect).quote('owner_id')} ${dialectDdl(dialect).types.key}`;
+const ownerIndex = (slug: string) => `${tableName(slug)}__owner`;
+const createOwnerIndex = (slug: string, dialect: DatabaseDialect) => {
+  const { quote } = dialectDdl(dialect);
+  return `CREATE INDEX ${quote(ownerIndex(slug))} ON ${quote(tableName(slug))} (${quote('owner_id')})`;
+};
+
 /** Column type of a field: indexed ones (relations, unique) need a key type on MySQL. */
 function columnType(field: ModelField, dialect: DatabaseDialect): string {
   const { types } = dialectDdl(dialect);
@@ -334,6 +351,7 @@ export function planModelChange(prev: ModelDefinition | null, next: ModelDefinit
         `${d.quote('created_at')} ${d.types.text} NOT NULL`,
         `${d.quote('updated_at')} ${d.types.text} NOT NULL`,
         ...(next.publishable ? [statusColumn(dialect)] : []),
+        ...(next.ownerOnly ? [ownerColumn(dialect)] : []),
         ...scalar.map((f) => columnDef(f, dialect)),
         ...(dialect === 'mysql' ? scalar.filter((f) => f.type === 'belongsTo').map((f) => mysqlForeignKey(next.slug, f)) : []),
       ].join(', ')})${d.tableOptions}`
@@ -342,6 +360,7 @@ export function planModelChange(prev: ModelDefinition | null, next: ModelDefinit
       if (f.type === 'manyToMany') statements.push(createJoinTable(next.slug, f, dialect));
       if (f.unique) statements.push(createUnique(next.slug, f.name, dialect));
     }
+    if (next.ownerOnly) statements.push(createOwnerIndex(next.slug, dialect));
     return { statements, destructive };
   }
 
@@ -376,6 +395,8 @@ export function planModelChange(prev: ModelDefinition | null, next: ModelDefinit
     if (f.unique && (!n || !n.unique || n.name !== f.name || renamedModel)) statements.push(dropUnique(prev.slug, f.name, dialect));
   }
 
+  if (prev.ownerOnly && (!next.ownerOnly || renamedModel)) statements.push(d.dropIndex(tableName(prev.slug), ownerIndex(prev.slug)));
+
   // 2. Model rename (main table and its join tables).
   if (renamedModel) {
     statements.push(...d.renameTable(tableName(prev.slug), tableName(next.slug)));
@@ -393,6 +414,10 @@ export function planModelChange(prev: ModelDefinition | null, next: ModelDefinit
   const table = d.quote(tableName(next.slug));
 
   // 3. Removed fields. Impact entries name the tables as they are before the change (counted first).
+  if (prev.ownerOnly && !next.ownerOnly) {
+    statements.push(`ALTER TABLE ${table} DROP COLUMN ${d.quote('owner_id')}`);
+    destructive.push({ kind: 'removeField', description: 'Forget who owns each record (not owner-only any more)', table: tableName(prev.slug), column: 'owner_id' });
+  }
   if (prev.publishable && !next.publishable) {
     statements.push(`ALTER TABLE ${table} DROP COLUMN ${d.quote('status')}`);
     destructive.push({ kind: 'removeField', description: 'Remove the draft/published status (not publishable any more)', table: tableName(prev.slug), column: 'status' });
@@ -428,6 +453,9 @@ export function planModelChange(prev: ModelDefinition | null, next: ModelDefinit
   }
 
   // 5. Added fields. Records that existed before a model became publishable stay visible (published).
+  // Records that existed before a model became owner-only have no owner: only `:all` holders see them.
+  if (next.ownerOnly && !prev.ownerOnly) statements.push(`ALTER TABLE ${table} ADD COLUMN ${ownerColumn(dialect)}`);
+  if (next.ownerOnly && (!prev.ownerOnly || renamedModel)) statements.push(createOwnerIndex(next.slug, dialect));
   if (next.publishable && !prev.publishable) {
     statements.push(`ALTER TABLE ${table} ADD COLUMN ${statusColumn(dialect)}`, `UPDATE ${table} SET ${d.quote('status')} = 'published'`);
   }

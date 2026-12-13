@@ -142,6 +142,7 @@ ctx.hooks.on('mayo-shop/order_paid', fn);                 // listen to ANOTHER p
 | `rest_api_init` | `{ namespaces: ['mayo/v1', 'wp/v2'] }` |
 | `save_post` | `{ postId, postTypeSlug, title, status, isNew }` |
 | `transition_post_status` | `{ postId, postTypeSlug, oldStatus, newStatus }` |
+| `record_created`, `record_updated`, `record_deleted` | `{ model, id, ownerId }` (ids only, every model) |
 | `deleted_post` | `{ postId, postTypeSlug }` |
 | `user_register` | `{ userId, username, email, roleId }` |
 | `wp_login` | `{ userId, username, ipAddress }` |

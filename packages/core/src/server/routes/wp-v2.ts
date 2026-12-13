@@ -1148,6 +1148,7 @@ export function wpJsonRouter(): Router {
         search: typeof req.query.search === 'string' ? req.query.search : undefined,
         sort: req.query.order === 'asc' ? 'created_at' : '-created_at',
         publishedOnly: publishedOnlyFor(model, req.userSession?.user),
+        actor: req.userSession?.user ?? null,
       });
       res.setHeader('X-WP-Total', String(result.total));
       res.setHeader('X-WP-TotalPages', String(Math.ceil(result.total / perPage)));
@@ -1161,7 +1162,7 @@ export function wpJsonRouter(): Router {
     optionalAuth(),
     anonLimit,
     modelRoute(async (req, res, model) => {
-      const record = await getRecord(getDatabase(), model.slug, String(req.params.id), { publishedOnly: publishedOnlyFor(model, req.userSession?.user) });
+      const record = await getRecord(getDatabase(), model.slug, String(req.params.id), { publishedOnly: publishedOnlyFor(model, req.userSession?.user), actor: req.userSession?.user ?? null });
       if (!record) {
         wpError(res, 404, 'rest_post_invalid_id', 'Invalid record ID.');
         return;

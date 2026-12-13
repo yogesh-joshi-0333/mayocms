@@ -546,6 +546,8 @@ export async function activatePluginRuntime(
         grantedPermissions,
         locale: await getLocaleConfig(db).then((c) => c.defaultLocale).catch(() => 'en'),
         apiHandler: async (method, args, caller, hook) => {
+          // A write made inside a record_* handler does not announce itself again.
+          const silent = Boolean(hook?.startsWith('record_'));
           const slug = plugin.manifest.slug;
           if (method === 'posts.list') {
             if (!grantedSet.has('posts:read:all')) requirePerm('posts:read');
@@ -622,11 +624,11 @@ export async function activatePluginRuntime(
                 : '';
               throw new Error(`${err instanceof Error ? err.message : String(err)}${issues ? ` ${issues}` : ''}`);
             };
-            if (method === 'models.create') return createRecord(conn, model, args.data, { canPublish: true }).catch(explain);
+            if (method === 'models.create') return createRecord(conn, model, args.data, { canPublish: true, owner: caller?.userId ?? null, silent }).catch(explain);
             if (!id) throw new Error('A record id is required.');
             if (method === 'models.get') return getRecord(conn, model, id);
-            if (method === 'models.update') return updateRecord(conn, model, id, args.data, { canPublish: true }).catch(explain);
-            if (method === 'models.delete') return deleteRecord(conn, model, id);
+            if (method === 'models.update') return updateRecord(conn, model, id, args.data, { canPublish: true, silent }).catch(explain);
+            if (method === 'models.delete') return deleteRecord(conn, model, id, { silent });
             throw new Error(`Unknown method ${method}`);
           }
           if (method === 'mail.send') {
