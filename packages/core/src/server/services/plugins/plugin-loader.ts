@@ -455,6 +455,11 @@ export function getPluginProcessPid(slug: string): number | undefined {
   return activePluginWorkers.get(slug)?.getPid();
 }
 
+/** Ends every running plugin (server shutdown). Their database state is left as it is. */
+export async function stopAllPluginRuntimes(): Promise<void> {
+  await Promise.allSettled([...activePluginWorkers.keys()].map((slug) => deactivatePluginRuntime(slug)));
+}
+
 export async function deactivatePluginRuntime(
   slug: string,
   unmountApiPrefix?: (prefix: string) => void
