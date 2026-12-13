@@ -843,7 +843,7 @@ export async function handleCustomThemeRequest(
 
   // Nothing of the site's own here: a plugin public page may answer, inside this theme's template.
   if (notFound) {
-    const page = await resolvePluginPage(new URL(req.originalUrl, 'http://localhost'), await pluginPageUser({ cookie: req.headers.cookie }));
+    const page = await resolvePluginPage(new URL(req.originalUrl, 'http://localhost'), await pluginPageUser({ cookie: req.headers.cookie }), req.headers.cookie);
     if (page?.kind === 'redirect') {
       res.setHeader('Cache-Control', 'private, no-store');
       res.redirect(302, page.location);

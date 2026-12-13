@@ -53,6 +53,7 @@ export type MayoPermission =
   | 'site:render'
   | 'shortcodes'
   | 'site:pages'
+  | 'site:session'
   | 'schedules'
   | 'mail:send'
   | 'admin:notices'
@@ -68,10 +69,17 @@ export interface MayoPageContext {
   query: Record<string, string>;
   /** The signed-in visitor, or null. */
   user: MayoRouteUser | null;
+  /** A stable id for this browser (permission `site:session`), else null. Not proof of who it is. */
+  visitor: string | null;
 }
 
 /** `{ title, html, status? }` (status 404 shows a not-found page) or `{ redirect: '/same-site/path' }`. */
-export type MayoPageResult = { title: string; html: string; status?: 200 | 404 } | { redirect: string };
+/** `sections` are shown after `html`: each an image from the site's own uploads and/or more HTML. */
+export interface MayoPageSection {
+  image?: { src: string; alt?: string };
+  html?: string;
+}
+export type MayoPageResult = { title: string; html: string; sections?: MayoPageSection[]; status?: 200 | 404 } | { redirect: string };
 
 export interface MayoCheckoutInput {
   /** Your own id (cart, course, plan); returned in payment hooks. */
@@ -245,6 +253,8 @@ export interface MayoRouteRequest {
   body: unknown;
   /** The signed-in user (no secrets), or null for a visitor. */
   user: MayoRouteUser | null;
+  /** A stable id for this browser (permission `site:session`), else null. */
+  visitor: string | null;
 }
 
 /** Safe copy of the signed-in user handed to plugin routes. */

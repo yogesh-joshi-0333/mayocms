@@ -16,6 +16,7 @@ import { sanitizePluginHtml, stripAllTags } from '../content/html-sanitizer.js';
 import type { PublicPostDTO } from '../content/public-content-service.js';
 import { pluginEngine } from './plugin-engine.js';
 import { parsePluginForms } from './plugin-forms.js';
+import { visitorIdFor } from './plugin-visitor.js';
 
 export const PAGE_PATH = /^\/[a-z0-9][a-z0-9-]{0,63}(?:\/(?:[a-z0-9][a-z0-9-]{0,63}|:[a-z][a-z0-9_]{0,31})){0,4}$/;
 const THEME_PATHS = ['/search', '/category', '/tag', '/login', '/logout', '/register', '/feed', '/rss', '/__preview', '/post', '/page'];
@@ -92,7 +93,7 @@ export type PluginPageResult =
  * Runs the plugin page for this path, if any. Returns null when no plugin page matches (callers then
  * show their own 404). The plugin returns `{ title, html, status? }` or `{ redirect: '/path' }`.
  */
-export async function resolvePluginPage(url: URL, user: PluginPageViewer | null): Promise<PluginPageResult | null> {
+export async function resolvePluginPage(url: URL, user: PluginPageViewer | null, cookieHeader?: string): Promise<PluginPageResult | null> {
   const pathname = url.pathname.replace(/\/+$/, '') || '/';
   const found = pages.size ? match(pathname) : null;
   if (!found) return null;
@@ -100,11 +101,11 @@ export async function resolvePluginPage(url: URL, user: PluginPageViewer | null)
   for (const [k, v] of url.searchParams) if (Object.keys(query).length < 30) query[k.slice(0, 64)] = v.slice(0, 500);
   let out: unknown;
   try {
-    out = await pluginEngine.filters.apply(pageFilterName(found.entry.path), null, { path: pathname, params: found.params, query, user });
+    out = await pluginEngine.filters.apply(pageFilterName(found.entry.path), null, { path: pathname, params: found.params, query, user, visitor: visitorIdFor(found.entry.plugin, cookieHeader) });
   } catch {
     out = null;
   }
-  const o = (out && typeof out === 'object' ? out : {}) as { title?: unknown; html?: unknown; status?: unknown; redirect?: unknown; forms?: unknown };
+  const o = (out && typeof out === 'object' ? out : {}) as { title?: unknown; html?: unknown; status?: unknown; redirect?: unknown; forms?: unknown; sections?: unknown };
   if (typeof o.redirect === 'string' && /^\/(?!\/)[^\s\\]*$/.test(o.redirect)) return { kind: 'redirect', location: o.redirect };
   const failed = typeof o.html !== 'string';
   const status = o.status === 404 || failed ? 404 : 200;
@@ -119,6 +120,7 @@ export async function resolvePluginPage(url: URL, user: PluginPageViewer | null)
     // Forms are blocks of their own: rendered by Mayo from the description, never from plugin HTML.
     contentBlocks: [
       { type: 'rawHtml', attrs: { html } },
+      ...(failed ? [] : sectionBlocks(o.sections)),
       ...(failed ? [] : parsePluginForms(o.forms).map((form) => ({ type: 'pluginForm', attrs: { plugin: found.entry.plugin, form } }))),
     ],
     authorName: '',
@@ -131,6 +133,24 @@ export async function resolvePluginPage(url: URL, user: PluginPageViewer | null)
     customFields: {},
   };
   return { kind: 'page', status, post };
+}
+
+/** Pictures from the site's own uploads (never another address) and sanitised HTML, in the plugin's order. */
+function sectionBlocks(value: unknown): Array<Record<string, unknown>> {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 60).flatMap((section) => {
+    const { image, html } = (section ?? {}) as { image?: { src?: unknown; alt?: unknown }; html?: unknown };
+    const src = typeof image?.src === 'string' && /^\/uploads\/[A-Za-z0-9_\-./]{1,300}$/.test(image.src) && !image.src.includes('..') ? image.src : null;
+    return [
+      ...(src ? [{ type: 'image', attrs: { src, alt: stripAllTags(typeof image?.alt === 'string' ? image.alt : '').slice(0, 200) } }] : []),
+      ...(typeof html === 'string' ? [{ type: 'rawHtml', attrs: { html: sanitizePluginHtml(html) } }] : []),
+    ];
+  });
+}
+
+/** The plugin that answers this path, if any. */
+export function pluginPageOwner(pathname: string): string | null {
+  return pages.size ? (match(pathname.replace(/\/+$/, '') || '/')?.entry.plugin ?? null) : null;
 }
 
 /** True for the virtual posts built above (callers mark the response as not cacheable). */

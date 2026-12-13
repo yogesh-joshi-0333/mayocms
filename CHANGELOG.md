@@ -1,8 +1,14 @@
 # Changelog
 
-All notable changes to Mayo are documented here. Versions follow [semver](https://semver.org); while Mayo is 0.x, minor versions may contain breaking changes (listed under **Breaking**). Add your change under `## [Unreleased]` in the same PR; `npm run release -- <version>` dates it.
+All notable changes to Mayo are documented here. Versions follow [semver](https://semver.org); while Mayo is 0.x, minor versions may contain breaking changes (listed under **Breaking**). Add your change under `## [Unreleased]
+
+### Added
+- WordPress import: preview without changing anything, redirects from old addresses, and a count of what was not imported` in the same PR; `npm run release -- <version>` dates it.
 
 ## [Unreleased]
+
+### Added
+- Plugin permission `site:session` (a per-plugin visitor id, for carts) and `sections` with pictures on plugin pages
 
 ### Added
 - **Razorpay** as a second payment gateway (hosted Payment Links, signed webhooks, refunds); plugins use the same `ctx.payments` API
