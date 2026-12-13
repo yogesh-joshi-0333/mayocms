@@ -124,6 +124,22 @@ export class PluginEngine {
     },
   };
 
+  /**
+   * Runs a plugin's lifecycle export. Unlike a filter, a failure is reported, so that the caller does
+   * not record an upgrade as done when it was not.
+   */
+  async runLifecycle(filterName: string, context: unknown): Promise<string | null> {
+    for (const listener of this.filterListeners.get(filterName) ?? []) {
+      try {
+        await listener.fn(null, context);
+      } catch (err) {
+        this.logger.error({ err, filterName, pluginSlug: listener.pluginSlug }, `Plugin '${listener.pluginSlug}' failed in ${filterName}`);
+        return err instanceof Error ? err.message : String(err);
+      }
+    }
+    return null;
+  }
+
   removeAllForPlugin(pluginSlug: string): void {
     for (const [action, list] of this.actionListeners.entries()) {
       const filtered = list.filter((l) => l.pluginSlug !== pluginSlug);

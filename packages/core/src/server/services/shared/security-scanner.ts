@@ -304,7 +304,7 @@ export async function activatePluginInWorkerSandbox(
             // stuck, so this one keeps waiting its turn.
             const quiet = Date.now() - lastReply;
             const current = pending.get(id);
-            if (current && quiet < ms && Date.now() - sentAt < QUEUE_LIMIT_MS && Date.now() < current.deadline) {
+            if (current && quiet < ms && Date.now() - sentAt < Math.max(QUEUE_LIMIT_MS, own) && Date.now() < current.deadline) {
               current.timer = setTimeout(kill(ms), ms - quiet);
               return;
             }
@@ -313,16 +313,18 @@ export async function activatePluginInWorkerSandbox(
             if (!active.killed) active.kill('SIGKILL');
             rejectRpc(new Error(`Plugin '${pluginSlug}' execution timed out (${ms}ms) and was killed.`));
           };
+          // activate() may have data to upgrade, so it gets longer than a request from a visitor.
+          const own = String(payload.name ?? '').startsWith('lifecycle:') ? 30_000 : 1000;
           // The plugin's own code gets 1 s. While it waits for a slow host call the clock is replaced
           // (see api_call), never beyond the overall deadline.
           const entry: PendingCall = {
             resolve: resolveRpc,
             reject: rejectRpc,
-            timer: setTimeout(kill(1000), 1000),
+            timer: setTimeout(kill(own), own),
             caller,
             hook: payload.type === 'emit_hook' ? String(payload.action) : undefined,
             waiting: 0,
-            budget: 1000,
+            budget: own,
             since: Date.now(),
             deadline: Date.now() + 45_000,
             arm: (ms) => {
