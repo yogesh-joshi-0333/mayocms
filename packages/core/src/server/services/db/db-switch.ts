@@ -21,6 +21,7 @@ import { ensureFtsIndex } from '../content/search-service.js';
 import { ensureRoutesTable } from '../routes/no-code-routes.js';
 import { ensurePaymentTables, PAYMENT_TABLES } from '../payments/tables.js';
 import { dialectDdl, hasColumn, joinTableName, listModels, planModelChange, sqlFor, tableName, type ModelDefinition, type Sql } from '../schema/model-service.js';
+import { BATCH, eachBatch, keyColumns, runtimeKey, snapshot } from './batches.js';
 
 export type SwitchTarget = { client: 'sqlite'; path: string } | { client: ServerDialect; url: string };
 
@@ -73,17 +74,23 @@ export async function switchDatabase(
     if (dest.sqlite) dest.sqlite.exec('DROP TABLE IF EXISTS posts_fts');
 
     const counts: Record<string, number> = {};
-    for (const key of TABLE_KEYS) {
-      const rows = await execAll(src.select().from(srcTables[key]));
-      for (let i = 0; i < rows.length; i += CHUNK) {
-        await execRun(dst.insert(dstTables[key]).values(rows.slice(i, i + CHUNK)));
+    // One snapshot of the source, so a row cannot slip between two batches while the site is being used.
+    await snapshot(source, async (from) => {
+      for (const key of TABLE_KEYS) {
+        const order = keyColumns(srcTables[key]);
+        let read = 0;
+        await eachBatch(
+          (offset) => execAll(from.select().from(srcTables[key]).orderBy(...order).limit(BATCH).offset(offset)),
+          async (rows) => {
+            read += rows.length;
+            for (let i = 0; i < rows.length; i += CHUNK) await execRun(dst.insert(dstTables[key]).values(rows.slice(i, i + CHUNK)));
+          }
+        );
+        const copied = await countRows(dst, dstTables[key]);
+        if (copied !== read) throw new Error(`Copy check failed for ${key}: ${read} rows in the source, ${copied} in the target.`);
+        counts[key] = copied;
       }
-      const copied = await countRows(dst, dstTables[key]);
-      if (copied !== rows.length) {
-        throw new Error(`Copy check failed for ${key}: ${rows.length} rows in the source, ${copied} in the target.`);
-      }
-      counts[key] = copied;
-    }
+    });
     Object.assign(counts, await copyRuntimeTables(source, dest));
     if (dest.sqlite) {
       dest.sqlite.pragma('foreign_keys = ON');
@@ -107,8 +114,14 @@ async function copyRuntimeTables(source: DatabaseConnection, dest: DatabaseConne
   await ensurePaymentTables(dest);
   const srcQuote = dialectDdl(source.dialect).quote;
   const src = sqlFor(source);
+  const joins = new Set(models.flatMap((m) => modelTablesOf(m).slice(0, -1)));
   const rows = async function* (table: string) {
-    yield await src.all(`SELECT * FROM ${srcQuote(table)}`);
+    const order = runtimeKey(table, joins).map(srcQuote).join(', ');
+    for (let offset = 0; ; offset += BATCH) {
+      const batch = await src.all(`SELECT * FROM ${srcQuote(table)} ORDER BY ${order} LIMIT ${BATCH} OFFSET ${offset}`);
+      if (batch.length > 0) yield batch;
+      if (batch.length < BATCH) return;
+    }
   };
   return writeRuntimeTables({ models, rows }, sqlFor(dest), dest.dialect, await listModels(dest));
 }
