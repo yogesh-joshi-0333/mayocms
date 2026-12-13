@@ -1628,3 +1628,7 @@ CI on `main` (run 47550104290) failed: 9 tests in 4 files on every OS and MySQL/
 - **Paid themes moved** to the private repo `mayo-premium`, which also holds the store (plain PHP: Stripe Checkout, signed webhook, key page, licensed download, support CLI). `MAYO_PREMIUM_DIR` points `themes:pack` and the premium e2e test at it. Old versions remain in this repo's history (owner's choice).
 - Terms (owner): one key, one theme, one live site, one year of updates; installed themes keep working; localhost and `.test` do not count.
 - **Not live yet:** needs the Stripe keys and webhook on the host, signed releases, catalog entries with `sha256`/`signature`/`downloadUrl=/store/download.php`, and Buy buttons on the website.
+
+## 2026-12-13 — HTML sanitiser fix (branch `fix/sanitizer`)
+- **Security:** removing a disallowed tag could join the text around it into a new tag, which then reached public pages. `sanitizePluginHtml` now escapes every `<` that is not a tag it wrote itself and drops comments; `stripAllTags` removes the `<` of an unfinished tag. Regression tests with hostile input in `tests/unit/html-sanitizer.test.ts`.
+- **Next:** WordPress API updates lose content; `ctx.posts.create` fails; listing indexes; plugin time limit and upgrade handling; plugin runner isolation.

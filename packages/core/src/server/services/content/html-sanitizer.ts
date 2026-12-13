@@ -60,14 +60,17 @@ function escapeAttr(val: string): string {
  * Strips disallowed tags and attributes from plugin-filtered HTML strings.
  */
 export function sanitizePluginHtml(html: string): string {
-  // Remove dangerous tags and their contents completely
+  // Comments first (an unfinished one runs to the end), then dangerous tags with their contents.
   let cleaned = html
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, '')
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
     .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
     .replace(/<(?:iframe|object|embed|svg|math|form)\b[^>]*>[\s\S]*?<\/(?:iframe|object|embed|svg|math|form)>/gi, '');
 
-  // Filter all remaining tags against the allowlist
-  cleaned = cleaned.replace(/<\/?([a-zA-Z0-9-]+)([^>]*)>/g, (full, rawTag: string, attrs: string) => {
+  // Filter all remaining tags against the allowlist. Every other "<" is escaped in the same pass, so the
+  // only tags in the result are ones written here: removing a tag cannot join its neighbours into another.
+  cleaned = cleaned.replace(/<\/?([a-zA-Z0-9-]+)([^>]*)>|</g, (full, rawTag: string | undefined, attrs: string) => {
+    if (rawTag === undefined) return '&lt;';
     const tag = rawTag.toLowerCase();
     if (!ALLOWED_TAGS.has(tag)) {
       return '';
@@ -136,5 +139,7 @@ export function stripAllTags(raw: string): string {
   return raw
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
     .replace(/<[^>]*>/g, '')
+    // A tag left unfinished, or rebuilt by the removal above, loses its "<" ("1 < 2" keeps it).
+    .replace(/<+(?=[a-zA-Z/!?])/g, '')
     .trim();
 }
