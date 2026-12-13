@@ -39,7 +39,7 @@ import { publicRouteCache } from './services/cache/route-cache.js';
 import { getDatabase } from './db/client.js';
 import { assistantKeyWithoutSecret } from './services/ai/assistant-config.js';
 import { SECRET_KEY_HELP } from './services/ai/secret-box.js';
-import { getPublishedPosts, getPublicSiteSettings } from './services/content/public-content-service.js';
+import { sitemapXml } from './services/content/sitemap.js';
 import { invalidateRedirectCache, isReservedPath, matchAndRecordRedirect } from './services/content/redirect-service.js';
 import { ensureActiveThemeBuild, handleCustomThemeRequest } from './services/themes/theme-service.js';
 import { startThemeLiveReload } from './services/themes/live-reload.js';
@@ -304,19 +304,18 @@ export async function createApp(config: AppConfig): Promise<Express> {
     res.type('text/plain').send(`User-agent: *\nAllow: /\nSitemap: ${siteUrl}/sitemap.xml\n`);
   });
 
-  app.get('/sitemap.xml', async (_req: Request, res: Response) => {
-    const siteUrl = env.SITE_URL.replace(/\/+$/, '');
-    const items = (await getPublishedPosts(undefined, 500)).filter((p) => p.visibility !== 'members');
-    const urls = [
-      `<url><loc>${siteUrl}/</loc></url>`,
-      ...items.map((p) => {
-        const path = p.postTypeSlug === 'page' ? `/${p.slug}` : `/${p.postTypeSlug}/${p.slug}`;
-        return `<url><loc>${siteUrl}${path}</loc><lastmod>${p.updatedAt}</lastmod></url>`;
-      }),
-    ].join('');
-    res
-      .type('application/xml')
-      .send(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>`);
+  app.get(['/sitemap.xml', '/sitemap-:page.xml'], async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const page = req.params.page === undefined ? undefined : Number(req.params.page);
+      const xml = page === undefined || Number.isInteger(page) ? await sitemapXml(env.SITE_URL.replace(/\/+$/, ''), page) : null;
+      if (xml === null) {
+        res.status(404).type('text/plain').send('Not found');
+        return;
+      }
+      res.type('application/xml').send(xml);
+    } catch (err) {
+      next(err);
+    }
   });
 
   // ---------------------------------------------------------------------------

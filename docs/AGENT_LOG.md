@@ -1686,3 +1686,9 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - A real Dodo **test-mode purchase** worked end to end on a local copy (checkout, test card, licence key, download).
 - The private store is uploaded to the website host in **test mode with placeholder releases**; without the two secrets it answers "Not on sale yet". Test webhook registered.
 - **Open:** owner pastes the API key and webhook secret into the server config, then a purchase to prove the webhook. Before going live: Dodo approval, live product ids, real releases, `allow_test` off, live webhook, Buy buttons on `/themes/`.
+
+## 2026-12-13 — Faster search on large sites
+- SQLite search ranks first and checks visibility and builds snippets only for the best 200, falling back to the full query when those do not fill the page. 100,000 posts, common word: 1.2 s → about 0.25 s. A word that is in every post still takes about 1.7 s. Other 100k timings (pages, listings, REST) were all under 0.7 s.
+
+## 2026-12-13 — Sitemap lists every post
+- `/sitemap.xml` stopped at 500 entries and read each post in full. It now lists all public published posts (index and `/sitemap-N.xml` past 50,000), reading only address and date.
