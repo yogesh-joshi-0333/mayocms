@@ -5,6 +5,9 @@
  * filesystem, shell, or process access.
  */
 
+import { redirectTarget } from '../plugins/plugin-forms.js';
+import { escapeHtml } from '../content/tiptap-html.js';
+import { getEnvConfig } from '../../config/env.js';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { optionalAuth } from '../../middleware/auth.js';
 import { claimShortcode, shortcodeFilterName } from '../plugins/shortcodes.js';
@@ -206,6 +209,23 @@ function resolveRunnerPath(): string {
  * Supervises unexpected crashes with backoff (0.5s, 1s, 2s) and auto-deactivates
  * after 3 crashes within 60s.
  */
+/** `res.redirect()` from a plugin route. */
+function sendPluginRedirect(res: Response, url: unknown): void {
+  const target = redirectTarget(url, getEnvConfig().STRIPE_CHECKOUT_HOST);
+  if (!target) throw new Error('A plugin may only redirect to a page of this site or to Stripe checkout.');
+  if (target.kind === 'local') {
+    res.redirect(303, target.url);
+    return;
+  }
+  // The CSP keeps form submissions on this site, so leaving for the checkout is a page that moves on.
+  const href = escapeHtml(target.url);
+  res
+    .status(200)
+    .type('text/html; charset=utf-8')
+    .set('Cache-Control', 'no-store')
+    .send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${href}"><title>Continue to payment</title></head><body><p><a href="${href}">Continue to payment</a></p></body></html>`);
+}
+
 export async function activatePluginInWorkerSandbox(
   entryPath: string,
   pluginSlug: string,
@@ -573,7 +593,11 @@ export async function activatePluginInWorkerSandbox(
                         ? { id: user.id, username: user.username, displayName: user.displayName ?? user.username, roleId: user.roleId, permissions: [...user.permissions] }
                         : null,
                     },
-                  }, { ip: req.ip, userId: user?.id })) as { status?: number; body?: unknown };
+                  }, { ip: req.ip, userId: user?.id })) as { status?: number; body?: unknown; redirect?: unknown };
+                  if (out && 'redirect' in out) {
+                    sendPluginRedirect(res, out.redirect);
+                    return;
+                  }
                   res.status(out?.status ?? 200).json(out?.body ?? null);
                 } catch (err) {
                   res.status(500).json({

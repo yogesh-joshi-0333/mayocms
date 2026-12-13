@@ -395,6 +395,22 @@ module.exports = {
 - **CLI** (`cli:commands`): `mayo plugin:run <slug> <name> [args...]` starts the active plugin in the CLI process, runs the handler with `{ args }` and prints what it returns.
 - **Translations**: put `languages/<locale>.json` (flat `{ "key": "Text with {name}" }`, max 256 KB each) next to the entry file. `ctx.i18n.t(key, vars)` uses the site language, then its base language, then `en`, then the key. `ctx.i18n.locale` is the site language.
 
+### 1.15a Forms and redirects (public pages)
+
+Plugin HTML cannot contain forms, so describe them and Mayo renders them under your page's HTML:
+
+```js
+ctx.site.page('/cart', () => ({
+  title: 'Your cart',
+  html: '<p>1 × Lamp</p>',
+  forms: [{ action: '/buy', submit: 'Buy now', fields: [{ name: 'quantity', label: 'How many', type: 'number', value: 1, required: true }] }],
+}));
+```
+
+`action` is one of your own routes (`/buy` posts to `/api/v1/<slug>/buy`; letters, numbers, `-` and `_` only). Field `type`: `text`, `email`, `number`, `textarea`, `select` (with `options`), `checkbox`, `hidden`. At most 5 forms of 30 fields; an invalid form is left out. The route receives the fields in `req.body` as strings: **check every value**, hidden ones included, since a visitor can change them.
+
+In the route, `res.redirect(url)` sends the visitor on: to a path of this site (`/thanks`) or to Stripe's checkout (the `url` from `ctx.payments.checkout`). Any other address is refused.
+
 ### 1.16 Static assets (`assets` in `plugin.json`)
 
 ```json
@@ -403,7 +419,7 @@ module.exports = {
 
 - Files in the plugin's `assets/` folder are served at `/plugin-assets/<slug>/<path>` **while the plugin is active**: `.css`, images (`.png .jpg .jpeg .gif .webp .avif .svg .ico`) and fonts (`.woff .woff2`), max 5 MB each. Use images and fonts from your stylesheet (`url('/plugin-assets/shop/cart.png')`): the HTML sanitiser removes `<img>` from plugin output.
 - `styles` (max 5, inside `assets/`) are linked in the `<head>` of every public page on every theme type, and listed on the approval screen.
-- **No JavaScript.** Scripts served from the site's own address would run with the powers of any signed-in admin who visits the site, which the sandbox exists to prevent. Plugin HTML cannot contain scripts, forms, inputs or buttons either; for visitor input, add a Form block (the built-in form builder) to a post or page. Responses carry `X-Content-Type-Options: nosniff` and a `sandbox` CSP, so a file opened directly (an SVG with a script, say) cannot run anything. The site CSP is unchanged.
+- **No JavaScript.** Scripts served from the site's own address would run with the powers of any signed-in admin who visits the site, which the sandbox exists to prevent. Plugin HTML cannot contain scripts, forms, inputs or buttons either; describe forms instead (§1.15a). Responses carry `X-Content-Type-Options: nosniff` and a `sandbox` CSP, so a file opened directly (an SVG with a script, say) cannot run anything. The site CSP is unchanged.
 
 ### 1.17 Post types, fields and taxonomies (`content`, permission `content:types`)
 

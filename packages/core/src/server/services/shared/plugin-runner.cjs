@@ -389,6 +389,13 @@ async function handleMessage(msg) {
           statusCode = code;
           return res;
         },
+        // A page of this site, or Stripe's checkout; Mayo refuses anything else.
+        redirect(url) {
+          if (!sent) {
+            sent = true;
+            process.send({ type: 'rpc_res', id: msg.id, result: { redirect: String(url) } });
+          }
+        },
         json(data) {
           if (!sent) {
             sent = true;

@@ -17,7 +17,7 @@ import {
   tableHeaderSummary,
   type TipTapNode,
 } from './tiptap-html';
-import { getFocalPoints, renderDesignBlock, sanitizeHtml } from 'mayocms/theme';
+import { getFocalPoints, renderDesignBlock, renderPluginForm, sanitizeHtml } from 'mayocms/theme';
 
 interface GalleryImage {
   url: string;
@@ -168,6 +168,8 @@ let tableCount = 0;
           return <Fragment set:html={renderDesignBlock(block.attrs)} />;
         }
 
+        case 'pluginForm':
+          return <Fragment set:html={renderPluginForm(block.attrs)} />;
         case 'rawHtml': {
           const safeHtml = sanitizeHtml(String(block.attrs?.html ?? ''));
           return <div class="ap-plugin-html" set:html={safeHtml}></div>;

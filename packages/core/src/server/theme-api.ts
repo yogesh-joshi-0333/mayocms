@@ -1,3 +1,4 @@
+import { renderPluginForm } from './services/plugins/plugin-forms.js';
 import { expandShortcodes } from './services/plugins/shortcodes.js';
 import { resolveArchiveLayout, resolveDesignLayout, resolveDesignPart } from './services/content/design-layout.js';
 import { renderDesignBlock, type DesignBlockAttrs } from './services/content/design-sanitizer.js';
@@ -371,6 +372,8 @@ export async function getFormForBlock(formSlug: string) {
 }
 
 export { sanitizePluginHtml as sanitizeHtml };
+/** The HTML of a `pluginForm` block, for themes that render blocks themselves. */
+export { renderPluginForm };
 /** Cleaned HTML + scoped CSS of a visual-editor `design` block, for themes that render blocks themselves. */
 export { renderDesignBlock };
 
