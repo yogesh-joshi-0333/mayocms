@@ -246,11 +246,11 @@ module.exports = {
   </section>`;
 
 const premium = [
-  ['studio', 'Studio', '$39', 'Agency and portfolio: editorial hero, services, case studies, testimonials and a contact form.'],
-  ['journal', 'Journal', '$29', 'Magazine and blog: featured story, category sections, reading time, author boxes and related stories.'],
-  ['launch', 'Launch', '$39', 'Product and SaaS landing page: features, pricing tables, FAQ, changelog and calls to action.'],
-  ['practice', 'Practice', '$39', 'Professional services: team, FAQ, insights and an appointment section.'],
-  ['bistro', 'Bistro', '$39', 'Restaurant and café: menu with prices, opening hours, reservations, reviews and a journal.'],
+  ['studio', 'Studio', '$5', 'Agency and portfolio: editorial hero, services, case studies, testimonials and a contact form.'],
+  ['journal', 'Journal', '$5', 'Magazine and blog: featured story, category sections, reading time, author boxes and related stories.'],
+  ['launch', 'Launch', '$5', 'Product and SaaS landing page: features, pricing tables, FAQ, changelog and calls to action.'],
+  ['practice', 'Practice', '$5', 'Professional services: team, FAQ, insights and an appointment section.'],
+  ['bistro', 'Bistro', '$5', 'Restaurant and café: menu with prices, opening hours, reservations, reviews and a journal.'],
 ];
 const free = [
   ['MAC', 'Agency landing page with case-study slider, testimonials, FAQ and dark panels. Based on the MIT-licensed MAC template by Hummingbird UI.'],
