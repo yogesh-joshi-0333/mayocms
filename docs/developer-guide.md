@@ -293,3 +293,8 @@ Every write (form posts, `update`, `delete`, POST plugin actions) needs an `Orig
 **Saved as data, live at once.** Definitions are JSON in `mayo_routes` (created on first use, no core migration). Saving rebuilds the router on the next request, no restart. With `MAYO_SHARED_STATE=db` a version counter makes the other servers rebuild within 2 seconds. Saving is refused (400/409) for invalid or reserved paths, `.`/`..` segments, a duplicate of another route (same method and path shape, param names ignored), a path a `routes.ts` route already answers, unknown models, fields, roles or views, and unsafe headers or CORS origins.
 
 Not yet: loops in views (list views are per-record templates); conditions beyond signed-in, role and query parameter.
+
+## One installation per customer
+
+Mayo has no shared-database multi-tenancy: one installation serves one organisation, with its own site folder and database. For SaaS, run one installation per customer (they are one Node.js process each). Inside an installation, roles and owner-only models separate what people can see.
+

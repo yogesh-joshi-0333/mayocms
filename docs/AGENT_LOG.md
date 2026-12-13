@@ -1656,3 +1656,11 @@ CI on `main` (run 47550104290) failed: 9 tests in 4 files on every OS and MySQL/
 - **Archives:** category, tag and type pages show 50 posts per page instead of loading everything.
 - **Versions:** plugins may declare `"mayo": ">=0.1.0"` (enforced); themes only warn, because four published free themes declare `>=1.0.0` and need repackaging.
 - **AI (decided):** in `direct` mode only drafts are written at once; publishing and changes to live content need approval.
+
+## 2026-12-13 — Framework features (branch `feat/framework-round-3`, on top of rounds 1 and 2)
+Owner asked the agent to decide what a framework needs.
+- **AI:** publishing and changes to live content need approval, also in `direct` mode.
+- **Owner-only models** (`ownerOnly`, permission `model:<slug>:all`), enforced in the record functions for REST, wp/v2, theme API, controllers and no-code routes.
+- **Record events** `record_created|updated|deleted` (plugins, webhooks) and `ctx.models.create/update/delete` in controllers.
+- **Plugin forms:** pages return `forms`, Mayo renders them; `res.redirect` to the site or Stripe checkout.
+- **Decided:** one installation per customer; no shared-database multi-tenancy.
