@@ -23,7 +23,6 @@ import { cancelOrderSubscription, createCheckout, getOrder, refundOrder, type Ad
 import { MAX_PLUGIN_MODELS, ownModelSlug, pluginModelInputs } from './plugin-models.js';
 import { getDatabase, schemaFor } from '../../db/client.js';
 import { createRecord, deleteRecord, getRecord, listRecords, updateRecord } from '../schema/model-service.js';
-import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve, sep } from 'node:path';
@@ -65,6 +64,7 @@ export function getRunningPluginPermissions(slug: string): string[] | undefined 
   return runningPermissionsBySlug.get(slug);
 }
 import { pluginEngine, type PluginEngine } from './plugin-engine.js';
+import { createPluginPost } from './plugin-posts.js';
 
 /** Emails a plugin may send per hour (ctx.mail.send). */
 export const MAIL_PER_HOUR = 50;
@@ -537,7 +537,7 @@ export async function activatePluginRuntime(
         pluginDir: plugin.directory,
         grantedPermissions,
         locale: await getLocaleConfig(db).then((c) => c.defaultLocale).catch(() => 'en'),
-        apiHandler: async (method, args, caller) => {
+        apiHandler: async (method, args, caller, hook) => {
           const slug = plugin.manifest.slug;
           if (method === 'posts.list') {
             if (!grantedSet.has('posts:read:all')) requirePerm('posts:read');
@@ -570,23 +570,7 @@ export async function activatePluginRuntime(
           }
           if (method === 'posts.create') {
             requirePerm('posts:write');
-            const title = String(args.title ?? '').trim();
-            if (!title) throw new Error('title is required');
-            const id = randomUUID();
-            const nowIso = new Date().toISOString();
-            await execRun(db.insert(posts)
-              .values({
-                id,
-                postTypeSlug: 'post',
-                title,
-                slug: title.toLowerCase().replace(/[^a-z0-9]+/g, '-') || `p-${Date.now()}`,
-                contentBlocks: '[]',
-                authorId: 'system',
-                status: 'draft',
-                createdAt: nowIso,
-                updatedAt: nowIso,
-              }));
-            return { id, title, status: 'draft' };
+            return createPluginPost(db, String(args.title ?? ''), caller?.userId, hook);
           }
           if (method === 'options.get' || method === 'options.set') {
             requirePerm('options:own');

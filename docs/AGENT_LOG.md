@@ -1636,3 +1636,6 @@ CI on `main` (run 47550104290) failed: 9 tests in 4 files on every OS and MySQL/
 ## 2026-12-13 — WordPress API no longer loses content (branch `fix/wp-api-writes`)
 - `content.raw` is HTML (was block JSON); unchanged content keeps the stored blocks; Mayo-only blocks travel as `<!-- mayo:block N -->`; HTML and Gutenberg are read into headings, lists, links, images, tables (`services/content/wp-content.ts`).
 - Updates: `POST /:id` works; excerpt, slug, parent, date, categories, tags and featured image are applied; a revision is kept; duplicate slugs get `-2` instead of a 500.
+
+## 2026-12-13 — `ctx.posts.create` works (branch `fix/plugin-content`)
+- It always failed (`author_id` was the non-existent user `system`). Now: real author, free slug, search index, cache and save hooks (skipped inside the plugin's own save hooks, so no loop). Still title-only; no update/delete or post meta yet.

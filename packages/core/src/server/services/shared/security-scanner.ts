@@ -176,7 +176,8 @@ export interface SandboxOptions {
   pluginDir: string;
   grantedPermissions?: string[];
   /** `caller` is the web visitor whose request the plugin was handling when it made the call, if any. */
-  apiHandler?: (method: string, args: Record<string, unknown>, caller?: { ip?: string; userId?: string }) => Promise<unknown>;
+  /** `hook` is the action the plugin was handling when it made the call, if any. */
+  apiHandler?: (method: string, args: Record<string, unknown>, caller?: { ip?: string; userId?: string }, hook?: string) => Promise<unknown>;
   onCrashAutoDeactivate?: (pluginSlug: string, reason: string) => void;
   onFailure?: (pluginSlug: string, kind: 'crash' | 'timeout') => void;
   crashBackoffMs?: readonly number[];
@@ -242,6 +243,7 @@ export async function activatePluginInWorkerSandbox(
     reject: (e: Error) => void;
     timer: ReturnType<typeof setTimeout>;
     caller?: { ip?: string; userId?: string };
+    hook?: string;
     /** Slow host calls (payments, mail, HTTP, hooks) this request is waiting on. */
     waiting: number;
     /** What is left of the plugin's own 1 s, and when the current stretch of it began. */
@@ -305,6 +307,7 @@ export async function activatePluginInWorkerSandbox(
             reject: rejectRpc,
             timer: setTimeout(kill(1000), 1000),
             caller,
+            hook: payload.type === 'emit_hook' ? String(payload.action) : undefined,
             waiting: 0,
             budget: 1000,
             since: Date.now(),
@@ -587,7 +590,7 @@ export async function activatePluginInWorkerSandbox(
               if (!options?.apiHandler) {
                 throw new Error('Core plugin API handler not configured.');
               }
-              return await options.apiHandler(method, args, parent?.caller);
+              return await options.apiHandler(method, args, parent?.caller, parent?.hook);
             })
             .finally(() => {
               // Only what is left of the plugin's own time: many quick calls cannot add up to more.
