@@ -22,6 +22,7 @@ import { startPostScheduler } from './services/content/scheduler.js';
 import { startBackupScheduler } from './services/db/backup-service.js';
 import { startJobWorker } from './services/jobs/job-queue.js';
 import { startSessionCleanup } from './services/auth/auth-service.js';
+import { shutdownServer } from './shutdown.js';
 
 export async function startServer(): Promise<Server> {
   let env: ReturnType<typeof loadEnvConfig>;
@@ -68,11 +69,7 @@ export async function startServer(): Promise<Server> {
     // Graceful shutdown
     const shutdown = (signal: string) => {
       logger.info(`Received ${signal}. Shutting down gracefully...`);
-      stopScheduler();
-      stopBackupScheduler();
-      stopJobWorker();
-      stopSessionCleanup();
-      server.close(() => {
+      void shutdownServer(server, [stopScheduler, stopBackupScheduler, stopJobWorker, stopSessionCleanup]).then(() => {
         logger.info('Server closed. Goodbye.');
         process.exit(0);
       });

@@ -40,6 +40,7 @@ export interface ModelDefinition {
   publicRead: boolean;
   /** Records have a built-in draft/published `status`. */
   publishable?: boolean;
+  ownerOnly?: boolean;
   /** Set for code-owned models from the site's models/ folder (read-only here). */
   file?: string;
   fields: ModelField[];

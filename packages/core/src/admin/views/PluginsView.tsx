@@ -111,8 +111,11 @@ export function PluginsView({ settings }: PluginsViewProps) {
       setError(json.error?.message ?? 'Failed to toggle plugin.');
       return;
     }
+    const done = (await res.json().catch(() => ({}))) as { data?: { warning?: string } };
     setConsentPlugin(null);
     await loadPlugins();
+    // Shown after the reload, which clears the message area.
+    if (done.data?.warning) setError(done.data.warning);
     // Plugins add sidebar menus, models and roles: let the admin shell reload them.
     window.dispatchEvent(new Event('mayo:plugins-changed'));
   };

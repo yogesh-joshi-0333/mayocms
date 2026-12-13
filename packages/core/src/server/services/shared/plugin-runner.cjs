@@ -13,6 +13,22 @@
  * host process to enforce per-host http:fetch:<host> allowlists and SSRF guards.
  */
 
+// The vm sandbox is not a hard boundary: plugin code can reach this process's own `process` through the
+// objects it is handed. So nothing that acts on other processes is left on it. These are set before any
+// plugin code loads, and cannot be restored or deleted afterwards.
+{
+  const os = require('node:os');
+  const deny = () => {
+    throw new Error('Sandbox Security Violation: this is not available to plugins.');
+  };
+  const lock = (target, name) => Object.defineProperty(target, name, { value: deny, writable: false, configurable: false, enumerable: false });
+  // Signals and debuggers (another Mayo, a database, anything of the same user), identity and raw bindings.
+  for (const name of ['kill', '_kill', '_debugProcess', '_debugEnd', 'abort', 'binding', '_linkedBinding', 'dlopen', 'chdir', 'umask', 'setuid', 'seteuid', 'setgid', 'setegid', 'setgroups', 'initgroups']) {
+    lock(process, name);
+  }
+  lock(os, 'setPriority');
+}
+
 const entryPath = process.argv[2];
 // Site language (set by Mayo) for ctx.i18n.
 const siteLocale = /^[a-z]{2,3}(?:-[a-z0-9]{2,8})?$/i.test(process.argv[3] || '') ? process.argv[3] : 'en';
@@ -372,6 +388,13 @@ async function handleMessage(msg) {
         status(code) {
           statusCode = code;
           return res;
+        },
+        // A page of this site, or Stripe's checkout; Mayo refuses anything else.
+        redirect(url) {
+          if (!sent) {
+            sent = true;
+            process.send({ type: 'rpc_res', id: msg.id, result: { redirect: String(url) } });
+          }
         },
         json(data) {
           if (!sent) {

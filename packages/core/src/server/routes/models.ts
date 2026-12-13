@@ -121,6 +121,7 @@ export function modelsRouter(): Router {
         sort: str(req.query.sort),
         filters,
         publishedOnly: publishedOnlyFor(model, req.userSession?.user),
+        actor: req.userSession?.user ?? null,
       });
       res.json({
         success: true,
@@ -140,6 +141,7 @@ export function modelsRouter(): Router {
       if (!model) return;
       const record = await getRecord(getDatabase(), model.slug, String(req.params.id), {
         withRelated: req.query.include === 'related',
+        actor: req.userSession?.user ?? null,
         publishedOnly: publishedOnlyFor(model, req.userSession?.user),
       });
       if (!record) {
@@ -156,7 +158,7 @@ export function modelsRouter(): Router {
       const model = await authorize(req, res, 'create');
       if (!model) return;
       const canPublish = canAccessModel(model, req.userSession?.user, 'publish');
-      res.status(201).json({ success: true, data: await createRecord(getDatabase(), model.slug, req.body, { canPublish }), meta: meta() });
+      res.status(201).json({ success: true, data: await createRecord(getDatabase(), model.slug, req.body, { canPublish, actor: req.userSession?.user ?? null }), meta: meta() });
     })
   );
 
@@ -165,6 +167,7 @@ export function modelsRouter(): Router {
     if (!model) return;
     const record = await updateRecord(getDatabase(), model.slug, String(req.params.id), req.body, {
       canPublish: canAccessModel(model, req.userSession?.user, 'publish'),
+      actor: req.userSession?.user ?? null,
     });
     if (!record) {
       res.status(404).json({ success: false, error: { code: 'RECORD_NOT_FOUND', message: 'Record not found.', httpStatus: 404 }, meta: meta() });
@@ -180,7 +183,7 @@ export function modelsRouter(): Router {
     handle(async (req, res) => {
       const model = await authorize(req, res, 'delete');
       if (!model) return;
-      if (!(await deleteRecord(getDatabase(), model.slug, String(req.params.id)))) {
+      if (!(await deleteRecord(getDatabase(), model.slug, String(req.params.id), { actor: req.userSession?.user ?? null }))) {
         res.status(404).json({ success: false, error: { code: 'RECORD_NOT_FOUND', message: 'Record not found.', httpStatus: 404 }, meta: meta() });
         return;
       }

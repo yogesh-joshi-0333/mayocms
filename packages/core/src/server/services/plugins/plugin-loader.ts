@@ -23,7 +23,6 @@ import { cancelOrderSubscription, createCheckout, getOrder, refundOrder, type Ad
 import { MAX_PLUGIN_MODELS, ownModelSlug, pluginModelInputs } from './plugin-models.js';
 import { getDatabase, schemaFor } from '../../db/client.js';
 import { createRecord, deleteRecord, getRecord, listRecords, updateRecord } from '../schema/model-service.js';
-import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve, sep } from 'node:path';
@@ -65,6 +64,8 @@ export function getRunningPluginPermissions(slug: string): string[] | undefined 
   return runningPermissionsBySlug.get(slug);
 }
 import { pluginEngine, type PluginEngine } from './plugin-engine.js';
+import { incompatibility, isMayoRange } from '../shared/mayo-range.js';
+import { createPluginPost } from './plugin-posts.js';
 
 /** Emails a plugin may send per hour (ctx.mail.send). */
 export const MAIL_PER_HOUR = 50;
@@ -123,6 +124,8 @@ export const PluginManifestSchema = z.object({
   slug: z.string().regex(/^[a-z0-9-]+$/),
   name: z.string().min(1),
   version: z.string().min(1),
+  /** Which Mayo versions this works on, e.g. ">=0.1.0 <2". Checked on install and activation. */
+  mayo: z.string().max(60).refine(isMayoRange, 'mayo must be a version range such as ">=0.1.0".').optional(),
   description: z.string().optional().default(''),
   author: z.string().optional().default('mayo'),
   entry: z.string().optional().default('index.ts'),
@@ -326,6 +329,9 @@ export async function installPluginFromZip(
       );
     }
 
+    const unfit = incompatibility(parsed.data.name, parsed.data.mayo);
+    if (unfit) throw new PluginError('INCOMPATIBLE_MAYO', unfit);
+
     const permCheck = validateManifestPermissions(parsed.data.permissions ?? []);
     if (!permCheck.valid) {
       throw new PluginError(
@@ -449,6 +455,11 @@ export function getPluginProcessPid(slug: string): number | undefined {
   return activePluginWorkers.get(slug)?.getPid();
 }
 
+/** Ends every running plugin (server shutdown). Their database state is left as it is. */
+export async function stopAllPluginRuntimes(): Promise<void> {
+  await Promise.allSettled([...activePluginWorkers.keys()].map((slug) => deactivatePluginRuntime(slug)));
+}
+
 export async function deactivatePluginRuntime(
   slug: string,
   unmountApiPrefix?: (prefix: string) => void
@@ -484,6 +495,8 @@ export async function activatePluginRuntime(
   mountApiRouter: (prefix: string, router: Router) => void,
   grantedPermissions: string[] = plugin.manifest.permissions ?? []
 ): Promise<void> {
+  const unfit = incompatibility(plugin.manifest.name, plugin.manifest.mayo);
+  if (unfit) throw new PluginError('INCOMPATIBLE_MAYO', unfit);
   await deactivatePluginRuntime(plugin.manifest.slug);
   const pluginRoot = resolve(plugin.directory);
   const entryTs = resolve(pluginRoot, plugin.manifest.entry);
@@ -537,7 +550,9 @@ export async function activatePluginRuntime(
         pluginDir: plugin.directory,
         grantedPermissions,
         locale: await getLocaleConfig(db).then((c) => c.defaultLocale).catch(() => 'en'),
-        apiHandler: async (method, args, caller) => {
+        apiHandler: async (method, args, caller, hook) => {
+          // A write made inside a record_* handler does not announce itself again.
+          const silent = Boolean(hook?.startsWith('record_'));
           const slug = plugin.manifest.slug;
           if (method === 'posts.list') {
             if (!grantedSet.has('posts:read:all')) requirePerm('posts:read');
@@ -570,23 +585,7 @@ export async function activatePluginRuntime(
           }
           if (method === 'posts.create') {
             requirePerm('posts:write');
-            const title = String(args.title ?? '').trim();
-            if (!title) throw new Error('title is required');
-            const id = randomUUID();
-            const nowIso = new Date().toISOString();
-            await execRun(db.insert(posts)
-              .values({
-                id,
-                postTypeSlug: 'post',
-                title,
-                slug: title.toLowerCase().replace(/[^a-z0-9]+/g, '-') || `p-${Date.now()}`,
-                contentBlocks: '[]',
-                authorId: 'system',
-                status: 'draft',
-                createdAt: nowIso,
-                updatedAt: nowIso,
-              }));
-            return { id, title, status: 'draft' };
+            return createPluginPost(db, String(args.title ?? ''), caller?.userId, hook);
           }
           if (method === 'options.get' || method === 'options.set') {
             requirePerm('options:own');
@@ -630,11 +629,11 @@ export async function activatePluginRuntime(
                 : '';
               throw new Error(`${err instanceof Error ? err.message : String(err)}${issues ? ` ${issues}` : ''}`);
             };
-            if (method === 'models.create') return createRecord(conn, model, args.data, { canPublish: true }).catch(explain);
+            if (method === 'models.create') return createRecord(conn, model, args.data, { canPublish: true, owner: caller?.userId ?? null, silent }).catch(explain);
             if (!id) throw new Error('A record id is required.');
             if (method === 'models.get') return getRecord(conn, model, id);
-            if (method === 'models.update') return updateRecord(conn, model, id, args.data, { canPublish: true }).catch(explain);
-            if (method === 'models.delete') return deleteRecord(conn, model, id);
+            if (method === 'models.update') return updateRecord(conn, model, id, args.data, { canPublish: true, silent }).catch(explain);
+            if (method === 'models.delete') return deleteRecord(conn, model, id, { silent });
             throw new Error(`Unknown method ${method}`);
           }
           if (method === 'mail.send') {

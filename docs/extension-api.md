@@ -103,6 +103,8 @@ module.exports = {
 | `auth.can(user, capability)` | boolean | — |
 | `routes.action(name, fn)` | — | `routes:action` |
 
+`posts.create({ title })` saves a draft post owned by the signed-in visitor whose request you are handling, else the first administrator. A post created from inside your `save_post` or `transition_post_status` handler does not fire those hooks again.
+
 `options.set` stores text (pass strings). `storage.set` stores JSON, and `storage.get` returns that JSON as text: read it with `JSON.parse(await ctx.storage.get(key) ?? 'null')`.
 
 **Route protection.** Every route is public unless it says otherwise. The third argument sets who may call it, and Mayo checks this before any plugin code runs:
@@ -140,6 +142,7 @@ ctx.hooks.on('mayo-shop/order_paid', fn);                 // listen to ANOTHER p
 | `rest_api_init` | `{ namespaces: ['mayo/v1', 'wp/v2'] }` |
 | `save_post` | `{ postId, postTypeSlug, title, status, isNew }` |
 | `transition_post_status` | `{ postId, postTypeSlug, oldStatus, newStatus }` |
+| `record_created`, `record_updated`, `record_deleted` | `{ model, id, ownerId }` (ids only, every model) |
 | `deleted_post` | `{ postId, postTypeSlug }` |
 | `user_register` | `{ userId, username, email, roleId }` |
 | `wp_login` | `{ userId, username, ipAddress }` |
@@ -369,6 +372,8 @@ ctx.site.page('/checkout', () => ({ redirect: '/cart' }));
 - **Real content wins:** a published page, post or archive at the same address is shown instead. Paths are lowercase segments with up to 4 `:param`s; Mayo's own paths (`/admin`, `/api`, `/wp-json`, `/uploads`, `/search`, `/category`, `/tag`, `/login`, `/feed`, …) are refused, and each path belongs to one plugin.
 - Astro themes need `route.redirect` / `route.pluginPage` handled in their router: the generated router and the premium themes' shared router do this; rebuild older theme builds.
 
+Archive, category and tag routes show 50 posts per page (`?page=N`); the route has `page` and `hasNextPage` for your "Newer" and "Older" links.
+
 ### 1.15 Schedules, email, notices, lifecycle, CLI and translations
 
 ```js
@@ -386,9 +391,25 @@ module.exports = {
 - **Schedules** (`schedules`): every `5m`, `15m`, `30m`, `1h`, `6h`, `12h`, `1d` or `1w` while the plugin is active (max 10 per plugin). The last run time is stored, so restarts keep the cadence; runs never overlap; each call has the usual 1 s limit.
 - **Email** (`mail:send`): plain text only (no HTML), one address per call, one-line subject (max 200), text up to 20 000 characters, **50 per hour per plugin**. Uses the site's SMTP settings; returns `{ sent, reason? }`.
 - **Admin notices** (`admin:notices`): `ctx.admin.notice('setup', { text, tone: 'warning', capability: 'settings:manage' })`: plain text (max 300) shown at the top of every admin screen to users with `capability` (default `settings:manage`); max 5 per plugin; users can dismiss them for their session; cleared when the plugin stops (`GET /api/v1/plugins/notices`).
-- **Lifecycle**: export `activate(ctx, { version, previousVersion })` (runs after approval and after each update; `previousVersion` is null the first time) and `deactivate(ctx)` (before it is deactivated or deleted). Errors are logged and do not block.
+- **Lifecycle**: export `activate(ctx, { version, previousVersion })` (runs after approval and after each update; `previousVersion` is null the first time) and `deactivate(ctx)` (before it is deactivated or deleted). `activate` may run for up to 30 s. If it throws or times out, the plugin stays active, the admin is told, and `previousVersion` stays as it was, so it runs again at the next activation: write upgrades so that running them twice is safe.
 - **CLI** (`cli:commands`): `mayo plugin:run <slug> <name> [args...]` starts the active plugin in the CLI process, runs the handler with `{ args }` and prints what it returns.
 - **Translations**: put `languages/<locale>.json` (flat `{ "key": "Text with {name}" }`, max 256 KB each) next to the entry file. `ctx.i18n.t(key, vars)` uses the site language, then its base language, then `en`, then the key. `ctx.i18n.locale` is the site language.
+
+### 1.15a Forms and redirects (public pages)
+
+Plugin HTML cannot contain forms, so describe them and Mayo renders them under your page's HTML:
+
+```js
+ctx.site.page('/cart', () => ({
+  title: 'Your cart',
+  html: '<p>1 × Lamp</p>',
+  forms: [{ action: '/buy', submit: 'Buy now', fields: [{ name: 'quantity', label: 'How many', type: 'number', value: 1, required: true }] }],
+}));
+```
+
+`action` is one of your own routes (`/buy` posts to `/api/v1/<slug>/buy`; letters, numbers, `-` and `_` only). Field `type`: `text`, `email`, `number`, `textarea`, `select` (with `options`), `checkbox`, `hidden`. At most 5 forms of 30 fields; an invalid form is left out. The route receives the fields in `req.body` as strings: **check every value**, hidden ones included, since a visitor can change them.
+
+In the route, `res.redirect(url)` sends the visitor on: to a path of this site (`/thanks`) or to Stripe's checkout (the `url` from `ctx.payments.checkout`). Any other address is refused.
 
 ### 1.16 Static assets (`assets` in `plugin.json`)
 
@@ -398,7 +419,7 @@ module.exports = {
 
 - Files in the plugin's `assets/` folder are served at `/plugin-assets/<slug>/<path>` **while the plugin is active**: `.css`, images (`.png .jpg .jpeg .gif .webp .avif .svg .ico`) and fonts (`.woff .woff2`), max 5 MB each. Use images and fonts from your stylesheet (`url('/plugin-assets/shop/cart.png')`): the HTML sanitiser removes `<img>` from plugin output.
 - `styles` (max 5, inside `assets/`) are linked in the `<head>` of every public page on every theme type, and listed on the approval screen.
-- **No JavaScript.** Scripts served from the site's own address would run with the powers of any signed-in admin who visits the site, which the sandbox exists to prevent. Plugin HTML cannot contain scripts, forms, inputs or buttons either; for visitor input, add a Form block (the built-in form builder) to a post or page. Responses carry `X-Content-Type-Options: nosniff` and a `sandbox` CSP, so a file opened directly (an SVG with a script, say) cannot run anything. The site CSP is unchanged.
+- **No JavaScript.** Scripts served from the site's own address would run with the powers of any signed-in admin who visits the site, which the sandbox exists to prevent. Plugin HTML cannot contain scripts, forms, inputs or buttons either; describe forms instead (§1.15a). Responses carry `X-Content-Type-Options: nosniff` and a `sandbox` CSP, so a file opened directly (an SVG with a script, say) cannot run anything. The site CSP is unchanged.
 
 ### 1.17 Post types, fields and taxonomies (`content`, permission `content:types`)
 
@@ -438,7 +459,7 @@ Start from a working starter: `npm run cli -- scaffold:theme my-theme` (HTML tem
 | `name`, `version` | string | |
 | `description`, `author` | string | optional |
 | `type` | `template` (default) \| `astro` \| `astro-ssr` | `astro` (source) and `astro-ssr` (prebuilt) run server code **unsandboxed** in the main process; upload/activation needs `plugins:manage` |
-| `mayo` | string | optional Mayo compatibility range (e.g. `">=1.0.0"`) |
+| `mayo` | string | optional Mayo version range (e.g. `">=0.1.0 <2"`; `>=` `>` `<=` `<` `^` `~`). Outside it, a theme upload shows a warning. In `plugin.json` the same field is enforced: upload and activation are refused (`INCOMPATIBLE_MAYO`) |
 | `entry` | string | `astro-ssr` only, default `server/entry.mjs` (must stay inside the theme folder) |
 | `assetsDir` | string | default `assets`, served at `/theme-assets/*` |
 
@@ -464,7 +485,7 @@ An `astro` theme contains Astro source files that Mayo compiles on activation in
 
 ```
 my-theme/
-  theme.json            { "slug", "name", "version", "type": "astro", "mayo": ">=1.0.0" }
+  theme.json            { "slug", "name", "version", "type": "astro", "mayo": ">=0.1.0" }
   templates/            WordPress-style hierarchy (index.astro, single.astro, page.astro, archive.astro, 404.astro, …)
   pages/                Optional Astro pages with full route control (e.g. pages/index.astro)
   layouts/              Shared layouts (e.g. layouts/Base.astro)
@@ -594,7 +615,7 @@ The **site context** (`services/ai/site-context.ts`, one builder for all of the 
 
 **One tool registry** (`services/ai/tool-registry.ts`, built-in tools in `services/ai/builtin-tools.ts`) behind MCP `tools/list`/`tools/call`, REST, the CLI (`mayo ai:tool`) and the admin. Each tool has a name, description, `kind` (`read`/`write`), the permission it needs, a zod input schema (validated: 400 `VALIDATION_ERROR`) and an output schema. `GET /api/v1/ai/tools` returns `{ items: [{ name, description, kind, permission, lowRisk?, backup?, inputSchema, outputSchema }] }` (JSON Schema); `POST /api/v1/ai/tools/:name` with the input as the JSON body returns `{ success, data }` (unknown tool 404, refused 403, tool errors with their own code and status). MCP keeps its earlier behaviour: a whole-tool refusal is a JSON-RPC error, other failures `isError: true`.
 
-**AI clients** are: MCP calls; requests with `X-Mayo-AI: 1`; requests with an application password whose name starts with "AI" (e.g. `AI: desktop assistant`); `mayo ai:tool … --ai`. For AI clients the **AI policy** applies (stricter of site and role): `off` (no tools, no `mayo://context`/prompts), `read` (read tools only), `proposals` (**default**: every write tool creates a proposal), `direct` (low-risk tools, i.e. `create_post`/`update_post`, write at once; the rest still create proposals). A role setting can only make it stricter. `GET/PUT /api/v1/ai/policy` `{ site, roles: { <roleId>: mode } }` (`settings:manage`). AI-flagged callers get 403 `AI_WRITE_REFUSED` on every other write endpoint (non-GET outside `/api/v1/mcp` and `/api/v1/ai/tools/*`). Humans (admin session, normal app passwords, CLI without `--ai`) are not affected by the policy.
+**AI clients** are: MCP calls; requests with `X-Mayo-AI: 1`; requests with an application password whose name starts with "AI" (e.g. `AI: desktop assistant`); `mayo ai:tool … --ai`. For AI clients the **AI policy** applies (stricter of site and role): `off` (no tools, no `mayo://context`/prompts), `read` (read tools only), `proposals` (**default**: every write tool creates a proposal), `direct` (low-risk writes happen at once: `create_post` and `update_post` for drafts only; publishing, scheduling, any change to live content and every other write tool still create proposals). A role setting can only make it stricter. `GET/PUT /api/v1/ai/policy` `{ site, roles: { <roleId>: mode } }` (`settings:manage`). AI-flagged callers get 403 `AI_WRITE_REFUSED` on every other write endpoint (non-GET outside `/api/v1/mcp` and `/api/v1/ai/tools/*`). Humans (admin session, normal app passwords, CLI without `--ai`) are not affected by the policy.
 
 **Proposals.** A write tool from an AI client checks the caller's permissions, then stores `{ id, tool, input, target (post:<id>, post:new, settings, model:<slug>), diff: { before, after, changes: [{ field, before, after }] }, status: pending, authorName, via }` and answers `{ proposal, message }` without changing anything. Admin → **AI Proposals** (`/admin/ai/proposals`) lists them by status and shows the diff. `GET /api/v1/ai/proposals?status=&page=&limit=`, `GET /api/v1/ai/proposals/:id`, `POST …/:id/approve` `{ note? }`, `POST …/:id/reject` `{ note? }`, `POST …/:id/undo`. Approve re-checks the **approver's** permissions (403, stays pending), refuses with 409 `STALE` (status `stale`) when the target changed since the proposal, takes a full site backup first for schema tools (`backup: 'full'`, the file name is in `backup`; SQLite file copy or `.json.gz`), and applies the change in one transaction (the write runs as the approver). Single-record tools keep a snapshot of the record's previous state in the proposal instead of a database backup: enough to restore that record and much cheaper. Undo restores the snapshot (deletes a created post, drops a created model only while it has no records) when the target has not changed since the approval, otherwise 409 `UNDO_REFUSED`. Statuses: `pending`, `applying`, `applied`, `rejected`, `stale`, `undone`.
 

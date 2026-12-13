@@ -6,6 +6,9 @@
  * Loaded at startup; outside production `watchSiteFiles` reloads it when files change.
  */
 
+import { getDatabase } from './db/client.js';
+import { canAccessModel, createRecord, deleteRecord, getModel, updateRecord, type ModelAction } from './services/schema/model-service.js';
+import { SchemaError } from './services/schema/schema-service.js';
 import { existsSync, readFileSync, watch, type FSWatcher } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { Router, type Request, type RequestHandler, type Response } from 'express';
@@ -43,10 +46,18 @@ export interface ControllerContext {
   viewer: themeApi.ThemeViewer;
   /** Read-only content API, the same one themes use (`mayocms/theme`). */
   theme: typeof themeApi;
-  /** Model Builder records, read-only, checked against this user's read permission (or the model's public read). */
+  /**
+   * Model Builder records, with this user's permissions: reading needs `read` (or the model's public read),
+   * writing needs `create`, `update` or `delete`, and owner-only models keep each person to their own.
+   * A refused write throws an error with `httpStatus` 403.
+   */
   models: {
     list: (model: string, query?: Omit<themeApi.GetModelRecordsQuery, 'viewer'>) => Promise<themeApi.ModelRecord[]>;
     get: (model: string, idOrSlug: string) => Promise<themeApi.ModelRecord | null>;
+    create: (model: string, data: Record<string, unknown>) => Promise<themeApi.ModelRecord>;
+    /** null when there is no such record that this user may change. */
+    update: (model: string, id: string, data: Record<string, unknown>) => Promise<themeApi.ModelRecord | null>;
+    delete: (model: string, id: string) => Promise<boolean>;
   };
   json: (data: unknown, status?: number) => void;
   html: (body: string, status?: number) => void;
@@ -139,6 +150,15 @@ function builtinMiddleware(name: string, viewsDir: string): RequestHandler | nul
   return null;
 }
 
+/** The model, when this user may do `action` on it. */
+async function writable(slug: string, action: ModelAction, user: UserSession['user'] | null) {
+  const def = await getModel(getDatabase(), slug);
+  if (!def || !canAccessModel(def, user, action)) {
+    throw new SchemaError('AUTH_FORBIDDEN', `You need the model:${slug}:${action} permission.`, 403);
+  }
+  return def;
+}
+
 function contextFor(req: Request, res: Response, viewsDir: string): ControllerContext {
   const cached = res.locals.mayoCtx as ControllerContext | undefined;
   if (cached) {
@@ -158,6 +178,18 @@ function contextFor(req: Request, res: Response, viewsDir: string): ControllerCo
     models: {
       list: (model, query = {}) => themeApi.getModelRecords(model, { ...query, viewer: { user } }),
       get: (model, idOrSlug) => themeApi.getModelRecord(model, idOrSlug, { user }),
+      create: async (model, data) => {
+        const def = await writable(model, 'create', user);
+        return createRecord(getDatabase(), def.slug, data, { actor: user, canPublish: canAccessModel(def, user, 'publish') });
+      },
+      update: async (model, id, data) => {
+        const def = await writable(model, 'update', user);
+        return updateRecord(getDatabase(), def.slug, id, data, { actor: user, canPublish: canAccessModel(def, user, 'publish') });
+      },
+      delete: async (model, id) => {
+        const def = await writable(model, 'delete', user);
+        return deleteRecord(getDatabase(), def.slug, id, { actor: user });
+      },
     },
     json: (data, status = 200) => void res.status(status).json(data),
     html: (body, status = 200) => void res.status(status).type('text/html; charset=utf-8').send(body),

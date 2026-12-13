@@ -6,9 +6,9 @@
  * - Setup stores a pending secret; it only takes effect after the user proves one code.
  * - Each accepted step is recorded, so a code can't be replayed.
  * - Password login with TOTP enabled returns a short-lived login ticket instead of a session.
- *
- * shortcut: secrets are stored unencrypted in the database (like most self-hosted CMSs);
- * add encryption-at-rest with an operator-supplied key when a secrets/key store exists.
+ * - Secrets are encrypted with `MAYO_SECRET_KEY` (written to `.env` at install), so a copy of the
+ *   database alone does not reveal them. Without a key they are stored as they are; older plain rows
+ *   are encrypted on their next use.
  */
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
@@ -17,7 +17,12 @@ import type { MayoDB } from '../../db/client.js';
 import { userTotp } from '../../db/schema.js';
 import { execGet, execRun, execTransaction } from '../../db/async-adapter.js';
 import { AuthError } from './auth-service.js';
+import { decryptSecret, encryptSecret, secretKeyConfigured } from '../ai/secret-box.js';
 import { getSharedState, SharedStateFullError } from '../shared/shared-state.js';
+
+const PURPOSE = 'totp-secret';
+const seal = (secret: string) => (secretKeyConfigured() ? encryptSecret(secret, PURPOSE) : secret);
+const open = (stored: string) => (stored.startsWith('v1:') ? decryptSecret(stored, PURPOSE) : stored);
 
 const STEP_SECONDS = 30;
 const DIGITS = 6;
@@ -101,8 +106,8 @@ export async function beginTotpSetup(
   await execRun(
     db
       .insert(userTotp)
-      .values({ userId: user.id, secret, enabled: false, lastUsedStep: 0 })
-      .onConflictDoUpdate({ target: userTotp.userId, set: { secret, enabled: false, lastUsedStep: 0 } })
+      .values({ userId: user.id, secret: seal(secret), enabled: false, lastUsedStep: 0 })
+      .onConflictDoUpdate({ target: userTotp.userId, set: { secret: seal(secret), enabled: false, lastUsedStep: 0 } })
   );
   const label = encodeURIComponent(`${issuer}:${user.username}`);
   const otpauthUrl = `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;
@@ -117,10 +122,11 @@ async function consumeCode(db: MayoDB, userId: string, code: string, requireEnab
   return execTransaction(db, async (tx) => {
     const row = await execGet(tx.select().from(userTotp).where(eq(userTotp.userId, userId)));
     if (!row || (requireEnabled && !row.enabled)) return false;
-    const step = matchTotp(row.secret, code, nowMs);
+    const secret = open(row.secret);
+    const step = matchTotp(secret, code, nowMs);
     if (step === null || step <= row.lastUsedStep) return false;
     await execRun(
-      tx.update(userTotp).set({ lastUsedStep: step, enabled: true }).where(eq(userTotp.userId, userId))
+      tx.update(userTotp).set({ lastUsedStep: step, enabled: true, ...(row.secret === secret ? { secret: seal(secret) } : {}) }).where(eq(userTotp.userId, userId))
     );
     return true;
   });

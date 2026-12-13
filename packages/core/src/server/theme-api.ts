@@ -1,3 +1,4 @@
+import { renderPluginForm } from './services/plugins/plugin-forms.js';
 import { expandShortcodes } from './services/plugins/shortcodes.js';
 import { resolveArchiveLayout, resolveDesignLayout, resolveDesignPart } from './services/content/design-layout.js';
 import { renderDesignBlock, type DesignBlockAttrs } from './services/content/design-sanitizer.js';
@@ -217,9 +218,8 @@ export async function getPosts(q?: GetPostsQuery): Promise<ThemePost[]> {
   const convert = (dto: PublicPostDTO) => toThemePost(dto, member);
 
   if (q?.term) {
-    const res = await getPublishedPostsByTerm(q.term.taxonomy, q.term.slug);
-    const items = q.type ? res.items.filter((item) => item.postTypeSlug === q.type) : res.items;
-    return Promise.all(items.slice(offset, offset + limit).map(convert));
+    const res = await getPublishedPostsByTerm(q.term.taxonomy, q.term.slug, { limit, offset, type: q.type });
+    return Promise.all(res.items.map(convert));
   }
 
   const items = await getPublishedPosts(q?.type, offset + limit);
@@ -255,7 +255,7 @@ export async function getModelRecords(model: string, opts: GetModelRecordsQuery 
   const user = await viewerUser(opts.viewer);
   if (!def || !canAccessModel(def, user, 'read')) return [];
   const { viewer: _viewer, ...query } = opts;
-  return (await listRecords(connection, def.slug, { ...query, publishedOnly: publishedOnlyFor(def, user) })).items;
+  return (await listRecords(connection, def.slug, { ...query, publishedOnly: publishedOnlyFor(def, user), actor: user ?? null })).items;
 }
 
 /** One record by id or by its slug field; null when missing or not readable by the viewer. */
@@ -264,7 +264,7 @@ export async function getModelRecord(model: string, idOrSlug: string, viewer?: T
   const def = await getModel(connection, model);
   const user = await viewerUser(viewer);
   if (!def || !canAccessModel(def, user, 'read')) return null;
-  return getRecord(connection, def.slug, idOrSlug, { withRelated: true, publishedOnly: publishedOnlyFor(def, user) });
+  return getRecord(connection, def.slug, idOrSlug, { withRelated: true, publishedOnly: publishedOnlyFor(def, user), actor: user ?? null });
 }
 
 export type ThemeTerm = PublicTermDTO;
@@ -372,6 +372,8 @@ export async function getFormForBlock(formSlug: string) {
 }
 
 export { sanitizePluginHtml as sanitizeHtml };
+/** The HTML of a `pluginForm` block, for themes that render blocks themselves. */
+export { renderPluginForm };
 /** Cleaned HTML + scoped CSS of a visual-editor `design` block, for themes that render blocks themselves. */
 export { renderDesignBlock };
 

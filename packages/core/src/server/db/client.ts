@@ -131,11 +131,14 @@ export function detectDatabaseDialect(
  * Closes and resets the singleton database connection (primarily for graceful shutdown & tests).
  */
 export function closeDatabase(): void {
+  void closeDatabaseAndWait();
+}
+
+/** closeDatabase for shutdown: resolves once PostgreSQL and MySQL pools have closed. */
+export async function closeDatabaseAndWait(): Promise<void> {
   const result = store[SINGLETON_KEY]?.close();
-  if (result && typeof (result as Promise<void>).then === 'function') {
-    void (result as Promise<void>).catch(() => undefined);
-  }
   store[SINGLETON_KEY] = null;
+  await Promise.resolve(result).catch(() => undefined);
 }
 
 /** SQLite-only features (backups, FTS5 index, raw tools) need the raw handle; fail clearly on other engines. */

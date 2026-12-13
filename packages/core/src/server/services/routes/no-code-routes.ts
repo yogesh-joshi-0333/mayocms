@@ -292,7 +292,7 @@ async function validateRoute(conn: DatabaseConnection, input: unknown, actor: Mo
   if (r.sort) {
     const name = r.sort.replace(/^-/, '');
     const f = model?.fields.find((x) => x.name === name);
-    if (f ? ['manyToMany', 'json', 'richtext', 'computed'].includes(f.type) : !['id', 'created_at', 'updated_at', ...(model?.publishable ? ['status'] : [])].includes(name)) fail(`Cannot sort by "${name}".`);
+    if (f ? ['manyToMany', 'json', 'richtext', 'computed'].includes(f.type) : !['id', 'created_at', 'updated_at', ...(model?.publishable ? ['status'] : []), ...(model?.ownerOnly ? ['owner_id'] : [])].includes(name)) fail(`Cannot sort by "${name}".`);
   }
   if (r.view) {
     if (!VIEW_NAME.test(r.view) || !listViews().includes(r.view)) fail(`View views/${r.view}.html not found in the site folder.`);
@@ -628,7 +628,7 @@ function actionFor(r: NoCodeRoute, all: NoCodeRoute[]): RequestHandler[] {
         return [
           handle(async (req, res, next) => {
             const model = await loadModel();
-            const rec = await getRecord(conn(), model.slug, String(req.params[param!] ?? ''), { publishedOnly: publishedOnly(req, model) });
+            const rec = await getRecord(conn(), model.slug, String(req.params[param!] ?? ''), { publishedOnly: publishedOnly(req, model), actor: req.userSession?.user ?? null });
             if (!rec) return r.action === 'json' ? jsonError(res, 404, 'RECORD_NOT_FOUND', 'Record not found.') : next();
             const hidden = hiddenFor(req, model);
             if (r.action === 'json') return void res.json({ success: true, data: jsonRecord(rec, hidden), meta: meta() });
@@ -644,7 +644,7 @@ function actionFor(r: NoCodeRoute, all: NoCodeRoute[]): RequestHandler[] {
         handle(async (req, res) => {
           const model = await loadModel();
           const hidden = hiddenFor(req, model);
-          const result = await listRecords(conn(), model.slug, { ...listQuery(req, r, model, hidden), publishedOnly: publishedOnly(req, model) });
+          const result = await listRecords(conn(), model.slug, { ...listQuery(req, r, model, hidden), publishedOnly: publishedOnly(req, model), actor: req.userSession?.user ?? null });
           const totalPages = Math.max(1, Math.ceil(result.total / result.limit));
           if (r.action === 'json') {
             return void res.json({
@@ -673,17 +673,17 @@ function actionFor(r: NoCodeRoute, all: NoCodeRoute[]): RequestHandler[] {
         handle(async (req, res) => {
           const model = await loadModel();
           const id = String(req.params[param!] ?? '');
-          const found = await getRecord(conn(), model.slug, id);
+          const found = await getRecord(conn(), model.slug, id, { actor: req.userSession?.user ?? null });
           if (!found) return jsonError(res, 404, 'RECORD_NOT_FOUND', 'Record not found.');
           if (r.action === 'delete') {
-            await deleteRecord(conn(), model.slug, found.id);
+            await deleteRecord(conn(), model.slug, found.id, { actor: req.userSession?.user ?? null });
             return void res.json({ success: true, data: { deleted: true }, meta: meta() });
           }
           const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
           const extra = r.fields?.length ? Object.keys(body).filter((k) => !r.fields!.includes(k)) : [];
           if (extra.length > 0) throw new SchemaError('VALIDATION_ERROR', 'Some fields are invalid.', 400, extra.map((k) => ({ path: k, message: 'This field cannot be set here.' })));
           // Publishing needs the visitor's own publish permission, never the route's.
-          const rec = await updateRecord(conn(), model.slug, found.id, body, { canPublish: canAccessModel(model, req.userSession?.user, 'publish') });
+          const rec = await updateRecord(conn(), model.slug, found.id, body, { canPublish: canAccessModel(model, req.userSession?.user, 'publish'), actor: req.userSession?.user ?? null });
           res.json({ success: true, data: rec ? jsonRecord(rec, hiddenFor(req, model)) : null, meta: meta() });
         }),
       ];
@@ -729,7 +729,7 @@ function actionFor(r: NoCodeRoute, all: NoCodeRoute[]): RequestHandler[] {
           const extra = r.fields?.length ? Object.keys(body).filter((k) => !r.fields!.includes(k)) : [];
           try {
             if (extra.length > 0) throw new SchemaError('VALIDATION_ERROR', 'Some fields are invalid.', 400, extra.map((k) => ({ path: k, message: 'This field cannot be set here.' })));
-            const rec = await createRecord(conn(), model.slug, body, { canPublish: canAccessModel(model, req.userSession?.user, 'publish') });
+            const rec = await createRecord(conn(), model.slug, body, { canPublish: canAccessModel(model, req.userSession?.user, 'publish'), actor: req.userSession?.user ?? null });
             if (isJson) return void res.status(201).json({ success: true, data: jsonRecord(rec, hiddenFor(req, model)), meta: meta() });
             res.redirect(303, r.target ?? `${r.path}?sent=1`);
           } catch (err) {

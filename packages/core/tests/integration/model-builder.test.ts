@@ -2,7 +2,6 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createHash } from 'node:crypto';
-import { gunzipSync } from 'node:zlib';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +11,7 @@ import { closeDatabase } from '../../src/server/db/client.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 import { runCli } from '../../src/server/cli.js';
 import { getModelRecord, getModelRecords } from '../../src/server/theme-api.js';
+import { readBackupFile } from '../helpers/backup.js';
 
 // Runs on SQLite by default, and on PostgreSQL or MySQL when DATABASE_CLIENT=postgres|mysql and DATABASE_URL
 // are set (tests/setup/server-database.ts gives the app a fresh database).
@@ -371,11 +371,11 @@ describe(`F12 Model Builder (${onPostgres ? 'PostgreSQL' : onMysql ? 'MySQL' : '
     expect(existsSync(join(site, 'data', 'backups', done.json.data.backup))).toBe(true);
     if (serverEngine) {
       // A full logical backup: every table, the model's old columns included.
-      const dump = JSON.parse(gunzipSync(readFileSync(join(site, 'data', 'backups', done.json.data.backup))).toString('utf8'));
-      expect(dump.manifest.dialect).toBe(serverEngine);
+      const dump = readBackupFile(join(site, 'data', 'backups', done.json.data.backup));
+      expect(dump.header.dialect).toBe(serverEngine);
       expect(dump.data.runtime.m_product).toHaveLength(3);
-      expect(dump.data.runtime.m_product.every((r: Record<string, unknown>) => 'stock' in r)).toBe(true);
-      expect(dump.data.core.users.length).toBeGreaterThan(0);
+      expect(dump.data.runtime.m_product!.every((r) => 'stock' in r)).toBe(true);
+      expect(dump.data.core.users!.length).toBeGreaterThan(0);
     }
 
     const runner = (await send('GET', `/api/v1/models/product/${ids.runner}`)).json.data;

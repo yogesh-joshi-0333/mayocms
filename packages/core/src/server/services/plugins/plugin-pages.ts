@@ -15,6 +15,7 @@ import { isReservedPath } from '../content/redirect-service.js';
 import { sanitizePluginHtml, stripAllTags } from '../content/html-sanitizer.js';
 import type { PublicPostDTO } from '../content/public-content-service.js';
 import { pluginEngine } from './plugin-engine.js';
+import { parsePluginForms } from './plugin-forms.js';
 
 export const PAGE_PATH = /^\/[a-z0-9][a-z0-9-]{0,63}(?:\/(?:[a-z0-9][a-z0-9-]{0,63}|:[a-z][a-z0-9_]{0,31})){0,4}$/;
 const THEME_PATHS = ['/search', '/category', '/tag', '/login', '/logout', '/register', '/feed', '/rss', '/__preview', '/post', '/page'];
@@ -103,7 +104,7 @@ export async function resolvePluginPage(url: URL, user: PluginPageViewer | null)
   } catch {
     out = null;
   }
-  const o = (out && typeof out === 'object' ? out : {}) as { title?: unknown; html?: unknown; status?: unknown; redirect?: unknown };
+  const o = (out && typeof out === 'object' ? out : {}) as { title?: unknown; html?: unknown; status?: unknown; redirect?: unknown; forms?: unknown };
   if (typeof o.redirect === 'string' && /^\/(?!\/)[^\s\\]*$/.test(o.redirect)) return { kind: 'redirect', location: o.redirect };
   const failed = typeof o.html !== 'string';
   const status = o.status === 404 || failed ? 404 : 200;
@@ -115,7 +116,11 @@ export async function resolvePluginPage(url: URL, user: PluginPageViewer | null)
     title,
     slug: pathname.slice(1).replace(/\//g, '-'),
     excerpt: null,
-    contentBlocks: [{ type: 'rawHtml', attrs: { html } }],
+    // Forms are blocks of their own: rendered by Mayo from the description, never from plugin HTML.
+    contentBlocks: [
+      { type: 'rawHtml', attrs: { html } },
+      ...(failed ? [] : parsePluginForms(o.forms).map((form) => ({ type: 'pluginForm', attrs: { plugin: found.entry.plugin, form } }))),
+    ],
     authorName: '',
     publishedAt: null,
     updatedAt: new Date().toISOString(),

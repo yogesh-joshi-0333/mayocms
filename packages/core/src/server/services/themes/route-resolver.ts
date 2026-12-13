@@ -23,6 +23,9 @@ export type ThemeRoute = {
   locale: string;
   post?: PublicPostDTO;
   posts?: PublicPostDTO[];
+  /** Archive pages (`?page=N`): which page this is, and whether an older one exists. */
+  page?: number;
+  hasNextPage?: boolean;
   archive?: { slug: string; pluralName: string; description: string | null };
   term?: { taxonomy: string; slug: string; name: string };
   query?: string;
@@ -160,6 +163,10 @@ async function resolveRouteData(url: URL): Promise<ThemeRoute> {
     };
   }
 
+  const perPage = 50;
+  const page = Math.min(Math.max(Math.floor(Number(url.searchParams.get('page')) || 1), 1), 10_000);
+  const offset = (page - 1) * perPage;
+
   if (segments.length === 1) {
     const seg = segments[0]!;
     const pagePost = await getPublishedPostBySlug('page', seg);
@@ -184,7 +191,9 @@ async function resolveRouteData(url: URL): Promise<ThemeRoute> {
     }
     const archiveInfo = await getArchivePostType(seg);
     if (archiveInfo) {
-      const posts = await getPublishedPosts(archiveInfo.slug, 50);
+      // One extra row tells whether there is an older page.
+      const found = await getPublishedPosts(archiveInfo.slug, perPage + 1, offset);
+      const posts = found.slice(0, perPage);
       return {
         kind: 'archive',
         slugOrType: archiveInfo.slug,
@@ -192,11 +201,13 @@ async function resolveRouteData(url: URL): Promise<ThemeRoute> {
         locale: activeLocale,
         archive: archiveInfo,
         posts,
+        page,
+        hasNextPage: found.length > perPage,
       };
     }
   } else if (segments.length === 2 && (segments[0] === 'category' || segments[0] === 'tag')) {
     const taxSlug = segments[0] === 'category' ? 'category' : 'post_tag';
-    const res = await getPublishedPostsByTerm(taxSlug, segments[1]!);
+    const res = await getPublishedPostsByTerm(taxSlug, segments[1]!, { limit: perPage + 1, offset });
     if (res.term) {
       return {
         kind: segments[0],
@@ -213,7 +224,9 @@ async function resolveRouteData(url: URL): Promise<ThemeRoute> {
           pluralName: `${segments[0] === 'category' ? 'Category' : 'Tag'}: ${res.term.name}`,
           description: res.term.description,
         },
-        posts: res.items,
+        posts: res.items.slice(0, perPage),
+        page,
+        hasNextPage: res.items.length > perPage,
       };
     }
   } else if (segments.length === 2) {

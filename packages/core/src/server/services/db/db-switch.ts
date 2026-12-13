@@ -107,14 +107,18 @@ async function copyRuntimeTables(source: DatabaseConnection, dest: DatabaseConne
   await ensurePaymentTables(dest);
   const srcQuote = dialectDdl(source.dialect).quote;
   const src = sqlFor(source);
-  return writeRuntimeTables({ models, rows: (table) => src.all(`SELECT * FROM ${srcQuote(table)}`) }, sqlFor(dest), dest.dialect, await listModels(dest));
+  const rows = async function* (table: string) {
+    yield await src.all(`SELECT * FROM ${srcQuote(table)}`);
+  };
+  return writeRuntimeTables({ models, rows }, sqlFor(dest), dest.dialect, await listModels(dest));
 }
 
 /** Rows of the runtime tables, from a live database or a logical backup. */
 export interface RuntimeTablesSource {
   /** The definitions stored in the source's `mayo_models`. */
   models: ModelDefinition[];
-  rows(table: string): Promise<Array<Record<string, unknown>>>;
+  /** A table's rows in batches; may be asked for the same table twice. */
+  rows(table: string): AsyncIterable<Array<Record<string, unknown>>>;
 }
 
 /** Runtime tables in the order they are written (also the tables a logical backup holds besides the core ones). */
@@ -157,12 +161,15 @@ export async function writeRuntimeTables(
   };
   const copyAll = async (table: string) => {
     await dst.run(`DELETE FROM ${quote(table)}`);
-    const rows = await source.rows(table);
-    for (const row of rows) {
-      const cols = Object.keys(row);
-      await dst.run(`INSERT INTO ${quote(table)} (${cols.map(quote).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, Object.values(row));
+    let expected = 0;
+    for await (const rows of source.rows(table)) {
+      expected += rows.length;
+      for (const row of rows) {
+        const cols = Object.keys(row);
+        await dst.run(`INSERT INTO ${quote(table)} (${cols.map(quote).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, Object.values(row));
+      }
     }
-    await verify(table, rows.length);
+    await verify(table, expected);
   };
 
   for (const table of BOOKKEEPING_TABLES) await copyAll(table);
@@ -171,26 +178,28 @@ export async function writeRuntimeTables(
   for (const m of models) for (const statement of planModelChange(null, bare(m), dialect).statements) await dst.run(statement);
 
   // shortcut: one INSERT/UPDATE per row; fine for typical model sizes, batch it if sites grow to millions of rows.
-  const rowsBySlug = new Map<string, Array<Record<string, unknown>>>();
+  const inserted = new Map<string, number>();
   for (const m of models) {
-    const rows = await source.rows(tableName(m.slug));
-    rowsBySlug.set(m.slug, rows);
+    inserted.set(m.slug, 0);
     const scalar = bare(m).fields.filter(hasColumn);
-    const status = m.publishable ? ['status'] : [];
+    const status = [...(m.publishable ? ['status'] : []), ...(m.ownerOnly ? ['owner_id'] : [])];
     const cols = ['id', 'created_at', 'updated_at', ...status, ...scalar.map((f) => f.name)];
-    for (const row of rows) {
-      const values = [
-        row.id,
-        row.created_at,
-        row.updated_at,
-        ...status.map((c) => row[c]),
-        ...scalar.map((f) => {
-          const v = row[f.name];
-          // Booleans come back as 0/1, true/false or 't' depending on the source engine.
-          return f.type === 'boolean' && v !== null && v !== undefined ? bool(v === true || v === 1 || v === '1' || v === 't') : v;
-        }),
-      ];
-      await dst.run(`INSERT INTO ${quote(tableName(m.slug))} (${cols.map(quote).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, values);
+    for await (const rows of source.rows(tableName(m.slug))) {
+      inserted.set(m.slug, inserted.get(m.slug)! + rows.length);
+      for (const row of rows) {
+        const values = [
+          row.id,
+          row.created_at,
+          row.updated_at,
+          ...status.map((c) => row[c]),
+          ...scalar.map((f) => {
+            const v = row[f.name];
+            // Booleans come back as 0/1, true/false or 't' depending on the source engine.
+            return f.type === 'boolean' && v !== null && v !== undefined ? bool(v === true || v === 1 || v === '1' || v === 't') : v;
+          }),
+        ];
+        await dst.run(`INSERT INTO ${quote(tableName(m.slug))} (${cols.map(quote).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, values);
+      }
     }
   }
 
@@ -198,7 +207,7 @@ export async function writeRuntimeTables(
 
   for (const m of models) {
     const belongsTo = m.fields.filter((f) => f.type === 'belongsTo');
-    for (const row of rowsBySlug.get(m.slug)!) {
+    if (belongsTo.length > 0) for await (const rows of source.rows(tableName(m.slug))) for (const row of rows) {
       const set = belongsTo.filter((f) => row[f.name] !== null && row[f.name] !== undefined);
       if (set.length === 0) continue;
       await dst.run(`UPDATE ${quote(tableName(m.slug))} SET ${set.map((f) => `${quote(f.name)} = ?`).join(', ')} WHERE ${quote('id')} = ?`, [
@@ -208,11 +217,14 @@ export async function writeRuntimeTables(
     }
     for (const f of m.fields.filter((x) => x.type === 'manyToMany')) {
       const join = joinTableName(m.slug, f.name);
-      const links = await source.rows(join);
-      for (const l of links) await dst.run(`INSERT INTO ${quote(join)} (source_id, target_id) VALUES (?, ?)`, [l.source_id, l.target_id]);
-      await verify(join, links.length);
+      let expected = 0;
+      for await (const links of source.rows(join)) {
+        expected += links.length;
+        for (const l of links) await dst.run(`INSERT INTO ${quote(join)} (source_id, target_id) VALUES (?, ?)`, [l.source_id, l.target_id]);
+      }
+      await verify(join, expected);
     }
-    await verify(tableName(m.slug), rowsBySlug.get(m.slug)!.length);
+    await verify(tableName(m.slug), inserted.get(m.slug)!);
   }
   return counts;
 }

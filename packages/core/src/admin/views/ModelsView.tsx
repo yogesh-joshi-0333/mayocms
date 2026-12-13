@@ -19,6 +19,7 @@ interface Draft {
   label: string;
   publicRead: boolean;
   publishable: boolean;
+  ownerOnly: boolean;
   fields: DraftField[];
 }
 interface Impact {
@@ -109,6 +110,7 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
       label: draft.label.trim(),
       publicRead: draft.publicRead,
       ...(draft.publishable ? { publishable: true } : {}),
+      ...(draft.ownerOnly ? { ownerOnly: true } : {}),
       fields: draft.fields.map(({ optionsText, ...f }) => {
         const out: Record<string, unknown> = { ...f };
         for (const key of ['min', 'max', 'pattern', 'target', 'expression'] as const) if (out[key] === '' || out[key] === undefined) delete out[key];
@@ -145,8 +147,8 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
   const edit = (m: ModelDefinition | null) =>
     setDraft(
       m
-        ? { originalSlug: m.slug, slug: m.slug, label: m.label, publicRead: m.publicRead, publishable: Boolean(m.publishable), fields: m.fields.map((f) => ({ ...f, optionsText: f.options?.join(', ') })) }
-        : { originalSlug: null, slug: '', label: '', publicRead: false, publishable: false, fields: [{ name: 'name', label: 'Name', type: 'text', required: true }] }
+        ? { originalSlug: m.slug, slug: m.slug, label: m.label, publicRead: m.publicRead, publishable: Boolean(m.publishable), ownerOnly: Boolean(m.ownerOnly), fields: m.fields.map((f) => ({ ...f, optionsText: f.options?.join(', ') })) }
+        : { originalSlug: null, slug: '', label: '', publicRead: false, publishable: false, ownerOnly: false, fields: [{ name: 'name', label: 'Name', type: 'text', required: true }] }
     );
 
   const setField = (i: number, patch: Partial<DraftField>) =>
@@ -195,6 +197,7 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
                   <p className="text-xs text-slate-400">
                     {m.fields.length} fields · {m.recordCount} records · {m.publicRead ? 'public read' : 'private'}
                     {m.publishable ? ' · draft/published' : ''}
+                    {m.ownerOnly ? ' · owner-only' : ''}
                   </p>
                   {m.file && (
                     <p className="text-xs text-amber-300">
@@ -249,6 +252,10 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
             <label className="flex items-center gap-2 text-sm text-slate-200 sm:col-span-3">
               <input type="checkbox" checked={draft.publishable} onChange={(e) => setDraft({ ...draft, publishable: e.target.checked })} />
               Publishable: records are drafts until someone with the publish permission publishes them
+            </label>
+            <label className="flex items-center gap-2 text-sm text-slate-200 sm:col-span-3">
+              <input type="checkbox" checked={draft.ownerOnly} onChange={(e) => setDraft({ ...draft, ownerOnly: e.target.checked })} />
+              Each person sees only their own records
             </label>
           </div>
 

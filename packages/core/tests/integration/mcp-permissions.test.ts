@@ -115,6 +115,17 @@ describe('MCP tools follow the same content rules as the admin API', () => {
     rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
+  /** A post published by a person: AI writes that visitors would see wait for approval. */
+  const publish = async (title: string) => {
+    const res = await fetch(`${baseUrl}/api/v1/content/post`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie, Origin: baseUrl },
+      body: JSON.stringify({ title, slug: title.toLowerCase().replaceAll(' ', '-'), status: 'published', contentBlocks: [] }),
+    });
+    const json = (await res.json()) as { data: { id?: string; post?: { id: string } } };
+    return json.data.id ?? json.data.post!.id;
+  };
+
   const mcp = async (cookie: string, name: string, args: Record<string, unknown>) => {
     const res = await fetch(`${baseUrl}/api/v1/mcp`, {
       method: 'POST',
@@ -154,18 +165,24 @@ describe('MCP tools follow the same content rules as the admin API', () => {
     const promote = await mcp(contribCookie, 'update_post', { id: draftId, status: 'published' });
     expect(promote.isError).toBe(true);
 
-    const adminPost = await mcp(adminCookie, 'create_post', { title: 'Admin news', status: 'published' });
-    const adminId = (JSON.parse(adminPost.text) as { id: string }).id;
+    const adminId = await publish('Admin news');
     const hijack = await mcp(contribCookie, 'update_post', { id: adminId, title: 'Hacked' });
     expect(hijack.isError).toBe(true);
     expect(hijack.text).toMatch(/own content/i);
   });
 
   it('MCP edits keep revisions and the search index like the admin API', async () => {
-    const created = await mcp(adminCookie, 'create_post', { title: 'Original headline', status: 'published' });
-    const id = (JSON.parse(created.text) as { id: string }).id;
+    const id = await publish('Original headline');
     const edited = await mcp(editorCookie, 'update_post', { id, title: 'Zebrafish headline' });
     expect(edited.isError).toBe(false);
+    // Even in direct mode a change to a live post is only proposed; it happens when a person approves it.
+    const proposalId = (JSON.parse(edited.text) as { proposal: { id: string } }).proposal.id;
+    const approved = await fetch(`${baseUrl}/api/v1/ai/proposals/${proposalId}/approve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie, Origin: baseUrl },
+      body: '{}',
+    });
+    expect(approved.status).toBe(200);
 
     const revs = (await (await fetch(`${baseUrl}/api/v1/content/post/${id}/revisions`, { headers: { Cookie: adminCookie } })).json()) as {
       data: { items: Array<{ title: string }> };

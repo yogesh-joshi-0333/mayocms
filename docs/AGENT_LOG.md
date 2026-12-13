@@ -1628,3 +1628,43 @@ CI on `main` (run 47550104290) failed: 9 tests in 4 files on every OS and MySQL/
 - **Paid themes moved** to the private repo `mayo-premium`, which also holds the store (plain PHP: Stripe Checkout, signed webhook, key page, licensed download, support CLI). `MAYO_PREMIUM_DIR` points `themes:pack` and the premium e2e test at it. Old versions remain in this repo's history (owner's choice).
 - Terms (owner): one key, one theme, one live site, one year of updates; installed themes keep working; localhost and `.test` do not count.
 - **Not live yet:** needs the Stripe keys and webhook on the host, signed releases, catalog entries with `sha256`/`signature`/`downloadUrl=/store/download.php`, and Buy buttons on the website.
+
+## 2026-12-13 — HTML sanitiser fix (branch `fix/sanitizer`)
+- **Security:** removing a disallowed tag could join the text around it into a new tag, which then reached public pages. `sanitizePluginHtml` now escapes every `<` that is not a tag it wrote itself and drops comments; `stripAllTags` removes the `<` of an unfinished tag. Regression tests with hostile input in `tests/unit/html-sanitizer.test.ts`.
+- **Next:** WordPress API updates lose content; `ctx.posts.create` fails; listing indexes; plugin time limit and upgrade handling; plugin runner isolation.
+
+## 2026-12-13 — WordPress API no longer loses content (branch `fix/wp-api-writes`)
+- `content.raw` is HTML (was block JSON); unchanged content keeps the stored blocks; Mayo-only blocks travel as `<!-- mayo:block N -->`; HTML and Gutenberg are read into headings, lists, links, images, tables (`services/content/wp-content.ts`).
+- Updates: `POST /:id` works; excerpt, slug, parent, date, categories, tags and featured image are applied; a revision is kept; duplicate slugs get `-2` instead of a 500.
+
+## 2026-12-13 — `ctx.posts.create` works (branch `fix/plugin-content`)
+- It always failed (`author_id` was the non-existent user `system`). Now: real author, free slug, search index, cache and save hooks (skipped inside the plugin's own save hooks, so no loop). Still title-only; no update/delete or post meta yet.
+
+## 2026-12-13 — Faster listings and search (branch `fix/listing-speed`)
+- Migrations `0017` / pg `0004` / mysql `0002`: indexes for listing by type and status and for the public order.
+- Search and every post save no longer `count(*)` the whole FTS table.
+- Custom fields and related posts are loaded once per list, not once per post.
+- **Still open:** category/tag pages load every post (needs paging in the theme routes); the search "published" filter; deep pages; logical backups load whole tables into memory.
+
+## 2026-12-13 — Busy plugins are no longer killed (branch `fix/plugin-timeouts`)
+- The 1 s clock started when a request was sent, so queued requests expired: a burst killed a healthy plugin, and three bursts switched it off. A request now keeps waiting while the plugin is answering others (10 s limit); a stuck plugin is still killed.
+- **Still open:** upgrade lifecycle is capped at 1 s, swallows errors and records the new version anyway; plugin code can reach the runner's `process` through host objects (see the private audit notes).
+
+## 2026-12-13 — Audit fixes, round 2 (branch `fix/audit-round-2`, on top of round 1)
+- **Sandbox:** the runner disables signals, debugger and priority changes before plugin code loads (a plugin could reach the runner's `process` and kill other programs). Still damage limitation, not isolation: see SECURITY.md.
+- **Upgrades:** `activate()` gets 30 s; a failure shows in the admin and `previousVersion` is kept so it runs again.
+- **Archives:** category, tag and type pages show 50 posts per page instead of loading everything.
+- **Versions:** plugins may declare `"mayo": ">=0.1.0"` (enforced); themes only warn, because four published free themes declare `>=1.0.0` and need repackaging.
+- **AI (decided):** in `direct` mode only drafts are written at once; publishing and changes to live content need approval.
+
+## 2026-12-13 — Framework features (branch `feat/framework-round-3`, on top of rounds 1 and 2)
+Owner asked the agent to decide what a framework needs.
+- **AI:** publishing and changes to live content need approval, also in `direct` mode.
+- **Owner-only models** (`ownerOnly`, permission `model:<slug>:all`), enforced in the record functions for REST, wp/v2, theme API, controllers and no-code routes.
+- **Record events** `record_created|updated|deleted` (plugins, webhooks) and `ctx.models.create/update/delete` in controllers.
+- **Plugin forms:** pages return `forms`, Mayo renders them; `res.redirect` to the site or Stripe checkout.
+- **Decided:** one installation per customer; no shared-database multi-tenancy.
+- **Two-factor secrets** are encrypted at rest; setup writes `MAYO_SECRET_KEY` to the site's `.env`, and older plain rows are re-encrypted on next use.
+- **CLI startup:** each command imports only what it needs (`--help` 18 s → 1 s on Windows).
+- **Shutdown** ends plugin processes and closes the database. **Admin user list** is paged (50 a page) with search; `GET /api/v1/users` takes `page`, `perPage`, `search` and returns `total`.
+- **PostgreSQL/MySQL backups** are written and restored in batches (format 2; format 1 still restores). `db:switch` still reads one table at a time into memory.

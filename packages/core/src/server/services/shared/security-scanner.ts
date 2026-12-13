@@ -5,6 +5,9 @@
  * filesystem, shell, or process access.
  */
 
+import { redirectTarget } from '../plugins/plugin-forms.js';
+import { escapeHtml } from '../content/tiptap-html.js';
+import { getEnvConfig } from '../../config/env.js';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { optionalAuth } from '../../middleware/auth.js';
 import { claimShortcode, shortcodeFilterName } from '../plugins/shortcodes.js';
@@ -176,7 +179,8 @@ export interface SandboxOptions {
   pluginDir: string;
   grantedPermissions?: string[];
   /** `caller` is the web visitor whose request the plugin was handling when it made the call, if any. */
-  apiHandler?: (method: string, args: Record<string, unknown>, caller?: { ip?: string; userId?: string }) => Promise<unknown>;
+  /** `hook` is the action the plugin was handling when it made the call, if any. */
+  apiHandler?: (method: string, args: Record<string, unknown>, caller?: { ip?: string; userId?: string }, hook?: string) => Promise<unknown>;
   onCrashAutoDeactivate?: (pluginSlug: string, reason: string) => void;
   onFailure?: (pluginSlug: string, kind: 'crash' | 'timeout') => void;
   crashBackoffMs?: readonly number[];
@@ -205,6 +209,23 @@ function resolveRunnerPath(): string {
  * Supervises unexpected crashes with backoff (0.5s, 1s, 2s) and auto-deactivates
  * after 3 crashes within 60s.
  */
+/** `res.redirect()` from a plugin route. */
+function sendPluginRedirect(res: Response, url: unknown): void {
+  const target = redirectTarget(url, getEnvConfig().STRIPE_CHECKOUT_HOST);
+  if (!target) throw new Error('A plugin may only redirect to a page of this site or to Stripe checkout.');
+  if (target.kind === 'local') {
+    res.redirect(303, target.url);
+    return;
+  }
+  // The CSP keeps form submissions on this site, so leaving for the checkout is a page that moves on.
+  const href = escapeHtml(target.url);
+  res
+    .status(200)
+    .type('text/html; charset=utf-8')
+    .set('Cache-Control', 'no-store')
+    .send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${href}"><title>Continue to payment</title></head><body><p><a href="${href}">Continue to payment</a></p></body></html>`);
+}
+
 export async function activatePluginInWorkerSandbox(
   entryPath: string,
   pluginSlug: string,
@@ -242,6 +263,7 @@ export async function activatePluginInWorkerSandbox(
     reject: (e: Error) => void;
     timer: ReturnType<typeof setTimeout>;
     caller?: { ip?: string; userId?: string };
+    hook?: string;
     /** Slow host calls (payments, mail, HTTP, hooks) this request is waiting on. */
     waiting: number;
     /** What is left of the plugin's own 1 s, and when the current stretch of it began. */
@@ -252,6 +274,10 @@ export async function activatePluginInWorkerSandbox(
     arm: (ms: number) => void;
   }
   const pending = new Map<number, PendingCall>();
+  /** When the plugin last answered anything: a queued request is only "hung" if nothing gets done. */
+  let lastReply = 0;
+  /** However busy the plugin is, one request may not take longer than this. */
+  const QUEUE_LIMIT_MS = 10_000;
   let nextId = 1;
 
   const spawnSupervisedChild = (isRestart: boolean): Promise<void> =>
@@ -292,21 +318,33 @@ export async function activatePluginInWorkerSandbox(
             return;
           }
           const id = nextId++;
+          const sentAt = Date.now();
           const kill = (ms: number) => () => {
+            // The plugin takes one request at a time. While it keeps answering others it is busy, not
+            // stuck, so this one keeps waiting its turn.
+            const quiet = Date.now() - lastReply;
+            const current = pending.get(id);
+            if (current && quiet < ms && Date.now() - sentAt < Math.max(QUEUE_LIMIT_MS, own) && Date.now() < current.deadline) {
+              current.timer = setTimeout(kill(ms), ms - quiet);
+              return;
+            }
             pending.delete(id);
             options?.onFailure?.(pluginSlug, 'timeout');
             if (!active.killed) active.kill('SIGKILL');
             rejectRpc(new Error(`Plugin '${pluginSlug}' execution timed out (${ms}ms) and was killed.`));
           };
+          // activate() may have data to upgrade, so it gets longer than a request from a visitor.
+          const own = String(payload.name ?? '').startsWith('lifecycle:') ? 30_000 : 1000;
           // The plugin's own code gets 1 s. While it waits for a slow host call the clock is replaced
           // (see api_call), never beyond the overall deadline.
           const entry: PendingCall = {
             resolve: resolveRpc,
             reject: rejectRpc,
-            timer: setTimeout(kill(1000), 1000),
+            timer: setTimeout(kill(own), own),
             caller,
+            hook: payload.type === 'emit_hook' ? String(payload.action) : undefined,
             waiting: 0,
-            budget: 1000,
+            budget: own,
             since: Date.now(),
             deadline: Date.now() + 45_000,
             arm: (ms) => {
@@ -555,7 +593,11 @@ export async function activatePluginInWorkerSandbox(
                         ? { id: user.id, username: user.username, displayName: user.displayName ?? user.username, roleId: user.roleId, permissions: [...user.permissions] }
                         : null,
                     },
-                  }, { ip: req.ip, userId: user?.id })) as { status?: number; body?: unknown };
+                  }, { ip: req.ip, userId: user?.id })) as { status?: number; body?: unknown; redirect?: unknown };
+                  if (out && 'redirect' in out) {
+                    sendPluginRedirect(res, out.redirect);
+                    return;
+                  }
                   res.status(out?.status ?? 200).json(out?.body ?? null);
                 } catch (err) {
                   res.status(500).json({
@@ -587,7 +629,7 @@ export async function activatePluginInWorkerSandbox(
               if (!options?.apiHandler) {
                 throw new Error('Core plugin API handler not configured.');
               }
-              return await options.apiHandler(method, args, parent?.caller);
+              return await options.apiHandler(method, args, parent?.caller, parent?.hook);
             })
             .finally(() => {
               // Only what is left of the plugin's own time: many quick calls cannot add up to more.
@@ -607,6 +649,7 @@ export async function activatePluginInWorkerSandbox(
         } else if (msg.type === 'rpc_res') {
           const entry = pending.get(Number(msg.id));
           if (entry) {
+            lastReply = Date.now();
             clearTimeout(entry.timer);
             pending.delete(Number(msg.id));
             if (msg.error) entry.reject(Object.assign(new Error(String(msg.error)), { pluginThrew: true }));

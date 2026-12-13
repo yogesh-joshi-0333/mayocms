@@ -15,6 +15,10 @@ export interface MayoActionPayloads {
   init: { version: string };
   rest_api_init: { namespaces: string[] };
   save_post: { postId: string; postTypeSlug: string; title: string; status: string; isNew: boolean };
+  /** Model Builder records, any model: ids only. */
+  record_created: { model: string; id: string; ownerId: string | null };
+  record_updated: { model: string; id: string; ownerId: string | null };
+  record_deleted: { model: string; id: string; ownerId: string | null };
   transition_post_status: { postId: string; postTypeSlug: string; oldStatus: string | null; newStatus: string };
   deleted_post: { postId: string; postTypeSlug: string };
   user_register: { userId: string; username: string; email: string; roleId: string };

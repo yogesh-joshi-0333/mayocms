@@ -24,28 +24,29 @@ export function secretKeyConfigured(): boolean {
   return rawSecret().length >= MIN_SECRET_LENGTH;
 }
 
-function derivedKey(): Buffer {
+function derivedKey(purpose: string): Buffer {
   const secret = rawSecret();
   // Never echo the value: only say what is wrong with it.
   if (secret.length < MIN_SECRET_LENGTH) {
     throw new ToolError('SECRET_KEY_MISSING', `${secret ? 'MAYO_SECRET_KEY is too short.' : 'MAYO_SECRET_KEY is not set.'} ${SECRET_KEY_HELP}`, 503);
   }
-  return Buffer.from(hkdfSync('sha256', secret, 'mayo-secret-box', 'ai-provider-key', 32));
+  // Each use has its own key, so a box made for one cannot be opened as another.
+  return Buffer.from(hkdfSync('sha256', secret, 'mayo-secret-box', purpose, 32));
 }
 
 /** `v1:<iv>:<tag>:<ciphertext>` (base64url). */
-export function encryptSecret(plain: string): string {
+export function encryptSecret(plain: string, purpose = 'ai-provider-key'): string {
   const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', derivedKey(), iv);
+  const cipher = createCipheriv('aes-256-gcm', derivedKey(purpose), iv);
   const data = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
   return [VERSION, iv.toString('base64url'), cipher.getAuthTag().toString('base64url'), data.toString('base64url')].join(':');
 }
 
-export function decryptSecret(box: string): string {
+export function decryptSecret(box: string, purpose = 'ai-provider-key'): string {
   const [version, iv, tag, data] = box.split(':');
   if (version !== VERSION || !iv || !tag || data === undefined) throw new ToolError('SECRET_UNREADABLE', 'The stored secret has an unknown format.', 500);
   try {
-    const decipher = createDecipheriv('aes-256-gcm', derivedKey(), Buffer.from(iv, 'base64url'));
+    const decipher = createDecipheriv('aes-256-gcm', derivedKey(purpose), Buffer.from(iv, 'base64url'));
     decipher.setAuthTag(Buffer.from(tag, 'base64url'));
     return Buffer.concat([decipher.update(Buffer.from(data, 'base64url')), decipher.final()]).toString('utf8');
   } catch (err) {

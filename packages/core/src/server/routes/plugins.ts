@@ -526,6 +526,7 @@ export function pluginsRouter(): Router {
         }
 
         const nextState = !target.isActive;
+        let warning: string | undefined;
         const declaredPermissions = target.manifest.permissions ?? [];
 
         if (nextState && !target.isBuiltin) {
@@ -567,13 +568,18 @@ export function pluginsRouter(): Router {
           const versionKey = `plugin_version:${slug}`;
           const { siteSettings } = schemaFor(db);
           const previousVersion = (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, versionKey))))?.value ?? null;
-          await pluginEngine.filters.apply(lifecycleFilterName(slug, 'activate'), null, { version: target.manifest.version, previousVersion }).catch(() => null);
-          const nowIso = new Date().toISOString();
-          await execRun(
-            db.insert(siteSettings)
-              .values({ key: versionKey, value: target.manifest.version, isPublic: false, updatedAt: nowIso })
-              .onConflictDoUpdate({ target: siteSettings.key, set: { value: target.manifest.version, updatedAt: nowIso } })
-          );
+          const failed = await pluginEngine.runLifecycle(lifecycleFilterName(slug, 'activate'), { version: target.manifest.version, previousVersion });
+          if (failed) {
+            // The old version stays recorded, so activate() runs again next time.
+            warning = `The plugin is active, but its activate() step failed: ${failed.slice(0, 300)} Turn it off and on to try again.`;
+          } else {
+            const nowIso = new Date().toISOString();
+            await execRun(
+              db.insert(siteSettings)
+                .values({ key: versionKey, value: target.manifest.version, isPublic: false, updatedAt: nowIso })
+                .onConflictDoUpdate({ target: siteSettings.key, set: { value: target.manifest.version, updatedAt: nowIso } })
+            );
+          }
         } else if (!nextState) {
           await pluginEngine.filters.apply(lifecycleFilterName(slug, 'deactivate'), null, {}).catch(() => null);
           await deactivatePluginRuntime(slug, (prefix) => {
@@ -595,7 +601,7 @@ export function pluginsRouter(): Router {
 
         res.status(200).json({
           success: true,
-          data: { slug, isActive: nextState },
+          data: { slug, isActive: nextState, ...(warning ? { warning } : {}) },
           meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
         });
       } catch (err) {

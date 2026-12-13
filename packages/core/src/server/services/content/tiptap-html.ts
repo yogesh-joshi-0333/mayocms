@@ -1,5 +1,6 @@
 import { renderDesignBlock, type DesignBlockAttrs } from './design-sanitizer.js';
 import { sanitizePluginHtml } from './html-sanitizer.js';
+import { renderPluginForm } from '../plugins/plugin-forms.js';
 
 export interface TipTapNode {
   type?: string;
@@ -156,6 +157,7 @@ export function blocksToHtml(contentBlocks: string | TipTapNode[]): string {
         }
         if (b.type === 'table') return renderTableHtml(b);
         if (b.type === 'design') return renderDesignBlock(b.attrs as DesignBlockAttrs);
+        if (b.type === 'pluginForm') return renderPluginForm(b.attrs);
         // Plugin output (shortcodes, the_content filters): always through the plugin allowlist.
         if (b.type === 'rawHtml') return `<div class="mayo-plugin-html">${sanitizePluginHtml(String(b.attrs?.html ?? ''))}</div>`;
         return renderInlineHtml([b]);

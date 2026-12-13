@@ -3,21 +3,13 @@
  * @description Installed Mayo version, health details and the "is there a newer Mayo?" check.
  */
 
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { count, eq, sql } from 'drizzle-orm';
-import { PACKAGE_DIR } from '../../config/paths.js';
 import { schemaFor, type MayoDB } from '../../db/client.js';
 import { execGet } from '../../db/async-adapter.js';
 import { compareSemver } from '../marketplace/marketplace-service.js';
+import { getMayoVersion } from '../../config/version.js';
 
-let cachedVersion: string | null = null;
-
-/** Version of the installed mayocms package. */
-export function getMayoVersion(): string {
-  cachedVersion ??= (JSON.parse(readFileSync(join(PACKAGE_DIR, 'package.json'), 'utf8')) as { version: string }).version;
-  return cachedVersion;
-}
+export { getMayoVersion };
 
 export interface HealthReport {
   status: 'healthy' | 'unhealthy';

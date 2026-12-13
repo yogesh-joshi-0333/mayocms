@@ -99,3 +99,21 @@ ctx.routes.action('hello', async (request) => {
 ```
 
 Return `{ status?, json }`, `{ status?, html }` or `{ redirect }`. The action never sees cookies, headers or tokens. While the plugin is off, the route answers 503.
+
+## Forms and buttons
+
+Plugin HTML cannot contain forms. Return a `forms` list with your page and Mayo renders them; each one posts to one of your routes.
+
+```js
+ctx.site.page('/cart', () => ({
+  title: 'Your cart',
+  html: '<p>1 × Lamp</p>',
+  forms: [{ action: '/buy', submit: 'Buy now', fields: [{ name: 'quantity', label: 'How many', type: 'number', value: 1 }] }],
+}));
+
+const router = ctx.createRouter();
+router.post('/buy', (req, res) => res.redirect('/thanks'));
+ctx.mountApiRouter('/', router);
+```
+
+`res.redirect` accepts a path of your site or a Stripe checkout address. Check every value in `req.body`, including hidden fields.
