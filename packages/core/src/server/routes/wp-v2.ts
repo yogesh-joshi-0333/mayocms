@@ -25,6 +25,9 @@ import { publicRouteCache } from '../services/cache/route-cache.js';
 import { sanitizePluginHtml, stripAllTags } from '../services/content/html-sanitizer.js';
 import { deletePostFromFts, syncPostToFts } from '../services/content/search-service.js';
 import { blocksToHtml, escapeHtml, renderInlineHtml, type TipTapNode } from '../services/content/tiptap-html.js';
+import { validateContentBlocks } from '../services/content/block-validator.js';
+import { archivePostRevision } from '../services/content/revision-service.js';
+import { fromEditableHtml, toEditableHtml } from '../services/content/wp-content.js';
 import { MediaError, processAndStoreMedia } from '../services/media/media-service.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
 import { getSiteDir } from '../config/paths.js';
@@ -77,10 +80,21 @@ function toWpStatus(internalStatus: string): string {
 }
 
 
-function htmlOrTextToBlocks(rawContent: string): Array<Record<string, unknown>> {
-  const plain = rawContent.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-  if (!plain) return [];
-  return [{ type: 'paragraph', content: [{ type: 'text', text: plain }] }];
+/** A WordPress text field: `"text"` or `{ raw: "text" }`; undefined when the client did not send it. */
+function wpText(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value === 'object') {
+    const raw = (value as { raw?: unknown }).raw;
+    return raw === undefined || raw === null ? undefined : String(raw);
+  }
+  return String(value);
+}
+
+const slugify = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 200);
+
+function wpDate(value: unknown): string | null {
+  const time = typeof value === 'string' ? Date.parse(value) : NaN;
+  return Number.isNaN(time) ? null : new Date(time).toISOString();
 }
 
 function applyFieldsFilter(obj: Record<string, unknown>, fieldsParam: unknown): Record<string, unknown> {
@@ -173,7 +187,7 @@ async function formatWpPost(
         : { rendered: renderedTitle },
     content:
       options.context === 'edit'
-        ? { rendered: renderedContent, raw: row.contentBlocks, protected: false }
+        ? { rendered: renderedContent, raw: toEditableHtml(parseBlocks(row.contentBlocks) as TipTapNode[]), protected: false }
         : { rendered: renderedContent, protected: isMembersLocked },
     excerpt:
       options.context === 'edit'
@@ -815,12 +829,89 @@ export function wpJsonRouter(): Router {
       res.status(200).json(applyFieldsFilter(item, req.query._fields));
     });
 
+    type Db = ReturnType<typeof getDatabase>['db'];
+
+    /** A slug no other post of this type uses: `name`, then `name-2`, `name-3`, … */
+    const freeSlug = async (db: Db, wanted: string, exceptId?: string): Promise<string> => {
+      const base = wanted || `item-${Date.now()}`;
+      for (let n = 1; ; n++) {
+        const slug = n === 1 ? base : `${base}-${n}`;
+        const taken = await execGet(db.select({ id: posts.id }).from(posts).where(and(eq(posts.postTypeSlug, postTypeSlug), eq(posts.slug, slug))));
+        if (!taken || taken.id === exceptId) return slug;
+      }
+    };
+
+    /** WordPress sends numeric ids; Mayo ids are accepted too. */
+    const termId = async (db: Db, value: unknown, taxonomy: string): Promise<string | null> => {
+      const text = String(value ?? '').trim();
+      if (!text) return null;
+      const where = /^\d+$/.test(text) ? eq(terms.wpId, Number(text)) : eq(terms.id, text);
+      return (await execGet(db.select({ id: terms.id }).from(terms).where(and(where, eq(terms.taxonomySlug, taxonomy)))))?.id ?? null;
+    };
+
+    /** Replaces the post's terms of one taxonomy with what the client sent. */
+    const setTerms = async (db: Db, postId: string, taxonomy: string, values: unknown) => {
+      if (!Array.isArray(values)) return;
+      const current = await execAll(
+        db.select({ id: terms.id }).from(postTerms).innerJoin(terms, eq(postTerms.termId, terms.id)).where(and(eq(postTerms.postId, postId), eq(terms.taxonomySlug, taxonomy)))
+      );
+      if (current.length) {
+        await execRun(db.delete(postTerms).where(and(eq(postTerms.postId, postId), inArray(postTerms.termId, current.map((t) => t.id)))));
+      }
+      for (const value of values) {
+        const id = await termId(db, value, taxonomy);
+        if (id) await execRun(db.insert(postTerms).values({ postId, termId: id }).onConflictDoNothing());
+      }
+    };
+
+    const parentIdOf = async (db: Db, value: unknown): Promise<string | null> => {
+      const text = String(value ?? '').trim();
+      if (!text || text === '0') return null;
+      const where = /^\d+$/.test(text) ? eq(posts.wpId, Number(text)) : eq(posts.id, text);
+      return (await execGet(db.select({ id: posts.id }).from(posts).where(where)))?.id ?? null;
+    };
+
+    /** `featured_media`: null clears it, undefined means the id is unknown. */
+    const featuredIdOf = async (db: Db, value: unknown): Promise<string | null | undefined> => {
+      if (!value || String(value) === '0') return null;
+      const where = /^\d+$/.test(String(value)) ? eq(mediaAssets.wpId, Number(value)) : eq(mediaAssets.id, String(value));
+      return (await execGet(db.select({ id: mediaAssets.id }).from(mediaAssets).where(where)))?.id ?? undefined;
+    };
+
+    /** The blocks for the content a client sent, or null when the result is not allowed. */
+    const blocksFrom = (res: Response, html: string, previous: string): string | null => {
+      const stored = parseBlocks(previous) as TipTapNode[];
+      const blocks = fromEditableHtml(html, stored);
+      if (blocks === stored) return previous;
+      const checked = validateContentBlocks(blocks);
+      if (!checked.valid) {
+        wpError(res, 400, 'rest_invalid_param', checked.message);
+        return null;
+      }
+      return JSON.stringify(blocks);
+    };
+
+    /** The saved post as the editing client should see it. */
+    const editItem = async (db: Db, row: typeof posts.$inferSelect) => {
+      const siteUrl = (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'site_url'))))?.value ?? 'http://localhost:4444';
+      const authorWpId = (await execGet(db.select({ wpId: users.wpId }).from(users).where(eq(users.id, row.authorId))))?.wpId ?? 0;
+      const termRows = await execAll(
+        db
+          .select({ id: terms.id, wpId: terms.wpId, taxonomySlug: terms.taxonomySlug, name: terms.name, slug: terms.slug })
+          .from(postTerms)
+          .innerJoin(terms, eq(postTerms.termId, terms.id))
+          .where(eq(postTerms.postId, row.id))
+      );
+      const featuredMediaWpId = row.featuredImageId
+        ? ((await execGet(db.select({ wpId: mediaAssets.wpId }).from(mediaAssets).where(eq(mediaAssets.id, row.featuredImageId))))?.wpId ?? 0)
+        : 0;
+      const parentWpId = row.parentId ? ((await execGet(db.select({ wpId: posts.wpId }).from(posts).where(eq(posts.id, row.parentId))))?.wpId ?? 0) : 0;
+      return formatWpPost(row, { siteUrl, context: 'edit', authorWpId, featuredMediaWpId, parentWpId, termRows });
+    };
+
     r.post(`/${restBase}`, requirePermission('posts:create'), async (req: Request, res: Response) => {
       const body = req.body as Record<string, unknown>;
-      const title =
-        typeof body.title === 'object' && body.title !== null
-          ? String((body.title as { raw?: string }).raw ?? '')
-          : String(body.title ?? '').trim();
+      const title = (wpText(body.title) ?? '').trim();
       if (!title) {
         wpError(res, 400, 'rest_invalid_param', 'Title is required.');
         return;
@@ -834,111 +925,44 @@ export function wpJsonRouter(): Router {
         return;
       }
 
-      const rawContent =
-        typeof body.content === 'object' && body.content !== null
-          ? String((body.content as { raw?: string }).raw ?? '')
-          : String(body.content ?? '');
-      const slugBase =
-        typeof body.slug === 'string' && body.slug.trim()
-          ? body.slug.trim()
-          : title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') ||
-            `item-${Date.now()}`;
-
       const { db, sqlite } = getDatabase(getDbPath());
+      const contentBlocks = blocksFrom(res, wpText(body.content) ?? '', '[]');
+      if (contentBlocks === null) return;
+      const featuredImageId = await featuredIdOf(db, body.featured_media);
+      if (featuredImageId === undefined) {
+        wpError(res, 400, 'rest_invalid_param', 'Unknown featured_media.');
+        return;
+      }
       const id = randomUUID();
       const nowIso = new Date().toISOString();
-      const blocks = htmlOrTextToBlocks(rawContent);
-      const excerpt =
-        typeof body.excerpt === 'object' && body.excerpt !== null
-          ? String((body.excerpt as { raw?: string }).raw ?? '')
-          : typeof body.excerpt === 'string'
-            ? body.excerpt
-            : null;
-
-      let resolvedParentId: string | null = null;
-      if (typeof body.parent === 'number' && body.parent > 0) {
-        resolvedParentId =
-          (await execGet(db.select({ id: posts.id }).from(posts).where(eq(posts.wpId, body.parent))))?.id ?? null;
-      } else if (typeof body.parent === 'string' && body.parent.trim()) {
-        const rawParent = body.parent.trim();
-        resolvedParentId = /^\d+$/.test(rawParent)
-          ? ((await execGet(db.select({ id: posts.id }).from(posts).where(eq(posts.wpId, Number(rawParent)))))?.id ?? null)
-          : rawParent;
-      }
 
       await execRun(
         db.insert(posts).values({
           id,
           postTypeSlug,
           title,
-          slug: slugBase,
-          excerpt,
-          contentBlocks: JSON.stringify(blocks),
-          parentId: resolvedParentId,
+          slug: await freeSlug(db, slugify(wpText(body.slug) ?? '') || slugify(title)),
+          excerpt: wpText(body.excerpt) ?? null,
+          contentBlocks,
+          featuredImageId,
+          parentId: await parentIdOf(db, body.parent),
           isSticky: Boolean(body.sticky),
           authorId: user.id,
           status,
-          publishedAt:
-            status === 'published' ? nowIso : typeof body.date === 'string' ? body.date : null,
+          publishedAt: wpDate(body.date) ?? (status === 'published' ? nowIso : null),
           createdAt: nowIso,
           updatedAt: nowIso,
         })
       );
-
-      const resolveTermUuid = async (raw: unknown): Promise<string | null> => {
-        if (typeof raw === 'number' && raw > 0) {
-          return (await execGet(db.select({ id: terms.id }).from(terms).where(eq(terms.wpId, raw))))?.id ?? null;
-        }
-        if (typeof raw === 'string' && raw.trim()) {
-          const s = raw.trim();
-          return /^\d+$/.test(s)
-            ? ((await execGet(db.select({ id: terms.id }).from(terms).where(eq(terms.wpId, Number(s)))))?.id ?? null)
-            : s;
-        }
-        return null;
-      };
-
-      if (Array.isArray(body.categories)) {
-        for (const catId of body.categories) {
-          const termUuid = await resolveTermUuid(catId);
-          if (termUuid) {
-            await execRun(db.insert(postTerms).values({ postId: id, termId: termUuid }).onConflictDoNothing());
-          }
-        }
-      }
-      if (Array.isArray(body.tags)) {
-        for (const tagId of body.tags) {
-          const termUuid = await resolveTermUuid(tagId);
-          if (termUuid) {
-            await execRun(db.insert(postTerms).values({ postId: id, termId: termUuid }).onConflictDoNothing());
-          }
-        }
-      }
+      await setTerms(db, id, 'category', body.categories);
+      await setTerms(db, id, 'post_tag', body.tags);
 
       const created = (await execGet(db.select().from(posts).where(eq(posts.id, id))))!;
       if (sqlite) syncPostToFts(sqlite, created);
       publicRouteCache.invalidateAll();
       void pluginEngine.hooks.emit('save_post', { postId: id, postTypeSlug, title, status, isNew: true });
       void pluginEngine.hooks.emit('transition_post_status', { postId: id, postTypeSlug, oldStatus: null, newStatus: status });
-
-      const siteUrl =
-        (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'site_url'))))?.value ??
-        'http://localhost:4444';
-      const authorWpId = (await execGet(db.select({ wpId: users.wpId }).from(users).where(eq(users.id, user.id))))?.wpId ?? 0;
-      const termRows = await execAll(
-        db
-          .select({
-            id: terms.id,
-            wpId: terms.wpId,
-            taxonomySlug: terms.taxonomySlug,
-            name: terms.name,
-            slug: terms.slug,
-          })
-          .from(postTerms)
-          .innerJoin(terms, eq(postTerms.termId, terms.id))
-          .where(eq(postTerms.postId, id))
-      );
-      res.status(201).json(await formatWpPost(created, { siteUrl, authorWpId, termRows }));
+      res.status(201).json(await editItem(db, created));
     });
 
     const handleWpUpdate = async (req: Request, res: Response) => {
@@ -964,23 +988,22 @@ export function wpJsonRouter(): Router {
         return;
       }
 
+      const html = wpText(body.content);
+      const nextBlocks = html === undefined ? existing.contentBlocks : blocksFrom(res, html, existing.contentBlocks);
+      if (nextBlocks === null) return;
+      const featuredImageId = body.featured_media === undefined ? existing.featuredImageId : await featuredIdOf(db, body.featured_media);
+      if (featuredImageId === undefined) {
+        wpError(res, 400, 'rest_invalid_param', 'Unknown featured_media.');
+        return;
+      }
+      const nextTitle = (wpText(body.title) ?? '').trim() || existing.title;
+      const wantedSlug = slugify(wpText(body.slug) ?? '');
       const nowIso = new Date().toISOString();
-      const nextTitle =
-        body.title !== undefined
-          ? typeof body.title === 'object' && body.title !== null
-            ? String((body.title as { raw?: string }).raw ?? existing.title)
-            : String(body.title)
-          : existing.title;
-      const nextBlocks =
-        body.content !== undefined
-          ? JSON.stringify(
-              htmlOrTextToBlocks(
-                typeof body.content === 'object' && body.content !== null
-                  ? String((body.content as { raw?: string }).raw ?? '')
-                  : String(body.content ?? '')
-              )
-            )
-          : existing.contentBlocks;
+
+      // Keep what is being replaced, so an editing client can never lose work for good.
+      if (nextTitle !== existing.title || nextBlocks !== existing.contentBlocks) {
+        await archivePostRevision(db, { postId: id, authorId: user.id, title: existing.title, contentBlocksJson: existing.contentBlocks });
+      }
 
       await execRun(
         db
@@ -988,14 +1011,19 @@ export function wpJsonRouter(): Router {
           .set({
             title: nextTitle,
             contentBlocks: nextBlocks,
+            slug: wantedSlug && wantedSlug !== existing.slug ? await freeSlug(db, wantedSlug, id) : existing.slug,
+            excerpt: wpText(body.excerpt) ?? existing.excerpt,
+            featuredImageId,
+            parentId: body.parent === undefined ? existing.parentId : await parentIdOf(db, body.parent),
             status: nextStatus,
             isSticky: body.sticky !== undefined ? Boolean(body.sticky) : existing.isSticky,
-            publishedAt:
-              nextStatus === 'published' && !existing.publishedAt ? nowIso : existing.publishedAt,
+            publishedAt: wpDate(body.date) ?? (nextStatus === 'published' && !existing.publishedAt ? nowIso : existing.publishedAt),
             updatedAt: nowIso,
           })
           .where(eq(posts.id, id))
       );
+      await setTerms(db, id, 'category', body.categories);
+      await setTerms(db, id, 'post_tag', body.tags);
 
       const updated = (await execGet(db.select().from(posts).where(eq(posts.id, id))))!;
       if (sqlite) syncPostToFts(sqlite, updated);
@@ -1005,12 +1033,11 @@ export function wpJsonRouter(): Router {
       if (updated.status !== existing.status) {
         void pluginEngine.hooks.emit('transition_post_status', { postId: id, postTypeSlug: type, oldStatus: existing.status, newStatus: updated.status });
       }
-      const siteUrl =
-        (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'site_url'))))?.value ??
-        'http://localhost:4444';
-      res.status(200).json(await formatWpPost(updated, { siteUrl }));
+      res.status(200).json(await editItem(db, updated));
     };
 
+    // WordPress clients update with POST; PUT and PATCH work too.
+    r.post(`/${restBase}/:id`, requirePermission('posts:update'), handleWpUpdate);
     r.put(`/${restBase}/:id`, requirePermission('posts:update'), handleWpUpdate);
     r.patch(`/${restBase}/:id`, requirePermission('posts:update'), handleWpUpdate);
 

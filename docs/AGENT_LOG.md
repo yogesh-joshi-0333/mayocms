@@ -1632,3 +1632,7 @@ CI on `main` (run 47550104290) failed: 9 tests in 4 files on every OS and MySQL/
 ## 2026-12-13 — HTML sanitiser fix (branch `fix/sanitizer`)
 - **Security:** removing a disallowed tag could join the text around it into a new tag, which then reached public pages. `sanitizePluginHtml` now escapes every `<` that is not a tag it wrote itself and drops comments; `stripAllTags` removes the `<` of an unfinished tag. Regression tests with hostile input in `tests/unit/html-sanitizer.test.ts`.
 - **Next:** WordPress API updates lose content; `ctx.posts.create` fails; listing indexes; plugin time limit and upgrade handling; plugin runner isolation.
+
+## 2026-12-13 — WordPress API no longer loses content (branch `fix/wp-api-writes`)
+- `content.raw` is HTML (was block JSON); unchanged content keeps the stored blocks; Mayo-only blocks travel as `<!-- mayo:block N -->`; HTML and Gutenberg are read into headings, lists, links, images, tables (`services/content/wp-content.ts`).
+- Updates: `POST /:id` works; excerpt, slug, parent, date, categories, tags and featured image are applied; a revision is kept; duplicate slugs get `-2` instead of a 500.
