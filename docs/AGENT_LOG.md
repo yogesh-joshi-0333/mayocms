@@ -1628,3 +1628,7 @@ CI on `main` (run 47550104290) failed: 9 tests in 4 files on every OS and MySQL/
 - **Paid themes moved** to the private repo `mayo-premium`, which also holds the store (plain PHP: Stripe Checkout, signed webhook, key page, licensed download, support CLI). `MAYO_PREMIUM_DIR` points `themes:pack` and the premium e2e test at it. Old versions remain in this repo's history (owner's choice).
 - Terms (owner): one key, one theme, one live site, one year of updates; installed themes keep working; localhost and `.test` do not count.
 - **Not live yet:** needs the Stripe keys and webhook on the host, signed releases, catalog entries with `sha256`/`signature`/`downloadUrl=/store/download.php`, and Buy buttons on the website.
+
+## 2026-12-13 — Busy plugins are no longer killed (branch `fix/plugin-timeouts`)
+- The 1 s clock started when a request was sent, so queued requests expired: a burst killed a healthy plugin, and three bursts switched it off. A request now keeps waiting while the plugin is answering others (10 s limit); a stuck plugin is still killed.
+- **Still open:** upgrade lifecycle is capped at 1 s, swallows errors and records the new version anyway; plugin code can reach the runner's `process` through host objects (see the private audit notes).
