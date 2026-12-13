@@ -273,9 +273,9 @@ const themes = `
   <section class="section">
     <div class="wrap">
       <h2>Premium themes</h2>
-      <p class="sub">Have a look. Buying is not available yet.</p>
+      <p class="sub">Pay once. One key for one website, with a year of updates. <a href="/refunds/">14-day refunds</a>.</p>
       <div class="grid">${premium
-        .map(([slug, name, price, text]) => `<article class="card theme">${img(`theme-${slug}`, `${name} theme home page`, { width: 960, height: 720 })}<div class="theme-body"><h3>${name} <span class="tag">${price} · coming soon</span></h3><p>${text}</p></div></article>`)
+        .map(([slug, name, price, text]) => `<article class="card theme">${img(`theme-${slug}`, `${name} theme home page`, { width: 960, height: 720 })}<div class="theme-body"><h3>${name} <span class="tag">${price}</span></h3><p>${text}</p><form method="post" action="/store/checkout.php"><button class="btn primary" type="submit" name="theme" value="${slug}">Buy ${name}</button></form></div></article>`)
         .join('')}</div>
     </div>
   </section>
