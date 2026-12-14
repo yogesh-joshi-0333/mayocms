@@ -1727,3 +1727,9 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - AI clients (an "AI ..." app password or `X-Mayo-AI`) were refused direct writes only behind `requireAuth`; routes that use `optionalAuth` (models, plugin and no-code routes, comments) accepted them, with no proposal or audit entry. `optionalAuth` now applies the same refusal and reads `X-Mayo-AI` on cookie sessions.
 - Test: `ai-proposals.test.ts` (model writes from an AI password or with the header; failed before with MODEL_NOT_FOUND, i.e. the request reached the route).
 - Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures.
+
+## 2026-12-14 — App passwords cannot manage credentials (branch `fix/app-passwords-cannot-manage-credentials`)
+- A request authenticated with an app password could create more app passwords, register a passkey or turn on two-factor sign-in, so revoking a leaked app password did not end access. Those routes (`/auth/app-passwords`, `/auth/passkeys/register/*`, `DELETE /auth/passkeys/:id`, `/auth/totp/*`) now need a signed-in browser session (`SIGN_IN_REQUIRED`), as WordPress does. Password changes already need the current password.
+- Test: `password-change-sessions.test.ts` (failed before: the app password created another one, 201).
+- Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures.
+- **Still open (audit F14, low):** ask for the current password before creating app passwords or passkeys and enabling 2FA (needs password prompts in the admin).
