@@ -27,6 +27,7 @@ import { deletePostFromFts, syncPostToFts } from '../services/content/search-ser
 import { blocksToHtml, escapeHtml, renderInlineHtml, type TipTapNode } from '../services/content/tiptap-html.js';
 import { validateContentBlocks } from '../services/content/block-validator.js';
 import { archivePostRevision } from '../services/content/revision-service.js';
+import { canSavePostStatus } from '../services/content/content-rules.js';
 import { fromEditableHtml, toEditableHtml } from '../services/content/wp-content.js';
 import { MediaError, processAndStoreMedia } from '../services/media/media-service.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
@@ -982,9 +983,8 @@ export function wpJsonRouter(): Router {
 
       const body = req.body as Record<string, unknown>;
       const nextStatus = body.status !== undefined ? toInternalStatus(body.status) : existing.status;
-      const canPublish = user.roleId === 'super-admin' || user.permissions.includes('posts:publish');
-      if (!canPublish && ['published', 'scheduled', 'private'].includes(nextStatus)) {
-        wpError(res, 403, 'rest_cannot_publish', 'Contributors cannot publish directly.');
+      if (!canSavePostStatus(user, existing.status, nextStatus)) {
+        wpError(res, 403, 'rest_cannot_publish', 'Contributors cannot publish or change published content.');
         return;
       }
 
@@ -1053,6 +1053,10 @@ export function wpJsonRouter(): Router {
       const user = req.userSession!.user;
       if (!['super-admin', 'admin', 'editor'].includes(user.roleId) && existing.authorId !== user.id) {
         wpError(res, 403, 'rest_cannot_delete', 'You can only delete your own posts.');
+        return;
+      }
+      if (!canSavePostStatus(user, existing.status)) {
+        wpError(res, 403, 'rest_cannot_delete', 'Contributors cannot delete published content.');
         return;
       }
       // Awaited, like the /api/v1 delete: listeners still see the post.
