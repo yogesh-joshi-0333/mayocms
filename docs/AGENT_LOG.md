@@ -22,6 +22,71 @@ Shared log for every agent (human or AI) working on Mayo.
 
 ## ▶ Next tasks (start here, in order)
 
+### Updated 2026-12-14 (start here)
+
+A full review ran on 2026-12-14: three security audits, a weak-spots review ([docs/reviews/2026-12-14-weak-spots.md](reviews/2026-12-14-weak-spots.md)) and Shopify research ([docs/planning/research/shopify-admin-research.md](planning/research/shopify-admin-research.md)). The full security reports are kept outside the repo (private). All High and Medium findings are fixed on the branches below.
+
+**0. Push, PR and merge these branches first.** Each has a test that failed before the fix and its own dated entry at the end of this file (on that branch). As of 2026-12-14 they exist only on the owner's work PC: `git push` failed because that machine is signed in to GitHub as `tech-ark-yogesh`. Run `gh auth login` (as `yogesh-joshi-0333`) and `gh auth setup-git`, then push and open one PR each. They all append to this file, so expect small conflicts here; keep every entry. Write each PR description from the branch's log entry, using `.github/pull_request_template.md`.
+- `fix/sanitizer-linear-scan`: HTML readers in linear time (one request could freeze the server). High.
+- `fix/theme-scripts-need-plugins-manage`: themes with JavaScript need `plugins:manage`; package ZIPs refuse `:` and trailing dot/space names; `/theme-assets/` serves the real file. High.
+- `fix/admin-cannot-modify-stronger-users`
+- `fix/plugin-forms-own-routes-only`
+- `fix/ai-policy-on-optional-auth`
+- `fix/app-passwords-cannot-manage-credentials`
+- `fix/forms-need-editor-level`
+- `fix/published-posts-need-publish-rights`
+- `fix/setup-code`: one-time setup code (owner decision), install lock, docs.
+- `fix/backups-super-admin-only` (owner decision: `admin` ranks below `super-admin`)
+- `fix/plugin-options-no-secrets`
+- `fix/login-next-redirect`
+- `fix/admin-password-reset-ends-sessions`
+- `docs/next-tasks` (this list)
+
+**Owner decisions already made (2026-12-14):** setup code in the console (done); `admin` < `super-admin` (backups done); compression as a small built-in `node:zlib` middleware, **no new dependency**.
+
+**F. Low-severity security findings (one small PR each, test first)**
+1. **Two-factor guessing has no lockout.** `routes/auth.ts` (`MAX_TOTP_TICKETS`, ~10 tickets × 5 guesses per 15 min), `services/auth/totp-service.ts` (accepts steps −1, 0, +1). Fix: after a few failed 2FA tickets for an account, require a password reset or email confirmation; email the user on "correct password, wrong 2FA code"; key the limit on the resolved user id.
+2. **Login CSRF.** `app.ts` CSRF guard runs only when a session cookie exists; `express.urlencoded` on every route. Fix: apply the Origin/`Sec-Fetch-Site` check to unauthenticated auth endpoints too (login, login/totp, passkey login, register, password reset), or accept only JSON on `/api/v1/auth/*`.
+3. **Password-reset timing reveals accounts.** `routes/auth.ts` awaits `requestPasswordReset`, which awaits `sendMail` only for real accounts. Fix: send in the background (`void sendMail(...).catch(log)`) or through the job queue.
+4. **Re-authentication for credential changes (audit F14).** `/auth/totp/setup|enable`, `/auth/app-passwords`, `/auth/passkeys/register/*` need no current password. Fix: require the current password (and the 2FA code when on), email the user, end other sessions when 2FA is enabled. Needs password prompts in `UsersView.tsx` / `TwoFactorCard`.
+5. **A successful login resets the per-IP limit** (`routes/auth.ts`, `take('login', 'ip:<ip>')`), so one IP can spray many accounts. Fix: on success clear only the signed-in account's key; keep a never-reset failure counter per IP.
+6. **`/wp-json/wp/v2/users` (anonymous) lists login usernames** as `slug` (`routes/wp-v2.ts`). Fix: return a public author slug (display-name based), not the username. Also load author ids with `SELECT DISTINCT` (no full scan).
+7. **No-code update/delete routes** (`services/routes/no-code-routes.ts`) let any signed-in member edit or delete every record of a non-`ownerOnly` model. Fix: refuse to save such routes without listed roles, or check `model:<slug>:update|delete` for the visitor; warn in the route editor.
+8. **Comments on drafts/private/members-only posts** (`routes/comments.ts`): the post is looked up by id only and `parentId` is not checked. Fix: only `status = 'published'` and (`public` or signed in); `parentId` must be an approved comment on the same post.
+9. **Admin comment list has no paging** (`GET /api/v1/comments` loads everything). Fix: `page`/`perPage` like `/api/v1/users`.
+10. **Search returns unescaped HTML** (`services/content/search-service.ts`, `snippet(... '<mark>' ...)` over raw `content_text`). Fix: snippet with private markers (`\u0001`/`\u0002`), `escapeHtml`, then replace the markers with `<mark>`; document the field.
+11. **MCP errors leak internal messages** (`routes/mcp.ts`): non-`ToolError` errors return `err.message` (SQL identifiers, absolute paths). Fix: return the message only for `ToolError`/`SchemaError`; log the rest and reply "Tool execution failed".
+12. **Original uploads keep EXIF/GPS** (`services/media/media-service.ts`, `<id>-original.<ext>` is public). Fix: re-encode the original with sharp (drops metadata), or keep the raw original private.
+13. **Razorpay duplicate check uses the unsigned `x-razorpay-event-id` header** (`routes/payments.ts`, `services/payments/payment-service.ts`). Fix: de-duplicate on a value inside the signed body (payment id + event) and refuse events older than a set window.
+14. **Admin-defined field `pattern` regex runs on public input** (`services/schema/model-service.ts`, `new RegExp(f.pattern)`; `model-ddl.ts` only limits length) → ReDoS. Fix: refuse nested quantifiers when saving (simple safe-regex check), and limit the input length checked.
+15. **AI provider base URL** (`services/ai/assistant.ts`, `assistant-config.ts`): plain `fetch` follows redirects, no private-IP check, error shows 300 chars of the reply body. Fix: `redirect: 'error'`; refuse private/link-local addresses unless `MAYO_AI_ALLOW_PRIVATE=1` (local models); show only the status code; update SECURITY.md.
+16. **Marketplace signature covers only the ZIP bytes** (`services/marketplace/package-signing.ts`, `marketplace-service.ts`): old signed packages can be replayed as updates. Fix: sign `{slug, kind, version, sha256}` (canonical JSON), check it against the catalog entry and the extracted manifest, refuse downgrades unless explicit.
+17. **Custom `MARKETPLACE_URL` may be plain HTTP** (`config/env.ts`, `marketplace-service.ts`), redirects followed, no keys means no signature check. Fix: require HTTPS (except localhost in tests), `redirect: 'error'`, warn at startup and in the Marketplace screen when a custom catalog has no trusted keys.
+18. **Security scanner is a heuristic** (`services/shared/security-scanner.ts`, easy to bypass): document it as advisory in SECURITY.md and the UI; `plugins:manage` stays the real gate for server-code themes.
+19. **Consent text understates personal data** (`services/plugins/plugin-permissions.ts`): add lines for `user_register` ("…including each new user's email address") and `wp_login` ("…with the IP address").
+20. Follow-ups from the fixes: Admin → Forms is still listed for authors (they now get 403 on save; nav filters by permission only); blocking JavaScript MIME types when serving theme assets as a second line of defence would need a per-theme "installed by" record.
+
+**G. Quick wins from the weak-spots review** (details: [weak-spots §(c)](reviews/2026-12-14-weak-spots.md))
+1. **Fix the 3 always-failing tests:** `tests/integration/server-scaffold.test.ts` never sets `MAYO_SITE_DIR`, so on any machine with an installed `<repo>/site` it runs against the real site. Set `process.env.MAYO_SITE_DIR ??= mkdtempSync(...)` in `tests/setup/server-database.ts` (protects `<repo>/site` too). Every PR so far reports these 3 as "known failures".
+2. **Compression:** small built-in `node:zlib` (brotli/gzip) middleware for HTML, JSON, JS, CSS (owner decision: no `compression` package).
+3. **Browser caching:** `immutable, maxAge: '1y'` for content-hashed `/_astro` and `/admin-assets/assets` (`app.ts`).
+4. **Site URL in setup:** a field (default `window.location.origin`) written to `.env`; today OG/JSON-LD say `localhost:4321`, sitemap/RSS `localhost:4444`.
+5. **SEO:** `og:url`/JSON-LD from `SITE_URL`, add `<link rel="canonical">`.
+6. **Forgot password without email:** say "this site can't send email yet" instead of silently sending nothing; dashboard warning.
+7. **Plugin updates switch plugins off** even when permissions did not grow (`plugin-loader.ts`); keep `isActive` when new permissions ⊆ granted ones.
+8. **Start plugins in parallel after `listen`** (`activateInstalledPlugins`, `Promise.allSettled`).
+9. **API version:** one `apiMeta()` using `getMayoVersion()` instead of 334 copies of `version: '1.0.0'`.
+10. **One `getDbPath()`** in `config/paths.ts` instead of ~20 private copies.
+11. Editor: `beforeunload` guard, featured-image box (existing `MediaLibraryModal`); revisions retention job; `npm run clean`; CLI `user:reset-password` reads the password from a prompt, not argv; CI `npm audit --omit=dev --audit-level=moderate` with an allowlist; default theme home shows posts only.
+
+**H. Shopify-style admin (research done, not started: ask the owner before building)** — [shopify-admin-research.md](planning/research/shopify-admin-research.md)
+- Copy Shopify's **flow, page structure and words**, not its look: Polaris and its icons may only be used in apps that connect to Shopify; keep Mayo's colours and lucide icons; no Shopify logo or product names.
+- Shopify's own themes (Dawn, Horizon) cannot be ported; only a merchant's/agency's own theme code. Migration through the merchant's own **CSV exports** (Shopify API terms forbid migration-off apps).
+- Phases: S (menu regroup, toasts, Ctrl/Cmd+K, unsaved-changes bar, setup checklist), M (shared list/detail components, Settings area, CSV import, Customers), L (fulfilment, variants/inventory, sections-and-blocks theme editor).
+- **Waiting on the owner:** commerce in core or in the private shop plugin? A light admin theme next to the dark one? Lawyer review of "switch from Shopify" wording and any API importer?
+
+### Earlier list (2026-12-03)
+
 Updated 2026-12-03 by the owner's request. Pick the first open task, write `TAKEN by <agent>, branch <name>` in your PR, one task per branch/PR, follow `AGENTS.md` (a test that fails without the change, cross-platform paths, no new npm dependencies without asking). Done earlier: F10, F12, F13, AI1–AI7, M4, MAC theme.
 
 **A. Unblock (do first)**
@@ -1700,3 +1765,7 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - `db:switch` copies in batches (PR #81). `npm run speed` times the main pages on a large throwaway site.
 - A shop plugin lives in the private repository; its test is `tests/integration/premium-shop.test.ts` (needs `MAYO_PREMIUM_DIR`).
 - **Open:** shop variants, coupons, shipping, tax; private downloads; PayPal; post locking; session list.
+
+## 2026-12-14 — Next tasks after the full review (branch `docs/next-tasks`)
+- Added the "Updated 2026-12-14" block at the top of Next tasks: the 13 fix branches to push and merge, the remaining low-severity security items (F1–F20) with where and how to fix, the weak-spots quick wins (G), and the Shopify research summary and open owner decisions (H).
+- Saved the weak-spots review as `docs/reviews/2026-12-14-weak-spots.md` and the Shopify research as `docs/planning/research/shopify-admin-research.md`. The three security audit reports stay private (they describe holes that are fixed only on unmerged branches).
