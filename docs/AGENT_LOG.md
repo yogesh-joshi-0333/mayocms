@@ -1764,4 +1764,8 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 ## 2026-12-14 — Login next= cannot leave the site (branch `fix/login-next-redirect`)
 - `/login?next=` checked only the first characters, so `/%09/evil.com` (browsers drop tab/CR/LF and read `\` as `/`) sent a signed-in user to another site. `safeLocalPath` (`src/shared/safe-local-path.ts`) resolves the value like a browser and keeps it only on this site; the page's script checks the origin again.
 - Test: `review-v2-admin-site.test.ts` (tab, newline, backslash and absolute variants; failed before).
+
+## 2026-12-14 — Admin password reset signs the user out (branch `fix/admin-password-reset-ends-sessions`)
+- An admin setting a user's password (`PATCH /api/v1/users/:id`) left that user's sessions valid, so an attacker with a stolen cookie stayed signed in. The user's sessions are now deleted (the caller's own session stays), as `/account` and password reset already do. App passwords and passkeys are kept (same as `/account`).
+- Test: `password-change-sessions.test.ts` (failed before: the old cookie still worked, 200).
 - Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures.

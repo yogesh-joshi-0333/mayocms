@@ -55,6 +55,19 @@ describe('changing the password on /account signs out other sessions', () => {
     rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
 
+  it('an admin setting a user\'s password signs that user out everywhere (e.g. a stolen cookie)', async () => {
+    await send('POST', '/api/v1/users', { username: 'victim', email: 'victim@example.com', displayName: 'Victim', password: 'VictimPass123!', roleId: 'editor' });
+    const victimLogin = await send('POST', '/api/v1/auth/login', { email: 'victim', password: 'VictimPass123!' }, false);
+    const stolen = (victimLogin.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+    expect((await fetch(`${baseUrl}/api/v1/auth/me`, { headers: { Cookie: stolen } })).status).toBe(200);
+    const users = (await (await send('GET', '/api/v1/users?search=victim')).json()) as { data: { items: Array<{ id: string; username: string }> } };
+    const victimId = users.data.items.find((u) => u.username === 'victim')!.id;
+
+    expect((await send('PATCH', `/api/v1/users/${victimId}`, { password: 'FreshPass456!' })).status).toBe(200);
+    expect((await fetch(`${baseUrl}/api/v1/auth/me`, { headers: { Cookie: stolen } })).status).toBe(401);
+    expect((await send('GET', '/api/v1/auth/me')).status).toBe(200); // the admin stays signed in
+  });
+
   it('keeps the current session and app passwords, drops every other session', async () => {
     const other = await send('POST', '/api/v1/auth/login', { email: 'admin', password: 'SuperSecret123!' }, false);
     const otherCookie = (other.headers.get('set-cookie') ?? '').split(';')[0] ?? '';

@@ -9,9 +9,10 @@ import { fireHook } from '../services/plugins/core-hooks.js';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { Router, type Request, type Response } from 'express';
-import { asc, count, eq, or, sql } from 'drizzle-orm';
+import { and, asc, count, eq, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { getDatabase } from '../db/client.js';
+import { getDatabase, schemaFor } from '../db/client.js';
+import { getSessionCookieName, hashSessionToken } from '../services/auth/auth-service.js';
 import { execAll, execGet, execRun, execTransaction } from '../db/async-adapter.js';
 import { permissions, rolePermissions, roles, siteSettings, users } from '../db/schema.js';
 import { requirePermission } from '../middleware/auth.js';
@@ -741,6 +742,12 @@ export function usersRouter(): Router {
     }
 
     await execRun(db.update(users).set(updateValues).where(eq(users.id, userId)));
+    if (updateValues.passwordHash) {
+      // A new password ends the user's sessions (say a stolen cookie); the caller's own session stays.
+      const current = (req.cookies as Record<string, string | undefined> | undefined)?.[getSessionCookieName()] ?? '';
+      const { sessions } = schemaFor(db);
+      await execRun(db.delete(sessions).where(and(eq(sessions.userId, userId), ne(sessions.id, hashSessionToken(current)))));
+    }
 
     const updated = await execGet(db
       .select({
