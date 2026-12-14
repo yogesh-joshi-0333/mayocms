@@ -67,6 +67,7 @@ export function getRunningPluginPermissions(slug: string): string[] | undefined 
 }
 import { pluginEngine, type PluginEngine } from './plugin-engine.js';
 import { incompatibility, isMayoRange } from '../shared/mayo-range.js';
+import { isSecretSettingKey } from '../shared/secret-settings.js';
 import { createPluginPost } from './plugin-posts.js';
 
 /** Emails a plugin may send per hour (ctx.mail.send). */
@@ -702,6 +703,8 @@ export async function activatePluginRuntime(
           if (method === 'options.readCore') {
             const key = String(args.key ?? '');
             requirePerm(`options:read:${key}`);
+            // Also for plugins approved before secret keys were refused at grant time.
+            if (isSecretSettingKey(key)) throw new Error(`Option '${key}' is a secret and cannot be read by plugins.`);
             return (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, key))))?.value ?? null;
           }
           if (method === 'storage.get' || method === 'storage.set') {

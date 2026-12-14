@@ -47,7 +47,7 @@ my-plugin/
 | `terms:read`, `terms:write` | Reserved: accepted, but no `ctx` member uses them yet |
 | `users:read` | Reserved: accepted, but no `ctx` member uses it yet |
 | `options:own` | `ctx.options.get/set` in the plugin's own namespace |
-| `options:read:<key>` | `ctx.options.readCore(key)` for one core setting |
+| `options:read:<key>` | `ctx.options.readCore(key)` for one core setting; never a secret (`preview_secret`, keys with `secret`/`token`/`password`/`api_key`/`private_key`) or another plugin's settings and data (`plugin_*`, `storage_*`): such a permission is invalid |
 | `storage` | `ctx.storage.get/set` key-value store |
 | `users:roles:own` | `ctx.users.setRole`: move users between Subscriber and its own roles (§1.12) |
 | `models:own` | its own database tables from `plugin.json` `models` (§1.10) and `ctx.models` |

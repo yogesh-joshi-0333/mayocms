@@ -1755,3 +1755,8 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - Owner decision: `admin` ranks below `super-admin`. A backup holds every user's password hash (the super-admin's too), webhook secrets and plugin settings, and restoring one rolls back role and password changes; `settings:manage` was enough for both. Download and restore now need super-admin (`requireSuperAdmin` in `middleware/auth.ts`, also used by the theme file editor). Creating, listing and deleting stay at `settings:manage`; Admin → Tools shows Download/Restore to super-admins only.
 - Test: `db-backup-restore.test.ts` (failed before: the admin downloaded the backup, 200).
 - Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures. Docs: SECURITY.md.
+
+## 2026-12-14 — Plugins cannot read secret settings (branch `fix/plugin-options-no-secrets`)
+- `options:read:<key>` accepted any key, so a plugin could read `preview_secret` (and forge draft-preview links), passwords, API keys, or another plugin's `plugin_*` / `storage_*` data. Such a permission is now invalid (`isValidPluginPermission`), and `options.readCore` refuses secret keys too, for plugins approved earlier. `isSecretSettingKey` moved to `services/shared/secret-settings.ts` (still exported from `routes/tools.ts`).
+- Test: `tests/unit/plugin-option-secrets.test.ts` (failed before: `options:read:preview_secret` was valid).
+- Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures. Docs: `docs/extension-api.md`.
