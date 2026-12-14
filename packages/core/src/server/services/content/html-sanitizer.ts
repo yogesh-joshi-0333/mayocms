@@ -63,13 +63,15 @@ export function sanitizePluginHtml(html: string): string {
   // Comments first (an unfinished one runs to the end), then dangerous tags with their contents.
   let cleaned = html
     .replace(/<!--[\s\S]*?(?:-->|$)/g, '')
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
-    .replace(/<(?:iframe|object|embed|svg|math|form)\b[^>]*>[\s\S]*?<\/(?:iframe|object|embed|svg|math|form)>/gi, '');
+    .replace(/<script\b[^<>]*>[\s\S]*?(?:<\/script>|$)/gi, '')
+    .replace(/<style\b[^<>]*>[\s\S]*?(?:<\/style>|$)/gi, '')
+    .replace(/<(?:iframe|object|embed|svg|math|form)\b[^<>]*>[\s\S]*?(?:<\/(?:iframe|object|embed|svg|math|form)>|$)/gi, '');
 
   // Filter all remaining tags against the allowlist. Every other "<" is escaped in the same pass, so the
   // only tags in the result are ones written here: removing a tag cannot join its neighbours into another.
-  cleaned = cleaned.replace(/<\/?([a-zA-Z0-9-]+)([^>]*)>|</g, (full, rawTag: string | undefined, attrs: string) => {
+  // Tag patterns here never cross a "<" and unclosed pairs run to the end: otherwise every "<" rescans the
+  // rest of the input, and 200 KB took a minute (one request blocks the whole server).
+  cleaned = cleaned.replace(/<\/?([a-zA-Z0-9-]+)([^<>]*)>|</g, (full, rawTag: string | undefined, attrs: string) => {
     if (rawTag === undefined) return '&lt;';
     const tag = rawTag.toLowerCase();
     if (!ALLOWED_TAGS.has(tag)) {
@@ -137,8 +139,8 @@ export function sanitizeHeadHtml(html: string): string {
 
 export function stripAllTags(raw: string): string {
   return raw
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
-    .replace(/<[^>]*>/g, '')
+    .replace(/<script\b[^<>]*>[\s\S]*?(?:<\/script>|$)/gi, '')
+    .replace(/<[^<>]*>/g, '')
     // A tag left unfinished, or rebuilt by the removal above, loses its "<" ("1 < 2" keeps it).
     .replace(/<+(?=[a-zA-Z/!?])/g, '')
     .trim();

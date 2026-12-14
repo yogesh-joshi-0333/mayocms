@@ -122,7 +122,8 @@ const MAX_DEPTH = 64;
 function parseTree(html: string): Element {
   const root: Element = { tag: '#root', attrs: '', children: [] };
   const stack: Element[] = [root];
-  const tokens = /<!--([\s\S]*?)(?:-->|$)|<\/([a-zA-Z][\w:-]*)[^>]*>|<([a-zA-Z][\w:-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>|([^<]+|<)/g;
+  // Tags never cross an unquoted "<": otherwise every "<" rescans the rest of the input (quadratic time).
+  const tokens = /<!--([\s\S]*?)(?:-->|$)|<\/([a-zA-Z][\w:-]*)[^<>]*>|<([a-zA-Z][\w:-]*)((?:[^<>"']|"[^"]*"|'[^']*')*)>|([^<]+|<)/g;
   for (const [, comment, closing, opening, attrs, text] of html.matchAll(tokens)) {
     const top = stack[stack.length - 1]!;
     if (comment !== undefined) {

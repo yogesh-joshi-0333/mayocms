@@ -1706,3 +1706,9 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - Test: `security-hardening.test.ts` "refuses template themes with script files from the admin role" (failed with 201 before).
 - Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures. Docs: `docs/extension-api.md` (HTML template themes).
 - Follow-up (same branch): the check reads archive names, so names Windows writes differently are refused for every package ZIP (`:` as in `a.js::$DATA`, and trailing dots/spaces; audit F4), and `/theme-assets/` serves the real file (symlinks cannot leave the assets folder, a Windows short name cannot change the content type). Tests in `review-v1-security.test.ts` (failed before: accepted, and a symlink served an outside file).
+
+## 2026-12-14 — HTML readers run in linear time (branch `fix/sanitizer-linear-scan`)
+- The HTML sanitizers, the design-block sanitizer, the editor's HTML reader and the WordPress importer used tag patterns that rescanned the rest of the input from every unclosed `<`, quote, script or `url(`: 200 KB took up to a minute, and one request blocks the whole server (bodies may be 2 MB). Tag patterns no longer cross `<`, unclosed pairs run to the end (as comments already did), and the importer finds tag pairs with a linear helper (`pairedTags`) that keeps its old output.
+- Test: `tests/unit/sanitizer-linear-time.test.ts` (17 hostile inputs × 8 readers, 1.5 s budget each; failed before with 2–62 s, now the file runs in about 2 s).
+- Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures (local `site/` folder, see weak-spots quick wins).
+- One behaviour change: a raw `<` inside an attribute value (`title="1<2"`) is now escaped as text instead of read as part of the tag; editors write `&lt;` there.
