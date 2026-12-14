@@ -35,6 +35,7 @@ import { getSessionCookieName, resolveSession } from './services/auth/auth-servi
 import { draftKeyFor, readDraft, runWithPreviewDraft } from './services/themes/customizer-preview.js';
 import { getSiteDir, PACKAGE_DIR } from './config/paths.js';
 import { isSystemInstalled } from './services/installer/health-check.js';
+import { ensureSetupToken } from './services/installer/setup-token.js';
 import { publicRouteCache } from './services/cache/route-cache.js';
 import { getDatabase } from './db/client.js';
 import { assistantKeyWithoutSecret } from './services/ai/assistant-config.js';
@@ -76,6 +77,8 @@ export async function createApp(config: AppConfig): Promise<Express> {
     const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
     return getDatabase(dbPath).db;
   });
+  // Not installed yet: create the one-time setup code now, so it can be printed and read from data/setup-token.
+  if (!isSystemInstalled(getSiteDir())) ensureSetupToken(getSiteDir());
   const app = express();
   app.set('trust proxy', parseTrustProxy(getEnvConfig().TRUST_PROXY));
   const env = getEnvConfig();

@@ -31,6 +31,7 @@ import {
   isSystemInstalled,
 } from '../services/installer/health-check.js';
 import { seedInitialDatabase } from '../services/installer/seeder.js';
+import { acquireInstallLock, isValidSetupToken, removeSetupToken } from '../services/installer/setup-token.js';
 import { scheduleNextPublishJob } from '../services/content/scheduler.js';
 import { getSiteDir } from '../config/paths.js';
 import { setTelemetryEnabled, telemetryForcedOff } from '../services/system/telemetry.js';
@@ -101,6 +102,36 @@ function getBaseDir(): string {
   return getSiteDir();
 }
 
+/**
+ * Setup routes that act before install: refused once installed, and only for whoever holds the one-time setup
+ * code (printed at start, in data/setup-token). Runs before any body is read, so an upload is refused unread.
+ */
+function setupGuard(req: Request, res: Response, next: NextFunction): void {
+  const baseDir = getBaseDir();
+  if (isSystemInstalled(baseDir)) {
+    res.status(403).json({
+      success: false,
+      error: { code: 'SETUP_LOCKED', message: 'mayo is already installed. Setup is locked.', httpStatus: 403 },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+    return;
+  }
+  if (!isValidSetupToken(baseDir, req.headers['x-mayo-setup-token'])) {
+    res.status(403).json({
+      success: false,
+      error: {
+        code: 'SETUP_TOKEN_INVALID',
+        // No server path here: anyone can open /setup.
+        message: 'Enter the setup code shown when Mayo started (also in the site folder, data/setup-token).',
+        httpStatus: 403,
+      },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+    return;
+  }
+  next();
+}
+
 export function setupRouter(): Router {
   const router = Router();
 
@@ -122,12 +153,26 @@ export function setupRouter(): Router {
   });
 
   /**
+   * POST /api/v1/setup/check-code
+   * Lets the wizard check the setup code on its first step (the code is needed again by every setup call).
+   */
+  router.post(
+    '/check-code',
+    createRateLimiter({ name: 'setup-check-code', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }),
+    setupGuard,
+    (_req: Request, res: Response) => {
+      res.json({ success: true, data: { valid: true }, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+    }
+  );
+
+  /**
    * POST /api/v1/setup/test-db
    * Validates SQLite or tests a PostgreSQL / MySQL connection URL before installation.
    */
   router.post(
     '/test-db',
     createRateLimiter({ name: 'setup-test-db', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }),
+    setupGuard,
     async (req: Request, res: Response) => {
       const baseDir = getBaseDir();
       if (isSystemInstalled(baseDir)) {
@@ -222,7 +267,7 @@ export function setupRouter(): Router {
    * POST /api/v1/setup/install
    * Runs migrations, seeds RBAC + Super Admin + settings, and writes data/installed.lock.
    */
-  router.post('/install', createRateLimiter({ name: 'setup-install', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/install', createRateLimiter({ name: 'setup-install', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }), setupGuard, async (req: Request, res: Response, next: NextFunction) => {
     const baseDir = getBaseDir();
 
     if (isSystemInstalled(baseDir)) {
@@ -268,6 +313,19 @@ export function setupRouter(): Router {
       return;
     }
 
+    const release = acquireInstallLock(baseDir);
+    if (!release || isSystemInstalled(baseDir)) {
+      release?.();
+      res.status(release ? 403 : 409).json({
+        success: false,
+        error: release
+          ? { code: 'SETUP_LOCKED', message: 'mayo is already installed. Setup is locked.', httpStatus: 403 }
+          : { code: 'INSTALL_IN_PROGRESS', message: 'Another installation is running. Wait for it to finish.', httpStatus: 409 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
     const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
     const hadExistingDb = existsSync(dbPath);
     const lockPath = getLockFilePath(baseDir);
@@ -286,6 +344,7 @@ export function setupRouter(): Router {
           },
           meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
         });
+        release();
         return;
       }
       process.env.DATABASE_CLIENT = serverType;
@@ -341,6 +400,8 @@ export function setupRouter(): Router {
       // startPostScheduler() ran at boot before any database existed; seed the job on the one just chosen.
       // Not fatal: the job worker re-seeds it too, and failing here must not undo a finished install.
       await scheduleNextPublishJob(getDatabase(dbPath).db).catch(() => undefined);
+      removeSetupToken(baseDir);
+      release();
 
       res.status(200).json({
         success: true,
@@ -361,6 +422,7 @@ export function setupRouter(): Router {
         if (existsSync(`${dbPath}-wal`)) rmSync(`${dbPath}-wal`, { force: true });
         if (existsSync(`${dbPath}-shm`)) rmSync(`${dbPath}-shm`, { force: true });
       }
+      release();
       next(error);
     }
   });
@@ -378,6 +440,7 @@ export function setupRouter(): Router {
   router.post(
     '/logo',
     createRateLimiter({ name: 'setup-logo', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }),
+    setupGuard,
     upload.single('file'),
     async (req: Request, res: Response, next: NextFunction) => {
       const baseDir = getBaseDir();

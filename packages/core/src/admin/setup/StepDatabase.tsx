@@ -43,7 +43,7 @@ export function StepDatabase({
     try {
       const res = await fetch('/api/v1/setup/test-db', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Mayo-Setup-Token': formData.setupCode },
         body: JSON.stringify({
           databaseType: formData.databaseType,
           databaseUrl: formData.databaseUrl.trim(),
