@@ -289,7 +289,7 @@ export function AdminApp() {
       ) : currentPath === '/admin/ai/settings' ? (
         <AiSettingsView settings={settings} />
       ) : currentPath === '/admin/tools' ? (
-        <ToolsView settings={settings} />
+        <ToolsView settings={settings} isSuperAdmin={user.role === 'super-admin'} />
       ) : currentPath === '/admin/schema' ? (
         <SchemaBuilderView
           postTypes={postTypes}

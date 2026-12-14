@@ -1750,3 +1750,8 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - Wizard: "Setup code" field on step 1, checked before moving on. Tests: the shared setup file (`tests/setup/server-database.ts`) sets a test code and adds it to setup requests; `e2e-install.mjs`, Playwright global setup, `speed-check` and `site-screenshots` read the real code from `data/setup-token`.
 - Test: `tests/integration/setup-token.test.ts` (no/wrong code refused, real code works and is removed, two simultaneous installs → 200 + 409). Failed before (no code file).
 - Verified: build, typecheck, lint (0 errors), full suite (only the 3 known `server-scaffold.test.ts` failures), `node scripts/e2e-install.mjs` (E2E_INSTALL_OK), Playwright `flows.e2e.ts` (4 passed), and the wizard in a browser (wrong code: error on step 1; right code in lower case: next step). Docs: README, SECURITY.md, `.env.example`.
+
+## 2026-12-14 — Backups: download and restore are super-admin only (branch `fix/backups-super-admin-only`)
+- Owner decision: `admin` ranks below `super-admin`. A backup holds every user's password hash (the super-admin's too), webhook secrets and plugin settings, and restoring one rolls back role and password changes; `settings:manage` was enough for both. Download and restore now need super-admin (`requireSuperAdmin` in `middleware/auth.ts`, also used by the theme file editor). Creating, listing and deleting stay at `settings:manage`; Admin → Tools shows Download/Restore to super-admins only.
+- Test: `db-backup-restore.test.ts` (failed before: the admin downloaded the backup, 200).
+- Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures. Docs: SECURITY.md.

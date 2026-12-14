@@ -7,6 +7,8 @@ import { JobsCard } from '../components/JobsCard';
 
 interface ToolsViewProps {
   settings: SiteBrandingSettings;
+  /** Download and restore are super-admin only (a backup holds every password hash and secret). */
+  isSuperAdmin?: boolean;
 }
 
 interface ImportReport {
@@ -21,7 +23,7 @@ interface ImportReport {
   skippedTypes?: Record<string, number>;
 }
 
-export function ToolsView({ settings }: ToolsViewProps) {
+export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [previewOnly, setPreviewOnly] = useState(true);
@@ -227,6 +229,8 @@ export function ToolsView({ settings }: ToolsViewProps) {
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
+                  {isSuperAdmin && (
+                  <>
                   <a
                     href={`/api/v1/tools/backups/${encodeURIComponent(b.fileName)}/download`}
                     className="px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 inline-flex items-center gap-1"
@@ -241,6 +245,8 @@ export function ToolsView({ settings }: ToolsViewProps) {
                   >
                     <RotateCcw className="w-3.5 h-3.5" /> Restore
                   </button>
+                  </>
+                  )}
                   <button
                     type="button"
                     disabled={backupsLoading}
