@@ -68,6 +68,16 @@ describe('V2 review: public site & admin security/flows', () => {
     expect(await safeRes.text()).toContain('data-next="/post/hello"');
   });
 
+  it('refuses next= values a browser reads as another site (tab, newline, backslash tricks)', async () => {
+    // Browsers drop tab/CR/LF from URLs and read "\" as "/": "/<TAB>/evil.com" is //evil.com.
+    for (const next of ['/%09/evil.com', '/%0A/evil.com', '/%0D%0A/evil.com', '/%09%5Cevil.com', '/%5C%5Cevil.com', 'https://evil.com/x', '/%2F/evil.com']) {
+      const html = await (await fetch(`${baseUrl}/login?next=${next}`)).text();
+      expect(html, next).toContain('data-next="/account"');
+    }
+    const ok = await (await fetch(`${baseUrl}/login?next=${encodeURIComponent('/shop/cart?step=2#pay')}`)).text();
+    expect(ok).toContain('data-next="/shop/cart?step=2#pay"');
+  });
+
   it('escapes </script> inside JSON-LD metadata on public pages', async () => {
     await post('/api/v1/content/post', {
       title: 'JsonLD XSS',

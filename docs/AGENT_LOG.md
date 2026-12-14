@@ -1700,3 +1700,8 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - `db:switch` copies in batches (PR #81). `npm run speed` times the main pages on a large throwaway site.
 - A shop plugin lives in the private repository; its test is `tests/integration/premium-shop.test.ts` (needs `MAYO_PREMIUM_DIR`).
 - **Open:** shop variants, coupons, shipping, tax; private downloads; PayPal; post locking; session list.
+
+## 2026-12-14 — Login next= cannot leave the site (branch `fix/login-next-redirect`)
+- `/login?next=` checked only the first characters, so `/%09/evil.com` (browsers drop tab/CR/LF and read `\` as `/`) sent a signed-in user to another site. `safeLocalPath` (`src/shared/safe-local-path.ts`) resolves the value like a browser and keeps it only on this site; the page's script checks the origin again.
+- Test: `review-v2-admin-site.test.ts` (tab, newline, backslash and absolute variants; failed before).
+- Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures.
