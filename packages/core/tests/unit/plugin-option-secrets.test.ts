@@ -7,7 +7,7 @@ import { isValidPluginPermission } from '../../src/server/services/plugins/plugi
 
 describe('options:read permissions', () => {
   it('refuse secret settings and other plugins’ data', () => {
-    for (const key of ['preview_secret', 'smtp_password', 'ai_api_key', 'payments_stripe_secret_key', 'plugin_other_apiKey', 'storage_other_cart', 'active_theme_build']) {
+    for (const key of ['preview_secret', 'smtp_password', 'ai_api_key', 'payments_stripe_secret_key', 'plugin_other_apiKey', 'storage_other_cart', 'active_theme_build', 'PREVIEW_SECRET', 'Plugin_other_apiKey', 'STORAGE_other_cart']) {
       expect(isValidPluginPermission(`options:read:${key}`), key).toBe(false);
     }
   });

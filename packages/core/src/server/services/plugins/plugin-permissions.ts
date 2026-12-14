@@ -46,7 +46,7 @@ export function isValidPluginPermission(perm: string): boolean {
   if (perm.startsWith('options:read:')) {
     const optName = perm.slice('options:read:'.length);
     // Secrets (preview signing key, passwords, API keys) and other plugins' settings and data are never readable.
-    return /^[a-z0-9_.-]+$/i.test(optName) && !isSecretSettingKey(optName);
+    return /^[a-z0-9_.-]+$/.test(optName) && !isSecretSettingKey(optName);
   }
 
   if (perm.startsWith('http:fetch:')) {

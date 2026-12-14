@@ -3,7 +3,9 @@
  * @description Site settings that are secrets: never exported, and never readable by plugins (options:read).
  */
 
-export function isSecretSettingKey(key: string): boolean {
+export function isSecretSettingKey(rawKey: string): boolean {
+  // Lower case first: MySQL compares setting keys without case, so PREVIEW_SECRET reads preview_secret.
+  const key = rawKey.toLowerCase();
   return (
     key === 'preview_secret' ||
     /(^|_)(secret|token|password|api_?key|private_?key)(_|$)/i.test(key) ||
