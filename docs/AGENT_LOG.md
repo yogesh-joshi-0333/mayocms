@@ -1760,3 +1760,8 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - `options:read:<key>` accepted any key, so a plugin could read `preview_secret` (and forge draft-preview links), passwords, API keys, or another plugin's `plugin_*` / `storage_*` data. Such a permission is now invalid (`isValidPluginPermission`), and `options.readCore` refuses secret keys too, for plugins approved earlier. `isSecretSettingKey` moved to `services/shared/secret-settings.ts` (still exported from `routes/tools.ts`).
 - Test: `tests/unit/plugin-option-secrets.test.ts` (failed before: `options:read:preview_secret` was valid).
 - Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures. Docs: `docs/extension-api.md`.
+
+## 2026-12-14 — Login next= cannot leave the site (branch `fix/login-next-redirect`)
+- `/login?next=` checked only the first characters, so `/%09/evil.com` (browsers drop tab/CR/LF and read `\` as `/`) sent a signed-in user to another site. `safeLocalPath` (`src/shared/safe-local-path.ts`) resolves the value like a browser and keeps it only on this site; the page's script checks the origin again.
+- Test: `review-v2-admin-site.test.ts` (tab, newline, backslash and absolute variants; failed before).
+- Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures.
