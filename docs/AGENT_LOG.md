@@ -1739,3 +1739,8 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - Test: `access-control-review.test.ts` (failed before: author PUT returned 200).
 - Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures.
 - Open (UI): Admin → Forms is still listed for authors (nav filters by permission only); saving shows the 403 message.
+
+## 2026-12-14 — Published content needs publish rights to change (branch `fix/published-posts-need-publish-rights`)
+- A contributor (no `posts:publish`) could edit their own post after an editor published it, through `/api/v1/content` and the AI `update_post` tool; the change went live without review (wp-v2 already refused). One rule, `canSavePostStatus` in `content-rules.ts`: without publish rights, published/scheduled/private content cannot be edited, restored from a revision or deleted, and nothing can become so. Used by `/api/v1/content` (update, revision restore, delete), wp-v2 (update, delete) and the AI tool. Authors keep `posts:publish`, so only contributors and custom roles without it are affected (WordPress behaves the same).
+- Test: `roles-and-statuses.test.ts` (failed before: the contributor's PATCH returned 200).
+- Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures.

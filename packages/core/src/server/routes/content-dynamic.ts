@@ -38,7 +38,7 @@ import {
 } from '../services/content/i18n-service.js';
 import { getSiteDir } from '../config/paths.js';
 import { createPreviewToken } from '../services/content/preview-service.js';
-import { canMutatePost as canMutatePostRule, canPublish, PUBLISH_STATUSES } from '../services/content/content-rules.js';
+import { canMutatePost as canMutatePostRule, canPublish, canSavePostStatus, PUBLISH_STATUSES } from '../services/content/content-rules.js';
 
 /** Roles that may see every user's unpublished content. */
 const EDITOR_LEVEL_ROLES: readonly string[] = ['super-admin', 'admin', 'editor'];
@@ -678,6 +678,14 @@ export function contentDynamicRouter(): Router {
     }
 
     const input = parsed.data;
+    if (!canSavePostStatus(req.userSession!.user, existing.status, input.status ?? existing.status)) {
+      res.status(403).json({
+        success: false,
+        error: { code: 'AUTH_FORBIDDEN', message: 'Your role cannot change published content; ask an editor.', httpStatus: 403 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
     const nowIso = new Date().toISOString();
 
     let validatedEntries: ReturnType<typeof validateCustomFields> | null = null;
@@ -946,6 +954,14 @@ export function contentDynamicRouter(): Router {
         });
         return;
       }
+      if (!canSavePostStatus(req.userSession!.user, existing.status)) {
+        res.status(403).json({
+          success: false,
+          error: { code: 'AUTH_FORBIDDEN', message: 'Your role cannot change published content; ask an editor.', httpStatus: 403 },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
 
       const revision = await getPostRevision(db, id, revisionId);
       if (!revision) {
@@ -1000,7 +1016,7 @@ export function contentDynamicRouter(): Router {
 
     const existing = await execGet(
       db
-        .select({ id: posts.id, authorId: posts.authorId })
+        .select({ id: posts.id, authorId: posts.authorId, status: posts.status })
         .from(posts)
         .where(and(eq(posts.id, id), eq(posts.postTypeSlug, postTypeSlug)))
     );
@@ -1022,6 +1038,14 @@ export function contentDynamicRouter(): Router {
       res.status(403).json({
         success: false,
         error: { code: 'AUTH_FORBIDDEN', message: 'You can only delete your own content.', httpStatus: 403 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+    if (!canSavePostStatus(req.userSession!.user, existing.status)) {
+      res.status(403).json({
+        success: false,
+        error: { code: 'AUTH_FORBIDDEN', message: 'Your role cannot delete published content; ask an editor.', httpStatus: 403 },
         meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
       });
       return;
