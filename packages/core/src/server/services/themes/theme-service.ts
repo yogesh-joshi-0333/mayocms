@@ -6,7 +6,7 @@
  */
 
 import { incompatibility, isMayoRange } from '../shared/mayo-range.js';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import AdmZip from 'adm-zip';
@@ -701,9 +701,14 @@ export async function handleCustomThemeRequest(
       return;
     }
     const filePath = resolve(assetsRoot, rel);
-    if (filePath.startsWith(assetsRoot + sep) && existsSync(filePath) && statSync(filePath).isFile()) {
-      res.sendFile(filePath);
-      return;
+    if (filePath.startsWith(assetsRoot + sep) && existsSync(filePath)) {
+      // Serve the real file under its real name: a symlink must not lead outside the assets folder, and on
+      // Windows a short name ("X~1.JS") must not give a file the content type of an extension it lacks.
+      const real = realpathSync.native(filePath);
+      if (real.startsWith(realpathSync.native(assetsRoot) + sep) && statSync(real).isFile()) {
+        res.sendFile(real);
+        return;
+      }
     }
     res.status(404).end();
     return;
