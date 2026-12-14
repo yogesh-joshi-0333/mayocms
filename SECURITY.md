@@ -28,6 +28,7 @@ In particular, plugin code can reach the runner process's own Node.js internals 
 ## Authentication Hardening
 
 - Passwords are hashed with Argon2id; session tokens are stored as SHA-256 hashes.
+- Database backups hold every password hash and secret: only a super-admin can download or restore one (admins can still create and list them).
 - Passkey (WebAuthn) login verifies the challenge, `origin` (from `PASSKEY_ORIGINS` or `SITE_URL`, never the request `Host`), the relying-party id hash, the user-present flag, the signature and a strictly increasing sign counter. Pending challenges are capped in memory.
 - Optional two-factor login (TOTP authenticator apps, RFC 6238): enabled only after a valid code, codes can't be replayed, the second step uses a 5-minute single-use ticket with at most 5 attempts, and turning it off needs the current password. Passkey and application-password sign-ins skip it. Lost phone: `npm run cli -- user:reset-2fa <username>`.
 - Cookie-authenticated writes are protected by an Origin/Referer/`Sec-Fetch-Site` CSRF guard.

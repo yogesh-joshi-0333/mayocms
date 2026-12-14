@@ -94,6 +94,31 @@ describe('Feature 1: Automated Database Backup & Restoration', () => {
     expect((await fetch(`${baseUrl}/api/v1/tools/backups`, { method: 'POST' })).status).toBe(401);
   });
 
+  it('only a super-admin downloads or restores a backup (it holds every password hash and secret)', async () => {
+    await fetch(`${baseUrl}/api/v1/users`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ username: 'siteadmin', email: 'siteadmin@backup.test', displayName: 'Site Admin', password: 'Password123!', roleId: 'admin' }),
+    });
+    const login = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'siteadmin', password: 'Password123!' }),
+    });
+    const siteAdmin = extractCookie(login.headers.get('set-cookie'));
+    const as = (cookie: string, method: string, path: string) =>
+      fetch(`${baseUrl}/api/v1/tools/backups${path}`, { method, headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: method === 'GET' ? undefined : '{}' });
+
+    const created = await as(siteAdmin, 'POST', '');
+    expect(created.status).toBe(201);
+    const name = encodeURIComponent(((await created.json()) as { data: { backup: { fileName: string } } }).data.backup.fileName);
+    expect((await as(siteAdmin, 'GET', '')).status).toBe(200);
+    expect((await as(siteAdmin, 'GET', `/${name}/download`)).status).toBe(403);
+    expect((await as(siteAdmin, 'POST', `/${name}/restore`)).status).toBe(403);
+    expect((await as(adminCookie, 'GET', `/${name}/download`)).status).toBe(200);
+    expect((await as(adminCookie, 'DELETE', `/${name}`)).status).toBe(200);
+  });
+
   it('creates, lists, downloads, prunes, and restores backups safely', async () => {
     // Create Post A before backup
     const postARes = await fetch(`${baseUrl}/api/v1/content/post`, {

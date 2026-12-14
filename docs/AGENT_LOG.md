@@ -1700,3 +1700,8 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - `db:switch` copies in batches (PR #81). `npm run speed` times the main pages on a large throwaway site.
 - A shop plugin lives in the private repository; its test is `tests/integration/premium-shop.test.ts` (needs `MAYO_PREMIUM_DIR`).
 - **Open:** shop variants, coupons, shipping, tax; private downloads; PayPal; post locking; session list.
+
+## 2026-12-14 — Backups: download and restore are super-admin only (branch `fix/backups-super-admin-only`)
+- Owner decision: `admin` ranks below `super-admin`. A backup holds every user's password hash (the super-admin's too), webhook secrets and plugin settings, and restoring one rolls back role and password changes; `settings:manage` was enough for both. Download and restore now need super-admin (`requireSuperAdmin` in `middleware/auth.ts`, also used by the theme file editor). Creating, listing and deleting stay at `settings:manage`; Admin → Tools shows Download/Restore to super-admins only.
+- Test: `db-backup-restore.test.ts` (failed before: the admin downloaded the backup, 200).
+- Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures. Docs: SECURITY.md.

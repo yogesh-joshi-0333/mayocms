@@ -209,3 +209,18 @@ export function requirePermission(permission: string): RequestHandler {
     });
   };
 }
+
+/** Only a super-admin passes (for actions that hold every account's secrets, or run code). */
+export function requireSuperAdmin(message: string): RequestHandler {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    if (req.userSession?.user.roleId === 'super-admin') {
+      next();
+      return;
+    }
+    res.status(403).json({
+      success: false,
+      error: { code: 'AUTH_FORBIDDEN', message, httpStatus: 403 },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  };
+}

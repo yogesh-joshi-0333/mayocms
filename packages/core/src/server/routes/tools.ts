@@ -21,7 +21,7 @@ import {
   terms,
   users,
 } from '../db/schema.js';
-import { requirePermission } from '../middleware/auth.js';
+import { requirePermission, requireSuperAdmin } from '../middleware/auth.js';
 import { runAccessibilityAudit } from '../services/ai/a11y-audit.js';
 import { canViewWholeSite } from './mcp.js';
 import { checkSystemHealth } from '../services/installer/health-check.js';
@@ -69,6 +69,8 @@ export function isSecretSettingKey(key: string): boolean {
     key.startsWith('active_theme_build')
   );
 }
+
+const backupOwnerOnly = requireSuperAdmin('Only a super-admin can download or restore backups.');
 
 export function toolsRouter(): Router {
   const router = Router();
@@ -284,6 +286,8 @@ export function toolsRouter(): Router {
   router.get(
     '/backups/:fileName/download',
     requirePermission('settings:manage'),
+    // A backup holds every password hash and secret, and restoring rolls back role changes: super-admin only.
+    backupOwnerOnly,
     (req: Request, res: Response, next: NextFunction) => {
       try {
         const fileName = String(req.params.fileName ?? '');
@@ -317,6 +321,7 @@ export function toolsRouter(): Router {
   router.post(
     '/backups/:fileName/restore',
     requirePermission('settings:manage'),
+    backupOwnerOnly,
     async (req: Request, res: Response, next: NextFunction) => {
       try {
         const fileName = String(req.params.fileName ?? '');
