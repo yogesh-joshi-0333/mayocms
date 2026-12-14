@@ -409,7 +409,7 @@ ctx.site.page('/cart', () => ({
 }));
 ```
 
-`action` is one of your own routes (`/buy` posts to `/api/v1/<slug>/buy`; letters, numbers, `-` and `_` only). Field `type`: `text`, `email`, `number`, `textarea`, `select` (with `options`), `checkbox`, `hidden`. At most 5 forms of 30 fields; an invalid form is left out. The route receives the fields in `req.body` as strings: **check every value**, hidden ones included, since a visitor can change them.
+`action` is one of your own routes (`/buy` posts to `/api/v1/<slug>/buy`; letters, numbers, `-` and `_` only). Field `type`: `text`, `email`, `number`, `textarea`, `select` (with `options`), `checkbox`, `hidden`. At most 5 forms of 30 fields; an invalid form is left out. The route receives the fields in `req.body` as strings: **check every value**, hidden ones included, since a visitor can change them. A form is only rendered while its plugin is active and has mounted REST routes (`rest:register`); a `pluginForm` block naming a core API (`users`, `plugins`, ...) or another plugin renders nothing, wherever the block came from (a `the_content` filter included).
 
 In the route, `res.redirect(url)` sends the visitor on: to a path of this site (`/thanks`) or to Stripe's checkout (the `url` from `ctx.payments.checkout`). Any other address is refused.
 
