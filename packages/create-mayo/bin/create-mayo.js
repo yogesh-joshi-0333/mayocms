@@ -156,7 +156,7 @@ async function main() {
 
   writeFileSync(
     join(targetDir, 'README.md'),
-    `# ${sitePkgName}\n\nPowered by [Mayo CMS](https://mayo.devyogesh.com).\n\n## Next Steps\n\n\`\`\`bash\nnpm start\n\`\`\`\n\nOpen ${siteUrl}/setup to complete the setup wizard.\n\nDocumentation: https://mayo.devyogesh.com/docs\n`,
+    `# ${sitePkgName}\n\nPowered by [Mayo CMS](https://mayo.devyogesh.com).\n\n## Next Steps\n\n\`\`\`bash\nnpm start\n\`\`\`\n\nOpen ${siteUrl}/setup to complete the setup wizard. It asks for the setup code that \`npm start\` prints (also in \`data/setup-token\`).\n\nDocumentation: https://mayo.devyogesh.com/docs\n`,
     'utf8'
   );
 
@@ -171,7 +171,7 @@ async function main() {
     spawnSync('git', ['init'], { cwd: targetDir, stdio: 'inherit', shell: process.platform === 'win32' });
   }
 
-  console.log(`\ncd ${folderName} && npm start  →  open http://localhost:${port}/setup`);
+  console.log(`\ncd ${folderName} && npm start  →  open http://localhost:${port}/setup (enter the setup code npm start prints)`);
 }
 
 main().catch((err) => {
