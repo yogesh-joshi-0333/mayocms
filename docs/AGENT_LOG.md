@@ -1733,3 +1733,9 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - Test: `password-change-sessions.test.ts` (failed before: the app password created another one, 201).
 - Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures.
 - **Still open (audit F14, low):** ask for the current password before creating app passwords or passkeys and enabling 2FA (needs password prompts in the admin).
+
+## 2026-12-14 — Forms are changed by editors and up (branch `fix/forms-need-editor-level`)
+- Any author or contributor could change any form's notification email and fields (`PUT /api/v1/forms/:id` needed only `posts:update`), so visitors' submissions could be emailed to them although submissions are editor-only. Creating, changing and deleting forms now needs editor level (`requireEditorLevel`), like reading submissions. Authors can still list forms to insert them in posts.
+- Test: `access-control-review.test.ts` (failed before: author PUT returned 200).
+- Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures.
+- Open (UI): Admin → Forms is still listed for authors (nav filters by permission only); saving shows the 403 message.

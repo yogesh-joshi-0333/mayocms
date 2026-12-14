@@ -130,7 +130,8 @@ export function createFormsRouter(): Router {
 
   router.post(
     '/',
-    requirePermission('posts:create'),
+    // Forms decide where visitors' data goes (notification email, fields): editors and up, like their submissions.
+    requireEditorLevel('posts:create'),
     async (req: Request, res: Response, next: NextFunction) => {
       const parsed = CreateFormSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -164,7 +165,7 @@ export function createFormsRouter(): Router {
     }
   );
 
-  router.delete('/:id', requirePermission('posts:delete'), async (req: Request, res: Response, next: NextFunction) => {
+  router.delete('/:id', requireEditorLevel('posts:delete'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { db } = getDatabase(getDbPath());
       const id = String(req.params.id);
@@ -179,7 +180,7 @@ export function createFormsRouter(): Router {
     }
   });
 
-  router.put('/:id', requirePermission('posts:update'), async (req: Request, res: Response, next: NextFunction) => {
+  router.put('/:id', requireEditorLevel('posts:update'), async (req: Request, res: Response, next: NextFunction) => {
     const parsed = UpdateFormSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({
