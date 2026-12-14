@@ -9,6 +9,7 @@ import { incompatibility, isMayoRange } from '../shared/mayo-range.js';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import AdmZip from 'adm-zip';
 import type { NextFunction, Request, Response } from 'express';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
@@ -201,15 +202,19 @@ export async function listInstalledThemes(
   return [...themes, ...listBundledThemes(activeSlug, new Set(themes.map((t) => t.slug)))];
 }
 
+/** Files served as JavaScript (express: .js .mjs .ecma), plus .cjs; Windows drops trailing dots and spaces. */
+const SCRIPT_FILE = /\.(?:[cm]?js|ecma)[\s.]*$/i;
+
 export async function installThemeFromZip(
   db: MayoDB,
   zipBuffer: Buffer,
   baseDir: string = getSiteDir(),
   options: {
     /**
-     * Astro themes run server code in the main process: only callers with plugins:manage (or
-     * super-admins) may install them. Checked before anything is written to disk, so a refused
-     * upload can never replace an existing (possibly active) theme's files.
+     * Astro themes run server code in the main process, and a theme's script files run in every
+     * visitor's browser from the site's own origin (with a signed-in super-admin's session): only
+     * callers with plugins:manage (or super-admins) may install either. Checked before anything is
+     * written to disk, so a refused upload can never replace an existing (possibly active) theme's files.
      */
     allowServerCode?: boolean;
   } = { allowServerCode: true }
@@ -242,6 +247,13 @@ export async function installThemeFromZip(
       throw new ThemeError(
         'AUTH_FORBIDDEN',
         `Uploading server-executable (${parsed.data.type}) themes requires plugins:manage permission.`,
+        403
+      );
+    }
+    if (options.allowServerCode === false && new AdmZip(zipBuffer).getEntries().some((e) => SCRIPT_FILE.test(e.entryName))) {
+      throw new ThemeError(
+        'AUTH_FORBIDDEN',
+        'Uploading a theme with JavaScript files requires plugins:manage permission (theme scripts run with the powers of any signed-in visitor).',
         403
       );
     }

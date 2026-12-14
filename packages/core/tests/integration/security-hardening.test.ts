@@ -158,6 +158,43 @@ describe('Phase 11: Strict Security & Anti-Hacking Verification Suite', () => {
     expect(existsSync(join(tempBaseDir, 'themes', 'ssr-hack'))).toBe(false);
   });
 
+  it('refuses template themes with script files from the admin role (same-origin JS runs as any visitor)', async () => {
+    // /theme-assets/ is the site's own origin, so the site CSP would let a theme's .js run in a super-admin's
+    // browser with their session. Scripts in a theme need the same trust as server code: plugins:manage.
+    await fetch(`${baseUrl}/api/v1/users`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: superAdminCookie },
+      body: JSON.stringify({ username: 'themeadmin', email: 'themeadmin@example.com', displayName: 'Theme Admin', password: 'Password123!', roleId: 'admin' }),
+    });
+    const loginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'themeadmin', password: 'Password123!' }),
+    });
+    const adminCookie = extractCookie(loginRes.headers.get('set-cookie'));
+
+    const upload = (cookie: string, slug: string, script: string) => {
+      const zip = makeZipBuffer({
+        [`${slug}/theme.json`]: JSON.stringify({ slug, name: slug, version: '1.0.0', type: 'template' }),
+        [`${slug}/index.html`]: `<!doctype html><html><head><script src="/theme-assets/${script}"></script></head><body>{{content}}</body></html>`,
+        [`${slug}/assets/${script}`]: 'fetch("/api/v1/plugins/upload", { method: "POST" });',
+      });
+      const form = new FormData();
+      form.append('file', new Blob([new Uint8Array(zip)], { type: 'application/zip' }), `${slug}.zip`);
+      return fetch(`${baseUrl}/api/v1/themes/upload`, { method: 'POST', headers: { Cookie: cookie }, body: form });
+    };
+
+    for (const script of ['takeover.js', 'takeover.mjs', 'Takeover.JS']) {
+      const slug = `js-theme-${script.split('.').pop()!.toLowerCase()}`;
+      const res = await upload(adminCookie, slug, script);
+      expect(res.status, script).toBe(403);
+      expect(existsSync(join(tempBaseDir, 'themes', slug)), script).toBe(false);
+    }
+
+    // A super-admin (plugins:manage) may still install a theme that uses JavaScript.
+    expect((await upload(superAdminCookie, 'js-theme-trusted', 'menu.js')).status).toBe(201);
+  });
+
   it('rejects Zip-Slip traversal and non-ZIP magic bytes', async () => {
     // Fake ZIP (plain text)
     const fakeForm = new FormData();

@@ -1700,3 +1700,8 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - `db:switch` copies in batches (PR #81). `npm run speed` times the main pages on a large throwaway site.
 - A shop plugin lives in the private repository; its test is `tests/integration/premium-shop.test.ts` (needs `MAYO_PREMIUM_DIR`).
 - **Open:** shop variants, coupons, shipping, tax; private downloads; PayPal; post locking; session list.
+
+## 2026-12-14 — Theme scripts need plugins:manage (branch `fix/theme-scripts-need-plugins-manage`)
+- The `admin` role (`settings:manage`, no `plugins:manage`) could upload a template theme with a `.js` file. `/theme-assets/` is the site's own origin, so the CSP let it run in a visiting super-admin's browser with their session (e.g. to install a plugin). A theme ZIP with script files (`.js`, `.mjs`, `.cjs`, `.ecma`, incl. Windows trailing dots) now needs `plugins:manage`, checked before anything is written, like Astro themes. Other ways to add theme files were already gated (editor: super-admin; marketplace: `plugins:manage`; duplicate copies an installed theme).
+- Test: `security-hardening.test.ts` "refuses template themes with script files from the admin role" (failed with 201 before).
+- Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures. Docs: `docs/extension-api.md` (HTML template themes).
