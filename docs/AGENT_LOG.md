@@ -1700,3 +1700,9 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - `db:switch` copies in batches (PR #81). `npm run speed` times the main pages on a large throwaway site.
 - A shop plugin lives in the private repository; its test is `tests/integration/premium-shop.test.ts` (needs `MAYO_PREMIUM_DIR`).
 - **Open:** shop variants, coupons, shipping, tax; private downloads; PayPal; post locking; session list.
+
+## 2026-12-14 — Forms are changed by editors and up (branch `fix/forms-need-editor-level`)
+- Any author or contributor could change any form's notification email and fields (`PUT /api/v1/forms/:id` needed only `posts:update`), so visitors' submissions could be emailed to them although submissions are editor-only. Creating, changing and deleting forms now needs editor level (`requireEditorLevel`), like reading submissions. Authors can still list forms to insert them in posts.
+- Test: `access-control-review.test.ts` (failed before: author PUT returned 200).
+- Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures.
+- Open (UI): Admin → Forms is still listed for authors (nav filters by permission only); saving shows the 403 message.
