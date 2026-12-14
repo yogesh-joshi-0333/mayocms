@@ -1700,3 +1700,8 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - `db:switch` copies in batches (PR #81). `npm run speed` times the main pages on a large throwaway site.
 - A shop plugin lives in the private repository; its test is `tests/integration/premium-shop.test.ts` (needs `MAYO_PREMIUM_DIR`).
 - **Open:** shop variants, coupons, shipping, tax; private downloads; PayPal; post locking; session list.
+
+## 2026-12-14 — Plugins cannot read secret settings (branch `fix/plugin-options-no-secrets`)
+- `options:read:<key>` accepted any key, so a plugin could read `preview_secret` (and forge draft-preview links), passwords, API keys, or another plugin's `plugin_*` / `storage_*` data. Such a permission is now invalid (`isValidPluginPermission`), and `options.readCore` refuses secret keys too, for plugins approved earlier. `isSecretSettingKey` moved to `services/shared/secret-settings.ts` (still exported from `routes/tools.ts`).
+- Test: `tests/unit/plugin-option-secrets.test.ts` (failed before: `options:read:preview_secret` was valid).
+- Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures. Docs: `docs/extension-api.md`.

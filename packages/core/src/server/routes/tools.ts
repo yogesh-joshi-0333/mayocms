@@ -21,6 +21,7 @@ import {
   terms,
   users,
 } from '../db/schema.js';
+import { isSecretSettingKey } from '../services/shared/secret-settings.js';
 import { requirePermission } from '../middleware/auth.js';
 import { runAccessibilityAudit } from '../services/ai/a11y-audit.js';
 import { canViewWholeSite } from './mcp.js';
@@ -59,16 +60,7 @@ function getDbPath(): string {
 }
 
 /** Site settings that must never leave the site in an export. */
-export function isSecretSettingKey(key: string): boolean {
-  return (
-    key === 'preview_secret' ||
-    /(^|_)(secret|token|password|api_?key|private_?key)(_|$)/i.test(key) ||
-    key.startsWith('plugin_') ||
-    key.startsWith('storage_') ||
-    key.startsWith('theme_build') ||
-    key.startsWith('active_theme_build')
-  );
-}
+export { isSecretSettingKey };
 
 export function toolsRouter(): Router {
   const router = Router();
