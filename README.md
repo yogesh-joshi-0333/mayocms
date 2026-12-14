@@ -44,7 +44,7 @@ curl -fsSL https://mayo.devyogesh.com/install.sh | sh
 irm https://mayo.devyogesh.com/install.ps1 | iex
 ```
 
-Then open `http://localhost:4444/setup`. Start it again later with `~/mayo/start.sh` (Windows: `mayo\start.cmd`).
+Then open `http://localhost:4444/setup` and enter the **setup code** printed in the terminal (also saved as `data/setup-token` in the site folder). Start it again later with `~/mayo/start.sh` (Windows: `mayo\start.cmd`).
 
 The installer needs no administrator rights and changes nothing outside that folder. If Node.js 26 is missing, it downloads the official build into the folder and verifies its checksum. Set `MAYO_DIR` to install somewhere else, or `PORT` for another port. You can read the scripts first: [install.sh](docs/site/homepage/install.sh), [install.ps1](docs/site/homepage/install.ps1).
 
@@ -60,7 +60,7 @@ npm run build
 npm start
 ```
 
-Open `http://localhost:4444/setup` and follow the setup wizard.
+Open `http://localhost:4444/setup` and follow the setup wizard. It asks for the **setup code** printed in the terminal when Mayo started (also saved as `data/setup-token` in the site folder), so nobody else who can reach the server can install it first.
 
 - **Another port:** `npm start -- --port 5000`, or set `PORT` in `.env`.
 - **Your data** (database, uploads, themes and plugins) is stored in `site/`, which git ignores. Set `MAYO_SITE_DIR` to use another folder. Older versions used `packages/core/data` and `packages/core/uploads`; Mayo warns if it finds data there.

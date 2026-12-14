@@ -22,6 +22,8 @@ import { startPostScheduler } from './services/content/scheduler.js';
 import { startBackupScheduler } from './services/db/backup-service.js';
 import { startJobWorker } from './services/jobs/job-queue.js';
 import { startSessionCleanup } from './services/auth/auth-service.js';
+import { isSystemInstalled } from './services/installer/health-check.js';
+import { ensureSetupToken } from './services/installer/setup-token.js';
 import { shutdownServer } from './shutdown.js';
 
 export async function startServer(): Promise<Server> {
@@ -62,6 +64,9 @@ export async function startServer(): Promise<Server> {
     logger.info(`🚀 mayo server running at http://${HOST}:${actualPort}`);
     logger.info(`   Site URL: ${env.SITE_URL}`);
     logger.info(`   Environment: ${env.NODE_ENV}`);
+    if (!isSystemInstalled(siteDir)) {
+      logger.info(`   Setup code: ${ensureSetupToken(siteDir)} (open ${env.SITE_URL}/setup; also in ${join(siteDir, 'data', 'setup-token')})`);
+    }
     if (actualPort !== PORT) {
       logger.warn(`Using port ${actualPort} for this run. To keep it, set PORT=${actualPort} in ${join(siteDir, '.env')} (and update SITE_URL).`);
     }

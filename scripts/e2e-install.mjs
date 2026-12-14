@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -126,9 +126,11 @@ async function main() {
     }
 
     console.log('6/6 Installing via /api/v1/setup/install, logging in, and checking GET /admin...');
+    // The one-time setup code a real user copies from the console, also written to data/setup-token.
+    const setupCode = readFileSync(join(siteDir, 'data', 'setup-token'), 'utf8').trim();
     const installRes = await fetch(`${siteUrl}/api/v1/setup/install`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Mayo-Setup-Token': setupCode },
       body: JSON.stringify({
         siteTitle: 'Mayo E2E Site',
         adminUsername: 'admin',

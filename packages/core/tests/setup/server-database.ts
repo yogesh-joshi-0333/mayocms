@@ -62,6 +62,26 @@ vi.mock('../../src/server/app.js', async (importOriginal) => {
   };
 });
 
+// Setup needs the one-time setup code (services/installer/setup-token.ts). Test sites use a fixed one, and setup
+// requests carry it unless they set the header themselves (tests/integration/setup-token.test.ts checks the real
+// code from data/setup-token after removing this variable).
+process.env.MAYO_SETUP_TOKEN ??= 'TEST-SETUP-CODE-0000';
+if (!(globalThis.fetch as { mayoSetupShim?: boolean }).mayoSetupShim) {
+  const realFetch = globalThis.fetch;
+  const withSetupCode = ((input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const token = process.env.MAYO_SETUP_TOKEN;
+    if (token && /\/api\/v1\/setup\/(install|test-db|logo)\b/.test(url)) {
+      const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+      if (!headers.has('x-mayo-setup-token')) headers.set('x-mayo-setup-token', token);
+      return realFetch(input, { ...init, headers });
+    }
+    return realFetch(input, init);
+  }) as typeof fetch & { mayoSetupShim?: boolean };
+  withSetupCode.mayoSetupShim = true;
+  globalThis.fetch = withSetupCode;
+}
+
 // Register the hook before the top-level await below: after an await Vitest can lose track of the
 // current suite ("failed to find the current suite", random).
 const fileClient = serverClient();

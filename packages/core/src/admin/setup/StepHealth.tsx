@@ -6,9 +6,12 @@ interface StepHealthProps {
   loading: boolean;
   error: string | null;
   onRetry: () => void;
+  setupCode: string;
+  onSetupCodeChange: (code: string) => void;
+  setupCodeError?: string;
 }
 
-export function StepHealth({ health, loading, error, onRetry }: StepHealthProps) {
+export function StepHealth({ health, loading, error, onRetry, setupCode, onSetupCodeChange, setupCodeError }: StepHealthProps) {
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center py-12 text-slate-300">
@@ -82,6 +85,28 @@ export function StepHealth({ health, loading, error, onRetry }: StepHealthProps)
             )}
           </div>
         ))}
+      </div>
+
+      <div className="pt-2">
+        <label htmlFor="setupCode" className="block text-sm font-medium text-slate-300 mb-1.5">
+          Setup code
+        </label>
+        <input
+          id="setupCode"
+          type="text"
+          value={setupCode}
+          onChange={(e) => onSetupCodeChange(e.target.value)}
+          placeholder="XXXX-XXXX-XXXX-XXXX"
+          autoComplete="off"
+          spellCheck={false}
+          aria-describedby="setupCodeHelp"
+          aria-invalid={Boolean(setupCodeError)}
+          className="w-full px-3.5 py-2.5 rounded bg-slate-900 border border-slate-700 text-slate-100 placeholder-slate-500 font-mono tracking-wider focus:outline-none focus:ring-2 focus:ring-blue-500"
+        />
+        <p id="setupCodeHelp" className="text-xs text-slate-400 mt-1">
+          Shown in the terminal where Mayo started, and saved in the site folder as data/setup-token. Only someone with access to the server can see it.
+        </p>
+        {setupCodeError && <p className="text-xs text-red-400 mt-1">{setupCodeError}</p>}
       </div>
     </div>
   );

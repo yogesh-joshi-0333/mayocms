@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -51,6 +51,7 @@ export default async function globalSetup() {
 
     const api = await request.newContext({ baseURL, extraHTTPHeaders: { Origin: baseURL } });
     const install = await api.post('/api/v1/setup/install', {
+      headers: { 'X-Mayo-Setup-Token': readFileSync(join(siteDir, 'data', 'setup-token'), 'utf8').trim() },
       data: {
         siteTitle: 'Mayo E2E',
         tagline: 'Browser tests',
