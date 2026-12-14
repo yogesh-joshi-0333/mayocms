@@ -7,6 +7,7 @@
 import { z } from 'zod';
 import { escapeHtml } from '../content/tiptap-html.js';
 import { isRazorpayCheckoutHost } from '../payments/razorpay.js';
+import { isPluginRouteTarget } from './plugin-routes-registry.js';
 
 const name = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,31}$/);
 const text = z.string().max(200);
@@ -53,11 +54,14 @@ function fieldHtml(field: PluginForm['fields'][number]): string {
   return `<label>${label} ${control}</label>`;
 }
 
-/** The HTML of a `pluginForm` block. Re-checked here, so a block is safe wherever it came from. */
+/**
+ * The HTML of a `pluginForm` block. Re-checked here, so a block is safe wherever it came from: a `the_content`
+ * filter can return blocks too, so the form must post to an active plugin's own routes, never a core API.
+ */
 export function renderPluginForm(attrs: unknown): string {
   const { plugin, form } = (attrs ?? {}) as { plugin?: unknown; form?: unknown };
   const parsed = FormSchema.safeParse(form);
-  if (!parsed.success || typeof plugin !== 'string' || !/^[a-z0-9-]+$/.test(plugin)) return '';
+  if (!parsed.success || typeof plugin !== 'string' || !/^[a-z0-9-]+$/.test(plugin) || !isPluginRouteTarget(plugin)) return '';
   const { action, fields, submit } = parsed.data;
   return (
     `<form class="mayo-form" method="post" action="/api/v1/${plugin}${action}">` +

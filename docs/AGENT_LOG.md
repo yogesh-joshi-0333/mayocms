@@ -1717,3 +1717,8 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - `canModifyTargetUser` only protected super-admin accounts, so an `admin` (`users:manage`) could set the password of a user whose role holds more (e.g. `plugins:manage`), sign in as them and install server code. Editing, suspending, deleting or resetting the password of another user now follows the role-assignment rule: a non-super-admin may not act on an account whose role has permissions they lack (`role-rules.ts`, shared helper `roleHoldsMore`).
 - Test: `roles-editor.test.ts` A3 (failed with 200 before; editors and other admins stay manageable).
 - Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures.
+
+## 2026-12-14 — Plugin forms only post to plugin routes (branch `fix/plugin-forms-own-routes-only`)
+- A `the_content` filter could return a `pluginForm` block naming any `plugin`, which rendered a same-origin form to a core API (`/api/v1/users/roles`, `/api/v1/plugins/...`); one click by an admin ran it with their session. `renderPluginForm` now needs an active plugin that mounted REST routes and never a core API prefix (`plugin-routes-registry.ts`, kept on globalThis for the SSR bundle; a test checks the prefix list against `routes/api.ts`).
+- Test: `tests/unit/plugin-form-target.test.ts` (failed before: the form to `/api/v1/users` rendered).
+- Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures. Docs: `docs/extension-api.md` §1.15a.
