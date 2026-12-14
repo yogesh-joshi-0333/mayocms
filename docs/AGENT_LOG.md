@@ -1700,3 +1700,8 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - `db:switch` copies in batches (PR #81). `npm run speed` times the main pages on a large throwaway site.
 - A shop plugin lives in the private repository; its test is `tests/integration/premium-shop.test.ts` (needs `MAYO_PREMIUM_DIR`).
 - **Open:** shop variants, coupons, shipping, tax; private downloads; PayPal; post locking; session list.
+
+## 2026-12-14 — AI policy on every write route (branch `fix/ai-policy-on-optional-auth`)
+- AI clients (an "AI ..." app password or `X-Mayo-AI`) were refused direct writes only behind `requireAuth`; routes that use `optionalAuth` (models, plugin and no-code routes, comments) accepted them, with no proposal or audit entry. `optionalAuth` now applies the same refusal and reads `X-Mayo-AI` on cookie sessions.
+- Test: `ai-proposals.test.ts` (model writes from an AI password or with the header; failed before with MODEL_NOT_FOUND, i.e. the request reached the route).
+- Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures.

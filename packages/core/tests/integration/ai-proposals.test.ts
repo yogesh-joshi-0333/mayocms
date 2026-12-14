@@ -123,6 +123,12 @@ describe('AI proposals, policy, audit log and undo', () => {
     // The AI password cannot write around the tools; a normal human call still writes directly.
     expect((await send('editorAi', 'POST', '/api/v1/content/post', { title: 'Sneaky', contentBlocks: [] })).json.error?.code).toBe('AI_WRITE_REFUSED');
     expect((await send('editorAi', 'GET', '/api/v1/ai/proposals')).status).toBe(200);
+    // Routes that check the caller themselves (optionalAuth: models, plugin and no-code routes, comments) too;
+    // plugin routes use the same optionalAuth() (security-scanner.ts mounts it before every plugin route).
+    expect((await send('editorAi', 'POST', '/api/v1/models/things', { title: 'x' })).json.error?.code).toBe('AI_WRITE_REFUSED');
+    expect((await send('editorAi', 'DELETE', '/api/v1/models/things/1')).json.error?.code).toBe('AI_WRITE_REFUSED');
+    expect((await send('admin', 'POST', '/api/v1/models/things', { title: 'x' }, { 'X-Mayo-AI': '1' })).json.error?.code).toBe('AI_WRITE_REFUSED');
+    expect((await send('admin', 'POST', '/api/v1/models/things', { title: 'x' })).json.error?.code).not.toBe('AI_WRITE_REFUSED');
     const human = await send('admin', 'POST', '/api/v1/ai/tools/create_post', { title: 'Human post' });
     expect((human.json.data as { id: string }).id).toBeTruthy();
   });
