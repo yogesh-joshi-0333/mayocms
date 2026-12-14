@@ -451,7 +451,7 @@ Start from a working starter: `npm run cli -- scaffold:theme my-theme` (HTML tem
 
 ### HTML template themes
 
-`index.html` (required), `post.html`, `archive.html`; placeholders `{{siteTitle}}`, `{{siteTagline}}`, `{{brandName}}`, `{{primaryColor}}`, `{{pageTitle}}`, `{{navigation}}`, `{{content}}` (full, escaped post body on single posts); `assets/` is served at `/theme-assets/`.
+`index.html` (required), `post.html`, `archive.html`; placeholders `{{siteTitle}}`, `{{siteTagline}}`, `{{brandName}}`, `{{primaryColor}}`, `{{pageTitle}}`, `{{navigation}}`, `{{content}}` (full, escaped post body on single posts); `assets/` is served at `/theme-assets/`. A theme with JavaScript files (`.js`, `.mjs`, `.cjs`, `.ecma`) needs `plugins:manage` to upload: its scripts run from the site's own origin with the powers of any signed-in visitor.
 
 ### 2.1 `theme.json`
 

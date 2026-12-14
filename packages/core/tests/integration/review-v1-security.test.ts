@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import AdmZip from 'adm-zip';
@@ -146,5 +146,34 @@ describe('V1 security review: themes, plugins, marketplace, and ZIPs', () => {
     });
     const res = extractPackageZip(zip, 'theme.json', () => join(outRoot, 'win-theme'));
     expect(existsSync(join(res.targetDir, 'index.html'))).toBe(true);
+  });
+
+  it('refuses ZIP entry names that Windows would write under another name', () => {
+    // "a.js::$DATA" is a.js's main stream on Windows, and Windows drops trailing dots and spaces ("a.js." is
+    // a.js): a check on the archive name would not see the file that is actually written.
+    const outRoot = join(tempBaseDir, 'win-names-test');
+    mkdirSync(outRoot, { recursive: true });
+    for (const name of ['assets/menu.js::$DATA', 'assets/menu.js:x', 'assets/menu.js.', 'assets/menu.js ', 'assets./menu.css']) {
+      const zip = makeZip({ 'theme.json': JSON.stringify({ slug: 'win-names', name: 'W', version: '1.0.0' }), 'index.html': '<h1>W</h1>', [name]: 'x' });
+      expect(() => extractPackageZip(zip, 'theme.json', () => join(outRoot, 'win-names')), name).toThrow(/Unsafe archive path/);
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')('serves theme assets only from inside the assets folder (symlinks resolved)', async () => {
+    const zip = makeZip({
+      'theme.json': JSON.stringify({ slug: 'link-theme', name: 'Link', version: '1.0.0', type: 'template' }),
+      'index.html': '<h1>{{content}}</h1>',
+      'assets/ok.css': 'body{}',
+    });
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(zip)], { type: 'application/zip' }), 'link-theme.zip');
+    const up = await fetch(`${baseUrl}/api/v1/themes/upload`, { method: 'POST', headers: { Origin: baseUrl, Cookie: cookie }, body: form });
+    expect(up.status).toBe(201);
+    expect((await post('/api/v1/themes/link-theme/activate', {})).status).toBe(200);
+
+    writeFileSync(join(tempBaseDir, 'outside-secret.txt'), 'secret');
+    symlinkSync(join(tempBaseDir, 'outside-secret.txt'), join(tempBaseDir, 'themes', 'link-theme', 'assets', 'leak.txt'));
+    expect((await fetch(`${baseUrl}/theme-assets/ok.css`)).status).toBe(200);
+    expect((await fetch(`${baseUrl}/theme-assets/leak.txt`)).status).toBe(404);
   });
 });
