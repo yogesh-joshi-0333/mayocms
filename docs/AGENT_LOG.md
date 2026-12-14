@@ -26,21 +26,7 @@ Shared log for every agent (human or AI) working on Mayo.
 
 A full review ran on 2026-12-14: three security audits, a weak-spots review ([docs/reviews/2026-12-14-weak-spots.md](reviews/2026-12-14-weak-spots.md)) and Shopify research ([docs/planning/research/shopify-admin-research.md](planning/research/shopify-admin-research.md)). The full security reports are kept outside the repo (private). All High and Medium findings are fixed on the branches below.
 
-**0. Push, PR and merge these branches first.** Each has a test that failed before the fix and its own dated entry at the end of this file (on that branch). As of 2026-12-14 they exist only on the owner's work PC: `git push` failed because that machine is signed in to GitHub as `tech-ark-yogesh`. Run `gh auth login` (as `yogesh-joshi-0333`) and `gh auth setup-git`, then push and open one PR each. They all append to this file, so expect small conflicts here; keep every entry. Write each PR description from the branch's log entry, using `.github/pull_request_template.md`.
-- `fix/sanitizer-linear-scan`: HTML readers in linear time (one request could freeze the server). High.
-- `fix/theme-scripts-need-plugins-manage`: themes with JavaScript need `plugins:manage`; package ZIPs refuse `:` and trailing dot/space names; `/theme-assets/` serves the real file. High.
-- `fix/admin-cannot-modify-stronger-users`
-- `fix/plugin-forms-own-routes-only`
-- `fix/ai-policy-on-optional-auth`
-- `fix/app-passwords-cannot-manage-credentials`
-- `fix/forms-need-editor-level`
-- `fix/published-posts-need-publish-rights`
-- `fix/setup-code`: one-time setup code (owner decision), install lock, docs.
-- `fix/backups-super-admin-only` (owner decision: `admin` ranks below `super-admin`)
-- `fix/plugin-options-no-secrets`
-- `fix/login-next-redirect`
-- `fix/admin-password-reset-ends-sessions`
-- `docs/next-tasks` (this list)
+**0. Done 2026-12-14:** the 13 fix branches and `docs/next-tasks` (PRs #87–#100) were merged into `main` together through `release/security-fixes-2026-12-14` (one CI run). Each fix has a test that failed before it and a dated entry at the end of this file.
 
 **Owner decisions already made (2026-12-14):** setup code in the console (done); `admin` < `super-admin` (backups done); compression as a small built-in `node:zlib` middleware, **no new dependency**.
 
