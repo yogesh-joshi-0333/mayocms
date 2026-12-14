@@ -1722,3 +1722,8 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - A `the_content` filter could return a `pluginForm` block naming any `plugin`, which rendered a same-origin form to a core API (`/api/v1/users/roles`, `/api/v1/plugins/...`); one click by an admin ran it with their session. `renderPluginForm` now needs an active plugin that mounted REST routes and never a core API prefix (`plugin-routes-registry.ts`, kept on globalThis for the SSR bundle; a test checks the prefix list against `routes/api.ts`).
 - Test: `tests/unit/plugin-form-target.test.ts` (failed before: the form to `/api/v1/users` rendered).
 - Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures. Docs: `docs/extension-api.md` §1.15a.
+
+## 2026-12-14 — AI policy on every write route (branch `fix/ai-policy-on-optional-auth`)
+- AI clients (an "AI ..." app password or `X-Mayo-AI`) were refused direct writes only behind `requireAuth`; routes that use `optionalAuth` (models, plugin and no-code routes, comments) accepted them, with no proposal or audit entry. `optionalAuth` now applies the same refusal and reads `X-Mayo-AI` on cookie sessions.
+- Test: `ai-proposals.test.ts` (model writes from an AI password or with the header; failed before with MODEL_NOT_FOUND, i.e. the request reached the route).
+- Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures.

@@ -67,14 +67,16 @@ function extractSessionCookie(req: Request): string | undefined {
  * Attaches req.userSession if a valid session cookie or Basic Auth Application Password is present, without rejecting anonymous requests.
  */
 export function optionalAuth(): RequestHandler {
-  return (req: Request, _res: Response, next: NextFunction): void => {
+  return (req: Request, res: Response, next: NextFunction): void => {
     void (async () => {
       const token = extractSessionCookie(req);
       if (token) {
         const { db } = getDatabase(getDbPath());
         const session = await resolveSession(db, token);
         if (session) {
-          req.userSession = session;
+          req.userSession = aiHeader(req) ? { ...session, aiClient: true } : session;
+          // Routes behind optionalAuth check permissions themselves; the AI policy applies to them too.
+          if (refuseAiWrite(req, res)) return;
           next();
           return;
         }
@@ -84,6 +86,7 @@ export function optionalAuth(): RequestHandler {
         const { db } = getDatabase(getDbPath());
         const basicUser = await verifyBasicAuthAppPassword(db, req.headers.authorization);
         if (basicUser) req.userSession = appPasswordSession(req, basicUser);
+        if (refuseAiWrite(req, res)) return;
       }
       next();
     })().catch(next);
