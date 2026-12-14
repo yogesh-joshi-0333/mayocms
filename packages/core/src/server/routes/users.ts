@@ -687,7 +687,7 @@ export function usersRouter(): Router {
       return;
     }
 
-    const targetCheck = canModifyTargetUser(req.userSession!.user, existing.roleId);
+    const targetCheck = await canModifyTargetUser(db, req.userSession!.user, existing.roleId);
     if (!targetCheck.ok) {
       res.status(targetCheck.status ?? 403).json({
         success: false,
@@ -804,7 +804,7 @@ export function usersRouter(): Router {
       return;
     }
 
-    const targetCheck = canModifyTargetUser(req.userSession!.user, existing.roleId);
+    const targetCheck = await canModifyTargetUser(db, req.userSession!.user, existing.roleId);
     if (!targetCheck.ok) {
       res.status(targetCheck.status ?? 403).json({
         success: false,

@@ -1712,3 +1712,8 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - Test: `tests/unit/sanitizer-linear-time.test.ts` (17 hostile inputs × 8 readers, 1.5 s budget each; failed before with 2–62 s, now the file runs in about 2 s).
 - Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures (local `site/` folder, see weak-spots quick wins).
 - One behaviour change: a raw `<` inside an attribute value (`title="1<2"`) is now escaped as text instead of read as part of the tag; editors write `&lt;` there.
+
+## 2026-12-14 — Admins cannot take over stronger accounts (branch `fix/admin-cannot-modify-stronger-users`)
+- `canModifyTargetUser` only protected super-admin accounts, so an `admin` (`users:manage`) could set the password of a user whose role holds more (e.g. `plugins:manage`), sign in as them and install server code. Editing, suspending, deleting or resetting the password of another user now follows the role-assignment rule: a non-super-admin may not act on an account whose role has permissions they lack (`role-rules.ts`, shared helper `roleHoldsMore`).
+- Test: `roles-editor.test.ts` A3 (failed with 200 before; editors and other admins stay manageable).
+- Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures.

@@ -54,14 +54,7 @@ export async function canAssignRole(
     };
   }
 
-  const targetPerms = await execAll(
-    db
-      .select({ permissionId: rolePermissions.permissionId })
-      .from(rolePermissions)
-      .where(eq(rolePermissions.roleId, targetRoleId))
-  );
-  const callerPermSet = new Set(caller.permissions);
-  if (targetPerms.some((p) => !callerPermSet.has(p.permissionId))) {
+  if (await roleHoldsMore(db, caller, targetRoleId)) {
     return {
       ok: false,
       status: 403,
@@ -74,9 +67,12 @@ export async function canAssignRole(
 
 /**
  * Checks whether `caller` may edit, suspend, delete, or change the role of a user with `targetRoleId`.
+ * A non-super-admin may not act on an account whose role holds permissions the caller lacks: setting its
+ * password would hand the caller those permissions (the same rule as assigning that role).
  */
-export function canModifyTargetUser(caller: RoleCaller, targetRoleId: string): RoleCheckResult {
-  if (targetRoleId === 'super-admin' && caller.roleId !== 'super-admin') {
+export async function canModifyTargetUser(db: MayoDB, caller: RoleCaller, targetRoleId: string): Promise<RoleCheckResult> {
+  if (caller.roleId === 'super-admin') return { ok: true };
+  if (targetRoleId === 'super-admin') {
     return {
       ok: false,
       status: 403,
@@ -84,5 +80,25 @@ export function canModifyTargetUser(caller: RoleCaller, targetRoleId: string): R
       message: 'Only super-admin can modify a super-admin account.',
     };
   }
+  if (await roleHoldsMore(db, caller, targetRoleId)) {
+    return {
+      ok: false,
+      status: 403,
+      code: 'PRIVILEGE_ESCALATION',
+      message: 'You cannot modify an account whose role has permissions you do not hold.',
+    };
+  }
   return { ok: true };
+}
+
+/** True when the role `roleId` has a permission that `caller` does not hold. */
+async function roleHoldsMore(db: MayoDB, caller: RoleCaller, roleId: string): Promise<boolean> {
+  const rolePerms = await execAll(
+    db
+      .select({ permissionId: rolePermissions.permissionId })
+      .from(rolePermissions)
+      .where(eq(rolePermissions.roleId, roleId))
+  );
+  const callerPermSet = new Set(caller.permissions);
+  return rolePerms.some((p) => !callerPermSet.has(p.permissionId));
 }
