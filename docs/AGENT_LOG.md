@@ -1700,3 +1700,8 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - `db:switch` copies in batches (PR #81). `npm run speed` times the main pages on a large throwaway site.
 - A shop plugin lives in the private repository; its test is `tests/integration/premium-shop.test.ts` (needs `MAYO_PREMIUM_DIR`).
 - **Open:** shop variants, coupons, shipping, tax; private downloads; PayPal; post locking; session list.
+
+## 2026-12-14 — Admin password reset signs the user out (branch `fix/admin-password-reset-ends-sessions`)
+- An admin setting a user's password (`PATCH /api/v1/users/:id`) left that user's sessions valid, so an attacker with a stolen cookie stayed signed in. The user's sessions are now deleted (the caller's own session stays), as `/account` and password reset already do. App passwords and passkeys are kept (same as `/account`).
+- Test: `password-change-sessions.test.ts` (failed before: the old cookie still worked, 200).
+- Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures.
