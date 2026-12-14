@@ -72,4 +72,28 @@ describe('changing the password on /account signs out other sessions', () => {
     expect((await fetch(`${baseUrl}/api/v1/auth/me`, { headers: { Cookie: otherCookie } })).status).toBe(401);
     expect((await fetch(`${baseUrl}/api/v1/auth/me`, { headers: { Authorization: basic } })).status).toBe(200);
   });
+
+  it('an app password cannot manage credentials (so revoking a leaked one ends its access)', async () => {
+    const ap = (await (await send('POST', '/api/v1/auth/app-passwords', { name: 'leaked' })).json()) as { data: { id: string; token: string } };
+    const basic = `Basic ${Buffer.from(`admin:${ap.data.token}`).toString('base64')}`;
+    const viaApp = (method: string, path: string, body: unknown = {}) =>
+      fetch(`${baseUrl}${path}`, { method, headers: { 'Content-Type': 'application/json', Authorization: basic }, body: JSON.stringify(body) });
+
+    for (const [method, path] of [
+      ['POST', '/api/v1/auth/app-passwords'],
+      ['DELETE', `/api/v1/auth/app-passwords/${ap.data.id}`],
+      ['POST', '/api/v1/auth/passkeys/register/options'],
+      ['POST', '/api/v1/auth/passkeys/register/verify'],
+      ['DELETE', '/api/v1/auth/passkeys/some-id'],
+      ['POST', '/api/v1/auth/totp/setup'],
+      ['POST', '/api/v1/auth/totp/enable'],
+      ['POST', '/api/v1/auth/totp/disable'],
+    ] as const) {
+      const res = await viaApp(method, path, { name: 'backup', code: '123456' });
+      expect(res.status, `${method} ${path}`).toBe(403);
+      expect(((await res.json()) as { error?: { code: string } }).error?.code, `${method} ${path}`).toBe('SIGN_IN_REQUIRED');
+    }
+    // Ordinary API use is unchanged.
+    expect((await fetch(`${baseUrl}/api/v1/auth/me`, { headers: { Authorization: basic } })).status).toBe(200);
+  });
 });

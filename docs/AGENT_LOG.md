@@ -1700,3 +1700,9 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - `db:switch` copies in batches (PR #81). `npm run speed` times the main pages on a large throwaway site.
 - A shop plugin lives in the private repository; its test is `tests/integration/premium-shop.test.ts` (needs `MAYO_PREMIUM_DIR`).
 - **Open:** shop variants, coupons, shipping, tax; private downloads; PayPal; post locking; session list.
+
+## 2026-12-14 — App passwords cannot manage credentials (branch `fix/app-passwords-cannot-manage-credentials`)
+- A request authenticated with an app password could create more app passwords, register a passkey or turn on two-factor sign-in, so revoking a leaked app password did not end access. Those routes (`/auth/app-passwords`, `/auth/passkeys/register/*`, `DELETE /auth/passkeys/:id`, `/auth/totp/*`) now need a signed-in browser session (`SIGN_IN_REQUIRED`), as WordPress does. Password changes already need the current password.
+- Test: `password-change-sessions.test.ts` (failed before: the app password created another one, 201).
+- Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures.
+- **Still open (audit F14, low):** ask for the current password before creating app passwords or passkeys and enabling 2FA (needs password prompts in the admin).
