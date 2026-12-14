@@ -27,8 +27,39 @@ function decodeEntities(text: string): string {
     .replace(/&nbsp;/g, ' ');
 }
 
+/**
+ * Finds `<tag ...>inner</tag>` pairs, each ending at the nearest closer like a lazy regex, in linear time.
+ * A lazy `<p>([\s\S]*?)<\/p>` rescans the rest of the input from every opener that has no closer, and
+ * 200 KB of unclosed tags took 20 s. Here such an opener is skipped at once. With `selfClosing`, `<tag />`
+ * is a match with no inner. Returns match arrays `[full, tag, attrs, inner]` with `index`.
+ */
+function pairedTags(html: string, names: string, selfClosing = false): RegExpMatchArray[] {
+  const lastClose = new Map<string, number>();
+  for (const c of html.matchAll(new RegExp(`</(${names})>`, 'gi'))) lastClose.set(c[1]!.toLowerCase(), c.index);
+  const closers = new Map<string, RegExp>();
+  const open = new RegExp(`<(${names})(\\s[^<>]*?)?(/)?>`, 'gi');
+  const found: RegExpMatchArray[] = [];
+  const add = (index: number, full: string, tag: string, attrs: string | undefined, inner: string | undefined) =>
+    found.push(Object.assign([full, tag, attrs, inner], { index }) as unknown as RegExpMatchArray);
+  for (let m = open.exec(html); m; m = open.exec(html)) {
+    const tag = m[1]!.toLowerCase();
+    const end = m.index + m[0].length;
+    if (selfClosing && m[3]) {
+      add(m.index, m[0], m[1]!, m[2], undefined);
+      continue;
+    }
+    if ((lastClose.get(tag) ?? -1) < end) continue;
+    const close = closers.get(tag) ?? closers.set(tag, new RegExp(`</${tag}>`, 'gi')).get(tag)!;
+    close.lastIndex = end;
+    const c = close.exec(html)!;
+    add(m.index, html.slice(m.index, c.index + c[0].length), m[1]!, m[2], html.slice(end, c.index));
+    open.lastIndex = c.index + c[0].length;
+  }
+  return found;
+}
+
 function stripTags(html: string): string {
-  return decodeEntities(html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
+  return decodeEntities(html.replace(/<[^<>]+>/g, ' ').replace(/\s+/g, ' ').trim());
 }
 
 function isSafeHref(href: string): boolean {
@@ -47,7 +78,7 @@ function isSafeHref(href: string): boolean {
  */
 export function parseInlineHtml(html: string): TipTapNode[] {
   const nodes: TipTapNode[] = [];
-  const tokenRe = /<(\/?)(strong|b|em|i|code|s|del|a|br)(\s+[^>]*)?>|([^<]+)/gi;
+  const tokenRe = /<(\/?)(strong|b|em|i|code|s|del|a|br)(\s+[^<>]*)?>|([^<]+)/gi;
   const activeMarks: TipTapMark[] = [];
 
   for (const match of html.matchAll(tokenRe)) {
@@ -107,9 +138,8 @@ export function parseInlineHtml(html: string): TipTapNode[] {
 
 function parseListItems(innerHtml: string): TipTapNode[] {
   const items: TipTapNode[] = [];
-  const liMatches = innerHtml.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi);
-  for (const m of liMatches) {
-    const inline = parseInlineHtml(m[1] ?? '');
+  for (const m of pairedTags(innerHtml, 'li')) {
+    const inline = parseInlineHtml(m[3] ?? '');
     if (inline.length > 0) {
       items.push({
         type: 'listItem',
@@ -128,9 +158,9 @@ function spanOf(attrs: string, name: string): number {
 /** Converts `<table>` markup (core/table or classic HTML) into a TipTap table node, or null if it has no cells. */
 export function parseTableHtml(html: string): TipTapNode | null {
   const rows: TipTapNode[] = [];
-  for (const tr of html.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)) {
+  for (const tr of pairedTags(html, 'tr')) {
     const cells: TipTapNode[] = [];
-    for (const cell of (tr[1] ?? '').matchAll(/<(th|td)(\s[^>]*)?>([\s\S]*?)<\/\1>/gi)) {
+    for (const cell of pairedTags(tr[3] ?? '', 'th|td')) {
       const attrs = cell[2] ?? '';
       const inline = parseInlineHtml(cell[3] ?? '');
       cells.push({
@@ -146,11 +176,9 @@ export function parseTableHtml(html: string): TipTapNode | null {
 
 function parseHtmlFragmentToNodes(html: string): TipTapNode[] {
   const nodes: TipTapNode[] = [];
-  const blockRe =
-    /<(h[1-6]|p|blockquote|pre|ul|ol|hr|table|figure|img)(\s+[^>]*)?(?:\/>|>([\s\S]*?)<\/\1>)/gi;
 
   let lastIndex = 0;
-  for (const match of html.matchAll(blockRe)) {
+  for (const match of pairedTags(html, 'h[1-6]|p|blockquote|pre|ul|ol|hr|table|figure|img', true)) {
     const idx = match.index ?? 0;
     if (idx > lastIndex) {
       const stray = stripTags(html.slice(lastIndex, idx));
@@ -184,8 +212,8 @@ function parseHtmlFragmentToNodes(html: string): TipTapNode[] {
         });
       }
     } else if (tag === 'pre') {
-      const codeMatch = inner.match(/<code[^>]*>([\s\S]*?)<\/code>/i);
-      const rawCode = decodeEntities(codeMatch ? codeMatch[1] ?? '' : inner).trim();
+      const codeMatch = pairedTags(inner, 'code')[0];
+      const rawCode = decodeEntities(codeMatch ? codeMatch[3] ?? '' : inner).trim();
       if (rawCode) {
         nodes.push({
           type: 'codeBlock',
@@ -273,14 +301,14 @@ export function parseGutenbergToTipTap(rawContent: string): TipTapNode[] {
     }
     if (blockName === 'heading') {
       const level = typeof attrs.level === 'number' ? Math.min(6, Math.max(1, attrs.level)) : 2;
-      const inline = parseInlineHtml(innerHtml.replace(/<\/?h[1-6][^>]*>/gi, ''));
+      const inline = parseInlineHtml(innerHtml.replace(/<\/?h[1-6][^<>]*>/gi, ''));
       if (inline.length > 0) {
         nodes.push({ type: 'heading', attrs: { level }, content: inline });
       }
       continue;
     }
     if (blockName === 'paragraph') {
-      const inline = parseInlineHtml(innerHtml.replace(/<\/?p[^>]*>/gi, ''));
+      const inline = parseInlineHtml(innerHtml.replace(/<\/?p[^<>]*>/gi, ''));
       if (inline.length > 0) {
         nodes.push({ type: 'paragraph', content: inline });
       }
@@ -316,8 +344,8 @@ export function parseGutenbergToTipTap(rawContent: string): TipTapNode[] {
       continue;
     }
     if (blockName === 'code') {
-      const codeMatch = innerHtml.match(/<code[^>]*>([\s\S]*?)<\/code>/i);
-      const rawCode = decodeEntities(codeMatch ? codeMatch[1] ?? '' : stripTags(innerHtml)).trim();
+      const codeMatch = pairedTags(innerHtml, 'code')[0];
+      const rawCode = decodeEntities(codeMatch ? codeMatch[3] ?? '' : stripTags(innerHtml)).trim();
       if (rawCode) {
         nodes.push({ type: 'codeBlock', content: [{ type: 'text', text: rawCode }] });
       }

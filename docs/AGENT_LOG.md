@@ -1700,3 +1700,9 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - `db:switch` copies in batches (PR #81). `npm run speed` times the main pages on a large throwaway site.
 - A shop plugin lives in the private repository; its test is `tests/integration/premium-shop.test.ts` (needs `MAYO_PREMIUM_DIR`).
 - **Open:** shop variants, coupons, shipping, tax; private downloads; PayPal; post locking; session list.
+
+## 2026-12-14 — HTML readers run in linear time (branch `fix/sanitizer-linear-scan`)
+- The HTML sanitizers, the design-block sanitizer, the editor's HTML reader and the WordPress importer used tag patterns that rescanned the rest of the input from every unclosed `<`, quote, script or `url(`: 200 KB took up to a minute, and one request blocks the whole server (bodies may be 2 MB). Tag patterns no longer cross `<`, unclosed pairs run to the end (as comments already did), and the importer finds tag pairs with a linear helper (`pairedTags`) that keeps its old output.
+- Test: `tests/unit/sanitizer-linear-time.test.ts` (17 hostile inputs × 8 readers, 1.5 s budget each; failed before with 2–62 s, now the file runs in about 2 s).
+- Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures (local `site/` folder, see weak-spots quick wins).
+- One behaviour change: a raw `<` inside an attribute value (`title="1<2"`) is now escaped as text instead of read as part of the tag; editors write `&lt;` there.
