@@ -1700,3 +1700,8 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - `db:switch` copies in batches (PR #81). `npm run speed` times the main pages on a large throwaway site.
 - A shop plugin lives in the private repository; its test is `tests/integration/premium-shop.test.ts` (needs `MAYO_PREMIUM_DIR`).
 - **Open:** shop variants, coupons, shipping, tax; private downloads; PayPal; post locking; session list.
+
+## 2026-12-14 — Admins cannot take over stronger accounts (branch `fix/admin-cannot-modify-stronger-users`)
+- `canModifyTargetUser` only protected super-admin accounts, so an `admin` (`users:manage`) could set the password of a user whose role holds more (e.g. `plugins:manage`), sign in as them and install server code. Editing, suspending, deleting or resetting the password of another user now follows the role-assignment rule: a non-super-admin may not act on an account whose role has permissions they lack (`role-rules.ts`, shared helper `roleHoldsMore`).
+- Test: `roles-editor.test.ts` A3 (failed with 200 before; editors and other admins stay manageable).
+- Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures.

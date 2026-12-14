@@ -247,4 +247,41 @@ describe('G13: roles editor API (CRUD, built-in protection, privilege escalation
     const superAssign = await send('PATCH', `/api/v1/users/${edId}`, { roleId: 'super-admin' });
     expect(superAssign.status).toBe(200);
   });
+
+  it('A3: admin cannot edit, reset the password of, suspend or delete a user whose role holds more permissions', async () => {
+    const subLogin = await send('POST', '/api/v1/auth/login', { email: 'subadmin', password: 'UserSecret123!' }, '');
+    const subCookie = (subLogin.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+
+    // A role the admin does not fully hold (plugins:manage lets its users install server code).
+    const role = (await (await send('POST', '/api/v1/users/roles', { name: 'Developer', permissions: ['posts:read', 'plugins:manage'] })).json()) as {
+      data: { id: string };
+    };
+    const dev = await send('POST', '/api/v1/users', {
+      username: 'dev1',
+      email: 'dev1@example.com',
+      displayName: 'Dev One',
+      password: 'UserSecret123!',
+      roleId: role.data.id,
+    });
+    const devId = ((await dev.json()) as { data: { user: { id: string } } }).data.user.id;
+
+    // Taking over this account would give the admin plugins:manage.
+    expect((await send('PATCH', `/api/v1/users/${devId}`, { password: 'Takeover123!' }, subCookie)).status).toBe(403);
+    expect((await send('PATCH', `/api/v1/users/${devId}`, { displayName: 'Renamed' }, subCookie)).status).toBe(403);
+    expect((await send('PATCH', `/api/v1/users/${devId}`, { status: 'suspended' }, subCookie)).status).toBe(403);
+    expect((await send('DELETE', `/api/v1/users/${devId}`, undefined, subCookie)).status).toBe(403);
+    const stillOld = await send('POST', '/api/v1/auth/login', { email: 'dev1', password: 'UserSecret123!' }, '');
+    expect(stillOld.status).toBe(200);
+
+    // Users whose role the admin fully holds stay manageable: an editor, and another admin.
+    const ed = await send('POST', '/api/v1/users', { username: 'ed2', email: 'ed2@example.com', displayName: 'Ed Two', password: 'UserSecret123!', roleId: 'editor' }, subCookie);
+    const edId = ((await ed.json()) as { data: { user: { id: string } } }).data.user.id;
+    expect((await send('PATCH', `/api/v1/users/${edId}`, { password: 'NewSecret123!' }, subCookie)).status).toBe(200);
+    const peer = await send('POST', '/api/v1/users', { username: 'admin2', email: 'admin2@example.com', displayName: 'Admin Two', password: 'UserSecret123!', roleId: 'admin' });
+    const peerId = ((await peer.json()) as { data: { user: { id: string } } }).data.user.id;
+    expect((await send('PATCH', `/api/v1/users/${peerId}`, { displayName: 'Admin 2' }, subCookie)).status).toBe(200);
+
+    // Super-admin can still manage the stronger user.
+    expect((await send('PATCH', `/api/v1/users/${devId}`, { displayName: 'Dev 1' })).status).toBe(200);
+  });
 });
