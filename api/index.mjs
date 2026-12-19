@@ -38,6 +38,7 @@ export default async function handler(req, res) {
   } catch (err) {
     res.statusCode = 500;
     res.setHeader('content-type', 'text/plain');
-    res.end(`Mayo could not start: ${err instanceof Error ? err.message : String(err)}`);
+    console.error(err);
+    res.end(`Mayo could not start: ${err instanceof Error ? err.stack : String(err)}`); // SPIKE: the stack is shown to find problems
   }
 }
