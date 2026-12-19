@@ -146,7 +146,14 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
               )}
               {updateInfo.notes && <p className="text-slate-300 mt-1">{updateInfo.notes.split('\n')[0]}</p>}
               <p className="text-slate-400 mt-1">
-                {updateInfo.canUpdateInPlace ? (
+                {updateInfo.canUpdateInPlace && updateInfo.supervised && user.role === 'super-admin' ? (
+                  <>
+                    One click does it: Mayo backs up first, restarts by itself, and goes back to this version if the new one does not start.{' '}
+                    <button type="button" onClick={() => onNavigate('/admin/updates')} className="text-blue-400 underline hover:text-blue-300">
+                      Open Updates
+                    </button>
+                  </>
+                ) : updateInfo.canUpdateInPlace ? (
                   <>
                     On the server run <code className="text-slate-200">mayo update</code>.{' '}
                     {updateInfo.supervised

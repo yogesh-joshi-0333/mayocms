@@ -10,7 +10,7 @@
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
-import { markUpdateFailed, readUpdateState, type UpdateState } from './updater.js';
+import { clearRequest, markUpdateFailed, readUpdateState, type UpdateState } from './updater.js';
 
 export interface SupervisorOptions {
   siteDir: string;
@@ -20,6 +20,10 @@ export interface SupervisorOptions {
   env?: NodeJS.ProcessEnv;
   /** Puts the previous version back. Called with the state of the update that failed. */
   rollback: (state: UpdateState) => Promise<void>;
+  /** Carry out an update requested from the admin screen. Runs with the server stopped; it writes the update state itself. */
+  performUpdate?: (state: UpdateState) => Promise<void>;
+  /** Carry out a rollback requested from the admin screen, with the server stopped. */
+  performRollback?: (state: UpdateState) => Promise<void>;
   pollMs?: number;
   restartDelayMs?: number;
   stopGraceMs?: number;
@@ -34,8 +38,10 @@ type Outcome =
   | { kind: 'exit'; code: number | null }
   | { kind: 'restart-requested' }
   | { kind: 'deadline' }
+  | { kind: 'action-requested' }
   | { kind: 'stopped'; code: number | null };
 
+const isRequest = (status: string) => status === 'update-requested' || status === 'rollback-requested';
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export function runSupervisor(options: SupervisorOptions): { done: Promise<number>; stop: () => Promise<void> } {
@@ -93,6 +99,7 @@ export function runSupervisor(options: SupervisorOptions): { done: Promise<numbe
       if (exitCode !== undefined) return { kind: 'exit', code: exitCode };
       if (stopping) return { kind: 'stopped', code: await shutdownChild(run) };
       const state = readUpdateState(options.siteDir);
+      if (isRequest(state.status)) return { kind: 'action-requested' };
       if (startedWith.status !== 'pending-health' && state.status === 'pending-health') return { kind: 'restart-requested' };
       if (startedWith.status === 'pending-health' && state.status === 'pending-health' && state.deadline !== undefined && Date.now() > state.deadline) {
         return { kind: 'deadline' };
@@ -113,10 +120,29 @@ export function runSupervisor(options: SupervisorOptions): { done: Promise<numbe
     }
   }
 
+  /** Runs a requested update or rollback (the server is stopped). Whatever happens, the request is gone afterwards. */
+  async function runAction(state: UpdateState): Promise<void> {
+    const kind = state.requested?.kind;
+    log(kind === 'rollback' ? 'Going back to an earlier version as requested.' : 'Updating as requested.');
+    try {
+      const action = kind === 'rollback' ? options.performRollback : options.performUpdate;
+      if (!action) throw new Error('This site cannot do that from the admin.');
+      await action(state);
+    } catch (err) {
+      log(`The request failed: ${(err as Error).message}`);
+      if (isRequest(readUpdateState(options.siteDir).status)) clearRequest(options.siteDir, (err as Error).message);
+    }
+    if (isRequest(readUpdateState(options.siteDir).status)) clearRequest(options.siteDir, 'The request did not finish.');
+  }
+
   async function loop(): Promise<number> {
     const crashes: number[] = [];
     for (;;) {
       let state = readUpdateState(options.siteDir);
+      if (isRequest(state.status)) {
+        await runAction(state);
+        state = readUpdateState(options.siteDir);
+      }
       if (state.status === 'pending-health' && state.deadline !== undefined && Date.now() > state.deadline) {
         await rollBack(state, 'A previous update never confirmed it was healthy');
         state = readUpdateState(options.siteDir);
@@ -130,6 +156,10 @@ export function runSupervisor(options: SupervisorOptions): { done: Promise<numbe
         log('An update was installed. Restarting to finish it.');
         await shutdownChild(run);
         continue;
+      }
+      if (outcome.kind === 'action-requested') {
+        await shutdownChild(run);
+        continue; // the loop start runs the request
       }
       if (outcome.kind === 'deadline') {
         await shutdownChild(run);

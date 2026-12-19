@@ -29,7 +29,19 @@ import {
 import { dirname, join } from 'node:path';
 import { UpdateError, type ReleaseManifest } from './manifest.js';
 
-export type UpdateStatus = 'idle' | 'installing' | 'pending-health' | 'healthy' | 'rolling-back' | 'rolled-back' | 'failed';
+export type UpdateStatus =
+  | 'idle'
+  | 'update-requested'
+  | 'rollback-requested'
+  | 'installing'
+  | 'pending-health'
+  | 'healthy'
+  | 'rolling-back'
+  | 'rolled-back'
+  | 'failed';
+
+/** What the admin screen asked for. The supervisor carries it out with the server stopped. */
+export type UpdateRequest = { kind: 'update'; version: string } | { kind: 'rollback'; snapshotId: string; restoreDatabase: boolean };
 
 export interface UpdateState {
   status: UpdateStatus;
@@ -41,6 +53,7 @@ export interface UpdateState {
   deadline?: number;
   migrations?: boolean;
   message?: string;
+  requested?: UpdateRequest;
   history: Array<{ at: number; event: string; detail?: string }>;
 }
 
@@ -224,6 +237,11 @@ function assertDiskSpace(siteDir: string): void {
   }
 }
 
+/** The version installed in this folder, read from disk (a long-running process may have started on an older one). */
+export function readInstalledVersion(siteDir: string): string {
+  return installedPackage(siteDir).version;
+}
+
 function installedPackage(siteDir: string): { version: string; integrity: string | null } {
   const version = String((JSON.parse(readFileSync(join(siteDir, ...PKG_DIR, 'package.json'), 'utf8')) as { version?: unknown }).version ?? '');
   let integrity: string | null = null;
@@ -298,7 +316,7 @@ export async function applyUpdate(options: ApplyOptions): Promise<{ restartRequi
     if (installed.integrity !== manifest.integrity) return fail('the installed package does not match the signed release');
 
     writeUpdateState(siteDir, {
-      status: 'pending-health', deadline: now() + HEALTH_DEADLINE_MS, event: 'installed', detail: manifest.version,
+      status: 'pending-health', deadline: now() + HEALTH_DEADLINE_MS, event: 'installed', detail: manifest.version, requested: undefined,
     }, now);
     pruneSnapshots(siteDir);
     return { restartRequired: true, snapshotId: snapshot.id };
@@ -391,4 +409,35 @@ export const defaultNpmRunner: NpmRunner = (args, cwd) =>
 /** Marks an update as failed for good (a rollback that did not work), so nothing retries it in a loop. */
 export function markUpdateFailed(siteDir: string, message: string, now: () => number = Date.now): void {
   writeUpdateState(siteDir, { status: 'failed', message, deadline: undefined, event: 'failed', detail: message }, now);
+}
+
+// ---- requests from the admin screen ----------------------------------------------------------------------------------
+
+const BUSY_STATES: UpdateStatus[] = ['update-requested', 'rollback-requested', 'installing', 'pending-health', 'rolling-back'];
+
+function assertIdle(siteDir: string): void {
+  if (BUSY_STATES.includes(readUpdateState(siteDir).status)) {
+    throw new UpdateError('BUSY', 'An update or rollback is already in progress.');
+  }
+}
+
+/** Asks for an update to `version`. Nothing changes yet: the supervisor stops the server and does it. */
+export function requestUpdate(siteDir: string, version: string, now: () => number = Date.now): void {
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new UpdateError('BAD_REQUEST', 'That version is not valid.');
+  assertIdle(siteDir);
+  writeUpdateState(siteDir, { status: 'update-requested', requested: { kind: 'update', version }, message: undefined, event: 'update-requested', detail: version }, now);
+}
+
+/** Asks to go back to a saved version (optionally with the database from before that update). */
+export function requestRollback(siteDir: string, snapshotId: string, restoreDatabase: boolean, now: () => number = Date.now): void {
+  if (!SNAPSHOT_ID.test(snapshotId) || !listSnapshots(siteDir).some((snap) => snap.id === snapshotId)) {
+    throw new UpdateError('NO_SNAPSHOT', 'That earlier version is no longer available.');
+  }
+  assertIdle(siteDir);
+  writeUpdateState(siteDir, { status: 'rollback-requested', requested: { kind: 'rollback', snapshotId, restoreDatabase }, message: undefined, event: 'rollback-requested', detail: snapshotId }, now);
+}
+
+/** Drops a request that could not start, and says why. A request must never repeat in a loop. */
+export function clearRequest(siteDir: string, message: string, now: () => number = Date.now): void {
+  writeUpdateState(siteDir, { status: 'idle', requested: undefined, message, event: 'request-failed', detail: message }, now);
 }

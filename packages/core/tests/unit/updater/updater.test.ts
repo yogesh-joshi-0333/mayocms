@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type ReleaseManifest } from '../../../src/server/services/system/updater/manifest.js';
+import { UpdateError, type ReleaseManifest } from '../../../src/server/services/system/updater/manifest.js';
 import {
   applyUpdate,
   listSnapshots,
@@ -196,5 +196,45 @@ describe('defaultNpmRunner', () => {
     const result = await defaultNpmRunner(['--version'], site);
     expect(result.code).toBe(0);
     expect(result.output.trim()).toMatch(/^\d+\.\d+\.\d+/);
+  });
+});
+
+describe('requests (what the admin screen leaves for the supervisor)', () => {
+  it('records an update request and refuses a second one', async () => {
+    const { requestUpdate } = await import('../../../src/server/services/system/updater/updater.js');
+    requestUpdate(site, '0.2.0');
+    expect(readUpdateState(site)).toMatchObject({ status: 'update-requested', requested: { kind: 'update', version: '0.2.0' } });
+    expect(() => requestUpdate(site, '0.2.0')).toThrow(/already/i);
+  });
+
+  it('records a rollback request only for a snapshot that exists', async () => {
+    const { requestRollback } = await import('../../../src/server/services/system/updater/updater.js');
+    expect(() => requestRollback(site, '../x', true)).toThrow(UpdateError);
+    await applyUpdate({ siteDir: site, manifest: manifest(), currentVersion: '0.1.0', runNpm: fakeNpm(), backupDatabase: backup });
+    markHealthy(site, '0.2.0');
+    const [snap] = listSnapshots(site);
+    requestRollback(site, snap!.id, false);
+    expect(readUpdateState(site)).toMatchObject({ status: 'rollback-requested', requested: { kind: 'rollback', snapshotId: snap!.id, restoreDatabase: false } });
+  });
+
+  it('refuses requests while an update is installing or waiting for its health check', async () => {
+    const { requestUpdate } = await import('../../../src/server/services/system/updater/updater.js');
+    await applyUpdate({ siteDir: site, manifest: manifest(), currentVersion: '0.1.0', runNpm: fakeNpm(), backupDatabase: backup });
+    expect(readUpdateState(site).status).toBe('pending-health');
+    expect(() => requestUpdate(site, '0.3.0')).toThrow(/already/i);
+  });
+
+  it('clears a request that could not start, with the reason, and allows a new one', async () => {
+    const { requestUpdate, clearRequest } = await import('../../../src/server/services/system/updater/updater.js');
+    requestUpdate(site, '0.2.0');
+    clearRequest(site, 'The database backup failed.');
+    expect(readUpdateState(site)).toMatchObject({ status: 'idle', message: 'The database backup failed.' });
+    expect(readUpdateState(site).requested).toBeUndefined();
+    requestUpdate(site, '0.2.0');
+  });
+
+  it('reads the installed version from disk', async () => {
+    const { readInstalledVersion } = await import('../../../src/server/services/system/updater/updater.js');
+    expect(readInstalledVersion(site)).toBe('0.1.0');
   });
 });
