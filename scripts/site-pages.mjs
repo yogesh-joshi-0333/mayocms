@@ -79,7 +79,7 @@ function page({ path, title, description, body, jsonld }) {
       <nav aria-label="Documentation"><h2>Documentation</h2><a href="/docs/getting-started/">Getting started</a><a href="/docs/themes/">Build a theme</a><a href="/docs/plugins/">Build a plugin</a><a href="/docs/reference/rest-api/">REST API</a></nav>
       <nav aria-label="Community"><h2>Community</h2><a href="${REPO}">Source code</a><a href="${REPO}/issues">Issues</a><a href="${REPO}/blob/main/CONTRIBUTING.md">Contributing</a><a href="${REPO}/blob/main/SECURITY.md">Report a vulnerability</a></nav>
     </div>
-    <p class="wrap foot-note">© 2026 Mayo. WordPress is a trademark of the WordPress Foundation. Mayo is not affiliated with or endorsed by it.${SUPPORT_EMAIL ? ' · <a href="/terms/">Terms</a> · <a href="/refunds/">Refunds</a> · <a href="/privacy/">Privacy</a> · <a href="/contact/">Contact</a>' : ''}</p>
+    <p class="wrap foot-note">© 2026 Mayo. Mayo is an independent project and is not affiliated with any other CMS or company.${SUPPORT_EMAIL ? ' · <a href="/terms/">Terms</a> · <a href="/refunds/">Refunds</a> · <a href="/privacy/">Privacy</a> · <a href="/contact/">Contact</a>' : ''}</p>
   </footer>
 </body>
 </html>
@@ -103,7 +103,7 @@ const cards = (items) => `<div class="grid">${items.map(([h, p]) => `<article cl
 
 const faq = [
   ['Is Mayo ready for production?', 'Not yet. It is in beta: features, package formats and the database schema can still change. Try it, build with it and keep backups.'],
-  ['Can I move my WordPress site to Mayo?', 'You can import posts, pages, categories and tags from a WordPress export (WXR) file. WordPress themes and PHP plugins do not run on Mayo.'],
+  ['Can I move my existing site to Mayo?', 'You can import posts, pages, categories and tags from a standard export (WXR) file. Themes and plugins made for PHP-based systems do not run on Mayo.'],
   ['What do I need to run it?', 'Node.js 26 on Windows, macOS or Linux. SQLite is built in, so there is no database server to install. PostgreSQL and MySQL or MariaDB are supported experimentally.'],
   ['What does it cost?', 'Mayo is free and open source under the MIT licence. Some themes are planned as paid products; buying them is not available yet.'],
   ['Can I try it online?', 'There is no hosted demo yet. A local install takes a few minutes with one of the commands on this page.'],
@@ -169,7 +169,7 @@ const home = `
         ['Users and roles', 'Six built-in roles plus your own, with passkeys, two-factor login and app passwords.'],
         ['Payments', 'Stripe Checkout for one-time and subscription payments, signed webhooks and refunds. Try it with Stripe test keys first.'],
         ['Backups', 'Database backup and restore from the admin, with a daily job. Copy your site folder to keep media, themes and plugins.'],
-        ['WordPress bridge', 'A WordPress-style REST API and a WXR importer.'],
+        ['Import and compatibility', 'A compatibility REST API and a WXR content importer.'],
         ['Automation', 'Outgoing webhooks, background jobs, redirects, sitemap and page cache.'],
         ['AI, with your approval', 'An MCP endpoint and an assistant that uses your own API key. By default AI changes wait for a person to approve them.'],
       ])}
@@ -180,7 +180,7 @@ const home = `
     <div class="wrap split">
       <div>
         <p class="eyebrow">For developers</p>
-        <h2>Extend it like WordPress, in JavaScript</h2>
+        <h2>Extend it with hooks and filters, in JavaScript</h2>
         <p class="sub">Plugins use actions and filters, add REST routes and admin pages, and declare the permissions they need. Third-party plugins run in a separate, locked-down Node.js process.</p>
         <div class="cta"><a class="btn primary" href="/docs/plugins/build/">Build a plugin</a><a class="btn" href="/docs/themes/">Build a theme</a></div>
       </div>
@@ -407,7 +407,7 @@ const pages = [
   {
     file: 'index.html',
     path: '/',
-    title: 'Mayo CMS: open-source WordPress alternative built on Node.js',
+    title: 'Mayo CMS: an open-source CMS built on Node.js',
     description: 'Mayo is a free, open-source CMS built with Node.js, Astro and React. Setup wizard, block editor, themes, sandboxed plugins and SQLite. Currently in beta.',
     body: home,
     jsonld: {

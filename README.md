@@ -75,7 +75,7 @@ Open `http://localhost:4444/setup` and follow the setup wizard. It asks for the 
 | **Content modelling** | Custom post types and fields, Model Builder with real database tables, no-code routes |
 | **People** | Six built-in roles and custom roles, passkeys, two-factor login, application passwords |
 | **Extending** | Sandboxed plugins with hooks, filters, REST routes and admin pages; Astro or HTML themes |
-| **Integrations** | `/api/v1`, a WordPress-style `/wp-json/wp/v2` API, WordPress (WXR) import, webhooks, MCP |
+| **Integrations** | `/api/v1`, a compatibility API at `/wp-json/wp/v2`, content import from standard export (WXR) files, webhooks, MCP |
 | **Commerce** | Stripe Checkout for one-time and subscription payments, refunds, signed webhooks ([guide](docs/payments.md)) |
 | **Operations** | Database backups, background jobs, page cache, redirects, sitemap, white-label admin |
 | **AI (optional)** | Assistant with your own API key; by default, AI changes wait for a person to approve them |
@@ -171,12 +171,12 @@ Limits to know: the plugin sandbox is defence in depth, not a hard boundary agai
 | Plugins | [Plugin guide](https://mayo.devyogesh.com/docs/plugins/) · [Extension API](docs/extension-api.md) |
 | Building apps | [Developer guide](docs/developer-guide.md) |
 | Payments | [Stripe payments](docs/payments.md) |
-| Coming from WordPress | [Cheat sheet](docs/plugins/wordpress-cheat-sheet.md) |
+| Coming from another CMS | [Migration cheat sheet](docs/plugins/migration-cheat-sheet.md) |
 
 ## Limitations
 
 - **Beta software:** expect bugs and breaking changes until v1.0. Back up your site folder before every update (the built-in backups cover the database only).
-- **Themes and plugins:** WordPress themes and PHP plugins do not run. Themes must be built for Mayo.
+- **Themes and plugins:** Themes and plugins made for PHP-based systems do not run. Themes must be built for Mayo.
 - **Marketplace:** free items install; paid items cannot be bought yet.
 - **Databases:** SQLite is recommended. PostgreSQL and MySQL 8.0+ / MariaDB 10.6+ are **experimental**: tested in CI, not yet on real sites. Enable them with `MAYO_EXPERIMENTAL_POSTGRES=1` or `MAYO_EXPERIMENTAL_MYSQL=1`. Some raw database tools need SQLite ([details](docs/developer-guide.md#databases)).
 - **Payments:** Stripe only, and new. Test with Stripe test keys before taking real money.
@@ -203,4 +203,4 @@ Bug reports and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.m
 
 The paid themes (Studio, Journal, Launch, Practice, Bistro) are sold separately under their own licence and are not part of this repository.
 
-WordPress is a trademark of the WordPress Foundation. Mayo is not affiliated with or endorsed by it.
+Mayo is an independent project and is not affiliated with any other CMS or company.

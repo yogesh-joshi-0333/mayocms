@@ -5,7 +5,7 @@ description: The six roles, permissions, passkeys, two-factor login and applicat
 
 ## Roles
 
-Mayo has the same six roles as WordPress:
+Mayo has six built-in roles:
 
 | Role | Can |
 |---|---|
@@ -32,7 +32,7 @@ Change what a role may do in **Users → Roles**. Models add their own permissio
 
 ## Application passwords
 
-For scripts, apps and WordPress tools, create an **application password** in your profile and send it with HTTP Basic auth:
+For scripts, apps and other tools, create an **application password** in your profile and send it with HTTP Basic auth:
 
 ```sh
 curl -u "admin:abcd efgh ijkl mnop" https://example.com/wp-json/wp/v2/posts?status=draft

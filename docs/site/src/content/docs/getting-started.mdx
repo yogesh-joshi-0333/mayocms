@@ -5,13 +5,13 @@ description: What Mayo is, who it is for, and where to go next.
 
 import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
 
-**Mayo** is an open-source content management system (CMS). It works like WordPress: you install it with a wizard, write posts and pages, switch themes and add plugins. Under the hood it is very different:
+**Mayo** is an open-source content management system (CMS). You install it with a wizard, write posts and pages, switch themes and add plugins. Under the hood it is very different:
 
 - **One Node.js process.** No PHP, no Apache modules, no separate worker processes to manage.
 - **SQLite by default.** The database is a single file in your site folder. Nothing to install or configure. (PostgreSQL and MySQL are experimental.)
 - **Security first.** A strict Content Security Policy, Argon2id passwords, passkeys, two-factor login, and plugins that run in a sandbox with permissions an admin must approve.
 - **Modern front end.** Themes are plain HTML templates or [Astro](https://astro.build) projects.
-- **Speaks WordPress.** A WordPress-compatible REST API and a WordPress (WXR) importer.
+- **Easy to move in.** A compatibility REST API and a WXR content importer.
 
 :::caution[Beta: development is ongoing]
 Mayo is a **beta** (version 0.1), not a finished product. Features, APIs, the theme and plugin format and the database can still change, and there are bugs and missing features. Use it to try Mayo and build test sites, keep backups, and don't rely on it for important sites yet. Mayo is not published to npm yet; you run it from a clone of the GitHub repository.
@@ -25,7 +25,7 @@ Mayo is a **beta** (version 0.1), not a finished product. Features, APIs, the th
 - **Custom post types, custom fields and taxonomies**, with full-text search.
 - **Six roles** (super-admin, admin, editor, author, contributor, subscriber) and a roles editor.
 - **Themes and plugins** installed from a ZIP file, hot-swapped without a restart.
-- **REST APIs**: Mayo's own `/api/v1` and WordPress's `/wp-json/wp/v2`.
+- **REST APIs**: Mayo's own `/api/v1` and the compatibility API at `/wp-json/wp/v2`.
 - **Model Builder, routes and controllers** for building small apps on top of your site.
 - **AI features**: an MCP endpoint, AI tools, proposals, an audit log and a built-in assistant.
 
@@ -36,7 +36,7 @@ Mayo is a **beta** (version 0.1), not a finished product. Features, APIs, the th
     Install it, run the wizard and manage content in an admin that carries your own brand.
   </Card>
   <Card title="Developers" icon="seti:json">
-    Build themes and plugins, use the REST API, add models and routes, and import WordPress sites.
+    Build themes and plugins, use the REST API, add models and routes, and import content from export files.
   </Card>
 </CardGrid>
 

@@ -8,7 +8,7 @@ Everything here is taken from the code: `services/plugins/*`, `services/shared/p
 
 ---
 
-**Also:** [WordPress → Mayo cheat sheet](plugins/wordpress-cheat-sheet.md) · [hook inventory](plugins/hook-inventory.md) · [plugin.json JSON Schema](plugins/plugin.schema.json) (add `"$schema": "https://mayo.devyogesh.com/schemas/plugin.schema.json"` or point your editor at the file for autocomplete; `"manifestVersion": 2` is optional).
+**Also:** [Migration cheat sheet](plugins/migration-cheat-sheet.md) · [hook inventory](plugins/hook-inventory.md) · [plugin.json JSON Schema](plugins/plugin.schema.json) (add `"$schema": "https://mayo.devyogesh.com/schemas/plugin.schema.json"` or point your editor at the file for autocomplete; `"manifestVersion": 2` is optional).
 
 ## 1. Plugins
 
@@ -311,7 +311,7 @@ A plugin declares its own tables in the Model Builder format (same field types, 
 
 ### 1.11 Capabilities (`capabilities` in `plugin.json`)
 
-A plugin adds its own permissions, like WordPress capabilities. No extra permission is needed.
+A plugin adds its own permissions, like capabilities in other CMSs. No extra permission is needed.
 
 ```json
 "capabilities": [
@@ -488,7 +488,7 @@ An `astro` theme contains Astro source files that Mayo compiles on activation in
 ```
 my-theme/
   theme.json            { "slug", "name", "version", "type": "astro", "mayo": ">=0.1.0" }
-  templates/            WordPress-style hierarchy (index.astro, single.astro, page.astro, archive.astro, 404.astro, …)
+  templates/            template hierarchy (index.astro, single.astro, page.astro, archive.astro, 404.astro, …)
   pages/                Optional Astro pages with full route control (e.g. pages/index.astro)
   layouts/              Shared layouts (e.g. layouts/Base.astro)
   components/           Reusable Astro components
@@ -560,7 +560,7 @@ Admin → Themes → **Edit files** edits an uploaded theme's files in the brows
 | API | Base | Auth |
 |---|---|---|
 | Native | `/api/v1/*` | Session cookie (+ CSRF Origin check) or `Authorization: Basic user:application-password` |
-| WordPress-compatible | `/wp-json/wp/v2/*` | Same; integer `id`s (`wp_id`), WP field names, `X-WP-Total`, `X-WP-TotalPages`, `Link` |
+| Compatibility | `/wp-json/wp/v2/*` | Same; integer `id`s (`wp_id`), WP field names, `X-WP-Total`, `X-WP-TotalPages`, `Link` |
 | Plugins | `/api/v1/<plugin-slug>/*` | Defined by the plugin |
 | MCP | `/api/v1/mcp` | App password; tools respect the user's permissions (3.3) |
 | AI site context | `GET /api/v1/ai/context` (`?format=markdown`) | Editor, admin, super-admin or `settings:manage` (3.3) |
