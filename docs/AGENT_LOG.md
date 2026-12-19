@@ -1854,3 +1854,7 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - Design references: general admin-dashboard practice (fixed collapsible sidebar, compact tables, 4 px grid, hierarchy through type) and the principles in Shopify's published admin article (lead with what matters, fewer nested boxes). No third-party assets, colours or names are used.
 - Tests: `tests/unit/admin-view.test.ts` (ids, saved choice, token apply/remove, WCAG AA contrast of every text token in each view). Checked by eye on a local site in all three views (dashboard, posts list, picker).
 - Open: a site-wide default view setting; more views (dense "Focus"); a search box inside the sidebar; per-view axe scan in the browser tests.
+
+## 2026-12-20 — Faster start-up: the Astro build toolchain loads only when a theme is built (branch `perf/lazy-astro-build`)
+- `astro-theme-builder.ts` imported `astro` and `@astrojs/node` at the top, so every start loaded Vite and its native bundler even though only building a source theme needs them. They are now imported inside the function that builds. Found while testing Mayo as a serverless function (the bundler's native part is not shipped there); it also trims every normal start.
+- Test: `tests/unit/startup-imports.test.ts` fails if server code statically imports `astro`, `@astrojs/node` or `vite` (failed before this change). Theme build, CLI and activation tests still pass.

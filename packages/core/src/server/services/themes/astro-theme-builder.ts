@@ -11,8 +11,6 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
-import { build as astroBuild } from 'astro';
-import node from '@astrojs/node';
 import { getSiteDir, PACKAGE_DIR } from '../../config/paths.js';
 import { routerPageSource } from './astro-router-template.js';
 import { ThemeError } from './theme-error.js';
@@ -224,6 +222,8 @@ export async function buildAstroTheme(
       },
     };
 
+    // Loaded only now: the Astro build toolchain is large and not needed unless a source theme is built.
+    const [{ build: astroBuild }, { default: node }] = await Promise.all([import('astro'), import('@astrojs/node')]);
     const buildPromise = astroBuild({
       root: buildDir,
       srcDir: './src',
