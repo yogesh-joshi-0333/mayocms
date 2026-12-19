@@ -203,6 +203,16 @@ function assertPackageInstall(siteDir: string): void {
   }
 }
 
+/** True when this folder is an npm package install that can be updated in place. */
+export function isPackageInstall(siteDir: string): boolean {
+  try {
+    assertPackageInstall(siteDir);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function assertDiskSpace(siteDir: string): void {
   try {
     const s = statfsSync(siteDir);
@@ -377,3 +387,8 @@ export const defaultNpmRunner: NpmRunner = (args, cwd) =>
       resolve({ code: code ?? 1, output });
     });
   });
+
+/** Marks an update as failed for good (a rollback that did not work), so nothing retries it in a loop. */
+export function markUpdateFailed(siteDir: string, message: string, now: () => number = Date.now): void {
+  writeUpdateState(siteDir, { status: 'failed', message, deadline: undefined, event: 'failed', detail: message }, now);
+}

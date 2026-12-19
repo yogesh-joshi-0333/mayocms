@@ -195,6 +195,11 @@ export async function runCli(
     }
     if (options.baseDir) process.env.MAYO_SITE_DIR = options.baseDir;
     if (options.dbPath) process.env.DATABASE_PATH = options.dbPath;
+    // An installed site runs under the supervisor so it can update and recover on its own (see services/system/updater).
+    const launch = await import('./services/system/updater/launch.js');
+    if (launch.shouldSupervise(baseDir)) {
+      process.exit(await launch.superviseStart(baseDir, ['start', ...args]));
+    }
     const { startServer } = await import('./server.js');
     await startServer();
     return 'Server started';

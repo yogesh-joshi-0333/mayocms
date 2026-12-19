@@ -90,6 +90,10 @@ export async function startServer(): Promise<Server> {
     };
 
     process.on('SIGTERM', () => shutdown('SIGTERM'));
+    // Under the supervisor, a stop request arrives over IPC (signals do not reach a child on Windows).
+    process.on('message', (message) => {
+      if ((message as { type?: string } | null)?.type === 'shutdown') shutdown('supervisor');
+    });
     process.on('SIGINT', () => shutdown('SIGINT'));
 
     // Catch unhandled promise rejections

@@ -44,7 +44,7 @@ import {
 } from '../services/jobs/job-queue.js';
 import { getSiteDir } from '../config/paths.js';
 import { getEnvConfig } from '../config/env.js';
-import { checkForUpdate } from '../services/system/system-info.js';
+import { getUpdateNotice } from '../services/system/updater/notice.js';
 
 const importUpload = multer({
   storage: multer.memoryStorage(),
@@ -223,7 +223,7 @@ export function toolsRouter(): Router {
   router.get('/update-check', requirePermission('settings:manage'), async (_req: Request, res: Response) => {
     res.status(200).json({
       success: true,
-      data: await checkForUpdate(),
+      data: await getUpdateNotice(getBaseDir()),
       meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
     });
   });
