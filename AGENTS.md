@@ -1,14 +1,14 @@
 # Mayo — Read This First
 
-You are working on **Mayo**, an open-source CMS: **"WordPress, rebuilt in modern JavaScript."**
-Same idea as WordPress (install with a wizard, write posts and pages, switch themes, add plugins), but with zero PHP, one Node.js process, an SQLite database that needs no setup, and a security-first plugin system.
+You are working on **Mayo**, an open-source CMS: **a modern, secure CMS written in JavaScript.**
+The familiar workflow (install with a wizard, write posts and pages, switch themes, add plugins), but with zero PHP, one Node.js process, an SQLite database that needs no setup, and a security-first plugin system.
 
 Read this file, then [docs/AGENT_LOG.md](docs/AGENT_LOG.md) (current status, open work, and the log you must append to), then start.
 
 ## Who it is for
 
 1. **Site owners and agencies**: install, run the 5-step `/setup` wizard, and manage content in a white-label admin (their own brand name, colour and logo).
-2. **Developers**: build themes (Astro or simple HTML templates) and plugins (hooks and filters like WordPress), use the REST API, and import WordPress sites.
+2. **Developers**: build themes (Astro or simple HTML templates) and plugins (hooks and filters), use the REST API, and import content from export files.
 3. **The business:** Mayo itself is free and MIT-licensed. **Revenue will come from a theme and plugin marketplace on the Mayo website** (mayo.devyogesh.com), where users pick and buy themes and plugins. The marketplace is not built yet. Keep theme and plugin packaging clean and installable from a ZIP, because the marketplace depends on it.
 
 ## Current stage and the owner's priorities
@@ -28,7 +28,7 @@ One Node.js process (`packages/core/src/server/server.ts`) runs:
 | Setup wizard `/setup` | `src/admin/setup/*`, `routes/setup.ts` | runs once, then writes `data/installed.lock` |
 | Admin SPA `/admin` | `src/admin/*` (React, Tailwind, TipTap editor) | built by `vite.config.admin.ts` |
 | REST API `/api/v1/*` | `src/server/routes/*` | own API, zod validation |
-| WordPress-compatible API `/wp-json/wp/v2/*` | `routes/wp-v2.ts` | lets WP tools and clients talk to Mayo |
+| Compatibility API `/wp-json/wp/v2/*` | `routes/wp-v2.ts` | lets existing content tools and clients talk to Mayo |
 | Public site (SSR) | Astro 7 in `src/client/pages`, default theme `themes/default` | built to `dist/client`; custom uploaded themes go through `theme-service.ts` |
 | Database | SQLite (better-sqlite3) + Drizzle ORM, `src/server/db` | migrations are **immutable** (hash-locked in `migrations.lock.json`); add new ones, never edit old ones |
 | Plugins | `src/server/services/plugins`, `services/shared/security-scanner.ts`, `plugin-runner.cjs` | third-party plugins run in a **separate Node process with `--permission`** (no fs writes, no network) inside a `vm` sandbox; they can only use granted permissions (`hooks:*`, `rest:register`, `http:fetch:<host>`, …) that an admin approved; built-in plugins (form-builder) run in-process |

@@ -1824,3 +1824,8 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 ## 2026-12-14 — Next tasks after the full review (branch `docs/next-tasks`)
 - Added the "Updated 2026-12-14" block at the top of Next tasks: the 13 fix branches to push and merge, the remaining low-severity security items (F1–F20) with where and how to fix, the weak-spots quick wins (G), and the Shopify research summary and open owner decisions (H).
 - Saved the weak-spots review as `docs/reviews/2026-12-14-weak-spots.md` and the Shopify research as `docs/planning/research/shopify-admin-research.md`. The three security audit reports stay private (they describe holes that are fixed only on unmerged branches).
+
+## 2026-12-20 — Mayo's own wording (branch `docs/own-wording`)
+- Removed claims that present Mayo as a copy of another product (taglines, "works like", "extend it like", page title) from the README files, AGENTS.md, the site generator and the docs. Kept factual compatibility wording (WXR importer guide, `/wp-json/wp/v2` API, hook inventory table). The "not affiliated" line is now neutral and names no company. `wordpress-cheat-sheet.md` is now `migration-cheat-sheet.md`.
+- Verified: `site-pages`, `site-links` (0 broken), `site-check`, `plugin-docs-contract` test.
+- Open: one-click updates with rollback; deploy guides; default SEO; read-only backend screens; a gap and bug review.

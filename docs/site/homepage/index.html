@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Mayo CMS: open-source WordPress alternative built on Node.js</title>
+  <title>Mayo CMS: an open-source CMS built on Node.js</title>
   <meta name="description" content="Mayo is a free, open-source CMS built with Node.js, Astro and React. Setup wizard, block editor, themes, sandboxed plugins and SQLite. Currently in beta.">
   <link rel="canonical" href="https://mayo.devyogesh.com/">
   <link rel="icon" href="/img/logo.svg" type="image/svg+xml">
   <meta name="theme-color" content="#f5b700">
   <meta property="og:site_name" content="Mayo CMS">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Mayo CMS: open-source WordPress alternative built on Node.js">
+  <meta property="og:title" content="Mayo CMS: an open-source CMS built on Node.js">
   <meta property="og:description" content="Mayo is a free, open-source CMS built with Node.js, Astro and React. Setup wizard, block editor, themes, sandboxed plugins and SQLite. Currently in beta.">
   <meta property="og:url" content="https://mayo.devyogesh.com/">
   <meta property="og:image" content="https://mayo.devyogesh.com/img/og.png">
@@ -98,7 +98,7 @@
   <section class="section alt">
     <div class="wrap center">
       <h2>Everything else you expect</h2>
-      <div class="grid"><article class="card"><h3>Users and roles</h3><p>Six built-in roles plus your own, with passkeys, two-factor login and app passwords.</p></article><article class="card"><h3>Payments</h3><p>Stripe Checkout for one-time and subscription payments, signed webhooks and refunds. Try it with Stripe test keys first.</p></article><article class="card"><h3>Backups</h3><p>Database backup and restore from the admin, with a daily job. Copy your site folder to keep media, themes and plugins.</p></article><article class="card"><h3>WordPress bridge</h3><p>A WordPress-style REST API and a WXR importer.</p></article><article class="card"><h3>Automation</h3><p>Outgoing webhooks, background jobs, redirects, sitemap and page cache.</p></article><article class="card"><h3>AI, with your approval</h3><p>An MCP endpoint and an assistant that uses your own API key. By default AI changes wait for a person to approve them.</p></article></div>
+      <div class="grid"><article class="card"><h3>Users and roles</h3><p>Six built-in roles plus your own, with passkeys, two-factor login and app passwords.</p></article><article class="card"><h3>Payments</h3><p>Stripe Checkout for one-time and subscription payments, signed webhooks and refunds. Try it with Stripe test keys first.</p></article><article class="card"><h3>Backups</h3><p>Database backup and restore from the admin, with a daily job. Copy your site folder to keep media, themes and plugins.</p></article><article class="card"><h3>Import and compatibility</h3><p>A compatibility REST API and a WXR content importer.</p></article><article class="card"><h3>Automation</h3><p>Outgoing webhooks, background jobs, redirects, sitemap and page cache.</p></article><article class="card"><h3>AI, with your approval</h3><p>An MCP endpoint and an assistant that uses your own API key. By default AI changes wait for a person to approve them.</p></article></div>
     </div>
   </section>
 
@@ -106,7 +106,7 @@
     <div class="wrap split">
       <div>
         <p class="eyebrow">For developers</p>
-        <h2>Extend it like WordPress, in JavaScript</h2>
+        <h2>Extend it with hooks and filters, in JavaScript</h2>
         <p class="sub">Plugins use actions and filters, add REST routes and admin pages, and declare the permissions they need. Third-party plugins run in a separate, locked-down Node.js process.</p>
         <div class="cta"><a class="btn primary" href="/docs/plugins/build/">Build a plugin</a><a class="btn" href="/docs/themes/">Build a theme</a></div>
       </div>
@@ -170,7 +170,7 @@ module.exports = {
   <section class="section alt">
     <div class="wrap narrow">
       <h2>Questions</h2>
-      <details class="faq"><summary>Is Mayo ready for production?</summary><p>Not yet. It is in beta: features, package formats and the database schema can still change. Try it, build with it and keep backups.</p></details><details class="faq"><summary>Can I move my WordPress site to Mayo?</summary><p>You can import posts, pages, categories and tags from a WordPress export (WXR) file. WordPress themes and PHP plugins do not run on Mayo.</p></details><details class="faq"><summary>What do I need to run it?</summary><p>Node.js 26 on Windows, macOS or Linux. SQLite is built in, so there is no database server to install. PostgreSQL and MySQL or MariaDB are supported experimentally.</p></details><details class="faq"><summary>What does it cost?</summary><p>Mayo is free and open source under the MIT licence. Some themes are planned as paid products; buying them is not available yet.</p></details><details class="faq"><summary>Can I try it online?</summary><p>There is no hosted demo yet. A local install takes a few minutes with one of the commands on this page.</p></details>
+      <details class="faq"><summary>Is Mayo ready for production?</summary><p>Not yet. It is in beta: features, package formats and the database schema can still change. Try it, build with it and keep backups.</p></details><details class="faq"><summary>Can I move my existing site to Mayo?</summary><p>You can import posts, pages, categories and tags from a standard export (WXR) file. Themes and plugins made for PHP-based systems do not run on Mayo.</p></details><details class="faq"><summary>What do I need to run it?</summary><p>Node.js 26 on Windows, macOS or Linux. SQLite is built in, so there is no database server to install. PostgreSQL and MySQL or MariaDB are supported experimentally.</p></details><details class="faq"><summary>What does it cost?</summary><p>Mayo is free and open source under the MIT licence. Some themes are planned as paid products; buying them is not available yet.</p></details><details class="faq"><summary>Can I try it online?</summary><p>There is no hosted demo yet. A local install takes a few minutes with one of the commands on this page.</p></details>
     </div>
   </section></main>
   <footer class="foot">
@@ -183,7 +183,7 @@ module.exports = {
       <nav aria-label="Documentation"><h2>Documentation</h2><a href="/docs/getting-started/">Getting started</a><a href="/docs/themes/">Build a theme</a><a href="/docs/plugins/">Build a plugin</a><a href="/docs/reference/rest-api/">REST API</a></nav>
       <nav aria-label="Community"><h2>Community</h2><a href="https://github.com/yogesh-joshi-0333/mayocms">Source code</a><a href="https://github.com/yogesh-joshi-0333/mayocms/issues">Issues</a><a href="https://github.com/yogesh-joshi-0333/mayocms/blob/main/CONTRIBUTING.md">Contributing</a><a href="https://github.com/yogesh-joshi-0333/mayocms/blob/main/SECURITY.md">Report a vulnerability</a></nav>
     </div>
-    <p class="wrap foot-note">© 2026 Mayo. WordPress is a trademark of the WordPress Foundation. Mayo is not affiliated with or endorsed by it. · <a href="/terms/">Terms</a> · <a href="/refunds/">Refunds</a> · <a href="/privacy/">Privacy</a> · <a href="/contact/">Contact</a></p>
+    <p class="wrap foot-note">© 2026 Mayo. Mayo is an independent project and is not affiliated with any other CMS or company. · <a href="/terms/">Terms</a> · <a href="/refunds/">Refunds</a> · <a href="/privacy/">Privacy</a> · <a href="/contact/">Contact</a></p>
   </footer>
 </body>
 </html>
