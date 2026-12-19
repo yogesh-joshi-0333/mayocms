@@ -12,20 +12,30 @@ if (!process.env.SITE_URL && process.env.VERCEL_PROJECT_PRODUCTION_URL) {
 let ready;
 async function boot() {
   const core = '../packages/core/dist/server';
-  const [{ createApp }, { loadEnvConfig }, { loadSiteConfig }, { getDatabase }, { runDialectMigrations }, { createLogger }, { getSiteDir }] =
-    await Promise.all([
-      import(`${core}/app.js`),
-      import(`${core}/config/env.js`),
-      import(`${core}/config/site-config.js`),
-      import(`${core}/db/client.js`),
-      import(`${core}/db/migrate.js`),
-      import(`${core}/logger.js`),
-      import(`${core}/config/paths.js`),
-    ]);
-  await loadSiteConfig(getSiteDir());
-  const env = loadEnvConfig(true);
-  await runDialectMigrations(getDatabase(env.DATABASE_PATH));
-  return createApp({ logger: createLogger() });
+  let step = 'import modules';
+  try {
+    const [{ createApp }, { loadEnvConfig }, { loadSiteConfig }, { getDatabase }, { runDialectMigrations }, { createLogger }, { getSiteDir }] =
+      await Promise.all([
+        import(`${core}/app.js`),
+        import(`${core}/config/env.js`),
+        import(`${core}/config/site-config.js`),
+        import(`${core}/db/client.js`),
+        import(`${core}/db/migrate.js`),
+        import(`${core}/logger.js`),
+        import(`${core}/config/paths.js`),
+      ]);
+    step = 'load site config';
+    await loadSiteConfig(getSiteDir());
+    step = 'read environment';
+    const env = loadEnvConfig(true);
+    step = 'run migrations';
+    await runDialectMigrations(getDatabase(env.DATABASE_PATH));
+    step = 'create app';
+    return await createApp({ logger: createLogger() });
+  } catch (err) {
+    err.message = `[step: ${step}] ${err.message}`; // SPIKE
+    throw err;
+  }
 }
 
 export default async function handler(req, res) {
