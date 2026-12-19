@@ -3,8 +3,15 @@
 // Needs: DATABASE_URL (Postgres). Files on the function disk (/tmp) do not last: uploads and uploaded themes need
 // external storage, and scheduled work needs Vercel Cron.
 process.env.MAYO_SITE_DIR ??= '/tmp/mayo';
-process.env.DATABASE_CLIENT ??= 'postgres';
-process.env.MAYO_EXPERIMENTAL_POSTGRES ??= '1';
+// With a DATABASE_URL (Postgres) data lasts. Without one this is a DEMO: a file database in /tmp that is lost when the
+// function goes idle.
+if (process.env.DATABASE_URL) {
+  process.env.DATABASE_CLIENT ??= 'postgres';
+  process.env.MAYO_EXPERIMENTAL_POSTGRES ??= '1';
+} else {
+  process.env.DATABASE_PATH ??= '/tmp/mayo/data/mayo.db';
+}
+process.env.MAYO_SETUP_TOKEN ??= 'DEMO-0000-0000-0000';
 if (!process.env.SITE_URL && process.env.VERCEL_PROJECT_PRODUCTION_URL) {
   process.env.SITE_URL = `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`;
 }
