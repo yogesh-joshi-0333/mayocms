@@ -1,81 +1,180 @@
 name: CI
 
+# What runs, and why (kept simple on purpose):
+#  - Every job name below is a required check, so none may be renamed or removed. A job that has nothing to do for a
+#    change finishes in seconds (its steps are skipped) and counts as passed.
+#  - A pull request runs what its files can affect: Linux + Windows tests for code, the install check on Linux, the
+#    database suites only when database code changed, the browser tests only when the UI changed.
+#  - Everything runs on every push to main, once a week, by hand, and on a pull request labelled "full-ci".
+#  - If the "changes" job itself fails, everything runs (never silently skip).
+#  - Every job is stopped after 5 minutes.
+
 on:
   push:
     branches: [main, master]
   pull_request:
     branches: [main, master]
+    types: [opened, synchronize, reopened, labeled]
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request cancels the older run. Runs on main are never cancelled.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      full: ${{ steps.scope.outputs.full }}
+      code: ${{ steps.scope.outputs.code }}
+      install: ${{ steps.scope.outputs.install }}
+      db: ${{ steps.scope.outputs.db }}
+      web: ${{ steps.scope.outputs.web }}
+      deps: ${{ steps.scope.outputs.deps }}
+    steps:
+      - id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          FULL_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+        run: |
+          set -u
+          files=""
+          if [ "$EVENT" = "pull_request" ]; then
+            files=$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename' || true)
+          fi
+          has() { printf '%s\n' "$files" | grep -Eq "$1" && echo true || echo false; }
+          full=false
+          # Not a pull request, an explicit label, a workflow change, or no file list: run everything.
+          if [ "$EVENT" != "pull_request" ] || [ "$FULL_LABEL" = "true" ] || [ -z "$files" ] || [ "$(has '^\.github/workflows/')" = "true" ]; then full=true; fi
+          install=$(has '^(scripts/e2e-install\.mjs|packages/create-mayo/|docs/site/homepage/install\.(sh|ps1)|packages/core/package\.json|package(-lock)?\.json)')
+          db=$(has '^(packages/core/(src/server/db/|src/server/services/db/|tests/setup/|drizzle|scripts/)|scripts/test-db\.mjs|package-lock\.json)')
+          web=$(has '^(packages/core/(src/admin/|src/client/|themes/|tests/e2e/|playwright)|package-lock\.json)')
+          deps=$(has '(^|/)package(-lock)?\.json$')
+          # Documentation-only changes need no tests.
+          other=$(printf '%s\n' "$files" | grep -Evc '^(docs/|.*\.md$|LICENSE|\.github/(ISSUE_TEMPLATE|pull_request_template))' || true)
+          code=true
+          if [ "$full" = "false" ] && [ "${other:-0}" = "0" ] && [ "$install" = "false" ]; then code=false; fi
+          if [ "$full" = "true" ]; then code=true; install=true; db=true; web=true; deps=true; fi
+          { echo "full=$full"; echo "code=$code"; echo "install=$install"; echo "db=$db"; echo "web=$web"; echo "deps=$deps"; } >> "$GITHUB_OUTPUT"
+          echo "scope: full=$full code=$code install=$install db=$db web=$web deps=$deps"
+
+  # Lint and typecheck do not depend on the operating system, so only Linux runs them.
   test:
+    needs: changes
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-
+    timeout-minutes: 5
+    env:
+      RUN: ${{ ((matrix.os != 'macos-latest' && needs.changes.outputs.code != 'false') || needs.changes.outputs.full != 'false') && 'true' || 'false' }}
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - if: env.RUN == 'true'
+        uses: actions/checkout@v4
+      - if: env.RUN == 'true'
+        uses: actions/setup-node@v4
         with:
           node-version: "26"
           cache: "npm"
+      - if: env.RUN == 'true'
+        run: npm ci --prefer-offline --no-audit --no-fund
+      - if: env.RUN == 'true' && matrix.os == 'ubuntu-latest'
+        run: npm run lint
+      - if: env.RUN == 'true'
+        run: npm run build
+      - if: env.RUN == 'true' && matrix.os == 'ubuntu-latest'
+        run: npm run typecheck
+      - if: env.RUN == 'true'
+        run: npm test
 
-      - run: npm ci
-      - run: npm run lint
-      - run: npm run build
-      - run: npm run typecheck
-      - run: npm test
-
-  # Fails if test coverage of src/server drops below the thresholds in vitest.config.ts.
+  # Fails if test coverage of src/server drops below the thresholds in vitest.config.ts. It runs the whole suite
+  # again, so it only runs on main, weekly and on request.
   coverage:
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RUN: ${{ needs.changes.outputs.full != 'false' && 'true' || 'false' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - if: env.RUN == 'true'
+        uses: actions/checkout@v4
+      - if: env.RUN == 'true'
+        uses: actions/setup-node@v4
         with:
           node-version: "26"
           cache: "npm"
-      - run: npm ci
-      - run: npm run build
-      - run: npm run test:coverage
+      - if: env.RUN == 'true'
+        run: npm ci --prefer-offline --no-audit --no-fund
+      - if: env.RUN == 'true'
+        run: npm run build
+      - if: env.RUN == 'true'
+        run: npm run test:coverage
 
   # Proves a real user install works: pack both packages, create a site with create-mayo,
   # install mayocms from the tarball, start it, run setup, log in, open /admin.
+  # Linux on every code change; Windows when installation files changed; macOS on main.
   install:
+    needs: changes
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    env:
+      RUN: ${{ ((matrix.os == 'ubuntu-latest' && needs.changes.outputs.code != 'false') || (matrix.os == 'windows-latest' && needs.changes.outputs.install != 'false') || needs.changes.outputs.full != 'false') && 'true' || 'false' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - if: env.RUN == 'true'
+        uses: actions/checkout@v4
+      - if: env.RUN == 'true'
+        uses: actions/setup-node@v4
         with:
           node-version: "26"
           cache: "npm"
-      - run: npm ci
-      - run: npm run build
-      - run: node scripts/e2e-install.mjs
+      - if: env.RUN == 'true'
+        run: npm ci --prefer-offline --no-audit --no-fund
+      - if: env.RUN == 'true'
+        run: npm run build
+      - if: env.RUN == 'true'
+        run: node scripts/e2e-install.mjs
 
-  # Browser tests (G16): axe WCAG 2.2 AA scan of the public site and admin, plus login,
-  # publish, media upload and Customise flows, against the built site.
   # The one-line installers, on a clean folder, with their own checksum-verified Node.js download.
   installer:
+    needs: changes
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
     env:
+      RUN: ${{ (needs.changes.outputs.install != 'false' || needs.changes.outputs.full != 'false') && 'true' || 'false' }}
       MAYO_NO_START: "1"
       MAYO_PRIVATE_NODE: "1"
     steps:
-      - uses: actions/checkout@v4
+      - if: env.RUN == 'true'
+        uses: actions/checkout@v4
 
       - name: Install and start (macOS, Linux)
-        if: runner.os != 'Windows'
+        if: env.RUN == 'true' && runner.os != 'Windows'
         run: |
           export MAYO_DIR="$RUNNER_TEMP/mayo" MAYO_REPO="file://$GITHUB_WORKSPACE"
           sh < docs/site/homepage/install.sh
@@ -83,7 +182,7 @@ jobs:
           curl --fail --silent --show-error --retry 30 --retry-delay 2 --retry-all-errors -o /dev/null http://localhost:4790/setup || { cat server.log; exit 1; }
 
       - name: Install and start (Windows PowerShell 5.1)
-        if: runner.os == 'Windows'
+        if: env.RUN == 'true' && runner.os == 'Windows'
         shell: powershell
         run: |
           $env:MAYO_DIR = Join-Path $env:RUNNER_TEMP 'mayo'
@@ -94,18 +193,31 @@ jobs:
           curl.exe --fail --silent --show-error --retry 30 --retry-delay 2 --retry-all-errors -o NUL http://localhost:4790/setup
           if ($LASTEXITCODE -ne 0) { Get-Content server.log; exit 1 }
 
+  # Browser tests: axe WCAG 2.2 AA scan of the public site and admin, plus login, publish, media upload and
+  # Customise flows, against the built site. Only when the interface changed.
   e2e:
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RUN: ${{ (needs.changes.outputs.web != 'false' || needs.changes.outputs.full != 'false') && 'true' || 'false' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - if: env.RUN == 'true'
+        uses: actions/checkout@v4
+      - if: env.RUN == 'true'
+        uses: actions/setup-node@v4
         with:
           node-version: "26"
           cache: "npm"
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - run: npm run build
-      - run: npm run test:e2e
+      - if: env.RUN == 'true'
+        run: npm ci --prefer-offline --no-audit --no-fund
+      - if: env.RUN == 'true'
+        run: npx playwright install --with-deps chromium
+      - if: env.RUN == 'true'
+        run: npm run build
+      - if: env.RUN == 'true'
+        run: npm run test:e2e
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
@@ -113,21 +225,38 @@ jobs:
           path: packages/core/test-results/
           retention-days: 7
 
-  # Dependency audit of production packages.
+  # Dependency audit of production packages, when dependencies changed (and weekly: new advisories appear over time).
   audit:
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RUN: ${{ (needs.changes.outputs.deps != 'false' || needs.changes.outputs.full != 'false') && 'true' || 'false' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - if: env.RUN == 'true'
+        uses: actions/checkout@v4
+      - if: env.RUN == 'true'
+        uses: actions/setup-node@v4
         with:
           node-version: "26"
           cache: "npm"
-      - run: npm ci
+      - if: env.RUN == 'true'
+        run: npm ci --prefer-offline --no-audit --no-fund
       # Fails CI on any high/critical advisory in production dependencies (master plan B3).
-      - run: npm audit --omit=dev --audit-level=high
+      - if: env.RUN == 'true'
+        run: npm audit --omit=dev --audit-level=high
 
+  # The database suites run the whole test suite on each server, so they only run when database code changed
+  # (and on main and weekly). The database files live on a RAM disk (--tmpfs): the tests create a database per file,
+  # and that is the slowest thing in them.
   postgres:
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RUN: ${{ (needs.changes.outputs.db != 'false' || needs.changes.outputs.full != 'false') && 'true' || 'false' }}
     services:
       postgres:
         image: postgres:16-alpine
@@ -137,23 +266,35 @@ jobs:
           POSTGRES_DB: mayo_test
         ports:
           - 5432:5432
-        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+        options: >-
+          --tmpfs /var/lib/postgresql/data:rw
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - if: env.RUN == 'true'
+        uses: actions/checkout@v4
+      - if: env.RUN == 'true'
+        uses: actions/setup-node@v4
         with:
           node-version: "26"
           cache: "npm"
-      - run: npm ci
-      - run: npm run build
+      - if: env.RUN == 'true'
+        run: npm ci --prefer-offline --no-audit --no-fund
+      - if: env.RUN == 'true'
+        run: npm run build
       # The whole suite; every test file gets its own database next to DATABASE_URL's (tests/setup/server-database.ts).
       - name: Run the full test suite on PostgreSQL
+        if: env.RUN == 'true'
         env:
           DATABASE_URL: postgres://mayo:mayo_test_password@127.0.0.1:5432/mayo_test
         run: npm run test:postgres
 
   mysql:
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RUN: ${{ (needs.changes.outputs.db != 'false' || needs.changes.outputs.full != 'false') && 'true' || 'false' }}
     services:
       mysql:
         image: mysql:8.0
@@ -164,16 +305,23 @@ jobs:
           MYSQL_PASSWORD: mayo_test_password
         ports:
           - 3306:3306
-        options: --health-cmd "mysqladmin ping -h 127.0.0.1 -pmayo_root_password" --health-interval 5s --health-timeout 5s --health-retries 20
+        options: >-
+          --tmpfs /var/lib/mysql:rw
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -pmayo_root_password" --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - if: env.RUN == 'true'
+        uses: actions/checkout@v4
+      - if: env.RUN == 'true'
+        uses: actions/setup-node@v4
         with:
           node-version: "26"
           cache: "npm"
-      - run: npm ci
-      - run: npm run build
+      - if: env.RUN == 'true'
+        run: npm ci --prefer-offline --no-audit --no-fund
+      - if: env.RUN == 'true'
+        run: npm run build
       - name: Run the full test suite on MySQL
+        if: env.RUN == 'true'
         env:
           # root: every test file creates and drops its own database next to this one.
           DATABASE_URL: mysql://root:mayo_root_password@127.0.0.1:3306/mayo_test
@@ -182,7 +330,12 @@ jobs:
         run: npm run test:mysql
 
   mariadb:
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RUN: ${{ (needs.changes.outputs.db != 'false' || needs.changes.outputs.full != 'false') && 'true' || 'false' }}
     services:
       mariadb:
         image: mariadb:11.4
@@ -191,16 +344,23 @@ jobs:
           MARIADB_DATABASE: mayo_test
         ports:
           - 3306:3306
-        options: --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-timeout 5s --health-retries 20
+        options: >-
+          --tmpfs /var/lib/mysql:rw
+          --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - if: env.RUN == 'true'
+        uses: actions/checkout@v4
+      - if: env.RUN == 'true'
+        uses: actions/setup-node@v4
         with:
           node-version: "26"
           cache: "npm"
-      - run: npm ci
-      - run: npm run build
+      - if: env.RUN == 'true'
+        run: npm ci --prefer-offline --no-audit --no-fund
+      - if: env.RUN == 'true'
+        run: npm run build
       - name: Run the full test suite on MariaDB
+        if: env.RUN == 'true'
         env:
           DATABASE_URL: mariadb://root:mayo_root_password@127.0.0.1:3306/mayo_test
           DATABASE_SWITCH_MYSQL_URL: mariadb://root:mayo_root_password@127.0.0.1:3306/mayo_switch
