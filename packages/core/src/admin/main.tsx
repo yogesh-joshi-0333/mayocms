@@ -4,6 +4,10 @@ import './styles/index.css';
 import { startLiquidSheen } from './liquid';
 import { AdminApp } from './AdminApp';
 import { DialogHost } from './components/Dialog';
+import { applyAdminView, getStoredAdminView } from './admin-view';
+
+// Before the first paint, so a saved view does not flash the default one.
+applyAdminView(getStoredAdminView());
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {
