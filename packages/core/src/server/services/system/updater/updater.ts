@@ -1,0 +1,394 @@
+/**
+ * @module services/system/updater/updater.ts
+ * @description The update engine: snapshot, install, verify, and roll back. It never talks to the network itself (the
+ * caller hands in a checked manifest and an npm runner), so every step is testable and every failure path restores the
+ * previous version. See docs/planning/implementation/self-update-design.md.
+ *
+ * State lives in `<site>/data/updates/`: `state.json` (what is happening), `lock` (one update at a time) and one folder
+ * per snapshot. Writes are atomic (temp file, then rename).
+ */
+
+import { spawn } from 'node:child_process';
+import {
+  closeSync,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statfsSync,
+  unlinkSync,
+  writeFileSync,
+  writeSync,
+} from 'node:fs';
+import { dirname, join } from 'node:path';
+import { UpdateError, type ReleaseManifest } from './manifest.js';
+
+export type UpdateStatus = 'idle' | 'installing' | 'pending-health' | 'healthy' | 'rolling-back' | 'rolled-back' | 'failed';
+
+export interface UpdateState {
+  status: UpdateStatus;
+  from?: string;
+  to?: string;
+  snapshotId?: string;
+  startedAt?: number;
+  /** Epoch ms by which the new version must report healthy, or it is rolled back. */
+  deadline?: number;
+  migrations?: boolean;
+  message?: string;
+  history: Array<{ at: number; event: string; detail?: string }>;
+}
+
+export interface SnapshotInfo {
+  id: string;
+  from: string;
+  createdAt: number;
+  databaseBackup: string | null;
+}
+
+export type NpmRunner = (args: string[], cwd: string) => Promise<{ code: number; output: string }>;
+
+export const HEALTH_DEADLINE_MS = 120_000;
+const KEEP_SNAPSHOTS = 2;
+const LOCK_STALE_MS = 30 * 60 * 1000;
+const MIN_FREE_BYTES = 200 * 1024 * 1024;
+const SNAPSHOT_ID = /^\d+\.\d+\.\d+-\d{10,16}$/;
+const PKG_DIR = ['node_modules', 'mayocms'] as const;
+
+const updatesDir = (siteDir: string) => join(siteDir, 'data', 'updates');
+const stateFile = (siteDir: string) => join(updatesDir(siteDir), 'state.json');
+const lockFile = (siteDir: string) => join(updatesDir(siteDir), 'lock');
+const snapshotDir = (siteDir: string, id: string) => join(updatesDir(siteDir), id);
+
+// ---- state -----------------------------------------------------------------------------------------------------------
+
+export function readUpdateState(siteDir: string): UpdateState {
+  try {
+    const raw = JSON.parse(readFileSync(stateFile(siteDir), 'utf8')) as Partial<UpdateState>;
+    if (raw && typeof raw.status === 'string') return { ...raw, status: raw.status, history: Array.isArray(raw.history) ? raw.history : [] };
+  } catch {
+    // missing or damaged: nothing is in progress that we can trust
+  }
+  return { status: 'idle', history: [] };
+}
+
+function writeUpdateState(siteDir: string, patch: Partial<UpdateState> & { event?: string; detail?: string }, now: () => number): UpdateState {
+  const current = readUpdateState(siteDir);
+  const { event, detail, ...fields } = patch;
+  const next: UpdateState = { ...current, ...fields };
+  if (event) next.history = [...current.history, { at: now(), event, ...(detail ? { detail } : {}) }].slice(-50);
+  mkdirSync(updatesDir(siteDir), { recursive: true });
+  const tmp = `${stateFile(siteDir)}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(next, null, 2));
+  renameSync(tmp, stateFile(siteDir));
+  return next;
+}
+
+// ---- lock ------------------------------------------------------------------------------------------------------------
+
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/** Takes the single update lock, or throws BUSY. A lock left by a dead process or older than 30 minutes is taken over. */
+function acquireLock(siteDir: string, now: () => number): () => void {
+  mkdirSync(updatesDir(siteDir), { recursive: true });
+  const file = lockFile(siteDir);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const fd = openSync(file, 'wx');
+      writeSync(fd, JSON.stringify({ pid: process.pid, at: now() }));
+      closeSync(fd);
+      return () => {
+        try {
+          unlinkSync(file);
+        } catch {
+          // already gone
+        }
+      };
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+      let stale = false;
+      try {
+        const held = JSON.parse(readFileSync(file, 'utf8')) as { pid?: number; at?: number };
+        stale = now() - Number(held.at ?? 0) > LOCK_STALE_MS || (Number(held.pid) !== process.pid && !processAlive(Number(held.pid)));
+      } catch {
+        stale = true;
+      }
+      if (!stale) throw new UpdateError('BUSY', 'Another update or rollback is already running.');
+      unlinkSync(file);
+    }
+  }
+  throw new UpdateError('BUSY', 'Another update or rollback is already running.');
+}
+
+// ---- snapshots -------------------------------------------------------------------------------------------------------
+
+export function listSnapshots(siteDir: string): SnapshotInfo[] {
+  const dir = updatesDir(siteDir);
+  if (!existsSync(dir)) return [];
+  const found: SnapshotInfo[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !SNAPSHOT_ID.test(entry.name)) continue;
+    try {
+      const meta = JSON.parse(readFileSync(join(dir, entry.name, 'meta.json'), 'utf8')) as SnapshotInfo;
+      if (meta.id === entry.name) found.push(meta);
+    } catch {
+      // an incomplete snapshot is never offered for rollback
+    }
+  }
+  return found.sort((a, b) => b.createdAt - a.createdAt);
+}
+
+function createSnapshot(siteDir: string, from: string, databaseBackup: string | null, now: () => number): SnapshotInfo {
+  const createdAt = now();
+  const id = `${from}-${createdAt}`;
+  const dir = snapshotDir(siteDir, id);
+  mkdirSync(dir, { recursive: true });
+  copyFileSync(join(siteDir, 'package.json'), join(dir, 'package.json'));
+  if (existsSync(join(siteDir, 'package-lock.json'))) copyFileSync(join(siteDir, 'package-lock.json'), join(dir, 'package-lock.json'));
+  cpSync(join(siteDir, ...PKG_DIR), join(dir, 'node_modules-mayocms'), { recursive: true, verbatimSymlinks: true });
+  const meta: SnapshotInfo = { id, from, createdAt, databaseBackup };
+  // meta.json is written last: a snapshot without it is incomplete and is ignored.
+  writeFileSync(join(dir, 'meta.json'), JSON.stringify(meta));
+  return meta;
+}
+
+function pruneSnapshots(siteDir: string): void {
+  for (const old of listSnapshots(siteDir).slice(KEEP_SNAPSHOTS)) {
+    rmSync(snapshotDir(siteDir, old.id), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+}
+
+/** Puts the files of a snapshot back. The package folder is swapped by renames so a crash never leaves it half written. */
+function restoreSnapshotFiles(siteDir: string, id: string): void {
+  const dir = snapshotDir(siteDir, id);
+  const target = join(siteDir, ...PKG_DIR);
+  const stamp = `${process.pid}-${Date.now()}`;
+  const incoming = `${target}.restore-${stamp}`;
+  const outgoing = `${target}.replaced-${stamp}`;
+  cpSync(join(dir, 'node_modules-mayocms'), incoming, { recursive: true, verbatimSymlinks: true });
+  if (existsSync(target)) renameSync(target, outgoing);
+  renameSync(incoming, target);
+  rmSync(outgoing, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  copyFileSync(join(dir, 'package.json'), join(siteDir, 'package.json'));
+  if (existsSync(join(dir, 'package-lock.json'))) copyFileSync(join(dir, 'package-lock.json'), join(siteDir, 'package-lock.json'));
+}
+
+// ---- preflight -------------------------------------------------------------------------------------------------------
+
+/** Only an npm package install can be updated here: not a git clone, not a workspace link. */
+function assertPackageInstall(siteDir: string): void {
+  const notPackage = new UpdateError(
+    'NOT_A_PACKAGE_INSTALL',
+    'One-click updates work for sites installed with create-mayo. A site run from a git clone is updated with git pull.',
+  );
+  try {
+    const pkgDir = join(siteDir, ...PKG_DIR);
+    if (lstatSync(pkgDir).isSymbolicLink() || !lstatSync(pkgDir).isDirectory()) throw notPackage;
+    const site = JSON.parse(readFileSync(join(siteDir, 'package.json'), 'utf8')) as { dependencies?: Record<string, string> };
+    if (!site.dependencies || !('mayocms' in site.dependencies)) throw notPackage;
+  } catch (err) {
+    throw err instanceof UpdateError ? err : notPackage;
+  }
+}
+
+/** True when this folder is an npm package install that can be updated in place. */
+export function isPackageInstall(siteDir: string): boolean {
+  try {
+    assertPackageInstall(siteDir);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function assertDiskSpace(siteDir: string): void {
+  try {
+    const s = statfsSync(siteDir);
+    if (Number(s.bavail) * Number(s.bsize) < MIN_FREE_BYTES) {
+      throw new UpdateError('INSTALL_FAILED', 'There is not enough free disk space to update safely (about 200 MB are needed).');
+    }
+  } catch (err) {
+    if (err instanceof UpdateError) throw err; // statfs missing on this platform: skip the check
+  }
+}
+
+function installedPackage(siteDir: string): { version: string; integrity: string | null } {
+  const version = String((JSON.parse(readFileSync(join(siteDir, ...PKG_DIR, 'package.json'), 'utf8')) as { version?: unknown }).version ?? '');
+  let integrity: string | null = null;
+  try {
+    const lock = JSON.parse(readFileSync(join(siteDir, 'package-lock.json'), 'utf8')) as { packages?: Record<string, { integrity?: string }> };
+    integrity = lock.packages?.['node_modules/mayocms']?.integrity ?? null;
+  } catch {
+    integrity = null;
+  }
+  return { version, integrity };
+}
+
+// ---- apply -----------------------------------------------------------------------------------------------------------
+
+export interface ApplyOptions {
+  siteDir: string;
+  /** Already passed checkManifestForInstall. */
+  manifest: ReleaseManifest;
+  currentVersion: string;
+  runNpm: NpmRunner;
+  /** Backs up the database; returns the backup file name. Throwing stops the update before anything changes. */
+  backupDatabase: () => Promise<{ fileName: string } | null>;
+  now?: () => number;
+}
+
+export async function applyUpdate(options: ApplyOptions): Promise<{ restartRequired: true; snapshotId: string }> {
+  const { siteDir, manifest, currentVersion, runNpm } = options;
+  const now = options.now ?? Date.now;
+  assertPackageInstall(siteDir);
+  const release = acquireLock(siteDir, now);
+  try {
+    assertDiskSpace(siteDir);
+    let databaseBackup: string | null = null;
+    try {
+      databaseBackup = (await options.backupDatabase())?.fileName ?? null;
+    } catch {
+      throw new UpdateError('BACKUP_FAILED', 'The database backup failed, so nothing was changed.');
+    }
+    const snapshot = createSnapshot(siteDir, currentVersion, databaseBackup, now);
+    writeUpdateState(siteDir, {
+      status: 'installing', from: currentVersion, to: manifest.version, snapshotId: snapshot.id, startedAt: now(),
+      migrations: manifest.migrations, message: undefined, event: 'install-started', detail: manifest.version,
+    }, now);
+
+    const fail = (detail: string): never => {
+      let restored = true;
+      try {
+        restoreSnapshotFiles(siteDir, snapshot.id);
+      } catch {
+        restored = false;
+      }
+      writeUpdateState(siteDir, { status: restored ? 'rolled-back' : 'failed', message: detail, event: restored ? 'install-rolled-back' : 'rollback-failed', detail }, now);
+      throw new UpdateError(restored ? 'ROLLED_BACK' : 'ROLLBACK_FAILED', restored
+        ? `The update failed (${detail}). The previous version was put back.`
+        : `The update failed (${detail}) and the previous version could not be restored automatically. Restore snapshot ${snapshot.id} from data/updates.`);
+    };
+
+    let result: { code: number; output: string };
+    try {
+      result = await runNpm(['install', `mayocms@${manifest.version}`, '--save-exact', '--no-audit', '--no-fund'], siteDir);
+    } catch {
+      return fail('npm could not be started');
+    }
+    if (result.code !== 0) return fail('npm install failed');
+    let installed: { version: string; integrity: string | null };
+    try {
+      installed = installedPackage(siteDir);
+    } catch {
+      return fail('the installed package could not be read');
+    }
+    if (installed.version !== manifest.version) return fail(`npm installed ${installed.version || 'nothing'} instead of ${manifest.version}`);
+    if (installed.integrity !== manifest.integrity) return fail('the installed package does not match the signed release');
+
+    writeUpdateState(siteDir, {
+      status: 'pending-health', deadline: now() + HEALTH_DEADLINE_MS, event: 'installed', detail: manifest.version,
+    }, now);
+    pruneSnapshots(siteDir);
+    return { restartRequired: true, snapshotId: snapshot.id };
+  } finally {
+    release();
+  }
+}
+
+/** The new version calls this once it is serving requests. Returns true only when it confirmed a pending update. */
+export function markHealthy(siteDir: string, runningVersion: string, now: () => number = Date.now): boolean {
+  const state = readUpdateState(siteDir);
+  if (state.status !== 'pending-health' || state.to !== runningVersion) return false;
+  writeUpdateState(siteDir, { status: 'healthy', deadline: undefined, message: undefined, event: 'healthy', detail: runningVersion }, now);
+  return true;
+}
+
+// ---- rollback --------------------------------------------------------------------------------------------------------
+
+export interface RollbackOptions {
+  siteDir: string;
+  snapshotId: string;
+  /** Restores the database backup taken before the update. Null keeps the current database (files only). */
+  restoreDatabase: ((fileName: string) => Promise<void>) | null;
+  now?: () => number;
+}
+
+export async function rollbackTo(options: RollbackOptions): Promise<void> {
+  const { siteDir, snapshotId } = options;
+  const now = options.now ?? Date.now;
+  const snapshot = SNAPSHOT_ID.test(snapshotId) ? listSnapshots(siteDir).find((s) => s.id === snapshotId) : undefined;
+  if (!snapshot) throw new UpdateError('NO_SNAPSHOT', 'That earlier version is no longer available.');
+  const release = acquireLock(siteDir, now);
+  try {
+    writeUpdateState(siteDir, { status: 'rolling-back', event: 'rollback-started', detail: snapshot.id }, now);
+    try {
+      restoreSnapshotFiles(siteDir, snapshot.id);
+      if (options.restoreDatabase && snapshot.databaseBackup) await options.restoreDatabase(snapshot.databaseBackup);
+    } catch {
+      writeUpdateState(siteDir, { status: 'failed', message: 'rollback failed', event: 'rollback-failed', detail: snapshot.id }, now);
+      throw new UpdateError('ROLLBACK_FAILED', `The rollback did not finish. Snapshot ${snapshot.id} is kept in data/updates.`);
+    }
+    writeUpdateState(siteDir, { status: 'rolled-back', to: snapshot.from, deadline: undefined, message: undefined, event: 'rolled-back', detail: snapshot.id }, now);
+  } finally {
+    release();
+  }
+}
+
+// ---- npm -------------------------------------------------------------------------------------------------------------
+
+/** Finds npm's JavaScript entry next to this Node.js, so npm runs without a shell on every OS. */
+function resolveNpmCli(): string | null {
+  const execPath = process.env.npm_execpath;
+  if (execPath && /npm-cli\.js$/.test(execPath) && existsSync(execPath)) return execPath;
+  const bin = dirname(process.execPath);
+  for (const candidate of [
+    join(bin, 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    join(bin, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+  ]) {
+    if (existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+/** Runs the real npm with an argument array (never a shell string), in `cwd`, with a time limit and capped output. */
+export const defaultNpmRunner: NpmRunner = (args, cwd) =>
+  new Promise((resolve, reject) => {
+    const cli = resolveNpmCli();
+    if (!cli) {
+      reject(new Error('npm was not found next to this Node.js'));
+      return;
+    }
+    const child = spawn(process.execPath, [cli, ...args], { cwd, shell: false, windowsHide: true, env: { ...process.env, npm_config_loglevel: 'error' } });
+    let output = '';
+    const keep = (chunk: Buffer) => {
+      if (output.length < 200_000) output += chunk.toString('utf8');
+    };
+    child.stdout.on('data', keep);
+    child.stderr.on('data', keep);
+    const timer = setTimeout(() => child.kill('SIGKILL'), 10 * 60 * 1000);
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve({ code: code ?? 1, output });
+    });
+  });
+
+/** Marks an update as failed for good (a rollback that did not work), so nothing retries it in a loop. */
+export function markUpdateFailed(siteDir: string, message: string, now: () => number = Date.now): void {
+  writeUpdateState(siteDir, { status: 'failed', message, deadline: undefined, event: 'failed', detail: message }, now);
+}

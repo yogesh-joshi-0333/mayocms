@@ -38,7 +38,11 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
     current: string;
     latest: string;
     changelogUrl?: string;
+    notes?: string;
+    canUpdateInPlace: boolean;
+    supervised: boolean;
   } | null>(null);
+  const [lastUpdate, setLastUpdate] = useState<{ status: string; from?: string; to?: string; message?: string } | null>(null);
 
   useEffect(() => {
     void (async () => {
@@ -58,8 +62,20 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
           if (updRes.ok) {
             const updJson = (await updRes.json()) as {
               success: boolean;
-              data?: { current: string; latest: string | null; updateAvailable: boolean; changelogUrl?: string };
+              data?: {
+                current: string;
+                latest: string | null;
+                updateAvailable: boolean;
+                changelogUrl?: string;
+                notes?: string;
+                canUpdateInPlace?: boolean;
+                supervised?: boolean;
+                lastUpdate?: { status: string; from?: string; to?: string; message?: string };
+              };
             };
+            if (updJson.success && updJson.data?.lastUpdate && readDismissed(`mayo.dismissedUpdateResult.${updJson.data.lastUpdate.status}.${updJson.data.lastUpdate.to ?? ''}`) !== '1') {
+              setLastUpdate(updJson.data.lastUpdate);
+            }
             if (updJson.success && updJson.data?.updateAvailable && updJson.data.latest) {
               const dismissedKey = `mayo.dismissedUpdate.${updJson.data.latest}`;
               if (readDismissed(dismissedKey) !== '1') {
@@ -67,6 +83,9 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
                   current: updJson.data.current,
                   latest: updJson.data.latest,
                   changelogUrl: updJson.data.changelogUrl,
+                  notes: updJson.data.notes,
+                  canUpdateInPlace: updJson.data.canUpdateInPlace === true,
+                  supervised: updJson.data.supervised === true,
                 });
               }
             }
@@ -125,6 +144,19 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
                   View changelog
                 </a>
               )}
+              {updateInfo.notes && <p className="text-slate-300 mt-1">{updateInfo.notes.split('\n')[0]}</p>}
+              <p className="text-slate-400 mt-1">
+                {updateInfo.canUpdateInPlace ? (
+                  <>
+                    On the server run <code className="text-slate-200">mayo update</code>.{' '}
+                    {updateInfo.supervised
+                      ? 'Mayo backs up first, restarts by itself, and goes back to this version if the new one does not start.'
+                      : 'Start Mayo with mayo start so it can restart and go back by itself.'}
+                  </>
+                ) : (
+                  <>Update with <code className="text-slate-200">git pull</code> and rebuild, then restart.</>
+                )}
+              </p>
             </div>
           </div>
           <button
@@ -137,6 +169,36 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
                 // Storage blocked (private mode): the banner just returns next visit.
               }
               setUpdateInfo(null);
+            }}
+            className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {lastUpdate && (lastUpdate.status === 'rolled-back' || lastUpdate.status === 'failed') && (
+        <div role="alert" className="rounded-3xl glass p-4 border border-amber-500/40 flex items-center justify-between gap-4 flex-wrap">
+          <div className="text-sm text-slate-100">
+            <span className="font-semibold">
+              {lastUpdate.status === 'rolled-back'
+                ? `The update to v${lastUpdate.to ?? '?'} did not work and Mayo went back to v${lastUpdate.from ?? 'the previous version'}.`
+                : `The update to v${lastUpdate.to ?? '?'} failed and Mayo could not go back by itself.`}
+            </span>{' '}
+            <span className="text-slate-400">
+              {lastUpdate.status === 'failed' ? 'Run mayo update:status on the server for the saved earlier version.' : (lastUpdate.message ?? 'Your site is running normally.')}
+            </span>
+          </div>
+          <button
+            type="button"
+            aria-label="Dismiss update result"
+            onClick={() => {
+              try {
+                window.localStorage.setItem(`mayo.dismissedUpdateResult.${lastUpdate.status}.${lastUpdate.to ?? ''}`, '1');
+              } catch {
+                // Storage blocked: the notice returns next visit.
+              }
+              setLastUpdate(null);
             }}
             className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
           >
