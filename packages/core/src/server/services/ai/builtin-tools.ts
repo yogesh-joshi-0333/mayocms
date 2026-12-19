@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { execAll, execGet, execRun, execTransaction } from '../../db/async-adapter.js';
 import { mediaAssets, posts, siteSettings } from '../../db/schema.js';
 import { publicRouteCache } from '../cache/route-cache.js';
-import { canMutatePost, canPublish, PUBLISH_STATUSES } from '../content/content-rules.js';
+import { canMutatePost, canPublish, canSavePostStatus, PUBLISH_STATUSES } from '../content/content-rules.js';
 import { archivePostRevision } from '../content/revision-service.js';
 import { deletePostFromFts, syncPostToFts } from '../content/search-service.js';
 import { pluginEngine } from '../plugins/plugin-engine.js';
@@ -364,8 +364,8 @@ const updatePost = defineTool({
     if (!existing) throw new ToolError('NOT_FOUND', `Post '${args.id}' not found`, 404);
     if (!canMutatePost(ctx.user, existing.authorId)) throw new ToolError('FORBIDDEN', 'Forbidden: you can only edit your own content.', 403);
     const nextStatus = args.status ?? existing.status;
-    if (nextStatus !== existing.status && PUBLISH_STATUSES.includes(nextStatus) && !canPublish(ctx.user)) {
-      throw new ToolError('FORBIDDEN', 'Forbidden: your role cannot publish content directly.', 403);
+    if (!canSavePostStatus(ctx.user, existing.status, nextStatus)) {
+      throw new ToolError('FORBIDDEN', 'Forbidden: your role cannot publish or change published content.', 403);
     }
   },
   snapshot: (ctx, args) => postState(ctx, args.id),

@@ -23,7 +23,7 @@ export function StepBranding({ formData, onChange, errors, telemetryAvailable }:
     try {
       const body = new FormData();
       body.append('file', file);
-      const res = await fetch('/api/v1/setup/logo', { method: 'POST', body });
+      const res = await fetch('/api/v1/setup/logo', { method: 'POST', body, headers: { 'X-Mayo-Setup-Token': formData.setupCode } });
       const json = (await res.json()) as {
         success: boolean;
         data?: { url: string };

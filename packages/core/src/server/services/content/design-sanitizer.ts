@@ -18,7 +18,7 @@ const MAX_HTML = 500_000;
 const MAX_CSS = 200_000;
 
 /** Elements whose whole content is dropped. */
-const DROP_WITH_CONTENT = /<(script|style|iframe|object|embed|svg|math|form|template|noscript|textarea|select|title|head|xmp|noembed|noframes|plaintext)\b[^>]*>[\s\S]*?<\/\1\s*>/gi;
+const DROP_WITH_CONTENT = /<(script|style|iframe|object|embed|svg|math|form|template|noscript|textarea|select|title|head|xmp|noembed|noframes|plaintext)\b[^<>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi;
 
 const ALLOWED_TAGS = new Set([
   'div', 'section', 'article', 'header', 'footer', 'main', 'aside', 'nav', 'figure', 'figcaption',
@@ -111,12 +111,14 @@ export function sanitizeCssDeclarations(css: string): string {
 function isSafeCssValue(value: string): boolean {
   if (/[\\<>]/.test(value)) return false; // escapes and markup
   if (/expression\s*\(|javascript:|vbscript:|@import/i.test(value)) return false;
-  for (const m of value.matchAll(/url\(\s*(['"]?)(.*?)\1\s*\)/gi)) {
+  // Inside url( ) the pattern stops at the next parenthesis: ".*?" rescanned the rest of the value from every
+  // "url(" (quadratic time). A url with parentheses in it is refused, like any other unreadable one.
+  for (const m of value.matchAll(/url\(\s*(['"]?)([^()]*?)\1\s*\)/gi)) {
     if (!safeDesignUrl(m[2] ?? '', true)) return false;
   }
   // A url( that the pattern above could not read (unbalanced) is refused.
   const urlCount = (value.match(/url\(/gi) ?? []).length;
-  const readable = [...value.matchAll(/url\(\s*(['"]?)(.*?)\1\s*\)/gi)].length;
+  const readable = [...value.matchAll(/url\(\s*(['"]?)([^()]*?)\1\s*\)/gi)].length;
   return urlCount === readable;
 }
 
@@ -175,7 +177,8 @@ export function sanitizeDesignHtml(html: string): string {
 
   let out = '';
   let last = 0;
-  const tagRe = /<\/?([a-zA-Z][a-zA-Z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
+  // Never crosses an unquoted "<": otherwise every "<" rescans the rest of the input (quadratic time).
+  const tagRe = /<\/?([a-zA-Z][a-zA-Z0-9-]*)((?:[^<>"']|"[^"]*"|'[^']*')*)>/g;
   for (const m of s.matchAll(tagRe)) {
     out += escapeText(s.slice(last, m.index));
     last = (m.index ?? 0) + m[0].length;
@@ -247,7 +250,7 @@ function scopeBlock(css: string, scope: string): string {
       } else if (at.startsWith('@keyframes') || at.startsWith('@-webkit-keyframes')) {
         if (!/^@(-webkit-)?keyframes\s+[a-zA-Z0-9_-]+$/.test(head)) continue;
         const frames: string[] = [];
-        for (const fm of body.matchAll(/([a-z0-9%,\s.]+)\{([^{}]*)\}/gi)) {
+        for (const fm of body.matchAll(/(?<![a-z0-9%,\s.])([a-z0-9%,\s.]+)\{([^{}]*)\}/gi)) {
           const decls = sanitizeCssDeclarations(fm[2] ?? '');
           if (decls) frames.push(`${(fm[1] ?? '').trim()} { ${decls} }`);
         }

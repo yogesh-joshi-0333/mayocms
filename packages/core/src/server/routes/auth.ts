@@ -142,6 +142,23 @@ async function completeLogin(
   });
 }
 
+/**
+ * Credentials (app passwords, passkeys, two-factor) are managed from a signed-in browser session only, never
+ * with an app password: otherwise a leaked app password could mint a new one or a passkey and outlive its
+ * own revocation (WordPress refuses the same).
+ */
+function signedInOnly(req: Request, res: Response, next: NextFunction): void {
+  if (req.userSession?.sessionId !== 'app-password') {
+    next();
+    return;
+  }
+  res.status(403).json({
+    success: false,
+    error: { code: 'SIGN_IN_REQUIRED', message: 'Manage passwords, passkeys and two-factor sign-in from a signed-in browser, not with an app password.', httpStatus: 403 },
+    meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+  });
+}
+
 export function authRouter(): Router {
   const router = Router();
 
@@ -304,7 +321,7 @@ export function authRouter(): Router {
     ok(res, { enabled: await isTotpEnabled(db, req.userSession!.user.id) });
   });
 
-  router.post('/totp/setup', requireAuth(), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/totp/setup', requireAuth(), signedInOnly, async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { db } = getDatabase(getDbPath());
       const settings = await getPublicSiteSettings().catch(() => null);
@@ -314,7 +331,7 @@ export function authRouter(): Router {
     }
   });
 
-  router.post('/totp/enable', requireAuth(), totpLimiter, async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/totp/enable', requireAuth(), signedInOnly, totpLimiter, async (req: Request, res: Response, next: NextFunction) => {
     try {
       const code = z.object({ code: z.string().trim() }).parse(req.body).code;
       const { db } = getDatabase(getDbPath());
@@ -326,7 +343,7 @@ export function authRouter(): Router {
   });
 
   /** Turning 2FA off requires the current password. */
-  router.post('/totp/disable', requireAuth(), totpLimiter, async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/totp/disable', requireAuth(), signedInOnly, totpLimiter, async (req: Request, res: Response, next: NextFunction) => {
     try {
       const password = z.object({ password: z.string().min(1).max(200) }).parse(req.body).password;
       const { db } = getDatabase(getDbPath());
@@ -433,7 +450,7 @@ export function authRouter(): Router {
   /**
    * POST /api/v1/auth/app-passwords
    */
-  router.post('/app-passwords', requireAuth(), async (req: Request, res: Response) => {
+  router.post('/app-passwords', requireAuth(), signedInOnly, async (req: Request, res: Response) => {
     const schema = z.object({ name: z.string().trim().min(1).max(100) });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
@@ -461,7 +478,7 @@ export function authRouter(): Router {
   /**
    * DELETE /api/v1/auth/app-passwords/:id
    */
-  router.delete('/app-passwords/:id', requireAuth(), async (req: Request, res: Response) => {
+  router.delete('/app-passwords/:id', requireAuth(), signedInOnly, async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     await revokeApplicationPassword(db, req.userSession!.user.id, String(req.params.id));
     res.status(200).json({
@@ -484,7 +501,7 @@ export function authRouter(): Router {
     });
   });
 
-  router.post('/passkeys/register/options', requireAuth(), async (req: Request, res: Response) => {
+  router.post('/passkeys/register/options', requireAuth(), signedInOnly, async (req: Request, res: Response) => {
     const u = req.userSession!.user;
     const challenge = await createPasskeyChallenge(u.id);
     res.status(200).json({
@@ -510,7 +527,7 @@ export function authRouter(): Router {
     });
   });
 
-  router.post('/passkeys/register/verify', requireAuth(), async (req: Request, res: Response) => {
+  router.post('/passkeys/register/verify', requireAuth(), signedInOnly, async (req: Request, res: Response) => {
     const schema = z.object({
       name: z.string().trim().min(1).max(100),
       clientDataJSON: z.string().min(1).max(4096).regex(/^[A-Za-z0-9_-]+$/),
@@ -556,7 +573,7 @@ export function authRouter(): Router {
     }
   });
 
-  router.delete('/passkeys/:id', requireAuth(), async (req: Request, res: Response) => {
+  router.delete('/passkeys/:id', requireAuth(), signedInOnly, async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     await deletePasskey(db, req.userSession!.user.id, String(req.params.id));
     res.status(200).json({

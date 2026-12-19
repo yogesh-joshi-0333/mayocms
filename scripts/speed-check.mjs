@@ -2,7 +2,7 @@
 // Times the main pages of a throwaway site with many posts, and fails when one is over its budget.
 // Run after `npm run build`:  npm run speed [-- --posts 100000]
 // Budgets are generous (several times a normal desktop) so only real regressions fail.
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
@@ -26,7 +26,7 @@ await new Promise((done) => server.once('listening', done));
 const base = `http://127.0.0.1:${server.address().port}`;
 await fetch(`${base}/api/v1/setup/install`, {
   method: 'POST',
-  headers: { 'Content-Type': 'application/json', Origin: base },
+  headers: { 'Content-Type': 'application/json', Origin: base, 'X-Mayo-Setup-Token': readFileSync(join(site, 'data', 'setup-token'), 'utf8').trim() },
   body: JSON.stringify({ siteTitle: 'Speed', adminUsername: 'admin', adminEmail: 'a@speed.test', adminPassword: 'Password123' }),
 });
 

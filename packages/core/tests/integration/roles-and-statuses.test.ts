@@ -152,6 +152,18 @@ describe('TASK 5: WordPress Statuses (pending, private, sticky) & Contributor Ro
       body: JSON.stringify({ status: 'published' }),
     });
     expect(editorPub.status).toBe(200);
+
+    // Once published, the contributor cannot change it: an edit would go live without review.
+    const postUrl = `${baseUrl}/api/v1/content/post/${draftJson.data.post.id}`;
+    const asContrib = (method: string, url: string, body?: unknown) =>
+      fetch(url, { method, headers: { 'Content-Type': 'application/json', Cookie: contribCookie }, body: body === undefined ? undefined : JSON.stringify(body) });
+    expect((await asContrib('PATCH', postUrl, { title: 'Phishing title' })).status).toBe(403);
+    expect((await asContrib('PATCH', postUrl, { contentBlocks: [] })).status).toBe(403);
+    expect((await asContrib('DELETE', postUrl)).status).toBe(403);
+    const wpRes = await asContrib('POST', `${baseUrl}/wp-json/wp/v2/posts/${draftJson.data.post.id}`, { title: 'Phishing title' });
+    expect(wpRes.status).toBe(403);
+    const after = (await (await fetch(postUrl, { headers: { Cookie: editorCookie } })).json()) as { data: { post: { title: string } } };
+    expect(after.data.post.title).toBe('Contrib Draft');
   });
 
   it('restricts private posts to authorized editors and orders sticky published posts first', async () => {

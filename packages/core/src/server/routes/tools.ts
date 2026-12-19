@@ -21,7 +21,8 @@ import {
   terms,
   users,
 } from '../db/schema.js';
-import { requirePermission } from '../middleware/auth.js';
+import { isSecretSettingKey } from '../services/shared/secret-settings.js';
+import { requirePermission, requireSuperAdmin } from '../middleware/auth.js';
 import { runAccessibilityAudit } from '../services/ai/a11y-audit.js';
 import { canViewWholeSite } from './mcp.js';
 import { checkSystemHealth } from '../services/installer/health-check.js';
@@ -59,16 +60,9 @@ function getDbPath(): string {
 }
 
 /** Site settings that must never leave the site in an export. */
-export function isSecretSettingKey(key: string): boolean {
-  return (
-    key === 'preview_secret' ||
-    /(^|_)(secret|token|password|api_?key|private_?key)(_|$)/i.test(key) ||
-    key.startsWith('plugin_') ||
-    key.startsWith('storage_') ||
-    key.startsWith('theme_build') ||
-    key.startsWith('active_theme_build')
-  );
-}
+export { isSecretSettingKey };
+
+const backupOwnerOnly = requireSuperAdmin('Only a super-admin can download or restore backups.');
 
 export function toolsRouter(): Router {
   const router = Router();
@@ -284,6 +278,8 @@ export function toolsRouter(): Router {
   router.get(
     '/backups/:fileName/download',
     requirePermission('settings:manage'),
+    // A backup holds every password hash and secret, and restoring rolls back role changes: super-admin only.
+    backupOwnerOnly,
     (req: Request, res: Response, next: NextFunction) => {
       try {
         const fileName = String(req.params.fileName ?? '');
@@ -317,6 +313,7 @@ export function toolsRouter(): Router {
   router.post(
     '/backups/:fileName/restore',
     requirePermission('settings:manage'),
+    backupOwnerOnly,
     async (req: Request, res: Response, next: NextFunction) => {
       try {
         const fileName = String(req.params.fileName ?? '');

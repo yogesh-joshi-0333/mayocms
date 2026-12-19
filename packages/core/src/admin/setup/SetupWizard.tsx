@@ -29,6 +29,7 @@ const INITIAL_FORM: SetupFormData = {
   primaryColor: '#2563eb',
   logoUrl: '',
   telemetry: false,
+  setupCode: '',
 };
 
 export function SetupWizard() {
@@ -87,6 +88,10 @@ export function SetupWizard() {
         setSubmitError('All system readiness checks must pass before continuing.');
         return false;
       }
+      if (!formData.setupCode.trim()) {
+        setErrors({ setupCode: 'Enter the setup code shown in the terminal where Mayo started.' });
+        return false;
+      }
     }
 
     if (step === 2 && formData.databaseType !== 'sqlite') {
@@ -139,10 +144,19 @@ export function SetupWizard() {
     return Object.keys(nextErrors).length === 0;
   };
 
-  const handleNext = () => {
-    if (validateCurrentStep()) {
-      setStep((s) => Math.min(5, s + 1));
+  const handleNext = async () => {
+    if (!validateCurrentStep()) return;
+    if (step === 1) {
+      // Check the setup code now, not after every other step is filled in.
+      const res = await fetch('/api/v1/setup/check-code', { method: 'POST', headers: { 'X-Mayo-Setup-Token': formData.setupCode } }).catch(() => null);
+      if (!res?.ok) {
+        const json = (await res?.json().catch(() => null)) as { error?: { message?: string } } | null;
+        setErrors({ setupCode: json?.error?.message ?? 'Could not check the setup code. Is Mayo still running?' });
+        return;
+      }
+      setErrors({});
     }
+    setStep((s) => Math.min(5, s + 1));
   };
 
   const handleBack = () => {
@@ -160,7 +174,7 @@ export function SetupWizard() {
     try {
       const res = await fetch('/api/v1/setup/install', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Mayo-Setup-Token': formData.setupCode },
         body: JSON.stringify({
           siteTitle: formData.siteTitle.trim(),
           tagline: formData.tagline.trim(),
@@ -302,6 +316,9 @@ export function SetupWizard() {
               loading={healthLoading}
               error={healthError}
               onRetry={() => void loadHealth()}
+              setupCode={formData.setupCode}
+              onSetupCodeChange={(setupCode) => updateForm({ setupCode })}
+              setupCodeError={errors.setupCode}
             />
           )}
           {step === 2 && (
@@ -338,7 +355,7 @@ export function SetupWizard() {
           {step < 5 ? (
             <button
               type="button"
-              onClick={handleNext}
+              onClick={() => void handleNext()}
               disabled={healthLoading}
               className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded text-sm font-semibold bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50 transition"
             >

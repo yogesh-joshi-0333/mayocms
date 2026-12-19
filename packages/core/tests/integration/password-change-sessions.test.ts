@@ -55,6 +55,19 @@ describe('changing the password on /account signs out other sessions', () => {
     rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
 
+  it('an admin setting a user\'s password signs that user out everywhere (e.g. a stolen cookie)', async () => {
+    await send('POST', '/api/v1/users', { username: 'victim', email: 'victim@example.com', displayName: 'Victim', password: 'VictimPass123!', roleId: 'editor' });
+    const victimLogin = await send('POST', '/api/v1/auth/login', { email: 'victim', password: 'VictimPass123!' }, false);
+    const stolen = (victimLogin.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+    expect((await fetch(`${baseUrl}/api/v1/auth/me`, { headers: { Cookie: stolen } })).status).toBe(200);
+    const users = (await (await send('GET', '/api/v1/users?search=victim')).json()) as { data: { items: Array<{ id: string; username: string }> } };
+    const victimId = users.data.items.find((u) => u.username === 'victim')!.id;
+
+    expect((await send('PATCH', `/api/v1/users/${victimId}`, { password: 'FreshPass456!' })).status).toBe(200);
+    expect((await fetch(`${baseUrl}/api/v1/auth/me`, { headers: { Cookie: stolen } })).status).toBe(401);
+    expect((await send('GET', '/api/v1/auth/me')).status).toBe(200); // the admin stays signed in
+  });
+
   it('keeps the current session and app passwords, drops every other session', async () => {
     const other = await send('POST', '/api/v1/auth/login', { email: 'admin', password: 'SuperSecret123!' }, false);
     const otherCookie = (other.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
@@ -70,6 +83,30 @@ describe('changing the password on /account signs out other sessions', () => {
 
     expect((await send('GET', '/api/v1/auth/me')).status).toBe(200);
     expect((await fetch(`${baseUrl}/api/v1/auth/me`, { headers: { Cookie: otherCookie } })).status).toBe(401);
+    expect((await fetch(`${baseUrl}/api/v1/auth/me`, { headers: { Authorization: basic } })).status).toBe(200);
+  });
+
+  it('an app password cannot manage credentials (so revoking a leaked one ends its access)', async () => {
+    const ap = (await (await send('POST', '/api/v1/auth/app-passwords', { name: 'leaked' })).json()) as { data: { id: string; token: string } };
+    const basic = `Basic ${Buffer.from(`admin:${ap.data.token}`).toString('base64')}`;
+    const viaApp = (method: string, path: string, body: unknown = {}) =>
+      fetch(`${baseUrl}${path}`, { method, headers: { 'Content-Type': 'application/json', Authorization: basic }, body: JSON.stringify(body) });
+
+    for (const [method, path] of [
+      ['POST', '/api/v1/auth/app-passwords'],
+      ['DELETE', `/api/v1/auth/app-passwords/${ap.data.id}`],
+      ['POST', '/api/v1/auth/passkeys/register/options'],
+      ['POST', '/api/v1/auth/passkeys/register/verify'],
+      ['DELETE', '/api/v1/auth/passkeys/some-id'],
+      ['POST', '/api/v1/auth/totp/setup'],
+      ['POST', '/api/v1/auth/totp/enable'],
+      ['POST', '/api/v1/auth/totp/disable'],
+    ] as const) {
+      const res = await viaApp(method, path, { name: 'backup', code: '123456' });
+      expect(res.status, `${method} ${path}`).toBe(403);
+      expect(((await res.json()) as { error?: { code: string } }).error?.code, `${method} ${path}`).toBe('SIGN_IN_REQUIRED');
+    }
+    // Ordinary API use is unchanged.
     expect((await fetch(`${baseUrl}/api/v1/auth/me`, { headers: { Authorization: basic } })).status).toBe(200);
   });
 });

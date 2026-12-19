@@ -4,6 +4,8 @@
  * per /var/www/html/plan/inkastra/knowledge/security-standards.md §6.
  */
 
+import { isSecretSettingKey } from '../shared/secret-settings.js';
+
 const EXACT_PERMISSIONS = new Set([
   'posts:read',
   'posts:read:all',
@@ -43,7 +45,8 @@ export function isValidPluginPermission(perm: string): boolean {
 
   if (perm.startsWith('options:read:')) {
     const optName = perm.slice('options:read:'.length);
-    return /^[a-z0-9_.-]+$/i.test(optName);
+    // Secrets (preview signing key, passwords, API keys) and other plugins' settings and data are never readable.
+    return /^[a-z0-9_.-]+$/.test(optName) && !isSecretSettingKey(optName);
   }
 
   if (perm.startsWith('http:fetch:')) {

@@ -25,4 +25,6 @@ export interface SetupFormData {
   primaryColor: string;
   logoUrl: string;
   telemetry: boolean;
+  /** The one-time setup code Mayo printed at start (also in data/setup-token). */
+  setupCode: string;
 }

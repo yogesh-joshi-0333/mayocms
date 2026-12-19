@@ -1,7 +1,7 @@
 // Captures the website and README screenshots from a real, temporary Mayo site with made-up demo content.
 // Usage (after `npm run build`): node scripts/site-screenshots.mjs
 import { spawn } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -80,8 +80,10 @@ try {
     if (!res.ok()) throw new Error(`${what}: ${res.status()} ${await res.text()}`);
     return res.json().catch(() => ({}));
   };
+  const setupCode = readFileSync(join(siteDir, 'data', 'setup-token'), 'utf8').trim();
   await must(
     await api.post('/api/v1/setup/install', {
+      headers: { 'X-Mayo-Setup-Token': setupCode },
       data: { siteTitle: 'Lumen Studio', tagline: 'Design notes from a small studio', adminUsername: 'maya', adminEmail: 'maya@example.com', adminPassword: password, databaseType: 'sqlite' },
     }),
     'install'

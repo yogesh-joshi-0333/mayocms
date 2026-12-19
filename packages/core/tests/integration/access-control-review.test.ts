@@ -85,6 +85,12 @@ describe('access control review fixes', () => {
     expect((await call('sub', 'GET', '/api/v1/forms')).status).toBe(403);
     expect((await call('author', 'GET', '/api/v1/forms')).status).toBe(200);
     expect((await call('editor', 'GET', `/api/v1/forms/${id}/submissions`)).status).toBe(200);
+    // Changing a form (its notification email or fields) would route visitors' data elsewhere: editors and up.
+    const edit = { name: 'Contact', slug: 'contact-acl', notifyEmail: 'author@evil.test', successMessage: 'Thanks', fields: [{ key: 'email', label: 'Email', type: 'email', required: true }] };
+    expect((await call('author', 'PUT', `/api/v1/forms/${id}`, edit)).status).toBe(403);
+    expect((await call('author', 'POST', '/api/v1/forms', { ...edit, slug: 'author-form' })).status).toBe(403);
+    expect((await call('author', 'DELETE', `/api/v1/forms/${id}`)).status).toBe(403);
+    expect((await call('editor', 'PUT', `/api/v1/forms/${id}`, { ...edit, notifyEmail: 'secret-owner@acl.test' })).status).toBe(200);
     const pub = await call('nobody', 'GET', '/api/v1/forms/contact-acl');
     expect(pub.status).toBe(200);
     expect(pub.text).not.toContain('secret-owner@acl.test');

@@ -145,7 +145,10 @@ export function extractPackageZip(
       relPath.startsWith('/') ||
       relPath.startsWith('\\') ||
       /^[a-zA-Z]:/.test(relPath) ||
-      relPath.split(/[/\\]/).includes('..')
+      relPath.split(/[/\\]/).includes('..') ||
+      // Windows writes these under another name: "a.js::$DATA" is a.js, and "a.js." or "a.js " is a.js.
+      relPath.includes(':') ||
+      relPath.split(/[/\\]/).some((part) => part !== '.' && /[.\s]$/.test(part))
     ) {
       throw new ZipSecurityError(
         'ZIP_SLIP_DETECTED',

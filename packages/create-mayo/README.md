@@ -8,6 +8,6 @@ cd my-site
 npm start
 ```
 
-Then open http://localhost:4444/setup.
+Then open http://localhost:4444/setup and enter the setup code that `npm start` prints (also in `data/setup-token`).
 
 Mayo is in **beta**: keep backups and test before relying on it. Documentation: https://mayo.devyogesh.com/docs

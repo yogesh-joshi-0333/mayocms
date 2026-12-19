@@ -22,6 +22,57 @@ Shared log for every agent (human or AI) working on Mayo.
 
 ## ▶ Next tasks (start here, in order)
 
+### Updated 2026-12-14 (start here)
+
+A full review ran on 2026-12-14: three security audits, a weak-spots review ([docs/reviews/2026-12-14-weak-spots.md](reviews/2026-12-14-weak-spots.md)) and Shopify research ([docs/planning/research/shopify-admin-research.md](planning/research/shopify-admin-research.md)). The full security reports are kept outside the repo (private). All High and Medium findings are fixed on the branches below.
+
+**0. Done 2026-12-14:** the 13 fix branches and `docs/next-tasks` (PRs #87–#100) were merged into `main` together through `release/security-fixes-2026-12-14` (one CI run). Each fix has a test that failed before it and a dated entry at the end of this file.
+
+**Owner decisions already made (2026-12-14):** setup code in the console (done); `admin` < `super-admin` (backups done); compression as a small built-in `node:zlib` middleware, **no new dependency**.
+
+**F. Low-severity security findings (one small PR each, test first)**
+1. **Two-factor guessing has no lockout.** `routes/auth.ts` (`MAX_TOTP_TICKETS`, ~10 tickets × 5 guesses per 15 min), `services/auth/totp-service.ts` (accepts steps −1, 0, +1). Fix: after a few failed 2FA tickets for an account, require a password reset or email confirmation; email the user on "correct password, wrong 2FA code"; key the limit on the resolved user id.
+2. **Login CSRF.** `app.ts` CSRF guard runs only when a session cookie exists; `express.urlencoded` on every route. Fix: apply the Origin/`Sec-Fetch-Site` check to unauthenticated auth endpoints too (login, login/totp, passkey login, register, password reset), or accept only JSON on `/api/v1/auth/*`.
+3. **Password-reset timing reveals accounts.** `routes/auth.ts` awaits `requestPasswordReset`, which awaits `sendMail` only for real accounts. Fix: send in the background (`void sendMail(...).catch(log)`) or through the job queue.
+4. **Re-authentication for credential changes (audit F14).** `/auth/totp/setup|enable`, `/auth/app-passwords`, `/auth/passkeys/register/*` need no current password. Fix: require the current password (and the 2FA code when on), email the user, end other sessions when 2FA is enabled. Needs password prompts in `UsersView.tsx` / `TwoFactorCard`.
+5. **A successful login resets the per-IP limit** (`routes/auth.ts`, `take('login', 'ip:<ip>')`), so one IP can spray many accounts. Fix: on success clear only the signed-in account's key; keep a never-reset failure counter per IP.
+6. **`/wp-json/wp/v2/users` (anonymous) lists login usernames** as `slug` (`routes/wp-v2.ts`). Fix: return a public author slug (display-name based), not the username. Also load author ids with `SELECT DISTINCT` (no full scan).
+7. **No-code update/delete routes** (`services/routes/no-code-routes.ts`) let any signed-in member edit or delete every record of a non-`ownerOnly` model. Fix: refuse to save such routes without listed roles, or check `model:<slug>:update|delete` for the visitor; warn in the route editor.
+8. **Comments on drafts/private/members-only posts** (`routes/comments.ts`): the post is looked up by id only and `parentId` is not checked. Fix: only `status = 'published'` and (`public` or signed in); `parentId` must be an approved comment on the same post.
+9. **Admin comment list has no paging** (`GET /api/v1/comments` loads everything). Fix: `page`/`perPage` like `/api/v1/users`.
+10. **Search returns unescaped HTML** (`services/content/search-service.ts`, `snippet(... '<mark>' ...)` over raw `content_text`). Fix: snippet with private markers (`\u0001`/`\u0002`), `escapeHtml`, then replace the markers with `<mark>`; document the field.
+11. **MCP errors leak internal messages** (`routes/mcp.ts`): non-`ToolError` errors return `err.message` (SQL identifiers, absolute paths). Fix: return the message only for `ToolError`/`SchemaError`; log the rest and reply "Tool execution failed".
+12. **Original uploads keep EXIF/GPS** (`services/media/media-service.ts`, `<id>-original.<ext>` is public). Fix: re-encode the original with sharp (drops metadata), or keep the raw original private.
+13. **Razorpay duplicate check uses the unsigned `x-razorpay-event-id` header** (`routes/payments.ts`, `services/payments/payment-service.ts`). Fix: de-duplicate on a value inside the signed body (payment id + event) and refuse events older than a set window.
+14. **Admin-defined field `pattern` regex runs on public input** (`services/schema/model-service.ts`, `new RegExp(f.pattern)`; `model-ddl.ts` only limits length) → ReDoS. Fix: refuse nested quantifiers when saving (simple safe-regex check), and limit the input length checked.
+15. **AI provider base URL** (`services/ai/assistant.ts`, `assistant-config.ts`): plain `fetch` follows redirects, no private-IP check, error shows 300 chars of the reply body. Fix: `redirect: 'error'`; refuse private/link-local addresses unless `MAYO_AI_ALLOW_PRIVATE=1` (local models); show only the status code; update SECURITY.md.
+16. **Marketplace signature covers only the ZIP bytes** (`services/marketplace/package-signing.ts`, `marketplace-service.ts`): old signed packages can be replayed as updates. Fix: sign `{slug, kind, version, sha256}` (canonical JSON), check it against the catalog entry and the extracted manifest, refuse downgrades unless explicit.
+17. **Custom `MARKETPLACE_URL` may be plain HTTP** (`config/env.ts`, `marketplace-service.ts`), redirects followed, no keys means no signature check. Fix: require HTTPS (except localhost in tests), `redirect: 'error'`, warn at startup and in the Marketplace screen when a custom catalog has no trusted keys.
+18. **Security scanner is a heuristic** (`services/shared/security-scanner.ts`, easy to bypass): document it as advisory in SECURITY.md and the UI; `plugins:manage` stays the real gate for server-code themes.
+19. **Consent text understates personal data** (`services/plugins/plugin-permissions.ts`): add lines for `user_register` ("…including each new user's email address") and `wp_login` ("…with the IP address").
+20. Follow-ups from the fixes: Admin → Forms is still listed for authors (they now get 403 on save; nav filters by permission only); blocking JavaScript MIME types when serving theme assets as a second line of defence would need a per-theme "installed by" record.
+
+**G. Quick wins from the weak-spots review** (details: [weak-spots §(c)](reviews/2026-12-14-weak-spots.md))
+1. **Fix the 3 always-failing tests:** `tests/integration/server-scaffold.test.ts` never sets `MAYO_SITE_DIR`, so on any machine with an installed `<repo>/site` it runs against the real site. Set `process.env.MAYO_SITE_DIR ??= mkdtempSync(...)` in `tests/setup/server-database.ts` (protects `<repo>/site` too). Every PR so far reports these 3 as "known failures".
+2. **Compression:** small built-in `node:zlib` (brotli/gzip) middleware for HTML, JSON, JS, CSS (owner decision: no `compression` package).
+3. **Browser caching:** `immutable, maxAge: '1y'` for content-hashed `/_astro` and `/admin-assets/assets` (`app.ts`).
+4. **Site URL in setup:** a field (default `window.location.origin`) written to `.env`; today OG/JSON-LD say `localhost:4321`, sitemap/RSS `localhost:4444`.
+5. **SEO:** `og:url`/JSON-LD from `SITE_URL`, add `<link rel="canonical">`.
+6. **Forgot password without email:** say "this site can't send email yet" instead of silently sending nothing; dashboard warning.
+7. **Plugin updates switch plugins off** even when permissions did not grow (`plugin-loader.ts`); keep `isActive` when new permissions ⊆ granted ones.
+8. **Start plugins in parallel after `listen`** (`activateInstalledPlugins`, `Promise.allSettled`).
+9. **API version:** one `apiMeta()` using `getMayoVersion()` instead of 334 copies of `version: '1.0.0'`.
+10. **One `getDbPath()`** in `config/paths.ts` instead of ~20 private copies.
+11. Editor: `beforeunload` guard, featured-image box (existing `MediaLibraryModal`); revisions retention job; `npm run clean`; CLI `user:reset-password` reads the password from a prompt, not argv; CI `npm audit --omit=dev --audit-level=moderate` with an allowlist; default theme home shows posts only.
+
+**H. Shopify-style admin (research done, not started: ask the owner before building)** — [shopify-admin-research.md](planning/research/shopify-admin-research.md)
+- Copy Shopify's **flow, page structure and words**, not its look: Polaris and its icons may only be used in apps that connect to Shopify; keep Mayo's colours and lucide icons; no Shopify logo or product names.
+- Shopify's own themes (Dawn, Horizon) cannot be ported; only a merchant's/agency's own theme code. Migration through the merchant's own **CSV exports** (Shopify API terms forbid migration-off apps).
+- Phases: S (menu regroup, toasts, Ctrl/Cmd+K, unsaved-changes bar, setup checklist), M (shared list/detail components, Settings area, CSV import, Customers), L (fulfilment, variants/inventory, sections-and-blocks theme editor).
+- **Waiting on the owner:** commerce in core or in the private shop plugin? A light admin theme next to the dark one? Lawyer review of "switch from Shopify" wording and any API importer?
+
+### Earlier list (2026-12-03)
+
 Updated 2026-12-03 by the owner's request. Pick the first open task, write `TAKEN by <agent>, branch <name>` in your PR, one task per branch/PR, follow `AGENTS.md` (a test that fails without the change, cross-platform paths, no new npm dependencies without asking). Done earlier: F10, F12, F13, AI1–AI7, M4, MAC theme.
 
 **A. Unblock (do first)**
@@ -1700,3 +1751,76 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - `db:switch` copies in batches (PR #81). `npm run speed` times the main pages on a large throwaway site.
 - A shop plugin lives in the private repository; its test is `tests/integration/premium-shop.test.ts` (needs `MAYO_PREMIUM_DIR`).
 - **Open:** shop variants, coupons, shipping, tax; private downloads; PayPal; post locking; session list.
+
+## 2026-12-14 — Theme scripts need plugins:manage (branch `fix/theme-scripts-need-plugins-manage`)
+- The `admin` role (`settings:manage`, no `plugins:manage`) could upload a template theme with a `.js` file. `/theme-assets/` is the site's own origin, so the CSP let it run in a visiting super-admin's browser with their session (e.g. to install a plugin). A theme ZIP with script files (`.js`, `.mjs`, `.cjs`, `.ecma`, incl. Windows trailing dots) now needs `plugins:manage`, checked before anything is written, like Astro themes. Other ways to add theme files were already gated (editor: super-admin; marketplace: `plugins:manage`; duplicate copies an installed theme).
+- Test: `security-hardening.test.ts` "refuses template themes with script files from the admin role" (failed with 201 before).
+- Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures. Docs: `docs/extension-api.md` (HTML template themes).
+- Follow-up (same branch): the check reads archive names, so names Windows writes differently are refused for every package ZIP (`:` as in `a.js::$DATA`, and trailing dots/spaces; audit F4), and `/theme-assets/` serves the real file (symlinks cannot leave the assets folder, a Windows short name cannot change the content type). Tests in `review-v1-security.test.ts` (failed before: accepted, and a symlink served an outside file).
+
+## 2026-12-14 — HTML readers run in linear time (branch `fix/sanitizer-linear-scan`)
+- The HTML sanitizers, the design-block sanitizer, the editor's HTML reader and the WordPress importer used tag patterns that rescanned the rest of the input from every unclosed `<`, quote, script or `url(`: 200 KB took up to a minute, and one request blocks the whole server (bodies may be 2 MB). Tag patterns no longer cross `<`, unclosed pairs run to the end (as comments already did), and the importer finds tag pairs with a linear helper (`pairedTags`) that keeps its old output.
+- Test: `tests/unit/sanitizer-linear-time.test.ts` (17 hostile inputs × 8 readers, 1.5 s budget each; failed before with 2–62 s, now the file runs in about 2 s).
+- Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures (local `site/` folder, see weak-spots quick wins).
+- One behaviour change: a raw `<` inside an attribute value (`title="1<2"`) is now escaped as text instead of read as part of the tag; editors write `&lt;` there.
+
+## 2026-12-14 — Admins cannot take over stronger accounts (branch `fix/admin-cannot-modify-stronger-users`)
+- `canModifyTargetUser` only protected super-admin accounts, so an `admin` (`users:manage`) could set the password of a user whose role holds more (e.g. `plugins:manage`), sign in as them and install server code. Editing, suspending, deleting or resetting the password of another user now follows the role-assignment rule: a non-super-admin may not act on an account whose role has permissions they lack (`role-rules.ts`, shared helper `roleHoldsMore`).
+- Test: `roles-editor.test.ts` A3 (failed with 200 before; editors and other admins stay manageable).
+- Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures.
+
+## 2026-12-14 — Plugin forms only post to plugin routes (branch `fix/plugin-forms-own-routes-only`)
+- A `the_content` filter could return a `pluginForm` block naming any `plugin`, which rendered a same-origin form to a core API (`/api/v1/users/roles`, `/api/v1/plugins/...`); one click by an admin ran it with their session. `renderPluginForm` now needs an active plugin that mounted REST routes and never a core API prefix (`plugin-routes-registry.ts`, kept on globalThis for the SSR bundle; a test checks the prefix list against `routes/api.ts`).
+- Test: `tests/unit/plugin-form-target.test.ts` (failed before: the form to `/api/v1/users` rendered).
+- Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures. Docs: `docs/extension-api.md` §1.15a.
+
+## 2026-12-14 — AI policy on every write route (branch `fix/ai-policy-on-optional-auth`)
+- AI clients (an "AI ..." app password or `X-Mayo-AI`) were refused direct writes only behind `requireAuth`; routes that use `optionalAuth` (models, plugin and no-code routes, comments) accepted them, with no proposal or audit entry. `optionalAuth` now applies the same refusal and reads `X-Mayo-AI` on cookie sessions.
+- Test: `ai-proposals.test.ts` (model writes from an AI password or with the header; failed before with MODEL_NOT_FOUND, i.e. the request reached the route).
+- Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures.
+
+## 2026-12-14 — App passwords cannot manage credentials (branch `fix/app-passwords-cannot-manage-credentials`)
+- A request authenticated with an app password could create more app passwords, register a passkey or turn on two-factor sign-in, so revoking a leaked app password did not end access. Those routes (`/auth/app-passwords`, `/auth/passkeys/register/*`, `DELETE /auth/passkeys/:id`, `/auth/totp/*`) now need a signed-in browser session (`SIGN_IN_REQUIRED`), as WordPress does. Password changes already need the current password.
+- Test: `password-change-sessions.test.ts` (failed before: the app password created another one, 201).
+- Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures.
+- **Still open (audit F14, low):** ask for the current password before creating app passwords or passkeys and enabling 2FA (needs password prompts in the admin).
+
+## 2026-12-14 — Forms are changed by editors and up (branch `fix/forms-need-editor-level`)
+- Any author or contributor could change any form's notification email and fields (`PUT /api/v1/forms/:id` needed only `posts:update`), so visitors' submissions could be emailed to them although submissions are editor-only. Creating, changing and deleting forms now needs editor level (`requireEditorLevel`), like reading submissions. Authors can still list forms to insert them in posts.
+- Test: `access-control-review.test.ts` (failed before: author PUT returned 200).
+- Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures.
+- Open (UI): Admin → Forms is still listed for authors (nav filters by permission only); saving shows the 403 message.
+
+## 2026-12-14 — Published content needs publish rights to change (branch `fix/published-posts-need-publish-rights`)
+- A contributor (no `posts:publish`) could edit their own post after an editor published it, through `/api/v1/content` and the AI `update_post` tool; the change went live without review (wp-v2 already refused). One rule, `canSavePostStatus` in `content-rules.ts`: without publish rights, published/scheduled/private content cannot be edited, restored from a revision or deleted, and nothing can become so. Used by `/api/v1/content` (update, revision restore, delete), wp-v2 (update, delete) and the AI tool. Authors keep `posts:publish`, so only contributors and custom roles without it are affected (WordPress behaves the same).
+- Test: `roles-and-statuses.test.ts` (failed before: the contributor's PATCH returned 200).
+- Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures.
+
+## 2026-12-14 — Setup needs a one-time setup code (branch `fix/setup-code`)
+- Owner decision: setup code in the console. Before install anyone who reached the server (it listens on 0.0.0.0) could run `/setup` and become super-admin, and two installs at once could create two super-admins and then delete the winner's database. Now the first start writes a random code to `data/setup-token` (printed at start; `MAYO_SETUP_TOKEN` sets it for scripted installs); `/setup/install`, `/setup/test-db`, `/setup/logo` and the new `/setup/check-code` need it (`X-Mayo-Setup-Token`, constant-time compare, removed after install). The guard runs before the logo upload is read (audit API F7). An exclusive `data/install.lock.tmp` lets one install run at a time (409 for the other; a lock older than 10 minutes is taken over).
+- Wizard: "Setup code" field on step 1, checked before moving on. Tests: the shared setup file (`tests/setup/server-database.ts`) sets a test code and adds it to setup requests; `e2e-install.mjs`, Playwright global setup, `speed-check` and `site-screenshots` read the real code from `data/setup-token`.
+- Test: `tests/integration/setup-token.test.ts` (no/wrong code refused, real code works and is removed, two simultaneous installs → 200 + 409). Failed before (no code file).
+- Verified: build, typecheck, lint (0 errors), full suite (only the 3 known `server-scaffold.test.ts` failures), `node scripts/e2e-install.mjs` (E2E_INSTALL_OK), Playwright `flows.e2e.ts` (4 passed), and the wizard in a browser (wrong code: error on step 1; right code in lower case: next step). Docs: README, SECURITY.md, `.env.example`.
+
+## 2026-12-14 — Backups: download and restore are super-admin only (branch `fix/backups-super-admin-only`)
+- Owner decision: `admin` ranks below `super-admin`. A backup holds every user's password hash (the super-admin's too), webhook secrets and plugin settings, and restoring one rolls back role and password changes; `settings:manage` was enough for both. Download and restore now need super-admin (`requireSuperAdmin` in `middleware/auth.ts`, also used by the theme file editor). Creating, listing and deleting stay at `settings:manage`; Admin → Tools shows Download/Restore to super-admins only.
+- Test: `db-backup-restore.test.ts` (failed before: the admin downloaded the backup, 200).
+- Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures. Docs: SECURITY.md.
+
+## 2026-12-14 — Plugins cannot read secret settings (branch `fix/plugin-options-no-secrets`)
+- `options:read:<key>` accepted any key, so a plugin could read `preview_secret` (and forge draft-preview links), passwords, API keys, or another plugin's `plugin_*` / `storage_*` data. Such a permission is now invalid (`isValidPluginPermission`), and `options.readCore` refuses secret keys too, for plugins approved earlier. `isSecretSettingKey` moved to `services/shared/secret-settings.ts` (still exported from `routes/tools.ts`).
+- Test: `tests/unit/plugin-option-secrets.test.ts` (failed before: `options:read:preview_secret` was valid).
+- Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures. Docs: `docs/extension-api.md`.
+
+## 2026-12-14 — Login next= cannot leave the site (branch `fix/login-next-redirect`)
+- `/login?next=` checked only the first characters, so `/%09/evil.com` (browsers drop tab/CR/LF and read `\` as `/`) sent a signed-in user to another site. `safeLocalPath` (`src/shared/safe-local-path.ts`) resolves the value like a browser and keeps it only on this site; the page's script checks the origin again.
+- Test: `review-v2-admin-site.test.ts` (tab, newline, backslash and absolute variants; failed before).
+
+## 2026-12-14 — Admin password reset signs the user out (branch `fix/admin-password-reset-ends-sessions`)
+- An admin setting a user's password (`PATCH /api/v1/users/:id`) left that user's sessions valid, so an attacker with a stolen cookie stayed signed in. The user's sessions are now deleted (the caller's own session stays), as `/account` and password reset already do. App passwords and passkeys are kept (same as `/account`).
+- Test: `password-change-sessions.test.ts` (failed before: the old cookie still worked, 200).
+- Verified: build, typecheck, lint (0 errors), full suite: only the 3 known `server-scaffold.test.ts` failures.
+
+## 2026-12-14 — Next tasks after the full review (branch `docs/next-tasks`)
+- Added the "Updated 2026-12-14" block at the top of Next tasks: the 13 fix branches to push and merge, the remaining low-severity security items (F1–F20) with where and how to fix, the weak-spots quick wins (G), and the Shopify research summary and open owner decisions (H).
+- Saved the weak-spots review as `docs/reviews/2026-12-14-weak-spots.md` and the Shopify research as `docs/planning/research/shopify-admin-research.md`. The three security audit reports stay private (they describe holes that are fixed only on unmerged branches).

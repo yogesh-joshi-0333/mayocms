@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
 import { getDatabase } from '../db/client.js';
-import { requirePermission } from '../middleware/auth.js';
+import { requirePermission, requireSuperAdmin } from '../middleware/auth.js';
 import { ZipSecurityError } from '../services/shared/zip-utils.js';
 import {
   activateTheme,
@@ -228,19 +228,9 @@ export function themesRouter(): Router {
    * GET  /api/v1/themes/:slug/files/content?path=…  read one file
    * PUT  /api/v1/themes/:slug/files/content         { path, content } save (backup, scan, rebuild)
    */
-  const requireSuperAdmin = (req: Request, res: Response, next: NextFunction): void => {
-    if (req.userSession?.user.roleId !== 'super-admin') {
-      res.status(403).json({
-        success: false,
-        error: { code: 'AUTH_FORBIDDEN', message: 'Only super-admins can edit theme files.', httpStatus: 403 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
-      });
-      return;
-    }
-    next();
-  };
+  const superAdminOnly = requireSuperAdmin('Only super-admins can edit theme files.');
 
-  router.get('/:slug/files', requirePermission('settings:manage'), requireSuperAdmin, (req: Request, res: Response, next: NextFunction) => {
+  router.get('/:slug/files', requirePermission('settings:manage'), superAdminOnly, (req: Request, res: Response, next: NextFunction) => {
     try {
       const files = listThemeFiles(String(req.params.slug), getBaseDir());
       res.status(200).json({ success: true, data: { items: files }, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
@@ -249,7 +239,7 @@ export function themesRouter(): Router {
     }
   });
 
-  router.get('/:slug/files/content', requirePermission('settings:manage'), requireSuperAdmin, (req: Request, res: Response, next: NextFunction) => {
+  router.get('/:slug/files/content', requirePermission('settings:manage'), superAdminOnly, (req: Request, res: Response, next: NextFunction) => {
     try {
       const file = readThemeFile(String(req.params.slug), String(req.query.path ?? ''), getBaseDir());
       res.status(200).json({ success: true, data: file, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
@@ -258,7 +248,7 @@ export function themesRouter(): Router {
     }
   });
 
-  router.put('/:slug/files/content', requirePermission('settings:manage'), requireSuperAdmin, async (req: Request, res: Response, next: NextFunction) => {
+  router.put('/:slug/files/content', requirePermission('settings:manage'), superAdminOnly, async (req: Request, res: Response, next: NextFunction) => {
     try {
       const body = (req.body ?? {}) as { path?: unknown; content?: unknown };
       if (typeof body.path !== 'string' || typeof body.content !== 'string') {
@@ -278,7 +268,7 @@ export function themesRouter(): Router {
   });
 
   /** GET /api/v1/themes/:slug/files/backups?path=…  backups of one file, newest first. */
-  router.get('/:slug/files/backups', requirePermission('settings:manage'), requireSuperAdmin, (req: Request, res: Response, next: NextFunction) => {
+  router.get('/:slug/files/backups', requirePermission('settings:manage'), superAdminOnly, (req: Request, res: Response, next: NextFunction) => {
     try {
       const items = listThemeFileBackups(String(req.params.slug), String(req.query.path ?? ''), getBaseDir());
       res.status(200).json({ success: true, data: { items }, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
@@ -288,7 +278,7 @@ export function themesRouter(): Router {
   });
 
   /** POST /api/v1/themes/:slug/files/restore  { path, backup } puts an older version back (as a new save). */
-  router.post('/:slug/files/restore', requirePermission('settings:manage'), requireSuperAdmin, async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/:slug/files/restore', requirePermission('settings:manage'), superAdminOnly, async (req: Request, res: Response, next: NextFunction) => {
     try {
       const body = (req.body ?? {}) as { path?: unknown; backup?: unknown };
       if (typeof body.path !== 'string' || typeof body.backup !== 'string') {

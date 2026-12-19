@@ -22,3 +22,13 @@ export function canMutatePost(user: RuleUser, authorId: string): boolean {
   if (['super-admin', 'admin', 'editor'].includes(user.roleId)) return true;
   return user.id === authorId;
 }
+
+/**
+ * Whether `user` may save (or delete) a post that is now `currentStatus`, moving it to `nextStatus`. Without
+ * publish rights, public or scheduled content may not be changed and nothing may become so: an edit to a
+ * published post goes live at once, without review (WordPress refuses contributors the same).
+ */
+export function canSavePostStatus(user: RuleUser, currentStatus: string, nextStatus: string = currentStatus): boolean {
+  if (canPublish(user)) return true;
+  return !PUBLISH_STATUSES.includes(currentStatus) && !PUBLISH_STATUSES.includes(nextStatus);
+}
