@@ -273,7 +273,7 @@ const themes = `
   <section class="section">
     <div class="wrap">
       <h2>Premium themes</h2>
-      <p class="sub">Pay once. One key for one website, with a year of updates. <a href="/refunds/">14-day refunds</a>.</p>
+      <p class="sub">Pay once. One key for one website, with a year of updates. <a href="/refunds/">No refunds, one hour of support included</a>.</p>
       <div class="grid">${premium
         .map(([slug, name, price, text]) => `<article class="card theme">${img(`theme-${slug}`, `${name} theme home page`, { width: 960, height: 720 })}<div class="theme-body"><h3>${name} <span class="tag">${price}</span></h3><p>${text}</p><form method="post" action="/store/checkout.php"><button class="btn primary" type="submit" name="theme" value="${slug}">Buy ${name}</button></form></div></article>`)
         .join('')}</div>
@@ -355,6 +355,7 @@ const legalPages = [
       ['Who sells', `Mayo premium themes are made by ${SELLER}, an individual developer in India. Payments are handled by Dodo Payments as merchant of record: Dodo is the seller on your invoice and collects any tax.`],
       ['Your licence', 'One licence key lets you install one theme on one live website and change it for that website. Copies used for development on your own computer do not count. You may not resell, share or publish the theme, or bundle it with another product.'],
       ['Updates', 'A purchase includes one year of updates. After that the theme you installed keeps working.'],
+      ['Refunds and support', 'Premium themes are not refundable. Instead, each purchase includes one hour of support; the <a href="/refunds/">refund and support page</a> has the details.'],
       ['The Mayo CMS', 'Mayo itself is free, open source under the MIT licence, and currently in beta. Do not rely on it for an important live site without your own backups and testing.'],
       ['Warranty and liability', 'Themes are provided as they are. To the extent the law allows, our total liability for a purchase is limited to the amount you paid for it. Rights that the law gives you as a consumer are not affected.'],
       ['Law', `These terms are governed by the laws of India. Questions: ${mail}.`],
@@ -362,12 +363,13 @@ const legalPages = [
   },
   {
     slug: 'refunds',
-    title: 'Refund policy',
-    description: 'Refunds for premium Mayo themes.',
-    body: legal('Refund policy', 'You can get your money back within 14 days.', [
-      ['How to ask', `Write to ${mail} within 14 days of your purchase, from the address you bought with. You do not have to give a reason, though it helps us improve.`],
-      ['What happens', 'The payment is refunded in full through Dodo Payments to the method you paid with. Your bank decides how many days it takes to appear. The licence key then stops working, so please remove the theme from your site.'],
-      ['After 14 days', `If something in the theme is broken, write to us anyway and we will try to fix it.`],
+    title: 'No refunds, and one hour of support',
+    description: 'Premium Mayo themes are not refundable. Each purchase includes one hour of support.',
+    body: legal('No refunds, and one hour of support', 'Premium themes are not refundable. Every purchase includes one hour of support instead.', [
+      ['No refunds', 'A premium theme is a digital product. You can download it and use it as soon as you pay, so we do not offer refunds once a purchase is made. Please look at the live preview, the screenshots and the free themes first, and ask us anything before you buy.'],
+      ['One hour of support instead', `Every purchase includes one hour of support from the maker for Mayo CMS and the theme you bought: installing the theme, setting it up, and fixing bugs in it. Write to ${mail} from the address you bought with, and say which theme it is. The hour can be used in parts, any time during the year of updates that comes with your licence.`],
+      ['Charged by mistake', `If you were charged twice, or the payment went through but you received no key, write to ${mail}. We will fix it, and if a payment cannot be fixed we will have it returned through Dodo Payments.`],
+      ['Your legal rights', 'This policy does not take away rights that the law gives you as a consumer where you live. By buying, you ask us to deliver the digital theme straight away.'],
     ]),
   },
   {
