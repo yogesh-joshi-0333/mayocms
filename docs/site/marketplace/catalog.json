@@ -284,6 +284,38 @@
         "clinic"
       ],
       "screenshotUrl": "https://mayo.devyogesh.com/marketplace/screenshots/practice.png"
+    },
+    {
+      "slug": "mayo-shop",
+      "kind": "plugin",
+      "name": "Mayo Shop",
+      "version": "1.0.0",
+      "description": "Sell products from your site: catalogue, cart, stock and orders, with Stripe or Razorpay checkout and order emails. Subscription: $2 a month, cancel any time.",
+      "author": "Mayo",
+      "downloadUrl": "https://mayo.devyogesh.com/store/download.php",
+      "sha256": "01536c77c09969ac6e18eabd4634923713b77e55e9d059d1581948b98e39480e",
+      "signature": "bv5LqL/CsVd2RKpUcDES4gwfpJvYsALkIacMLg8cAn3SKhA/c0fipJdozrzYorwmUpXZ1c1akr7BQEZEwD/GDA==",
+      "publisherKeyId": "mayo-2026",
+      "permissions": [
+        "rest:register",
+        "site:pages",
+        "site:session",
+        "models:own",
+        "options:own",
+        "admin:page",
+        "payments:checkout",
+        "mail:send",
+        "hooks:payment_succeeded",
+        "hooks:payment_failed",
+        "hooks:payment_refunded"
+      ],
+      "price": "$2/month",
+      "tags": [
+        "premium",
+        "ecommerce",
+        "shop",
+        "payments"
+      ]
     }
   ]
 }
