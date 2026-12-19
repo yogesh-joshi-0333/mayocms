@@ -279,6 +279,13 @@ const themes = `
         .join('')}</div>
     </div>
   </section>
+  <section class="section">
+    <div class="wrap">
+      <h2>Premium plugins</h2>
+      <p class="sub">Billed monthly, cancel any time. New installs and updates need an active subscription. <a href="/refunds/">No refunds, one hour of support included</a>.</p>
+      <div class="grid"><article class="card"><h3>Mayo Shop <span class="tag">$2/month</span></h3><p>Sell products from your Mayo site: catalogue, cart, stock, orders and order emails, with Stripe or Razorpay checkout.</p><form method="post" action="/store/checkout.php"><button class="btn primary" type="submit" name="theme" value="mayo-shop">Subscribe to Mayo Shop</button></form></article></div>
+    </div>
+  </section>
   <section class="section alt">
     <div class="wrap">
       <h2>Free themes</h2>
@@ -350,7 +357,7 @@ const legalPages = [
   {
     slug: 'terms',
     title: 'Terms of sale',
-    description: 'Terms for buying premium Mayo themes.',
+    description: 'Terms for buying premium Mayo themes and plugins.',
     body: legal('Terms of sale', 'What you get when you buy a premium Mayo theme.', [
       ['Who sells', `Mayo premium themes are made by ${SELLER}, an individual developer in India. Payments are handled by Dodo Payments as merchant of record: Dodo is the seller on your invoice and collects any tax.`],
       ['Your licence', 'One licence key lets you install one theme on one live website and change it for that website. Copies used for development on your own computer do not count. You may not resell, share or publish the theme, or bundle it with another product.'],
