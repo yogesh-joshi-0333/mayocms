@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ColorPalette } from './ColorPalette';
+import { AdminViewPicker } from './AdminViewPicker';
 import { ADMIN_PRESETS } from '../ui';
 import { postTypeIcon } from '../post-type-icons';
 import {
@@ -341,6 +342,7 @@ export function AdminLayout({
           </div>
 
           <div className="flex items-center gap-3">
+            <AdminViewPicker />
             <div className="hidden sm:flex items-center gap-2.5 pl-3.5 pr-1.5 py-1.5 rounded-full glass">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" aria-hidden="true" />
               <span className="text-sm font-semibold text-slate-100">{user.displayName}</span>
