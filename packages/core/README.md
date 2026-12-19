@@ -22,7 +22,7 @@ Then open http://localhost:4444/setup and follow the wizard.
 - Themes (Astro or plain HTML templates) and a theme builder
 - Plugins that run in a separate, restricted process and only get the permissions you approve
 - Your own content types and records, with REST API and admin screens
-- REST API, a WordPress-compatible API and a WordPress importer
+- REST API, a compatibility API and a content importer
 - Backups, search, scheduled posts, webhooks, and AI tools whose changes need your approval
 
 SQLite is the recommended database. PostgreSQL, MySQL and MariaDB are experimental. The plugin sandbox limits damage but is not full isolation: install only plugins you trust.

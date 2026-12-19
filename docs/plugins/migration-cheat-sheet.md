@@ -1,4 +1,4 @@
-# WordPress → Mayo cheat sheet
+# Migration cheat sheet: hooks, filters and permissions
 
 For developers who know WordPress plugins. Mayo plugins are JavaScript (`index.cjs`) plus a `plugin.json` manifest. They run in a separate, locked-down process: no file writes, no network except approved hosts, and only the permissions the admin approved. Most WordPress APIs become either a `ctx.*` call or a declaration in `plugin.json` that Mayo renders itself.
 

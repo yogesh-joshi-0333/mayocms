@@ -1831,3 +1831,7 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - CLI: `update:check`, `update`, `update:status`, `update:rollback <snapshot> [--files-only]`. Sites run from a git clone are refused with a pointer to `git pull`.
 - Tests: `tests/unit/updater/*` (35 cases: tampered/unknown-key/old manifests, half-installed npm, wrong integrity, wrong version, busy lock, path-trick snapshot ids, symlinked workspace, real npm start) and `tests/integration/update-cli.test.ts`.
 - Open (phases 2 and 3): supervisor that restarts on exit code 75 and rolls back at the health deadline; Admin → Updates screen (check, update, progress, roll back); the release-manifest endpoint and the release procedure (publish to npm, sign manifest) which wait for the npm release.
+## 2026-12-20 — Mayo's own wording (branch `docs/own-wording`)
+- Removed claims that present Mayo as a copy of another product (taglines, "works like", "extend it like", page title) from the README files, AGENTS.md, the site generator and the docs. Kept factual compatibility wording (WXR importer guide, `/wp-json/wp/v2` API, hook inventory table). The "not affiliated" line is now neutral and names no company. `wordpress-cheat-sheet.md` is now `migration-cheat-sheet.md`.
+- Verified: `site-pages`, `site-links` (0 broken), `site-check`, `plugin-docs-contract` test.
+- Open: one-click updates with rollback; deploy guides; default SEO; read-only backend screens; a gap and bug review.
