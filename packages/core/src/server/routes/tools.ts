@@ -3,6 +3,7 @@
  * @description WordPress-equivalent Dashboard Stats, Export/Import & Site Health API (/api/v1/tools).
  */
 
+import { z } from 'zod';
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
 import { Router, type NextFunction, type Request, type Response } from 'express';
@@ -44,7 +45,11 @@ import {
 } from '../services/jobs/job-queue.js';
 import { getSiteDir } from '../config/paths.js';
 import { getEnvConfig } from '../config/env.js';
-import { getUpdateNotice } from '../services/system/updater/notice.js';
+import { getUpdateNotice, resetUpdateNoticeCache } from '../services/system/updater/notice.js';
+import { checkForRelease } from '../services/system/updater/service.js';
+import { UpdateError } from '../services/system/updater/manifest.js';
+import { isPackageInstall, listSnapshots, readUpdateState, requestRollback, requestUpdate } from '../services/system/updater/updater.js';
+import { getMayoVersion } from '../config/version.js';
 
 const importUpload = multer({
   storage: multer.memoryStorage(),
@@ -226,6 +231,69 @@ export function toolsRouter(): Router {
       data: await getUpdateNotice(getBaseDir()),
       meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
     });
+  });
+
+  // ---- Admin → Updates (super-admin only: it installs software and can replace the database) ----
+  const updatesOwnerOnly = requireSuperAdmin('Only a super-admin can update or roll back Mayo.');
+  const updateStatusCode: Record<string, number> = {
+    BUSY: 409, BAD_REQUEST: 400, NOT_NEWER: 409, NOT_A_PACKAGE_INSTALL: 409, NO_SNAPSHOT: 404, UNREACHABLE: 502, BAD_MANIFEST: 502, BAD_SIGNATURE: 502, NODE_TOO_OLD: 409,
+  };
+  const updateFailure = (res: Response, err: unknown, next: NextFunction): void => {
+    if (!(err instanceof UpdateError)) return next(err);
+    res.status(updateStatusCode[err.code] ?? 400).json({
+      success: false,
+      error: { code: err.code, message: err.message, httpStatus: updateStatusCode[err.code] ?? 400 },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    });
+  };
+  const canActOnUpdates = () => isPackageInstall(getBaseDir()) && process.env.MAYO_SUPERVISED === '1';
+
+  router.get('/updates', requirePermission('settings:manage'), updatesOwnerOnly, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      if (req.query.refresh === '1') resetUpdateNoticeCache();
+      const state = readUpdateState(getBaseDir());
+      res.status(200).json({
+        success: true,
+        data: {
+          notice: await getUpdateNotice(getBaseDir()),
+          state: { status: state.status, from: state.from, to: state.to, message: state.message, requested: state.requested, deadline: state.deadline },
+          snapshots: listSnapshots(getBaseDir()).map((snap) => ({ id: snap.id, from: snap.from, createdAt: snap.createdAt, hasDatabaseBackup: snap.databaseBackup !== null })),
+          canAct: canActOnUpdates(),
+        },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/updates/install', requirePermission('settings:manage'), updatesOwnerOnly, async (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      if (!canActOnUpdates()) {
+        throw new UpdateError('NOT_A_PACKAGE_INSTALL', 'This site cannot update itself from the admin. Run mayo update on the server (see the Updates screen).');
+      }
+      const check = await checkForRelease({ currentVersion: getMayoVersion() });
+      if (check.status === 'up-to-date') throw new UpdateError('NOT_NEWER', 'Mayo is already up to date.');
+      requestUpdate(getBaseDir(), check.manifest.version);
+      res.status(202).json({ success: true, data: { version: check.manifest.version }, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+    } catch (err) {
+      updateFailure(res, err, next);
+    }
+  });
+
+  const RollbackSchema = z.object({ snapshotId: z.string().min(1).max(80), restoreDatabase: z.boolean() }).strict();
+  router.post('/updates/rollback', requirePermission('settings:manage'), updatesOwnerOnly, (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = RollbackSchema.safeParse(req.body);
+      if (!parsed.success) throw new UpdateError('BAD_REQUEST', 'Choose an earlier version and whether to restore the database.');
+      if (!canActOnUpdates()) {
+        throw new UpdateError('NOT_A_PACKAGE_INSTALL', 'This site cannot roll back from the admin. Run mayo update:rollback on the server.');
+      }
+      requestRollback(getBaseDir(), parsed.data.snapshotId, parsed.data.restoreDatabase);
+      res.status(202).json({ success: true, data: { snapshotId: parsed.data.snapshotId }, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+    } catch (err) {
+      updateFailure(res, err, next);
+    }
   });
 
   router.get('/backups', requirePermission('settings:manage'), (_req: Request, res: Response) => {

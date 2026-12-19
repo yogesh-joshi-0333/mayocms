@@ -25,6 +25,7 @@ const TaxonomiesView = lazy(() => import('./views/TaxonomiesView').then((m) => (
 const CommentsView = lazy(() => import('./views/CommentsView').then((m) => ({ default: m.CommentsView })));
 const CustomiseView = lazy(() => import('./views/CustomiseView').then((m) => ({ default: m.CustomiseView })));
 const MenusView = lazy(() => import('./views/MenusView').then((m) => ({ default: m.MenusView })));
+const UpdatesView = lazy(() => import('./views/UpdatesView').then((m) => ({ default: m.UpdatesView })));
 const ToolsView = lazy(() => import('./views/ToolsView').then((m) => ({ default: m.ToolsView })));
 const WebhooksView = lazy(() => import('./views/WebhooksView').then((m) => ({ default: m.WebhooksView })));
 const RoutesView = lazy(() => import('./views/RoutesView').then((m) => ({ default: m.RoutesView })));
@@ -290,6 +291,8 @@ export function AdminApp() {
         <AiSettingsView settings={settings} />
       ) : currentPath === '/admin/tools' ? (
         <ToolsView settings={settings} isSuperAdmin={user.role === 'super-admin'} />
+      ) : currentPath === '/admin/updates' ? (
+        <UpdatesView settings={settings} />
       ) : currentPath === '/admin/schema' ? (
         <SchemaBuilderView
           postTypes={postTypes}

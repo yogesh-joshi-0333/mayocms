@@ -12,6 +12,7 @@ import { verifyPackageSignature } from '../../marketplace/package-signing.js';
 export type UpdateErrorCode =
   | 'UNREACHABLE'
   | 'BAD_MANIFEST'
+  | 'BAD_REQUEST'
   | 'BAD_SIGNATURE'
   | 'NOT_NEWER'
   | 'NODE_TOO_OLD'

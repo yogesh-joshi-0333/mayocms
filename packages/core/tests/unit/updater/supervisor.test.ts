@@ -189,3 +189,61 @@ describe('supervisor', () => {
     expect(logs.join('\n')).toMatch(/rollback failed/i);
   });
 });
+
+describe('supervisor actions requested from the admin screen', () => {
+  it('stops the server, runs the update with it stopped, then starts the new version', async () => {
+    state({ status: 'idle' });
+    makeCli(['serve', 'exit0']);
+    const events: string[] = [];
+    const sup = runSupervisor({
+      ...base(),
+      rollback: async () => undefined,
+      performUpdate: async (s) => {
+        events.push(`update ${s.requested?.kind === 'update' ? s.requested.version : '?'} (server running: ${spawns().length === 1 && !existsSync(join(dir, 'ready-2'))})`);
+        state({ status: 'pending-health', from: '1.0.0', to: '2.0.0', snapshotId: '1.0.0-1000000000', deadline: Date.now() + 60_000 });
+      },
+    });
+    await started(1);
+    state({ status: 'update-requested', requested: { kind: 'update', version: '2.0.0' } });
+    expect(await sup.done).toBe(0);
+    expect(events).toEqual(['update 2.0.0 (server running: true)']);
+    expect(spawns()).toHaveLength(2);
+  });
+
+  it('runs a requested rollback with the server stopped and restarts', async () => {
+    state({ status: 'idle' });
+    makeCli(['serve', 'exit0']);
+    const seen: unknown[] = [];
+    const sup = runSupervisor({
+      ...base(),
+      rollback: async () => undefined,
+      performRollback: async (s) => {
+        seen.push(s.requested);
+        state({ status: 'rolled-back', to: '1.0.0' });
+      },
+    });
+    await started(1);
+    state({ status: 'rollback-requested', requested: { kind: 'rollback', snapshotId: '1.0.0-1000000000', restoreDatabase: true } });
+    expect(await sup.done).toBe(0);
+    expect(seen).toEqual([{ kind: 'rollback', snapshotId: '1.0.0-1000000000', restoreDatabase: true }]);
+  });
+
+  it('handles a request found at start (the supervisor was down when it was made)', async () => {
+    state({ status: 'update-requested', requested: { kind: 'update', version: '2.0.0' } });
+    makeCli(['exit0']);
+    let ran = 0;
+    expect(await runSupervisor({ ...base(), rollback: async () => undefined, performUpdate: async () => { ran++; state({ status: 'idle' }); } }).done).toBe(0);
+    expect(ran).toBe(1);
+    expect(spawns()).toHaveLength(1);
+  });
+
+  it('a failing action clears the request with its reason, so it never repeats', async () => {
+    state({ status: 'update-requested', requested: { kind: 'update', version: '2.0.0' } });
+    makeCli(['exit0']);
+    let ran = 0;
+    const sup = runSupervisor({ ...base(), rollback: async () => undefined, performUpdate: async () => { ran++; throw new Error('The database backup failed.'); } });
+    expect(await sup.done).toBe(0);
+    expect(ran).toBe(1);
+    expect(readState()).toMatchObject({ status: 'idle', message: 'The database backup failed.' });
+  });
+});
