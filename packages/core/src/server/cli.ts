@@ -163,6 +163,8 @@ export async function runCli(
       '  models:sync [--confirm]                       Apply models/*.ts; --confirm also applies field removals/renames (backup first)',
       '  backup (or backup:create)                     Back up the whole database (SQLite: file copy; PostgreSQL/MySQL: .json.gz)',
       '  backup:list | backup:restore <fileName>       List backups / restore one (a safety backup is taken first)',
+      '  update:check | update | update:status         Look for a newer signed release / install it (backup first) / show state',
+      '  update:rollback <snapshot> [--files-only]     Go back to an earlier version (and its database backup)',
       '  dev [--port <n>]                              Start in development mode (hot reload of routes, controllers, views, models)',
       '  make:theme <slug> | make:plugin <slug>        Same as scaffold:theme / scaffold:plugin',
       '  make:controller <Name> [--force]              Create controllers/<Name>.ts',
@@ -709,6 +711,60 @@ export async function runCli(
       backupsDir: getBackupsDir(baseDir),
     });
     return `Restored database from ${result.restoredFrom}`;
+  }
+
+  if (command === 'update:check' || command === 'update' || command === 'update:status' || command === 'update:rollback') {
+    const updater = await import('./services/system/updater/service.js');
+    const engine = await import('./services/system/updater/updater.js');
+    const { UpdateError } = await import('./services/system/updater/manifest.js');
+    const { getMayoVersion } = await import('./config/version.js');
+    const current = getMayoVersion();
+    const dbBackupTools = async () => {
+      const { getDatabase } = await database();
+      const { getBackupsDir } = await import('./services/db/backup-service.js');
+      const logical = await import('./services/db/logical-backup.js');
+      return { db: getDatabase(dbPath), backupsDir: getBackupsDir(baseDir), logical };
+    };
+    try {
+      if (command === 'update:status') {
+        const state = engine.readUpdateState(baseDir);
+        const snaps = engine.listSnapshots(baseDir);
+        return [
+          `Mayo ${current}. Update state: ${state.status}${state.to ? ` (${state.from} -> ${state.to})` : ''}${state.message ? `: ${state.message}` : ''}`,
+          snaps.length ? 'Earlier versions you can go back to:' : 'No earlier versions are kept yet.',
+          ...snaps.map((x) => `  ${x.id}\tversion ${x.from}\t${new Date(x.createdAt).toISOString()}`),
+        ].join('\n');
+      }
+      if (command === 'update:check') {
+        const r = await updater.checkForRelease({ currentVersion: current });
+        return r.status === 'up-to-date' ? `Mayo ${current} is up to date.` : `Mayo ${r.manifest.version} is available (you have ${current}).\n${r.manifest.notes}\nRun: mayo update`;
+      }
+      if (command === 'update:rollback') {
+        const [snapshotId] = args.filter((a) => !a.startsWith('--'));
+        if (!snapshotId) throw new Error('Usage: mayo update:rollback <snapshot> [--files-only]. See: mayo update:status');
+        const filesOnly = args.includes('--files-only');
+        const t = filesOnly ? null : await dbBackupTools();
+        await engine.rollbackTo({
+          siteDir: baseDir,
+          snapshotId,
+          restoreDatabase: t ? async (fileName) => void (await t.logical.restoreSiteBackup(t.db, { fileName, dbPath, backupsDir: t.backupsDir })) : null,
+        });
+        return `Rolled back. ${filesOnly ? 'Files only; the database was kept.' : 'The database was restored from before the update.'} Restart Mayo now.`;
+      }
+      const r = await updater.runUpdate({
+        currentVersion: current,
+        siteDir: baseDir,
+        backupDatabase: async () => {
+          const t = await dbBackupTools(); // opened only now, after the site has been checked
+          const b = await t.logical.createSiteBackup(t.db, { backupsDir: t.backupsDir });
+          return { fileName: b.fileName };
+        },
+      });
+      return r.status === 'up-to-date' ? `Mayo ${current} is up to date.` : `Updated to ${r.version}. Restart Mayo to finish; it rolls back by itself if the new version does not start.`;
+    } catch (err) {
+      if (err instanceof UpdateError) throw new Error(err.message);
+      throw err;
+    }
   }
 
   throw new Error(`Unknown command '${command}'. Run --help for usage.`);

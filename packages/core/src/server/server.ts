@@ -25,6 +25,7 @@ import { startSessionCleanup } from './services/auth/auth-service.js';
 import { isSystemInstalled } from './services/installer/health-check.js';
 import { ensureSetupToken } from './services/installer/setup-token.js';
 import { shutdownServer } from './shutdown.js';
+import { confirmUpdateHealthy } from './services/system/updater/health.js';
 
 export async function startServer(): Promise<Server> {
   let env: ReturnType<typeof loadEnvConfig>;
@@ -70,6 +71,8 @@ export async function startServer(): Promise<Server> {
     if (actualPort !== PORT) {
       logger.warn(`Using port ${actualPort} for this run. To keep it, set PORT=${actualPort} in ${join(siteDir, '.env')} (and update SITE_URL).`);
     }
+
+    confirmUpdateHealthy(siteDir, actualPort, logger);
 
     // Graceful shutdown
     const shutdown = (signal: string) => {
