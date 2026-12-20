@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Fingerprint, KeyRound, Loader2, Mail, Plus, Trash2, Users, X } from 'lucide-react';
 import { RolesSection } from '../components/RolesSection';
 import { TwoFactorCard } from '../components/TwoFactorCard';
+import { promptDialog } from '../components/Dialog';
 import type { AdminUser, ManagedUser, RoleOption, SiteBrandingSettings } from '../types';
 
 interface AppPasswordItem {
@@ -37,6 +38,17 @@ function fromBase64Url(b64: string): Uint8Array<ArrayBuffer> {
 interface UsersViewProps {
   currentUser: AdminUser;
   settings: SiteBrandingSettings;
+}
+
+/** Adding a way to sign in asks for the current password again (security follow-up F4). */
+function askCurrentPassword(): Promise<string | null> {
+  return promptDialog({
+    title: 'Confirm your password',
+    message: 'Adding a way to sign in needs your current password.',
+    label: 'Current password',
+    secret: true,
+    confirmText: 'Continue',
+  });
 }
 
 export function UsersView({ currentUser, settings }: UsersViewProps) {
@@ -535,22 +547,28 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
           onSubmit={async (e) => {
             e.preventDefault();
             if (!appPassName.trim()) return;
+            const password = await askCurrentPassword();
+            if (!password) return;
             setCreatingAppPass(true);
             setGeneratedToken(null);
             try {
               const res = await fetch('/api/v1/auth/app-passwords', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ name: appPassName.trim() }),
+                body: JSON.stringify({ name: appPassName.trim(), password }),
               });
               const json = (await res.json()) as {
                 success: boolean;
                 data?: { token: string };
+                error?: { message?: string };
               };
               if (res.ok && json.success && json.data) {
                 setGeneratedToken(json.data.token);
                 setAppPassName('');
+                setError(null);
                 await loadData();
+              } else {
+                setError(json.error?.message ?? 'Could not create the application password.');
               }
             } finally {
               setCreatingAppPass(false);
@@ -637,12 +655,20 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
           onSubmit={async (e) => {
             e.preventDefault();
             if (!passkeyName.trim() || !window.PublicKeyCredential) return;
+            const password = await askCurrentPassword();
+            if (!password) return;
             setCreatingPasskey(true);
             setError(null);
             try {
               const optRes = await fetch('/api/v1/auth/passkeys/register/options', {
                 method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ password }),
               });
+              if (!optRes.ok) {
+                const failure = (await optRes.json().catch(() => ({}))) as { error?: { message?: string } };
+                throw new Error(failure.error?.message ?? 'Could not start passkey setup.');
+              }
               const optJson = (await optRes.json()) as {
                 data?: {
                   challenge: string;

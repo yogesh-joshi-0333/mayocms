@@ -277,7 +277,7 @@ describe('AI assistant (settings, server-side tool loop, CLI)', () => {
     expect((await chat('contrib1', 'hi')).status).toBe(403);
     expect((await send('', 'POST', '/api/v1/ai/assistant/chat', { messages: [{ role: 'user', content: 'hi' }] })).status).toBe(401);
     expect((await send('editor1', 'POST', '/api/v1/ai/assistant/chat', { messages: [] })).status).toBe(400);
-    const token = ((await send('editor1', 'POST', '/api/v1/auth/app-passwords', { name: 'AI agent' })).json.data as { token: string }).token;
+    const token = ((await send('editor1', 'POST', '/api/v1/auth/app-passwords', { name: 'AI agent', password: 'Password123!' })).json.data as { token: string }).token;
     auth.ai = { Authorization: `Basic ${Buffer.from(`editor1:${token}`).toString('base64')}` };
     expect((await chat('ai', 'hi')).json.error?.code).toBe('AI_WRITE_REFUSED');
   });

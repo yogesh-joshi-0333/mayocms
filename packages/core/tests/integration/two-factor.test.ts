@@ -73,7 +73,7 @@ describe('C19: two-factor login (TOTP)', () => {
   });
 
   it('enrols only after a valid code proves the authenticator works', async () => {
-    const setup = await json(await post('/api/v1/auth/totp/setup', {}));
+    const setup = await json(await post('/api/v1/auth/totp/setup', { password: 'SuperSecret123!' }));
     secret = String(setup.data?.secret);
     expect(secret).toMatch(/^[A-Z2-7]{32}$/);
     expect(String(setup.data?.otpauthUrl)).toContain(`secret=${secret}`);
@@ -135,7 +135,7 @@ describe('C19: two-factor login (TOTP)', () => {
     expect((await json(await login())).data?.mfaRequired).toBeUndefined();
 
     // Re-enable, then recover via CLI.
-    const s = String((await json(await post('/api/v1/auth/totp/setup', {}))).data?.secret);
+    const s = String((await json(await post('/api/v1/auth/totp/setup', { password: 'SuperSecret123!' }))).data?.secret);
     expect((await post('/api/v1/auth/totp/enable', { code: codeAt(s) })).status).toBe(200);
     expect((await json(await login())).data?.mfaRequired).toBe(true);
     expect(await runCli(['user:reset-2fa', 'admin'], { baseDir: tempBaseDir, dbPath })).toContain('turned off');
@@ -143,7 +143,7 @@ describe('C19: two-factor login (TOTP)', () => {
   });
 
   it('a known password cannot mint unlimited code tickets (login limit is only reset after the code)', async () => {
-    const s2 = String((await json(await post('/api/v1/auth/totp/setup', {}))).data?.secret);
+    const s2 = String((await json(await post('/api/v1/auth/totp/setup', { password: 'SuperSecret123!' }))).data?.secret);
     expect((await post('/api/v1/auth/totp/enable', { code: codeAt(s2) })).status).toBe(200);
     const statuses: number[] = [];
     for (let i = 0; i < 12; i++) statuses.push((await login()).status);

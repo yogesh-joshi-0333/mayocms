@@ -85,7 +85,7 @@ describe('AI proposals, policy, audit log and undo', () => {
     await send('admin', 'POST', '/api/v1/users/roles', { id: 'reviewer', name: 'Reviewer', permissions: ['settings:manage', 'posts:read'] });
     await addUser('reviewer1', 'reviewer');
     // An application password flagged as AI by its name.
-    const token = ((await send('editor1', 'POST', '/api/v1/auth/app-passwords', { name: 'AI: assistant' })).json.data as { token: string }).token;
+    const token = ((await send('editor1', 'POST', '/api/v1/auth/app-passwords', { name: 'AI: assistant', password: 'Password123!' })).json.data as { token: string }).token;
     auth.editorAi = { Authorization: `Basic ${Buffer.from(`editor1:${token}`).toString('base64')}` };
   });
 

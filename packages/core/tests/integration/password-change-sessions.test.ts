@@ -72,7 +72,7 @@ describe('changing the password on /account signs out other sessions', () => {
     const other = await send('POST', '/api/v1/auth/login', { email: 'admin', password: 'SuperSecret123!' }, false);
     const otherCookie = (other.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
     expect(otherCookie).not.toBe(cookie);
-    const ap = (await (await send('POST', '/api/v1/auth/app-passwords', { name: 'cli' })).json()) as { data: { token: string } };
+    const ap = (await (await send('POST', '/api/v1/auth/app-passwords', { name: 'cli', password: 'SuperSecret123!' })).json()) as { data: { token: string } };
     const basic = `Basic ${Buffer.from(`admin:${ap.data.token}`).toString('base64')}`;
 
     const changed = await send('PATCH', '/api/v1/auth/profile', {
@@ -87,7 +87,7 @@ describe('changing the password on /account signs out other sessions', () => {
   });
 
   it('an app password cannot manage credentials (so revoking a leaked one ends its access)', async () => {
-    const ap = (await (await send('POST', '/api/v1/auth/app-passwords', { name: 'leaked' })).json()) as { data: { id: string; token: string } };
+    const ap = (await (await send('POST', '/api/v1/auth/app-passwords', { name: 'leaked', password: 'EvenMoreSecret456!' })).json()) as { data: { id: string; token: string } };
     const basic = `Basic ${Buffer.from(`admin:${ap.data.token}`).toString('base64')}`;
     const viaApp = (method: string, path: string, body: unknown = {}) =>
       fetch(`${baseUrl}${path}`, { method, headers: { 'Content-Type': 'application/json', Authorization: basic }, body: JSON.stringify(body) });

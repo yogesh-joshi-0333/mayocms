@@ -1,0 +1,80 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pino from 'pino';
+import { createApp } from '../../src/server/app.js';
+import { closeDatabase } from '../../src/server/db/client.js';
+import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
+import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
+
+// Security follow-up F4: a session alone must not be enough to add a lasting way to sign in.
+describe('adding a way to sign in needs the current password', () => {
+  let server: Server;
+  let baseUrl: string;
+  let site: string;
+  let cookie = '';
+  const prev = { site: process.env.MAYO_SITE_DIR, db: process.env.DATABASE_PATH };
+
+  const post = (path: string, body: unknown) =>
+    fetch(`${baseUrl}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: baseUrl, Cookie: cookie }, body: JSON.stringify(body) });
+  const code = async (res: Response) => ((await res.json()) as { error?: { code: string } }).error?.code;
+
+  beforeAll(async () => {
+    site = mkdtempSync(join(tmpdir(), 'mayo-reauth-'));
+    process.env.MAYO_SITE_DIR = site;
+    process.env.DATABASE_PATH = join(site, 'data', 'mayo.db');
+    resetLoginRateLimits();
+    resetRateLimiters();
+    server = createServer(await createApp({ logger: pino({ level: 'silent' }) }));
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    await fetch(`${baseUrl}/api/v1/setup/install`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ siteTitle: 'R', adminUsername: 'owner', adminEmail: 'owner@r.test', adminPassword: 'Password123' }),
+    });
+    const login = await fetch(`${baseUrl}/api/v1/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: baseUrl }, body: JSON.stringify({ email: 'owner', password: 'Password123' }) });
+    cookie = (login.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+  }, 120_000);
+
+  afterAll(async () => {
+    await new Promise<void>((r) => server.close(() => r()));
+    closeDatabase();
+    for (const [k, v] of [['MAYO_SITE_DIR', prev.site], ['DATABASE_PATH', prev.db]] as const) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    rmSync(site, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+
+  const endpoints: Array<[string, Record<string, unknown>]> = [
+    ['/api/v1/auth/totp/setup', {}],
+    ['/api/v1/auth/app-passwords', { name: 'cli' }],
+    ['/api/v1/auth/passkeys/register/options', {}],
+  ];
+
+  it('refuses without a password, and with a wrong one (403, never 401, so the session stays)', async () => {
+    for (const [path, body] of endpoints) {
+      const none = await post(path, body);
+      expect(none.status, `${path} without a password`).toBe(403);
+      expect(await code(none)).toBe('PASSWORD_REQUIRED');
+      const wrong = await post(path, { ...body, password: 'not-my-password' });
+      expect(wrong.status, `${path} with a wrong password`).toBe(403);
+      expect(await code(wrong)).toBe('PASSWORD_INCORRECT');
+    }
+    // Nothing was created, and the session still works.
+    const list = (await (await fetch(`${baseUrl}/api/v1/auth/app-passwords`, { headers: { Cookie: cookie } })).json()) as { data: { items?: unknown[] } | unknown[] };
+    const items = Array.isArray(list.data) ? list.data : (list.data.items ?? []);
+    expect(items).toHaveLength(0);
+    expect((await fetch(`${baseUrl}/api/v1/auth/me`, { headers: { Cookie: cookie } })).status).toBe(200);
+  });
+
+  it('works with the current password', async () => {
+    for (const [path, body] of endpoints) {
+      const res = await post(path, { ...body, password: 'Password123' });
+      expect([200, 201], `${path} with the right password`).toContain(res.status);
+    }
+  });
+});

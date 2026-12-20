@@ -56,7 +56,7 @@ describe('passkey registration verification (B21)', () => {
   });
 
   async function newChallenge(): Promise<string> {
-    const res = await fetch(`${baseUrl}/api/v1/auth/passkeys/register/options`, { method: 'POST', headers: { Cookie: adminCookie } });
+    const res = await fetch(`${baseUrl}/api/v1/auth/passkeys/register/options`, { method: 'POST', headers: { Cookie: adminCookie, 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'Password123!' }) });
     return ((await res.json()) as { data: { challenge: string } }).data.challenge;
   }
 
