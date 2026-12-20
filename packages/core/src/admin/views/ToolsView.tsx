@@ -443,7 +443,8 @@ Auth:     Authorization: Basic base64("username:app_password_token")`}
                     ({hit.postTypeSlug}/{hit.slug})
                   </span>
                 </p>
-                {hit.snippet && <p className="text-slate-400 mt-1">{hit.snippet}</p>}
+                {/* The server HTML-escapes the snippet and only adds <mark> around matches (search-service renderSnippet). */}
+                {hit.snippet && <p className="text-slate-400 mt-1" dangerouslySetInnerHTML={{ __html: hit.snippet }} />}
               </div>
             ))}
           </div>
