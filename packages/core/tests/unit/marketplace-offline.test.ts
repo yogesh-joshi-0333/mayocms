@@ -23,6 +23,29 @@ describe('marketplace catalog when the registry is unreachable or broken', () =>
   });
 });
 
+describe('marketplace catalog address (security follow-up F17)', () => {
+  const empty = (async () => new Response(JSON.stringify({ items: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })) as typeof fetch;
+
+  it('refuses a plain-http catalogue address, except on this computer (development and tests)', async () => {
+    const insecure = await fetchMarketplaceCatalog({ registryUrl: 'http://marketplace.example.test/catalog.json', fetchFn: empty }).catch((e: unknown) => e);
+    expect(insecure).toBeInstanceOf(MarketplaceError);
+    expect(insecure).toMatchObject({ code: 'INSECURE_MARKETPLACE_URL', httpStatus: 400 });
+    await expect(fetchMarketplaceCatalog({ registryUrl: 'http://127.0.0.1:9/catalog.json', fetchFn: empty })).resolves.toEqual([]);
+    await expect(fetchMarketplaceCatalog({ registryUrl: 'http://localhost:9/catalog.json', fetchFn: empty })).resolves.toEqual([]);
+    await expect(fetchMarketplaceCatalog({ registryUrl: 'ftp://example.test/catalog.json', fetchFn: empty })).rejects.toMatchObject({ code: 'INSECURE_MARKETPLACE_URL' });
+  });
+
+  it('does not follow redirects when fetching the catalogue', async () => {
+    let init: RequestInit | undefined;
+    const fetchFn = (async (_url: unknown, i?: RequestInit) => {
+      init = i;
+      return new Response(JSON.stringify({ items: [] }), { status: 200 });
+    }) as unknown as typeof fetch;
+    await fetchMarketplaceCatalog({ registryUrl: 'https://marketplace.example.test/catalog.json', fetchFn });
+    expect(init?.redirect).toBe('error');
+  });
+});
+
 describe('marketplace catalog price and tags', () => {
   it('defaults price to "free" and keeps tags and screenshotUrl', async () => {
     const item = { slug: 'mac', kind: 'theme', name: 'MAC', version: '1.0.0', downloadUrl: 'https://example.test/mac.zip' };

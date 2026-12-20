@@ -4,6 +4,7 @@
  * SHA-256 verified ZIP downloader, and atomic installer/updater.
  */
 
+import AdmZip from 'adm-zip';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { MayoDB } from '../../db/client.js';
@@ -91,17 +92,62 @@ export function compareSemver(a: string, b: string): number {
   return 0;
 }
 
+/**
+ * The signature covers the package's bytes only, so check that the package really is the one the catalogue entry
+ * names: its own manifest must carry the same slug and version. Otherwise another package signed by the same
+ * publisher, or an older signed version, could be installed under a newer entry. A package without a readable
+ * manifest is left to the installer, which reports it.
+ */
+export function assertPackageMatchesCatalog(buf: Buffer, item: { slug: string; version: string }, kind: 'plugin' | 'theme'): void {
+  const manifestName = kind === 'plugin' ? 'plugin.json' : 'theme.json';
+  let manifest: { slug?: unknown; version?: unknown } | null = null;
+  try {
+    const entries = new AdmZip(buf)
+      .getEntries()
+      .filter((e) => !e.isDirectory && (e.entryName === manifestName || e.entryName.endsWith(`/${manifestName}`)))
+      .sort((a, b) => a.entryName.split('/').length - b.entryName.split('/').length);
+    if (entries[0]) manifest = JSON.parse(entries[0].getData().toString('utf8')) as { slug?: unknown; version?: unknown };
+  } catch {
+    return;
+  }
+  if (!manifest || typeof manifest !== 'object') return;
+  if (manifest.slug !== item.slug || manifest.version !== item.version) {
+    throw new MarketplaceError(
+      'PACKAGE_MISMATCH',
+      `The downloaded package is ${String(manifest.slug)} ${String(manifest.version)}, not ${item.slug} ${item.version} as listed. It was not installed.`,
+      400
+    );
+  }
+}
+
+/** The catalogue address must be https, except on this computer (development and tests). */
+function assertSecureRegistryUrl(raw: string): void {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new MarketplaceError('INSECURE_MARKETPLACE_URL', 'MARKETPLACE_URL is not a valid address.', 400);
+  }
+  const onThisComputer = ['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname);
+  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && onThisComputer)) {
+    throw new MarketplaceError('INSECURE_MARKETPLACE_URL', 'MARKETPLACE_URL must start with https:// (plain http is only allowed for localhost).', 400);
+  }
+}
+
 export async function fetchMarketplaceCatalog(
   options: { registryUrl?: string; fetchFn?: typeof fetch } = {}
 ): Promise<MarketplaceItem[]> {
   const url = options.registryUrl ?? getEnvConfig().MARKETPLACE_URL;
   const fetchImpl = options.fetchFn ?? fetch;
+  assertSecureRegistryUrl(url);
 
   let res: Response;
   try {
     res = await fetchImpl(url, {
       headers: { Accept: 'application/json', 'User-Agent': 'Mayo-Marketplace/1.0' },
       signal: AbortSignal.timeout(10_000),
+      // A catalogue that redirects is not followed: a redirect could lead somewhere the owner never chose.
+      redirect: 'error',
     });
   } catch {
     // DNS failure, offline, refused connection or timeout: not a server bug.
@@ -337,6 +383,8 @@ export async function installOrUpdateFromMarketplace(
     }
     signedBy = item.publisherKeyId;
   }
+
+  assertPackageMatchesCatalog(buf, item, kind);
 
   if (kind === 'plugin') {
     const installed = await installPluginFromZip(db, buf, baseDir);
