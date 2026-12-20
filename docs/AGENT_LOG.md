@@ -22,6 +22,21 @@ Shared log for every agent (human or AI) working on Mayo.
 
 ## ▶ Next tasks (start here, in order)
 
+### Updated 2026-12-20 evening (read this block first; the 2026-12-14 block below is partly done)
+
+**Done and merged on `main`:** security follow-ups F1–F20 (except F13 Razorpay, skipped by the owner), compression and long caching, canonical links and `og:url`, catalogue entry signatures, editor featured image and unsaved-changes warning, revision limit, `npm run clean`, default SEO step 1 (structured data, robots.txt, noindex, the "allow search engines" setting now works), Vercel template (`vercel.json`, `api/`), Render blueprint (`render.yaml`), installed marker restored from the database, one-click updates with rollback, admin views.
+
+**Open, in this order (core first, owner's rule):**
+1. The deeper gap and quality review (admin accessibility, edge cases, doc gaps). Cross-platform and TODO scans were clean.
+2. Dependency upgrades for 5 moderate `npm audit` advisories (css-what via the Astro toolchain, `@astrojs/node`): **ask the owner first** (rule: no dependency changes without asking). CI stays at `--audit-level=high` until then.
+3. SEO step 2: image sitemap, `og:locale`.
+4. Skipped on purpose, owner may overrule: G7 (keep a plugin active across an update: touches the consent flow), G8, G9/G10 (wide refactors), site URL in the setup wizard.
+5. Deploy: Docker, Railway, Fly, DigitalOcean (master plan M5). Vercel and Render are written but **not tested live** (need a hosted database; creating one needs the owner's approval).
+6. Themes and plugins (private repo `mayo-premium`, not on a server without it): devyogesh design as a sellable theme (owner decides what to keep: shader, deck, lens), a shop theme (check how the Shop plugin exposes products to themes first), more plugins, licence enforcement after a cancelled subscription (product decision), PayPal and shop features, public demo site, white-label kit.
+
+**Rules that bit this week:** work on a branch, never `main`; commits have no `Co-Authored-By` and no tool names; run build, typecheck, lint and the tests locally before pushing, then push once per finished chunk; every CI job must stay under its timeout (5 minutes; the install and database jobs have 8); the full local suite takes about 10 minutes and one timing test (`sanitizer-linear-time`) can fail under that load but passes alone; after a squash-merge of an earlier branch, rebase with `git rebase --onto origin/main <old-base> <branch>`; never put private business details, keys or store data in this public repo.
+
+
 ### Updated 2026-12-14 (start here)
 
 A full review ran on 2026-12-14: three security audits, a weak-spots review ([docs/reviews/2026-12-14-weak-spots.md](reviews/2026-12-14-weak-spots.md)) and Shopify research ([docs/planning/research/shopify-admin-research.md](planning/research/shopify-admin-research.md)). The full security reports are kept outside the repo (private). All High and Medium findings are fixed on the branches below.
