@@ -258,6 +258,11 @@ async function validateRoute(conn: DatabaseConnection, input: unknown, actor: Mo
     // Publishing data through a route must not give away more than the saving admin can see or do.
     const need = r.action === 'create' || r.action === 'update' || r.action === 'delete' ? r.action : 'read';
     if (!canAccessModel(model!, actor, need)) fail(`You need model:${model!.slug}:${need} to publish this model.`, 'AUTH_FORBIDDEN', 403);
+    // "Any signed-in visitor" may only change records on an owner-only model, where each person reaches just their own.
+    // On a shared model it would let every member edit or delete every record, so the roles that may do it must be named.
+    if ((r.action === 'update' || r.action === 'delete') && !model!.ownerOnly && r.rules.roles.length === 0) {
+      fail(`${r.action === 'update' ? 'Update' : 'Delete'} routes on a shared model must list the roles that may use them (or turn on "owner only" for the model, so people reach only their own records).`);
+    }
   } else if (r.model) {
     fail('Only model actions (show, list, create, update, delete, JSON) use a model.');
   }
