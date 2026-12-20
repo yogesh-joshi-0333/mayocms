@@ -2,6 +2,8 @@
 /**
  * SEO.astro — Automated OpenGraph, Twitter Cards & Schema.org JSON-LD (TASK-504)
  */
+import { buildJsonLd, jsonLdScript } from '../../../src/shared/seo';
+
 interface Props {
   title: string;
   description?: string;
@@ -9,6 +11,8 @@ interface Props {
   url: string;
   type?: 'website' | 'article';
   publishedAt?: string | null;
+  modifiedAt?: string | null;
+  logoUrl?: string | null;
   authorName?: string;
   image?: string | null;
   /** Translations of this page: one <link rel="alternate" hreflang> each. */
@@ -22,6 +26,8 @@ const {
   url,
   type = 'website',
   publishedAt,
+  modifiedAt,
+  logoUrl,
   authorName,
   image,
   alternates = [],
@@ -41,24 +47,18 @@ if (image && image.trim()) {
 
 const fullTitle = title === siteTitle ? siteTitle : `${title} | ${siteTitle}`;
 
-const jsonLd =
-  type === 'article'
-    ? {
-        '@context': 'https://schema.org',
-        '@type': 'Article',
-        headline: title,
-        description,
-        datePublished: publishedAt ?? undefined,
-        author: authorName ? { '@type': 'Person', name: authorName } : undefined,
-        publisher: { '@type': 'Organization', name: siteTitle },
-      }
-    : {
-        '@context': 'https://schema.org',
-        '@type': 'WebSite',
-        name: siteTitle,
-        description,
-        url,
-      };
+const jsonLd = buildJsonLd({
+  type,
+  title,
+  description,
+  url,
+  siteTitle,
+  publishedAt,
+  modifiedAt,
+  authorName,
+  image: absoluteImage,
+  logoUrl: logoUrl && logoUrl.trim() ? new URL(logoUrl.trim(), url).href : null,
+});
 ---
 
 <title>{fullTitle}</title>
@@ -72,10 +72,12 @@ const jsonLd =
 <meta property="og:url" content={url} />
 <meta property="og:site_name" content={siteTitle} />
 {absoluteImage && <meta property="og:image" content={absoluteImage} />}
+{type === 'article' && publishedAt && <meta property="article:published_time" content={publishedAt} />}
+{type === 'article' && (modifiedAt || publishedAt) && <meta property="article:modified_time" content={modifiedAt ?? publishedAt ?? ''} />}
 
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content={fullTitle} />
 {description && <meta name="twitter:description" content={description} />}
 {absoluteImage && <meta name="twitter:image" content={absoluteImage} />}
 
-<script type="application/ld+json" set:html={JSON.stringify(jsonLd).replace(/</g, '\\u003c')} />
+<script type="application/ld+json" set:html={jsonLdScript(jsonLd)} />

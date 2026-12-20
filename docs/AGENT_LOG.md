@@ -1961,3 +1961,8 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - **Decided not to do (owner can overrule):** G7 (keeping a plugin active across an update: it re-activates code on two paths, the upload route and the marketplace service, next to the permission consent flow; not worth the risk for a convenience), G8 (parallel plugin start: no reliable test), G9/G10 (wide mechanical refactors with no user-visible gain).
 - **Open, needs the owner:** `npm audit --omit=dev --audit-level=moderate` reports 5 moderate advisories (css-what via the Astro toolchain, `@astrojs/node`); fixing them means upgrading dependencies. CI stays at `--audit-level=high` until then.
 
+## 2026-12-20 — Default SEO, step 1 (branch `feat/default-seo`)
+- Roadmap item "default SEO" (meta, Open Graph, JSON-LD, sitemap, robots, canonical, RSS, redirects). Most already existed; this step fills the gaps. `src/shared/seo.ts` is the one place for structured data and robots.txt: an Article gets `dateModified`, `image`, `mainEntityOfPage` and a publisher logo; the home page gets a `WebSite` with a site-search action; `article:published_time` and `article:modified_time` meta; `robots.txt` now also disallows `/admin`, `/api/`, `/setup` and `/search`; search results and 404 pages answer with `X-Robots-Tag: noindex, follow`. `MayoHead` (starter themes) and the default theme's `SEO.astro` both use it, so a theme author gets it without extra work; `modifiedAt` is a new optional prop on both.
+- Tests: `tests/unit/seo.test.ts`, and a new case in `theme-zero-js-og.test.ts` (article data, robots, noindex on search and 404, none on a normal post).
+- Open for SEO: a per-site "discourage search engines" switch, an image sitemap, and `og:locale`.
+

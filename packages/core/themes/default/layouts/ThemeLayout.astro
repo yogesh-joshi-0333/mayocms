@@ -12,6 +12,7 @@ interface Props {
   description?: string;
   type?: 'website' | 'article';
   publishedAt?: string | null;
+  modifiedAt?: string | null;
   authorName?: string;
   image?: string | null;
 }
@@ -32,6 +33,7 @@ const {
   description = settings.siteTagline,
   type = 'website',
   publishedAt,
+  modifiedAt,
   authorName,
   image,
 } = Astro.props;
@@ -55,6 +57,8 @@ const fontStack = FONT_STACKS[settings.fontFamily] ?? FONT_STACKS.system;
       url={getCanonicalUrl(Astro.url.pathname, Astro.url.search)}
       type={type}
       publishedAt={publishedAt}
+      modifiedAt={modifiedAt}
+      logoUrl={settings.logoUrl}
       authorName={authorName}
       image={image || settings.logoUrl}
       alternates={Astro.locals.mayoAlternates}

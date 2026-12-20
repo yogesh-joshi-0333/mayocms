@@ -11,6 +11,7 @@
  * Related: TASK-101, FR-INST-001, FR-THEME-001
  */
 
+import { robotsTxt } from '../shared/seo.js';
 import { fireHook } from './services/plugins/core-hooks.js';
 import { ensurePaymentPermission, startPaymentDelivery } from './services/payments/payment-service.js';
 import { servePluginAsset } from './services/plugins/plugin-assets.js';
@@ -342,8 +343,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
   });
 
   app.get('/robots.txt', (_req: Request, res: Response) => {
-    const siteUrl = env.SITE_URL.replace(/\/+$/, '');
-    res.type('text/plain').send(`User-agent: *\nAllow: /\nSitemap: ${siteUrl}/sitemap.xml\n`);
+    res.type('text/plain').send(robotsTxt(env.SITE_URL));
   });
 
   app.get(['/sitemap.xml', '/sitemap-:page.xml'], async (req: Request, res: Response, next: NextFunction) => {

@@ -26,6 +26,7 @@ const afterContentHtml = await getSlot('post:after-content', { path: Astro.url.p
   description={post.seoDescription || post.excerpt || settings.siteTagline}
   type="article"
   publishedAt={post.publishedAt}
+  modifiedAt={post.updatedAt}
   authorName={post.authorName}
   image={post.ogImage || post.featuredImageUrl}
 >
