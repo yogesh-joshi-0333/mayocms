@@ -81,6 +81,8 @@ export function describePermissionPlainEnglish(perm: string): string {
     const hook = perm.slice(6);
     if (hook === 'form_submitted') return 'Receive every form submission, including what visitors typed (personal data)';
     if (hook === 'wp_login_failed') return 'Be told about failed sign-ins (with the IP address)';
+    if (hook === 'user_register') return 'Be told about every new user, including their email address (personal data)';
+    if (hook === 'wp_login') return 'Be told about every successful sign-in, including who signed in and from which IP address (personal data)';
     if (hook.includes('/')) return `Listen to the "${hook.split('/')[1]}" hook of the plugin "${hook.split('/')[0]}"`;
     return `Listen to or filter the "${hook}" lifecycle hook`;
   }
