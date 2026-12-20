@@ -11,6 +11,8 @@
  * Related: TASK-101, FR-INST-001, FR-THEME-001
  */
 
+import { robotsTxt } from '../shared/seo.js';
+import { isIndexingAllowed } from './services/content/search-visibility.js';
 import { fireHook } from './services/plugins/core-hooks.js';
 import { ensurePaymentPermission, startPaymentDelivery } from './services/payments/payment-service.js';
 import { servePluginAsset } from './services/plugins/plugin-assets.js';
@@ -35,7 +37,7 @@ import { getEnvConfig } from './config/env.js';
 import { getSessionCookieName, resolveSession } from './services/auth/auth-service.js';
 import { draftKeyFor, readDraft, runWithPreviewDraft } from './services/themes/customizer-preview.js';
 import { getSiteDir, PACKAGE_DIR } from './config/paths.js';
-import { isSystemInstalled } from './services/installer/health-check.js';
+import { isSystemInstalled, restoreInstalledMarker } from './services/installer/health-check.js';
 import { ensureSetupToken } from './services/installer/setup-token.js';
 import { publicRouteCache } from './services/cache/route-cache.js';
 import { getDatabase } from './db/client.js';
@@ -84,6 +86,8 @@ export async function createApp(config: AppConfig): Promise<Express> {
     const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
     return getDatabase(dbPath).db;
   });
+  // The marker file can be lost (a wiped disk) while the database still holds the site: put it back before anything asks.
+  await restoreInstalledMarker(getSiteDir());
   // Not installed yet: create the one-time setup code now, so it can be printed and read from data/setup-token.
   if (!isSystemInstalled(getSiteDir())) ensureSetupToken(getSiteDir());
   const app = express();
@@ -341,9 +345,24 @@ export async function createApp(config: AppConfig): Promise<Express> {
     }
   });
 
-  app.get('/robots.txt', (_req: Request, res: Response) => {
-    const siteUrl = env.SITE_URL.replace(/\/+$/, '');
-    res.type('text/plain').send(`User-agent: *\nAllow: /\nSitemap: ${siteUrl}/sitemap.xml\n`);
+  // Indexing switched off in Settings: public pages say so too (robots.txt alone is only a request).
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if ((req.method !== 'GET' && req.method !== 'HEAD') || isReservedPath(req.path)) {
+      next();
+      return;
+    }
+    void isIndexingAllowed().then((allowed) => {
+      if (!allowed) res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      next();
+    }, next);
+  });
+
+  app.get('/robots.txt', async (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      res.type('text/plain').send(robotsTxt(env.SITE_URL, await isIndexingAllowed()));
+    } catch (err) {
+      next(err);
+    }
   });
 
   app.get(['/sitemap.xml', '/sitemap-:page.xml'], async (req: Request, res: Response, next: NextFunction) => {

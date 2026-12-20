@@ -1,0 +1,18 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "npm ci",
+  "buildCommand": "npm run build",
+  "outputDirectory": "public",
+  "functions": {
+    "api/index.mjs": {
+      "includeFiles": "packages/core/{dist,themes,node_modules}/**",
+      "maxDuration": 60
+    },
+    "api/cron.mjs": {
+      "includeFiles": "packages/core/{dist,node_modules}/**",
+      "maxDuration": 60
+    }
+  },
+  "crons": [{ "path": "/api/cron", "schedule": "0 3 * * *" }],
+  "rewrites": [{ "source": "/(.*)", "destination": "/api/index" }]
+}

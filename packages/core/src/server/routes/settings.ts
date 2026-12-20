@@ -5,6 +5,7 @@
  * Related: TASK-204, Rule 2
  */
 
+import { resetIndexingCache } from '../services/content/search-visibility.js';
 import { fireHook } from '../services/plugins/core-hooks.js';
 import { join } from 'node:path';
 import { Router, type Request, type Response } from 'express';
@@ -160,6 +161,7 @@ export function settingsRouter(): Router {
     });
 
     publicRouteCache.invalidateAll();
+    resetIndexingCache();
     // Keys only: some settings are secrets.
     fireHook('updated_option', { keys: pairs.map(([key]) => key) });
 

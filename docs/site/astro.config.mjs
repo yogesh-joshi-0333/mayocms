@@ -94,6 +94,7 @@ export default defineConfig({
           label: 'Deploy',
           items: [
             { label: 'Deploy your site', slug: 'deploy' },
+            { label: 'Deploy on Vercel', slug: 'deploy/vercel' },
           ],
         },
         {

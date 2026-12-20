@@ -147,4 +147,46 @@ describe('G17: conditional comment script (zero JS) and og:image / twitter:image
     expect(featuredHtml).toContain(`<meta property="og:image" content="${expectedUrl}"`);
     expect(featuredHtml).toContain(`<meta name="twitter:image" content="${expectedUrl}"`);
   });
+
+  it('default SEO: article data with dates, robots.txt, and no indexing of search results or missing pages', async () => {
+    const html = await (await fetch(`${baseUrl}/post/no-js-post`)).text();
+    const ld = JSON.parse(html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)![1]!) as Record<string, unknown>;
+    expect(ld['@type']).toBe('Article');
+    expect(ld.dateModified).toBeTruthy();
+    expect(ld.mainEntityOfPage).toMatchObject({ '@id': expect.stringMatching(/\/post\/no-js-post$/) });
+    expect(html).toContain('<meta property="article:published_time"');
+    expect(html).toContain('<meta property="article:modified_time"');
+
+    const home = await (await fetch(`${baseUrl}/`)).text();
+    expect(home).toContain('"SearchAction"');
+
+    const robots = await (await fetch(`${baseUrl}/robots.txt`)).text();
+    expect(robots).toContain('Disallow: /admin');
+    expect(robots).toContain('Disallow: /api/');
+    expect(robots).toMatch(/Sitemap: .+\/sitemap\.xml/);
+
+    expect((await fetch(`${baseUrl}/search?q=hello`)).headers.get('x-robots-tag')).toMatch(/noindex/);
+    const missing = await fetch(`${baseUrl}/no-such-page-anywhere`);
+    expect(missing.status).toBe(404);
+    expect(missing.headers.get('x-robots-tag')).toMatch(/noindex/);
+    expect((await fetch(`${baseUrl}/post/no-js-post`)).headers.get('x-robots-tag')).toBeNull();
+  });
+
+  const SETTINGS = { siteTitle: 'ZeroJS', siteTagline: 't', brandName: 'Mayo', primaryColor: '#2563eb', logoUrl: '/uploads/site-logo.png', commentsEnabled: false };
+
+  it('"Allow search engines to index this site" off: robots.txt disallows everything and pages say noindex', async () => {
+    expect((await send('PUT', '/api/v1/settings', { ...SETTINGS, blogPublic: false })).status).toBe(200);
+    try {
+      const robots = await (await fetch(`${baseUrl}/robots.txt`)).text();
+      expect(robots).toContain('Disallow: /\n');
+      expect(robots).not.toContain('Sitemap:');
+      expect((await fetch(`${baseUrl}/post/no-js-post`)).headers.get('x-robots-tag')).toBe('noindex, nofollow');
+      expect((await fetch(`${baseUrl}/`)).headers.get('x-robots-tag')).toBe('noindex, nofollow');
+    } finally {
+      expect((await send('PUT', '/api/v1/settings', { ...SETTINGS, blogPublic: true })).status).toBe(200);
+    }
+    expect((await (await fetch(`${baseUrl}/robots.txt`)).text())).toContain('Sitemap:');
+    expect((await fetch(`${baseUrl}/post/no-js-post`)).headers.get('x-robots-tag')).toBeNull();
+  });
 });
+
