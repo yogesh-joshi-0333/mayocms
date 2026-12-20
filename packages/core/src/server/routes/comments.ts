@@ -9,7 +9,7 @@ import { getEnvConfig } from '../config/env.js';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { Router, type Request, type Response } from 'express';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, count, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDatabase } from '../db/client.js';
 import { execAll, execGet, execRun } from '../db/async-adapter.js';
@@ -50,7 +50,11 @@ export function commentsRouter(): Router {
   // All comments (incl. pending/spam and commenters' emails) and moderation: editors and up, like WordPress.
   router.get('/', requireEditorLevel('posts:update'), async (req: Request, res: Response) => {
     const status = String(req.query.status ?? 'all');
+    // Paged like /api/v1/users: a busy site has thousands of comments, and a spam wave must not slow the admin.
+    const page = Math.max(1, Math.trunc(Number(req.query.page)) || 1);
+    const perPage = Math.min(200, Math.max(1, Math.trunc(Number(req.query.perPage)) || 50));
     const { db } = getDatabase(getDbPath());
+    const filter = status !== 'all' ? eq(comments.status, status as 'approved' | 'pending' | 'spam' | 'trash') : undefined;
 
     const rows = await execAll(db
       .select({
@@ -67,16 +71,15 @@ export function commentsRouter(): Router {
       })
       .from(comments)
       .innerJoin(posts, eq(comments.postId, posts.id))
-      .where(
-        status !== 'all'
-          ? eq(comments.status, status as 'approved' | 'pending' | 'spam' | 'trash')
-          : undefined
-      )
-      .orderBy(desc(comments.createdAt)));
+      .where(filter)
+      .orderBy(desc(comments.createdAt), desc(comments.id))
+      .limit(perPage)
+      .offset((page - 1) * perPage));
+    const totalRow = await execGet(db.select({ total: count() }).from(comments).innerJoin(posts, eq(comments.postId, posts.id)).where(filter));
 
     res.status(200).json({
       success: true,
-      data: { items: rows },
+      data: { items: rows, total: Number(totalRow?.total ?? 0), page, perPage },
       meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
     });
   });

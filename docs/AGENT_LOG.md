@@ -41,7 +41,7 @@ A full review ran on 2026-12-14: three security audits, a weak-spots review ([do
 8. **Comments on drafts/private/members-only posts** (`routes/comments.ts`): the post is looked up by id only and `parentId` is not checked. Fix: only `status = 'published'` and (`public` or signed in); `parentId` must be an approved comment on the same post.
 7. **No-code update/delete routes** (`services/routes/no-code-routes.ts`) let any signed-in member edit or delete every record of a non-`ownerOnly` model. Fix: refuse to save such routes without listed roles, or check `model:<slug>:update|delete` for the visitor; warn in the route editor.
 8. ~~**Comments on drafts/private/members-only posts**~~ **Done 2026-12-20** (`routes/comments.ts`): the post is looked up by id only and `parentId` is not checked. Fix: only `status = 'published'` and (`public` or signed in); `parentId` must be an approved comment on the same post.
-9. **Admin comment list has no paging** (`GET /api/v1/comments` loads everything). Fix: `page`/`perPage` like `/api/v1/users`.
+9. ~~**Admin comment list has no paging**~~ **Done 2026-12-20** (`GET /api/v1/comments` loads everything). Fix: `page`/`perPage` like `/api/v1/users`.
 10. ~~**Search returns unescaped HTML**~~ **Done 2026-12-20** (`services/content/search-service.ts`, `snippet(... '<mark>' ...)` over raw `content_text`). Fix: snippet with private markers (`\u0001`/`\u0002`), `escapeHtml`, then replace the markers with `<mark>`; document the field.
 11. **MCP errors leak internal messages** (`routes/mcp.ts`): non-`ToolError` errors return `err.message` (SQL identifiers, absolute paths). Fix: return the message only for `ToolError`/`SchemaError`; log the rest and reply "Tool execution failed".
 10. **Search returns unescaped HTML** (`services/content/search-service.ts`, `snippet(... '<mark>' ...)` over raw `content_text`). Fix: snippet with private markers (`\u0001`/`\u0002`), `escapeHtml`, then replace the markers with `<mark>`; document the field.
@@ -1887,3 +1887,7 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 ## 2026-12-20 — Password-reset answer time no longer shows which accounts exist (on `release/core-fixes-2026-12-20`)
 - Security follow-up F3. `POST /api/v1/auth/password-reset/request` awaited the reset work, including the email, which only real accounts trigger: a slow mail server made existing accounts visibly slower (measured 620 ms against 7 ms). The reset now runs after the answer (errors are logged), so both cases answer at the same speed.
 - Test: `password-reset.test.ts` "answers as fast for a real account as for an unknown one" (failed before); the other reset tests wait for the mail to arrive.
+
+## 2026-12-20 — The admin comment list is paged (on `release/core-fixes-2026-12-20`)
+- Security/robustness follow-up F9. `GET /api/v1/comments` loaded every comment in one answer. It takes `page` and `perPage` now (default 50, most 200, junk falls back) and returns `total`, `page` and `perPage`; the order is stable (`createdAt`, then id). Admin → Comments has Previous/Next and steps back when the last comment of a page is removed.
+- Test: `comments-visibility.test.ts` "the admin comment list is paged…" (failed before: 6 rows instead of 2).

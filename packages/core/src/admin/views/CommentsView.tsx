@@ -17,19 +17,25 @@ export function CommentsView() {
   const [items, setItems] = useState<CommentRow[]>([]);
   const [filter, setFilter] = useState<string>('all');
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const PER_PAGE = 50;
 
   const loadComments = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/v1/comments?status=${filter}`);
-      const json = (await res.json()) as { success: boolean; data?: { items: CommentRow[] } };
+      const res = await fetch(`/api/v1/comments?status=${filter}&page=${page}&perPage=${PER_PAGE}`);
+      const json = (await res.json()) as { success: boolean; data?: { items: CommentRow[]; total: number } };
       if (res.ok && json.success && json.data) {
         setItems(json.data.items);
+        setTotal(json.data.total);
+        // The last comment on a page was removed: step back to the new last page.
+        if (json.data.items.length === 0 && page > 1) setPage(page - 1);
       }
     } finally {
       setLoading(false);
     }
-  }, [filter]);
+  }, [filter, page]);
 
   useEffect(() => {
     void loadComments();
@@ -67,7 +73,10 @@ export function CommentsView() {
           <button
             key={tab}
             type="button"
-            onClick={() => setFilter(tab)}
+            onClick={() => {
+              setFilter(tab);
+              setPage(1);
+            }}
             className={`px-3.5 py-1.5 rounded text-xs font-semibold capitalize transition ${
               filter === tab
                 ? 'bg-blue-600 text-white'
@@ -140,6 +149,30 @@ export function CommentsView() {
             </div>
           ))}
         </div>
+      )}
+
+      {total > PER_PAGE && (
+        <nav aria-label="Comment pages" className="flex items-center justify-between text-sm text-slate-300">
+          <button
+            type="button"
+            disabled={page <= 1 || loading}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            className="px-3.5 py-1.5 rounded bg-slate-800 disabled:opacity-50"
+          >
+            Previous
+          </button>
+          <span>
+            Page {page} of {Math.max(1, Math.ceil(total / PER_PAGE))} ({total} comments)
+          </span>
+          <button
+            type="button"
+            disabled={page * PER_PAGE >= total || loading}
+            onClick={() => setPage((p) => p + 1)}
+            className="px-3.5 py-1.5 rounded bg-slate-800 disabled:opacity-50"
+          >
+            Next
+          </button>
+        </nav>
       )}
     </div>
   );

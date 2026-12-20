@@ -107,4 +107,17 @@ describe('comments only on posts the visitor can read', () => {
     expect((await comment('', ids.open!, { parentId: pending.json.data!.id })).status, 'parent not approved').toBe(400);
     expect((await comment('', ids.open!, { parentId: 'does-not-exist' })).status, 'parent unknown').toBe(400);
   });
+  it('the admin comment list is paged, with a total, and the page size is capped', async () => {
+    type List = { data?: { items: Array<{ id: string }>; total: number; page: number; perPage: number } };
+    const get = async (query: string) => (await (await fetch(`${baseUrl}/api/v1/comments${query}`, { headers: { Cookie: cookies.owner! } })).json()) as List;
+    const first = await get('?perPage=2&page=1');
+    expect(first.data?.items).toHaveLength(2);
+    expect(first.data?.total).toBeGreaterThanOrEqual(4);
+    expect(first.data).toMatchObject({ page: 1, perPage: 2 });
+    const second = await get('?perPage=2&page=2');
+    expect(second.data?.items.length).toBeGreaterThan(0);
+    expect(second.data!.items.map((c) => c.id)).not.toContain(first.data!.items[0]!.id);
+    expect((await get('?perPage=100000')).data?.perPage).toBe(200);
+    expect((await get('?page=-3&perPage=abc')).data).toMatchObject({ page: 1, perPage: 50 });
+  });
 });
