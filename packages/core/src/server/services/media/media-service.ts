@@ -138,6 +138,19 @@ function toMediaDTO(row: typeof mediaAssets.$inferSelect): MediaAssetDTO {
   };
 }
 
+/** The same picture in the same format without EXIF/XMP/ICC metadata (GIF is left alone: it keeps its animation). */
+async function withoutMetadata(buffer: Buffer, mime: string, opts: { limitInputPixels: number }): Promise<Buffer> {
+  const image = sharp(buffer, opts).rotate();
+  try {
+    if (mime === 'image/jpeg') return await image.jpeg({ quality: 95 }).toBuffer();
+    if (mime === 'image/png') return await image.png().toBuffer();
+    if (mime === 'image/webp') return await image.webp({ quality: 95 }).toBuffer();
+  } catch {
+    throw new MediaError('INVALID_IMAGE', 'The image file is damaged or could not be read.', 400);
+  }
+  return buffer;
+}
+
 /**
  * Processes an uploaded file buffer, generates WebP variants for images, and persists metadata.
  */
@@ -251,7 +264,10 @@ export async function processAndStoreMedia(
 
     const originalExt = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' }[detectedMime];
     const originalFileName = `${relDir}/${id}-original.${originalExt}`;
-    const originalUrl = await storage.putObject(originalFileName, params.buffer, detectedMime);
+    // The original is a public file: re-encode it in its own format so camera data (EXIF, above all the GPS position)
+    // is not published with it. The picture is turned upright first, since the orientation tag goes with the metadata.
+    const originalData = await withoutMetadata(params.buffer, detectedMime, sharpOpts);
+    const originalUrl = await storage.putObject(originalFileName, originalData, detectedMime);
     uploadedKeys.push(originalFileName);
 
     const variants: MediaAssetVariants = {
