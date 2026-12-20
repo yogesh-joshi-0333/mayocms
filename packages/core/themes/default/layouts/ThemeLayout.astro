@@ -5,7 +5,7 @@ import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
 import SEO from '../components/SEO.astro';
 import '../style.css';
-import { applyThemeFilter, getDefaultSettings, getDesignPart, getMenu, getSlot } from 'mayocms/theme';
+import { applyThemeFilter, getCanonicalUrl, getDefaultSettings, getDesignPart, getMenu, getSlot } from 'mayocms/theme';
 
 interface Props {
   title?: string;
@@ -52,7 +52,7 @@ const fontStack = FONT_STACKS[settings.fontFamily] ?? FONT_STACKS.system;
       title={title}
       description={description}
       siteTitle={settings.siteTitle}
-      url={Astro.url.href}
+      url={getCanonicalUrl(Astro.url.pathname, Astro.url.search)}
       type={type}
       publishedAt={publishedAt}
       authorName={authorName}

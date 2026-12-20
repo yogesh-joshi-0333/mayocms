@@ -11,6 +11,7 @@
     "predev": "node scripts/check-node.cjs",
     "dev": "npm --workspace=packages/core run dev",
     "prebuild": "node scripts/check-node.cjs",
+    "clean": "node scripts/clean.mjs",
     "build": "npm --workspace=packages/core run build",
     "prestart": "node scripts/check-node.cjs",
     "start": "npm --workspace=packages/core run start --",

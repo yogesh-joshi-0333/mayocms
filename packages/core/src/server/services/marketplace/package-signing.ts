@@ -89,3 +89,36 @@ export function signMarketplacePackage(pkg: Buffer, privateKeyPem: string): { sh
   const signature = sign(null, pkg, key).toString('base64');
   return { sha256: createHash('sha256').update(pkg).digest('hex'), signature };
 }
+
+/**
+ * The bytes a catalogue entry's own signature covers: every field except the signatures, with keys sorted, so the
+ * same entry always gives the same bytes. This protects what the package signature does not: price, buy link,
+ * name, description, permissions and the download address.
+ */
+export function catalogEntryBytes(entry: Record<string, unknown>): Buffer {
+  const sortKeys = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(sortKeys);
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(
+        Object.entries(value as Record<string, unknown>)
+          .filter(([, v]) => v !== undefined)
+          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+          .map(([k, v]) => [k, sortKeys(v)]),
+      );
+    }
+    return value;
+  };
+  const { signature: _signature, metaSignature: _metaSignature, ...rest } = entry;
+  return Buffer.from(JSON.stringify(sortKeys(rest)), 'utf8');
+}
+
+export function signCatalogEntry(entry: Record<string, unknown>, privateKeyPem: string): string {
+  const key = createPrivateKey(privateKeyPem);
+  if (key.asymmetricKeyType !== 'ed25519') throw new Error('The private key must be an Ed25519 key (use marketplace:keygen).');
+  return sign(null, catalogEntryBytes(entry), key).toString('base64');
+}
+
+export function verifyCatalogEntry(entry: Record<string, unknown>, signatureBase64: string, key: KeyObject): boolean {
+  const sig = Buffer.from(signatureBase64, 'base64');
+  return sig.length === 64 && verify(null, catalogEntryBytes(entry), key, sig);
+}

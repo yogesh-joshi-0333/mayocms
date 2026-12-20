@@ -511,6 +511,7 @@ All functions are read-only and return published content only (or a valid signed
 
 | Export | Signature / Purpose | Example (from starter) |
 |---|---|---|
+| `getCanonicalUrl` | `(pathname: string, search?: string) => string` | `const url = getCanonicalUrl(Astro.url.pathname, Astro.url.search);` — the page's public address from `SITE_URL` (not the request). Only `?page=N` (N>1) is kept. `MayoHead` already prints `<link rel="canonical">` and `og:url` from it. |
 | `getSite` | `() => Promise<ThemeSite>` (`title`, `tagline`, `brandName`, `color`, `logoUrl`, `locale`) | `const site = await getSite();` |
 | `getMenu` | `(location?: 'header' \| 'footer') => Promise<ThemeMenuItem[]>` | `const menu = await getMenu('header');` |
 | `getPosts` | `(q?: { type?, limit?, offset?, term?, viewer? }) => Promise<ThemePost[]>` (`limit` clamped 1–100) | `const posts = await getPosts({ limit: 6 });` |
@@ -661,7 +662,8 @@ The admin Marketplace (`/api/v1/marketplace/*`, needs `plugins:manage`) reads a 
 - **When trusted keys exist,** every marketplace install must have a `signature` from one of them; otherwise it fails with `SIGNATURE_REQUIRED`, `UNTRUSTED_PUBLISHER` or `INVALID_SIGNATURE`. `sha256`, when present, is checked as well (`CHECKSUM_MISMATCH`).
 - **When none are configured,** installs stay hash-only (as before) and the install result has `signedBy: null`; the admin shows the package as **Unsigned**. With a verified signature, `signedBy` is the key id.
 - The catalog response adds `signedBy` per item: the trusted key id the item claims, or `null`. The signature itself is checked on install.
-- The signature covers the package bytes only, not the catalog entry, so a compromised catalog could still offer an **older** package signed by the same publisher. ZIP uploads in Admin → Plugins/Themes are not affected by this setting.
+- **Entry signature (optional):** `metaSignature` is an Ed25519 signature, by the key named in `publisherKeyId`, over the whole catalogue entry (every field except `signature` and `metaSignature`, keys sorted, as JSON). It protects the price, buy link, name, permissions and download address. Create it with `mayo marketplace:sign-entry <entry.json> --key <private-key-file>`. An entry whose `metaSignature` does not verify against a trusted key is dropped from the catalogue; an entry without one is still listed (its package signature or hash is checked at install), so a store can adopt this step by step.
+- The package signature covers the package bytes only, not the catalog entry, so a compromised catalog without entry signatures could still offer an **older** package signed by the same publisher. ZIP uploads in Admin → Plugins/Themes are not affected by this setting.
 
 Publisher tools:
 

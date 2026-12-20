@@ -155,7 +155,7 @@ export async function runCli(
       '  db:switch --to postgres|mysql --url <url> [--force]  Copy all data to PostgreSQL or MySQL and switch the site to it',
       '  db:switch --to sqlite [--path <file>] [--force]  Copy all data to SQLite and switch the site to it',
       '  user:create <login> <email> [--role=<role>]   Create user with generated password',
-      '  user:reset-password <username> <newPassword>  Reset a user password',
+      '  user:reset-password <username> [newPassword]  Reset a user password (generated and printed when left out)',
       '  user:reset-2fa <username>                     Turn off two-factor login (lost phone)',
       '  make:model <slug> [--fields "price:number!,size:select(s|m|l)"] [--plural Products]\n                                                Create a content type (model) with fields',
       '  make:model <slug> --table [--fields "name:text!,price:decimal,category:belongsTo(category)"] [--public]\n                                                Create a Model Builder model with its own table',
@@ -181,6 +181,7 @@ export async function runCli(
       '  plugin:run <slug> <command> [args...]         Run a command an active plugin provides (permission cli:commands)',
       '  marketplace:keygen [keyId]                    Create an Ed25519 publisher keypair',
       '  marketplace:sign <zip> --key <private-key-file> Print the SHA-256 and signature for a package',
+      '  marketplace:sign-entry <entry.json> --key <private-key-file> Print the metaSignature for a catalogue entry',
     ].join('\n');
   }
 
@@ -354,9 +355,12 @@ export async function runCli(
   }
 
   if (command === 'user:reset-password') {
-    const [username, newPassword] = args;
-    if (!username || !newPassword || newPassword.length < 8) {
-      throw new Error('Usage: user:reset-password <username> <newPassword (min 8 chars)>');
+    const [username, givenPassword] = args;
+    // Without a password on the command line (it would stay in the shell history) one is generated and printed.
+    const generated = givenPassword === undefined;
+    const newPassword = givenPassword ?? randomBytes(12).toString('base64url');
+    if (!username || newPassword.length < 8) {
+      throw new Error('Usage: user:reset-password <username> [newPassword (min 8 chars)]');
     }
     const { hashPassword } = await import('./services/auth/password.js');
     const { getDatabase, execGet, execRun, users, eq } = await database();
@@ -369,7 +373,7 @@ export async function runCli(
     await execRun(db.update(users)
       .set({ passwordHash, updatedAt: new Date().toISOString() })
       .where(eq(users.id, user.id)));
-    return `Password reset for user '${username}'.`;
+    return generated ? `Password reset for user '${username}'. New password: ${newPassword}` : `Password reset for user '${username}'.`;
   }
 
   if (command === 'user:reset-2fa') {
@@ -685,6 +689,16 @@ export async function runCli(
     const { signMarketplacePackage } = await import('./services/marketplace/package-signing.js');
     const signed = signMarketplacePackage(readFileSync(resolve(zipFile)), readFileSync(resolve(keyFile), 'utf8'));
     return [`sha256: ${signed.sha256}`, `signature: ${signed.signature}`].join('\n');
+  }
+
+  if (command === 'marketplace:sign-entry') {
+    const keyIdx = args.indexOf('--key');
+    const keyFile = keyIdx >= 0 ? args[keyIdx + 1] : undefined;
+    const entryFile = args.find((a, i) => !a.startsWith('--') && i !== keyIdx + 1);
+    if (!entryFile || !keyFile) throw new Error('Usage: mayo marketplace:sign-entry <entry.json> --key <private-key-file>');
+    const { signCatalogEntry } = await import('./services/marketplace/package-signing.js');
+    const entry = JSON.parse(readFileSync(resolve(entryFile), 'utf8')) as Record<string, unknown>;
+    return `metaSignature: ${signCatalogEntry(entry, readFileSync(resolve(keyFile), 'utf8'))}`;
   }
 
   if (command === 'backup:create' || command === 'backup') {

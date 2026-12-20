@@ -16,7 +16,7 @@ import {
 } from '../plugins/plugin-loader.js';
 import { assertResolvesToPublicHost, isPrivateOrReservedIp } from '../plugins/plugin-http.js';
 import { installThemeFromZip, listInstalledThemes } from '../themes/theme-service.js';
-import { getTrustedMarketplaceKeys, verifyPackageSignature } from './package-signing.js';
+import { getTrustedMarketplaceKeys, verifyCatalogEntry, verifyPackageSignature } from './package-signing.js';
 import { stripAllTags } from '../content/html-sanitizer.js';
 import { getLicence, removeStoredLicence, saveLicence } from './licences.js';
 
@@ -39,6 +39,8 @@ export const MarketplaceItemSchema = z.object({
   // Base64 Ed25519 signature over the raw package bytes, by the key named in publisherKeyId.
   signature: z.string().regex(/^[A-Za-z0-9+/]{86}==$/).optional(),
   publisherKeyId: z.string().regex(/^[A-Za-z0-9._-]{1,64}$/).optional(),
+  // Base64 Ed25519 signature over the whole entry (price, buy link, name, permissions, download address ...).
+  metaSignature: z.string().regex(/^[A-Za-z0-9+/]{86}==$/).optional(),
   permissions: z.array(z.string()).optional().default([]),
   /** 'free' or a display price such as '$29'. A paid item needs a licence key from its store. */
   price: z.string().max(20).optional().default('free'),
@@ -175,7 +177,22 @@ export async function fetchMarketplaceCatalog(
   if (!parsed.success) {
     throw new MarketplaceError('INVALID_CATALOG', 'Invalid marketplace catalog response.', 502);
   }
-  return parsed.data.items;
+  return withoutForgedEntries(parsed.data.items, url);
+}
+
+/**
+ * An entry that carries its own signature must verify against a trusted key, or it is dropped: someone changed its
+ * price, buy link or permissions on the way. Entries without one are still listed (their package signature or hash
+ * is checked at install), so a store can adopt entry signing step by step.
+ */
+export function withoutForgedEntries(items: MarketplaceItem[], registryUrl: string): MarketplaceItem[] {
+  const env = getEnvConfig();
+  const keys = getTrustedMarketplaceKeys(env.MAYO_MARKETPLACE_KEYS, registryUrl);
+  return items.filter((item) => {
+    if (!item.metaSignature) return true;
+    const key = item.publisherKeyId ? keys.get(item.publisherKeyId) : undefined;
+    return !!key && verifyCatalogEntry(item as unknown as Record<string, unknown>, item.metaSignature, key);
+  });
 }
 
 export async function checkInstalledUpdates(
