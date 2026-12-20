@@ -63,8 +63,12 @@ export function jsonLdScript(data: Record<string, unknown>): string {
   return JSON.stringify(data).replace(/</g, '\\u003c');
 }
 
-/** robots.txt: crawl the public site, stay out of the admin, the API and the setup wizard, point to the sitemap. */
-export function robotsTxt(siteUrl: string): string {
+/**
+ * robots.txt: crawl the public site, stay out of the admin, the API and the setup wizard, point to the sitemap.
+ * With indexing switched off in the settings, everything is disallowed and there is no sitemap to offer.
+ */
+export function robotsTxt(siteUrl: string, allowIndexing = true): string {
+  if (!allowIndexing) return ['User-agent: *', 'Disallow: /', ''].join('\n');
   const base = siteUrl.trim().replace(/\/+$/, '');
   return ['User-agent: *', 'Allow: /', 'Disallow: /admin', 'Disallow: /api/', 'Disallow: /setup', 'Disallow: /search', '', `Sitemap: ${base}/sitemap.xml`, ''].join('\n');
 }

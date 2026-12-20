@@ -2,15 +2,17 @@
 // served). A function has no port to listen on, no timers and no lasting disk, so this does the start-up steps of the
 // normal server without them: the database must be a real server (Postgres or MySQL), uploads need S3-compatible
 // storage, and scheduled work runs from Vercel Cron (api/cron.mjs).
+import { randomBytes } from 'node:crypto';
 
-/** What is missing for a working site, in words the person deploying can act on. Empty when all is set. */
+/**
+ * What is missing for a working site, in words the person deploying can act on. Empty when all is set.
+ * The setup code is not needed here: a site set up beforehand (the usual way: run setup once on your own computer
+ * against the same database) is already installed, and setting up on the function itself is a second, optional way.
+ */
 export function missingSettings(env = process.env) {
   const missing = [];
   if (!env.DATABASE_URL && env.MAYO_DEMO !== '1') {
-    missing.push('DATABASE_URL: a Postgres or MySQL connection string (Vercel → Storage → create a database, or any hosted Postgres).');
-  }
-  if (!env.MAYO_SETUP_TOKEN) {
-    missing.push('MAYO_SETUP_TOKEN: a secret code you choose; the setup page asks for it (a function has no console to print one in).');
+    missing.push('DATABASE_URL: a Postgres or MySQL connection string (SQLite cannot work here: a function keeps no files).');
   }
   return missing;
 }
@@ -24,6 +26,8 @@ function configure(env = process.env) {
   } else {
     env.DATABASE_PATH ??= '/tmp/mayo/data/mayo.db'; // MAYO_DEMO=1 only: lost whenever the function goes idle
   }
+  // No setup code given: set up on your own computer first. A random code nobody knows keeps /setup shut meanwhile.
+  env.MAYO_SETUP_TOKEN ||= randomBytes(16).toString('hex');
   if (!env.SITE_URL && env.VERCEL_PROJECT_PRODUCTION_URL) env.SITE_URL = `https://${env.VERCEL_PROJECT_PRODUCTION_URL}`;
 }
 

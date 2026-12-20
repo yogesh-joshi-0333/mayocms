@@ -12,6 +12,7 @@
  */
 
 import { robotsTxt } from '../shared/seo.js';
+import { isIndexingAllowed } from './services/content/search-visibility.js';
 import { fireHook } from './services/plugins/core-hooks.js';
 import { ensurePaymentPermission, startPaymentDelivery } from './services/payments/payment-service.js';
 import { servePluginAsset } from './services/plugins/plugin-assets.js';
@@ -344,8 +345,24 @@ export async function createApp(config: AppConfig): Promise<Express> {
     }
   });
 
-  app.get('/robots.txt', (_req: Request, res: Response) => {
-    res.type('text/plain').send(robotsTxt(env.SITE_URL));
+  // Indexing switched off in Settings: public pages say so too (robots.txt alone is only a request).
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if ((req.method !== 'GET' && req.method !== 'HEAD') || isReservedPath(req.path)) {
+      next();
+      return;
+    }
+    void isIndexingAllowed().then((allowed) => {
+      if (!allowed) res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      next();
+    }, next);
+  });
+
+  app.get('/robots.txt', async (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      res.type('text/plain').send(robotsTxt(env.SITE_URL, await isIndexingAllowed()));
+    } catch (err) {
+      next(err);
+    }
   });
 
   app.get(['/sitemap.xml', '/sitemap-:page.xml'], async (req: Request, res: Response, next: NextFunction) => {

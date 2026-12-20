@@ -171,5 +171,22 @@ describe('G17: conditional comment script (zero JS) and og:image / twitter:image
     expect(missing.headers.get('x-robots-tag')).toMatch(/noindex/);
     expect((await fetch(`${baseUrl}/post/no-js-post`)).headers.get('x-robots-tag')).toBeNull();
   });
+
+  const SETTINGS = { siteTitle: 'ZeroJS', siteTagline: 't', brandName: 'Mayo', primaryColor: '#2563eb', logoUrl: '/uploads/site-logo.png', commentsEnabled: false };
+
+  it('"Allow search engines to index this site" off: robots.txt disallows everything and pages say noindex', async () => {
+    expect((await send('PUT', '/api/v1/settings', { ...SETTINGS, blogPublic: false })).status).toBe(200);
+    try {
+      const robots = await (await fetch(`${baseUrl}/robots.txt`)).text();
+      expect(robots).toContain('Disallow: /\n');
+      expect(robots).not.toContain('Sitemap:');
+      expect((await fetch(`${baseUrl}/post/no-js-post`)).headers.get('x-robots-tag')).toBe('noindex, nofollow');
+      expect((await fetch(`${baseUrl}/`)).headers.get('x-robots-tag')).toBe('noindex, nofollow');
+    } finally {
+      expect((await send('PUT', '/api/v1/settings', { ...SETTINGS, blogPublic: true })).status).toBe(200);
+    }
+    expect((await (await fetch(`${baseUrl}/robots.txt`)).text())).toContain('Sitemap:');
+    expect((await fetch(`${baseUrl}/post/no-js-post`)).headers.get('x-robots-tag')).toBeNull();
+  });
 });
 

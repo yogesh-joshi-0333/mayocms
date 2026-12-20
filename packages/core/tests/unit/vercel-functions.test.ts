@@ -24,21 +24,19 @@ afterEach(() => {
 
 describe('Vercel functions', () => {
   it('names what is missing, in words the person deploying can act on', () => {
-    expect(missingSettings({})).toHaveLength(2);
-    expect(missingSettings({ DATABASE_URL: 'postgres://x', MAYO_SETUP_TOKEN: 'secret' })).toEqual([]);
-    expect(missingSettings({ MAYO_DEMO: '1', MAYO_SETUP_TOKEN: 'secret' })).toEqual([]); // demo: file database, still needs the code
-    expect(missingSettings({ DATABASE_URL: 'postgres://x' }).join()).toContain('MAYO_SETUP_TOKEN');
+    expect(missingSettings({})).toHaveLength(1);
+    expect(missingSettings({ DATABASE_URL: 'postgres://x' })).toEqual([]); // a site set up beforehand needs no setup code
+    expect(missingSettings({ MAYO_DEMO: '1' })).toEqual([]); // demo: a file database that does not last
+    expect(missingSettings({}).join()).toContain('SQLite');
   });
 
   it('shows a plain page, never a stack trace, while it is not configured', async () => {
     delete process.env.DATABASE_URL;
-    delete process.env.MAYO_SETUP_TOKEN;
     delete process.env.MAYO_DEMO;
     const res = fakeResponse();
     await indexHandler({ headers: {} }, res);
     expect(res.statusCode).toBe(503);
     expect(res.body).toContain('DATABASE_URL');
-    expect(res.body).toContain('MAYO_SETUP_TOKEN');
     expect(res.body).not.toMatch(/\bat \S+ \(/); // no stack frames
   });
 

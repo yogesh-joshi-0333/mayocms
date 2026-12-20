@@ -1972,3 +1972,7 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - Docs: `docs/site/.../deploy/vercel.mdx` with the Deploy button and the limits (uploads need S3 storage, uploaded themes/plugins and one-click updates do not apply, Cron is daily on the free plan).
 - Not verified here: a live deploy with a real Postgres database (needs a Neon/Vercel database, which needs the owner's approval to create). The existing throwaway Vercel project `mayocms` will now show the "not ready" page until it gets the three variables.
 
+## 2026-12-20 — Vercel: set up on your own computer first; "allow search engines" now works
+- Owner's idea, adopted: run the one-time `/setup` on your own computer against the hosted Postgres or MySQL database, then deploy to Vercel with the same `DATABASE_URL`; the site is already installed (the marker comes back from the database). So `MAYO_SETUP_TOKEN` is no longer required on Vercel (without it a random code nobody knows keeps `/setup` shut); `DATABASE_URL` is, and the page says SQLite cannot work there. `vercel.mdx` rewritten around this order.
+- The Settings checkbox "Allow search engines to index this site" (`blog_public`) was saved but never used. Now off means `robots.txt` is `Disallow: /` (no sitemap) and public pages answer `X-Robots-Tag: noindex, nofollow` (`services/content/search-visibility.ts`, 5 s cache reset on save). Test in `theme-zero-js-og.test.ts`.
+
