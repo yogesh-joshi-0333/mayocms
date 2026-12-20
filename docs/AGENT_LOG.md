@@ -57,9 +57,9 @@ A full review ran on 2026-12-14: three security audits, a weak-spots review ([do
 20. ~~Follow-ups from the fixes~~ **(menu part done 2026-12-20; the JS MIME idea stays open):** Admin → Forms is still listed for authors (they now get 403 on save; nav filters by permission only); blocking JavaScript MIME types when serving theme assets as a second line of defence would need a per-theme "installed by" record.
 
 **G. Quick wins from the weak-spots review** (details: [weak-spots §(c)](reviews/2026-12-14-weak-spots.md))
-1. **Fix the 3 always-failing tests:** `tests/integration/server-scaffold.test.ts` never sets `MAYO_SITE_DIR`, so on any machine with an installed `<repo>/site` it runs against the real site. Set `process.env.MAYO_SITE_DIR ??= mkdtempSync(...)` in `tests/setup/server-database.ts` (protects `<repo>/site` too). Every PR so far reports these 3 as "known failures".
-2. **Compression:** small built-in `node:zlib` (brotli/gzip) middleware for HTML, JSON, JS, CSS (owner decision: no `compression` package).
-3. **Browser caching:** `immutable, maxAge: '1y'` for content-hashed `/_astro` and `/admin-assets/assets` (`app.ts`).
+1. ~~**Fix the 3 always-failing tests:**~~ **Done 2026-12-20** `tests/integration/server-scaffold.test.ts` never sets `MAYO_SITE_DIR`, so on any machine with an installed `<repo>/site` it runs against the real site. Set `process.env.MAYO_SITE_DIR ??= mkdtempSync(...)` in `tests/setup/server-database.ts` (protects `<repo>/site` too). Every PR so far reports these 3 as "known failures".
+2. ~~**Compression:**~~ **Done 2026-12-20** small built-in `node:zlib` (brotli/gzip) middleware for HTML, JSON, JS, CSS (owner decision: no `compression` package).
+3. ~~**Browser caching:**~~ **Done 2026-12-20** `immutable, maxAge: '1y'` for content-hashed `/_astro` and `/admin-assets/assets` (`app.ts`).
 4. **Site URL in setup:** a field (default `window.location.origin`) written to `.env`; today OG/JSON-LD say `localhost:4321`, sitemap/RSS `localhost:4444`.
 5. **SEO:** `og:url`/JSON-LD from `SITE_URL`, add `<link rel="canonical">`.
 6. **Forgot password without email:** say "this site can't send email yet" instead of silently sending nothing; dashboard warning.
@@ -1941,3 +1941,8 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 ## 2026-12-20 — The admin menu hides editor-only screens from lower roles (on `release/core-fixes-2026-12-20`)
 - Security follow-up F20 (first part). Forms and Comments need an editor-level role on the server (`requireEditorLevel`), but the menu showed them to authors, who then got 403s. The menu items carry `editorLevel` and `isNavItemVisible` applies the same rule as the server. Test: `tests/unit/admin-nav.test.ts` (failed before: Forms and Comments were visible to an author).
 - Open from F20: refusing JavaScript MIME types when serving theme assets as a second line of defence (needs a per-theme "installed by" record).
+
+## 2026-12-20 — Compression and long caching for hashed files (on `release/core-fixes-2026-12-20`)
+- Weak-spots quick wins G2 and G3 (owner decision: no new package). `middleware/compression.ts` compresses text answers (HTML, JSON, CSS, JavaScript, SVG, XML) with brotli or gzip from `node:zlib` when the browser accepts it (`q=0` honoured), including streamed answers and handlers that give their headers to `writeHead` (Astro's page handler). It leaves alone: images and other compressed types, an answer that already has a `Content-Encoding`, `Cache-Control: no-transform`, range requests, HEAD, 204/304 and answers under 1 KB; it adds `Vary: Accept-Encoding`. The compressor's `drain` is passed on to the response so a file piped into it does not stall (found by the integration test timing out; the unit test now pipes 40 000 chunks and fails without that line).
+- Files named after their content (`/admin-assets/assets/*-<hash>.js`, `/_astro/*.<hash>.css`) get `Cache-Control: public, max-age=31536000, immutable`; `index.html` keeps the normal rule.
+- Tests: `tests/unit/compression.test.ts` (5) and `tests/integration/static-caching.test.ts` (3, on the built app).

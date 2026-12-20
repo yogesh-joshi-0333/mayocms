@@ -17,6 +17,7 @@ import { servePluginAsset } from './services/plugins/plugin-assets.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { compressionMiddleware } from './middleware/compression.js';
 import { parseTrustProxy } from './middleware/rate-limit.js';
 import express, { type Express, type Request, type Response, type NextFunction } from 'express';
 import helmet from 'helmet';
@@ -68,6 +69,12 @@ export function buildPublicCacheKey(path: string, query: Record<string, unknown>
     .sort()
     .map((k) => `${encodeURIComponent(k)}=${encodeURIComponent(String(query[k]))}`);
   return parts.length ? `${path}?${parts.join('&')}` : path;
+}
+
+/** Files whose name carries a hash of their content (`/assets/x-3fa9c1d2.js`, `/_astro/y.v7wz_no.css`) never change. */
+const HASHED_ASSET = /[\\/](?:assets|_astro)[\\/][^\\/]*[-.][A-Za-z0-9_-]{8,}\.[A-Za-z0-9]+$/;
+function immutableWhenHashed(res: Response, filePath: string): void {
+  if (HASHED_ASSET.test(filePath)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
 }
 
 export async function createApp(config: AppConfig): Promise<Express> {
@@ -129,6 +136,9 @@ export async function createApp(config: AppConfig): Promise<Express> {
 
   // Parse cookies (session tokens)
   app.use(cookieParser());
+
+  // Brotli/gzip for text answers (HTML, JSON, CSS, JavaScript); built in, no extra package.
+  app.use(compressionMiddleware());
 
   // CSRF Origin/Referer guard for cookie-authenticated state-changing API requests
   // Also guards developer routes from routes.ts (see site-app.ts).
@@ -266,7 +276,8 @@ export async function createApp(config: AppConfig): Promise<Express> {
   // Serve built Admin / Setup React SPA static assets
   const adminDistDir = join(PACKAGE_DIR, 'dist', 'admin');
   if (existsSync(adminDistDir)) {
-    app.use('/admin-assets', express.static(adminDistDir, { maxAge: '1d' }));
+    // Vite names the files under /assets after their content, so those never change and can be cached for a year.
+    app.use('/admin-assets', express.static(adminDistDir, { maxAge: '1d', setHeaders: immutableWhenHashed }));
   }
 
   // ---------------------------------------------------------------------------
@@ -486,7 +497,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
 
     if (existsSync(astroEntryPath)) {
       if (existsSync(astroClientDir)) {
-        app.use(express.static(astroClientDir));
+        app.use(express.static(astroClientDir, { setHeaders: immutableWhenHashed }));
       }
       const { handler: ssrHandler } = (await import(pathToFileURL(astroEntryPath).href)) as {
         handler: (req: Request, res: Response, next: NextFunction) => void;
