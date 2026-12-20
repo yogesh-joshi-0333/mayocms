@@ -138,7 +138,10 @@ export async function createApp(config: AppConfig): Promise<Express> {
       return;
     }
     const cookies = req.cookies as Record<string, string | undefined> | undefined;
-    if (!cookies?.[getSessionCookieName()] || req.headers.authorization?.startsWith('Basic ')) {
+    // Sign-in, registration and password-reset endpoints are checked without a session too: otherwise another site
+    // could submit a form that signs the visitor in to an account of its own choosing ("login CSRF").
+    const accountEndpoint = /^\/api\/v1\/auth\//.test(req.originalUrl.split('?')[0] ?? '');
+    if ((!cookies?.[getSessionCookieName()] && !accountEndpoint) || req.headers.authorization?.startsWith('Basic ')) {
       next();
       return;
     }
