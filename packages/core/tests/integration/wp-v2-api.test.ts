@@ -458,4 +458,28 @@ describe('TASK 7: WordPress-Compatible REST API (/wp-json/wp/v2)', () => {
     const p4 = await createPost('Seq Post 4');
     expect(p4.id).toBe(p3.id + 1);
   });
+  it('the anonymous users list shows a public author name, never the login username', async () => {
+    const json = { 'Content-Type': 'application/json' };
+    expect(
+      (await fetch(`${baseUrl}/api/v1/users`, {
+        method: 'POST',
+        headers: { ...json, Cookie: adminCookie },
+        body: JSON.stringify({ username: 'zz-login-handle', email: 'pen@example.com', displayName: 'Public Pen Name', password: 'Password123!', roleId: 'editor' }),
+      })).status
+    ).toBe(201);
+    const login = await fetch(`${baseUrl}/api/v1/auth/login`, { method: 'POST', headers: json, body: JSON.stringify({ email: 'pen@example.com', password: 'Password123!' }) });
+    const penCookie = extractCookie(login.headers.get('set-cookie'));
+    expect(
+      (await fetch(`${baseUrl}/api/v1/content/post`, { method: 'POST', headers: { ...json, Cookie: penCookie }, body: JSON.stringify({ title: 'By the pen name', status: 'published', contentBlocks: [] }) })).status
+    ).toBe(201);
+
+    const list = (await (await fetch(`${baseUrl}/wp-json/wp/v2/users`)).json()) as Array<{ id: number; name: string; slug: string }>;
+    const pen = list.find((u) => u.name === 'Public Pen Name');
+    expect(pen?.slug).toBe('public-pen-name');
+    expect(JSON.stringify(list)).not.toContain('zz-login-handle');
+    // Managers still get the login name, for tools that sync users.
+    const managed = (await (await fetch(`${baseUrl}/wp-json/wp/v2/users`, { headers: { Cookie: adminCookie } })).json()) as Array<{ slug: string }>;
+    expect(managed.map((u) => u.slug)).toContain('zz-login-handle');
+  });
+
 });

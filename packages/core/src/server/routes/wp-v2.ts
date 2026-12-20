@@ -36,6 +36,18 @@ import { createRateLimiter } from '../middleware/rate-limit.js';
 import { canAccessModel, getModel, getRecord, listRecords, publishedOnlyFor, WP_RESERVED_SLUGS, type ModelDefinition, type ModelRecord } from '../services/schema/model-service.js';
 import { SchemaError } from '../services/schema/schema-service.js';
 
+/** A URL-safe name for an author made from the display name only. */
+export function publicAuthorSlug(displayName: string): string {
+  const slug = displayName
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+  return slug || 'author';
+}
+
 function getDbPath(): string {
   const baseDir = getSiteDir();
   return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
@@ -325,11 +337,11 @@ export function wpJsonRouter(): Router {
 
     const publishedAuthorRows = await execAll(
       db
-        .select({ authorId: posts.authorId })
+        .selectDistinct({ authorId: posts.authorId })
         .from(posts)
         .where(eq(posts.status, 'published'))
     );
-    const authorIds = [...new Set(publishedAuthorRows.map((r) => r.authorId))];
+    const authorIds = publishedAuthorRows.map((r) => r.authorId);
     if (authorIds.length === 0) {
       res.status(200).json([]);
       return;
@@ -339,17 +351,19 @@ export function wpJsonRouter(): Router {
       db
         .select({
           wpId: users.wpId,
-          username: users.username,
           displayName: users.displayName,
         })
         .from(users)
         .where(inArray(users.id, authorIds))
     );
+    // The public slug comes from the display name, never from the login name (which would hand out half of
+    // each author's credentials). A repeated name gets the author's id added, so slugs stay unique.
+    const base = rows.map((u) => publicAuthorSlug(u.displayName));
     res.status(200).json(
-      rows.map((u) => ({
+      rows.map((u, i) => ({
         id: u.wpId ?? 0,
         name: u.displayName,
-        slug: u.username,
+        slug: base.indexOf(base[i]!) === i && base.lastIndexOf(base[i]!) === i ? base[i] : `${base[i]}-${u.wpId ?? i}`,
       }))
     );
   });
