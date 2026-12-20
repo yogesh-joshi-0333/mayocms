@@ -14,6 +14,8 @@ import { MCP_PROMPTS, MCP_RESOURCES, MCP_TOOLS } from '../services/ai/mcp-catalo
 import { buildSiteContext, systemPromptText } from '../services/ai/site-context.js';
 import { quoteUntrusted, toolResultText, UNTRUSTED_NOTICE } from '../services/ai/untrusted.js';
 import { effectiveMode, getAiPolicy, invokeTool } from '../services/ai/ai-gateway.js';
+import { SchemaError } from '../services/schema/schema-service.js';
+import { createLogger } from '../logger.js';
 import { canViewWholeSiteUser, getTool, ToolError, userHas, type ToolContext, type ToolVia } from '../services/ai/tool-registry.js';
 
 function getDbPath(): string {
@@ -36,6 +38,18 @@ export function canViewWholeSite(req: Request): boolean {
 export function toolContext(req: Request, via: ToolVia): ToolContext {
   const conn = getDatabase(getDbPath());
   return { conn, db: conn.db, user: req.userSession!.user, siteDir: getSiteDir(), ai: via === 'mcp' || Boolean(req.userSession!.aiClient), via };
+}
+
+const logger = createLogger();
+
+/**
+ * What a client may read about a failed tool. Errors written for people (ToolError, SchemaError) say what is wrong;
+ * anything else is unexpected and may contain SQL names or file paths, so it is logged and not sent.
+ */
+function clientMessage(err: unknown): string {
+  if (err instanceof ToolError || err instanceof SchemaError) return err.message;
+  logger.error({ err }, 'MCP tool failed unexpectedly');
+  return 'Tool execution failed';
 }
 
 export function mcpRouter(): Router {
@@ -173,7 +187,7 @@ export function mcpRouter(): Router {
           result: {
             isError: true,
             content: [
-              { type: 'text', text: err instanceof Error ? err.message : 'Tool execution failed' },
+              { type: 'text', text: clientMessage(err) },
             ],
           },
         });

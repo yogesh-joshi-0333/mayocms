@@ -41,7 +41,7 @@ A full review ran on 2026-12-14: three security audits, a weak-spots review ([do
 8. **Comments on drafts/private/members-only posts** (`routes/comments.ts`): the post is looked up by id only and `parentId` is not checked. Fix: only `status = 'published'` and (`public` or signed in); `parentId` must be an approved comment on the same post.
 9. **Admin comment list has no paging** (`GET /api/v1/comments` loads everything). Fix: `page`/`perPage` like `/api/v1/users`.
 10. **Search returns unescaped HTML** (`services/content/search-service.ts`, `snippet(... '<mark>' ...)` over raw `content_text`). Fix: snippet with private markers (`\u0001`/`\u0002`), `escapeHtml`, then replace the markers with `<mark>`; document the field.
-11. **MCP errors leak internal messages** (`routes/mcp.ts`): non-`ToolError` errors return `err.message` (SQL identifiers, absolute paths). Fix: return the message only for `ToolError`/`SchemaError`; log the rest and reply "Tool execution failed".
+11. ~~**MCP errors leak internal messages**~~ **Done 2026-12-20** (`routes/mcp.ts`): non-`ToolError` errors return `err.message` (SQL identifiers, absolute paths). Fix: return the message only for `ToolError`/`SchemaError`; log the rest and reply "Tool execution failed".
 12. **Original uploads keep EXIF/GPS** (`services/media/media-service.ts`, `<id>-original.<ext>` is public). Fix: re-encode the original with sharp (drops metadata), or keep the raw original private.
 13. **Razorpay duplicate check uses the unsigned `x-razorpay-event-id` header** (`routes/payments.ts`, `services/payments/payment-service.ts`). Fix: de-duplicate on a value inside the signed body (payment id + event) and refuse events older than a set window.
 14. **Admin-defined field `pattern` regex runs on public input** (`services/schema/model-service.ts`, `new RegExp(f.pattern)`; `model-ddl.ts` only limits length) → ReDoS. Fix: refuse nested quantifiers when saving (simple safe-regex check), and limit the input length checked.
@@ -1858,3 +1858,7 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 ## 2026-12-20 — Faster start-up: the Astro build toolchain loads only when a theme is built (branch `perf/lazy-astro-build`)
 - `astro-theme-builder.ts` imported `astro` and `@astrojs/node` at the top, so every start loaded Vite and its native bundler even though only building a source theme needs them. They are now imported inside the function that builds. Found while testing Mayo as a serverless function (the bundler's native part is not shipped there); it also trims every normal start.
 - Test: `tests/unit/startup-imports.test.ts` fails if server code statically imports `astro`, `@astrojs/node` or `vite` (failed before this change). Theme build, CLI and activation tests still pass.
+
+## 2026-12-20 — MCP tool errors no longer leak internals (branch `fix/mcp-error-messages`)
+- Security follow-up F11. A tool that failed unexpectedly returned its raw `err.message` (SQL names, file paths) to the MCP client. Only `ToolError` and `SchemaError` messages (written for people) are returned now; anything else is logged and answered with "Tool execution failed".
+- Test: `tests/integration/mcp-errors.test.ts` (unexpected failure hidden: failed before; the two people-facing errors keep their text). MCP permission and analysis tests still pass.
