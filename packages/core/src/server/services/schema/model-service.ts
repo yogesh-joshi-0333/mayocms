@@ -8,6 +8,7 @@
  * migration is needed. All raw SQL takes identifiers from validated names only and values as parameters.
  */
 
+import { MAX_PATTERN_INPUT } from './safe-pattern.js';
 import { pluginEngine } from '../plugins/plugin-engine.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Pool as MysqlPool, PoolConnection as MysqlConnection } from 'mysql2/promise';
@@ -541,7 +542,11 @@ function fieldSchema(f: ModelField): z.ZodType {
     let out = s;
     if (f.min !== undefined) out = out.min(f.min);
     if (f.max !== undefined) out = out.max(f.max);
-    if (f.pattern !== undefined) out = out.regex(new RegExp(f.pattern), `Must match ${f.pattern}`);
+    if (f.pattern !== undefined) {
+      // One check, so an over-long value is refused before the expression ever runs on it.
+      const re = new RegExp(f.pattern);
+      out = out.refine((v) => v.length <= MAX_PATTERN_INPUT && re.test(v), `Must match ${f.pattern}`);
+    }
     return out;
   };
   const range = (n: number, ctx: z.RefinementCtx) => {

@@ -68,6 +68,21 @@ describe('F12 model DDL', () => {
     expect(ModelInputSchema.safeParse({ slug: 'm', label: 'M', fields: [{ name: 'a', label: 'A', type: 'text' }, { name: 'a', label: 'B', type: 'text' }] }).success).toBe(false);
   });
 
+  it('refuses field patterns that can hang the server on public input (F14)', () => {
+    const parse = (pattern: string) =>
+      ModelInputSchema.safeParse({ slug: 'm', label: 'M', fields: [{ name: 'f', label: 'F', type: 'text', pattern }] }).success;
+    // Nested or overlapping repetition: the classic catastrophic-backtracking shapes.
+    for (const bad of ['^(a+)+$', '(a*)*', '^(a|aa)+$', '(.*)*x', '^(\\w+\\s?)*$', '(x+x+)+y', '([a-z]+)*$', '(a|a)*', '^(.+)+$']) {
+      expect(parse(bad), bad).toBe(false);
+    }
+    // Back-references and look-around are the other ways to make matching expensive.
+    for (const bad of ['(a)\\1', '^(?=.*x).*$', '(?<=a)b', '(?!a)b', '(?<n>a)\\k<n>']) expect(parse(bad), bad).toBe(false);
+    // Ordinary patterns people write stay fine.
+    for (const good of ['^[A-Z]{3}-\\d+$', '^[a-z0-9-]+$', '^(https?://)?[\\w.-]+$', '^(\\+?\\d{1,3})?[\\d ]{6,14}$', '^(ab)+$', '^[A-Z](?:[a-z]+)$', '^\\d{4}-\\d{2}-\\d{2}$']) {
+      expect(parse(good), good).toBe(true);
+    }
+  });
+
   it('generates create and drop DDL for SQLite and PostgreSQL', () => {
     const sqlite = planModelChange(null, product, 'sqlite').statements;
     expect(sqlite[0]).toBe(
