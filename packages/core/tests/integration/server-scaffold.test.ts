@@ -1,13 +1,24 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createServer, type Server } from 'node:http';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import pino from 'pino';
 import { createApp } from '../../src/server/app.js';
+import { closeDatabase } from '../../src/server/db/client.js';
 
 describe('TASK-101: Unified Express + Astro Server Scaffold', () => {
   let server: Server;
   let baseUrl: string;
+  // An empty site folder of its own: these tests are about a site that is NOT installed yet, so they must never run
+  // against a real installed site on the machine (the repo's site/ folder).
+  let site: string;
+  const prev = { site: process.env.MAYO_SITE_DIR, db: process.env.DATABASE_PATH };
 
   beforeAll(async () => {
+    site = mkdtempSync(join(tmpdir(), 'mayo-scaffold-'));
+    process.env.MAYO_SITE_DIR = site;
+    process.env.DATABASE_PATH = join(site, 'data', 'mayo.db');
     const logger = pino({ level: 'silent' });
     const app = await createApp({ logger });
     server = createServer(app);
@@ -25,6 +36,12 @@ describe('TASK-101: Unified Express + Astro Server Scaffold', () => {
     await new Promise<void>((resolve, reject) => {
       server.close((err) => (err ? reject(err) : resolve()));
     });
+    closeDatabase();
+    for (const [key, value] of [['MAYO_SITE_DIR', prev.site], ['DATABASE_PATH', prev.db]] as const) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    rmSync(site, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
 
   it('redirects root requests to /setup when installed.lock is absent', async () => {

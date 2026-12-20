@@ -1858,3 +1858,7 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 ## 2026-12-20 — Faster start-up: the Astro build toolchain loads only when a theme is built (branch `perf/lazy-astro-build`)
 - `astro-theme-builder.ts` imported `astro` and `@astrojs/node` at the top, so every start loaded Vite and its native bundler even though only building a source theme needs them. They are now imported inside the function that builds. Found while testing Mayo as a serverless function (the bundler's native part is not shipped there); it also trims every normal start.
 - Test: `tests/unit/startup-imports.test.ts` fails if server code statically imports `astro`, `@astrojs/node` or `vite` (failed before this change). Theme build, CLI and activation tests still pass.
+
+## 2026-12-20 — Scaffold tests no longer depend on the machine's site (branch `fix/scaffold-test-isolation`)
+- `tests/integration/server-scaffold.test.ts` built the app without setting `MAYO_SITE_DIR`, so on any machine with an installed repo `site/` it ran against that real site and its "not installed yet" checks could not pass. It now uses its own empty temp site folder and restores the environment.
+- Verified: with `MAYO_SITE_DIR` pointing at an installed folder the old test did not pass (all three skipped) and the new one passes.
