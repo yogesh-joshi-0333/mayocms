@@ -1,0 +1,27 @@
+# One-click deploy on Render (https://render.com): a Node web service that uses a hosted Postgres or MySQL database.
+# Do the one-time setup on your own computer against that database first, then deploy with the same DATABASE_URL
+# (see docs: Deploy on Render). The free plan's disk is wiped on every restart, so the database is the only
+# place data lives; uploads need S3-compatible storage (STORAGE_PROVIDER=s3).
+services:
+  - type: web
+    name: mayo
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/v1/setup/health
+    envVars:
+      - key: NODE_VERSION
+        value: "26"
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false # paste the connection string of your Postgres or MySQL database
+      - key: MAYO_EXPERIMENTAL_POSTGRES
+        value: "1"
+      - key: MAYO_EXPERIMENTAL_MYSQL
+        value: "1"
+      - key: MAYO_SETUP_TOKEN
+        generateValue: true # shown in the Render dashboard; the setup page asks for it
+      - key: SITE_URL
+        sync: false # your site's address, e.g. https://mayo.onrender.com

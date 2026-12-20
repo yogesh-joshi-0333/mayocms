@@ -118,7 +118,7 @@ Priority: **P0** = before public v0.1 · **P1** = v0.x · **P2** = v1.0 · **P3*
 | M2 | Package signing + verified publishers (B12) | P2 | ✅ (signing and trusted publisher keys done; publisher verification on the website is part of M3) |
 | M3 | Marketplace website on mayo.devyogesh.com (listings, checkout, licences) | P2 | ❌ |
 | M4 | First-party premium themes (fastest revenue) | P1 | ✅ (`premium-themes/` Studio, Journal, Launch; `npm run themes:pack`; `premium-themes.e2e.ts`; listing on the marketplace website is part of M3) |
-| M5 | Docker image + 1-click deploy (Railway/Render/Fly/DigitalOcean) | P0 | ⏭️ skipped by owner (2026-11-30) |
+| M5 | Docker image + 1-click deploy (Railway/Render/Fly/DigitalOcean) | P0 | 🟡 skipped 2026-11-30, reopened by the owner 2026-12-20: Vercel (`vercel.json`, `api/`) and Render (`render.yaml`) are done with a hosted Postgres/MySQL database (docs `deploy/vercel`, `deploy/render`); Docker, Railway, Fly and DigitalOcean are open |
 | M6 | Demo site + screenshots + comparison table (vs WordPress, EmDash, Payload, Strapi, Ghost) | P0 | 🟡 (2026-12-12: screenshots and a comparison with a classic PHP CMS on the new website; no demo site, no comparison with EmDash/Payload/Strapi/Ghost) |
 | M7 | Docs site at mayo.devyogesh.com/docs (install, admin, themes, plugins, API, deploy) | P0 | 🟡 (2026-12-12: docs complete in `docs/site`; new pages go live after the next upload) |
 | M8 | Opt-in anonymous install telemetry | P2 | ✅ (off by default; setup wizard checkbox + Settings → Privacy with exact JSON preview; settings keys `telemetry_*` (private); weekly from the lease holder in the job worker's hourly chores; `MAYO_TELEMETRY=off`, `MAYO_TELEMETRY_URL`; test `telemetry.test.ts`. Receiving endpoint not built yet) |

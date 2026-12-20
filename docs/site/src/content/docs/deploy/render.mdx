@@ -1,0 +1,31 @@
+---
+title: Deploy on Render
+description: Run Mayo on Render's free Node.js hosting with a hosted database.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+[Render](https://render.com) runs Node.js programs, so Mayo runs there as it is, as one web service. Its free plan keeps no files between restarts, so Mayo needs a **Postgres or MySQL** database that lives somewhere else (SQLite will not work). The setup is the same as on [Vercel](/docs/deploy/vercel/).
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/yogesh-joshi-0333/mayocms)
+
+<Steps>
+
+1. **Get a database** (any hosted Postgres or MySQL) and copy its connection string.
+
+2. **Set up the site on your computer against it.** Clone Mayo as in [Install Mayo](/docs/install/), add the connection string to the site's `.env` (see [Databases](/docs/develop/databases/)) and finish the `/setup` wizard.
+
+3. **Deploy.** Use the button above. Render reads `render.yaml` from the repository and asks for `DATABASE_URL` and `SITE_URL`.
+
+4. **Open your site.** It is already installed (Mayo sees the admin account in the database). Sign in at `/admin`.
+
+</Steps>
+
+If you skip step 2, open `/setup` on the deployed site and enter the setup code that Render generated: *Dashboard → your service → Environment → `MAYO_SETUP_TOKEN`*.
+
+## What to know
+
+- **Free services sleep** after a quiet period and take a moment to wake up on the next visit.
+- **Uploads** written to the disk are lost on restart. Set `STORAGE_PROVIDER=s3` and the `S3_*` settings (for example Cloudflare R2) before uploading media.
+- **Uploaded themes and plugins** are also written to the disk. Put themes in the repository, or use a paid plan with a persistent disk.
+- **Updates:** deploy a newer version of the repository. The in-admin one-click update needs a disk that lasts.
