@@ -62,7 +62,7 @@ A full review ran on 2026-12-14: three security audits, a weak-spots review ([do
 3. ~~**Browser caching:**~~ **Done 2026-12-20** `immutable, maxAge: '1y'` for content-hashed `/_astro` and `/admin-assets/assets` (`app.ts`).
 4. **Site URL in setup:** a field (default `window.location.origin`) written to `.env`; today OG/JSON-LD say `localhost:4321`, sitemap/RSS `localhost:4444`.
 5. **SEO:** `og:url`/JSON-LD from `SITE_URL`, add `<link rel="canonical">`.
-6. **Forgot password without email:** say "this site can't send email yet" instead of silently sending nothing; dashboard warning.
+6. ~~**Forgot password without email:**~~ **Done 2026-12-20** say "this site can't send email yet" instead of silently sending nothing; dashboard warning.
 7. **Plugin updates switch plugins off** even when permissions did not grow (`plugin-loader.ts`); keep `isActive` when new permissions ⊆ granted ones.
 8. **Start plugins in parallel after `listen`** (`activateInstalledPlugins`, `Promise.allSettled`).
 9. **API version:** one `apiMeta()` using `getMayoVersion()` instead of 334 copies of `version: '1.0.0'`.
@@ -1946,3 +1946,8 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - Weak-spots quick wins G2 and G3 (owner decision: no new package). `middleware/compression.ts` compresses text answers (HTML, JSON, CSS, JavaScript, SVG, XML) with brotli or gzip from `node:zlib` when the browser accepts it (`q=0` honoured), including streamed answers and handlers that give their headers to `writeHead` (Astro's page handler). It leaves alone: images and other compressed types, an answer that already has a `Content-Encoding`, `Cache-Control: no-transform`, range requests, HEAD, 204/304 and answers under 1 KB; it adds `Vary: Accept-Encoding`. The compressor's `drain` is passed on to the response so a file piped into it does not stall (found by the integration test timing out; the unit test now pipes 40 000 chunks and fails without that line).
 - Files named after their content (`/admin-assets/assets/*-<hash>.js`, `/_astro/*.<hash>.css`) get `Cache-Control: public, max-age=31536000, immutable`; `index.html` keeps the normal rule.
 - Tests: `tests/unit/compression.test.ts` (5) and `tests/integration/static-caching.test.ts` (3, on the built app).
+
+## 2026-12-20 — "Forgot password" says so when the site cannot send email (on `release/core-fixes-2026-12-20`)
+- Weak-spots quick win G6. With no mail setup the reset request used to answer "we sent a link" and send nothing. Now it says the site cannot send email yet and points to the administrator or `mayo user:reset-password <username>`; the words are the same for every account, so nothing about which accounts exist is revealed. `GET /api/v1/tools/dashboard-stats` returns `emailConfigured`, and the dashboard shows admins a notice (set `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`).
+- Tests: `password-reset.test.ts` (new case, failed before) and `wordpress-parity.test.ts` (`emailConfigured` false on the test site).
+- Not done from the quick wins: G7 (keep a plugin active across an update when its permissions did not grow: needs re-activation in both the upload route and the marketplace service), G8 (start plugins in parallel: no good way to test it here), G9/G10 (one `apiMeta()` and one `getDbPath()`: wide mechanical edits), G4/G5 (site URL in setup, canonical and `og:url`) which belong with the SEO work, and the small editor items in G11.

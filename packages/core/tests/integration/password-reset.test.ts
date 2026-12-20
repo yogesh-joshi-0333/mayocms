@@ -101,6 +101,24 @@ describe('C15: password reset by email', () => {
     expect(outbox.at(-1)?.text).toContain('/admin/reset-password?token=');
   });
 
+  it('says so when the site cannot send email, the same for every account (G6)', async () => {
+    setMailTransport(null); // no transport and no SMTP_HOST in the test environment
+    try {
+      const outboxBefore = outbox.length;
+      const known = (await (await post('/api/v1/auth/password-reset/request', { identifier: 'admin@example.com' })).json()) as { data: { message: string } };
+      const unknown = (await (await post('/api/v1/auth/password-reset/request', { identifier: 'nobody@example.com' })).json()) as { data: { message: string } };
+      expect(known.data.message).toMatch(/cannot send email/i);
+      expect(known.data.message).toMatch(/mayo user:reset-password/);
+      expect(unknown.data.message).toBe(known.data.message); // nothing about which accounts exist
+      expect(outbox.length).toBe(outboxBefore);
+    } finally {
+      setMailTransport(async (m) => {
+        outbox.push(m);
+        return { sent: true };
+      });
+    }
+  });
+
   it('answers as fast for a real account as for an unknown one (the mail is sent after the answer)', async () => {
     // A slow mail server must not show through: only real accounts send mail, so waiting for it would reveal them.
     setMailTransport(async (m) => {

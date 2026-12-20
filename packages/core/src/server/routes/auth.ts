@@ -7,6 +7,7 @@
 
 import { fireHook } from '../services/plugins/core-hooks.js';
 import { createLogger } from '../logger.js';
+import { isEmailConfigured } from '../services/email/mailer.js';
 import { randomUUID } from 'node:crypto';
 import { secureCookie } from '../config/secure-cookie.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
@@ -405,7 +406,12 @@ export function authRouter(): Router {
       }).catch((err) => authLogger.error({ err }, 'Password reset request failed'));
       res.status(200).json({
         success: true,
-        data: { message: 'If an account matches, we sent a password reset link. Check your email.' },
+        data: {
+          // The same words for every account. Without a mail setup nothing is sent, and saying so beats a silent wait.
+          message: isEmailConfigured()
+            ? 'If an account matches, we sent a password reset link. Check your email.'
+            : 'This site cannot send email yet, so no reset link was sent. Ask the site administrator to reset your password, or on the server run: mayo user:reset-password <username>',
+        },
         meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
       });
     } catch (err) {
