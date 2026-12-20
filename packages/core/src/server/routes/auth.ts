@@ -24,6 +24,8 @@ import {
   enableTotp,
   isTotpEnabled,
   issueLoginTicket,
+  isTotpLocked,
+  totpLockedError,
   redeemLoginTicket,
 } from '../services/auth/totp-service.js';
 import { getPublicSiteSettings } from '../services/content/public-content-service.js';
@@ -218,6 +220,7 @@ export function authRouter(): Router {
       // MAX_TOTP_TICKETS code tickets per window (5 guesses each), so a known password does not allow
       // unlimited guessing of the 6-digit code from many IPs.
       if (await isTotpEnabled(db, user.id)) {
+        if (await isTotpLocked(user.id)) throw totpLockedError();
         const { count } = await getSharedState().hit('totp-ticket', `user:${user.id}`, TOTP_TICKET_WINDOW_MS, Date.now());
         if (count > MAX_TOTP_TICKETS) {
           throw new AuthError('AUTH_RATE_LIMITED', 'Too many sign-in attempts for this account. Try again in 15 minutes.', 429);

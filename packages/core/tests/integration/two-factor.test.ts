@@ -8,7 +8,8 @@ import pino from 'pino';
 import { createApp } from '../../src/server/app.js';
 import { closeDatabase } from '../../src/server/db/client.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
-import { base32Decode, currentStep, hotp } from '../../src/server/services/auth/totp-service.js';
+import { MAX_FAILED_CODES, base32Decode, clearTotpFailures, currentStep, hotp, recordFailedTotpCode } from '../../src/server/services/auth/totp-service.js';
+import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
 import { runCli } from '../../src/server/cli.js';
 import { rawQuery } from '../helpers/dialect.js';
 
@@ -150,6 +151,17 @@ describe('C19: two-factor login (TOTP)', () => {
     expect(statuses).toContain(429);
     // Once refused, it stays refused (no fresh tickets).
     expect(statuses.slice(statuses.indexOf(429)).every((st) => st === 429)).toBe(true);
+  });
+  it('after too many wrong codes across tickets, two-factor sign-in is paused (F1)', async () => {
+    const me = await json(await fetch(`${baseUrl}/api/v1/auth/me`, { headers: { Cookie: cookie } }));
+    const userId = String((me.data as { user: { id: string } }).user.id);
+    resetLoginRateLimits();
+    for (let i = 0; i < MAX_FAILED_CODES; i++) await recordFailedTotpCode(userId);
+    const locked = await login();
+    expect(locked.status).toBe(429);
+    expect((await json(locked)).error?.code).toBe('MFA_LOCKED');
+    await clearTotpFailures(userId);
+    resetLoginRateLimits();
   });
 });
 
