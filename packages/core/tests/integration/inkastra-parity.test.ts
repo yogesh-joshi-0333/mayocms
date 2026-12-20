@@ -171,7 +171,7 @@ describe('Phase 9: Inkastra Full Parity Suite', () => {
     const createRes = await fetch(`${baseUrl}/api/v1/auth/app-passwords`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
-      body: JSON.stringify({ name: 'CI Integration' }),
+      body: JSON.stringify({ name: 'CI Integration', password: 'Password123!' }),
     });
     expect(createRes.status).toBe(201);
     const createJson = (await createRes.json()) as {

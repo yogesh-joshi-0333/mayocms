@@ -156,10 +156,43 @@ export async function disableTotp(db: MayoDB, userId: string): Promise<void> {
 const TICKET_TTL_MS = 5 * 60 * 1000;
 const MAX_TICKET_ATTEMPTS = 5;
 
+/**
+ * Wrong authenticator codes are counted per account across all tickets: a known password must not allow endless
+ * guessing of the 6-digit code by asking for new tickets. After this many wrong codes within the window, two-factor
+ * sign-in for the account is paused for an hour (the owner can still use the CLI to reset it).
+ */
+export const MAX_FAILED_CODES = 15;
+const FAILED_CODES_WINDOW_MS = 60 * 60_000;
+export const TOTP_LOCK_MS = 60 * 60_000;
+
+export async function recordFailedTotpCode(userId: string, nowMs: number = Date.now()): Promise<void> {
+  const { count } = await getSharedState().hit('totp-fail', userId, FAILED_CODES_WINDOW_MS, nowMs);
+  if (count >= MAX_FAILED_CODES) {
+    await getSharedState().put('totp-lock', userId, String(nowMs + TOTP_LOCK_MS), TOTP_LOCK_MS, nowMs);
+  }
+}
+
+/** True while the account is paused. Looking does not change anything (the value is put back as it was). */
+export async function isTotpLocked(userId: string, nowMs: number = Date.now()): Promise<boolean> {
+  const until = await getSharedState().take('totp-lock', userId, nowMs);
+  if (until === null) return false;
+  await getSharedState().put('totp-lock', userId, until, Math.max(1, Number(until) - nowMs), nowMs);
+  return true;
+}
+
+export async function clearTotpFailures(userId: string): Promise<void> {
+  await getSharedState().take('totp-fail', userId);
+  await getSharedState().take('totp-lock', userId);
+}
+
 interface Ticket {
   userId: string;
   expiresAt: number;
   attempts: number;
+}
+
+export function totpLockedError(): AuthError {
+  return new AuthError('MFA_LOCKED', 'Too many wrong codes for this account. Two-factor sign-in is paused for an hour.', 429);
 }
 
 export async function issueLoginTicket(userId: string, nowMs: number = Date.now()): Promise<string> {
@@ -189,10 +222,13 @@ export async function redeemLoginTicket(
     throw new AuthError('MFA_TICKET_INVALID', 'Your sign-in expired. Enter your password again.', 401);
   }
   const entry = JSON.parse(raw) as Ticket;
+  if (await isTotpLocked(entry.userId, nowMs)) throw totpLockedError();
   entry.attempts += 1;
   if (await verifyTotpForLogin(db, entry.userId, code, nowMs)) {
+    await clearTotpFailures(entry.userId);
     return entry.userId;
   }
+  await recordFailedTotpCode(entry.userId, nowMs);
   if (entry.attempts >= MAX_TICKET_ATTEMPTS) {
     throw new AuthError('MFA_TICKET_INVALID', 'Too many wrong codes. Enter your password again.', 401);
   }

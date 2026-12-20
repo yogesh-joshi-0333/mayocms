@@ -66,19 +66,30 @@ interface AdminLayoutProps {
   children: ReactNode;
 }
 
-interface NavItem {
+export interface NavItem {
   path: string;
   label: string;
   icon: typeof LayoutDashboard;
   requiredPermission?: string;
+  /** The server only lets editors and above use this screen, whatever permissions a role has. */
+  editorLevel?: boolean;
 }
 
-const SYSTEM_NAV_ITEMS: NavItem[] = [
+/** Same rule as `requireEditorLevel` on the server. */
+const EDITOR_LEVEL_ROLES = ['super-admin', 'admin', 'editor'];
+
+/** Whether the menu shows this item to someone with this role and these permissions. */
+export function isNavItemVisible(item: NavItem, user: { role: string; permissions: string[] }): boolean {
+  const allowed = !item.requiredPermission || user.role === 'super-admin' || user.permissions.includes(item.requiredPermission);
+  return allowed && (!item.editorLevel || EDITOR_LEVEL_ROLES.includes(user.role));
+}
+
+export const SYSTEM_NAV_ITEMS: NavItem[] = [
   { path: '/admin/taxonomies/category', label: 'Categories', icon: FolderTree, requiredPermission: 'posts:create' },
   { path: '/admin/taxonomies/post_tag', label: 'Tags', icon: Tag, requiredPermission: 'posts:create' },
   { path: '/admin/media', label: 'Media', icon: ImageIcon, requiredPermission: 'posts:read' },
-  { path: '/admin/comments', label: 'Comments', icon: MessageSquare, requiredPermission: 'posts:update' },
-  { path: '/admin/forms', label: 'Forms', icon: ClipboardList, requiredPermission: 'posts:read' },
+  { path: '/admin/comments', label: 'Comments', icon: MessageSquare, requiredPermission: 'posts:update', editorLevel: true },
+  { path: '/admin/forms', label: 'Forms', icon: ClipboardList, requiredPermission: 'posts:read', editorLevel: true },
   { path: '/admin/themes', label: 'Themes', icon: Paintbrush, requiredPermission: 'settings:manage' },
   { path: '/admin/theme-builder', label: 'Theme Builder', icon: LayoutTemplate, requiredPermission: 'settings:manage' },
   { path: '/admin/customise', label: 'Customise', icon: SlidersHorizontal, requiredPermission: 'settings:manage' },
@@ -171,9 +182,7 @@ export function AdminLayout({
   // Models a plugin menu already links to are listed there, not again under Data.
   const pluginLinked = new Set(pluginMenus.flatMap((m) => m.items.map((i) => i.path)));
   const dataModels = models.filter((m) => !pluginLinked.has(`/admin/data/${m.slug}`));
-  const visibleSystemNav = SYSTEM_NAV_ITEMS.filter((item) =>
-    hasPermission(item.requiredPermission)
-  );
+  const visibleSystemNav = SYSTEM_NAV_ITEMS.filter((item) => isNavItemVisible(item, user));
   const matchedPostType = postTypes.find((t) => `/admin/content/${t.slug}` === currentPath);
   const matchedModel = models.find((m) => `/admin/data/${m.slug}` === currentPath);
   const pageTitle = pageTitleOverride ?? (matchedPostType

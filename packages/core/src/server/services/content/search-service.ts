@@ -5,6 +5,7 @@
 
 import type Database from 'better-sqlite3';
 import type { DatabaseConnection } from '../../db/client.js';
+import { escapeHtml } from './tiptap-html.js';
 
 export interface FtsSearchHit {
   id: string;
@@ -147,6 +148,18 @@ function sanitizeFtsQuery(raw: string): string {
   return tokens.map((t) => `"${t}"*`).join(' ');
 }
 
+/**
+ * The search engine marks matches with these private characters. The snippet is then HTML-escaped and only they become
+ * `<mark>`, so text taken from a post can never reach a page as markup (a post that contains the characters itself can
+ * at most produce an extra <mark>, which has no attributes).
+ */
+const MARK_OPEN = '\u0001';
+const MARK_CLOSE = '\u0002';
+
+export function renderSnippet(raw: string): string {
+  return escapeHtml(raw).replaceAll(MARK_OPEN, '<mark>').replaceAll(MARK_CLOSE, '</mark>');
+}
+
 /** Matches ranked before visibility is checked; far more than a page of results. */
 const CANDIDATES = 200;
 
@@ -161,7 +174,7 @@ export function searchPublishedFts(
 
   const size = Math.min(Math.max(limit, 1), 50);
   const columns = `post_id as id, post_type as postTypeSlug, slug, title, excerpt,
-         snippet(posts_fts, 5, '<mark>', '</mark>', '...', 24) as snippet`;
+         snippet(posts_fts, 5, '${MARK_OPEN}', '${MARK_CLOSE}', '...', 24) as snippet`;
   const visible = `EXISTS (SELECT 1 FROM posts p WHERE p.id = posts_fts.post_id AND p.status = 'published' AND p.visibility = 'public')`;
 
   // Rank first, then check and print only the best candidates: on a large site a common word matches
@@ -173,10 +186,13 @@ export function searchPublishedFts(
        WHERE posts_fts MATCH ? AND ${visible} ORDER BY top.score LIMIT ?`
     )
     .all(ftsQuery, ftsQuery, size) as FtsSearchHit[];
-  if (best.length === size) return best;
+  if (best.length === size) return best.map(safeHit);
 
   // Few matches, or the best ones were hidden (an index entry that outlived its post): check them all.
   return sqlite
     .prepare(`SELECT ${columns}, bm25(posts_fts) as rank FROM posts_fts WHERE posts_fts MATCH ? AND ${visible} ORDER BY rank LIMIT ?`)
-    .all(ftsQuery, size) as FtsSearchHit[];
+    .all(ftsQuery, size)
+    .map((row) => safeHit(row as FtsSearchHit));
 }
+
+const safeHit = (hit: FtsSearchHit): FtsSearchHit => ({ ...hit, snippet: renderSnippet(hit.snippet ?? '') });

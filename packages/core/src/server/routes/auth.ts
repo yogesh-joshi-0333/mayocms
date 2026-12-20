@@ -6,6 +6,8 @@
  */
 
 import { fireHook } from '../services/plugins/core-hooks.js';
+import { createLogger } from '../logger.js';
+import { isEmailConfigured } from '../services/email/mailer.js';
 import { randomUUID } from 'node:crypto';
 import { secureCookie } from '../config/secure-cookie.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
@@ -23,6 +25,8 @@ import {
   enableTotp,
   isTotpEnabled,
   issueLoginTicket,
+  isTotpLocked,
+  totpLockedError,
   redeemLoginTicket,
 } from '../services/auth/totp-service.js';
 import { getPublicSiteSettings } from '../services/content/public-content-service.js';
@@ -62,12 +66,16 @@ import { getEnvConfig } from '../config/env.js';
 import { getSharedState, memorySharedState } from '../services/shared/shared-state.js';
 import { getSiteDir } from '../config/paths.js';
 
+const authLogger = createLogger();
+
 const LoginInputSchema = z.object({
   email: z.string().trim().min(1, 'Email or username is required').max(200),
   password: z.string().min(1, 'Password is required').max(200),
 });
 
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+/** Attempts allowed per address in a window, as a multiple of the per-account limit. */
+const IP_BUDGET_FACTOR = 4;
 /** Two-factor code tickets per account per window (each allows 5 code guesses). */
 const MAX_TOTP_TICKETS = 10;
 const TOTP_TICKET_WINDOW_MS = 15 * 60_000;
@@ -88,7 +96,9 @@ async function checkLoginRateLimit(ip: string, identifier?: string): Promise<boo
   if (maxAttempts <= 0) return true;
 
   const now = Date.now();
-  if (!(await consumeRateLimitKey(`ip:${ip}`, maxAttempts, now))) {
+  // One address gets a larger budget than one account (several people may share it), and signing in does not give
+  // it back: otherwise an attacker with one real account could sign in between batches of guesses at other accounts.
+  if (!(await consumeRateLimitKey(`ip:${ip}`, maxAttempts * IP_BUDGET_FACTOR, now))) {
     return false;
   }
   if (identifier) {
@@ -211,6 +221,7 @@ export function authRouter(): Router {
       // MAX_TOTP_TICKETS code tickets per window (5 guesses each), so a known password does not allow
       // unlimited guessing of the 6-digit code from many IPs.
       if (await isTotpEnabled(db, user.id)) {
+        if (await isTotpLocked(user.id)) throw totpLockedError();
         const { count } = await getSharedState().hit('totp-ticket', `user:${user.id}`, TOTP_TICKET_WINDOW_MS, Date.now());
         if (count > MAX_TOTP_TICKETS) {
           throw new AuthError('AUTH_RATE_LIMITED', 'Too many sign-in attempts for this account. Try again in 15 minutes.', 429);
@@ -223,8 +234,7 @@ export function authRouter(): Router {
         return;
       }
 
-      // Correct password and no second factor: reset the login rate limit counters.
-      await getSharedState().take('login', `ip:${clientIp}`);
+      // Correct password and no second factor: forget this account's failures. The address's own counter stays (F5).
       await getSharedState().take('login', `acct:${parsed.data.email.trim().toLowerCase()}`);
       await completeLogin(req, res, user, clientIp);
     } catch (err) {
@@ -286,6 +296,22 @@ export function authRouter(): Router {
     }
     next(err);
   };
+  /**
+   * Adding a way to sign in (an authenticator, an application password, a passkey) needs the current password again:
+   * a stolen or left-open session must not be enough to plant a lasting way back in. A wrong password answers 403
+   * (not 401, which would look like an expired session).
+   */
+  const confirmCurrentPassword = async (req: Request): Promise<void> => {
+    const parsed = z.object({ password: z.string().min(1).max(200) }).safeParse(req.body);
+    if (!parsed.success) throw new AuthError('PASSWORD_REQUIRED', 'Enter your current password to continue.', 403);
+    const { db } = getDatabase(getDbPath());
+    try {
+      await verifyCredentials(db, { identifier: req.userSession!.user.username, password: parsed.data.password });
+    } catch (err) {
+      if (err instanceof AuthError && err.httpStatus === 401) throw new AuthError('PASSWORD_INCORRECT', 'That password is not correct.', 403);
+      throw err;
+    }
+  };
   const ok = (res: Response, data: unknown) =>
     res.status(200).json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
 
@@ -306,7 +332,6 @@ export function authRouter(): Router {
       }
       // Fully signed in (password + code): now reset the login and code-ticket counters.
       const ip = req.ip ?? req.socket.remoteAddress ?? 'unknown';
-      await getSharedState().take('login', `ip:${ip}`);
       await getSharedState().take('login', `acct:${String(user.email).trim().toLowerCase()}`);
       await getSharedState().take('login', `acct:${String(user.username).trim().toLowerCase()}`);
       await getSharedState().take('totp-ticket', `user:${user.id}`);
@@ -321,8 +346,9 @@ export function authRouter(): Router {
     ok(res, { enabled: await isTotpEnabled(db, req.userSession!.user.id) });
   });
 
-  router.post('/totp/setup', requireAuth(), signedInOnly, async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/totp/setup', requireAuth(), signedInOnly, totpLimiter, async (req: Request, res: Response, next: NextFunction) => {
     try {
+      await confirmCurrentPassword(req);
       const { db } = getDatabase(getDbPath());
       const settings = await getPublicSiteSettings().catch(() => null);
       ok(res, await beginTotpSetup(db, req.userSession!.user, settings?.siteTitle || 'Mayo'));
@@ -373,13 +399,19 @@ export function authRouter(): Router {
     try {
       const { db } = getDatabase(getDbPath());
       const settings = await getPublicSiteSettings().catch(() => null);
-      await requestPasswordReset(db, parsed.data.identifier, {
+      // After the answer: only real accounts send mail, so waiting for it would show (by time) which accounts exist.
+      void requestPasswordReset(db, parsed.data.identifier, {
         siteUrl: getEnvConfig().SITE_URL,
         siteName: settings?.siteTitle || 'Mayo',
-      });
+      }).catch((err) => authLogger.error({ err }, 'Password reset request failed'));
       res.status(200).json({
         success: true,
-        data: { message: 'If an account matches, we sent a password reset link. Check your email.' },
+        data: {
+          // The same words for every account. Without a mail setup nothing is sent, and saying so beats a silent wait.
+          message: isEmailConfigured()
+            ? 'If an account matches, we sent a password reset link. Check your email.'
+            : 'This site cannot send email yet, so no reset link was sent. Ask the site administrator to reset your password, or on the server run: mayo user:reset-password <username>',
+        },
         meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
       });
     } catch (err) {
@@ -450,8 +482,14 @@ export function authRouter(): Router {
   /**
    * POST /api/v1/auth/app-passwords
    */
-  router.post('/app-passwords', requireAuth(), signedInOnly, async (req: Request, res: Response) => {
-    const schema = z.object({ name: z.string().trim().min(1).max(100) });
+  router.post('/app-passwords', requireAuth(), signedInOnly, totpLimiter, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      await confirmCurrentPassword(req);
+    } catch (err) {
+      fail(res, err, next);
+      return;
+    }
+    const schema = z.object({ name: z.string().trim().min(1).max(100), password: z.string().optional() });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({
@@ -501,7 +539,13 @@ export function authRouter(): Router {
     });
   });
 
-  router.post('/passkeys/register/options', requireAuth(), signedInOnly, async (req: Request, res: Response) => {
+  router.post('/passkeys/register/options', requireAuth(), signedInOnly, totpLimiter, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      await confirmCurrentPassword(req);
+    } catch (err) {
+      fail(res, err, next);
+      return;
+    }
     const u = req.userSession!.user;
     const challenge = await createPasskeyChallenge(u.id);
     res.status(200).json({

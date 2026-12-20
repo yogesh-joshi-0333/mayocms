@@ -159,8 +159,8 @@ describe('B3: WXR 1.2 XML export & round-trip import (C24)', () => {
       await make('rt-archived', { status: 'archived' }),
     ];
 
-    await send('POST', '/api/v1/comments', { postId: ids[0], authorName: 'Spammer', authorEmail: 'spam@example.com', content: 'Buy pills' }, false);
-    const allComments = (await (await send('GET', '/api/v1/comments')).json()) as {
+    await send('POST', '/api/v1/comments', { postId: ids[0], authorName: 'Spammer', authorEmail: 'spam@example.com', content: 'Buy pills' });
+    const allComments = (await (await send('GET', '/api/v1/comments?perPage=200')).json()) as {
       data: { items: Array<{ id: string; content: string }> };
     };
     const spamId = allComments.data.items.find((c) => c.content === 'Buy pills')!.id;

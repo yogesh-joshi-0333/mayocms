@@ -204,7 +204,7 @@ describe('Phase 10: Plugin/Theme Security Sandbox + EmDash Features (MCP, FTS5, 
     const apRes = await fetch(`${baseUrl}/api/v1/auth/app-passwords`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
-      body: JSON.stringify({ name: 'Claude MCP' }),
+      body: JSON.stringify({ name: 'Claude MCP', password: 'Password123!' }),
     });
     const apJson = (await apRes.json()) as { data: { token: string } };
     const basicAuth = `Basic ${Buffer.from(`admin:${apJson.data.token}`).toString('base64')}`;
@@ -272,7 +272,8 @@ describe('Phase 10: Plugin/Theme Security Sandbox + EmDash Features (MCP, FTS5, 
 
     const regOptRes = await fetch(`${baseUrl}/api/v1/auth/passkeys/register/options`, {
       method: 'POST',
-      headers: { Cookie: adminCookie },
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ password: 'Password123!' }),
     });
     const regOpt = (await regOptRes.json()) as { data: { challenge: string } };
 

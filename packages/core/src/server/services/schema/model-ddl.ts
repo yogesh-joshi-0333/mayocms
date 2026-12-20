@@ -5,6 +5,7 @@
  * list; record values are never written into DDL (only the constant 'draft'/'published' of the status column).
  */
 
+import { unsafePatternReason } from './safe-pattern.js';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { DatabaseDialect } from '../../db/client.js';
@@ -123,6 +124,8 @@ const FieldInputSchema = z
       if (!TEXT_LIKE.has(f.type)) issue(`Only text fields can have a pattern ("${f.name}").`);
       try {
         new RegExp(f.pattern);
+        const unsafe = unsafePatternReason(f.pattern);
+        if (unsafe) issue(`Pattern of "${f.name}" is refused because ${unsafe}. Simplify it: it runs on what visitors type and could make the site very slow.`);
       } catch {
         issue(`Pattern of "${f.name}" is not a valid regular expression.`);
       }

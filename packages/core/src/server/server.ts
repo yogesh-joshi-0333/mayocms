@@ -25,6 +25,7 @@ import { startSessionCleanup } from './services/auth/auth-service.js';
 import { isSystemInstalled } from './services/installer/health-check.js';
 import { ensureSetupToken } from './services/installer/setup-token.js';
 import { shutdownServer } from './shutdown.js';
+import { isOfficialMarketplace } from './services/marketplace/package-signing.js';
 import { confirmUpdateHealthy } from './services/system/updater/health.js';
 
 export async function startServer(): Promise<Server> {
@@ -41,6 +42,10 @@ export async function startServer(): Promise<Server> {
   const logger = createLogger();
   const siteDir = getSiteDir();
   logger.info(`   Site folder: ${siteDir}`);
+  // A catalogue that is not Mayo's needs its publisher's keys, or its packages are only checked by their hash.
+  if (!isOfficialMarketplace(env.MARKETPLACE_URL) && !env.MAYO_MARKETPLACE_KEYS) {
+    logger.warn('MARKETPLACE_URL is a custom catalogue and MAYO_MARKETPLACE_KEYS is empty: its packages are NOT signature-checked. Set the publisher key(s) to require signed packages.');
+  }
   // Older versions kept the dev site inside the framework package; don't lose track of it.
   if (siteDir !== PACKAGE_DIR && existsSync(join(PACKAGE_DIR, 'data', 'mayo.db')) && !existsSync(join(siteDir, 'data', 'mayo.db'))) {
     logger.warn(

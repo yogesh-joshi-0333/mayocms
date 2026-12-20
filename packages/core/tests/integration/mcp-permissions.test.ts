@@ -207,7 +207,7 @@ describe('MCP tools follow the same content rules as the admin API', () => {
     const created = (await (await fetch(`${baseUrl}/api/v1/auth/app-passwords`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: subCookie, Origin: baseUrl },
-      body: JSON.stringify({ name: 'agent' }),
+      body: JSON.stringify({ name: 'agent', password: 'Password123!' }),
     })).json()) as { data: { token: string } };
     const basic = `Basic ${Buffer.from(`sub1:${created.data.token}`).toString('base64')}`;
 

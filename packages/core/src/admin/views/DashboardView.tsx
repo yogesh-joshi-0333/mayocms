@@ -12,6 +12,7 @@ interface DashboardStats {
   users: number;
   media: number;
   forms: number;
+  emailConfigured?: boolean;
 }
 
 interface DashboardViewProps {
@@ -181,6 +182,15 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
           >
             <X className="w-4 h-4" />
           </button>
+        </div>
+      )}
+
+      {stats && stats.emailConfigured === false && (user.role === 'super-admin' || user.permissions.includes('settings:manage')) && (
+        <div role="note" className="rounded-3xl glass p-4 border border-amber-500/40 text-sm text-slate-100">
+          <span className="font-semibold">This site cannot send email yet.</span>{' '}
+          <span className="text-slate-400">
+            Password reset links, user invitations and form notifications are not sent. Set SMTP_HOST, SMTP_USER and SMTP_PASS in the site's .env file, then restart Mayo.
+          </span>
         </div>
       )}
 

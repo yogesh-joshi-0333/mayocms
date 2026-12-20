@@ -13,6 +13,7 @@ import { getSharedState } from '../shared/shared-state.js';
 import { effectiveMode, getAiPolicy, invokeTool, type ProposalResult } from './ai-gateway.js';
 import { loadAssistantRuntime, type AssistantSettings } from './assistant-config.js';
 import { buildSiteContext, systemPromptText } from './site-context.js';
+import { guardedAiFetch, providerErrorDetail } from './ai-http.js';
 import { canViewWholeSiteUser, getTool, listTools, toolInputSchema, ToolError, type AiTool, type ToolContext, type ToolVia } from './tool-registry.js';
 import { toolResultText, UNTRUSTED_NOTICE } from './untrusted.js';
 import './builtin-tools.js';
@@ -92,8 +93,8 @@ async function postJson(fetchImpl: FetchLike, url: string, headers: Record<strin
   const text = await res.text();
   if (!res.ok) {
     // Short, and never echo the key even if the provider does.
-    const detail = (apiKey ? text.split(apiKey).join('***') : text).replace(/\s+/g, ' ').slice(0, 300);
-    throw new ToolError('AI_PROVIDER_ERROR', `The AI provider answered ${res.status}: ${detail}`, 502);
+    const detail = providerErrorDetail(text, apiKey);
+    throw new ToolError('AI_PROVIDER_ERROR', `The AI provider answered ${res.status}${detail ? `: ${detail}` : ''}`, 502);
   }
   try {
     return JSON.parse(text) as Record<string, unknown>;
@@ -204,7 +205,7 @@ export async function runAssistant(
 
   const tools = listTools().filter((t) => mode !== 'read' || t.kind === 'read');
   const system = `${ASSISTANT_RULES}\n\n${systemPromptText(await buildSiteContext(conn, siteDir))}`;
-  const fetchImpl = opts.fetchImpl ?? fetchOverride ?? ((url, init) => fetch(url, init));
+  const fetchImpl = opts.fetchImpl ?? fetchOverride ?? guardedAiFetch();
   const convo = (s.provider === 'anthropic' ? anthropicConversation : openAiConversation)(fetchImpl, s, s.apiKey, system, history, tools);
   const ctx: ToolContext = { conn, db: conn.db, user, siteDir, ai: true, via: opts.via ?? 'assistant' };
 

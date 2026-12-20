@@ -155,6 +155,8 @@ describe('Phase 8: Full WordPress Parity Suite', () => {
     const statsBody = (await statsRes.json()) as { data: { posts: number; totalComments: number } };
     expect(statsBody.data.posts).toBeGreaterThanOrEqual(2);
     expect(statsBody.data.totalComments).toBe(1);
+    // The dashboard warns when the site cannot send email (this test site has no SMTP settings).
+    expect((statsBody.data as unknown as { emailConfigured: boolean }).emailConfigured).toBe(false);
 
     const exportRes = await fetch(`${baseUrl}/api/v1/tools/export`, {
       headers: { Cookie: adminCookie },

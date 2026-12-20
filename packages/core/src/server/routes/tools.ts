@@ -45,6 +45,7 @@ import {
 } from '../services/jobs/job-queue.js';
 import { getSiteDir } from '../config/paths.js';
 import { getEnvConfig } from '../config/env.js';
+import { isEmailConfigured } from '../services/email/mailer.js';
 import { getUpdateNotice, resetUpdateNoticeCache } from '../services/system/updater/notice.js';
 import { checkForRelease } from '../services/system/updater/service.js';
 import { UpdateError } from '../services/system/updater/manifest.js';
@@ -132,6 +133,7 @@ export function toolsRouter(): Router {
         media: mediaCount,
         forms: formCount,
         health: checkSystemHealth(getBaseDir()),
+        emailConfigured: isEmailConfigured(),
       },
       meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
     });

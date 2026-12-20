@@ -25,6 +25,8 @@ export interface PromptOptions {
   placeholder?: string;
   confirmText?: string;
   cancelText?: string;
+  /** Hide what is typed (a password) and tell the browser not to store it. */
+  secret?: boolean;
   /** Return an error message to keep the dialog open, or null when the value is fine. */
   validate?: (value: string) => string | null;
 }
@@ -208,6 +210,8 @@ function DialogView({ req, onDone }: { req: Request; onDone: () => void }) {
                 <input
                   id="mayo-dialog-input"
                   ref={inputRef}
+                  type={req.opts.secret ? 'password' : 'text'}
+                  autoComplete={req.opts.secret ? 'current-password' : undefined}
                   value={value}
                   placeholder={req.opts.placeholder}
                   onChange={(e) => {

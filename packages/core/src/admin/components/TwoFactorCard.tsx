@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Loader2, ShieldCheck, Smartphone } from 'lucide-react';
+import { promptDialog } from './Dialog';
 
 type Mode = 'loading' | 'off' | 'setup' | 'on';
 
@@ -39,7 +40,9 @@ export function TwoFactorCard() {
 
   const start = async () => {
     try {
-      const data = await call('/api/v1/auth/totp/setup', {});
+      const password = await promptDialog({ title: 'Confirm your password', message: 'Turning on two-factor sign-in needs your current password.', label: 'Current password', secret: true, confirmText: 'Continue' });
+      if (!password) return;
+      const data = await call('/api/v1/auth/totp/setup', { password });
       setSecret(data.secret ?? '');
       setOtpauthUrl(data.otpauthUrl ?? '');
       setMode('setup');
