@@ -376,7 +376,7 @@ describe(`F13 no-code routes (${serverEngine ?? 'sqlite'})`, () => {
     expect((await route({ method: 'PUT', path: '/manage/products/:id', action: 'update', model: 'product' })).status).toBe(400);
     expect((await route({ method: 'GET', path: '/manage/products/:id', action: 'update', model: 'product', rules: { login: true } })).status).toBe(400);
     expect((await route({ method: 'DELETE', path: '/manage/products', action: 'delete', model: 'product', rules: { login: true } })).status).toBe(400);
-    const upd = await route({ method: 'PATCH', path: '/manage/products/:id', action: 'update', model: 'product', fields: ['name'], rules: { login: true } });
+    const upd = await route({ method: 'PATCH', path: '/manage/products/:id', action: 'update', model: 'product', fields: ['name'], rules: { roles: ['subscriber'] } });
     expect(upd.status, JSON.stringify(upd.json)).toBe(201);
     const del = await route({ method: 'DELETE', path: '/manage/products/:id', action: 'delete', model: 'product', rules: { roles: ['editor'] } });
     expect(del.status, JSON.stringify(del.json)).toBe(201);
@@ -404,6 +404,27 @@ describe(`F13 no-code routes (${serverEngine ?? 'sqlite'})`, () => {
     expect((await write('DELETE', '/manage/products/lamp', undefined, admin, null)).status).toBe(403); // no Origin
     expect((await write('DELETE', '/manage/products/lamp', undefined, admin)).status).toBe(200);
     expect((await send('GET', '/api/v1/models/product?slug=lamp')).json.data.items).toHaveLength(0);
+  });
+
+  it('a signed-in-only update or delete route is refused on a shared model; an owner-only model may use it', async () => {
+    // "Any signed-in member" on a model every member shares would let them edit or delete everyone's records.
+    for (const action of ['update', 'delete'] as const) {
+      const method = action === 'update' ? 'PATCH' : 'DELETE';
+      const shared = await route({ method, path: `/open/${action}/:id`, action, model: 'product', rules: { login: true } });
+      expect(shared.status, action).toBe(400);
+      expect(JSON.stringify(shared.json.error), action).toMatch(/list the roles|owner only/i);
+    }
+    // Naming the roles that may do it is fine.
+    expect((await route({ method: 'DELETE', path: '/roles-only/:id', action: 'delete', model: 'product', rules: { roles: ['editor'] } })).status).toBe(201);
+
+    // An owner-only model limits every visitor to their own records, so signed-in-only is safe there.
+    const notes = await send('POST', '/api/v1/schema/models', {
+      slug: 'note', label: 'Note', ownerOnly: true,
+      fields: [{ name: 'text', label: 'Text', type: 'text', required: true }],
+    });
+    expect(notes.status, JSON.stringify(notes.json)).toBe(201);
+    expect((await route({ method: 'PATCH', path: '/my-notes/:id', action: 'update', model: 'note', rules: { login: true } })).status).toBe(201);
+    expect((await route({ method: 'DELETE', path: '/my-notes/:id', action: 'delete', model: 'note', rules: { login: true } })).status).toBe(201);
   });
 
   it('redirect-if conditions: signed in, signed out, role, query parameter', async () => {
