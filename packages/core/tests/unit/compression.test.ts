@@ -33,6 +33,12 @@ describe('response compression', () => {
       r.write(html.slice(0, 5000));
       r.end(html.slice(5000));
     });
+    // Live-reload and other event streams must reach the browser at once, never held back in a compressor.
+    app.get('/events', (_q, r) => {
+      r.type('text/event-stream');
+      r.write(`event: reload\ndata: ${'x'.repeat(2000)}\n\n`);
+      r.end();
+    });
     app.get('/stream', (_q, r) => {
       r.type('text/plain');
       for (let i = 0; i < 200; i++) r.write(`line ${i} of a streamed answer\n`);
@@ -79,6 +85,7 @@ describe('response compression', () => {
     expect((await get('/no-transform', { 'Accept-Encoding': 'gzip' })).res.headers.get('content-encoding')).toBeNull();
     expect((await get('/json', { 'Accept-Encoding': 'gzip', Range: 'bytes=0-9' })).res.headers.get('content-encoding')).toBeNull();
     expect((await get('/json', { 'Accept-Encoding': 'gzip' }, 'HEAD')).res.headers.get('content-encoding')).toBeNull();
+    expect((await get('/events', { 'Accept-Encoding': 'gzip' })).res.headers.get('content-encoding')).toBeNull(); // event streams are never held back
   });
 
   it('compresses an answer whose headers are all given to writeHead, and keeps those headers', async () => {

@@ -50,7 +50,8 @@ export function compressionMiddleware(options: { threshold?: number } = {}): Req
       if (decided) return;
       decided = true;
       const type = String(res.getHeader('Content-Type') ?? '');
-      if (!COMPRESSIBLE.test(type)) return;
+      // Event streams (live reload, server-sent events) must be sent as they happen, not buffered in a compressor.
+      if (!COMPRESSIBLE.test(type) || /^text\/event-stream/i.test(type)) return;
       addVary(res); // the answer depends on what the client accepts, compressed or not
       const length = Number(res.getHeader('Content-Length') ?? NaN);
       if (
