@@ -25,6 +25,10 @@ In particular, plugin code can reach the runner process's own Node.js internals 
 - **HTML template themes** are rendered by Mayo and cannot run server code.
 - **`astro-ssr` themes contain server code that runs inside the main Mayo process, without the plugin sandbox.** Uploading or activating one therefore requires the `plugins:manage` permission (super-admin by default). Treat an `astro-ssr` theme like installing software on your server: only use themes from sources you trust.
 
+## The upload scanner is advisory
+
+Every plugin or theme ZIP is scanned for patterns that look unsafe (network calls, process access, eval and similar) before it is installed. **The scanner is a heuristic, not a guarantee:** code can be written to avoid it. What actually limits a plugin is the sandbox (a separate Node.js process with `--permission`, no file writes, no network except granted hosts) and the permissions an admin approves. What limits a theme with server code is the `plugins:manage` permission. Install plugins and themes only from sources you trust.
+
 ## Authentication Hardening
 
 - Until Mayo is installed, `/setup` needs a one-time setup code: the first start writes a random code (80 bits) to `data/setup-token` in the site folder and prints it, so someone else who can reach a new server cannot install it first. `MAYO_SETUP_TOKEN` sets the code for scripted installs. Only one install can run at a time.
@@ -32,7 +36,11 @@ In particular, plugin code can reach the runner process's own Node.js internals 
 - Database backups hold every password hash and secret: only a super-admin can download or restore one (admins can still create and list them).
 - Passkey (WebAuthn) login verifies the challenge, `origin` (from `PASSKEY_ORIGINS` or `SITE_URL`, never the request `Host`), the relying-party id hash, the user-present flag, the signature and a strictly increasing sign counter. Pending challenges are capped in memory.
 - Optional two-factor login (TOTP authenticator apps, RFC 6238): enabled only after a valid code, codes can't be replayed, the second step uses a 5-minute single-use ticket with at most 5 attempts, and turning it off needs the current password. Passkey and application-password sign-ins skip it. Lost phone: `npm run cli -- user:reset-2fa <username>`.
-- Cookie-authenticated writes are protected by an Origin/Referer/`Sec-Fetch-Site` CSRF guard.
+- Cookie-authenticated writes are protected by an Origin/Referer/`Sec-Fetch-Site` CSRF guard. The account endpoints (`/api/v1/auth/*`: sign-in, second step, registration, password reset) are checked the same way **even without a session**, so another site cannot sign a visitor in to an account of its choosing.
+- Wrong password guesses are limited per account and per address. An address has a larger budget (4× the account limit) that signing in does not refill, so one real account cannot be used to keep guessing at others.
+- Two-factor: wrong authenticator codes are counted per account across all login tickets; after 15 in an hour, two-factor sign-in for that account is paused for an hour (`MFA_LOCKED`).
+- Adding a way to sign in (starting two-factor setup, creating an application password, registering a passkey) asks for the current password again, so a stolen or left-open session cannot plant a lasting way back in.
+- The password-reset request answers at the same speed for real and unknown accounts (the email is sent after the answer).
 - An application password cannot manage credentials (app passwords, passkeys, two-factor); that needs a signed-in browser session.
 
 ## Rate Limits and Reverse Proxies
@@ -61,7 +69,20 @@ The built-in AI assistant (Admin → AI Assistant, `mayo ai`) calls the provider
 - **At rest:** the key is encrypted with AES-256-GCM (random 12-byte IV per save, authentication tag checked on read) in the `mayo_ai_settings` table. The encryption key is derived with HKDF-SHA256 from `MAYO_SECRET_KEY` in the site `.env` (at least 32 characters), which is not in the database, so a database file or backup alone does not reveal the API key. Without `MAYO_SECRET_KEY` a key cannot be saved (503 with instructions), and if a key is stored but the secret is missing Mayo logs an error at startup. Changing `MAYO_SECRET_KEY` makes the stored key unreadable: enter it again.
 - **Never sent out:** the API never returns the key (only its last 4 characters); it is not logged, not in error messages (provider errors have the key masked), not in `AGENTS.md`, the AI context or telemetry. Only the server sends it, to the configured base URL.
 - **Who:** only `settings:manage` can change the settings; editors and up (and super admins) can chat. AI-flagged callers (MCP, AI application passwords) cannot use the chat endpoint. The tools the model calls run on the server with the chatting user's permissions, under the AI policy (proposals by default) and the audit log; limits per turn (tool steps, tokens, timeout) and a per-user rate limit apply.
-- **Base URL:** an admin can point it at any http(s) URL, including a local model server; the server will make requests there.
+- **Base URL:** by default only public `https://` addresses are accepted (private, loopback and link-local addresses, written or resolved, are refused, redirects are not followed, and an error shows only a short message from the provider's JSON error, never the raw reply). To use a model on your own network, set `MAYO_AI_ALLOW_PRIVATE_URLS=1`.
+
+## Marketplace
+
+- Packages from Mayo's own catalogue must carry a signature from Mayo's built-in publisher key. A custom `MARKETPLACE_URL` must be `https://` (plain http only for localhost), redirects are not followed, and **without `MAYO_MARKETPLACE_KEYS` its packages are checked only by their hash** (Mayo warns at start-up).
+- A downloaded package must be the one the catalogue entry names: its own manifest must have the same slug and version, otherwise it is refused (so an older signed version or another signed package cannot be installed under a newer entry). Signing the catalogue metadata itself is planned.
+
+## Search
+
+Search snippets are HTML-escaped by the server; only Mayo's own `<mark>` around a match survives, so the `snippet` field is safe to print as HTML.
+
+## Media
+
+Resized images are WebP without metadata, and the public `-original` file is re-encoded without EXIF (so a photo's GPS position and camera data are not published). GIFs are kept as uploaded.
 
 ## Telemetry (opt-in, anonymous)
 
