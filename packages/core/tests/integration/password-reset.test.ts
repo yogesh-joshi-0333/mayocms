@@ -29,6 +29,10 @@ describe('C15: password reset by email', () => {
       body: JSON.stringify(body),
     });
   const login = (password: string) => post('/api/v1/auth/login', { email: 'admin', password });
+  /** The reset mail is sent after the answer, so wait for it. */
+  const mailArrived = async (count: number) => {
+    for (let i = 0; i < 150 && outbox.length < count; i++) await new Promise((r) => setTimeout(r, 20));
+  };
   const tokenFrom = (mail: MailMessage) => decodeURIComponent(/token=([^\s]+)/.exec(mail.text)?.[1] ?? '');
 
   beforeAll(async () => {
@@ -91,9 +95,35 @@ describe('C15: password reset by email', () => {
     expect(unknown.status).toBe(200);
     expect(known.status).toBe(200);
     expect(await unknown.json()).toMatchObject({ success: true });
+    await mailArrived(1);
     expect(outbox.filter((m) => m.to === 'nobody@example.com')).toHaveLength(0);
     expect(outbox.at(-1)?.to).toBe('admin@example.com');
     expect(outbox.at(-1)?.text).toContain('/admin/reset-password?token=');
+  });
+
+  it('answers as fast for a real account as for an unknown one (the mail is sent after the answer)', async () => {
+    // A slow mail server must not show through: only real accounts send mail, so waiting for it would reveal them.
+    setMailTransport(async (m) => {
+      await new Promise((r) => setTimeout(r, 600));
+      outbox.push(m);
+      return { sent: true };
+    });
+    try {
+      const time = async (identifier: string) => {
+        const t0 = Date.now();
+        const res = await post('/api/v1/auth/password-reset/request', { identifier });
+        expect(res.status).toBe(200);
+        return Date.now() - t0;
+      };
+      const unknown = await time('nobody-here@example.com');
+      const known = await time('admin@example.com');
+      expect(known, `known ${known} ms, unknown ${unknown} ms`).toBeLessThan(400);
+    } finally {
+      setMailTransport(async (m) => {
+        outbox.push(m);
+        return { sent: true };
+      });
+    }
   });
 
   it('changes the password, revokes sessions, and the link works only once', async () => {
@@ -103,6 +133,7 @@ describe('C15: password reset by email', () => {
 
     outbox.length = 0;
     await post('/api/v1/auth/password-reset/request', { identifier: 'admin' });
+    await mailArrived(1);
     const token = tokenFrom(outbox[0]!);
     expect(token.length).toBeGreaterThan(20);
 

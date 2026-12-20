@@ -6,6 +6,7 @@
  */
 
 import { fireHook } from '../services/plugins/core-hooks.js';
+import { createLogger } from '../logger.js';
 import { randomUUID } from 'node:crypto';
 import { secureCookie } from '../config/secure-cookie.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
@@ -61,6 +62,8 @@ import { pluginEngine } from '../services/plugins/plugin-engine.js';
 import { getEnvConfig } from '../config/env.js';
 import { getSharedState, memorySharedState } from '../services/shared/shared-state.js';
 import { getSiteDir } from '../config/paths.js';
+
+const authLogger = createLogger();
 
 const LoginInputSchema = z.object({
   email: z.string().trim().min(1, 'Email or username is required').max(200),
@@ -373,10 +376,11 @@ export function authRouter(): Router {
     try {
       const { db } = getDatabase(getDbPath());
       const settings = await getPublicSiteSettings().catch(() => null);
-      await requestPasswordReset(db, parsed.data.identifier, {
+      // After the answer: only real accounts send mail, so waiting for it would show (by time) which accounts exist.
+      void requestPasswordReset(db, parsed.data.identifier, {
         siteUrl: getEnvConfig().SITE_URL,
         siteName: settings?.siteTitle || 'Mayo',
-      });
+      }).catch((err) => authLogger.error({ err }, 'Password reset request failed'));
       res.status(200).json({
         success: true,
         data: { message: 'If an account matches, we sent a password reset link. Check your email.' },
