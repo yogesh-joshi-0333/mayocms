@@ -7,7 +7,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { schemaFor, type MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import { type PostRevisionRow } from '../../db/schema.js';
@@ -23,6 +23,9 @@ export interface PostRevisionSummary {
   };
   createdAt: string;
 }
+
+/** Older revisions of a post beyond this many are removed, so a much-edited post cannot grow the database without limit. */
+export const MAX_REVISIONS_PER_POST = 50;
 
 /**
  * Archives a snapshot of a post's title and contentBlocks into post_revisions.
@@ -51,7 +54,25 @@ export async function archivePostRevision(
     })
   );
 
-  return (await execGet(db.select().from(postRevisions).where(eq(postRevisions.id, id))))!;
+  const created = (await execGet(db.select().from(postRevisions).where(eq(postRevisions.id, id))))!;
+  await pruneOldRevisions(db, params.postId);
+  return created;
+}
+
+/** Keeps the newest MAX_REVISIONS_PER_POST revisions of a post and deletes the rest. */
+export async function pruneOldRevisions(db: MayoDB, postId: string, keep: number = MAX_REVISIONS_PER_POST): Promise<number> {
+  const { postRevisions } = schemaFor(db);
+  const rows = await execAll(
+    db
+      .select({ id: postRevisions.id })
+      .from(postRevisions)
+      .where(eq(postRevisions.postId, postId))
+      .orderBy(desc(postRevisions.createdAt), desc(postRevisions.id))
+  );
+  const stale = rows.slice(keep).map((r) => r.id);
+  if (stale.length === 0) return 0;
+  await execRun(db.delete(postRevisions).where(inArray(postRevisions.id, stale)));
+  return stale.length;
 }
 
 /**

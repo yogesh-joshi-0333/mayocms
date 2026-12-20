@@ -487,7 +487,7 @@ export function contentDynamicRouter(): Router {
     const postTypeSlug = String(req.params.postType);
     const idOrSlug = String(req.params.id);
     const { db } = getDatabase(getDbPath());
-    const { posts, postTerms, terms, users } = schemaFor(db);
+    const { posts, postTerms, terms, users, mediaAssets } = schemaFor(db);
 
     const cpt = await getPostTypeBySlug(db, postTypeSlug);
     if (!cpt) {
@@ -515,6 +515,8 @@ export function contentDynamicRouter(): Router {
           seoTitle: posts.seoTitle,
           seoDescription: posts.seoDescription,
           ogImage: posts.ogImage,
+          featuredImageId: posts.featuredImageId,
+          featuredImageFileName: mediaAssets.fileName,
           publishedAt: posts.publishedAt,
           createdAt: posts.createdAt,
           updatedAt: posts.updatedAt,
@@ -523,6 +525,7 @@ export function contentDynamicRouter(): Router {
         })
         .from(posts)
         .innerJoin(users, eq(posts.authorId, users.id))
+        .leftJoin(mediaAssets, eq(posts.featuredImageId, mediaAssets.id))
         .where(and(eq(posts.postTypeSlug, postTypeSlug), or(eq(posts.id, idOrSlug), eq(posts.slug, idOrSlug))))
     );
 
@@ -606,6 +609,8 @@ export function contentDynamicRouter(): Router {
           seoTitle: row.seoTitle,
           seoDescription: row.seoDescription,
           ogImage: row.ogImage,
+          featuredImageId: row.featuredImageId,
+          featuredImageUrl: row.featuredImageFileName ? `/uploads/${row.featuredImageFileName}` : null,
           author: { id: row.authorId, displayName: row.authorName },
           publishedAt: row.publishedAt,
           createdAt: row.createdAt,

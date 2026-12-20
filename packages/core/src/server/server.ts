@@ -70,6 +70,9 @@ export async function startServer(): Promise<Server> {
     logger.info(`🚀 mayo server running at http://${HOST}:${actualPort}`);
     logger.info(`   Site URL: ${env.SITE_URL}`);
     logger.info(`   Environment: ${env.NODE_ENV}`);
+    if (env.NODE_ENV === 'production' && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(env.SITE_URL)) {
+      logger.warn('SITE_URL is still a local address. Set SITE_URL in .env to the address visitors use (https://example.com): it goes into canonical links, the sitemap, the feed and emails.');
+    }
     if (!isSystemInstalled(siteDir)) {
       logger.info(`   Setup code: ${ensureSetupToken(siteDir)} (open ${env.SITE_URL}/setup; also in ${join(siteDir, 'data', 'setup-token')})`);
     }

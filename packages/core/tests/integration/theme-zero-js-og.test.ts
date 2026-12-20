@@ -114,6 +114,11 @@ describe('G17: conditional comment script (zero JS) and og:image / twitter:image
     // Post without featured image -> uses site logo (resolved to absolute URL)
     const logoHtml = await (await fetch(`${baseUrl}/post/no-js-post`)).text();
     const ogUrlMatch = logoHtml.match(/<meta property="og:url" content="([^"]+)"/);
+    // The address search engines see comes from SITE_URL, one canonical link per page, the same in og:url.
+    const canonical = logoHtml.match(/<link rel="canonical" href="([^"]+)"/)?.[1];
+    expect(canonical).toMatch(/\/post\/no-js-post$/);
+    expect(logoHtml.match(/rel="canonical"/g)).toHaveLength(1);
+    expect(ogUrlMatch?.[1]).toBe(canonical);
     const pageOrigin = ogUrlMatch ? new URL(ogUrlMatch[1]!).origin : baseUrl;
     expect(logoHtml).toContain(`<meta property="og:image" content="${pageOrigin}/uploads/site-logo.png"`);
     expect(logoHtml).toContain(`<meta name="twitter:image" content="${pageOrigin}/uploads/site-logo.png"`);

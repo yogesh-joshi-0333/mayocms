@@ -21,6 +21,8 @@ import {
   type PublicPostDTO,
   type PublicSiteSettings,
 } from './services/content/public-content-service.js';
+import { canonicalUrl } from './services/content/canonical-url.js';
+import { getEnvConfig } from './config/env.js';
 import { getFocalPointsForUrls } from './services/media/media-service.js';
 import { getFormByIdOrSlug } from '../plugins/form-builder/form-service.js';
 import { blocksToHtml, type TipTapNode } from './services/content/tiptap-html.js';
@@ -338,6 +340,11 @@ export function renderContent(post: ThemePost): string {
   // own sanitizer; anything else (a theme's own object, a spread copy) gets the strict allowlist.
   if (mayoBuiltPosts.has(post)) return post.html ?? '';
   return sanitizePluginHtml(post.html ?? '');
+}
+
+/** The page's public address, from the site's configured URL (for `<link rel="canonical">` and `og:url`). */
+export function getCanonicalUrl(pathname: string, search = ''): string {
+  return canonicalUrl(getEnvConfig().SITE_URL, pathname, search);
 }
 
 export async function getDefaultSettings(): Promise<PublicSiteSettings> {

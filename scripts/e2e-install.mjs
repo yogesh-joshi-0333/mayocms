@@ -86,7 +86,8 @@ async function main() {
 
     const siteDir = join(workDir, 'my-site');
     console.log('4/6 Installing mayocms from tarball into temp site...');
-    run('npm', ['install', '--no-audit', '--no-fund', coreTgz], siteDir);
+    // --prefer-offline: the packages the repository install already fetched come from npm's cache.
+    run('npm', ['install', '--prefer-offline', '--no-audit', '--no-fund', coreTgz], siteDir);
 
     console.log(`5/6 Starting mayo server on ${siteUrl}...`);
     // Run the package's CLI with node directly: `.bin/mayo` is a shell shim (mayo.cmd on Windows).

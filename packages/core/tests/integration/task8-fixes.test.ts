@@ -120,4 +120,16 @@ describe('TASK 8: Smaller Fixes (Symlink ZIP Rejection & CLI user:create)', () =
     });
     expect(loginRes.status).toBe(200);
   });
+
+  it('user:reset-password without a password generates one and prints it (so it never sits in the shell history)', async () => {
+    const out = await runCli(['user:reset-password', 'cliuser'], { baseDir: tempBaseDir, dbPath });
+    const generatedPassword = out.split('New password: ')[1]?.trim() ?? '';
+    expect(generatedPassword.length).toBeGreaterThanOrEqual(12);
+    const loginRes = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'cliuser', password: generatedPassword }),
+    });
+    expect(loginRes.status).toBe(200);
+  });
 });

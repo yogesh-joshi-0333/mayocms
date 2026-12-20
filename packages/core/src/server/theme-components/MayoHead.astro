@@ -1,5 +1,5 @@
 ---
-import { applyThemeFilter, getDefaultSettings, getSlot } from 'mayocms/theme';
+import { applyThemeFilter, getCanonicalUrl, getDefaultSettings, getSlot } from 'mayocms/theme';
 
 interface Props {
   title?: string;
@@ -13,6 +13,7 @@ interface Props {
 
 const settings = await getDefaultSettings();
 const currentPath = Astro.url.pathname;
+const canonical = getCanonicalUrl(Astro.url.pathname, Astro.url.search);
 const wpHeadHtml = await applyThemeFilter('wp_head', '', { path: currentPath });
 const slotHeadHtml = await getSlot('head', { path: currentPath });
 
@@ -57,7 +58,7 @@ const jsonLd =
         '@type': 'WebSite',
         name: settings.siteTitle,
         description,
-        url: Astro.url.href,
+        url: canonical,
       };
 ---
 
@@ -67,13 +68,14 @@ const jsonLd =
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 )}
 <title>{fullTitle}</title>
+<link rel="canonical" href={canonical} />
 {alternates.map((a) => <link rel="alternate" hreflang={a.locale} href={a.href} />)}
 <link rel="alternate" type="application/rss+xml" title="RSS feed" href="/feed.xml" />
 {description && <meta name="description" content={description} />}
 <meta property="og:type" content={type} />
 <meta property="og:title" content={fullTitle} />
 {description && <meta property="og:description" content={description} />}
-<meta property="og:url" content={Astro.url.href} />
+<meta property="og:url" content={canonical} />
 <meta property="og:site_name" content={settings.siteTitle} />
 {absoluteImage && <meta property="og:image" content={absoluteImage} />}
 

@@ -4,6 +4,7 @@ import { DESIGN_CHANNEL } from './VisualDesignPage';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ArrowLeft, Eye, History, Loader2, Palette, RotateCcw, Save } from 'lucide-react';
 import { TipTapEditor } from '../editor/TipTapEditor';
+import { useUnsavedGuard } from '../editor/unsaved-guard';
 import { MediaLibraryModal } from '../components/MediaLibraryModal';
 import { CustomFieldInput } from '../components/CustomFieldInput';
 import { LanguageCard } from '../components/LanguageCard';
@@ -41,6 +42,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
   const [seoTitle, setSeoTitle] = useState('');
   const [seoDescription, setSeoDescription] = useState('');
   const [ogImage, setOgImage] = useState('');
+  const [featuredImage, setFeaturedImage] = useState<{ id: string; url: string } | null>(null);
   const [status, setStatus] = useState<
     'draft' | 'pending' | 'published' | 'private' | 'scheduled' | 'archived'
   >('draft');
@@ -60,6 +62,12 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
   const [imageFieldTarget, setImageFieldTarget] = useState<string | null>(null);
   const [editorKey, setEditorKey] = useState(0);
   const [locale, setLocale] = useState('en');
+
+  // Closing or reloading the tab with unsaved changes asks first.
+  const guard = useUnsavedGuard(
+    JSON.stringify([title, slug, excerpt, seoTitle, seoDescription, ogImage, featuredImage?.id ?? null, status, visibility, isSticky, publishedAt, parentId, contentBlocks, customFields, selectedTermIds, locale]),
+    !loading,
+  );
 
   const loadPost = useCallback(async () => {
     try {
@@ -104,6 +112,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
     }
 
     if (!postId) return;
+    guard.forget();
     setLoading(true);
     setError(null);
     try {
@@ -136,6 +145,8 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
         locale?: string;
         visibility?: 'public' | 'members';
         ogImage?: string | null;
+        featuredImageId?: string | null;
+        featuredImageUrl?: string | null;
       };
       setTitle(p.title);
       setSlug(p.slug);
@@ -143,6 +154,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
       setSeoTitle(p.seoTitle ?? '');
       setSeoDescription(p.seoDescription ?? '');
       setOgImage(p.ogImage ?? '');
+      setFeaturedImage(p.featuredImageId ? { id: p.featuredImageId, url: p.featuredImageUrl ?? '' } : null);
       setVisibility(p.visibility === 'members' ? 'members' : 'public');
       setParentId(p.parentId ?? '');
       setIsSticky(Boolean(p.isSticky));
@@ -172,7 +184,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
     } finally {
       setLoading(false);
     }
-  }, [postId, postType.slug]);
+  }, [postId, postType.slug, guard]);
 
   useEffect(() => {
     void loadPost();
@@ -181,6 +193,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
   // 30-second draft autosave for existing posts
   useEffect(() => {
     if (!isEditing || status !== 'draft' || !title.trim()) return;
+    const autosaved = JSON.stringify([title, slug, excerpt, seoTitle, seoDescription, ogImage, featuredImage?.id ?? null, status, visibility, isSticky, publishedAt, parentId, contentBlocks, customFields, selectedTermIds, locale]);
     const timer = setInterval(async () => {
       try {
         const res = await fetch(`/api/v1/content/${postType.slug}/${postId}`, {
@@ -192,6 +205,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
             excerpt: excerpt.trim() || undefined,
             seoTitle: seoTitle.trim() || undefined,
             seoDescription: seoDescription.trim() || undefined,
+            featuredImageId: featuredImage?.id ?? null,
             parentId: parentId || null,
             status: 'draft',
             contentBlocks,
@@ -201,6 +215,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
           }),
         });
         if (res.ok) {
+          guard.markSaved(autosaved);
           setSavedMessage(`Autosaved at ${new Date().toLocaleTimeString()}`);
         }
       } catch {
@@ -218,11 +233,13 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
     excerpt,
     seoTitle,
     seoDescription,
+    featuredImage,
     parentId,
     contentBlocks,
     customFields,
     selectedTermIds,
     locale,
+    guard,
   ]);
 
   const handleSave = async (e: FormEvent): Promise<boolean> => {
@@ -247,6 +264,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
           seoTitle: seoTitle.trim() || undefined,
           seoDescription: seoDescription.trim() || undefined,
           ogImage: ogImage.trim() || null,
+          featuredImageId: featuredImage?.id ?? null,
           parentId: parentId || null,
           isSticky,
           publishedAt:
@@ -624,6 +642,28 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
             </div>
           </div>
 
+          <div className="rounded-3xl glass p-5 space-y-3">
+            <h2 className="text-sm font-semibold text-slate-100">Featured image</h2>
+            {featuredImage?.url && (
+              <img src={featuredImage.url} alt="" className="w-full max-h-40 object-cover rounded-xl border border-slate-800" />
+            )}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setImageFieldTarget('__featured')}
+                className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-medium"
+              >
+                {featuredImage ? 'Change image' : 'Choose image'}
+              </button>
+              {featuredImage && (
+                <button type="button" onClick={() => setFeaturedImage(null)} className="px-2 py-1 rounded text-xs text-slate-400 hover:text-slate-100">
+                  Remove
+                </button>
+              )}
+            </div>
+            <p className="text-xs text-slate-500">Shown with the post in lists and when it is shared.</p>
+          </div>
+
           {(categories.length > 0 || tags.length > 0) && postType.slug === 'post' && (
             <div className="rounded-3xl glass p-5 space-y-3">
               <h2 className="text-sm font-semibold text-slate-100">Categories & Tags</h2>
@@ -775,7 +815,10 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
         settings={settings}
         onClose={() => setImageFieldTarget(null)}
         onSelect={(asset) => {
-          if (imageFieldTarget === '__ogImage') {
+          if (imageFieldTarget === '__featured') {
+            setFeaturedImage({ id: asset.id, url: asset.variants.large ?? asset.url });
+            setImageFieldTarget(null);
+          } else if (imageFieldTarget === '__ogImage') {
             setOgImage(asset.variants.large ?? asset.url);
             setImageFieldTarget(null);
           } else if (imageFieldTarget) {
