@@ -71,6 +71,8 @@ const LoginInputSchema = z.object({
 });
 
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+/** Attempts allowed per address in a window, as a multiple of the per-account limit. */
+const IP_BUDGET_FACTOR = 4;
 /** Two-factor code tickets per account per window (each allows 5 code guesses). */
 const MAX_TOTP_TICKETS = 10;
 const TOTP_TICKET_WINDOW_MS = 15 * 60_000;
@@ -91,7 +93,9 @@ async function checkLoginRateLimit(ip: string, identifier?: string): Promise<boo
   if (maxAttempts <= 0) return true;
 
   const now = Date.now();
-  if (!(await consumeRateLimitKey(`ip:${ip}`, maxAttempts, now))) {
+  // One address gets a larger budget than one account (several people may share it), and signing in does not give
+  // it back: otherwise an attacker with one real account could sign in between batches of guesses at other accounts.
+  if (!(await consumeRateLimitKey(`ip:${ip}`, maxAttempts * IP_BUDGET_FACTOR, now))) {
     return false;
   }
   if (identifier) {
@@ -226,8 +230,7 @@ export function authRouter(): Router {
         return;
       }
 
-      // Correct password and no second factor: reset the login rate limit counters.
-      await getSharedState().take('login', `ip:${clientIp}`);
+      // Correct password and no second factor: forget this account's failures. The address's own counter stays (F5).
       await getSharedState().take('login', `acct:${parsed.data.email.trim().toLowerCase()}`);
       await completeLogin(req, res, user, clientIp);
     } catch (err) {
@@ -309,7 +312,6 @@ export function authRouter(): Router {
       }
       // Fully signed in (password + code): now reset the login and code-ticket counters.
       const ip = req.ip ?? req.socket.remoteAddress ?? 'unknown';
-      await getSharedState().take('login', `ip:${ip}`);
       await getSharedState().take('login', `acct:${String(user.email).trim().toLowerCase()}`);
       await getSharedState().take('login', `acct:${String(user.username).trim().toLowerCase()}`);
       await getSharedState().take('totp-ticket', `user:${user.id}`);
