@@ -36,7 +36,7 @@ import { getEnvConfig } from './config/env.js';
 import { getSessionCookieName, resolveSession } from './services/auth/auth-service.js';
 import { draftKeyFor, readDraft, runWithPreviewDraft } from './services/themes/customizer-preview.js';
 import { getSiteDir, PACKAGE_DIR } from './config/paths.js';
-import { isSystemInstalled } from './services/installer/health-check.js';
+import { isSystemInstalled, restoreInstalledMarker } from './services/installer/health-check.js';
 import { ensureSetupToken } from './services/installer/setup-token.js';
 import { publicRouteCache } from './services/cache/route-cache.js';
 import { getDatabase } from './db/client.js';
@@ -85,6 +85,8 @@ export async function createApp(config: AppConfig): Promise<Express> {
     const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
     return getDatabase(dbPath).db;
   });
+  // The marker file can be lost (a wiped disk) while the database still holds the site: put it back before anything asks.
+  await restoreInstalledMarker(getSiteDir());
   // Not installed yet: create the one-time setup code now, so it can be printed and read from data/setup-token.
   if (!isSystemInstalled(getSiteDir())) ensureSetupToken(getSiteDir());
   const app = express();

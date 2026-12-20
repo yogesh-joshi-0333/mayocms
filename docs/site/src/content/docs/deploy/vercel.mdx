@@ -1,0 +1,40 @@
+---
+title: Deploy on Vercel
+description: Run Mayo as a Vercel project with a hosted database. What works, what needs an extra service.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+Mayo can run on [Vercel](https://vercel.com) as one function. A function keeps nothing on its disk between requests, so this setup needs a hosted database and (for uploads) S3-compatible storage. For a small site on one server, [the normal deploy](/docs/deploy/) is simpler.
+
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fyogesh-joshi-0333%2Fmayocms&env=DATABASE_URL,MAYO_SETUP_TOKEN,CRON_SECRET&envDescription=DATABASE_URL%20is%20a%20Postgres%20connection%20string.%20MAYO_SETUP_TOKEN%20and%20CRON_SECRET%20are%20secrets%20you%20choose.)
+
+## Steps
+
+<Steps>
+
+1. **Create a database.** In Vercel, open *Storage* and create a Postgres database (or use any hosted Postgres or MySQL). Copy its connection string.
+
+2. **Deploy the project.** Use the button above, or import the repository in Vercel. Set three environment variables:
+
+   | Name | Value |
+   |---|---|
+   | `DATABASE_URL` | the connection string from step 1 |
+   | `MAYO_SETUP_TOKEN` | a secret code you choose. The setup page asks for it (a function has no console to print one in) |
+   | `CRON_SECRET` | another secret. Vercel sends it to the background-work route |
+
+3. **Open your site's `/setup`**, enter the setup code, and finish the wizard.
+
+4. **Optional but recommended:** set `SITE_URL` to your own domain once you add it in Vercel.
+
+</Steps>
+
+If a setting is missing, the site shows a plain page that names it. If it cannot start, the reason is in *Project → Logs* (a wrong `DATABASE_URL` is the usual one).
+
+## What to know
+
+- **Uploads.** Files written by the function are lost. Set `STORAGE_PROVIDER=s3` and the `S3_*` settings (any S3-compatible storage, for example Cloudflare R2 or Amazon S3) before uploading media.
+- **Uploaded themes and plugins** are written to the function's disk too, so they are lost as well. Put themes in the repository (`packages/core/themes`) instead.
+- **Scheduled posts and queued jobs** run from Vercel Cron, once a day on the free plan (`vercel.json`). On a paid plan, change the schedule to `*/5 * * * *` for near-real-time publishing.
+- **One-click updates** do not apply: update by deploying a new version of the repository.
+- **If the setup page opens again** after a restart, it will not: Mayo notices the admin account in the database and keeps setup locked.

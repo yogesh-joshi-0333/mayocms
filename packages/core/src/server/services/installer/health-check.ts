@@ -5,9 +5,12 @@
  * Related: TASK-104, FR-INST-001, modules/visual-installer.md
  */
 
-import { accessSync, constants, existsSync, mkdirSync } from 'node:fs';
+import { accessSync, constants, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getSiteDir } from '../../config/paths.js';
+import { detectDatabaseDialect, getDatabase, schemaFor } from '../../db/client.js';
+import { execGet } from '../../db/async-adapter.js';
+import { eq } from 'drizzle-orm';
 
 export interface SystemHealthReport {
   isInstalled: boolean;
@@ -27,6 +30,31 @@ export function getLockFilePath(baseDir: string = getSiteDir()): string {
 
 export function isSystemInstalled(baseDir: string = getSiteDir()): boolean {
   return existsSync(getLockFilePath(baseDir));
+}
+
+/**
+ * The "installed" marker is a file, but the real record is the database: on a host whose disk is wiped on every
+ * start (serverless functions) the file is gone while a Postgres or MySQL database still holds the site, and the
+ * setup wizard would open again. When the marker is missing but the database already has a super-admin, write the
+ * marker back. A database that does not exist yet, or has no admin, leaves the site "not installed".
+ */
+export async function restoreInstalledMarker(baseDir: string = getSiteDir(), dbPath?: string): Promise<boolean> {
+  if (isSystemInstalled(baseDir)) return false;
+  const dialect = detectDatabaseDialect();
+  const file = dbPath ?? process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
+  // A SQLite file that is not there yet is a fresh site: do not create an empty one just to look.
+  if (dialect === 'sqlite' && !existsSync(file)) return false;
+  try {
+    const { db } = getDatabase(file);
+    const { users } = schemaFor(db);
+    const admin = await execGet(db.select({ id: users.id }).from(users).where(eq(users.roleId, 'super-admin')).limit(1));
+    if (!admin) return false;
+  } catch {
+    return false; // no tables yet, or the database cannot be reached: not installed as far as we can tell
+  }
+  mkdirSync(join(baseDir, 'data'), { recursive: true });
+  writeFileSync(getLockFilePath(baseDir), JSON.stringify({ installedAt: new Date().toISOString(), version: '1.0.0', restoredFromDatabase: true }, null, 2));
+  return true;
 }
 
 function isNodeVersionSupported(versionString: string): boolean {

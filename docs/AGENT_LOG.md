@@ -1966,3 +1966,9 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - Tests: `tests/unit/seo.test.ts`, and a new case in `theme-zero-js-og.test.ts` (article data, robots, noindex on search and 404, none on a normal post).
 - Open for SEO: a per-site "discourage search engines" switch, an image sitemap, and `og:locale`.
 
+## 2026-12-20 — Vercel edition (branch `feat/default-seo`, same branch as the SEO step)
+- Turns the throwaway `spike/vercel` into a real template. `vercel.json`, `api/index.mjs` (the site as one function), `api/cron.mjs` (scheduled posts and queued jobs from Vercel Cron, refused without `CRON_SECRET`), `api/_boot.mjs` (shared start-up). Differences from the spike: no hardcoded demo setup code (`MAYO_SETUP_TOKEN` is required; `DATABASE_URL` is required unless `MAYO_DEMO=1`), a missing setting shows a plain page that names it, and a failed start shows no stack trace (it goes to the function log).
+- `restoreInstalledMarker()` (`services/installer/health-check.ts`, called at the start of `createApp`): the "installed" marker is a file, but a function's disk is wiped; when the marker is missing and the database already has a super-admin, the marker is written back, so setup stays locked. Also closes a hole on normal servers: deleting `data/installed.lock` by accident no longer lets a stranger with the setup code run setup again. A fresh site creates nothing. Tests: `installed-marker-restore.test.ts` (fails without the call), `vercel-functions.test.ts`.
+- Docs: `docs/site/.../deploy/vercel.mdx` with the Deploy button and the limits (uploads need S3 storage, uploaded themes/plugins and one-click updates do not apply, Cron is daily on the free plan).
+- Not verified here: a live deploy with a real Postgres database (needs a Neon/Vercel database, which needs the owner's approval to create). The existing throwaway Vercel project `mayocms` will now show the "not ready" page until it gets the three variables.
+
