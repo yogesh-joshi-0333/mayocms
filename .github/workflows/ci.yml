@@ -254,7 +254,8 @@ jobs:
     needs: changes
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # The whole suite on a real database server: about 4 minutes, so 5 was too tight.
+    timeout-minutes: 8
     env:
       RUN: ${{ (needs.changes.outputs.db != 'false' || needs.changes.outputs.full != 'false') && 'true' || 'false' }}
     services:
@@ -292,7 +293,8 @@ jobs:
     needs: changes
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # The whole suite on a real database server: about 4 minutes, so 5 was too tight.
+    timeout-minutes: 8
     env:
       RUN: ${{ (needs.changes.outputs.db != 'false' || needs.changes.outputs.full != 'false') && 'true' || 'false' }}
     services:
@@ -333,7 +335,8 @@ jobs:
     needs: changes
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # The whole suite on a real database server: about 4 minutes, so 5 was too tight.
+    timeout-minutes: 8
     env:
       RUN: ${{ (needs.changes.outputs.db != 'false' || needs.changes.outputs.full != 'false') && 'true' || 'false' }}
     services:
