@@ -9,7 +9,7 @@ import { getEnvConfig } from '../config/env.js';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { Router, type Request, type Response } from 'express';
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDatabase } from '../db/client.js';
 import { execAll, execGet, execRun } from '../db/async-adapter.js';
@@ -112,10 +112,21 @@ export function commentsRouter(): Router {
     }
 
     const { db } = getDatabase(getDbPath());
+    const isPrivileged =
+      req.userSession?.user.roleId === 'super-admin' ||
+      req.userSession?.user.roleId === 'admin' ||
+      req.userSession?.user.roleId === 'editor';
     const post = await execGet(
-      db.select({ id: posts.id, title: posts.title, authorId: posts.authorId }).from(posts).where(eq(posts.id, parsed.data.postId))
+      db
+        .select({ id: posts.id, title: posts.title, authorId: posts.authorId, status: posts.status, visibility: posts.visibility })
+        .from(posts)
+        .where(eq(posts.id, parsed.data.postId))
     );
-    if (!post) {
+    // Only a post this visitor could read may be commented on: published, and for members-only posts signed in.
+    // Editors and above may also comment on posts they are still working on. One answer for every refusal, so the
+    // existence of a draft is not revealed.
+    const readable = post && (isPrivileged || (post.status === 'published' && (post.visibility !== 'members' || Boolean(req.userSession))));
+    if (!post || !readable) {
       res.status(404).json({
         success: false,
         error: { code: 'POST_NOT_FOUND', message: 'Post not found.', httpStatus: 404 },
@@ -123,12 +134,22 @@ export function commentsRouter(): Router {
       });
       return;
     }
+    // A reply goes under an approved comment of this same post.
+    if (parsed.data.parentId) {
+      const parent = await execGet(
+        db.select({ id: comments.id }).from(comments).where(and(eq(comments.id, parsed.data.parentId), eq(comments.postId, post.id), eq(comments.status, 'approved')))
+      );
+      if (!parent) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'VALIDATION_ERROR', message: 'You can only reply to an approved comment on this post.', httpStatus: 400 },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+    }
 
     const requiresModeration = await getBoolSetting('comment_moderation', true);
-    const isPrivileged =
-      req.userSession?.user.roleId === 'super-admin' ||
-      req.userSession?.user.roleId === 'admin' ||
-      req.userSession?.user.roleId === 'editor';
 
     const status = requiresModeration && !isPrivileged ? 'pending' : 'approved';
     const id = randomUUID();

@@ -1,0 +1,110 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pino from 'pino';
+import { createApp } from '../../src/server/app.js';
+import { closeDatabase } from '../../src/server/db/client.js';
+import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
+import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
+
+// Security follow-up F8: a comment can only be added to a post the visitor could read, and a reply only to an
+// approved comment on the same post.
+describe('comments only on posts the visitor can read', () => {
+  let server: Server;
+  let baseUrl: string;
+  let site: string;
+  const cookies: Record<string, string> = {};
+  const ids: Record<string, string> = {};
+  const prev = { site: process.env.MAYO_SITE_DIR, db: process.env.DATABASE_PATH };
+
+  const call = async (who: string, method: string, path: string, body?: unknown) => {
+    const res = await fetch(`${baseUrl}${path}`, {
+      method,
+      headers: { Cookie: cookies[who] ?? '', Origin: baseUrl, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return { status: res.status, json: (await res.json().catch(() => ({}))) as { data?: { id?: string; post?: { id: string } }; error?: { code: string } } };
+  };
+  const login = async (who: string, email: string, password: string) => {
+    const res = await fetch(`${baseUrl}/api/v1/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: baseUrl }, body: JSON.stringify({ email, password }) });
+    cookies[who] = (res.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+  };
+  const comment = (who: string, postId: string, extra: Record<string, unknown> = {}) =>
+    call(who, 'POST', '/api/v1/comments', { postId, authorName: 'Visitor', authorEmail: 'v@example.com', content: 'Hello', ...extra });
+
+  beforeAll(async () => {
+    site = mkdtempSync(join(tmpdir(), 'mayo-comments-'));
+    process.env.MAYO_SITE_DIR = site;
+    process.env.DATABASE_PATH = join(site, 'data', 'mayo.db');
+    resetLoginRateLimits();
+    resetRateLimiters();
+    server = createServer(await createApp({ logger: pino({ level: 'silent' }) }));
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    await fetch(`${baseUrl}/api/v1/setup/install`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ siteTitle: 'C', adminUsername: 'owner', adminEmail: 'owner@c.test', adminPassword: 'Password123' }),
+    });
+    await login('owner', 'owner@c.test', 'Password123');
+    expect((await call('owner', 'POST', '/api/v1/users', { username: 'sub', email: 'sub@c.test', displayName: 'sub', password: 'Password123!', roleId: 'subscriber' })).status).toBe(201);
+    await login('sub', 'sub@c.test', 'Password123!');
+    for (const [key, post] of Object.entries({
+      open: { title: 'Open', slug: 'open', status: 'published' },
+      other: { title: 'Other', slug: 'other', status: 'published' },
+      draft: { title: 'Draft', slug: 'draft', status: 'draft' },
+      members: { title: 'Members', slug: 'members', status: 'published', visibility: 'members' },
+    })) {
+      const created = await call('owner', 'POST', '/api/v1/content/post', post);
+      expect(created.status, key).toBe(201);
+      ids[key] = created.json.data!.post!.id;
+    }
+  }, 120_000);
+
+  afterAll(async () => {
+    await new Promise<void>((r) => server.close(() => r()));
+    closeDatabase();
+    for (const [k, v] of [['MAYO_SITE_DIR', prev.site], ['DATABASE_PATH', prev.db]] as const) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    rmSync(site, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+
+  it('accepts a comment on a published public post', async () => {
+    const first = await comment('', ids.open!);
+    expect(first.status, JSON.stringify(first.json)).toBe(201);
+  });
+
+  it('refuses a comment on a draft, as a visitor and as a signed-in subscriber', async () => {
+    for (const who of ['', 'sub']) {
+      const res = await comment(who, ids.draft!);
+      expect(res.status, `as ${who || 'visitor'}`).toBe(404);
+      expect(res.json.error?.code).toBe('POST_NOT_FOUND');
+    }
+  });
+
+  it('refuses a comment on a members-only post unless signed in', async () => {
+    expect((await comment('', ids.members!)).status).toBe(404);
+    expect((await comment('sub', ids.members!)).status).toBe(201);
+  });
+
+  it('lets an editor-level user comment on a draft they are working on', async () => {
+    expect((await comment('owner', ids.draft!)).status).toBe(201);
+  });
+
+  it('allows a reply only to an approved comment on the same post', async () => {
+    const approved = await comment('owner', ids.open!); // privileged: approved at once
+    expect(approved.status).toBe(201);
+    const pending = await comment('', ids.open!); // visitor: waits for moderation
+    expect(pending.json.data?.id).toBeTruthy();
+
+    expect((await comment('', ids.open!, { parentId: approved.json.data!.id })).status).toBe(201);
+    expect((await comment('', ids.other!, { parentId: approved.json.data!.id })).status, 'parent on another post').toBe(400);
+    expect((await comment('', ids.open!, { parentId: pending.json.data!.id })).status, 'parent not approved').toBe(400);
+    expect((await comment('', ids.open!, { parentId: 'does-not-exist' })).status, 'parent unknown').toBe(400);
+  });
+});
