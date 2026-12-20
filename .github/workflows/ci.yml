@@ -150,8 +150,7 @@ jobs:
           cache: "npm"
       - if: env.RUN == 'true'
         run: npm ci --prefer-offline --no-audit --no-fund
-      - if: env.RUN == 'true'
-        run: npm run build
+      # The script builds the package itself (step 1/6), so no separate build step here.
       - if: env.RUN == 'true'
         run: node scripts/e2e-install.mjs
 
