@@ -1996,3 +1996,8 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - Test: `deploy-files.test.ts` (render.yaml uses real scripts and holds no secret; vercel.json functions exist and the cron is at most daily, which the free plan requires).
 - Not verified: a live Render deploy (needs a Render account and a database). `NODE_VERSION: "26"` is an assumption about Render's supported versions: if the build says it cannot find Node 26, set it to the newest it lists and tell the owner.
 
+
+## 2026-12-21 — Users view input labels (branch `fix/admin-a11y-users-labels`, part of Open #1)
+- The application password name and passkey name inputs in `UsersView.tsx` had only a placeholder; they now have an `aria-label`. The theme file editor textarea already had one (no change).
+- Test: `tests/unit/admin-users-input-labels-a11y.test.tsx` (static render); both cases fail without the fix. Admin typecheck and eslint on the changed files are clean. Not run: full suite and build (low-memory machine).
+- Still open: the media ALT text `<label>` is not tied to its input (`htmlFor`/`id`).
