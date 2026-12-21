@@ -1996,3 +1996,14 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - Test: `deploy-files.test.ts` (render.yaml uses real scripts and holds no secret; vercel.json functions exist and the cron is at most daily, which the free plan requires).
 - Not verified: a live Render deploy (needs a Render account and a database). `NODE_VERSION: "26"` is an assumption about Render's supported versions: if the build says it cannot find Node 26, set it to the newest it lists and tell the owner.
 
+
+## 2026-12-21 — branch `fix/admin-a11y-media-alt-label` (media ALT label)
+
+### What was done
+- Media library: the "ALT Text" label was not tied to its input. Moved the field into an exported `AltTextField` component in `MediaLibraryModal.tsx` that links label and input with `useId` (`htmlFor`/`id`).
+
+### Verified
+- `tests/unit/admin-media-alt-label-a11y.test.tsx` passes, and fails when `htmlFor` is removed. `tsc` (admin) and eslint clean on the changed files. Full suite and build not run (small server).
+
+### Open
+- Rest of the quality review (Open #1); SEO image sitemap.
