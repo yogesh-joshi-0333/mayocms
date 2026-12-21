@@ -1996,3 +1996,8 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - Test: `deploy-files.test.ts` (render.yaml uses real scripts and holds no secret; vercel.json functions exist and the cron is at most daily, which the free plan requires).
 - Not verified: a live Render deploy (needs a Render account and a database). `NODE_VERSION: "26"` is an assumption about Render's supported versions: if the build says it cannot find Node 26, set it to the newest it lists and tell the owner.
 
+
+## 2026-12-21 — Admin dialog accessibility (branch `fix/admin-a11y-labels`, part of Open #1)
+- `components/Dialog.tsx`: a prompt with no `label` had an input with no accessible name (placeholder only); it is now named by the dialog title (`aria-labelledby`). Required fields in form dialogs now carry `aria-required`, so screen readers announce them (the red `*` is visual only). `DialogView` is exported for tests.
+- Test: `tests/unit/admin-dialog-a11y.test.tsx` (static render with `react-dom/server`); 2 of 3 cases fail without the fix. Admin typecheck and eslint on the changed files are clean. Not run: full suite and build (low-memory machine).
+- Still open: on a missing required field the form dialog does not move focus to it or set `aria-invalid` (needs an interaction test, e.g. a DOM test environment).
