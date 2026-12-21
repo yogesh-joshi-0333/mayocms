@@ -1996,3 +1996,8 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - Test: `deploy-files.test.ts` (render.yaml uses real scripts and holds no secret; vercel.json functions exist and the cron is at most daily, which the free plan requires).
 - Not verified: a live Render deploy (needs a Render account and a database). `NODE_VERSION: "26"` is an assumption about Render's supported versions: if the build says it cannot find Node 26, set it to the newest it lists and tell the owner.
 
+
+## 2026-12-21 — Admin input labels (branch `fix/admin-a11y-media-labels`, part of Open #1)
+- Text inputs that had only a placeholder now have an accessible name (`aria-label`): media library search, content list search, dashboard Quick Draft title and content, Tools content search. The decorative search icons are `aria-hidden`.
+- Test: `tests/unit/admin-input-labels-a11y.test.tsx` (static render); all 4 cases fail without the fix. Admin typecheck and eslint on the changed files are clean. Not run: full suite and build (low-memory machine).
+- Still open: the media ALT text `<label>` is not tied to its input (`htmlFor`/`id`); it only renders after a file is selected, so it needs a DOM interaction test. App password and passkey name inputs in `UsersView.tsx` and the theme file editor textarea also lack names.
