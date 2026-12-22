@@ -2172,3 +2172,8 @@ Weak-spots quick win 11 (K2): `compareSemver` split `1.0.0-rc.1` on dots, so it 
 - `ctx.payments.checkout({ gateway: '<plugin>/<id>', ... })` stores the order (`provider 'gateway'`, new `gateway` column via `ensurePaymentTables`), calls the gateway's `checkout` and returns its URL. The URL must be https and the session id is namespaced `<key>#<id>`; a bad answer fails the order. One-time payments only; gateway orders are not refundable yet (slice 4).
 - Test `tests/unit/plugin-gateway-checkout.test.ts` (4/4; all fail without the change); server tsc + eslint clean. Docs: `extension-api.md` §1.18, `ecosystem-platform.md`.
 - Next: slice 3, the public webhook route for gateways.
+
+## 2026-12-22 — R2 step 3: plugin gateway webhooks (branch `feat/plugin-gateway-webhooks`, stacked on #150)
+- Public `POST /api/v1/payments/gateways/:plugin/:id/webhook` (raw body, 256 KB, rate limit). The gateway's `webhook` handler gets `{ rawBody, headers }` (allowlisted headers, never cookies), checks the signature and returns `{ events }`; each event is applied once and only to orders made through that gateway (`paid` with the exact total, `failed`, `expired`), and the usual payment hooks fire.
+- Test `tests/integration/plugin-gateway-webhook.test.ts` (4/4; all fail without the change); related payments tests 19/19. Docs: `extension-api.md` §1.18, `ecosystem-platform.md`.
+- Next: slice 4, refunds through the gateway's `refund` handler + gateway name on the admin Payments screen.
