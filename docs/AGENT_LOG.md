@@ -2064,3 +2064,7 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 
 ### Open
 - F4: email the user on credential changes.
+## 2026-12-22 — Admin a11y: grouped custom fields are labelled (branch `fix/admin-a11y-custom-field-groups`)
+- Multiselect, relation and repeater custom fields have no single control for `<label for>`, so their visible label was not tied to anything. The label now has id `cf-<key>-label` and the field's container is `role="group"` with `aria-labelledby` pointing at it (`CustomFieldInput.tsx`, `PostEditorView.tsx`).
+- Test: `admin-custom-field-group-a11y.test.tsx` (2/2 fail without the fix). Admin typecheck and eslint clean.
+

@@ -37,7 +37,7 @@ function RelationInput({ field, value, onChange }: Pick<Props, 'field' | 'value'
   const selected = Array.isArray(value) ? (value as string[]) : typeof value === 'string' && value ? [value] : [];
   if (posts.length === 0) return <p className="text-xs text-slate-400">No published {target} items to link yet.</p>;
   return (
-    <div className="max-h-40 overflow-y-auto space-y-1 rounded border border-slate-700 bg-slate-950 p-2">
+    <div role="group" aria-labelledby={`cf-${field.fieldKey}-label`} className="max-h-40 overflow-y-auto space-y-1 rounded border border-slate-700 bg-slate-950 p-2">
       {posts.map((p) => (
         <label key={p.id} className="flex items-center gap-2 text-xs text-slate-200">
           <input
@@ -57,7 +57,7 @@ function RepeaterInput({ field, value, onChange }: Pick<Props, 'field' | 'value'
   const rows = Array.isArray(value) ? (value as Array<Record<string, string>>) : [];
   const setCell = (r: number, col: string, v: string) => onChange(rows.map((row, i) => (i === r ? { ...row, [col]: v } : row)));
   return (
-    <div className="space-y-2">
+    <div role="group" aria-labelledby={`cf-${field.fieldKey}-label`} className="space-y-2">
       {rows.map((row, r) => (
         <div key={r} className="flex gap-2 items-center">
           {columns.map((col) => (
@@ -126,7 +126,7 @@ export function CustomFieldInput({ field, value, onChange, onBrowseMedia }: Prop
     case 'multiselect': {
       const selected = Array.isArray(value) ? (value as string[]) : [];
       return (
-        <div className="flex flex-wrap gap-3">
+        <div role="group" aria-labelledby={`${id}-label`} className="flex flex-wrap gap-3">
           {fieldOptions(field).map((o) => (
             <label key={o} className="flex items-center gap-1.5 text-xs text-slate-200">
               <input type="checkbox" checked={selected.includes(o)} onChange={(e) => onChange(e.target.checked ? [...selected, o] : selected.filter((v) => v !== o))} />
