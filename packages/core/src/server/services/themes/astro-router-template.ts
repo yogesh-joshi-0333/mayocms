@@ -109,7 +109,7 @@ const fallbackSettings = {
       query={route.query ?? ''}
     />
   ) : route.kind === 'index' ? (
-    <HomeTemplate settings={fallbackSettings} recentPosts={route.posts ?? []} />
+    <HomeTemplate settings={fallbackSettings} recentPosts={route.posts ?? []} page={route.page} hasNextPage={route.hasNextPage} />
   ) : route.kind === 'search' ? (
     <SearchTemplate query={route.query ?? ''} items={route.posts ?? []} settings={fallbackSettings} />
   ) : route.kind === 'page' && route.post ? (

@@ -513,8 +513,18 @@ async function relatedPosts(ids: string[]): Promise<Map<string, PublicRelatedPos
  * The home page feed: published blog posts only (pages and custom post types have their own URLs and archives).
  * Used by the default theme, HTML themes and the `index` route given to Astro themes.
  */
-export async function getHomeFeedPosts(limit: number = 12): Promise<PublicPostDTO[]> {
-  return getPublishedPosts('post', limit);
+export async function getHomeFeedPosts(limit: number = HOME_FEED_PER_PAGE, offset: number = 0): Promise<PublicPostDTO[]> {
+  return getPublishedPosts('post', limit, offset);
+}
+
+/** Posts per home page; `?page=N` shows older ones. */
+export const HOME_FEED_PER_PAGE = 12;
+
+/** One page of the home feed: one extra row tells whether an older page exists. */
+export async function getHomeFeedPage(pageParam: string | null): Promise<{ posts: PublicPostDTO[]; page: number; hasNextPage: boolean }> {
+  const page = Math.min(Math.max(Math.floor(Number(pageParam) || 1), 1), 10_000);
+  const found = await getHomeFeedPosts(HOME_FEED_PER_PAGE + 1, (page - 1) * HOME_FEED_PER_PAGE);
+  return { posts: found.slice(0, HOME_FEED_PER_PAGE), page, hasNextPage: found.length > HOME_FEED_PER_PAGE };
 }
 
 export async function getPublishedPosts(

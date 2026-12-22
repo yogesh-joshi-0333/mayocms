@@ -2,11 +2,11 @@
 import HomeTemplate from '../../../themes/default/templates/HomeTemplate.astro';
 import {
   getPublicSiteSettings,
-  getHomeFeedPosts,
+  getHomeFeedPage,
 } from '../../server/services/content/public-content-service';
 
 const settings = await getPublicSiteSettings();
-const recentPosts = await getHomeFeedPosts();
+const { posts: recentPosts, page, hasNextPage } = await getHomeFeedPage(Astro.url.searchParams.get('page'));
 ---
 
-<HomeTemplate settings={settings} recentPosts={recentPosts} />
+<HomeTemplate settings={settings} recentPosts={recentPosts} page={page} hasNextPage={hasNextPage} />
