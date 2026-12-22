@@ -2182,3 +2182,8 @@ Weak-spots quick win 11 (K2): `compareSemver` split `1.0.0-rc.1` on dots, so it 
 - `refundOrder` now refunds gateway orders with the gateway's `refund` handler (`{ sessionId, amount, currency, orderId, idempotencyKey }` -> `{ id }`), same checks and per-charge lock as Stripe; no handler = `NOT_SUPPORTED`, bad answer = `PROVIDER_ERROR` with the lock released.
 - Test `tests/integration/plugin-gateway-refund.test.ts` (3/3; 2 fail without the change, the third guards the no-handler refusal); related payments tests 33/33; server tsc + eslint clean. Docs: `extension-api.md` §1.18, `ecosystem-platform.md`.
 - Next: gateway name on the admin Payments screen; refund events from gateway webhooks.
+
+## 2026-12-22 — R2 step 5: gateway name on the admin Payments screen (branch `feat/plugin-gateway-admin-name`, stacked on #152)
+- Each order row shows "via Stripe / Razorpay / plugin gateway <plugin>/<id>" (helper `paidVia` in `src/admin/payment-labels.ts`; data already in the orders API).
+- Test `tests/unit/admin-payments-gateway-name.test.ts` (3/3; fails without the change); admin tsc + eslint clean.
+- Next: refund events from gateway webhooks (optional), then R2.2 HTML email.
