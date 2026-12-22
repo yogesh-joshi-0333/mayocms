@@ -1,0 +1,36 @@
+---
+title: Deploy on Fly.io
+description: Run Mayo on Fly.io from the Dockerfile, with a hosted database.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+[Fly.io](https://fly.io) builds the repository's `Dockerfile` using `fly.toml`. Mayo uses a **Postgres or MySQL** database that lives somewhere else; a Fly volume at `/data` keeps uploads and uploaded themes.
+
+:::caution
+`fly.toml` is written and checked by tests, but not tested on a live Fly app yet.
+:::
+
+<Steps>
+
+1. **Get a database** (any hosted Postgres or MySQL) and copy its connection string.
+
+2. **Set up the site on your computer against it.** Clone Mayo as in [Install Mayo](/docs/install/), add the connection string to the site's `.env` (see [Databases](/docs/develop/databases/)) and finish the `/setup` wizard.
+
+3. **Create the app.** Install `flyctl`, change `app` in `fly.toml` to your own name, then:
+
+   ```sh
+   fly apps create <your-app-name>
+   fly volumes create mayo_data --size 1
+   fly secrets set DATABASE_URL=<connection string> MAYO_SETUP_TOKEN=<a long random value> SITE_URL=https://<your-app-name>.fly.dev
+   fly deploy
+   ```
+
+4. **Open your site.** It is already installed. Sign in at `/admin`.
+
+</Steps>
+
+## What to know
+
+- A volume belongs to **one machine**. Keep one machine running, or move uploads to S3-compatible storage (`STORAGE_PROVIDER=s3`).
+- Machines stop when idle (`auto_stop_machines`) and start on the next visit.
