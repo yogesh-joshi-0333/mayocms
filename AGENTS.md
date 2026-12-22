@@ -3,7 +3,16 @@
 You are working on **Mayo**, an open-source CMS: **a modern, secure CMS written in JavaScript.**
 The familiar workflow (install with a wizard, write posts and pages, switch themes, add plugins), but with zero PHP, one Node.js process, an SQLite database that needs no setup, and a security-first plugin system.
 
-Read this file, then [docs/AGENT_LOG.md](docs/AGENT_LOG.md) (current status, open work, and the log you must append to), then start.
+## Start here (every session, in this order)
+
+1. `git pull`, then read this file.
+2. Read **[docs/TASKS.md](docs/TASKS.md)**: the one list of what to do next, with the rules for picking, doing and finishing a task.
+3. Skim the last entries at the bottom of [docs/AGENT_LOG.md](docs/AGENT_LOG.md) (what was done, how it was checked, what is open). It is the history; `TASKS.md` is the future.
+4. `gh pr list --state open`: finish or merge an earlier session's open PR before starting new work.
+5. **Take the first free task under "Ready now" in `TASKS.md` and work through the queue without waiting to be asked.** If "Ready now" is empty, say so and stop; never start items under "Waiting on the owner" or "Needs the owner's PC".
+6. Before you stop: update `TASKS.md` (mark what you finished, add what you found) and append a dated entry to `docs/AGENT_LOG.md`.
+
+The slash command `/next-task` does steps 1–5 for you.
 
 ## Who it is for
 
@@ -56,6 +65,7 @@ Site data (database, uploads, uploaded themes and plugins, `.env`) lives in the 
 
 ## Other docs
 
+- [docs/TASKS.md](docs/TASKS.md): **the task queue**: what to do next, what is blocked on the owner, and the rules for every task. Update it in the same PR as your work.
 - [docs/AGENT_LOG.md](docs/AGENT_LOG.md): **current** status, open-task list, handoff log.
 - [docs/planning/implementation/framework-master-plan.md](docs/planning/implementation/framework-master-plan.md): **the master checklist** of every feature, fix and workflow item, with status. Update its Status column in the same PR as your work.
 - [docs/extension-api.md](docs/extension-api.md): the plugin/theme/REST **contract** (manifest fields, permissions, `ctx`, hooks, filters, template hierarchy). Update it in the same PR when you change any of these.

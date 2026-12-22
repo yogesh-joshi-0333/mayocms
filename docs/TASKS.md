@@ -1,0 +1,88 @@
+# Mayo task queue
+
+**This is the single list of "what to do next".** `docs/AGENT_LOG.md` is the history (what was done and how it was checked); this file is the future. Keep it current: every PR that finishes or changes a task edits its row here.
+
+Last updated: 2026-12-22.
+
+## How to pick work (read this first)
+
+1. `git pull`, then read `AGENTS.md` and this file. Skim the last 5 entries at the bottom of `docs/AGENT_LOG.md`.
+2. Check the state of GitHub first: `gh pr list --state open`. An open PR from an earlier session may already be the task you were about to start. Finish or merge it before starting new work.
+3. Take the **first task in "Ready now" that is not claimed** (no open PR or branch for it). Work in the order listed: core before new features (the owner's rule).
+4. **If "Ready now" is empty, stop and say so.** Do not invent work. Do not start anything from "Waiting on the owner" or "Needs the owner's PC".
+5. Do the task the way "Rules for every task" says below, then update this file and add a dated entry to the bottom of `docs/AGENT_LOG.md`.
+6. Then take the next Ready task. Keep going until the queue is empty or you are blocked.
+
+## Rules for every task
+
+- Branch from `main` (`git checkout -b <type>/<short-name> origin/main`). Never commit to `main`.
+- **Test first.** Every fix or feature gets a test, and the test must fail without the change (prove it: undo the change, run the test, see it fail, restore).
+- Check **locally before pushing**: `npm run build`, `npm run typecheck`, `npm run lint` (0 errors), then the tests you touched (`cd packages/core && npm test -- <files>`). The full suite (`npm test` in `packages/core`) takes about 10 minutes; run it once before opening the PR. One test (`tests/unit/sanitizer-linear-time.test.ts`) can fail under that load and passes alone.
+- Push once per finished chunk, open **one PR**, and merge it yourself with `gh pr merge <n> --squash --admin` **only when every required check is green** (the owner allows this). Do not bypass a check that failed; a check that never got a runner (cancelled after 15 minutes with zero steps, macOS) is re-run with `gh run rerun <run> --failed`.
+- Several PRs that all append to `docs/AGENT_LOG.md` conflict with each other. Keep chunks big enough to be one PR, or merge them one at a time and rebase.
+- Commits and PR text: no `Co-Authored-By` lines and no tool names (owner's rule, see `AGENTS.md`).
+- **Never** (without the owner's explicit yes in chat): add or upgrade an npm dependency; create an account, database or project on an outside service; spend money; change CI timeouts beyond what is already there; weaken the CSP, plugin sandbox, consent screens or input validation.
+- **Never put in this public repo:** keys, tokens, the contents of `mayo-premium`, `mayo-company` or `mayo-store-test`, prices or revenue figures, customer data.
+- Cross-platform is priority #1: use `node:path`, never a hard-coded `/` in file paths or a shell command that exists on only one OS.
+- Keep CI jobs fast: a job over 5 minutes is a bug to fix (the `install` and database jobs have 8 because a real install and a full database run need about 4).
+
+## Ready now (take the first free one)
+
+### R1. Merge the combined PR #143
+The 22 earlier PRs (#119–#142) are combined and reviewed in PR **#143**. If it is still open: re-run any macOS job that never started (`gh run rerun <run> --failed`), merge when all 18 checks are green, then close #119–#142 with the comment "Included in #143". If it is already merged, delete this task.
+*Done when:* #143 merged, #119–#142 closed, `main` pulled.
+
+### R2. Deeper gap and quality review (core)
+The cross-platform scan and the TODO / swallowed-error scan were clean (2026-12-20). Still open:
+- **Admin accessibility:** run the axe e2e scan across *every* admin screen (not only the ones in `tests/e2e/`) and fix what it finds; keyboard-only walk through setup, login, post editor, media, themes, plugins, users, settings.
+- **Empty and error states:** every admin list and form needs a readable empty state and a readable error (no raw JSON, no blank screen) when the API fails or returns nothing.
+- **Routes without tests:** list every route registered in `src/server/routes/*.ts`, find those no test calls, add tests for the ones that change data or check permissions.
+- **Docs vs code:** `docs/extension-api.md` and `docs/site/src/content/docs/` against the real routes, permissions, hooks and settings; fix the wrong ones.
+Write the findings into `docs/reviews/<date>-gap-review.md` (keep it short), fix the small ones in the same PR, and add a row to this file for each big one.
+*Done when:* the review file exists, the findings are fixed or listed here, tests added.
+
+### R3. Docker, and templates for Railway, Fly and DigitalOcean (master plan M5)
+Vercel (`vercel.json`, `api/`) and Render (`render.yaml`) are done. Add:
+- `Dockerfile` (Node 26, `npm ci`, `npm run build`, runs as a non-root user, `HOST=0.0.0.0`, site data in a volume at `/data` with `MAYO_SITE_DIR=/data`), `.dockerignore`, and a `docker-compose.yml` with Mayo plus Postgres.
+- `fly.toml`, `railway.json` (or `railway.toml`), and a DigitalOcean App Platform `.do/app.yaml`, each with the same rule as Render: a hosted database, set up once on the owner's computer first.
+- One docs page per target in `docs/site/src/content/docs/deploy/` plus the sidebar entry in `docs/site/astro.config.mjs`.
+- A unit test like `tests/unit/deploy-files.test.ts` (files use real scripts, hold no secret, ports and health path match the app).
+You cannot test a live deploy; say so in the docs and the log ("written, not tested live").
+*Done when:* files, docs and test merged; master plan row M5 updated.
+
+### R4. Small gaps
+- Add `PAYMENTS_PROVIDER` to `packages/core/.env.example` and the configuration docs page (the Razorpay variables stay out: Razorpay is skipped).
+- Setup wizard last step: show the address the owner used in the browser and the exact line `SITE_URL=<that address>` to put in `.env` (the wizard does not write `.env`). Test it.
+*Done when:* both merged with tests.
+
+### R5. SEO step 3 (optional polish)
+Default SEO step 1 and 2 are done (structured data, robots.txt, noindex, image sitemap, `og:locale`, the "allow search engines" setting). Remaining: a `BreadcrumbList` in the JSON-LD of posts and pages in a category, `rel="prev"` / `rel="next"` links on paged archives and the paged home page, and an `x-default` hreflang. Put the helpers in `packages/core/src/shared/seo.ts` with unit tests like the existing ones.
+*Done when:* merged with tests.
+
+## Waiting on the owner (do not start; ask once, then move on)
+
+| # | Decision or approval needed | What to ask, and what changes |
+|---|---|---|
+| W1 | **Home feed fallback.** Since #140/#141 the home page lists blog posts only. A site whose front page was pages or custom post types now shows an empty home page. | Add a fallback (show recent pages / the site's main post type when there are no posts), or leave it and document it. |
+| W2 | **Dependency upgrades** for 5 moderate `npm audit` advisories (`css-what` through the Astro toolchain, `@astrojs/node`). | Ask before changing `package.json`. When approved: upgrade, run the full suite, then raise CI's `npm audit` level from `high` to `moderate`. |
+| W3 | **Live Vercel / Render test.** Needs a hosted Postgres (for example Neon) and an account. | Ask for approval to create the database, then deploy and walk through setup. |
+| W4 | The throwaway Vercel project `mayocms` (shows a red check on PRs). | Keep it or delete it. |
+| W5 | npm login and publish of `mayocms` / `create-mayo`. | Only the owner can log in. |
+| W6 | Branch `feat/theme-builder-archives` (December work, never merged). | Merge it or drop it. |
+| W7 | Hosting password change, 2FA on the owner's accounts. | Owner's own accounts. |
+| W8 | Save the full backlog into the private `mayo-company` repo? | Private repo, owner's PC. |
+| W9 | **Licence enforcement after a cancelled plugin subscription.** The store already blocks download and update when a subscription ends; stopping an installed plugin is a product decision (an MIT plugin is easy to bypass). | Decide the policy first. |
+| W10 | Skipped on purpose, owner may overrule: G7 (keep a plugin active across an update: touches the consent flow), G8 (parallel plugin start), G9/G10 (`apiMeta` / `getDbPath` refactors), site URL as a database setting. | Do not start unless the owner says so. |
+| W11 | Razorpay (F13 replay check, provider). | Skipped by the owner. |
+
+## Needs the owner's PC (private folders; not on the server)
+
+These need folders that are not in this public repo: `C:\xampp\htdocs\mayo-premium` (themes, plugins, store), `mayo-company`, `mayo-store-test`, and the devyogesh site. A session on a server or in the cloud cannot do them.
+
+- Sellable themes: the devyogesh site as a theme (owner decides what to keep: shader, deck, lens, his own content), a shop theme (first check how the Shop plugin exposes products to themes), more themes.
+- More plugins (free and Pro), PayPal and shop features, the public demo site, the white-label kit.
+- Store work: Dodo products and webhook, licence emails, the hosting upload (SSH key, upload only, never delete).
+
+## Done recently (so nobody redoes it)
+
+Security follow-ups F1–F20 (not F13); compression and long caching; canonical links and `og:url`; catalogue entry signatures; editor featured image, unsaved-changes warning and revision limit; default SEO steps 1–2; Vercel template and Render blueprint; installed marker restored from the database; one-click updates with rollback; admin views; the 22 PRs of the server session (#119–#142, combined in #143). Details are in `docs/AGENT_LOG.md`.

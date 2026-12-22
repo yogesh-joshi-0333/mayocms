@@ -3,6 +3,8 @@
 Shared log for every agent (human or AI) working on Mayo.
 **Rule: before you stop, append a dated entry below: what you did, how you verified it, and what is still open.** Newest entry at the bottom. Read the whole file before starting.
 
+> **What to do next is in [docs/TASKS.md](TASKS.md), not here.** This file is the history. The "Next tasks" block further down is old: it is kept for its reasoning, but `TASKS.md` replaces it.
+
 ## Project goals (from the owner)
 
 - Mayo must work on **Windows, macOS and Linux** with no platform-specific setup. CI (`.github/workflows/ci.yml`) runs on all three; it must stay green.
@@ -20,7 +22,7 @@ Shared log for every agent (human or AI) working on Mayo.
 
 ---
 
-## ▶ Next tasks (start here, in order)
+## Next tasks (OLD, from 2026-12-14 and 2026-12-20: the current list is docs/TASKS.md)
 
 ### Updated 2026-12-20 evening (read this block first; the 2026-12-14 block below is partly done)
 
@@ -1999,4 +2001,11 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 ## 2026-12-22 — SEO step 2: image sitemap (branch `feat/seo-image-sitemap`)
 - `sitemap.xml` now lists a post's featured image as `<image:image><image:loc>` (Google image sitemap namespace), joined from `media_assets` in the same query; only `image/*` files, path segments URL-encoded. `og:locale` is on `feat/seo-og-locale`.
 - Test: `sitemap.test.ts` (image entry present, PDF featured file skipped); fails without the change. Server typecheck and eslint clean. Not run: full suite, Postgres/MySQL.
+
+## 2026-12-22 — Task queue and start-up rules for the next agent (branch `docs/task-queue`)
+- New **`docs/TASKS.md`**: the one list of what to do next (Ready now R1–R5 with "done when", Waiting on the owner W1–W11 with what to ask, Needs the owner's PC, Done recently) and the rules for every task (branch, test first, local checks, one PR, merge only when green, never add dependencies or create accounts without asking, nothing private in this repo).
+- `AGENTS.md` (loaded by `CLAUDE.md`) now starts with a "Start here" list: pull, read `TASKS.md`, skim this log, check open PRs, take the first free Ready task and keep going, update both files before stopping. The slash command `/next-task` (`.claude/commands/next-task.md`) runs those steps.
+- This file stays the history; its old "Next tasks" block is marked OLD and points to `TASKS.md`.
+- Test `tests/unit/agent-docs.test.ts`: CLAUDE.md imports AGENTS.md, every repository link in AGENTS.md exists, `TASKS.md` keeps its sections, the command file exists, no key-like text in the queue.
+- Open: R1 (merge #143) is the first task a new session will pick up.
 
