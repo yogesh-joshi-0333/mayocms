@@ -1996,3 +1996,9 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - Test: `deploy-files.test.ts` (render.yaml uses real scripts and holds no secret; vercel.json functions exist and the cron is at most daily, which the free plan requires).
 - Not verified: a live Render deploy (needs a Render account and a database). `NODE_VERSION: "26"` is an assumption about Render's supported versions: if the build says it cannot find Node 26, set it to the newest it lists and tell the owner.
 
+
+## 2026-12-22 — branch `fix/docs-env-vars` (Open #1, doc gaps)
+
+- `docs/site/.../develop/configuration.mdx` did not list `MAYO_SETUP_TOKEN`, `MAYO_SUPERVISOR`, `MAYO_UPDATE_URL`, `MAYO_AI_ALLOW_PRIVATE_URLS` and `PAYMENTS_PROVIDER`, which the server reads. Added rows.
+- New `packages/core/tests/unit/env-docs.test.ts`: every `process.env.X` / `env.X` read under `packages/core/src` and every key of the env schema must appear on the configuration page (fails on `main` with the 5 missing). Excluded: `MAYO_SUPERVISED` (internal) and the `RAZORPAY_*` keys (F13, owner).
+- Verified: `npx vitest run tests/unit/env-docs.test.ts` 1/1 pass, fails without the doc change; eslint clean.
