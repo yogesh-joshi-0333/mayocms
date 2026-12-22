@@ -21,17 +21,15 @@ describe('CI workflow', () => {
     }
   });
 
-  it('runs macOS and the Linux test run only on a full run, and Windows on a code change', () => {
+  it('runs the per-system test, install and installer jobs only on a full run (allos)', () => {
     expect(ci).toContain('allos: ${{ steps.scope.outputs.allos }}');
     expect(ci).toMatch(/if \[ "\$EVENT" = "schedule" \] \|\| \[ "\$EVENT" = "workflow_dispatch" \] \|\| \[ "\$FULL_LABEL" = "true" \]; then allos=true/);
-    // The test suite step is gated on RUN, and RUN needs Windows or allos: never plain "code changed" on its own.
-    expect(ci).toContain("RUN: ${{ ((matrix.os == 'windows-latest' && (needs.changes.outputs.code != 'false'");
-    expect(ci).toContain("|| needs.changes.outputs.allos != 'false')");
+    expect(ci.match(/RUN: \$\{\{ needs\.changes\.outputs\.allos != 'false' && 'true' \|\| 'false' \}\}/g)).toHaveLength(3);
   });
 
-  it.each(['test', 'install', 'installer'])('job %s does not wait for a macOS runner on a normal run', (job) => {
+  it.each(['test', 'install', 'installer'])('job %s does not wait for a Windows or macOS runner on a normal run', (job) => {
     const block = ci.slice(ci.indexOf(`\n  ${job}:`));
-    expect(block.slice(0, block.indexOf('steps:'))).toContain("runs-on: ${{ (matrix.os == 'macos-latest' && needs.changes.outputs.allos == 'false') && 'ubuntu-latest' || matrix.os }}");
+    expect(block.slice(0, block.indexOf('steps:'))).toContain("runs-on: ${{ (matrix.os != 'ubuntu-latest' && needs.changes.outputs.allos == 'false') && 'ubuntu-latest' || matrix.os }}");
   });
 
   it('every job still stops after a time limit', () => {
