@@ -2177,3 +2177,8 @@ Weak-spots quick win 11 (K2): `compareSemver` split `1.0.0-rc.1` on dots, so it 
 - Public `POST /api/v1/payments/gateways/:plugin/:id/webhook` (raw body, 256 KB, rate limit). The gateway's `webhook` handler gets `{ rawBody, headers }` (allowlisted headers, never cookies), checks the signature and returns `{ events }`; each event is applied once and only to orders made through that gateway (`paid` with the exact total, `failed`, `expired`), and the usual payment hooks fire.
 - Test `tests/integration/plugin-gateway-webhook.test.ts` (4/4; all fail without the change); related payments tests 19/19. Docs: `extension-api.md` §1.18, `ecosystem-platform.md`.
 - Next: slice 4, refunds through the gateway's `refund` handler + gateway name on the admin Payments screen.
+
+## 2026-12-22 — R2 step 4: refunds through a plugin gateway (branch `feat/plugin-gateway-refunds`, stacked on #151)
+- `refundOrder` now refunds gateway orders with the gateway's `refund` handler (`{ sessionId, amount, currency, orderId, idempotencyKey }` -> `{ id }`), same checks and per-charge lock as Stripe; no handler = `NOT_SUPPORTED`, bad answer = `PROVIDER_ERROR` with the lock released.
+- Test `tests/integration/plugin-gateway-refund.test.ts` (3/3; 2 fail without the change, the third guards the no-handler refusal); related payments tests 33/33; server tsc + eslint clean. Docs: `extension-api.md` §1.18, `ecosystem-platform.md`.
+- Next: gateway name on the admin Payments screen; refund events from gateway webhooks.
