@@ -2089,3 +2089,8 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - Text inputs that had only a placeholder now have an accessible name (`aria-label`): media library search, content list search, dashboard Quick Draft title and content, Tools content search. The decorative search icons are `aria-hidden`.
 - Test: `tests/unit/admin-input-labels-a11y.test.tsx` (static render); all 4 cases fail without the fix. Admin typecheck and eslint on the changed files are clean. Not run: full suite and build (low-memory machine).
 - Still open: the media ALT text `<label>` is not tied to its input (`htmlFor`/`id`); it only renders after a file is selected, so it needs a DOM interaction test. App password and passkey name inputs in `UsersView.tsx` and the theme file editor textarea also lack names.
+
+## 2026-12-21 — Users view input labels (branch `fix/admin-a11y-users-labels`, part of Open #1)
+- The application password name and passkey name inputs in `UsersView.tsx` had only a placeholder; they now have an `aria-label`. The theme file editor textarea already had one (no change).
+- Test: `tests/unit/admin-users-input-labels-a11y.test.tsx` (static render); both cases fail without the fix. Admin typecheck and eslint on the changed files are clean. Not run: full suite and build (low-memory machine).
+- Still open: the media ALT text `<label>` is not tied to its input (`htmlFor`/`id`).

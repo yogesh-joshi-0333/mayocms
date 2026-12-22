@@ -580,6 +580,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
             type="text"
             value={appPassName}
             onChange={(e) => setAppPassName(e.target.value)}
+            aria-label="Application password name"
             placeholder="New application password name (e.g. Zapier Sync)"
             className="flex-1 min-w-[220px] px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
           />
@@ -726,6 +727,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
             type="text"
             value={passkeyName}
             onChange={(e) => setPasskeyName(e.target.value)}
+            aria-label="Passkey name"
             placeholder="Passkey label (e.g. MacBook Touch ID)"
             className="flex-1 min-w-[220px] px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
           />
