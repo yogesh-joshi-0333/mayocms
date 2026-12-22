@@ -2000,3 +2000,8 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - `sitemap.xml` now lists a post's featured image as `<image:image><image:loc>` (Google image sitemap namespace), joined from `media_assets` in the same query; only `image/*` files, path segments URL-encoded. `og:locale` is on `feat/seo-og-locale`.
 - Test: `sitemap.test.ts` (image entry present, PDF featured file skipped); fails without the change. Server typecheck and eslint clean. Not run: full suite, Postgres/MySQL.
 
+## 2026-12-22 — CI: macOS and the Linux test run only on a full run (branch `ci/skip-mac-ubuntu`)
+- Owner's request: macOS and Ubuntu took too long (macOS jobs waited 15 minutes to over an hour for a runner and were cancelled, on docs-only PRs too). New switch `allos` (job `changes`): true only on the weekly schedule, a manual run, or a pull request labelled `full-ci`. Windows still runs the build, the suite and the install check on every code change; Linux runs lint, build and typecheck (they do not depend on the operating system) but not the suite; macOS does nothing on a normal PR. Push to main and a workflow change no longer start macOS or the Linux suite.
+- Every job name and every operating system stay in the matrix, because `main` requires those checks by name; skipped jobs finish in seconds as passed. Test: `tests/unit/ci-workflow.test.ts`.
+- The trade-off, for the owner: production servers (Vercel, Render, Docker, VPS) run Linux, and macOS is a supported system. They are now checked weekly and before a release (add the label `full-ci`), not on every PR. The database suites (Postgres, MySQL, MariaDB), coverage, e2e and audit still run on Linux runners when their files change.
+

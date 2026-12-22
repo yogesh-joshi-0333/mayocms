@@ -14,7 +14,7 @@ Read this file, then [docs/AGENT_LOG.md](docs/AGENT_LOG.md) (current status, ope
 ## Current stage and the owner's priorities
 
 - **Pre-release (v0.1.0).** Not published to npm on purpose. People run it from a git clone.
-- **#1 priority: it must work on Windows, macOS and Linux with no special steps.** CI runs on all three (`.github/workflows/ci.yml`). Never use OS-specific paths, shell commands or hardcoded `/` in filesystem paths; use `node:path` (`join`, `resolve`, `sep`).
+- **#1 priority: it must work on Windows, macOS and Linux with no special steps.** CI runs Windows on every change; macOS and the Linux test run were slow to get runners, so they run weekly, by hand and on a pull request labelled `full-ci` (`.github/workflows/ci.yml`). Before a release, run them (add the label). Linux still runs lint, typecheck and the database suites. Never use OS-specific paths, shell commands or hardcoded `/` in filesystem paths; use `node:path` (`join`, `resolve`, `sep`).
 - **Security matters a lot** (an external security audit is under way). Never weaken the CSP, the plugin sandbox, permission consent, input validation or sanitization to make something work.
 - Correctness and stability before new features.
 
