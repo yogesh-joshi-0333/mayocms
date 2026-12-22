@@ -1996,3 +1996,7 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - Test: `deploy-files.test.ts` (render.yaml uses real scripts and holds no secret; vercel.json functions exist and the cron is at most daily, which the free plan requires).
 - Not verified: a live Render deploy (needs a Render account and a database). `NODE_VERSION: "26"` is an assumption about Render's supported versions: if the build says it cannot find Node 26, set it to the newest it lists and tell the owner.
 
+
+### 2026-12-22 - compareSemver handles pre-release tags
+
+Weak-spots quick win 11 (K2): `compareSemver` split `1.0.0-rc.1` on dots, so it ranked above `1.0.0` and a release candidate could hide the real release from the update check; build metadata (`+build.5`) also counted as a version part. It now follows semver precedence (release > its pre-releases, numeric identifiers as numbers, build metadata ignored). Test `tests/unit/semver-prerelease.test.ts` (3/3, fails without the change); marketplace tests 22/22, server `tsc` clean. Open: `mayo` field on `MarketplaceItemSchema`.

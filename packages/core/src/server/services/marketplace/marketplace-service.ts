@@ -81,15 +81,41 @@ export class MarketplaceError extends Error {
   }
 }
 
+/**
+ * Semver precedence (semver.org §11): `1.0.0-rc.1 < 1.0.0`, numeric pre-release parts compare as numbers,
+ * build metadata (`+...`) is ignored. A leading `v` is allowed. Missing parts count as 0.
+ */
 export function compareSemver(a: string, b: string): number {
-  const pa = a.replace(/^v/i, '').split('.').map((n) => Number.parseInt(n, 10) || 0);
-  const pb = b.replace(/^v/i, '').split('.').map((n) => Number.parseInt(n, 10) || 0);
-  const len = Math.max(pa.length, pb.length, 3);
+  const parse = (v: string) => {
+    const [core = '', pre] = v.trim().replace(/^v/i, '').split('+')[0]!.split(/-(.*)/s);
+    return { nums: core.split('.').map((n) => Number.parseInt(n, 10) || 0), pre: pre ? pre.split('.') : [] };
+  };
+  const pa = parse(a);
+  const pb = parse(b);
+  const len = Math.max(pa.nums.length, pb.nums.length, 3);
   for (let i = 0; i < len; i++) {
-    const va = pa[i] ?? 0;
-    const vb = pb[i] ?? 0;
+    const va = pa.nums[i] ?? 0;
+    const vb = pb.nums[i] ?? 0;
     if (va > vb) return 1;
     if (va < vb) return -1;
+  }
+  // A version without a pre-release tag ranks above the same version with one.
+  if (!pa.pre.length || !pb.pre.length) return Math.sign(pb.pre.length - pa.pre.length);
+  for (let i = 0; i < Math.max(pa.pre.length, pb.pre.length); i++) {
+    const x = pa.pre[i];
+    const y = pb.pre[i];
+    if (x === undefined) return -1;
+    if (y === undefined) return 1;
+    const nx = /^\d+$/.test(x);
+    const ny = /^\d+$/.test(y);
+    if (nx && ny) {
+      const d = Number(x) - Number(y);
+      if (d) return Math.sign(d);
+    } else if (nx !== ny) {
+      return nx ? -1 : 1;
+    } else if (x !== y) {
+      return x < y ? -1 : 1;
+    }
   }
   return 0;
 }
