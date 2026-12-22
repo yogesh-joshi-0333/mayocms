@@ -2167,3 +2167,8 @@ Weak-spots quick win 11 (K2): `compareSemver` split `1.0.0-rc.1` on dots, so it 
 - New permission `payments:gateway` and `ctx.payments.gateway({ id, name, currencies }, { checkout, refund?, webhook? })`. The host keeps running gateways in `services/payments/gateway-registry.ts` (`"<plugin>/<id>"`, validated info, removed on deactivate) and runs their handlers in the plugin's process.
 - Test `tests/unit/plugin-payment-gateways.test.ts` (3/3; all fail without the change). Docs: `extension-api.md` §1.18, notes and next slices in `docs/planning/implementation/ecosystem-platform.md`.
 - Open (next slices): checkout through a gateway, public signature-checked webhook route, refunds through the gateway.
+
+## 2026-12-22 — R2 step 2: checkout through a plugin gateway (branch `feat/plugin-gateway-checkout`, stacked on #149)
+- `ctx.payments.checkout({ gateway: '<plugin>/<id>', ... })` stores the order (`provider 'gateway'`, new `gateway` column via `ensurePaymentTables`), calls the gateway's `checkout` and returns its URL. The URL must be https and the session id is namespaced `<key>#<id>`; a bad answer fails the order. One-time payments only; gateway orders are not refundable yet (slice 4).
+- Test `tests/unit/plugin-gateway-checkout.test.ts` (4/4; all fail without the change); server tsc + eslint clean. Docs: `extension-api.md` §1.18, `ecosystem-platform.md`.
+- Next: slice 3, the public webhook route for gateways.
