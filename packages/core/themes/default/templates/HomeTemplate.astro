@@ -8,9 +8,11 @@ import type {
 interface Props {
   settings: PublicSiteSettings;
   recentPosts: PublicPostDTO[];
+  page?: number;
+  hasNextPage?: boolean;
 }
 
-const { settings, recentPosts } = Astro.props;
+const { settings, recentPosts, page = 1, hasNextPage = false } = Astro.props;
 ---
 
 <ThemeLayout title={settings.siteTitle} description={settings.siteTagline}>
@@ -60,4 +62,11 @@ const { settings, recentPosts } = Astro.props;
       </div>
     )
   }
+
+  {(page > 1 || hasNextPage) && (
+    <nav aria-label="More posts" style="display: flex; justify-content: space-between; margin-top: 2rem;">
+      <span>{page > 1 && <a href={page === 2 ? '/' : `?page=${page - 1}`} rel="prev">Newer posts</a>}</span>
+      <span>{hasNextPage && <a href={`?page=${page + 1}`} rel="next">Older posts</a>}</span>
+    </nav>
+  )}
 </ThemeLayout>

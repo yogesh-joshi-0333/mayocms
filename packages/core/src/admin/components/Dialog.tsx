@@ -109,7 +109,8 @@ export function DialogHost() {
   return <DialogView key={queue.length + current.opts.title} req={current} onDone={done} />;
 }
 
-function DialogView({ req, onDone }: { req: Request; onDone: () => void }) {
+/** Exported for tests; the admin renders it through <DialogHost />. */
+export function DialogView({ req, onDone }: { req: Request; onDone: () => void }) {
   const [value, setValue] = useState(req.kind === 'prompt' ? (req.opts.defaultValue ?? '') : '');
   const [error, setError] = useState<string | null>(null);
   const [values, setValues] = useState<Record<string, string>>(() =>
@@ -218,6 +219,7 @@ function DialogView({ req, onDone }: { req: Request; onDone: () => void }) {
                     setValue(e.target.value);
                     setError(null);
                   }}
+                  aria-labelledby={req.opts.label ? undefined : titleId}
                   aria-invalid={error ? true : undefined}
                   aria-describedby={error ? 'mayo-dialog-error' : undefined}
                   className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 outline-none focus:border-slate-400"
@@ -236,6 +238,7 @@ function DialogView({ req, onDone }: { req: Request; onDone: () => void }) {
                   const common = {
                     id,
                     value: values[f.name] ?? '',
+                    'aria-required': f.required ? true : undefined,
                     className: 'w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 outline-none focus:border-slate-400',
                   };
                   return (

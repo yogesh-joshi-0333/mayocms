@@ -294,6 +294,7 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
           <input
             type="text"
             required
+            aria-label="Quick draft title"
             value={draftTitle}
             onChange={(e) => setDraftTitle(e.target.value)}
             placeholder="Title"
@@ -301,6 +302,7 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
           />
           <textarea
             rows={3}
+            aria-label="Quick draft content"
             value={draftBody}
             onChange={(e) => setDraftBody(e.target.value)}
             placeholder="What's on your mind?"

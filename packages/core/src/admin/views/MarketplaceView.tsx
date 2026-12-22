@@ -2,6 +2,7 @@ import { brandStyle } from '../ui';
 import { useCallback, useEffect, useState } from 'react';
 import { Download, Loader2, RefreshCw, Store } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
+import { installStatusText } from '../marketplace-status';
 
 interface CatalogItem {
   slug: string;
@@ -27,6 +28,8 @@ interface UpdateItem {
   installedVersion: string;
   latestVersion: string;
   updateAvailable: boolean;
+  /** A newer release exists but needs a newer Mayo (the reason, from the server). */
+  incompatible?: string;
 }
 
 export function MarketplaceView({ settings }: { settings: SiteBrandingSettings }) {
@@ -216,9 +219,7 @@ export function MarketplaceView({ settings }: { settings: SiteBrandingSettings }
                   </div>
                 )}
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs text-slate-400">
-                    {upd ? (upd.updateAvailable ? `Installed ${upd.installedVersion}, update available` : `Installed ${upd.installedVersion}`) : 'Not installed'}
-                  </span>
+                  <span className={upd?.incompatible ? 'text-xs text-amber-300' : 'text-xs text-slate-400'}>{installStatusText(upd)}</span>
                   {(!upd || upd.updateAvailable) && (
                     <button
                       type="button"

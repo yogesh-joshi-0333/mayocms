@@ -1,4 +1,5 @@
 import { confirmDialog } from '../components/Dialog';
+import { ScanAdvisoryNote } from '../components/ScanNotice';
 import { brandStyle } from '../ui';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Loader2, Plug, Power, Settings, ShieldAlert, ShieldCheck, Trash2, Upload, Download, X } from 'lucide-react';
@@ -226,6 +227,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
           <p className="text-sm text-slate-400 mt-1">
             Upload custom JavaScript plugin packages (`.zip` with `plugin.json`) and toggle them live.
           </p>
+          <ScanAdvisoryNote />
         </div>
 
         <input

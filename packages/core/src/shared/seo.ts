@@ -72,3 +72,33 @@ export function robotsTxt(siteUrl: string, allowIndexing = true): string {
   const base = siteUrl.trim().replace(/\/+$/, '');
   return ['User-agent: *', 'Allow: /', 'Disallow: /admin', 'Disallow: /api/', 'Disallow: /setup', 'Disallow: /search', '', `Sitemap: ${base}/sitemap.xml`, ''].join('\n');
 }
+
+/**
+ * Open Graph locale (`og:locale`) from a page language: `pt-BR` → `pt_BR`, `en` → `en`.
+ * Open Graph uses `language_TERRITORY` with an underscore; script subtags are dropped.
+ * Returns null for anything that is not a valid language tag, so no bad meta is printed.
+ */
+export function toOgLocale(lang: string | null | undefined): string | null {
+  if (!lang || !lang.trim()) return null;
+  try {
+    const loc = new Intl.Locale(lang.trim().replace(/_/g, '-'));
+    return loc.region ? `${loc.language}_${loc.region}` : loc.language;
+  } catch {
+    return null;
+  }
+}
+
+/** `og:locale` plus one `og:locale:alternate` per other translation (no duplicates, no invalid tags). */
+export function ogLocales(lang: string | null | undefined, alternates: Array<{ locale: string }> = []): { locale: string | null; alternates: string[] } {
+  const locale = toOgLocale(lang);
+  const seen = new Set(locale ? [locale] : []);
+  const others: string[] = [];
+  for (const a of alternates) {
+    const og = toOgLocale(a.locale);
+    if (og && !seen.has(og)) {
+      seen.add(og);
+      others.push(og);
+    }
+  }
+  return { locale, alternates: others };
+}

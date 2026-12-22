@@ -1,6 +1,6 @@
 import { brandStyle } from '../ui';
 import { confirmDialog } from './Dialog';
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { Check, Image as ImageIcon, Loader2, Search, Trash2, Upload, X } from 'lucide-react';
 import type { MediaAsset, SiteBrandingSettings } from '../types';
 
@@ -231,9 +231,10 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
       {/* Upload Dropzone & Search */}
       <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
         <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" aria-hidden="true" />
           <input
             type="text"
+            aria-label="Search media"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search media by filename or ALT text..."
@@ -452,26 +453,12 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
                 <p>Size: {(selected.fileSize / 1024).toFixed(1)} KB</p>
               </div>
 
-              <div className="space-y-1.5">
-                <label className="block text-xs font-medium text-slate-300">ALT Text</label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={altDraft}
-                    onChange={(e) => setAltDraft(e.target.value)}
-                    placeholder="Describe this image..."
-                    className="flex-1 px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs"
-                  />
-                  <button
-                    type="button"
-                    disabled={savingAlt}
-                    onClick={() => void handleSaveAlt()}
-                    className="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200"
-                  >
-                    {savingAlt ? '...' : 'Save'}
-                  </button>
-                </div>
-              </div>
+              <AltTextField
+                value={altDraft}
+                onChange={setAltDraft}
+                saving={savingAlt}
+                onSave={() => void handleSaveAlt()}
+              />
 
               {selectable && onSelect && (
                 <button
@@ -490,6 +477,43 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
             </p>
           )}
         </div>
+      </div>
+    </div>
+  );
+}
+
+interface AltTextFieldProps {
+  value: string;
+  onChange: (value: string) => void;
+  saving: boolean;
+  onSave: () => void;
+}
+
+/** ALT text input; the visible label is tied to the input so screen readers announce it. */
+export function AltTextField({ value, onChange, saving, onSave }: AltTextFieldProps) {
+  const inputId = useId();
+  return (
+    <div className="space-y-1.5">
+      <label htmlFor={inputId} className="block text-xs font-medium text-slate-300">
+        ALT Text
+      </label>
+      <div className="flex gap-2">
+        <input
+          id={inputId}
+          type="text"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder="Describe this image..."
+          className="flex-1 px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs"
+        />
+        <button
+          type="button"
+          disabled={saving}
+          onClick={onSave}
+          className="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200"
+        >
+          {saving ? '...' : 'Save'}
+        </button>
       </div>
     </div>
   );

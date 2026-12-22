@@ -27,6 +27,8 @@ When the wizard is done, sign in at **`/admin`**.
 Without email (SMTP) configured, reset it from the command line:
 
 ```sh
-npm run cli -- user:reset-password <username> <newPassword>
+npm run cli -- user:reset-password <username>
 ```
+
+This prints a new generated password and signs the user out everywhere. To choose the password yourself without leaving it in your shell history, pipe it in with `--stdin`.
 :::

@@ -62,6 +62,7 @@ const fontStack = FONT_STACKS[settings.fontFamily] ?? FONT_STACKS.system;
       authorName={authorName}
       image={image || settings.logoUrl}
       alternates={Astro.locals.mayoAlternates}
+      locale={Astro.locals.mayoLang ?? 'en'}
     />
     <style is:global define:vars={{ accent: settings.primaryColor, accentText: ensureContrast(settings.primaryColor), onAccent: readableTextColor(settings.primaryColor), fontStack }}>
       :root {

@@ -24,6 +24,7 @@ import {
   getPublicNavigation,
   getPublicSiteSettings,
   getPublishedPostBySlug,
+  getHomeFeedPosts,
   getPublishedPosts,
   type PublicPostDTO,
 } from '../content/public-content-service.js';
@@ -813,7 +814,7 @@ export async function handleCustomThemeRequest(
   let status = 200;
 
   if (segments.length === 0) {
-    const recent = await getPublishedPosts(undefined, 12);
+    const recent = await getHomeFeedPosts();
     contentHtml = recent
       .map(
         (p) =>
