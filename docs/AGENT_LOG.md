@@ -2000,3 +2000,7 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - `sitemap.xml` now lists a post's featured image as `<image:image><image:loc>` (Google image sitemap namespace), joined from `media_assets` in the same query; only `image/*` files, path segments URL-encoded. `og:locale` is on `feat/seo-og-locale`.
 - Test: `sitemap.test.ts` (image entry present, PDF featured file skipped); fails without the change. Server typecheck and eslint clean. Not run: full suite, Postgres/MySQL.
 
+
+## 2026-12-22 — Unsaved editor changes: ask on in-app navigation too (branch `fix/admin-unsaved-in-app-nav`)
+- The G11 guard only covered closing or reloading the tab (`beforeunload`). Clicking a sidebar link moves pages with `pushState`, which fires no `beforeunload`, so unsaved post edits were dropped silently. `confirmLeave()` (`admin/editor/unsaved-guard.ts`) asks first; the admin router's `navigate` calls it and stays put when the user says no. Not covered: the browser Back button (`popstate` cannot be cancelled).
+- Test: `unsaved-guard.test.ts` (3 new cases, fail without the fix).

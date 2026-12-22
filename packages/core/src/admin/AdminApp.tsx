@@ -9,6 +9,7 @@ import type { PluginAdminData } from './components/AdminLayout';
 import { setDialogAccent } from './components/Dialog';
 import { VisualDesignPage } from './views/VisualDesignPage';
 import { ThemeBuilderView } from './views/ThemeBuilderView';
+import { confirmLeave } from './editor/unsaved-guard';
 
 // Signed-in screens load on demand, so the editor and other heavy views don't slow the first load.
 const DashboardView = lazy(() => import('./views/DashboardView').then((m) => ({ default: m.DashboardView })));
@@ -97,6 +98,7 @@ export function AdminApp() {
   }, [loadPostTypes]);
 
   const navigate = useCallback((path: string) => {
+    if (window.location.pathname !== path && !confirmLeave()) return; // unsaved editor changes: ask first
     if (window.location.pathname !== path) {
       window.history.pushState({}, '', path);
     }
