@@ -189,6 +189,14 @@ export function AdminLayout({
     ? matchedPostType.pluralName
     : matchedModel?.label ?? BREADCRUMB_LABELS[currentPath] ?? 'Dashboard');
 
+  // Screens change without a page load, so the title has to be set (and announced, below) by hand.
+  useEffect(() => {
+    document.title = `${pageTitle} — ${settings.brandName} Admin`;
+    return () => {
+      document.title = `${settings.brandName} — Admin`;
+    };
+  }, [pageTitle, settings.brandName]);
+
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem('mayo.sidebar') === 'collapsed';
@@ -234,6 +242,19 @@ export function AdminLayout({
 
   return (
     <div className="min-h-screen flex text-slate-100">
+      <a
+        href="#admin-main"
+        onClick={(e) => {
+          e.preventDefault();
+          document.getElementById('admin-main')?.focus();
+        }}
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded focus:bg-slate-900 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-slate-50"
+      >
+        Skip to main content
+      </a>
+      <p role="status" data-testid="route-announcer" className="sr-only">
+        {pageTitle}
+      </p>
       {/* Mobile overlay */}
       {sidebarOpen && (
         <div
@@ -244,8 +265,8 @@ export function AdminLayout({
 
       {/* Sidebar */}
       <aside
-        className={`fixed lg:sticky lg:top-0 lg:h-screen inset-y-0 left-0 z-40 ${hideLabels ? 'w-64 lg:w-20' : 'w-64'} admin-dark glass-dark lg:rounded-r-[28px] flex flex-col transition-transform duration-200 ${
-          sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+        className={`fixed lg:sticky lg:top-0 lg:h-screen inset-y-0 left-0 z-40 ${hideLabels ? 'w-64 lg:w-20' : 'w-64'} admin-dark glass-dark lg:rounded-r-[28px] flex flex-col transition-[transform,visibility] duration-200 ${
+          sidebarOpen ? 'translate-x-0' : '-translate-x-full invisible lg:visible lg:translate-x-0'
         }`}
       >
         <div className={`h-20 px-4 flex items-center gap-2 ${hideLabels ? 'lg:flex-col lg:justify-center lg:h-28' : 'justify-between'}`}>
@@ -369,7 +390,7 @@ export function AdminLayout({
         </header>
 
         {/* Page Body */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto">
+        <main id="admin-main" tabIndex={-1} className="flex-1 focus:outline-none p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto">
           <PluginNotices />
           {/* Keyed by route so each screen plays its entrance once. */}
           <div key={currentPath} className="page-enter">

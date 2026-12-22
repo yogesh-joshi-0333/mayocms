@@ -3,6 +3,7 @@ import { confirmDialog } from '../components/Dialog';
 import { ArrowRightLeft, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { brandStyle } from '../ui';
 import type { SiteBrandingSettings } from '../types';
+import { Modal } from '../components/Modal';
 
 interface RedirectItem {
   id: string;
@@ -127,7 +128,7 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
       </div>
 
       {error && (
-        <div className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
+        <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
           {error}
         </div>
       )}
@@ -241,10 +242,10 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
       </div>
 
       {editing && (
-        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+        <Modal onClose={() => setEditing(null)} labelledBy="edit-redirect-title" className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
           <div className="max-w-md w-full rounded-3xl glass-strong p-6 space-y-4">
             <div className="flex items-center justify-between pb-2 border-b border-slate-800">
-              <h3 className="text-lg font-bold text-slate-100">Edit Redirect</h3>
+              <h3 id="edit-redirect-title" className="text-lg font-bold text-slate-100">Edit Redirect</h3>
               <button
                 type="button"
                 onClick={() => setEditing(null)}
@@ -314,7 +315,7 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
               </div>
             </form>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

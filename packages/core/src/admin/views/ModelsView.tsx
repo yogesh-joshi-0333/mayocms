@@ -3,6 +3,7 @@ import { AlertTriangle, Database, Loader2, Pencil, Plus, Trash2, X } from 'lucid
 import { brandStyle } from '../ui';
 import type { SiteBrandingSettings } from '../types';
 import { MODEL_FIELD_TYPES, type ModelDefinition, type ModelField, type ModelFieldType } from './model-types';
+import { Modal } from '../components/Modal';
 
 interface ModelsViewProps {
   settings: SiteBrandingSettings;
@@ -383,8 +384,8 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
       )}
 
       {pending && (
-        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-          <div role="alertdialog" aria-modal="true" aria-labelledby="impact-title" className="max-w-md w-full rounded-3xl glass-strong p-6 space-y-4">
+        <Modal onClose={() => setPending(null)} labelledBy="impact-title" role="alertdialog" className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="max-w-md w-full rounded-3xl glass-strong p-6 space-y-4">
             <h3 id="impact-title" className="text-lg font-bold text-slate-100 flex items-center gap-2">
               <AlertTriangle className="w-5 h-5 text-amber-400" aria-hidden="true" /> Confirm data change
             </h3>
@@ -405,7 +406,7 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
               </button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

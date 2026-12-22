@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { confirmDialog } from '../components/Dialog';
 import { FileCode2, Hammer, History, Loader2, Save, X } from 'lucide-react';
 import { brandStyle } from '../ui';
+import { Modal } from '../components/Modal';
 
 interface ThemeFile {
   path: string;
@@ -162,7 +163,7 @@ export function ThemeFileEditor({ slug, name, type, adminColor, onClose }: Theme
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 flex items-stretch justify-center p-4" role="dialog" aria-modal="true" aria-label={`Edit files of ${name}`}>
+    <Modal onClose={() => void close()} label={`Edit files of ${name}`} className="fixed inset-0 z-50 bg-black/70 flex items-stretch justify-center p-4">
       <div className="flex flex-col w-full max-w-6xl rounded-md border border-slate-700 bg-slate-950 overflow-hidden">
         <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-800">
           <div>
@@ -276,6 +277,6 @@ export function ThemeFileEditor({ slug, name, type, adminColor, onClose }: Theme
           </div>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

@@ -3,6 +3,7 @@ import { confirmDialog } from './Dialog';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { Check, Image as ImageIcon, Loader2, Search, Trash2, Upload, X } from 'lucide-react';
 import type { MediaAsset, SiteBrandingSettings } from '../types';
+import { Modal } from './Modal';
 
 interface MediaManagerProps {
   settings: SiteBrandingSettings;
@@ -270,7 +271,7 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
       </div>
 
       {error && (
-        <div className="p-3 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-xs">
+        <div role="alert" className="p-3 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-xs">
           {error}
         </div>
       )}
@@ -506,10 +507,10 @@ export function MediaLibraryModal({ open, settings, onClose, onSelect }: MediaLi
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto">
+    <Modal onClose={onClose} labelledBy="media-library-title" className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto">
       <div className="max-w-5xl w-full rounded-3xl glass-strong p-6 shadow-2xl my-8">
         <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-800">
-          <h2 className="text-lg font-bold text-slate-100">Media Library</h2>
+          <h2 id="media-library-title" className="text-lg font-bold text-slate-100">Media Library</h2>
           <button
             type="button"
             onClick={onClose}
@@ -528,6 +529,6 @@ export function MediaLibraryModal({ open, settings, onClose, onSelect }: MediaLi
           }}
         />
       </div>
-    </div>
+    </Modal>
   );
 }

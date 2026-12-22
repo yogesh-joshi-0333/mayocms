@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { AlertTriangle, HelpCircle, Info } from 'lucide-react';
 import { brandStyle } from '../ui';
+import { useModalKeyboard } from './Modal';
 
 /**
  * Mayo's own dialogs (confirm, prompt, alert) instead of the browser's window.confirm/prompt/alert.
@@ -118,7 +119,7 @@ function DialogView({ req, onDone }: { req: Request; onDone: () => void }) {
   const firstFieldRef = useRef<HTMLInputElement | HTMLSelectElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const confirmRef = useRef<HTMLButtonElement | null>(null);
-  const previousFocus = useRef<Element | null>(null);
+  const dialogRef = useRef<HTMLFormElement | null>(null);
 
   const cancel = () => {
     if (req.kind === 'confirm') req.resolve(false);
@@ -149,24 +150,13 @@ function DialogView({ req, onDone }: { req: Request; onDone: () => void }) {
     onDone();
   };
 
+  useModalKeyboard(dialogRef, cancel);
   useEffect(() => {
-    previousFocus.current = document.activeElement;
     if (req.kind === 'prompt') {
       inputRef.current?.focus();
       inputRef.current?.select();
     } else if (req.kind === 'form') firstFieldRef.current?.focus();
     else confirmRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        cancel();
-      }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      if (previousFocus.current instanceof HTMLElement) previousFocus.current.focus();
-    };
   }, []);
 
   const danger = req.kind === 'confirm' && req.opts.danger;
@@ -180,12 +170,14 @@ function DialogView({ req, onDone }: { req: Request; onDone: () => void }) {
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onMouseDown={(e) => e.target === e.currentTarget && cancel()}>
       <form
+        ref={dialogRef}
+        tabIndex={-1}
         role={danger ? 'alertdialog' : 'dialog'}
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={req.opts.message ? descId : undefined}
         onSubmit={submit}
-        className="w-full max-w-md rounded-3xl glass-strong border border-slate-700 shadow-2xl p-6"
+        className="w-full max-w-md rounded-3xl glass-strong border border-slate-700 shadow-2xl p-6 focus:outline-none"
       >
         <div className="flex items-start gap-3">
           <span className={`shrink-0 rounded-full p-2 ${danger ? 'bg-red-500/15 text-red-400' : 'bg-slate-800 text-slate-300'}`}>

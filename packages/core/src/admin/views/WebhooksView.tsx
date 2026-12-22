@@ -3,6 +3,7 @@ import { confirmDialog } from '../components/Dialog';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Loader2, Plus, Send, Trash2, Webhook, X } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
+import { Modal } from '../components/Modal';
 
 interface WebhookRecord {
   id: string;
@@ -230,8 +231,8 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
       )}
 
       {showCreate && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 overflow-y-auto">
-          <div role="dialog" aria-modal="true" aria-labelledby="new-webhook-title" className="max-w-lg w-full rounded-3xl glass-strong p-6 shadow-2xl my-8">
+        <Modal onClose={() => setShowCreate(false)} labelledBy="new-webhook-title" className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="max-w-lg w-full rounded-3xl glass-strong p-6 shadow-2xl my-8">
             <div className="flex items-center justify-between mb-4">
               <h2 id="new-webhook-title" className="text-lg font-bold text-slate-100">New webhook</h2>
               <button type="button" onClick={() => setShowCreate(false)} className="text-slate-400 hover:text-slate-50" aria-label="Close">
@@ -285,7 +286,7 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
               </form>
             )}
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

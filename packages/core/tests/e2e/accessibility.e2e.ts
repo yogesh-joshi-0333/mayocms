@@ -45,6 +45,21 @@ const adminPages = [
   ['models', '/admin/models'],
   ['routes', '/admin/routes'],
   ['customise', '/admin/customise'],
+  ['pages list', '/admin/content/page'],
+  ['categories', '/admin/taxonomies/category'],
+  ['tags', '/admin/taxonomies/post_tag'],
+  ['comments', '/admin/comments'],
+  ['theme builder', '/admin/theme-builder'],
+  ['redirects', '/admin/redirects'],
+  ['marketplace', '/admin/marketplace'],
+  ['webhooks', '/admin/webhooks'],
+  ['payments', '/admin/payments'],
+  ['tools', '/admin/tools'],
+  ['updates', '/admin/updates'],
+  ['post types and fields', '/admin/schema'],
+  ['AI assistant', '/admin/ai/assistant'],
+  ['AI proposals', '/admin/ai/proposals'],
+  ['AI policy and log', '/admin/ai/settings'],
 ] as const;
 
 test.describe('admin', () => {

@@ -3,6 +3,7 @@ import { brandStyle } from '../ui';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Loader2, Plug, Power, Settings, ShieldAlert, ShieldCheck, Trash2, Upload, Download, X } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
+import { Modal } from '../components/Modal';
 
 interface SecurityReport {
   status: 'safe' | 'warning' | 'blocked';
@@ -257,7 +258,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
       </div>
 
       {error && (
-        <div className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
+        <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
           {error}
         </div>
       )}
@@ -360,9 +361,9 @@ export function PluginsView({ settings }: PluginsViewProps) {
       )}
 
       {consentPlugin && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+        <Modal onClose={() => setConsentPlugin(null)} labelledBy="plugin-consent-title" className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
           <div className="max-w-md w-full rounded-3xl glass-strong p-6 shadow-2xl space-y-4">
-            <h2 className="text-lg font-bold text-slate-100">
+            <h2 id="plugin-consent-title" className="text-lg font-bold text-slate-100">
               Approve Permissions for {consentPlugin.name}
             </h2>
             <p className="text-xs text-slate-400">
@@ -414,14 +415,14 @@ export function PluginsView({ settings }: PluginsViewProps) {
               </button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
 
       {settingsPlugin && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 overflow-y-auto">
+        <Modal onClose={() => setSettingsPlugin(null)} labelledBy="plugin-settings-title" className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 overflow-y-auto">
           <div className="max-w-lg w-full rounded-3xl glass-strong p-6 shadow-2xl space-y-4 my-8">
             <div className="flex items-center justify-between pb-2 border-b border-slate-800">
-              <h2 className="text-lg font-bold text-slate-100">{settingsPlugin.name} — Settings</h2>
+              <h2 id="plugin-settings-title" className="text-lg font-bold text-slate-100">{settingsPlugin.name} — Settings</h2>
               <button
                 type="button"
                 onClick={() => setSettingsPlugin(null)}
@@ -516,7 +517,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
               </div>
             </form>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

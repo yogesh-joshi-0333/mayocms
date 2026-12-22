@@ -184,7 +184,6 @@ export function AdminApp() {
 
   const handleSettingsUpdated = (next: SiteBrandingSettings) => {
     setSettings(next);
-    document.title = `${next.brandName} — Admin`;
   };
 
   if (booting) {

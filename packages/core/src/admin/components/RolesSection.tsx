@@ -3,6 +3,7 @@ import { confirmDialog } from './Dialog';
 import { Loader2, Pencil, Plus, Shield, Trash2, X } from 'lucide-react';
 import { brandStyle } from '../ui';
 import type { AdminUser, RoleOption, SiteBrandingSettings } from '../types';
+import { Modal } from './Modal';
 
 const PERMISSION_GROUPS: Array<{
   group: string;
@@ -152,7 +153,7 @@ export function RolesSection({ roles, currentUser, settings, onChanged }: RolesS
       </div>
 
       {error && !modalOpen && (
-        <div className="p-3 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-xs">
+        <div role="alert" className="p-3 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-xs">
           {error}
         </div>
       )}
@@ -224,10 +225,10 @@ export function RolesSection({ roles, currentUser, settings, onChanged }: RolesS
       </div>
 
       {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto">
+        <Modal onClose={() => setModalOpen(false)} labelledBy="role-editor-title" className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto">
           <div className="max-w-lg w-full rounded-3xl glass-strong p-6 space-y-4 my-8">
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-              <h3 className="text-lg font-bold text-slate-100">
+              <h3 id="role-editor-title" className="text-lg font-bold text-slate-100">
                 {editingRole ? `Edit Role: ${editingRole.name}` : 'Create Custom Role'}
               </h3>
               <button
@@ -241,7 +242,7 @@ export function RolesSection({ roles, currentUser, settings, onChanged }: RolesS
             </div>
 
             {error && (
-              <div className="p-3 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-xs">
+              <div role="alert" className="p-3 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-xs">
                 {error}
               </div>
             )}
@@ -327,7 +328,7 @@ export function RolesSection({ roles, currentUser, settings, onChanged }: RolesS
               </div>
             </form>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

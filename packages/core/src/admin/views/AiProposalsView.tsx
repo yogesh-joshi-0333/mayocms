@@ -3,6 +3,7 @@ import { confirmDialog } from '../components/Dialog';
 import { Check, Loader2, Sparkles, Undo2, X } from 'lucide-react';
 import { brandStyle } from '../ui';
 import type { SiteBrandingSettings } from '../types';
+import { Modal } from '../components/Modal';
 
 interface FieldChange {
   field: string;
@@ -184,7 +185,7 @@ export function AiProposalsView({ settings }: { settings: SiteBrandingSettings }
       </div>
 
       {open && (
-        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="proposal-title">
+        <Modal onClose={() => setOpen(null)} labelledBy="proposal-title" className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
           <div className="max-w-3xl w-full max-h-[90vh] overflow-y-auto rounded-3xl glass-strong p-6 space-y-4">
             <div className="flex items-center justify-between pb-2 border-b border-slate-800">
               <h2 id="proposal-title" className="text-lg font-bold text-slate-100">
@@ -281,7 +282,7 @@ export function AiProposalsView({ settings }: { settings: SiteBrandingSettings }
               </div>
             )}
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

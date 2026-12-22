@@ -5,6 +5,7 @@ import { RolesSection } from '../components/RolesSection';
 import { TwoFactorCard } from '../components/TwoFactorCard';
 import { promptDialog } from '../components/Dialog';
 import type { AdminUser, ManagedUser, RoleOption, SiteBrandingSettings } from '../types';
+import { Modal } from '../components/Modal';
 
 interface AppPasswordItem {
   id: string;
@@ -278,7 +279,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
       </div>
 
       {error && (
-        <div className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
+        <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
           {error}
         </div>
       )}
@@ -374,8 +375,8 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
       )}
 
       {showInvite && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-          <div role="dialog" aria-modal="true" aria-labelledby="invite-title" className="max-w-md w-full rounded-3xl glass-strong p-6 shadow-2xl">
+        <Modal onClose={() => setShowInvite(false)} labelledBy="invite-title" className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <div className="max-w-md w-full rounded-3xl glass-strong p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-4">
               <h2 id="invite-title" className="text-lg font-bold text-slate-100">Invite a user</h2>
               <button type="button" onClick={() => setShowInvite(false)} className="text-slate-400 hover:text-slate-50" aria-label="Close">
@@ -425,14 +426,14 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
               </form>
             )}
           </div>
-        </div>
+        </Modal>
       )}
 
       {showModal && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+        <Modal onClose={() => setShowModal(false)} labelledBy="create-user-title" className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
           <div className="max-w-md w-full rounded-3xl glass-strong p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-bold text-slate-100">Create New User</h2>
+              <h2 id="create-user-title" className="text-lg font-bold text-slate-100">Create New User</h2>
               <button
                 type="button"
                 onClick={() => setShowModal(false)}
@@ -526,7 +527,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
               </div>
             </form>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* Application Passwords (Basic Auth REST API Tokens) */}
