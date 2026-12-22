@@ -2001,3 +2001,4 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - Test: `tests/unit/marketplace-mayo-range.test.ts` (3, all fail without the fix); marketplace integration + `mayo-range.test.ts` pass; server tsc clean.
 - Open: admin Marketplace/Updates views could show the `incompatible` text; `changelog`/`versions[]` and rollback (K2) still open.
 
+- Follow-up to the optional `mayo` range (PR #138): Admin → Marketplace now shows why a newer release is not offered ("Installed 1.0.0. Version 2.0.0 needs a newer Mayo: …") in amber, instead of a plain "Installed 1.0.0". The text comes from `installStatusText()` in `src/admin/marketplace-status.ts`; the view keeps the `incompatible` field the updates API already returns. Test: `tests/unit/admin-marketplace-incompatible.test.ts` (3/3, fails without the change); admin typecheck and eslint clean. Stacked on `feat/marketplace-mayo-range`.
