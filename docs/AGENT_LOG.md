@@ -2102,3 +2102,9 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 ## 2026-12-22 — Marketplace refuses downgrades (branch `fix/marketplace-no-downgrade`, F16 remainder)
 - `installOrUpdateFromMarketplace` reads the installed plugin/theme manifest version and refuses an older catalogue version with `DOWNGRADE_REFUSED` (409) before downloading, unless `allowDowngrade: true` (also accepted by `POST /api/v1/marketplace/install`). Stops a catalogue rolling a site back to an older, still validly signed release.
 - Test: `tests/unit/marketplace-no-downgrade.test.ts` (2 of 3 fail without the change). tsc server + eslint clean. No admin UI for `allowDowngrade` yet.
+
+## 2026-12-22 — branch `fix/docs-cli-gaps` (Open #1, doc gaps)
+
+- `docs/site/.../reference/cli.mdx` was missing `update:check`, `update`, `update:status`, `update:rollback` and `marketplace:sign-entry`, and showed `user:reset-password` with a required password (the CLI generates one when left out). Added an Updates section and the missing rows.
+- New `packages/core/tests/unit/cli-docs.test.ts`: every namespaced command printed by `mayo --help` must appear in the CLI reference (fails on `main` with the 4 missing commands).
+- Verified: `npx vitest run tests/unit/cli-docs.test.ts` 2/2 pass, 2/2 fail without the doc change; eslint clean.
