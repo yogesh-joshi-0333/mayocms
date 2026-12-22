@@ -2068,3 +2068,8 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - Multiselect, relation and repeater custom fields have no single control for `<label for>`, so their visible label was not tied to anything. The label now has id `cf-<key>-label` and the field's container is `role="group"` with `aria-labelledby` pointing at it (`CustomFieldInput.tsx`, `PostEditorView.tsx`).
 - Test: `admin-custom-field-group-a11y.test.tsx` (2/2 fail without the fix). Admin typecheck and eslint clean.
 
+
+## 2026-12-21 — Admin dialog accessibility (branch `fix/admin-a11y-labels`, part of Open #1)
+- `components/Dialog.tsx`: a prompt with no `label` had an input with no accessible name (placeholder only); it is now named by the dialog title (`aria-labelledby`). Required fields in form dialogs now carry `aria-required`, so screen readers announce them (the red `*` is visual only). `DialogView` is exported for tests.
+- Test: `tests/unit/admin-dialog-a11y.test.tsx` (static render with `react-dom/server`); 2 of 3 cases fail without the fix. Admin typecheck and eslint on the changed files are clean. Not run: full suite and build (low-memory machine).
+- Still open: on a missing required field the form dialog does not move focus to it or set `aria-invalid` (needs an interaction test, e.g. a DOM test environment).
