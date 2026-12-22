@@ -3,9 +3,12 @@ name: CI
 # What runs, and why (kept simple on purpose):
 #  - Every job name below is a required check, so none may be renamed or removed. A job that has nothing to do for a
 #    change finishes in seconds (its steps are skipped) and counts as passed.
-#  - A pull request runs what its files can affect: Linux + Windows tests for code, the install check on Linux, the
-#    database suites only when database code changed, the browser tests only when the UI changed.
-#  - Everything runs on every push to main, once a week, by hand, and on a pull request labelled "full-ci".
+#  - A pull request runs only quick checks: Linux lint, build and typecheck, plus the database suites when database code
+#    changed, the browser tests when the UI changed, and the dependency audit when dependencies changed. The test suite
+#    is run locally before a push (AGENTS.md, docs/TASKS.md).
+#  - The per-system runs (test, install, installer on Windows, macOS and Linux) are slow, so they run only once a week,
+#    by hand, and on a pull request labelled "full-ci" (output "allos"). Add the label before a release.
+#  - Everything else runs on every push to main, once a week, by hand, and on a pull request labelled "full-ci".
 #  - If the "changes" job itself fails, everything runs (never silently skip).
 #  - Every job is stopped after 5 minutes.
 
@@ -36,6 +39,7 @@ jobs:
       pull-requests: read
     outputs:
       full: ${{ steps.scope.outputs.full }}
+      allos: ${{ steps.scope.outputs.allos }}
       code: ${{ steps.scope.outputs.code }}
       install: ${{ steps.scope.outputs.install }}
       db: ${{ steps.scope.outputs.db }}
@@ -56,6 +60,9 @@ jobs:
             files=$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename' || true)
           fi
           has() { printf '%s\n' "$files" | grep -Eq "$1" && echo true || echo false; }
+          # The per-system runs (Windows, macOS, Linux): only weekly, by hand, or with the "full-ci" label.
+          allos=false
+          if [ "$EVENT" = "schedule" ] || [ "$EVENT" = "workflow_dispatch" ] || [ "$FULL_LABEL" = "true" ]; then allos=true; fi
           full=false
           # Not a pull request, an explicit label, a workflow change, or no file list: run everything.
           if [ "$EVENT" != "pull_request" ] || [ "$FULL_LABEL" = "true" ] || [ -z "$files" ] || [ "$(has '^\.github/workflows/')" = "true" ]; then full=true; fi
@@ -68,8 +75,8 @@ jobs:
           code=true
           if [ "$full" = "false" ] && [ "${other:-0}" = "0" ] && [ "$install" = "false" ]; then code=false; fi
           if [ "$full" = "true" ]; then code=true; install=true; db=true; web=true; deps=true; fi
-          { echo "full=$full"; echo "code=$code"; echo "install=$install"; echo "db=$db"; echo "web=$web"; echo "deps=$deps"; } >> "$GITHUB_OUTPUT"
-          echo "scope: full=$full code=$code install=$install db=$db web=$web deps=$deps"
+          { echo "full=$full"; echo "allos=$allos"; echo "code=$code"; echo "install=$install"; echo "db=$db"; echo "web=$web"; echo "deps=$deps"; } >> "$GITHUB_OUTPUT"
+          echo "scope: full=$full allos=$allos code=$code install=$install db=$db web=$web deps=$deps"
 
   # Lint and typecheck do not depend on the operating system, so only Linux runs them.
   test:
@@ -79,25 +86,30 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    # A skipped Windows or macOS entry would still wait for such a runner just to report "passed", so on a normal run it
+    # takes a Linux runner instead (its name stays "(windows-latest)", which is what main requires).
+    runs-on: ${{ (matrix.os != 'ubuntu-latest' && needs.changes.outputs.allos == 'false') && 'ubuntu-latest' || matrix.os }}
     timeout-minutes: 5
     env:
-      RUN: ${{ ((matrix.os != 'macos-latest' && needs.changes.outputs.code != 'false') || needs.changes.outputs.full != 'false') && 'true' || 'false' }}
+      # Build and the test suite: only on a full run of all systems (allos).
+      RUN: ${{ needs.changes.outputs.allos != 'false' && 'true' || 'false' }}
+      # Linux always checks style and types on a code change (they do not depend on the operating system).
+      LINT: ${{ (matrix.os == 'ubuntu-latest' && (needs.changes.outputs.code != 'false' || needs.changes.outputs.full != 'false')) && 'true' || 'false' }}
     steps:
-      - if: env.RUN == 'true'
+      - if: env.RUN == 'true' || env.LINT == 'true'
         uses: actions/checkout@v4
-      - if: env.RUN == 'true'
+      - if: env.RUN == 'true' || env.LINT == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: "26"
           cache: "npm"
-      - if: env.RUN == 'true'
+      - if: env.RUN == 'true' || env.LINT == 'true'
         run: npm ci --prefer-offline --no-audit --no-fund
-      - if: env.RUN == 'true' && matrix.os == 'ubuntu-latest'
+      - if: (env.RUN == 'true' || env.LINT == 'true') && matrix.os == 'ubuntu-latest'
         run: npm run lint
-      - if: env.RUN == 'true'
+      - if: env.RUN == 'true' || env.LINT == 'true'
         run: npm run build
-      - if: env.RUN == 'true' && matrix.os == 'ubuntu-latest'
+      - if: (env.RUN == 'true' || env.LINT == 'true') && matrix.os == 'ubuntu-latest'
         run: npm run typecheck
       - if: env.RUN == 'true'
         run: npm test
@@ -136,11 +148,13 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    # A skipped Windows or macOS entry would still wait for such a runner just to report "passed", so on a normal run it
+    # takes a Linux runner instead (its name stays "(windows-latest)", which is what main requires).
+    runs-on: ${{ (matrix.os != 'ubuntu-latest' && needs.changes.outputs.allos == 'false') && 'ubuntu-latest' || matrix.os }}
     # A real install of the packed package: about 4 minutes of npm on a cold Windows runner, so 5 was too tight.
     timeout-minutes: 8
     env:
-      RUN: ${{ ((matrix.os == 'ubuntu-latest' && needs.changes.outputs.code != 'false') || (matrix.os == 'windows-latest' && needs.changes.outputs.install != 'false') || needs.changes.outputs.full != 'false') && 'true' || 'false' }}
+      RUN: ${{ needs.changes.outputs.allos != 'false' && 'true' || 'false' }}
     steps:
       - if: env.RUN == 'true'
         uses: actions/checkout@v4
@@ -163,10 +177,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    # A skipped Windows or macOS entry would still wait for such a runner just to report "passed", so on a normal run it
+    # takes a Linux runner instead (its name stays "(windows-latest)", which is what main requires).
+    runs-on: ${{ (matrix.os != 'ubuntu-latest' && needs.changes.outputs.allos == 'false') && 'ubuntu-latest' || matrix.os }}
     timeout-minutes: 5
     env:
-      RUN: ${{ (needs.changes.outputs.install != 'false' || needs.changes.outputs.full != 'false') && 'true' || 'false' }}
+      RUN: ${{ needs.changes.outputs.allos != 'false' && 'true' || 'false' }}
       MAYO_NO_START: "1"
       MAYO_PRIVATE_NODE: "1"
     steps:

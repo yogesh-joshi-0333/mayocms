@@ -40,7 +40,7 @@ describe('sitemap on a large site', () => {
     const now = new Date().toISOString();
     const row = (i: number, extra: Record<string, unknown> = {}) => ({ id: `p${i}`, postTypeSlug: 'post', title: `Post ${i}`, slug: `bulk-${i}`, contentBlocks: '[]', status: 'published' as const, authorId: admin!.id, publishedAt: now, createdAt: now, updatedAt: now, ...extra });
     const rows = [...Array.from({ length: TOTAL }, (_, i) => row(i)), row(9001, { slug: 'a&b' }), row(9002, { slug: 'hidden-draft', status: 'draft' }), row(9003, { slug: 'for-members', visibility: 'members' })];
-    const asset = (id: string, fileName: string, mimeType: string) => ({ id, fileName, originalName: fileName, mimeType, fileSize: 1, uploadedBy: admin!.id, createdAt: now });
+    const asset = (id: string, fileName: string, mimeType: string) => ({ id, fileName, originalName: fileName, mimeType, fileSize: 1, uploadedBy: admin!.id, createdAt: now, variantsJson: '{}' }); // variants_json is NOT NULL on Postgres only
     await execRun(db.insert(mediaAssets).values([asset('m1', '2026/12/cover a.webp', 'image/webp'), asset('m2', '2026/12/doc.pdf', 'application/pdf')]));
     rows.push(row(9004, { slug: 'with-cover', featuredImageId: 'm1' }), row(9005, { slug: 'with-pdf', featuredImageId: 'm2' }));
     for (let i = 0; i < rows.length; i += 100) await execRun(db.insert(posts).values(rows.slice(i, i + 100)));
