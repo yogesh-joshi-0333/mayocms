@@ -1996,3 +1996,9 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - Test: `deploy-files.test.ts` (render.yaml uses real scripts and holds no secret; vercel.json functions exist and the cron is at most daily, which the free plan requires).
 - Not verified: a live Render deploy (needs a Render account and a database). `NODE_VERSION: "26"` is an assumption about Render's supported versions: if the build says it cannot find Node 26, set it to the newest it lists and tell the owner.
 
+
+## 2026-12-22 — branch `fix/docs-cli-gaps` (Open #1, doc gaps)
+
+- `docs/site/.../reference/cli.mdx` was missing `update:check`, `update`, `update:status`, `update:rollback` and `marketplace:sign-entry`, and showed `user:reset-password` with a required password (the CLI generates one when left out). Added an Updates section and the missing rows.
+- New `packages/core/tests/unit/cli-docs.test.ts`: every namespaced command printed by `mayo --help` must appear in the CLI reference (fails on `main` with the 4 missing commands).
+- Verified: `npx vitest run tests/unit/cli-docs.test.ts` 2/2 pass, 2/2 fail without the doc change; eslint clean.

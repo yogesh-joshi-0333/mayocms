@@ -17,7 +17,7 @@ Run commands with `npm run cli -- <command>` from the repository, or `npx mayo <
 | Command | |
 |---|---|
 | `user:create <login> <email> [--role=<role>]` | Create a user with a generated password |
-| `user:reset-password <username> <newPassword>` | Set a new password |
+| `user:reset-password <username> [newPassword]` | Set a new password (generated and printed when left out) |
 | `user:reset-2fa <username>` | Turn off two-factor login (lost phone) |
 
 ## Database and backups
@@ -30,6 +30,15 @@ Run commands with `npm run cli -- <command>` from the repository, or `npx mayo <
 | `backup` (or `backup:create`) | Back up the whole database |
 | `backup:list` | List backups |
 | `backup:restore <fileName>` | Restore a backup (a safety backup is taken first) |
+
+## Updates
+
+| Command | |
+|---|---|
+| `update:check` | Look for a newer signed release |
+| `update` | Install the newer release (a backup is taken first) |
+| `update:status` | Show the installed version and update state |
+| `update:rollback <snapshot> [--files-only]` | Go back to an earlier version (and its database backup) |
 
 ## Generators
 
@@ -82,3 +91,4 @@ Generators never overwrite a file unless you pass `--force`.
 |---|---|
 | `marketplace:keygen [keyId]` | Create an Ed25519 publisher key pair |
 | `marketplace:sign <zip> --key <private-key-file>` | Print the SHA-256 and signature for a package |
+| `marketplace:sign-entry <entry.json> --key <private-key-file>` | Print the `metaSignature` for a catalogue entry |
