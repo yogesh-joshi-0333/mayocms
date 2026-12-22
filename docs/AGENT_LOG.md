@@ -1996,3 +1996,8 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - Test: `deploy-files.test.ts` (render.yaml uses real scripts and holds no secret; vercel.json functions exist and the cron is at most daily, which the free plan requires).
 - Not verified: a live Render deploy (needs a Render account and a database). `NODE_VERSION: "26"` is an assumption about Render's supported versions: if the build says it cannot find Node 26, set it to the newest it lists and tell the owner.
 
+
+## 2026-12-22 — Home feed shows blog posts only (branch `fix/home-feed-posts-only`)
+- Weak-spots quick win 17 (part) / G11 "default theme home shows posts only": `getHomeFeedPosts()` in `public-content-service.ts` returns the 12 newest published `post` items. The default theme (`src/client/pages/index.astro`), HTML themes (`theme-service.ts`) and the `index` route given to Astro themes (`route-resolver.ts`) all use it, so pages and custom post types no longer fill the home page. Documented in `docs/extension-api.md` §2.2.
+- Test: new case in `tests/integration/route-resolver.test.ts` (fails without the change: the feed held `mug` and pages); server tsc clean; eslint 0 errors. `archive-paging.test.ts` "50 posts a page" fails on `main` too (needs a fresh `dist` build), not related.
+- Open from quick win 17: "Older posts" paging link on the home page and the public footer "Admin" link.

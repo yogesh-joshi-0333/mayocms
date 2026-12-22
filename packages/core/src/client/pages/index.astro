@@ -2,11 +2,11 @@
 import HomeTemplate from '../../../themes/default/templates/HomeTemplate.astro';
 import {
   getPublicSiteSettings,
-  getPublishedPosts,
+  getHomeFeedPosts,
 } from '../../server/services/content/public-content-service';
 
 const settings = await getPublicSiteSettings();
-const recentPosts = await getPublishedPosts(undefined, 12);
+const recentPosts = await getHomeFeedPosts();
 ---
 
 <HomeTemplate settings={settings} recentPosts={recentPosts} />

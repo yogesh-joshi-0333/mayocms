@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -86,6 +86,20 @@ describe('resolveRoute', () => {
     if (prev.db === undefined) delete process.env.DATABASE_PATH;
     else process.env.DATABASE_PATH = prev.db;
     rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+
+  it('home feed lists blog posts only, not pages or custom post types', async () => {
+    const home = await resolveRoute(new URL('http://x/'));
+    expect(home.kind).toBe('index');
+    const feed = home.posts ?? [];
+    expect(feed.map((p) => p.slug)).toContain('launch-day');
+    expect(feed.map((p) => p.slug)).not.toContain('about-us');
+    expect(feed.map((p) => p.slug)).not.toContain('mug');
+    expect(feed.every((p) => p.postTypeSlug === 'post')).toBe(true);
+    const src = (rel: string) => readFileSync(join(__dirname, '..', '..', rel), 'utf8');
+    // The default theme and HTML themes use the same home feed.
+    expect(src('src/client/pages/index.astro')).toContain('getHomeFeedPosts(');
+    expect(src('src/server/services/themes/theme-service.ts')).toContain('getHomeFeedPosts(');
   });
 
   it('resolves index, pages, posts, custom post types, categories, search, and 404', async () => {

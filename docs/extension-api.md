@@ -481,6 +481,8 @@ The first file that exists wins:
 
 The rendered template name is exposed in the `X-Mayo-Template` response header (useful when debugging).
 
+The home page (`/`) gets the 12 newest published **blog posts** (`post` type) as its feed. Pages and custom post types are left out: they have their own URLs and archives.
+
 ### 2.3 Astro themes (`type: "astro"`)
 
 An `astro` theme contains Astro source files that Mayo compiles on activation into `.mayo/theme-builds/<slug>/<buildId>/`:

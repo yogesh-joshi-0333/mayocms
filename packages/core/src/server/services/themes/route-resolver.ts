@@ -5,6 +5,7 @@ import {
   getArchivePostType,
   getPostForPreview,
   getPublishedPostBySlug,
+  getHomeFeedPosts,
   getPublishedPosts,
   getPublishedPostsByTerm,
   searchPublishedPosts,
@@ -121,7 +122,7 @@ async function resolveRouteData(url: URL): Promise<ThemeRoute> {
   }
 
   if (segments.length === 0) {
-    const posts = await getPublishedPosts(undefined, 12);
+    const posts = await getHomeFeedPosts();
     return {
       kind: 'index',
       status: 200,

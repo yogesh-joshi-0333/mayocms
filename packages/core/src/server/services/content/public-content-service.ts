@@ -509,6 +509,14 @@ async function relatedPosts(ids: string[]): Promise<Map<string, PublicRelatedPos
   return found;
 }
 
+/**
+ * The home page feed: published blog posts only (pages and custom post types have their own URLs and archives).
+ * Used by the default theme, HTML themes and the `index` route given to Astro themes.
+ */
+export async function getHomeFeedPosts(limit: number = 12): Promise<PublicPostDTO[]> {
+  return getPublishedPosts('post', limit);
+}
+
 export async function getPublishedPosts(
   postTypeSlug?: string,
   limit: number = 20,
