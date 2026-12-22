@@ -60,6 +60,7 @@ export type MayoPermission =
   | 'cli:commands'
   | 'payments:checkout'
   | 'payments:refund'
+  | 'payments:gateway'
   | 'routes:action';
 
 export interface MayoPageContext {
@@ -97,6 +98,22 @@ export interface MayoCheckoutInput {
   successPath: string;
   cancelPath: string;
   metadata?: Record<string, string>;
+}
+
+export interface MayoGatewayInfo {
+  /** Lowercase letters, digits, "-", "_" (up to 40). */
+  id: string;
+  /** Shown to the site owner (1-60 characters). */
+  name: string;
+  /** ISO 4217, lower case, e.g. ['usd', 'eur']. */
+  currencies: string[];
+}
+
+export interface MayoGatewayHandlers {
+  /** Start a hosted checkout at your provider; send the visitor to `url`. */
+  checkout(input: unknown): { url: string; sessionId?: string } | Promise<{ url: string; sessionId?: string }>;
+  refund?(input: unknown): unknown;
+  webhook?(input: unknown): unknown;
 }
 
 export interface MayoOrder {
@@ -412,6 +429,11 @@ export interface MayoPluginContext {
     /** Needs `payments:refund`. All that is left, or `amount`. */
     refund(id: string, amount?: number): Promise<MayoOrder>;
     cancelSubscription(id: string): Promise<MayoOrder>;
+    /**
+     * Needs `payments:gateway`. Makes this plugin a payment gateway, addressed as "<plugin-slug>/<id>".
+     * `checkout` is required; handlers run in the plugin's process with the usual timeout.
+     */
+    gateway(info: MayoGatewayInfo, handlers: MayoGatewayHandlers): void;
   };
   cli: {
     /** Needs `cli:commands`. "mayo plugin:run <slug> <name> [args...]" prints what the handler returns. */

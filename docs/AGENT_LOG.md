@@ -2162,3 +2162,8 @@ Weak-spots quick win 11 (K2): `compareSemver` split `1.0.0-rc.1` on dots, so it 
 - Still open (needs the owner, task W2 in `docs/TASKS.md`): the 5 moderate advisories (`css-what` through the Astro toolchain).
 - Also fixed here: `tests/integration/sitemap.test.ts` (added by the image-sitemap PR #121) failed on **Postgres** because its `media_assets` rows left out `variants_json`, which is `NOT NULL` on Postgres but nullable on SQLite and MySQL. #121 only ran the SQLite suites (the database jobs run when database files change), so `main` had a red Postgres run waiting. The test now sets `variantsJson`. Finding for the gap review (TASKS R2): column nullability differs between the three schemas (`media_assets.variants_json`); check the others and, where it matters, align them with a new migration (old ones are immutable).
 
+
+## 2026-12-22 — R2 step 1: plugins can be payment gateways (branch `feat/plugin-payment-gateways`)
+- New permission `payments:gateway` and `ctx.payments.gateway({ id, name, currencies }, { checkout, refund?, webhook? })`. The host keeps running gateways in `services/payments/gateway-registry.ts` (`"<plugin>/<id>"`, validated info, removed on deactivate) and runs their handlers in the plugin's process.
+- Test `tests/unit/plugin-payment-gateways.test.ts` (3/3; all fail without the change). Docs: `extension-api.md` §1.18, notes and next slices in `docs/planning/implementation/ecosystem-platform.md`.
+- Open (next slices): checkout through a gateway, public signature-checked webhook route, refunds through the gateway.
