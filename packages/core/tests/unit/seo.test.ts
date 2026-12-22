@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildJsonLd, jsonLdScript, robotsTxt } from '../../src/shared/seo.js';
+import { buildJsonLd, jsonLdScript, ogLocales, robotsTxt, toOgLocale } from '../../src/shared/seo.js';
 
 describe('robots.txt', () => {
   it('keeps crawlers out of the admin, the API and setup, and names the sitemap', () => {
@@ -41,5 +41,25 @@ describe('structured data', () => {
 
   it('can never end its script tag', () => {
     expect(jsonLdScript({ headline: '</script><script>alert(1)</script>' })).not.toContain('</script>');
+  });
+});
+
+describe('og:locale', () => {
+  it('turns page languages into Open Graph locales', () => {
+    expect(toOgLocale('pt-BR')).toBe('pt_BR');
+    expect(toOgLocale('en')).toBe('en');
+    expect(toOgLocale('en_us')).toBe('en_US');
+    expect(toOgLocale('zh-Hant-TW')).toBe('zh_TW');
+  });
+
+  it('prints nothing for missing or invalid languages', () => {
+    expect(toOgLocale(undefined)).toBeNull();
+    expect(toOgLocale('  ')).toBeNull();
+    expect(toOgLocale('"><script>')).toBeNull();
+  });
+
+  it('lists the other translations once each, without the current one', () => {
+    const result = ogLocales('en', [{ locale: 'en' }, { locale: 'fr-FR' }, { locale: 'fr_FR' }, { locale: 'x y' }, { locale: 'de' }]);
+    expect(result).toEqual({ locale: 'en', alternates: ['fr_FR', 'de'] });
   });
 });

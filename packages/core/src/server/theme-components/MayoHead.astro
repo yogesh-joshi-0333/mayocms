@@ -1,6 +1,6 @@
 ---
 import { applyThemeFilter, getCanonicalUrl, getDefaultSettings, getSlot } from 'mayocms/theme';
-import { buildJsonLd, jsonLdScript } from '../../shared/seo';
+import { buildJsonLd, jsonLdScript, ogLocales } from '../../shared/seo';
 
 interface Props {
   title?: string;
@@ -43,6 +43,8 @@ if (rawImage && rawImage.trim()) {
   }
 }
 
+const og = ogLocales(Astro.locals.mayoLang, alternates);
+
 const fullTitle = title === settings.siteTitle ? settings.siteTitle : `${title} | ${settings.siteTitle}`;
 
 const jsonLd = buildJsonLd({
@@ -74,6 +76,8 @@ const jsonLd = buildJsonLd({
 {description && <meta property="og:description" content={description} />}
 <meta property="og:url" content={canonical} />
 <meta property="og:site_name" content={settings.siteTitle} />
+{og.locale && <meta property="og:locale" content={og.locale} />}
+{og.alternates.map((l) => <meta property="og:locale:alternate" content={l} />)}
 {absoluteImage && <meta property="og:image" content={absoluteImage} />}
 {type === 'article' && publishedAt && <meta property="article:published_time" content={publishedAt} />}
 {type === 'article' && (modifiedAt || publishedAt) && <meta property="article:modified_time" content={modifiedAt ?? publishedAt ?? ''} />}

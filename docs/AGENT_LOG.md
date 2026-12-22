@@ -29,7 +29,7 @@ Shared log for every agent (human or AI) working on Mayo.
 **Open, in this order (core first, owner's rule):**
 1. The deeper gap and quality review (admin accessibility, edge cases, doc gaps). Cross-platform and TODO scans were clean.
 2. Dependency upgrades for 5 moderate `npm audit` advisories (css-what via the Astro toolchain, `@astrojs/node`): **ask the owner first** (rule: no dependency changes without asking). CI stays at `--audit-level=high` until then.
-3. SEO step 2: image sitemap, `og:locale`.
+3. SEO step 2: image sitemap (`og:locale` done 2026-12-21, branch `feat/seo-og-locale`).
 4. Skipped on purpose, owner may overrule: G7 (keep a plugin active across an update: touches the consent flow), G8, G9/G10 (wide refactors), site URL in the setup wizard.
 5. Deploy: Docker, Railway, Fly, DigitalOcean (master plan M5). Vercel and Render are written but **not tested live** (need a hosted database; creating one needs the owner's approval).
 6. Themes and plugins (private repo `mayo-premium`, not on a server without it): devyogesh design as a sellable theme (owner decides what to keep: shader, deck, lens), a shop theme (check how the Shop plugin exposes products to themes first), more plugins, licence enforcement after a cancelled subscription (product decision), PayPal and shop features, public demo site, white-label kit.
@@ -2050,3 +2050,6 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - Weak-spots G11 "CLI `user:reset-password` reads the password from a prompt, not argv": `--stdin` reads the new password (first line, `\n` or `\r\n`) from standard input, so it stays out of shell history and the process list; the output never echoes it. Leaving the password out still generates and prints one. `runCli` takes an optional `readStdin` for tests. Help text, `docs/site` CLI reference, setup-wizard tip and users-and-roles page updated (they no longer suggest a password on the command line).
 - Test: two cases in `tests/integration/cli-reset-password-sessions.test.ts` (the `--stdin` one fails without the change); 3/3 pass. `cli-startup.test.ts` fails the same way without the change (needs a built `dist`), not related.
 - Open: an interactive hidden prompt (TTY) was not added; `--stdin` covers scripts and `read -s` piping without a new dependency.
+## 2026-12-21 — SEO step 2: `og:locale` (branch `feat/seo-og-locale`)
+- `toOgLocale()` / `ogLocales()` in `src/shared/seo.ts`: the page language (`mayoLang`) becomes `og:locale` (`pt-BR` → `pt_BR`), and each other translation becomes one `og:locale:alternate`; invalid tags print nothing. Used by `MayoHead` (starter themes) and the default theme's `SEO.astro` (new optional `locale` prop, passed by `ThemeLayout`).
+- Test: `tests/unit/seo.test.ts`. Server typecheck clean; `astro check` shows only the existing `mayocms/theme` resolution errors when `dist` is not built. Not run here: integration tests (need a build).
