@@ -113,7 +113,7 @@ describe('the account owner is emailed when a sign-in credential changes (F4/F14
     expect(mails.length).toBe(n + 1);
   });
 
-  it('a correct password with a wrong two-factor code, once per sign-in attempt (F1)', async () => {
+  it('a correct password with wrong two-factor codes: one notice on the third wrong code, none for a single typo (F1)', async () => {
     const setup = (await (await send('POST', '/api/v1/auth/totp/setup', { password })).json()) as { data: { secret: string } };
     expect((await send('POST', '/api/v1/auth/totp/enable', { code: codeAt(setup.data.secret) })).status).toBe(200);
     await new Promise((r) => setTimeout(r, 100));
@@ -124,9 +124,13 @@ describe('the account owner is emailed when a sign-in credential changes (F4/F14
       data: { mfaTicket: string };
     };
     const n = mails.length;
-    for (let i = 0; i < 2; i++) {
+    const wrongCode = async () =>
       expect((await send('POST', '/api/v1/auth/login/totp', { mfaTicket: login.data.mfaTicket, code: wrong }, '')).status).toBe(401);
-    }
+    await wrongCode();
+    await wrongCode(); // a typo or two by the owner is not worth an email
+    await new Promise((r) => setTimeout(r, 150));
+    expect(mails.length).toBe(n);
+    await wrongCode();
     const mail = await nextMail(n);
     expect(mail?.to).toBe('admin@example.com');
     expect(mail?.text).toContain('wrong two-factor code');

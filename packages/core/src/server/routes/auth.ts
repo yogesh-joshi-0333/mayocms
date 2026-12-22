@@ -170,6 +170,9 @@ function signedInOnly(req: Request, res: Response, next: NextFunction): void {
   });
 }
 
+/** The wrong-code attempt, per sign-in ticket, that sends the owner a security notice. */
+const WRONG_CODE_NOTICE_AT = 3;
+
 export function authRouter(): Router {
   const router = Router();
 
@@ -326,9 +329,10 @@ export function authRouter(): Router {
     try {
       const { db } = getDatabase(getDbPath());
       const { users } = schemaFor(db);
-      // Correct password but a wrong code: tell the owner once per ticket (tickets per account are limited).
+      // Correct password but wrong codes: tell the owner once per ticket, on the third wrong code, so a single typo
+      // by the owner sends nothing (tickets per account are limited, so this cannot be used to flood the inbox).
       const onWrongCode = (id: string, attempt: number) => {
-        if (attempt !== 1) return;
+        if (attempt !== WRONG_CODE_NOTICE_AT) return;
         void execGet(db.select().from(users).where(eq(users.id, id)))
           .then((u) => {
             if (u) notifyCredentialChange(u, 'totp-wrong-code');

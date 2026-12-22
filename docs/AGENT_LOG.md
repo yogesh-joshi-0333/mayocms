@@ -2132,3 +2132,11 @@ Open #1 (quality review): the theme file editor said every save is "security-sca
 ### 2026-12-22 - compareSemver handles pre-release tags
 
 Weak-spots quick win 11 (K2): `compareSemver` split `1.0.0-rc.1` on dots, so it ranked above `1.0.0` and a release candidate could hide the real release from the update check; build metadata (`+build.5`) also counted as a version part. It now follows semver precedence (release > its pre-releases, numeric identifiers as numbers, build metadata ignored). Test `tests/unit/semver-prerelease.test.ts` (3/3, fails without the change); marketplace tests 22/22, server `tsc` clean. Open: `mayo` field on `MarketplaceItemSchema`.
+
+## 2026-12-22 — The 22 open PRs combined into one (branch `release/combined-prs-2026-12-22`)
+- PRs #119–#142 (the server session's work) were reviewed and merged here as one branch, so one CI run and one merge replace 22: #120 (contains #119), #139 (contains #138), #141 (contains #140), #142 (contains #130), and #122–#129, #131–#137. They all appended to this log, so the entries above were joined by hand; the three code conflicts (`routes/auth.ts`: 2FA enable now ends other sessions and then sends the notice; `marketplace-service.ts`: the incompatible-Mayo check runs before the downgrade check; `reference/cli.mdx`) kept both sides.
+- Review change: the "correct password, wrong 2FA code" email (#120) is sent on the **third** wrong code of a sign-in, not the first (`WRONG_CODE_NOTICE_AT` in `routes/auth.ts`), so one typo by the real owner sends nothing. The test sends two wrong codes (no mail) and a third (one mail).
+- Open decision for the owner: the home feed now lists blog posts only (#140/#141). A site whose front page was made of pages or custom post types shows an empty home page with no fallback. Left as built and documented here.
+- Not in this change: the `.env.example` still lacks `PAYMENTS_PROVIDER` (the Razorpay variables are left out on purpose, Razorpay is skipped).
+- macOS jobs on those PRs were red for 15 minutes to over an hour on docs-only PRs too: runner availability, not code. Re-run them if they repeat.
+
