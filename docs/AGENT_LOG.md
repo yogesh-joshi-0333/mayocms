@@ -2000,3 +2000,8 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - `sitemap.xml` now lists a post's featured image as `<image:image><image:loc>` (Google image sitemap namespace), joined from `media_assets` in the same query; only `image/*` files, path segments URL-encoded. `og:locale` is on `feat/seo-og-locale`.
 - Test: `sitemap.test.ts` (image entry present, PDF featured file skipped); fails without the change. Server typecheck and eslint clean. Not run: full suite, Postgres/MySQL.
 
+## 2026-12-22 — mysql2 security advisory (branch `fix/mysql2-advisory`)
+- `npm audit --omit=dev --audit-level=high` (the CI `audit` job) started failing on **GHSA-f763-mv98-7rv9**: `mysql2` up to 3.24.6, SQL injection when the MySQL server runs in `NO_BACKSLASH_ESCAPES` mode. Mayo uses parameterised queries, so the risk was low, but the check blocks every full run.
+- Fix: the lockfile now resolves `mysql2` to 3.27.0 (`npm update mysql2 --package-lock-only`). It is inside the declared range `^3.24.6`, so `package.json` did not change and no dependency was added; one sub-dependency (`named-placeholders`) that mysql2 no longer needs left the lockfile. The audit command exits 0 again. The real MySQL and MariaDB suites in CI are the check for the new minor version.
+- Still open (needs the owner, task W2 in `docs/TASKS.md`): the 5 moderate advisories (`css-what` through the Astro toolchain).
+
