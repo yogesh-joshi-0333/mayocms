@@ -112,4 +112,25 @@ describe('the account owner is emailed when a sign-in credential changes (F4/F14
     await new Promise((r) => setTimeout(r, 100));
     expect(mails.length).toBe(n + 1);
   });
+
+  it('a correct password with a wrong two-factor code, once per sign-in attempt (F1)', async () => {
+    const setup = (await (await send('POST', '/api/v1/auth/totp/setup', { password })).json()) as { data: { secret: string } };
+    expect((await send('POST', '/api/v1/auth/totp/enable', { code: codeAt(setup.data.secret) })).status).toBe(200);
+    await new Promise((r) => setTimeout(r, 100));
+    const key = base32Decode(setup.data.secret);
+    const valid = [-1, 0, 1].map((d) => hotp(key, currentStep() + d));
+    const wrong = ['000000', '111111', '222222', '333333'].find((c) => !valid.includes(c))!;
+    const login = (await (await send('POST', '/api/v1/auth/login', { email: 'admin', password }, '')).json()) as {
+      data: { mfaTicket: string };
+    };
+    const n = mails.length;
+    for (let i = 0; i < 2; i++) {
+      expect((await send('POST', '/api/v1/auth/login/totp', { mfaTicket: login.data.mfaTicket, code: wrong }, '')).status).toBe(401);
+    }
+    const mail = await nextMail(n);
+    expect(mail?.to).toBe('admin@example.com');
+    expect(mail?.text).toContain('wrong two-factor code');
+    await new Promise((r) => setTimeout(r, 150));
+    expect(mails.length).toBe(n + 1);
+  });
 });

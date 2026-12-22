@@ -326,7 +326,16 @@ export function authRouter(): Router {
     try {
       const { db } = getDatabase(getDbPath());
       const { users } = schemaFor(db);
-      const userId = await redeemLoginTicket(db, parsed.data.mfaTicket, parsed.data.code);
+      // Correct password but a wrong code: tell the owner once per ticket (tickets per account are limited).
+      const onWrongCode = (id: string, attempt: number) => {
+        if (attempt !== 1) return;
+        void execGet(db.select().from(users).where(eq(users.id, id)))
+          .then((u) => {
+            if (u) notifyCredentialChange(u, 'totp-wrong-code');
+          })
+          .catch(() => undefined);
+      };
+      const userId = await redeemLoginTicket(db, parsed.data.mfaTicket, parsed.data.code, Date.now(), onWrongCode);
       const user = await execGet(db.select().from(users).where(eq(users.id, userId)));
       if (!user || user.status !== 'active') {
         throw new AuthError('AUTH_ACCOUNT_DISABLED', 'Your account is currently suspended or pending activation.', 403);

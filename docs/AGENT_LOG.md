@@ -46,7 +46,7 @@ A full review ran on 2026-12-14: three security audits, a weak-spots review ([do
 **Owner decisions already made (2026-12-14):** setup code in the console (done); `admin` < `super-admin` (backups done); compression as a small built-in `node:zlib` middleware, **no new dependency**.
 
 **F. Low-severity security findings (one small PR each, test first)**
-1. ~~**Two-factor guessing has no lockout.**~~ **Done 2026-12-20** `routes/auth.ts` (`MAX_TOTP_TICKETS`, ~10 tickets × 5 guesses per 15 min), `services/auth/totp-service.ts` (accepts steps −1, 0, +1). Fix: after a few failed 2FA tickets for an account, require a password reset or email confirmation; email the user on "correct password, wrong 2FA code"; key the limit on the resolved user id.
+1. ~~**Two-factor guessing has no lockout.**~~ **Done 2026-12-20 (the "correct password, wrong 2FA code" email is on branch `feat/email-on-wrong-2fa`, 2026-12-22)** `routes/auth.ts` (`MAX_TOTP_TICKETS`, ~10 tickets × 5 guesses per 15 min), `services/auth/totp-service.ts` (accepts steps −1, 0, +1). Fix: after a few failed 2FA tickets for an account, require a password reset or email confirmation; email the user on "correct password, wrong 2FA code"; key the limit on the resolved user id.
 2. ~~**Login CSRF.**~~ **Done 2026-12-20** `app.ts` CSRF guard runs only when a session cookie exists; `express.urlencoded` on every route. Fix: apply the Origin/`Sec-Fetch-Site` check to unauthenticated auth endpoints too (login, login/totp, passkey login, register, password reset), or accept only JSON on `/api/v1/auth/*`.
 3. ~~**Password-reset timing reveals accounts.**~~ **Done 2026-12-20** `routes/auth.ts` awaits `requestPasswordReset`, which awaits `sendMail` only for real accounts. Fix: send in the background (`void sendMail(...).catch(log)`) or through the job queue.
 4. ~~**Re-authentication for credential changes (audit F14).**~~ **Done 2026-12-20 (current password; the user is emailed on every credential change since 2026-12-22; ending other sessions when 2FA is turned on is on branch `fix/2fa-enable-end-other-sessions`)** `/auth/totp/setup|enable`, `/auth/app-passwords`, `/auth/passkeys/register/*` need no current password. Fix: require the current password (and the 2FA code when on), email the user, end other sessions when 2FA is enabled. Needs password prompts in `UsersView.tsx` / `TwoFactorCard`.
@@ -2007,3 +2007,15 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 
 ### Open
 - Merging with `fix/2fa-enable-end-other-sessions` touches the same `totp/enable` handler (trivial conflict).
+
+## 2026-12-22 — branch `feat/email-on-wrong-2fa` (F1 leftover, stacked on `feat/email-on-credential-change`)
+
+### What was done
+- `redeemLoginTicket()` takes an optional `onWrongCode(userId, attempt)` callback (`services/auth/totp-service.ts`).
+- `POST /auth/login/totp` uses it to email the owner (`notifyCredentialChange(..., 'totp-wrong-code')`) on the first wrong code of each login ticket, so one sign-in attempt sends one mail; tickets per account are already limited (10 per 15 min).
+
+### Verified
+- New test in `tests/integration/credential-change-email.test.ts` (two wrong codes on one ticket send exactly one mail; fails without the route change). `two-factor.test.ts` 7/7. `tsc` server clean, eslint clean on changed files.
+
+### Open
+- Needs `feat/email-on-credential-change` merged first (same PR or after it).

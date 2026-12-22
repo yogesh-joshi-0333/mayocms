@@ -6,7 +6,7 @@
 import { sendMail } from '../email/mailer.js';
 import { getPublicSiteSettings } from '../content/public-content-service.js';
 
-export type CredentialChange = 'password' | 'totp-enabled' | 'totp-disabled' | 'app-password' | 'passkey';
+export type CredentialChange = 'password' | 'totp-enabled' | 'totp-disabled' | 'app-password' | 'passkey' | 'totp-wrong-code';
 
 const WHAT: Record<CredentialChange, string> = {
   password: 'Your password was changed.',
@@ -14,6 +14,7 @@ const WHAT: Record<CredentialChange, string> = {
   'totp-disabled': 'Two-factor authentication was turned off.',
   'app-password': 'A new application password was created.',
   passkey: 'A new passkey was added.',
+  'totp-wrong-code': 'Someone entered your correct password but a wrong two-factor code.',
 };
 
 /** Fire-and-forget: emails the user about a credential change on their account. */
