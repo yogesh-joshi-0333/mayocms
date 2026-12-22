@@ -58,7 +58,7 @@ Site data (database, uploads, uploaded themes and plugins, `.env`) lives in the 
 - **Build before testing.** Integration tests use the built `dist` (Astro SSR). If you see weird SSR errors, run `rm -rf packages/core/dist` and rebuild.
 - Every bug fix or feature gets a test, and the test must fail without the fix.
 - Keep changes small and follow existing patterns. **Ask the owner before adding npm dependencies.**
-- Work on a branch, not `main`. Commit only verified work. **Open a pull request; don't merge into `main` yourself.** The owner (or a reviewing agent using `.github/pull_request_template.md`) merges after CI is green.
+- Work on a branch, not `main`. Commit only verified work. **Open a pull request, and merge it yourself** with `gh pr merge <n> --squash --admin` **once every required check is green** (the owner authorised this on 2026-12-20; use `.github/pull_request_template.md`). GitHub refuses a merge while a required check is pending or failed: never try to force it, fix the check or merge later. Do not wait for CI in a loop: start the next task and merge when it turns green.
 - **Commits are authored by the owner only. Never add `Co-Authored-By` trailers or AI tool names to commits, PRs or docs.**
 - `npm run lint` is part of CI; keep it at 0 errors.
 - **Before you stop: append a dated entry to [docs/AGENT_LOG.md](docs/AGENT_LOG.md)** saying what you did, how you verified it, and what is still open. The next agent depends on it.
