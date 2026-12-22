@@ -1996,3 +1996,7 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - Test: `deploy-files.test.ts` (render.yaml uses real scripts and holds no secret; vercel.json functions exist and the cron is at most daily, which the free plan requires).
 - Not verified: a live Render deploy (needs a Render account and a database). `NODE_VERSION: "26"` is an assumption about Render's supported versions: if the build says it cannot find Node 26, set it to the newest it lists and tell the owner.
 
+## 2026-12-22 — Admin a11y: grouped custom fields are labelled (branch `fix/admin-a11y-custom-field-groups`)
+- Multiselect, relation and repeater custom fields have no single control for `<label for>`, so their visible label was not tied to anything. The label now has id `cf-<key>-label` and the field's container is `role="group"` with `aria-labelledby` pointing at it (`CustomFieldInput.tsx`, `PostEditorView.tsx`).
+- Test: `admin-custom-field-group-a11y.test.tsx` (2/2 fail without the fix). Admin typecheck and eslint clean.
+
