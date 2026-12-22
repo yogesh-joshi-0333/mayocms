@@ -1996,3 +1996,7 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - Test: `deploy-files.test.ts` (render.yaml uses real scripts and holds no secret; vercel.json functions exist and the cron is at most daily, which the free plan requires).
 - Not verified: a live Render deploy (needs a Render account and a database). `NODE_VERSION: "26"` is an assumption about Render's supported versions: if the build says it cannot find Node 26, set it to the newest it lists and tell the owner.
 
+## 2026-12-22 — Admin: upload scanner shown as advisory (branch `fix/admin-scanner-advisory`)
+- F18 leftover: the Themes and Plugins screens now say the upload scan is a heuristic, not a guarantee (same wording as SECURITY.md). The theme badge "Static Scan Passed" is now "No scan warnings" with that note as its tooltip (`admin/components/ScanNotice.tsx`).
+- Test: `tests/unit/admin-scanner-advisory.test.tsx` (3/3; fails without the change). Admin typecheck clean.
+
