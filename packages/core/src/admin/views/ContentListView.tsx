@@ -115,9 +115,10 @@ export function ContentListView({
       {/* Filters */}
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" aria-hidden="true" />
           <input
             type="text"
+            aria-label={`Search ${postType.pluralName.toLowerCase()}`}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={`Search ${postType.pluralName.toLowerCase()}...`}
