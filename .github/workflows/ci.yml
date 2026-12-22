@@ -85,7 +85,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    # A skipped macOS entry would still wait for a macOS runner just to report "passed", so on a normal run it takes a
+    # Linux runner instead (its name stays "(macos-latest)", which is what main requires). Everything on a full run.
+    runs-on: ${{ (matrix.os == 'macos-latest' && needs.changes.outputs.allos == 'false') && 'ubuntu-latest' || matrix.os }}
     timeout-minutes: 5
     env:
       # Build and the test suite: Windows for any code change; macOS and Linux only on a full run (allos).
@@ -145,7 +147,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    # A skipped macOS entry would still wait for a macOS runner just to report "passed", so on a normal run it takes a
+    # Linux runner instead (its name stays "(macos-latest)", which is what main requires). Everything on a full run.
+    runs-on: ${{ (matrix.os == 'macos-latest' && needs.changes.outputs.allos == 'false') && 'ubuntu-latest' || matrix.os }}
     # A real install of the packed package: about 4 minutes of npm on a cold Windows runner, so 5 was too tight.
     timeout-minutes: 8
     env:
@@ -172,7 +176,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    # A skipped macOS entry would still wait for a macOS runner just to report "passed", so on a normal run it takes a
+    # Linux runner instead (its name stays "(macos-latest)", which is what main requires). Everything on a full run.
+    runs-on: ${{ (matrix.os == 'macos-latest' && needs.changes.outputs.allos == 'false') && 'ubuntu-latest' || matrix.os }}
     timeout-minutes: 5
     env:
       RUN: ${{ ((matrix.os == 'windows-latest' && (needs.changes.outputs.install != 'false' || needs.changes.outputs.full != 'false')) || needs.changes.outputs.allos != 'false') && 'true' || 'false' }}

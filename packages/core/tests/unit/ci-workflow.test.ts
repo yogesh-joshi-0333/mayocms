@@ -29,6 +29,11 @@ describe('CI workflow', () => {
     expect(ci).toContain("|| needs.changes.outputs.allos != 'false')");
   });
 
+  it.each(['test', 'install', 'installer'])('job %s does not wait for a macOS runner on a normal run', (job) => {
+    const block = ci.slice(ci.indexOf(`\n  ${job}:`));
+    expect(block.slice(0, block.indexOf('steps:'))).toContain("runs-on: ${{ (matrix.os == 'macos-latest' && needs.changes.outputs.allos == 'false') && 'ubuntu-latest' || matrix.os }}");
+  });
+
   it('every job still stops after a time limit', () => {
     const jobs = ci.slice(ci.indexOf('\njobs:\n')).split(/\n  (?=[a-z]+:\n)/).slice(1);
     expect(jobs.filter((job) => !/timeout-minutes: \d+/.test(job))).toEqual([]);
