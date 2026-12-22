@@ -19,6 +19,8 @@ import { installThemeFromZip, listInstalledThemes } from '../themes/theme-servic
 import { getTrustedMarketplaceKeys, verifyCatalogEntry, verifyPackageSignature } from './package-signing.js';
 import { stripAllTags } from '../content/html-sanitizer.js';
 import { getLicence, removeStoredLicence, saveLicence } from './licences.js';
+import { getMayoVersion } from '../../config/version.js';
+import { isMayoRange, satisfiesMayo } from '../shared/mayo-range.js';
 
 /** The trusted key id an item claims to be signed by, or null when it would install unsigned. */
 export function claimedSigner(item: MarketplaceItem): string | null {
@@ -50,6 +52,8 @@ export const MarketplaceItemSchema = z.object({
   tags: z.array(z.string().max(30)).max(10).optional().default([]),
   /** Optional preview image (https) shown on the card. */
   screenshotUrl: z.string().url().optional(),
+  /** Mayo versions this release runs on, e.g. ">=0.2.0" (same syntax as plugin.json/theme.json "mayo"). */
+  mayo: z.string().max(60).optional(),
 });
 
 export const MarketplaceCatalogSchema = z.object({
@@ -65,8 +69,26 @@ export interface UpdateCheckResult {
   installedVersion: string;
   latestVersion: string;
   updateAvailable: boolean;
+  /** Set when a newer release exists but needs a newer Mayo; updateAvailable is then false. */
+  incompatible?: string;
   downloadUrl: string;
   sha256?: string;
+}
+
+/**
+ * A sentence for the admin when this catalogue release can't run on this Mayo, or null when it fits (or declares
+ * nothing). A range this Mayo can't read counts as unfit, so one newer catalogue entry never breaks the whole list.
+ */
+export function catalogIncompatibility(item: Pick<MarketplaceItem, 'name' | 'mayo'>): string | null {
+  if (!item.mayo || (isMayoRange(item.mayo) && satisfiesMayo(item.mayo))) return null;
+  return `${item.name} needs Mayo ${item.mayo}; this site runs ${getMayoVersion()}.`;
+}
+
+/** Whether the catalogue release is an update this site can install. */
+export function updateStatus(remote: MarketplaceItem, installedVersion: string): { updateAvailable: boolean; incompatible?: string } {
+  const newer = compareSemver(remote.version, installedVersion) > 0;
+  const unfit = newer ? catalogIncompatibility(remote) : null;
+  return unfit ? { updateAvailable: false, incompatible: unfit } : { updateAvailable: newer };
 }
 
 export class MarketplaceError extends Error {
@@ -213,7 +235,7 @@ export async function checkInstalledUpdates(
       name: plugin.manifest.name,
       installedVersion: plugin.manifest.version,
       latestVersion: remote.version,
-      updateAvailable: compareSemver(remote.version, plugin.manifest.version) > 0,
+      ...updateStatus(remote, plugin.manifest.version),
       downloadUrl: remote.downloadUrl,
       sha256: remote.sha256,
     });
@@ -228,7 +250,7 @@ export async function checkInstalledUpdates(
       name: theme.name,
       installedVersion: theme.version,
       latestVersion: remote.version,
-      updateAvailable: compareSemver(remote.version, theme.version) > 0,
+      ...updateStatus(remote, theme.version),
       downloadUrl: remote.downloadUrl,
       sha256: remote.sha256,
     });
@@ -307,6 +329,8 @@ export async function installOrUpdateFromMarketplace(
   if (!item) {
     throw new MarketplaceError('PACKAGE_NOT_FOUND', `${kind} '${slug}' not found in marketplace.`, 404);
   }
+  const unfit = catalogIncompatibility(item);
+  if (unfit) throw new MarketplaceError('INCOMPATIBLE_MAYO', unfit, 409);
   const registryUrl = options.registryUrl ?? getEnvConfig().MARKETPLACE_URL;
   let licence: string | null = null;
   if (isPaid(item)) {

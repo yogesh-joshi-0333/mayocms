@@ -2023,3 +2023,9 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 
 ### Open
 - Needs `feat/email-on-credential-change` merged first (same PR or after it).
+## 2026-12-22 — Catalogue `mayo` range (branch `feat/marketplace-mayo-range`)
+- Weak-spots quick win 11 (rest) / K2: `MarketplaceItemSchema` takes an optional `mayo` range. `updateStatus()` no longer offers an update that needs a newer Mayo (`incompatible` says why); `installOrUpdateFromMarketplace` refuses with `INCOMPATIBLE_MAYO` (409) before the download. An unreadable range counts as not fitting, so one newer entry never breaks the whole catalogue. Documented in `docs/extension-api.md`.
+- Test: `tests/unit/marketplace-mayo-range.test.ts` (3, all fail without the fix); marketplace integration + `mayo-range.test.ts` pass; server tsc clean.
+- Open: admin Marketplace/Updates views could show the `incompatible` text; `changelog`/`versions[]` and rollback (K2) still open.
+
+- Follow-up to the optional `mayo` range (PR #138): Admin → Marketplace now shows why a newer release is not offered ("Installed 1.0.0. Version 2.0.0 needs a newer Mayo: …") in amber, instead of a plain "Installed 1.0.0". The text comes from `installStatusText()` in `src/admin/marketplace-status.ts`; the view keeps the `incompatible` field the updates API already returns. Test: `tests/unit/admin-marketplace-incompatible.test.ts` (3/3, fails without the change); admin typecheck and eslint clean. Stacked on `feat/marketplace-mayo-range`.
