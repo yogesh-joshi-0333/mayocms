@@ -1996,3 +1996,7 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - Test: `deploy-files.test.ts` (render.yaml uses real scripts and holds no secret; vercel.json functions exist and the cron is at most daily, which the free plan requires).
 - Not verified: a live Render deploy (needs a Render account and a database). `NODE_VERSION: "26"` is an assumption about Render's supported versions: if the build says it cannot find Node 26, set it to the newest it lists and tell the owner.
 
+## 2026-12-22 — SEO step 2: image sitemap (branch `feat/seo-image-sitemap`)
+- `sitemap.xml` now lists a post's featured image as `<image:image><image:loc>` (Google image sitemap namespace), joined from `media_assets` in the same query; only `image/*` files, path segments URL-encoded. `og:locale` is on `feat/seo-og-locale`.
+- Test: `sitemap.test.ts` (image entry present, PDF featured file skipped); fails without the change. Server typecheck and eslint clean. Not run: full suite, Postgres/MySQL.
+

@@ -35,11 +35,14 @@ describe('sitemap on a large site', () => {
       body: JSON.stringify({ siteTitle: 'S', adminUsername: 'admin', adminEmail: 'a@s.test', adminPassword: 'Password123' }),
     });
     const { db } = getDatabase();
-    const { posts, users } = schemaFor(db);
+    const { posts, users, mediaAssets } = schemaFor(db);
     const [admin] = await execAll(db.select().from(users));
     const now = new Date().toISOString();
     const row = (i: number, extra: Record<string, unknown> = {}) => ({ id: `p${i}`, postTypeSlug: 'post', title: `Post ${i}`, slug: `bulk-${i}`, contentBlocks: '[]', status: 'published' as const, authorId: admin!.id, publishedAt: now, createdAt: now, updatedAt: now, ...extra });
     const rows = [...Array.from({ length: TOTAL }, (_, i) => row(i)), row(9001, { slug: 'a&b' }), row(9002, { slug: 'hidden-draft', status: 'draft' }), row(9003, { slug: 'for-members', visibility: 'members' })];
+    const asset = (id: string, fileName: string, mimeType: string) => ({ id, fileName, originalName: fileName, mimeType, fileSize: 1, uploadedBy: admin!.id, createdAt: now });
+    await execRun(db.insert(mediaAssets).values([asset('m1', '2026/12/cover a.webp', 'image/webp'), asset('m2', '2026/12/doc.pdf', 'application/pdf')]));
+    rows.push(row(9004, { slug: 'with-cover', featuredImageId: 'm1' }), row(9005, { slug: 'with-pdf', featuredImageId: 'm2' }));
     for (let i = 0; i < rows.length; i += 100) await execRun(db.insert(posts).values(rows.slice(i, i + 100)));
   }, 120_000);
 
@@ -59,6 +62,14 @@ describe('sitemap on a large site', () => {
     expect(xml).toContain('/post/a&amp;b<');
     expect(xml).not.toContain('hidden-draft');
     expect(xml).not.toContain('for-members');
+  });
+
+  it('lists a featured image as an image sitemap entry', async () => {
+    const xml = await (await fetch(`${baseUrl}/sitemap.xml`)).text();
+    expect(xml).toContain('xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"');
+    expect(xml).toMatch(/\/post\/with-cover<\/loc><lastmod>[^<]+<\/lastmod><image:image><image:loc>http:\/\/[^<]+\/uploads\/2026\/12\/cover%20a\.webp<\/image:loc><\/image:image><\/url>/);
+    expect(xml).toMatch(/\/post\/with-pdf<\/loc><lastmod>[^<]+<\/lastmod><\/url>/);
+    expect(xml.match(/<image:image>/g)).toHaveLength(1);
   });
 
   it('splits into several files behind an index past the size limit', async () => {

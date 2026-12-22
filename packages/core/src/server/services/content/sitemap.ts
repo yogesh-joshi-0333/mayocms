@@ -1,7 +1,8 @@
 /**
  * @module services/content/sitemap.ts
  * @description sitemap.xml: every public published post. Reads only addresses and dates, so large sites stay
- * fast, and splits into several files behind an index past the sitemap protocol's limit per file.
+ * fast, and splits into several files behind an index past the sitemap protocol's limit per file. A post's
+ * featured image is listed as an image sitemap entry (`<image:image>`) so search engines can find it.
  */
 
 import { and, asc, count, eq, ne } from 'drizzle-orm';
@@ -9,6 +10,7 @@ import { getDatabase, schemaFor } from '../../db/client.js';
 import { execAll } from '../../db/async-adapter.js';
 
 const NS = 'xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"';
+const IMAGE_NS = 'xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"';
 /** The protocol allows 50,000 addresses in one file; one is left for the home page. */
 export const SITEMAP_SIZE = 49_999;
 
@@ -20,7 +22,7 @@ const escapeXml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charC
  */
 export async function sitemapXml(siteUrl: string, page?: number, size = SITEMAP_SIZE): Promise<string | null> {
   const { db } = getDatabase();
-  const { posts } = schemaFor(db);
+  const { posts, mediaAssets } = schemaFor(db);
   const listed = and(eq(posts.status, 'published'), ne(posts.visibility, 'members'));
   const [row] = await execAll(db.select({ total: count() }).from(posts).where(listed));
   const pages = Math.max(1, Math.ceil(Number(row?.total ?? 0) / size));
@@ -35,8 +37,15 @@ export async function sitemapXml(siteUrl: string, page?: number, size = SITEMAP_
 
   const items = await execAll(
     db
-      .select({ type: posts.postTypeSlug, slug: posts.slug, updatedAt: posts.updatedAt })
+      .select({
+        type: posts.postTypeSlug,
+        slug: posts.slug,
+        updatedAt: posts.updatedAt,
+        imageFile: mediaAssets.fileName,
+        imageMime: mediaAssets.mimeType,
+      })
       .from(posts)
+      .leftJoin(mediaAssets, eq(posts.featuredImageId, mediaAssets.id))
       .where(listed)
       // The id keeps the files stable: an address must not move between them while a crawler reads them.
       .orderBy(asc(posts.createdAt), asc(posts.id))
@@ -45,8 +54,12 @@ export async function sitemapXml(siteUrl: string, page?: number, size = SITEMAP_
   );
   const urls = items.map((p) => {
     const path = p.type === 'page' ? `/${p.slug}` : `/${p.type}/${p.slug}`;
-    return `<url><loc>${escapeXml(siteUrl + path)}</loc><lastmod>${escapeXml(p.updatedAt)}</lastmod></url>`;
+    const image =
+      p.imageFile && p.imageMime?.startsWith('image/')
+        ? `<image:image><image:loc>${escapeXml(`${siteUrl}/uploads/${p.imageFile.split('/').map(encodeURIComponent).join('/')}`)}</image:loc></image:image>`
+        : '';
+    return `<url><loc>${escapeXml(siteUrl + path)}</loc><lastmod>${escapeXml(p.updatedAt)}</lastmod>${image}</url>`;
   });
   const home = number === 1 ? `<url><loc>${escapeXml(`${siteUrl}/`)}</loc></url>` : '';
-  return `${head}<urlset ${NS}>${home}${urls.join('')}</urlset>`;
+  return `${head}<urlset ${NS} ${IMAGE_NS}>${home}${urls.join('')}</urlset>`;
 }
