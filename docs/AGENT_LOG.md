@@ -2114,3 +2114,9 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - `docs/site/.../develop/configuration.mdx` did not list `MAYO_SETUP_TOKEN`, `MAYO_SUPERVISOR`, `MAYO_UPDATE_URL`, `MAYO_AI_ALLOW_PRIVATE_URLS` and `PAYMENTS_PROVIDER`, which the server reads. Added rows.
 - New `packages/core/tests/unit/env-docs.test.ts`: every `process.env.X` / `env.X` read under `packages/core/src` and every key of the env schema must appear on the configuration page (fails on `main` with the 5 missing). Excluded: `MAYO_SUPERVISED` (internal) and the `RAZORPAY_*` keys (F13, owner).
 - Verified: `npx vitest run tests/unit/env-docs.test.ts` 1/1 pass, fails without the doc change; eslint clean.
+
+## 2026-12-22 — branch `fix/env-example-gaps` (Open #1, doc gaps)
+
+- `packages/core/.env.example` did not mention `STORAGE_PROVIDER`, the six `S3_*` keys, `PASSKEY_RP_ID`, `PASSKEY_USER_VERIFICATION`, `MARKETPLACE_URL`, `MAYO_UPDATE_URL`, `MAYO_SUPERVISOR` and `STRIPE_API_VERSION`. Added them (optional ones commented out, defaults unchanged).
+- New `packages/core/tests/unit/env-example.test.ts`: every env var the server reads must appear as `KEY=` (or `# KEY=`) in `.env.example` (fails on `main` with the 15 missing). Excluded: `MAYO_SUPERVISED` (internal), `MAYO_SITE_DIR` (shell only), `PAYMENTS_PROVIDER` and `RAZORPAY_*` (F13, owner).
+- Verified: `npx vitest run tests/unit/env-example.test.ts` 1/1 pass, fails without the `.env.example` change.
