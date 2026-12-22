@@ -416,6 +416,7 @@ Auth:     Authorization: Basic base64("username:app_password_token")`}
         >
           <input
             type="text"
+            aria-label="Search published content"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search published content..."

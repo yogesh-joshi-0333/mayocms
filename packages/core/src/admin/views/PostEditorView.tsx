@@ -749,7 +749,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
                 const Label = grouped ? 'p' : 'label';
                 return (
                   <div key={field.id}>
-                    <Label {...(grouped ? {} : { htmlFor: `cf-${field.fieldKey}` })} className="block text-xs font-medium text-slate-300 mb-1">
+                    <Label {...(grouped ? { id: `cf-${field.fieldKey}-label` } : { htmlFor: `cf-${field.fieldKey}` })} className="block text-xs font-medium text-slate-300 mb-1">
                       {field.fieldLabel} {field.isRequired && <span className="text-red-400">*</span>}
                     </Label>
                     <CustomFieldInput

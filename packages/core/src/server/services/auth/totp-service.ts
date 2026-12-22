@@ -209,12 +209,16 @@ export async function issueLoginTicket(userId: string, nowMs: number = Date.now(
   return ticket;
 }
 
-/** Validates the code for a ticket. Consumes the ticket on success or after too many attempts. */
+/**
+ * Validates the code for a ticket. Consumes the ticket on success or after too many attempts.
+ * `onWrongCode` is called after each wrong code with the account id and the attempt number on this ticket.
+ */
 export async function redeemLoginTicket(
   db: MayoDB,
   ticket: string,
   code: string,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  onWrongCode?: (userId: string, attempt: number) => void
 ): Promise<string> {
   // Taken atomically so two servers can't both redeem it; put back below after a wrong code.
   const raw = await getSharedState().take('mfa-ticket', ticket, nowMs);
@@ -229,6 +233,7 @@ export async function redeemLoginTicket(
     return entry.userId;
   }
   await recordFailedTotpCode(entry.userId, nowMs);
+  onWrongCode?.(entry.userId, entry.attempts);
   if (entry.attempts >= MAX_TICKET_ATTEMPTS) {
     throw new AuthError('MFA_TICKET_INVALID', 'Too many wrong codes. Enter your password again.', 401);
   }

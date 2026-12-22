@@ -25,6 +25,8 @@ const InstallSchema = z.object({
   kind: z.enum(['plugin', 'theme']),
   /** For paid items. Stored after a successful install and reused for updates. */
   licenceKey: z.string().trim().regex(LICENCE_KEY_PATTERN).optional(),
+  /** Install an older version over a newer one (refused unless set). */
+  allowDowngrade: z.boolean().optional(),
 });
 
 const LicenceParams = InstallSchema.pick({ slug: true, kind: true });
@@ -103,6 +105,7 @@ export function marketplaceRouter(): Router {
       const { db } = getDatabase(getDbPath());
       const result = await installOrUpdateFromMarketplace(db, parsed.data.slug, parsed.data.kind, getBaseDir(), {
         licenceKey: parsed.data.licenceKey,
+        allowDowngrade: parsed.data.allowDowngrade,
       });
       res.status(201).json({
         success: true,

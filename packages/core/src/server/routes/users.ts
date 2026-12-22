@@ -23,6 +23,7 @@ import {
 } from '../services/auth/role-rules.js';
 import { hashPassword } from '../services/auth/password.js';
 import { createInvite } from '../services/auth/password-reset.js';
+import { notifyCredentialChange } from '../services/auth/credential-notice.js';
 import { getEnvConfig } from '../config/env.js';
 import { randomBytes } from 'node:crypto';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
@@ -743,6 +744,8 @@ export function usersRouter(): Router {
 
     await execRun(db.update(users).set(updateValues).where(eq(users.id, userId)));
     if (updateValues.passwordHash) {
+      // Tell the address on file before this update (an email change in the same request must not hide it).
+      notifyCredentialChange(existing, 'password');
       // A new password ends the user's sessions (say a stolen cookie); the caller's own session stays.
       const current = (req.cookies as Record<string, string | undefined> | undefined)?.[getSessionCookieName()] ?? '';
       const { sessions } = schemaFor(db);

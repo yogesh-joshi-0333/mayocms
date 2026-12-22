@@ -2,7 +2,7 @@
 /**
  * SEO.astro — Automated OpenGraph, Twitter Cards & Schema.org JSON-LD (TASK-504)
  */
-import { buildJsonLd, jsonLdScript } from '../../../src/shared/seo';
+import { buildJsonLd, jsonLdScript, ogLocales } from '../../../src/shared/seo';
 
 interface Props {
   title: string;
@@ -17,6 +17,8 @@ interface Props {
   image?: string | null;
   /** Translations of this page: one <link rel="alternate" hreflang> each. */
   alternates?: Array<{ locale: string; href: string }>;
+  /** Language of this page (e.g. `pt-BR`), printed as `og:locale`. */
+  locale?: string;
 }
 
 const {
@@ -31,7 +33,10 @@ const {
   authorName,
   image,
   alternates = [],
+  locale,
 } = Astro.props;
+
+const og = ogLocales(locale, alternates);
 
 let absoluteImage: string | null = null;
 if (image && image.trim()) {
@@ -71,6 +76,8 @@ const jsonLd = buildJsonLd({
 {description && <meta property="og:description" content={description} />}
 <meta property="og:url" content={url} />
 <meta property="og:site_name" content={siteTitle} />
+{og.locale && <meta property="og:locale" content={og.locale} />}
+{og.alternates.map((l) => <meta property="og:locale:alternate" content={l} />)}
 {absoluteImage && <meta property="og:image" content={absoluteImage} />}
 {type === 'article' && publishedAt && <meta property="article:published_time" content={publishedAt} />}
 {type === 'article' && (modifiedAt || publishedAt) && <meta property="article:modified_time" content={modifiedAt ?? publishedAt ?? ''} />}

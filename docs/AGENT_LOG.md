@@ -29,7 +29,7 @@ Shared log for every agent (human or AI) working on Mayo.
 **Open, in this order (core first, owner's rule):**
 1. The deeper gap and quality review (admin accessibility, edge cases, doc gaps). Cross-platform and TODO scans were clean.
 2. Dependency upgrades for 5 moderate `npm audit` advisories (css-what via the Astro toolchain, `@astrojs/node`): **ask the owner first** (rule: no dependency changes without asking). CI stays at `--audit-level=high` until then.
-3. SEO step 2: image sitemap, `og:locale`.
+3. SEO step 2: image sitemap (`og:locale` done 2026-12-21, branch `feat/seo-og-locale`).
 4. Skipped on purpose, owner may overrule: G7 (keep a plugin active across an update: touches the consent flow), G8, G9/G10 (wide refactors), site URL in the setup wizard.
 5. Deploy: Docker, Railway, Fly, DigitalOcean (master plan M5). Vercel and Render are written but **not tested live** (need a hosted database; creating one needs the owner's approval).
 6. Themes and plugins (private repo `mayo-premium`, not on a server without it): devyogesh design as a sellable theme (owner decides what to keep: shader, deck, lens), a shop theme (check how the Shop plugin exposes products to themes first), more plugins, licence enforcement after a cancelled subscription (product decision), PayPal and shop features, public demo site, white-label kit.
@@ -46,10 +46,11 @@ A full review ran on 2026-12-14: three security audits, a weak-spots review ([do
 **Owner decisions already made (2026-12-14):** setup code in the console (done); `admin` < `super-admin` (backups done); compression as a small built-in `node:zlib` middleware, **no new dependency**.
 
 **F. Low-severity security findings (one small PR each, test first)**
-1. ~~**Two-factor guessing has no lockout.**~~ **Done 2026-12-20** `routes/auth.ts` (`MAX_TOTP_TICKETS`, ~10 tickets × 5 guesses per 15 min), `services/auth/totp-service.ts` (accepts steps −1, 0, +1). Fix: after a few failed 2FA tickets for an account, require a password reset or email confirmation; email the user on "correct password, wrong 2FA code"; key the limit on the resolved user id.
+1. ~~**Two-factor guessing has no lockout.**~~ **Done 2026-12-20 (the "correct password, wrong 2FA code" email is on branch `feat/email-on-wrong-2fa`, 2026-12-22)** `routes/auth.ts` (`MAX_TOTP_TICKETS`, ~10 tickets × 5 guesses per 15 min), `services/auth/totp-service.ts` (accepts steps −1, 0, +1). Fix: after a few failed 2FA tickets for an account, require a password reset or email confirmation; email the user on "correct password, wrong 2FA code"; key the limit on the resolved user id.
 2. ~~**Login CSRF.**~~ **Done 2026-12-20** `app.ts` CSRF guard runs only when a session cookie exists; `express.urlencoded` on every route. Fix: apply the Origin/`Sec-Fetch-Site` check to unauthenticated auth endpoints too (login, login/totp, passkey login, register, password reset), or accept only JSON on `/api/v1/auth/*`.
 3. ~~**Password-reset timing reveals accounts.**~~ **Done 2026-12-20** `routes/auth.ts` awaits `requestPasswordReset`, which awaits `sendMail` only for real accounts. Fix: send in the background (`void sendMail(...).catch(log)`) or through the job queue.
-4. ~~**Re-authentication for credential changes (audit F14).**~~ **Done 2026-12-20 (current password; emailing the user and ending other sessions are still open)** `/auth/totp/setup|enable`, `/auth/app-passwords`, `/auth/passkeys/register/*` need no current password. Fix: require the current password (and the 2FA code when on), email the user, end other sessions when 2FA is enabled. Needs password prompts in `UsersView.tsx` / `TwoFactorCard`.
+4. ~~**Re-authentication for credential changes (audit F14).**~~ **Done 2026-12-20 (current password; the user is emailed on every credential change since 2026-12-22; ending other sessions when 2FA is turned on is on branch `fix/2fa-enable-end-other-sessions`)** `/auth/totp/setup|enable`, `/auth/app-passwords`, `/auth/passkeys/register/*` need no current password. Fix: require the current password (and the 2FA code when on), email the user, end other sessions when 2FA is enabled. Needs password prompts in `UsersView.tsx` / `TwoFactorCard`.
+4. ~~**Re-authentication for credential changes (audit F14).**~~ **Done 2026-12-20 (current password; other sessions end when 2FA is turned on since 2026-12-22; emailing the user is still open)** `/auth/totp/setup|enable`, `/auth/app-passwords`, `/auth/passkeys/register/*` need no current password. Fix: require the current password (and the 2FA code when on), email the user, end other sessions when 2FA is enabled. Needs password prompts in `UsersView.tsx` / `TwoFactorCard`.
 5. ~~**A successful login resets the per-IP limit**~~ **Done 2026-12-20** (`routes/auth.ts`, `take('login', 'ip:<ip>')`), so one IP can spray many accounts. Fix: on success clear only the signed-in account's key; keep a never-reset failure counter per IP.
 6. ~~**`/wp-json/wp/v2/users` (anonymous) lists login usernames**~~ **Done 2026-12-20** as `slug` (`routes/wp-v2.ts`). Fix: return a public author slug (display-name based), not the username. Also load author ids with `SELECT DISTINCT` (no full scan).
 7. ~~**No-code update/delete routes**~~ **Done 2026-12-20 (save-time rule; saved routes are not re-checked at load)** (`services/routes/no-code-routes.ts`) let any signed-in member edit or delete every record of a non-`ownerOnly` model. Fix: refuse to save such routes without listed roles, or check `model:<slug>:update|delete` for the visitor; warn in the route editor.
@@ -65,7 +66,7 @@ A full review ran on 2026-12-14: three security audits, a weak-spots review ([do
 13. **SKIPPED by the owner for now (2026-12-20): Razorpay duplicate check uses the unsigned `x-razorpay-event-id` header** (`routes/payments.ts`, `services/payments/payment-service.ts`). Fix: de-duplicate on a value inside the signed body (payment id + event) and refuse events older than a set window.
 14. ~~**Admin-defined field `pattern` regex runs on public input**~~ **Done 2026-12-20** (`services/schema/model-service.ts`, `new RegExp(f.pattern)`; `model-ddl.ts` only limits length) → ReDoS. Fix: refuse nested quantifiers when saving (simple safe-regex check), and limit the input length checked.
 15. ~~**AI provider base URL**~~ **Done 2026-12-20** (`services/ai/assistant.ts`, `assistant-config.ts`): plain `fetch` follows redirects, no private-IP check, error shows 300 chars of the reply body. Fix: `redirect: 'error'`; refuse private/link-local addresses unless `MAYO_AI_ALLOW_PRIVATE=1` (local models); show only the status code; update SECURITY.md.
-16. ~~**Marketplace signature covers only the ZIP bytes**~~ **Partly done 2026-12-20 (package must match its catalogue entry; signing the metadata itself is still open)** (`services/marketplace/package-signing.ts`, `marketplace-service.ts`): old signed packages can be replayed as updates. Fix: sign `{slug, kind, version, sha256}` (canonical JSON), check it against the catalog entry and the extracted manifest, refuse downgrades unless explicit.
+16. ~~**Marketplace signature covers only the ZIP bytes**~~ **Partly done 2026-12-20/22 (package must match its catalogue entry; downgrades refused unless `allowDowngrade`; per-entry `metaSignature` exists but is optional, making it required needs a coordinated catalogue release)** (`services/marketplace/package-signing.ts`, `marketplace-service.ts`): old signed packages can be replayed as updates. Fix: sign `{slug, kind, version, sha256}` (canonical JSON), check it against the catalog entry and the extracted manifest, refuse downgrades unless explicit.
 17. ~~**Custom `MARKETPLACE_URL` may be plain HTTP**~~ **Done 2026-12-20** (`config/env.ts`, `marketplace-service.ts`), redirects followed, no keys means no signature check. Fix: require HTTPS (except localhost in tests), `redirect: 'error'`, warn at startup and in the Marketplace screen when a custom catalog has no trusted keys.
 18. ~~**Security scanner is a heuristic**~~ **Done 2026-12-20 (SECURITY.md; the upload screens still say "scanned" only)** (`services/shared/security-scanner.ts`, easy to bypass): document it as advisory in SECURITY.md and the UI; `plugins:manage` stays the real gate for server-code themes.
 19. ~~**Consent text understates personal data**~~ **Done 2026-12-20** (`services/plugins/plugin-permissions.ts`): add lines for `user_register` ("…including each new user's email address") and `wp_login` ("…with the IP address").
@@ -2000,6 +2001,144 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - `sitemap.xml` now lists a post's featured image as `<image:image><image:loc>` (Google image sitemap namespace), joined from `media_assets` in the same query; only `image/*` files, path segments URL-encoded. `og:locale` is on `feat/seo-og-locale`.
 - Test: `sitemap.test.ts` (image entry present, PDF featured file skipped); fails without the change. Server typecheck and eslint clean. Not run: full suite, Postgres/MySQL.
 
+## 2026-12-22 — branch `feat/email-on-credential-change` (F4/F14 leftover)
+
+### What was done
+- New `services/auth/credential-notice.ts`: `notifyCredentialChange()` emails the account owner in the background (never blocks or fails the request) with the site title, what changed and when.
+- Called after: password change (`PATCH /auth/profile`, and an admin setting a password via `PATCH /users/:id`, sent to the address on file before the update), 2FA turned on/off, a new application password, a new passkey (`routes/auth.ts`, `routes/users.ts`).
+
+### Verified
+- New `tests/integration/credential-change-email.test.ts` (3 tests: app password, 2FA on/off, password change but not a failed attempt; all 3 fail without the route changes). `password-change-sessions`, `credential-reauth`, `patch-keeps-fields`, `password-reset` pass. `members.test.ts` has 1 failure that also fails on origin/main (theme page render, needs a build). `tsc` server clean, eslint clean on changed files. Passkey notice not covered by a test (needs a WebAuthn attestation fixture).
+
+### Open
+- Merging with `fix/2fa-enable-end-other-sessions` touches the same `totp/enable` handler (trivial conflict).
+
+## 2026-12-22 — branch `feat/email-on-wrong-2fa` (F1 leftover, stacked on `feat/email-on-credential-change`)
+
+### What was done
+- `redeemLoginTicket()` takes an optional `onWrongCode(userId, attempt)` callback (`services/auth/totp-service.ts`).
+- `POST /auth/login/totp` uses it to email the owner (`notifyCredentialChange(..., 'totp-wrong-code')`) on the first wrong code of each login ticket, so one sign-in attempt sends one mail; tickets per account are already limited (10 per 15 min).
+
+### Verified
+- New test in `tests/integration/credential-change-email.test.ts` (two wrong codes on one ticket send exactly one mail; fails without the route change). `two-factor.test.ts` 7/7. `tsc` server clean, eslint clean on changed files.
+
+### Open
+- Needs `feat/email-on-credential-change` merged first (same PR or after it).
+## 2026-12-22 — Catalogue `mayo` range (branch `feat/marketplace-mayo-range`)
+- Weak-spots quick win 11 (rest) / K2: `MarketplaceItemSchema` takes an optional `mayo` range. `updateStatus()` no longer offers an update that needs a newer Mayo (`incompatible` says why); `installOrUpdateFromMarketplace` refuses with `INCOMPATIBLE_MAYO` (409) before the download. An unreadable range counts as not fitting, so one newer entry never breaks the whole catalogue. Documented in `docs/extension-api.md`.
+- Test: `tests/unit/marketplace-mayo-range.test.ts` (3, all fail without the fix); marketplace integration + `mayo-range.test.ts` pass; server tsc clean.
+- Open: admin Marketplace/Updates views could show the `incompatible` text; `changelog`/`versions[]` and rollback (K2) still open.
+
+- Follow-up to the optional `mayo` range (PR #138): Admin → Marketplace now shows why a newer release is not offered ("Installed 1.0.0. Version 2.0.0 needs a newer Mayo: …") in amber, instead of a plain "Installed 1.0.0". The text comes from `installStatusText()` in `src/admin/marketplace-status.ts`; the view keeps the `incompatible` field the updates API already returns. Test: `tests/unit/admin-marketplace-incompatible.test.ts` (3/3, fails without the change); admin typecheck and eslint clean. Stacked on `feat/marketplace-mayo-range`.
+
+## 2026-12-22 — Home feed shows blog posts only (branch `fix/home-feed-posts-only`)
+- Weak-spots quick win 17 (part) / G11 "default theme home shows posts only": `getHomeFeedPosts()` in `public-content-service.ts` returns the 12 newest published `post` items. The default theme (`src/client/pages/index.astro`), HTML themes (`theme-service.ts`) and the `index` route given to Astro themes (`route-resolver.ts`) all use it, so pages and custom post types no longer fill the home page. Documented in `docs/extension-api.md` §2.2.
+- Test: new case in `tests/integration/route-resolver.test.ts` (fails without the change: the feed held `mug` and pages); server tsc clean; eslint 0 errors. `archive-paging.test.ts` "50 posts a page" fails on `main` too (needs a fresh `dist` build), not related.
+- Open from quick win 17: "Older posts" paging link on the home page and the public footer "Admin" link.
+
+## 2026-12-22 — Home "Older posts" paging (branch `feat/home-older-posts`, stacked on `fix/home-feed-posts-only`)
+- Weak-spots quick win 17 (part): the home feed pages with `?page=N` (12 per page, `getHomeFeedPage()` in `public-content-service.ts`, same clamp as archives). The `index` route now carries `page` and `hasNextPage` for Astro themes; the default theme (`index.astro` and the Astro-router fallback) shows "Newer posts" / "Older posts" links. The page cache already keys on `page`. Documented in `docs/extension-api.md` §2.2.
+- Test: new case in `tests/integration/route-resolver.test.ts` (fails without the change); route-resolver 3/3; server tsc clean; eslint 0 errors.
+- Open from quick win 17: the public footer "Admin" link (drop it or put it behind a setting: owner's call on which).
+
+## 2026-12-22 — branch `fix/cli-reset-password-end-sessions`
+
+- Edge case from the quality review (Next tasks Open #1): `mayo user:reset-password` changed the password but left every session alive, so whoever held an old session cookie stayed signed in (the emailed reset link already deletes sessions). The CLI now deletes all of the user's sessions after the reset (`src/server/cli.ts`). CLI reference doc updated (`[newPassword]` is optional, sign-out noted).
+- Verified: new `tests/integration/cli-reset-password-sessions.test.ts` (fails without the fix: old cookie still gets 200 from `/auth/me`), `task8-fixes` and `inkastra-parity` pass; `tsc` server and eslint on the changed files clean.
+- Open: `user:reset-2fa` does not end sessions either (lower risk: the password is unchanged); decide whether it should.
+
+## 2026-12-22 — CLI `user:reset-password --stdin` (branch `feat/cli-reset-password-stdin`, stacked on `fix/cli-reset-password-end-sessions`)
+- Weak-spots G11 "CLI `user:reset-password` reads the password from a prompt, not argv": `--stdin` reads the new password (first line, `\n` or `\r\n`) from standard input, so it stays out of shell history and the process list; the output never echoes it. Leaving the password out still generates and prints one. `runCli` takes an optional `readStdin` for tests. Help text, `docs/site` CLI reference, setup-wizard tip and users-and-roles page updated (they no longer suggest a password on the command line).
+- Test: two cases in `tests/integration/cli-reset-password-sessions.test.ts` (the `--stdin` one fails without the change); 3/3 pass. `cli-startup.test.ts` fails the same way without the change (needs a built `dist`), not related.
+- Open: an interactive hidden prompt (TTY) was not added; `--stdin` covers scripts and `read -s` piping without a new dependency.
+## 2026-12-21 — SEO step 2: `og:locale` (branch `feat/seo-og-locale`)
+- `toOgLocale()` / `ogLocales()` in `src/shared/seo.ts`: the page language (`mayoLang`) becomes `og:locale` (`pt-BR` → `pt_BR`), and each other translation becomes one `og:locale:alternate`; invalid tags print nothing. Used by `MayoHead` (starter themes) and the default theme's `SEO.astro` (new optional `locale` prop, passed by `ThemeLayout`).
+- Test: `tests/unit/seo.test.ts`. Server typecheck clean; `astro check` shows only the existing `mayocms/theme` resolution errors when `dist` is not built. Not run here: integration tests (need a build).
+## 2026-12-22 — branch `fix/2fa-enable-end-other-sessions` (F4 leftover)
+
+### What was done
+- `POST /api/v1/auth/totp/enable` (`routes/auth.ts`) now deletes the user's other sessions after 2FA is turned on, keeping the current browser session (same pattern as a password change). A session stolen before 2FA no longer outlives it.
+
+### Verified
+- New `tests/integration/totp-enable-sessions.test.ts` (fails without the fix: old session still 200). `two-factor.test.ts` and `credential-reauth.test.ts` pass. `tsc` server clean, eslint clean on changed files. Full suite and build not run (low-memory server).
+
+### Open
+- F4: email the user on credential changes.
+## 2026-12-22 — Admin a11y: grouped custom fields are labelled (branch `fix/admin-a11y-custom-field-groups`)
+- Multiselect, relation and repeater custom fields have no single control for `<label for>`, so their visible label was not tied to anything. The label now has id `cf-<key>-label` and the field's container is `role="group"` with `aria-labelledby` pointing at it (`CustomFieldInput.tsx`, `PostEditorView.tsx`).
+- Test: `admin-custom-field-group-a11y.test.tsx` (2/2 fail without the fix). Admin typecheck and eslint clean.
+
+
+## 2026-12-21 — Admin dialog accessibility (branch `fix/admin-a11y-labels`, part of Open #1)
+- `components/Dialog.tsx`: a prompt with no `label` had an input with no accessible name (placeholder only); it is now named by the dialog title (`aria-labelledby`). Required fields in form dialogs now carry `aria-required`, so screen readers announce them (the red `*` is visual only). `DialogView` is exported for tests.
+- Test: `tests/unit/admin-dialog-a11y.test.tsx` (static render with `react-dom/server`); 2 of 3 cases fail without the fix. Admin typecheck and eslint on the changed files are clean. Not run: full suite and build (low-memory machine).
+- Still open: on a missing required field the form dialog does not move focus to it or set `aria-invalid` (needs an interaction test, e.g. a DOM test environment).
+
+## 2026-12-21 — branch `fix/admin-a11y-media-alt-label` (media ALT label)
+
+### What was done
+- Media library: the "ALT Text" label was not tied to its input. Moved the field into an exported `AltTextField` component in `MediaLibraryModal.tsx` that links label and input with `useId` (`htmlFor`/`id`).
+
+### Verified
+- `tests/unit/admin-media-alt-label-a11y.test.tsx` passes, and fails when `htmlFor` is removed. `tsc` (admin) and eslint clean on the changed files. Full suite and build not run (small server).
+
+### Open
+- Rest of the quality review (Open #1); SEO image sitemap.
+
+## 2026-12-21 — Admin input labels (branch `fix/admin-a11y-media-labels`, part of Open #1)
+- Text inputs that had only a placeholder now have an accessible name (`aria-label`): media library search, content list search, dashboard Quick Draft title and content, Tools content search. The decorative search icons are `aria-hidden`.
+- Test: `tests/unit/admin-input-labels-a11y.test.tsx` (static render); all 4 cases fail without the fix. Admin typecheck and eslint on the changed files are clean. Not run: full suite and build (low-memory machine).
+- Still open: the media ALT text `<label>` is not tied to its input (`htmlFor`/`id`); it only renders after a file is selected, so it needs a DOM interaction test. App password and passkey name inputs in `UsersView.tsx` and the theme file editor textarea also lack names.
+
+## 2026-12-21 — Users view input labels (branch `fix/admin-a11y-users-labels`, part of Open #1)
+- The application password name and passkey name inputs in `UsersView.tsx` had only a placeholder; they now have an `aria-label`. The theme file editor textarea already had one (no change).
+- Test: `tests/unit/admin-users-input-labels-a11y.test.tsx` (static render); both cases fail without the fix. Admin typecheck and eslint on the changed files are clean. Not run: full suite and build (low-memory machine).
+- Still open: the media ALT text `<label>` is not tied to its input (`htmlFor`/`id`).
+
+## 2026-12-22 — branch `fix/cli-reset-2fa-end-sessions`
+
+- Edge case from the quality review (Next tasks Open #1): `mayo user:reset-2fa` turned off two-factor login but left every session alive, so a session on the lost (maybe stolen) phone stayed signed in. The CLI now deletes all of the user's sessions after turning 2FA off (`src/server/cli.ts`); the password is unchanged. CLI reference doc updated.
+- Verified: new `tests/integration/cli-reset-2fa-sessions.test.ts` (fails without the fix: old cookie still gets 200 from `/auth/me`); `tsc` server and eslint on the changed files clean.
+## 2026-12-22 — Marketplace refuses downgrades (branch `fix/marketplace-no-downgrade`, F16 remainder)
+- `installOrUpdateFromMarketplace` reads the installed plugin/theme manifest version and refuses an older catalogue version with `DOWNGRADE_REFUSED` (409) before downloading, unless `allowDowngrade: true` (also accepted by `POST /api/v1/marketplace/install`). Stops a catalogue rolling a site back to an older, still validly signed release.
+- Test: `tests/unit/marketplace-no-downgrade.test.ts` (2 of 3 fail without the change). tsc server + eslint clean. No admin UI for `allowDowngrade` yet.
+
+## 2026-12-22 — branch `fix/docs-cli-gaps` (Open #1, doc gaps)
+
+- `docs/site/.../reference/cli.mdx` was missing `update:check`, `update`, `update:status`, `update:rollback` and `marketplace:sign-entry`, and showed `user:reset-password` with a required password (the CLI generates one when left out). Added an Updates section and the missing rows.
+- New `packages/core/tests/unit/cli-docs.test.ts`: every namespaced command printed by `mayo --help` must appear in the CLI reference (fails on `main` with the 4 missing commands).
+- Verified: `npx vitest run tests/unit/cli-docs.test.ts` 2/2 pass, 2/2 fail without the doc change; eslint clean.
+
+## 2026-12-22 — branch `fix/docs-env-vars` (Open #1, doc gaps)
+
+- `docs/site/.../develop/configuration.mdx` did not list `MAYO_SETUP_TOKEN`, `MAYO_SUPERVISOR`, `MAYO_UPDATE_URL`, `MAYO_AI_ALLOW_PRIVATE_URLS` and `PAYMENTS_PROVIDER`, which the server reads. Added rows.
+- New `packages/core/tests/unit/env-docs.test.ts`: every `process.env.X` / `env.X` read under `packages/core/src` and every key of the env schema must appear on the configuration page (fails on `main` with the 5 missing). Excluded: `MAYO_SUPERVISED` (internal) and the `RAZORPAY_*` keys (F13, owner).
+- Verified: `npx vitest run tests/unit/env-docs.test.ts` 1/1 pass, fails without the doc change; eslint clean.
+
+## 2026-12-22 — branch `fix/env-example-gaps` (Open #1, doc gaps)
+
+- `packages/core/.env.example` did not mention `STORAGE_PROVIDER`, the six `S3_*` keys, `PASSKEY_RP_ID`, `PASSKEY_USER_VERIFICATION`, `MARKETPLACE_URL`, `MAYO_UPDATE_URL`, `MAYO_SUPERVISOR` and `STRIPE_API_VERSION`. Added them (optional ones commented out, defaults unchanged).
+- New `packages/core/tests/unit/env-example.test.ts`: every env var the server reads must appear as `KEY=` (or `# KEY=`) in `.env.example` (fails on `main` with the 15 missing). Excluded: `MAYO_SUPERVISED` (internal), `MAYO_SITE_DIR` (shell only), `PAYMENTS_PROVIDER` and `RAZORPAY_*` (F13, owner).
+- Verified: `npx vitest run tests/unit/env-example.test.ts` 1/1 pass, fails without the `.env.example` change.
+## 2026-12-22 — Admin: upload scanner shown as advisory (branch `fix/admin-scanner-advisory`)
+- F18 leftover: the Themes and Plugins screens now say the upload scan is a heuristic, not a guarantee (same wording as SECURITY.md). The theme badge "Static Scan Passed" is now "No scan warnings" with that note as its tooltip (`admin/components/ScanNotice.tsx`).
+- Test: `tests/unit/admin-scanner-advisory.test.tsx` (3/3; fails without the change). Admin typecheck clean.
+
+
+## 2026-12-22 — branch `fix/theme-editor-scan-wording`
+
+Open #1 (quality review): the theme file editor said every save is "security-scanned", which promises more than the heuristic scanner gives (SECURITY.md, "The upload scanner is advisory"). Now it says saves are checked by the scanner (a heuristic, not a guarantee) and saves with critical findings are refused, which is what `saveThemeFile` does. Test `tests/unit/theme-editor-scan-wording.test.ts` (2/2, fails without the change); admin `tsc` clean. Open: nothing new.
+
+### 2026-12-22 - compareSemver handles pre-release tags
+
+Weak-spots quick win 11 (K2): `compareSemver` split `1.0.0-rc.1` on dots, so it ranked above `1.0.0` and a release candidate could hide the real release from the update check; build metadata (`+build.5`) also counted as a version part. It now follows semver precedence (release > its pre-releases, numeric identifiers as numbers, build metadata ignored). Test `tests/unit/semver-prerelease.test.ts` (3/3, fails without the change); marketplace tests 22/22, server `tsc` clean. Open: `mayo` field on `MarketplaceItemSchema`.
+
+## 2026-12-22 — The 22 open PRs combined into one (branch `release/combined-prs-2026-12-22`)
+- PRs #119–#142 (the server session's work) were reviewed and merged here as one branch, so one CI run and one merge replace 22: #120 (contains #119), #139 (contains #138), #141 (contains #140), #142 (contains #130), and #122–#129, #131–#137. They all appended to this log, so the entries above were joined by hand; the three code conflicts (`routes/auth.ts`: 2FA enable now ends other sessions and then sends the notice; `marketplace-service.ts`: the incompatible-Mayo check runs before the downgrade check; `reference/cli.mdx`) kept both sides.
+- Review change: the "correct password, wrong 2FA code" email (#120) is sent on the **third** wrong code of a sign-in, not the first (`WRONG_CODE_NOTICE_AT` in `routes/auth.ts`), so one typo by the real owner sends nothing. The test sends two wrong codes (no mail) and a third (one mail).
+- Open decision for the owner: the home feed now lists blog posts only (#140/#141). A site whose front page was made of pages or custom post types shows an empty home page with no fallback. Left as built and documented here.
+- Not in this change: the `.env.example` still lacks `PAYMENTS_PROVIDER` (the Razorpay variables are left out on purpose, Razorpay is skipped).
+- macOS jobs on those PRs were red for 15 minutes to over an hour on docs-only PRs too: runner availability, not code. Re-run them if they repeat.
 ## 2026-12-22 — CI: per-system runs only on a full run (branch `ci/skip-mac-ubuntu`)
 - Owner's request, twice: macOS and Ubuntu, then Windows too, were too slow (macOS jobs waited 15 minutes to over an hour for a runner and were cancelled, on docs-only PRs too). New switch `allos` (job `changes`): true only on the weekly schedule, a manual run, or a pull request labelled `full-ci`. On a normal pull request the `test`, `install` and `installer` jobs do nothing and pass in seconds; Linux still runs lint, build and typecheck; the database suites, browser tests and audit still run when their files change.
 - A skipped job still needs a runner to report "passed", so every non-Linux matrix entry runs on a Linux runner when `allos` is off (its name stays `(windows-latest)` / `(macos-latest)`, which `main` requires). Every job name and every operating system stays in the matrix. Test: `tests/unit/ci-workflow.test.ts`.

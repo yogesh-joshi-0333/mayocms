@@ -6,19 +6,24 @@
 
 import AdmZip from 'adm-zip';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { z } from 'zod';
 import type { MayoDB } from '../../db/client.js';
 import { getEnvConfig } from '../../config/env.js';
 import {
   deactivatePluginRuntime,
+  getCustomPluginsDir,
   installPluginFromZip,
   syncPluginsWithDatabase,
 } from '../plugins/plugin-loader.js';
 import { assertResolvesToPublicHost, isPrivateOrReservedIp } from '../plugins/plugin-http.js';
-import { installThemeFromZip, listInstalledThemes } from '../themes/theme-service.js';
+import { getThemesRootDir, installThemeFromZip, listInstalledThemes } from '../themes/theme-service.js';
 import { getTrustedMarketplaceKeys, verifyCatalogEntry, verifyPackageSignature } from './package-signing.js';
 import { stripAllTags } from '../content/html-sanitizer.js';
 import { getLicence, removeStoredLicence, saveLicence } from './licences.js';
+import { getMayoVersion } from '../../config/version.js';
+import { isMayoRange, satisfiesMayo } from '../shared/mayo-range.js';
 
 /** The trusted key id an item claims to be signed by, or null when it would install unsigned. */
 export function claimedSigner(item: MarketplaceItem): string | null {
@@ -50,6 +55,8 @@ export const MarketplaceItemSchema = z.object({
   tags: z.array(z.string().max(30)).max(10).optional().default([]),
   /** Optional preview image (https) shown on the card. */
   screenshotUrl: z.string().url().optional(),
+  /** Mayo versions this release runs on, e.g. ">=0.2.0" (same syntax as plugin.json/theme.json "mayo"). */
+  mayo: z.string().max(60).optional(),
 });
 
 export const MarketplaceCatalogSchema = z.object({
@@ -65,8 +72,26 @@ export interface UpdateCheckResult {
   installedVersion: string;
   latestVersion: string;
   updateAvailable: boolean;
+  /** Set when a newer release exists but needs a newer Mayo; updateAvailable is then false. */
+  incompatible?: string;
   downloadUrl: string;
   sha256?: string;
+}
+
+/**
+ * A sentence for the admin when this catalogue release can't run on this Mayo, or null when it fits (or declares
+ * nothing). A range this Mayo can't read counts as unfit, so one newer catalogue entry never breaks the whole list.
+ */
+export function catalogIncompatibility(item: Pick<MarketplaceItem, 'name' | 'mayo'>): string | null {
+  if (!item.mayo || (isMayoRange(item.mayo) && satisfiesMayo(item.mayo))) return null;
+  return `${item.name} needs Mayo ${item.mayo}; this site runs ${getMayoVersion()}.`;
+}
+
+/** Whether the catalogue release is an update this site can install. */
+export function updateStatus(remote: MarketplaceItem, installedVersion: string): { updateAvailable: boolean; incompatible?: string } {
+  const newer = compareSemver(remote.version, installedVersion) > 0;
+  const unfit = newer ? catalogIncompatibility(remote) : null;
+  return unfit ? { updateAvailable: false, incompatible: unfit } : { updateAvailable: newer };
 }
 
 export class MarketplaceError extends Error {
@@ -81,15 +106,41 @@ export class MarketplaceError extends Error {
   }
 }
 
+/**
+ * Semver precedence (semver.org §11): `1.0.0-rc.1 < 1.0.0`, numeric pre-release parts compare as numbers,
+ * build metadata (`+...`) is ignored. A leading `v` is allowed. Missing parts count as 0.
+ */
 export function compareSemver(a: string, b: string): number {
-  const pa = a.replace(/^v/i, '').split('.').map((n) => Number.parseInt(n, 10) || 0);
-  const pb = b.replace(/^v/i, '').split('.').map((n) => Number.parseInt(n, 10) || 0);
-  const len = Math.max(pa.length, pb.length, 3);
+  const parse = (v: string) => {
+    const [core = '', pre] = v.trim().replace(/^v/i, '').split('+')[0]!.split(/-(.*)/s);
+    return { nums: core.split('.').map((n) => Number.parseInt(n, 10) || 0), pre: pre ? pre.split('.') : [] };
+  };
+  const pa = parse(a);
+  const pb = parse(b);
+  const len = Math.max(pa.nums.length, pb.nums.length, 3);
   for (let i = 0; i < len; i++) {
-    const va = pa[i] ?? 0;
-    const vb = pb[i] ?? 0;
+    const va = pa.nums[i] ?? 0;
+    const vb = pb.nums[i] ?? 0;
     if (va > vb) return 1;
     if (va < vb) return -1;
+  }
+  // A version without a pre-release tag ranks above the same version with one.
+  if (!pa.pre.length || !pb.pre.length) return Math.sign(pb.pre.length - pa.pre.length);
+  for (let i = 0; i < Math.max(pa.pre.length, pb.pre.length); i++) {
+    const x = pa.pre[i];
+    const y = pb.pre[i];
+    if (x === undefined) return -1;
+    if (y === undefined) return 1;
+    const nx = /^\d+$/.test(x);
+    const ny = /^\d+$/.test(y);
+    if (nx && ny) {
+      const d = Number(x) - Number(y);
+      if (d) return Math.sign(d);
+    } else if (nx !== ny) {
+      return nx ? -1 : 1;
+    } else if (x !== y) {
+      return x < y ? -1 : 1;
+    }
   }
   return 0;
 }
@@ -118,6 +169,33 @@ export function assertPackageMatchesCatalog(buf: Buffer, item: { slug: string; v
       'PACKAGE_MISMATCH',
       `The downloaded package is ${String(manifest.slug)} ${String(manifest.version)}, not ${item.slug} ${item.version} as listed. It was not installed.`,
       400
+    );
+  }
+}
+
+/** The version of an installed plugin or theme from its own manifest, or null when it is not installed. */
+export function installedPackageVersion(baseDir: string, kind: 'plugin' | 'theme', slug: string): string | null {
+  const file =
+    kind === 'plugin' ? join(getCustomPluginsDir(baseDir), slug, 'plugin.json') : join(getThemesRootDir(baseDir), slug, 'theme.json');
+  try {
+    const version = (JSON.parse(readFileSync(file, 'utf8')) as { version?: unknown }).version;
+    return typeof version === 'string' ? version : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Security follow-up F16: an older (still validly signed) version must not replace a newer installed one, or a
+ * catalogue could roll a site back to a release with a known hole. Going back needs an explicit allowDowngrade.
+ */
+export function assertNotDowngrade(installedVersion: string | null, catalogVersion: string, allowDowngrade = false): void {
+  if (!installedVersion || allowDowngrade) return;
+  if (compareSemver(catalogVersion, installedVersion) < 0) {
+    throw new MarketplaceError(
+      'DOWNGRADE_REFUSED',
+      `Version ${installedVersion} is installed; the marketplace offers the older ${catalogVersion}. It was not installed.`,
+      409
     );
   }
 }
@@ -213,7 +291,7 @@ export async function checkInstalledUpdates(
       name: plugin.manifest.name,
       installedVersion: plugin.manifest.version,
       latestVersion: remote.version,
-      updateAvailable: compareSemver(remote.version, plugin.manifest.version) > 0,
+      ...updateStatus(remote, plugin.manifest.version),
       downloadUrl: remote.downloadUrl,
       sha256: remote.sha256,
     });
@@ -228,7 +306,7 @@ export async function checkInstalledUpdates(
       name: theme.name,
       installedVersion: theme.version,
       latestVersion: remote.version,
-      updateAvailable: compareSemver(remote.version, theme.version) > 0,
+      ...updateStatus(remote, theme.version),
       downloadUrl: remote.downloadUrl,
       sha256: remote.sha256,
     });
@@ -300,13 +378,16 @@ export async function installOrUpdateFromMarketplace(
   slug: string,
   kind: 'plugin' | 'theme',
   baseDir: string,
-  options: { registryUrl?: string; fetchFn?: typeof fetch; licenceKey?: string } = {}
+  options: { registryUrl?: string; fetchFn?: typeof fetch; licenceKey?: string; allowDowngrade?: boolean } = {}
 ): Promise<{ slug: string; kind: 'plugin' | 'theme'; version: string; requiresConsent: boolean; signedBy: string | null }> {
   const catalog = await fetchMarketplaceCatalog(options);
   const item = catalog.find((entry) => entry.slug === slug && entry.kind === kind);
   if (!item) {
     throw new MarketplaceError('PACKAGE_NOT_FOUND', `${kind} '${slug}' not found in marketplace.`, 404);
   }
+  const unfit = catalogIncompatibility(item);
+  if (unfit) throw new MarketplaceError('INCOMPATIBLE_MAYO', unfit, 409);
+  assertNotDowngrade(installedPackageVersion(baseDir, kind, slug), item.version, options.allowDowngrade);
   const registryUrl = options.registryUrl ?? getEnvConfig().MARKETPLACE_URL;
   let licence: string | null = null;
   if (isPaid(item)) {
