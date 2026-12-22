@@ -18,7 +18,7 @@ describe('CLI reference docs', () => {
     expect(missing).toEqual([]);
   });
 
-  it('shows user:reset-password with an optional password, as the CLI does', () => {
-    expect(doc).toContain('`user:reset-password <username> [newPassword]`');
+  it('shows user:reset-password with an optional password or --stdin, as the CLI does', () => {
+    expect(doc).toContain('`user:reset-password <username> [newPassword \\| --stdin]`');
   });
 });
