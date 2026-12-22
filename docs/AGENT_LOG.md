@@ -1996,3 +1996,8 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - Test: `deploy-files.test.ts` (render.yaml uses real scripts and holds no secret; vercel.json functions exist and the cron is at most daily, which the free plan requires).
 - Not verified: a live Render deploy (needs a Render account and a database). `NODE_VERSION: "26"` is an assumption about Render's supported versions: if the build says it cannot find Node 26, set it to the newest it lists and tell the owner.
 
+## 2026-12-22 — Catalogue `mayo` range (branch `feat/marketplace-mayo-range`)
+- Weak-spots quick win 11 (rest) / K2: `MarketplaceItemSchema` takes an optional `mayo` range. `updateStatus()` no longer offers an update that needs a newer Mayo (`incompatible` says why); `installOrUpdateFromMarketplace` refuses with `INCOMPATIBLE_MAYO` (409) before the download. An unreadable range counts as not fitting, so one newer entry never breaks the whole catalogue. Documented in `docs/extension-api.md`.
+- Test: `tests/unit/marketplace-mayo-range.test.ts` (3, all fail without the fix); marketplace integration + `mayo-range.test.ts` pass; server tsc clean.
+- Open: admin Marketplace/Updates views could show the `incompatible` text; `changelog`/`versions[]` and rollback (K2) still open.
+
