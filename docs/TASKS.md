@@ -30,9 +30,9 @@ Last updated: 2026-12-22 (ecosystem direction added: R2–R4).
 
 ## Ready now (take the first free one)
 
-### R1. Merge the combined PR #143
-The 22 earlier PRs (#119–#142) are combined and reviewed in PR **#143**. If it is still open: re-run any macOS job that never started (`gh run rerun <run> --failed`), merge when all 18 checks are green, then close #119–#142 with the comment "Included in #143". If it is already merged, delete this task.
-*Done when:* #143 merged, #119–#142 closed, `main` pulled.
+### R1. Finish the open pull requests
+Run `gh pr list --state open` first. As of 2026-12-23 the combined PR #143 and the CI change #145 are merged (the older #119–#142 and #146 are closed as included). Still open: **#147** (ask before in-app navigation drops unsaved editor changes): its lint fails because `window.confirm` is banned in the admin; use `confirmDialog` from `packages/core/src/admin/components/Dialog.tsx` (it is async, so the router's navigation has to wait for it), keep the tests, merge when green. And the branch `fix/quality-review-a11y` (admin keyboard and screen-reader fixes, pushed as untested WIP): test it, fix it, one PR. If the list is empty, delete this task.
+*Done when:* no open PR is left from an earlier session and `main` is pulled.
 
 ### R2. Plugin platform readiness for commerce, membership and courses (core)
 The owner wants a real ecosystem: shop (WooCommerce class), membership, courses (LMS), payment gateways and the plugins that extend them, built as plugins on a platform that can carry them. Mayo plugins can already own tables (`models:own`), add public pages (`site:pages`), keep a visitor session (`site:session`), take Stripe checkout and refund (`payments:*`), send mail, add roles, post types and admin pages. What is missing is below. Check each against the code first (`packages/core/src/server/services/plugins/`, `docs/extension-api.md`); build only what is really missing, one PR per item, each with a test and an `extension-api.md` section:
