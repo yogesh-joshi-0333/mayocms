@@ -82,4 +82,21 @@ describe('CLI user:reset-password ends the user\'s sessions', () => {
     const newCookie = await login('NewPassword999!');
     expect(await meStatus(newCookie)).toBe(200);
   });
+
+  it('--stdin reads the new password from standard input (kept out of shell history)', async () => {
+    const out = await runCli(['user:reset-password', 'admin', '--stdin'], {
+      baseDir: tempBaseDir,
+      dbPath,
+      readStdin: async () => 'FromStdin12345!\n',
+    });
+    expect(out).toBe("Password reset for user 'admin'.");
+    expect(out).not.toContain('FromStdin12345!');
+    expect(await meStatus(await login('FromStdin12345!'))).toBe(200);
+  });
+
+  it('--stdin refuses a short or empty password', async () => {
+    await expect(
+      runCli(['user:reset-password', 'admin', '--stdin'], { baseDir: tempBaseDir, dbPath, readStdin: async () => 'short\n' })
+    ).rejects.toThrow(/min 8 chars/);
+  });
 });
