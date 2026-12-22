@@ -3,6 +3,10 @@ import { confirmDialog } from '../components/Dialog';
 import { FileCode2, Hammer, History, Loader2, Save, X } from 'lucide-react';
 import { brandStyle } from '../ui';
 
+/** The scanner is a heuristic (SECURITY.md, "The upload scanner is advisory"); do not promise more. */
+const SAVE_SCAN_NOTE =
+  'checked by the security scanner (a heuristic, not a guarantee): saves with critical findings are refused.';
+
 interface ThemeFile {
   path: string;
   size: number;
@@ -169,8 +173,8 @@ export function ThemeFileEditor({ slug, name, type, adminColor, onClose }: Theme
             <h2 className="text-sm font-bold text-slate-100">Edit files: {name}</h2>
             <p className="text-[11px] text-slate-400">
               {isAstro
-                ? 'Every save is backed up and security-scanned. Edit as many files as you need, then click Build once.'
-                : 'Every save is backed up and security-scanned, and is live at once.'}
+                ? `Every save is backed up and ${SAVE_SCAN_NOTE} Edit as many files as you need, then click Build once.`
+                : `Every save is backed up and ${SAVE_SCAN_NOTE} Changes are live at once.`}
             </p>
           </div>
           <div className="flex items-center gap-2">

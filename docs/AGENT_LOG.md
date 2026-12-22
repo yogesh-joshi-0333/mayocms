@@ -2124,3 +2124,7 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - F18 leftover: the Themes and Plugins screens now say the upload scan is a heuristic, not a guarantee (same wording as SECURITY.md). The theme badge "Static Scan Passed" is now "No scan warnings" with that note as its tooltip (`admin/components/ScanNotice.tsx`).
 - Test: `tests/unit/admin-scanner-advisory.test.tsx` (3/3; fails without the change). Admin typecheck clean.
 
+
+## 2026-12-22 — branch `fix/theme-editor-scan-wording`
+
+Open #1 (quality review): the theme file editor said every save is "security-scanned", which promises more than the heuristic scanner gives (SECURITY.md, "The upload scanner is advisory"). Now it says saves are checked by the scanner (a heuristic, not a guarantee) and saves with critical findings are refused, which is what `saveThemeFile` does. Test `tests/unit/theme-editor-scan-wording.test.ts` (2/2, fails without the change); admin `tsc` clean. Open: nothing new.
