@@ -8,6 +8,7 @@
 import { fireHook } from '../services/plugins/core-hooks.js';
 import { createLogger } from '../logger.js';
 import { isEmailConfigured } from '../services/email/mailer.js';
+import { notifyCredentialChange } from '../services/auth/credential-notice.js';
 import { randomUUID } from 'node:crypto';
 import { secureCookie } from '../config/secure-cookie.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
@@ -325,7 +326,16 @@ export function authRouter(): Router {
     try {
       const { db } = getDatabase(getDbPath());
       const { users } = schemaFor(db);
-      const userId = await redeemLoginTicket(db, parsed.data.mfaTicket, parsed.data.code);
+      // Correct password but a wrong code: tell the owner once per ticket (tickets per account are limited).
+      const onWrongCode = (id: string, attempt: number) => {
+        if (attempt !== 1) return;
+        void execGet(db.select().from(users).where(eq(users.id, id)))
+          .then((u) => {
+            if (u) notifyCredentialChange(u, 'totp-wrong-code');
+          })
+          .catch(() => undefined);
+      };
+      const userId = await redeemLoginTicket(db, parsed.data.mfaTicket, parsed.data.code, Date.now(), onWrongCode);
       const user = await execGet(db.select().from(users).where(eq(users.id, userId)));
       if (!user || user.status !== 'active') {
         throw new AuthError('AUTH_ACCOUNT_DISABLED', 'Your account is currently suspended or pending activation.', 403);
@@ -362,6 +372,7 @@ export function authRouter(): Router {
       const code = z.object({ code: z.string().trim() }).parse(req.body).code;
       const { db } = getDatabase(getDbPath());
       await enableTotp(db, req.userSession!.user.id, code);
+      notifyCredentialChange(req.userSession!.user, 'totp-enabled');
       ok(res, { enabled: true });
     } catch (err) {
       fail(res, err instanceof z.ZodError ? new AuthError('VALIDATION_ERROR', 'Enter the 6-digit code.', 400) : err, next);
@@ -375,6 +386,7 @@ export function authRouter(): Router {
       const { db } = getDatabase(getDbPath());
       await verifyCredentials(db, { identifier: req.userSession!.user.username, password });
       await disableTotp(db, req.userSession!.user.id);
+      notifyCredentialChange(req.userSession!.user, 'totp-disabled');
       ok(res, { enabled: false });
     } catch (err) {
       fail(res, err instanceof z.ZodError ? new AuthError('VALIDATION_ERROR', 'Enter your current password.', 400) : err, next);
@@ -506,6 +518,7 @@ export function authRouter(): Router {
 
     const { db } = getDatabase(getDbPath());
     const created = await createApplicationPassword(db, req.userSession!.user.id, parsed.data.name);
+    notifyCredentialChange(req.userSession!.user, 'app-password', parsed.data.name);
     res.status(201).json({
       success: true,
       data: created,
@@ -595,6 +608,7 @@ export function authRouter(): Router {
         clientDataJSON: parsed.data.clientDataJSON,
         attestationObject: parsed.data.attestationObject,
       });
+      notifyCredentialChange(req.userSession!.user, 'passkey', parsed.data.name);
       res.status(201).json({
         success: true,
         data: created,
@@ -929,6 +943,7 @@ export function authRouter(): Router {
 
     await execRun(db.update(users).set(updates).where(eq(users.id, userId)));
     if (updates.passwordHash) {
+      notifyCredentialChange(existing, 'password');
       // Sign out everywhere else; keep this browser's session and the user's app passwords.
       const { sessions } = schemaFor(db);
       const current = (req.cookies as Record<string, string | undefined> | undefined)?.[getSessionCookieName()] ?? '';
