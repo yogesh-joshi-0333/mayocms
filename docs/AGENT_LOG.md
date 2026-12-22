@@ -2128,3 +2128,7 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 ## 2026-12-22 — branch `fix/theme-editor-scan-wording`
 
 Open #1 (quality review): the theme file editor said every save is "security-scanned", which promises more than the heuristic scanner gives (SECURITY.md, "The upload scanner is advisory"). Now it says saves are checked by the scanner (a heuristic, not a guarantee) and saves with critical findings are refused, which is what `saveThemeFile` does. Test `tests/unit/theme-editor-scan-wording.test.ts` (2/2, fails without the change); admin `tsc` clean. Open: nothing new.
+
+### 2026-12-22 - compareSemver handles pre-release tags
+
+Weak-spots quick win 11 (K2): `compareSemver` split `1.0.0-rc.1` on dots, so it ranked above `1.0.0` and a release candidate could hide the real release from the update check; build metadata (`+build.5`) also counted as a version part. It now follows semver precedence (release > its pre-releases, numeric identifiers as numbers, build metadata ignored). Test `tests/unit/semver-prerelease.test.ts` (3/3, fails without the change); marketplace tests 22/22, server `tsc` clean. Open: `mayo` field on `MarketplaceItemSchema`.
