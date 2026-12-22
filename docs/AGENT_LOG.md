@@ -2039,3 +2039,14 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - Weak-spots quick win 17 (part): the home feed pages with `?page=N` (12 per page, `getHomeFeedPage()` in `public-content-service.ts`, same clamp as archives). The `index` route now carries `page` and `hasNextPage` for Astro themes; the default theme (`index.astro` and the Astro-router fallback) shows "Newer posts" / "Older posts" links. The page cache already keys on `page`. Documented in `docs/extension-api.md` §2.2.
 - Test: new case in `tests/integration/route-resolver.test.ts` (fails without the change); route-resolver 3/3; server tsc clean; eslint 0 errors.
 - Open from quick win 17: the public footer "Admin" link (drop it or put it behind a setting: owner's call on which).
+
+## 2026-12-22 — branch `fix/cli-reset-password-end-sessions`
+
+- Edge case from the quality review (Next tasks Open #1): `mayo user:reset-password` changed the password but left every session alive, so whoever held an old session cookie stayed signed in (the emailed reset link already deletes sessions). The CLI now deletes all of the user's sessions after the reset (`src/server/cli.ts`). CLI reference doc updated (`[newPassword]` is optional, sign-out noted).
+- Verified: new `tests/integration/cli-reset-password-sessions.test.ts` (fails without the fix: old cookie still gets 200 from `/auth/me`), `task8-fixes` and `inkastra-parity` pass; `tsc` server and eslint on the changed files clean.
+- Open: `user:reset-2fa` does not end sessions either (lower risk: the password is unchanged); decide whether it should.
+
+## 2026-12-22 — CLI `user:reset-password --stdin` (branch `feat/cli-reset-password-stdin`, stacked on `fix/cli-reset-password-end-sessions`)
+- Weak-spots G11 "CLI `user:reset-password` reads the password from a prompt, not argv": `--stdin` reads the new password (first line, `\n` or `\r\n`) from standard input, so it stays out of shell history and the process list; the output never echoes it. Leaving the password out still generates and prints one. `runCli` takes an optional `readStdin` for tests. Help text, `docs/site` CLI reference, setup-wizard tip and users-and-roles page updated (they no longer suggest a password on the command line).
+- Test: two cases in `tests/integration/cli-reset-password-sessions.test.ts` (the `--stdin` one fails without the change); 3/3 pass. `cli-startup.test.ts` fails the same way without the change (needs a built `dist`), not related.
+- Open: an interactive hidden prompt (TTY) was not added; `--stdin` covers scripts and `read -s` piping without a new dependency.

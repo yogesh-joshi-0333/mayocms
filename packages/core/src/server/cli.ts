@@ -4,7 +4,7 @@
  * @description Mayo Developer & Admin CLI.
  * Commands:
  *   - migrate
- *   - user:reset-password <username> <newPassword>
+ *   - user:reset-password <username> [newPassword | --stdin]
  *   - user:reset-2fa <username>
  *   - scaffold:theme <slug>
  *   - scaffold:plugin <slug>
@@ -136,9 +136,21 @@ function modelFieldsFromFlag<T extends string>(args: string[], types: readonly T
   }));
 }
 
+/** The whole of standard input as text (for `--stdin`). */
+async function readAllStdin(): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+/** First line without its line ending (`\n` or `\r\n`, so piping works the same on Windows). */
+function firstLine(text: string): string {
+  return text.split(/\r?\n/, 1)[0] ?? '';
+}
+
 export async function runCli(
   argv: string[],
-  options: { baseDir?: string; dbPath?: string } = {}
+  options: { baseDir?: string; dbPath?: string; readStdin?: () => Promise<string> } = {}
 ): Promise<string> {
   const baseDir = options.baseDir ?? getSiteDir();
   const dbPath =
@@ -155,7 +167,7 @@ export async function runCli(
       '  db:switch --to postgres|mysql --url <url> [--force]  Copy all data to PostgreSQL or MySQL and switch the site to it',
       '  db:switch --to sqlite [--path <file>] [--force]  Copy all data to SQLite and switch the site to it',
       '  user:create <login> <email> [--role=<role>]   Create user with generated password',
-      '  user:reset-password <username> [newPassword]  Reset a user password (generated and printed when left out)',
+      '  user:reset-password <username> [newPassword | --stdin]\n                                                Reset a user password (--stdin reads it from standard input; generated and printed when left out)',
       '  user:reset-2fa <username>                     Turn off two-factor login (lost phone)',
       '  make:model <slug> [--fields "price:number!,size:select(s|m|l)"] [--plural Products]\n                                                Create a content type (model) with fields',
       '  make:model <slug> --table [--fields "name:text!,price:decimal,category:belongsTo(category)"] [--public]\n                                                Create a Model Builder model with its own table',
@@ -355,15 +367,18 @@ export async function runCli(
   }
 
   if (command === 'user:reset-password') {
-    const [username, givenPassword] = args;
-    // Without a password on the command line (it would stay in the shell history) one is generated and printed.
+    const fromStdin = args.includes('--stdin');
+    const [username, argPassword] = args.filter((a) => a !== '--stdin');
+    // `--stdin` reads the password from standard input, so it never reaches the shell history or the process list.
+    const givenPassword = fromStdin ? firstLine(await (options.readStdin ?? readAllStdin)()) : argPassword;
+    // Without a password (neither given nor piped) one is generated and printed.
     const generated = givenPassword === undefined;
     const newPassword = givenPassword ?? randomBytes(12).toString('base64url');
     if (!username || newPassword.length < 8) {
-      throw new Error('Usage: user:reset-password <username> [newPassword (min 8 chars)]');
+      throw new Error('Usage: user:reset-password <username> [newPassword | --stdin] (min 8 chars)');
     }
     const { hashPassword } = await import('./services/auth/password.js');
-    const { getDatabase, execGet, execRun, users, eq } = await database();
+    const { getDatabase, execGet, execRun, users, sessions, eq } = await database();
     const { db } = getDatabase(dbPath);
     const user = await execGet(db.select().from(users).where(eq(users.username, username)));
     if (!user) {
@@ -373,6 +388,8 @@ export async function runCli(
     await execRun(db.update(users)
       .set({ passwordHash, updatedAt: new Date().toISOString() })
       .where(eq(users.id, user.id)));
+    // Sign the user out everywhere, like the emailed reset link does (the old password may be known to someone else).
+    await execRun(db.delete(sessions).where(eq(sessions.userId, user.id)));
     return generated ? `Password reset for user '${username}'. New password: ${newPassword}` : `Password reset for user '${username}'.`;
   }
 
