@@ -2,7 +2,7 @@
 
 **This is the single list of "what to do next".** `docs/AGENT_LOG.md` is the history (what was done and how it was checked); this file is the future. Keep it current: every PR that finishes or changes a task edits its row here.
 
-Last updated: 2026-12-22.
+Last updated: 2026-12-22 (ecosystem direction added: R2–R4).
 
 ## How to pick work (read this first)
 
@@ -32,7 +32,34 @@ Last updated: 2026-12-22.
 The 22 earlier PRs (#119–#142) are combined and reviewed in PR **#143**. If it is still open: re-run any macOS job that never started (`gh run rerun <run> --failed`), merge when all 18 checks are green, then close #119–#142 with the comment "Included in #143". If it is already merged, delete this task.
 *Done when:* #143 merged, #119–#142 closed, `main` pulled.
 
-### R2. Deeper gap and quality review (core)
+### R2. Plugin platform readiness for commerce, membership and courses (core)
+The owner wants a real ecosystem: shop (WooCommerce class), membership, courses (LMS), payment gateways and the plugins that extend them, built as plugins on a platform that can carry them. Mayo plugins can already own tables (`models:own`), add public pages (`site:pages`), keep a visitor session (`site:session`), take Stripe checkout and refund (`payments:*`), send mail, add roles, post types and admin pages. What is missing is below. Check each against the code first (`packages/core/src/server/services/plugins/`, `docs/extension-api.md`); build only what is really missing, one PR per item, each with a test and an `extension-api.md` section:
+1. **Payment gateway API.** Today payments are a core Stripe flow (`payments:checkout`). Add a way for a plugin to *be* a gateway: register a provider (id, name, currencies), create a checkout, receive its webhook, refund. The Shop and every other plugin then pick a gateway without knowing which. Webhooks arrive without a session: define how a plugin gets a public, signature-checked inbound route.
+2. **HTML email.** `mail:send` is plain text only. Add safe HTML (sanitised, with a plain-text twin) and a template hook so order, welcome and course emails look designed.
+3. **Protected downloads.** Digital products and course files: files outside `/uploads`, served only after a permission check (licence, purchase, membership), with signed short-lived links.
+4. **Theme integration.** A theme must be able to show plugin data (product grids, course lists) without reaching into plugin internals: a documented way for a plugin to expose read-only data and template parts to themes (and a fallback when the theme does not know the plugin).
+5. **Plugin dependencies and extension points.** A gateway plugin depends on the Shop; an add-on depends on a base plugin. `plugin.json` `requires: [{slug, mayo-range}]`, install and activate order, a clear message when missing, and hooks/filters a base plugin can publish for add-ons.
+6. **Scheduled and background work for plugins** (subscriptions renewals, drip content, abandoned-cart mail): check what `plugin-schedules` gives and fill the gaps.
+7. **Members.** `visibility: members` exists. Add what membership needs: plans/levels a plugin can grant and check (`ctx.members`), content restricted by level, expiry.
+Write what you find into `docs/planning/implementation/ecosystem-platform.md` (short) and add a row to this file for anything you cannot finish.
+*Done when:* each item is built with tests, or listed here with the reason it was left.
+
+### R3. Developer kit and developer docs
+"We need developers": make building on Mayo easy and safe. Public repo, no private material.
+- `mayo scaffold:plugin` and `scaffold:theme` already exist: check they produce a plugin/theme that installs, activates and passes the security scanner on the first try, and add a test that scaffolds, packs and installs one.
+- `mayo plugin:test` (or a documented Vitest recipe): run a plugin's hooks and routes against a throw-away site, so authors can test without a server.
+- Docs: "Build your first plugin in 30 minutes", "Build a theme", "Package and publish" (ZIP, signing with `marketplace:sign`, the marketplace listing rules), "Review guidelines" (what the scanner and a human check), a plugin and theme **reference list** of every hook, permission, model field type and theme API function (generate it from the code where possible so it cannot drift).
+- A `CONTRIBUTING` section for plugin and theme authors, and issue templates for "plugin request" and "theme request".
+*Done when:* the docs pages and tests are merged and a fresh author can follow them without help.
+
+### R4. Free plugin and theme collection in this repo (MIT)
+Free, public, own-name equivalents of the popular WordPress kinds, built as Mayo plugins in `free-plugins/` (existing: `mayo-seo`, `mayo-social-share`, `mayo-related-posts`) and Astro themes in `free-themes/` (new folder, shared kit like the premium themes). **Never copy code, names or branding of WordPress plugins or themes** (write our own; use our own names). Order, one PR per plugin or theme, each with a README, `plugin.json`/`theme.json`, tests, and a ZIP built by the existing packing scripts:
+- Plugins: newsletter signup and mailing list, redirects manager UI, cookie consent, contact and booking forms on top of the built-in form builder, comments spam filter, backup to S3, analytics (privacy-friendly page counts), FAQ and testimonial blocks, events calendar, image gallery.
+- Themes (aim for 12 to 20, by niche, all accessible, dark mode, no external fonts, using the premium `_shared` approach): blog, magazine, portfolio, agency, restaurant, local service, documentation, landing page, shop, course site, membership site, nonprofit, real estate, photography.
+Pick the first free item you can finish in one PR; keep going down the list.
+*Done when:* each plugin/theme is merged and listed in `docs/site/marketplace/catalog.json` (free, signed ZIPs are made on the owner's PC).
+
+### R4. Deeper gap and quality review (core)
 The cross-platform scan and the TODO / swallowed-error scan were clean (2026-12-20). Still open:
 - **Admin accessibility:** run the axe e2e scan across *every* admin screen (not only the ones in `tests/e2e/`) and fix what it finds; keyboard-only walk through setup, login, post editor, media, themes, plugins, users, settings.
 - **Empty and error states:** every admin list and form needs a readable empty state and a readable error (no raw JSON, no blank screen) when the API fails or returns nothing.
@@ -41,7 +68,7 @@ The cross-platform scan and the TODO / swallowed-error scan were clean (2026-12-
 Write the findings into `docs/reviews/<date>-gap-review.md` (keep it short), fix the small ones in the same PR, and add a row to this file for each big one.
 *Done when:* the review file exists, the findings are fixed or listed here, tests added.
 
-### R3. Docker, and templates for Railway, Fly and DigitalOcean (master plan M5)
+### R5. Docker, and templates for Railway, Fly and DigitalOcean (master plan M5)
 Vercel (`vercel.json`, `api/`) and Render (`render.yaml`) are done. Add:
 - `Dockerfile` (Node 26, `npm ci`, `npm run build`, runs as a non-root user, `HOST=0.0.0.0`, site data in a volume at `/data` with `MAYO_SITE_DIR=/data`), `.dockerignore`, and a `docker-compose.yml` with Mayo plus Postgres.
 - `fly.toml`, `railway.json` (or `railway.toml`), and a DigitalOcean App Platform `.do/app.yaml`, each with the same rule as Render: a hosted database, set up once on the owner's computer first.
@@ -50,12 +77,12 @@ Vercel (`vercel.json`, `api/`) and Render (`render.yaml`) are done. Add:
 You cannot test a live deploy; say so in the docs and the log ("written, not tested live").
 *Done when:* files, docs and test merged; master plan row M5 updated.
 
-### R4. Small gaps
+### R6. Small gaps
 - Add `PAYMENTS_PROVIDER` to `packages/core/.env.example` and the configuration docs page (the Razorpay variables stay out: Razorpay is skipped).
 - Setup wizard last step: show the address the owner used in the browser and the exact line `SITE_URL=<that address>` to put in `.env` (the wizard does not write `.env`). Test it.
 *Done when:* both merged with tests.
 
-### R5. SEO step 3 (optional polish)
+### R7. SEO step 3 (optional polish)
 Default SEO step 1 and 2 are done (structured data, robots.txt, noindex, image sitemap, `og:locale`, the "allow search engines" setting). Remaining: a `BreadcrumbList` in the JSON-LD of posts and pages in a category, `rel="prev"` / `rel="next"` links on paged archives and the paged home page, and an `x-default` hreflang. Put the helpers in `packages/core/src/shared/seo.ts` with unit tests like the existing ones.
 *Done when:* merged with tests.
 
@@ -74,13 +101,15 @@ Default SEO step 1 and 2 are done (structured data, robots.txt, noindex, image s
 | W9 | **Licence enforcement after a cancelled plugin subscription.** The store already blocks download and update when a subscription ends; stopping an installed plugin is a product decision (an MIT plugin is easy to bypass). | Decide the policy first. |
 | W10 | Skipped on purpose, owner may overrule: G7 (keep a plugin active across an update: touches the consent flow), G8 (parallel plugin start), G9/G10 (`apiMeta` / `getDbPath` refactors), site URL as a database setting. | Do not start unless the owner says so. |
 | W11 | Razorpay (F13 replay check, provider). | Skipped by the owner. |
+| W12 | **Free versus Pro split** for the ecosystem. Default if the owner says nothing: basics are free and MIT in this repo (R4); the full suites and the premium themes are paid and private. | Confirm or change the split, and say which plugin to build first on the owner's PC (default: Shop to a full store, then gateways, Members, Courses). |
 
 ## Needs the owner's PC (private folders; not on the server)
 
 These need folders that are not in this public repo: `C:\xampp\htdocs\mayo-premium` (themes, plugins, store), `mayo-company`, `mayo-store-test`, and the devyogesh site. A session on a server or in the cloud cannot do them.
 
 - Sellable themes: the devyogesh site as a theme (owner decides what to keep: shader, deck, lens, his own content), a shop theme (first check how the Shop plugin exposes products to themes), more themes.
-- More plugins (free and Pro), PayPal and shop features, the public demo site, the white-label kit.
+- **The paid ecosystem (private `mayo-premium`):** the full commerce suite (Mayo Shop grown to a WooCommerce-class store: variants, coupons, taxes, shipping, inventory, orders, refunds, reports), gateway plugins (PayPal, Dodo, Razorpay, Stripe extras, UPI), Mayo Members (plans, drip, expiry), Mayo Courses (LMS: lessons, quizzes, progress, certificates), subscriptions, booking, and add-ons that extend them; 20+ premium themes. The public repo only gets the platform they need (R2) and the developer kit (R3).
+- The public demo site, the white-label kit, PayPal and other shop features.
 - Store work: Dodo products and webhook, licence emails, the hosting upload (SSH key, upload only, never delete).
 
 ## Done recently (so nobody redoes it)
