@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -88,6 +88,20 @@ describe('resolveRoute', () => {
     rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
 
+  it('home feed lists blog posts only, not pages or custom post types', async () => {
+    const home = await resolveRoute(new URL('http://x/'));
+    expect(home.kind).toBe('index');
+    const feed = home.posts ?? [];
+    expect(feed.map((p) => p.slug)).toContain('launch-day');
+    expect(feed.map((p) => p.slug)).not.toContain('about-us');
+    expect(feed.map((p) => p.slug)).not.toContain('mug');
+    expect(feed.every((p) => p.postTypeSlug === 'post')).toBe(true);
+    const src = (rel: string) => readFileSync(join(__dirname, '..', '..', rel), 'utf8');
+    // The default theme and HTML themes use the same home feed.
+    expect(src('src/client/pages/index.astro')).toContain('getHomeFeedPage(');
+    expect(src('src/server/services/themes/theme-service.ts')).toContain('getHomeFeedPosts(');
+  });
+
   it('resolves index, pages, posts, custom post types, categories, search, and 404', async () => {
     expect(await resolveRoute(new URL('http://x/'))).toMatchObject({ kind: 'index', status: 200 });
     expect(await resolveRoute(new URL('http://x/about-us'))).toMatchObject({
@@ -126,5 +140,24 @@ describe('resolveRoute', () => {
       query: 'launch',
     });
     expect(await resolveRoute(new URL('http://x/nope'))).toMatchObject({ kind: '404', status: 404 });
+  });
+
+  it('home feed pages with ?page and tells the theme when older posts exist', async () => {
+    for (let i = 0; i < 13; i++) {
+      const res = await send('POST', '/api/v1/content/post', { title: `Paged ${i}`, slug: `paged-${i}`, status: 'published' });
+      expect(res.status).toBe(201);
+    }
+    const first = await resolveRoute(new URL('http://x/'));
+    expect(first).toMatchObject({ kind: 'index', page: 1, hasNextPage: true });
+    expect(first.posts).toHaveLength(12);
+    const second = await resolveRoute(new URL('http://x/?page=2'));
+    expect(second).toMatchObject({ kind: 'index', page: 2 });
+    expect((second.posts ?? []).length).toBeGreaterThan(0);
+    const firstSlugs = new Set((first.posts ?? []).map((p) => p.slug));
+    expect((second.posts ?? []).some((p) => firstSlugs.has(p.slug))).toBe(false);
+    const src = (rel: string) => readFileSync(join(__dirname, '..', '..', rel), 'utf8');
+    expect(src('themes/default/templates/HomeTemplate.astro')).toContain('rel="next"');
+    expect(src('src/client/pages/index.astro')).toContain('hasNextPage');
+    expect(src('src/server/services/themes/astro-router-template.ts')).toContain('hasNextPage={route.hasNextPage}');
   });
 });

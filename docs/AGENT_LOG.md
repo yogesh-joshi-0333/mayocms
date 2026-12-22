@@ -2029,3 +2029,13 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - Open: admin Marketplace/Updates views could show the `incompatible` text; `changelog`/`versions[]` and rollback (K2) still open.
 
 - Follow-up to the optional `mayo` range (PR #138): Admin → Marketplace now shows why a newer release is not offered ("Installed 1.0.0. Version 2.0.0 needs a newer Mayo: …") in amber, instead of a plain "Installed 1.0.0". The text comes from `installStatusText()` in `src/admin/marketplace-status.ts`; the view keeps the `incompatible` field the updates API already returns. Test: `tests/unit/admin-marketplace-incompatible.test.ts` (3/3, fails without the change); admin typecheck and eslint clean. Stacked on `feat/marketplace-mayo-range`.
+
+## 2026-12-22 — Home feed shows blog posts only (branch `fix/home-feed-posts-only`)
+- Weak-spots quick win 17 (part) / G11 "default theme home shows posts only": `getHomeFeedPosts()` in `public-content-service.ts` returns the 12 newest published `post` items. The default theme (`src/client/pages/index.astro`), HTML themes (`theme-service.ts`) and the `index` route given to Astro themes (`route-resolver.ts`) all use it, so pages and custom post types no longer fill the home page. Documented in `docs/extension-api.md` §2.2.
+- Test: new case in `tests/integration/route-resolver.test.ts` (fails without the change: the feed held `mug` and pages); server tsc clean; eslint 0 errors. `archive-paging.test.ts` "50 posts a page" fails on `main` too (needs a fresh `dist` build), not related.
+- Open from quick win 17: "Older posts" paging link on the home page and the public footer "Admin" link.
+
+## 2026-12-22 — Home "Older posts" paging (branch `feat/home-older-posts`, stacked on `fix/home-feed-posts-only`)
+- Weak-spots quick win 17 (part): the home feed pages with `?page=N` (12 per page, `getHomeFeedPage()` in `public-content-service.ts`, same clamp as archives). The `index` route now carries `page` and `hasNextPage` for Astro themes; the default theme (`index.astro` and the Astro-router fallback) shows "Newer posts" / "Older posts" links. The page cache already keys on `page`. Documented in `docs/extension-api.md` §2.2.
+- Test: new case in `tests/integration/route-resolver.test.ts` (fails without the change); route-resolver 3/3; server tsc clean; eslint 0 errors.
+- Open from quick win 17: the public footer "Admin" link (drop it or put it behind a setting: owner's call on which).
