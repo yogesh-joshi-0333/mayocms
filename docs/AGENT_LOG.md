@@ -2094,3 +2094,8 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - The application password name and passkey name inputs in `UsersView.tsx` had only a placeholder; they now have an `aria-label`. The theme file editor textarea already had one (no change).
 - Test: `tests/unit/admin-users-input-labels-a11y.test.tsx` (static render); both cases fail without the fix. Admin typecheck and eslint on the changed files are clean. Not run: full suite and build (low-memory machine).
 - Still open: the media ALT text `<label>` is not tied to its input (`htmlFor`/`id`).
+
+## 2026-12-22 — branch `fix/cli-reset-2fa-end-sessions`
+
+- Edge case from the quality review (Next tasks Open #1): `mayo user:reset-2fa` turned off two-factor login but left every session alive, so a session on the lost (maybe stolen) phone stayed signed in. The CLI now deletes all of the user's sessions after turning 2FA off (`src/server/cli.ts`); the password is unchanged. CLI reference doc updated.
+- Verified: new `tests/integration/cli-reset-2fa-sessions.test.ts` (fails without the fix: old cookie still gets 200 from `/auth/me`); `tsc` server and eslint on the changed files clean.

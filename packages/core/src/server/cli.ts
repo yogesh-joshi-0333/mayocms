@@ -396,12 +396,14 @@ export async function runCli(
   if (command === 'user:reset-2fa') {
     const [username] = args;
     if (!username) throw new Error('Usage: user:reset-2fa <username>');
-    const { getDatabase, execGet, users, eq } = await database();
+    const { getDatabase, execGet, execRun, users, sessions, eq } = await database();
     const { disableTotp } = await import('./services/auth/totp-service.js');
     const { db } = getDatabase(dbPath);
     const user = await execGet(db.select().from(users).where(eq(users.username, username)));
     if (!user) throw new Error(`User '${username}' not found.`);
     await disableTotp(db, user.id);
+    // Sign the user out everywhere: a session on the lost (maybe stolen) device must not outlive its second factor.
+    await execRun(db.delete(sessions).where(eq(sessions.userId, user.id)));
     return `Two-factor authentication turned off for user '${username}'. They can sign in with their password and set it up again.`;
   }
 
