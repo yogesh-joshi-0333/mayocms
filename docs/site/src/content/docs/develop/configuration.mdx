@@ -44,10 +44,13 @@ All of them are optional. `packages/core/.env.example` has most of them with com
 | `NODE_ENV` | `development` | `production` turns off hot reload and file watching |
 | `HOST`, `PORT` | `0.0.0.0`, `4444` | Where Mayo listens |
 | `SITE_URL` | `http://localhost:4444` | The public address of your site |
+| `MAYO_SETUP_TOKEN` | Random, saved in `data/setup-token` | Setup code the `/setup` wizard asks for. Set it only for scripted installs |
 | `CORS_ORIGIN` | | Comma-separated origins allowed to call the API from a browser in production |
 | `TRUST_PROXY` | | Set when Mayo runs behind a reverse proxy, for example `1` |
 | `LOG_LEVEL` | `info` in production, else `debug` | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent` |
 | `MAYO_SHARED_STATE` | `memory` | `db` when [several processes share one database](/docs/deploy/#run-more-than-one-process) |
+| `MAYO_SUPERVISOR` | | `off` runs an npm install without the update supervisor |
+| `MAYO_UPDATE_URL` | Official release address | Where Mayo looks for updates (a mirror). Then only `MAYO_MARKETPLACE_KEYS` are trusted |
 
 ### Database and files
 
@@ -78,6 +81,7 @@ See [Security](/docs/basics/security/).
 | `PASSKEY_RP_ID` | Host name of the first origin | Passkey relying-party id |
 | `PASSKEY_USER_VERIFICATION` | `required` | `required`, `preferred` or `discouraged` |
 | `MAYO_DISABLE_FILE_EDIT` | | `1` turns off the [theme file editor](/docs/themes/visual-editor/#theme-file-editor) |
+| `MAYO_AI_ALLOW_PRIVATE_URLS` | | `1` lets the AI assistant call a provider on a private network (a local model) |
 
 ### Email
 
@@ -93,6 +97,7 @@ See [Payments](/docs/guides/payments/).
 
 | Variable | Default | Purpose |
 |---|---|---|
+| `PAYMENTS_PROVIDER` | Picked from the keys you set (Stripe first) | Gateway for new checkouts |
 | `STRIPE_SECRET_KEY` | | Your Stripe secret key |
 | `STRIPE_WEBHOOK_SECRET` | | Signing secret of the Stripe webhook |
 | `PAYMENTS_CURRENCIES` | `usd,eur,gbp,inr,aud,cad,sgd,jpy` | Currencies plugins may charge in |
