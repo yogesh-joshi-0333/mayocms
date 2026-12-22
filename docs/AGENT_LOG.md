@@ -1996,3 +1996,7 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - Test: `deploy-files.test.ts` (render.yaml uses real scripts and holds no secret; vercel.json functions exist and the cron is at most daily, which the free plan requires).
 - Not verified: a live Render deploy (needs a Render account and a database). `NODE_VERSION: "26"` is an assumption about Render's supported versions: if the build says it cannot find Node 26, set it to the newest it lists and tell the owner.
 
+
+## 2026-12-22 — branch `fix/theme-editor-scan-wording`
+
+Open #1 (quality review): the theme file editor said every save is "security-scanned", which promises more than the heuristic scanner gives (SECURITY.md, "The upload scanner is advisory"). Now it says saves are checked by the scanner (a heuristic, not a guarantee) and saves with critical findings are refused, which is what `saveThemeFile` does. Test `tests/unit/theme-editor-scan-wording.test.ts` (2/2, fails without the change); admin `tsc` clean. Open: nothing new.
