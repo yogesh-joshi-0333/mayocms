@@ -2073,3 +2073,14 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - `components/Dialog.tsx`: a prompt with no `label` had an input with no accessible name (placeholder only); it is now named by the dialog title (`aria-labelledby`). Required fields in form dialogs now carry `aria-required`, so screen readers announce them (the red `*` is visual only). `DialogView` is exported for tests.
 - Test: `tests/unit/admin-dialog-a11y.test.tsx` (static render with `react-dom/server`); 2 of 3 cases fail without the fix. Admin typecheck and eslint on the changed files are clean. Not run: full suite and build (low-memory machine).
 - Still open: on a missing required field the form dialog does not move focus to it or set `aria-invalid` (needs an interaction test, e.g. a DOM test environment).
+
+## 2026-12-21 — branch `fix/admin-a11y-media-alt-label` (media ALT label)
+
+### What was done
+- Media library: the "ALT Text" label was not tied to its input. Moved the field into an exported `AltTextField` component in `MediaLibraryModal.tsx` that links label and input with `useId` (`htmlFor`/`id`).
+
+### Verified
+- `tests/unit/admin-media-alt-label-a11y.test.tsx` passes, and fails when `htmlFor` is removed. `tsc` (admin) and eslint clean on the changed files. Full suite and build not run (small server).
+
+### Open
+- Rest of the quality review (Open #1); SEO image sitemap.
