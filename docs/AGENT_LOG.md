@@ -49,7 +49,7 @@ A full review ran on 2026-12-14: three security audits, a weak-spots review ([do
 1. ~~**Two-factor guessing has no lockout.**~~ **Done 2026-12-20** `routes/auth.ts` (`MAX_TOTP_TICKETS`, ~10 tickets × 5 guesses per 15 min), `services/auth/totp-service.ts` (accepts steps −1, 0, +1). Fix: after a few failed 2FA tickets for an account, require a password reset or email confirmation; email the user on "correct password, wrong 2FA code"; key the limit on the resolved user id.
 2. ~~**Login CSRF.**~~ **Done 2026-12-20** `app.ts` CSRF guard runs only when a session cookie exists; `express.urlencoded` on every route. Fix: apply the Origin/`Sec-Fetch-Site` check to unauthenticated auth endpoints too (login, login/totp, passkey login, register, password reset), or accept only JSON on `/api/v1/auth/*`.
 3. ~~**Password-reset timing reveals accounts.**~~ **Done 2026-12-20** `routes/auth.ts` awaits `requestPasswordReset`, which awaits `sendMail` only for real accounts. Fix: send in the background (`void sendMail(...).catch(log)`) or through the job queue.
-4. ~~**Re-authentication for credential changes (audit F14).**~~ **Done 2026-12-20 (current password; emailing the user and ending other sessions are still open)** `/auth/totp/setup|enable`, `/auth/app-passwords`, `/auth/passkeys/register/*` need no current password. Fix: require the current password (and the 2FA code when on), email the user, end other sessions when 2FA is enabled. Needs password prompts in `UsersView.tsx` / `TwoFactorCard`.
+4. ~~**Re-authentication for credential changes (audit F14).**~~ **Done 2026-12-20 (current password; other sessions end when 2FA is turned on since 2026-12-22; emailing the user is still open)** `/auth/totp/setup|enable`, `/auth/app-passwords`, `/auth/passkeys/register/*` need no current password. Fix: require the current password (and the 2FA code when on), email the user, end other sessions when 2FA is enabled. Needs password prompts in `UsersView.tsx` / `TwoFactorCard`.
 5. ~~**A successful login resets the per-IP limit**~~ **Done 2026-12-20** (`routes/auth.ts`, `take('login', 'ip:<ip>')`), so one IP can spray many accounts. Fix: on success clear only the signed-in account's key; keep a never-reset failure counter per IP.
 6. ~~**`/wp-json/wp/v2/users` (anonymous) lists login usernames**~~ **Done 2026-12-20** as `slug` (`routes/wp-v2.ts`). Fix: return a public author slug (display-name based), not the username. Also load author ids with `SELECT DISTINCT` (no full scan).
 7. ~~**No-code update/delete routes**~~ **Done 2026-12-20 (save-time rule; saved routes are not re-checked at load)** (`services/routes/no-code-routes.ts`) let any signed-in member edit or delete every record of a non-`ownerOnly` model. Fix: refuse to save such routes without listed roles, or check `model:<slug>:update|delete` for the visitor; warn in the route editor.
@@ -1996,3 +1996,13 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - Test: `deploy-files.test.ts` (render.yaml uses real scripts and holds no secret; vercel.json functions exist and the cron is at most daily, which the free plan requires).
 - Not verified: a live Render deploy (needs a Render account and a database). `NODE_VERSION: "26"` is an assumption about Render's supported versions: if the build says it cannot find Node 26, set it to the newest it lists and tell the owner.
 
+## 2026-12-22 — branch `fix/2fa-enable-end-other-sessions` (F4 leftover)
+
+### What was done
+- `POST /api/v1/auth/totp/enable` (`routes/auth.ts`) now deletes the user's other sessions after 2FA is turned on, keeping the current browser session (same pattern as a password change). A session stolen before 2FA no longer outlives it.
+
+### Verified
+- New `tests/integration/totp-enable-sessions.test.ts` (fails without the fix: old session still 200). `two-factor.test.ts` and `credential-reauth.test.ts` pass. `tsc` server clean, eslint clean on changed files. Full suite and build not run (low-memory server).
+
+### Open
+- F4: email the user on credential changes.
