@@ -139,7 +139,11 @@ describe('C19: two-factor login (TOTP)', () => {
     expect((await post('/api/v1/auth/totp/enable', { code: codeAt(s) })).status).toBe(200);
     expect((await json(await login())).data?.mfaRequired).toBe(true);
     expect(await runCli(['user:reset-2fa', 'admin'], { baseDir: tempBaseDir, dbPath })).toContain('turned off');
-    expect((await json(await login())).data?.mfaRequired).toBeUndefined();
+    // The reset signs the user out everywhere, so this suite's session is gone too: sign in again.
+    expect((await fetch(`${baseUrl}/api/v1/auth/me`, { headers: { Cookie: cookie } })).status).toBe(401);
+    const fresh = await login();
+    expect((await json(fresh)).data?.mfaRequired).toBeUndefined();
+    cookie = (fresh.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
   });
 
   it('a known password cannot mint unlimited code tickets (login limit is only reset after the code)', async () => {
