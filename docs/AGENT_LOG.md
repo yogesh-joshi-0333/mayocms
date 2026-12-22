@@ -2120,3 +2120,7 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - `packages/core/.env.example` did not mention `STORAGE_PROVIDER`, the six `S3_*` keys, `PASSKEY_RP_ID`, `PASSKEY_USER_VERIFICATION`, `MARKETPLACE_URL`, `MAYO_UPDATE_URL`, `MAYO_SUPERVISOR` and `STRIPE_API_VERSION`. Added them (optional ones commented out, defaults unchanged).
 - New `packages/core/tests/unit/env-example.test.ts`: every env var the server reads must appear as `KEY=` (or `# KEY=`) in `.env.example` (fails on `main` with the 15 missing). Excluded: `MAYO_SUPERVISED` (internal), `MAYO_SITE_DIR` (shell only), `PAYMENTS_PROVIDER` and `RAZORPAY_*` (F13, owner).
 - Verified: `npx vitest run tests/unit/env-example.test.ts` 1/1 pass, fails without the `.env.example` change.
+## 2026-12-22 — Admin: upload scanner shown as advisory (branch `fix/admin-scanner-advisory`)
+- F18 leftover: the Themes and Plugins screens now say the upload scan is a heuristic, not a guarantee (same wording as SECURITY.md). The theme badge "Static Scan Passed" is now "No scan warnings" with that note as its tooltip (`admin/components/ScanNotice.tsx`).
+- Test: `tests/unit/admin-scanner-advisory.test.tsx` (3/3; fails without the change). Admin typecheck clean.
+
