@@ -3,6 +3,8 @@
 Shared log for every agent (human or AI) working on Mayo.
 **Rule: before you stop, append a dated entry below: what you did, how you verified it, and what is still open.** Newest entry at the bottom. Read the whole file before starting.
 
+> **What to do next is in [docs/TASKS.md](TASKS.md), not here.** This file is the history. The "Next tasks" block further down is old: it is kept for its reasoning, but `TASKS.md` replaces it.
+
 ## Project goals (from the owner)
 
 - Mayo must work on **Windows, macOS and Linux** with no platform-specific setup. CI (`.github/workflows/ci.yml`) runs on all three; it must stay green.
@@ -20,7 +22,7 @@ Shared log for every agent (human or AI) working on Mayo.
 
 ---
 
-## ▶ Next tasks (start here, in order)
+## Next tasks (OLD, from 2026-12-14 and 2026-12-20: the current list is docs/TASKS.md)
 
 ### Updated 2026-12-20 evening (read this block first; the 2026-12-14 block below is partly done)
 
@@ -2001,6 +2003,16 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - `sitemap.xml` now lists a post's featured image as `<image:image><image:loc>` (Google image sitemap namespace), joined from `media_assets` in the same query; only `image/*` files, path segments URL-encoded. `og:locale` is on `feat/seo-og-locale`.
 - Test: `sitemap.test.ts` (image entry present, PDF featured file skipped); fails without the change. Server typecheck and eslint clean. Not run: full suite, Postgres/MySQL.
 
+## 2026-12-22 — Task queue and start-up rules for the next agent (branch `docs/task-queue`)
+- New **`docs/TASKS.md`**: the one list of what to do next (Ready now R1–R7 with "done when", Waiting on the owner W1–W11 with what to ask, Needs the owner's PC, Done recently) and the rules for every task (branch, test first, local checks, one PR, merge only when green, never add dependencies or create accounts without asking, nothing private in this repo).
+- `AGENTS.md` (loaded by `CLAUDE.md`) now starts with a "Start here" list: pull, read `TASKS.md`, skim this log, check open PRs, take the first free Ready task and keep going, update both files before stopping. The slash command `/next-task` (`.claude/commands/next-task.md`) runs those steps.
+- This file stays the history; its old "Next tasks" block is marked OLD and points to `TASKS.md`.
+- Test `tests/unit/agent-docs.test.ts`: CLAUDE.md imports AGENTS.md, every repository link in AGENTS.md exists, `TASKS.md` keeps its sections, the command file exists, no key-like text in the queue.
+- Open: R1 (merge #143) is the first task a new session will pick up.
+
+## 2026-12-22 — Owner's ecosystem direction recorded (branch `docs/task-queue`)
+- The owner wants a full ecosystem anyone can use: many themes (Shopify-like range, built on Astro), and our own equivalents of the most popular WordPress plugin kinds (store like WooCommerce, membership, LMS, payment gateways and the add-ons that extend them), plus a developer programme. Decision: **re-implement with our own names and code, never copy** (WooCommerce and the others are PHP/GPL, cannot run here, and their names and branding are not ours), free basics in the public repo, full suites and premium themes paid and private (`mayo-premium`).
+- `docs/TASKS.md` now has R2 (plugin platform readiness: gateway API, HTML email, protected downloads, theme integration, plugin dependencies, background work, members), R3 (developer kit and docs), R4 (free plugin and theme collection in this repo). The paid suites are listed under "Needs the owner's PC". W12 asks the owner to confirm the free/Pro split and the first plugin.
 ## 2026-12-22 — branch `feat/email-on-credential-change` (F4/F14 leftover)
 
 ### What was done
