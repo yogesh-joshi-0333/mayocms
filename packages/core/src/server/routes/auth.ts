@@ -372,6 +372,12 @@ export function authRouter(): Router {
       const code = z.object({ code: z.string().trim() }).parse(req.body).code;
       const { db } = getDatabase(getDbPath());
       await enableTotp(db, req.userSession!.user.id, code);
+      // A session stolen before 2FA was turned on must not outlive it: sign out everywhere else.
+      const { sessions } = schemaFor(db);
+      const current = (req.cookies as Record<string, string | undefined> | undefined)?.[getSessionCookieName()] ?? '';
+      await execRun(
+        db.delete(sessions).where(and(eq(sessions.userId, req.userSession!.user.id), ne(sessions.id, hashSessionToken(current))))
+      );
       notifyCredentialChange(req.userSession!.user, 'totp-enabled');
       ok(res, { enabled: true });
     } catch (err) {
