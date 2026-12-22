@@ -6,16 +6,19 @@
 
 import AdmZip from 'adm-zip';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { z } from 'zod';
 import type { MayoDB } from '../../db/client.js';
 import { getEnvConfig } from '../../config/env.js';
 import {
   deactivatePluginRuntime,
+  getCustomPluginsDir,
   installPluginFromZip,
   syncPluginsWithDatabase,
 } from '../plugins/plugin-loader.js';
 import { assertResolvesToPublicHost, isPrivateOrReservedIp } from '../plugins/plugin-http.js';
-import { installThemeFromZip, listInstalledThemes } from '../themes/theme-service.js';
+import { getThemesRootDir, installThemeFromZip, listInstalledThemes } from '../themes/theme-service.js';
 import { getTrustedMarketplaceKeys, verifyCatalogEntry, verifyPackageSignature } from './package-signing.js';
 import { stripAllTags } from '../content/html-sanitizer.js';
 import { getLicence, removeStoredLicence, saveLicence } from './licences.js';
@@ -118,6 +121,33 @@ export function assertPackageMatchesCatalog(buf: Buffer, item: { slug: string; v
       'PACKAGE_MISMATCH',
       `The downloaded package is ${String(manifest.slug)} ${String(manifest.version)}, not ${item.slug} ${item.version} as listed. It was not installed.`,
       400
+    );
+  }
+}
+
+/** The version of an installed plugin or theme from its own manifest, or null when it is not installed. */
+export function installedPackageVersion(baseDir: string, kind: 'plugin' | 'theme', slug: string): string | null {
+  const file =
+    kind === 'plugin' ? join(getCustomPluginsDir(baseDir), slug, 'plugin.json') : join(getThemesRootDir(baseDir), slug, 'theme.json');
+  try {
+    const version = (JSON.parse(readFileSync(file, 'utf8')) as { version?: unknown }).version;
+    return typeof version === 'string' ? version : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Security follow-up F16: an older (still validly signed) version must not replace a newer installed one, or a
+ * catalogue could roll a site back to a release with a known hole. Going back needs an explicit allowDowngrade.
+ */
+export function assertNotDowngrade(installedVersion: string | null, catalogVersion: string, allowDowngrade = false): void {
+  if (!installedVersion || allowDowngrade) return;
+  if (compareSemver(catalogVersion, installedVersion) < 0) {
+    throw new MarketplaceError(
+      'DOWNGRADE_REFUSED',
+      `Version ${installedVersion} is installed; the marketplace offers the older ${catalogVersion}. It was not installed.`,
+      409
     );
   }
 }
@@ -300,13 +330,14 @@ export async function installOrUpdateFromMarketplace(
   slug: string,
   kind: 'plugin' | 'theme',
   baseDir: string,
-  options: { registryUrl?: string; fetchFn?: typeof fetch; licenceKey?: string } = {}
+  options: { registryUrl?: string; fetchFn?: typeof fetch; licenceKey?: string; allowDowngrade?: boolean } = {}
 ): Promise<{ slug: string; kind: 'plugin' | 'theme'; version: string; requiresConsent: boolean; signedBy: string | null }> {
   const catalog = await fetchMarketplaceCatalog(options);
   const item = catalog.find((entry) => entry.slug === slug && entry.kind === kind);
   if (!item) {
     throw new MarketplaceError('PACKAGE_NOT_FOUND', `${kind} '${slug}' not found in marketplace.`, 404);
   }
+  assertNotDowngrade(installedPackageVersion(baseDir, kind, slug), item.version, options.allowDowngrade);
   const registryUrl = options.registryUrl ?? getEnvConfig().MARKETPLACE_URL;
   let licence: string | null = null;
   if (isPaid(item)) {
