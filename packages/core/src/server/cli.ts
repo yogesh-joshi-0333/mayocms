@@ -363,7 +363,7 @@ export async function runCli(
       throw new Error('Usage: user:reset-password <username> [newPassword (min 8 chars)]');
     }
     const { hashPassword } = await import('./services/auth/password.js');
-    const { getDatabase, execGet, execRun, users, eq } = await database();
+    const { getDatabase, execGet, execRun, users, sessions, eq } = await database();
     const { db } = getDatabase(dbPath);
     const user = await execGet(db.select().from(users).where(eq(users.username, username)));
     if (!user) {
@@ -373,6 +373,8 @@ export async function runCli(
     await execRun(db.update(users)
       .set({ passwordHash, updatedAt: new Date().toISOString() })
       .where(eq(users.id, user.id)));
+    // Sign the user out everywhere, like the emailed reset link does (the old password may be known to someone else).
+    await execRun(db.delete(sessions).where(eq(sessions.userId, user.id)));
     return generated ? `Password reset for user '${username}'. New password: ${newPassword}` : `Password reset for user '${username}'.`;
   }
 

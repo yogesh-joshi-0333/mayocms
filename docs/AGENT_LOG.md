@@ -1996,3 +1996,9 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - Test: `deploy-files.test.ts` (render.yaml uses real scripts and holds no secret; vercel.json functions exist and the cron is at most daily, which the free plan requires).
 - Not verified: a live Render deploy (needs a Render account and a database). `NODE_VERSION: "26"` is an assumption about Render's supported versions: if the build says it cannot find Node 26, set it to the newest it lists and tell the owner.
 
+
+## 2026-12-22 — branch `fix/cli-reset-password-end-sessions`
+
+- Edge case from the quality review (Next tasks Open #1): `mayo user:reset-password` changed the password but left every session alive, so whoever held an old session cookie stayed signed in (the emailed reset link already deletes sessions). The CLI now deletes all of the user's sessions after the reset (`src/server/cli.ts`). CLI reference doc updated (`[newPassword]` is optional, sign-out noted).
+- Verified: new `tests/integration/cli-reset-password-sessions.test.ts` (fails without the fix: old cookie still gets 200 from `/auth/me`), `task8-fixes` and `inkastra-parity` pass; `tsc` server and eslint on the changed files clean.
+- Open: `user:reset-2fa` does not end sessions either (lower risk: the password is unchanged); decide whether it should.
