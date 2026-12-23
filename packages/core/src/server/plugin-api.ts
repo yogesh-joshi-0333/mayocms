@@ -60,6 +60,7 @@ export type MayoPermission =
   | 'cli:commands'
   | 'payments:checkout'
   | 'payments:refund'
+  | 'files:private'
   | 'routes:action';
 
 export interface MayoPageContext {
@@ -444,6 +445,17 @@ export interface MayoPluginContext {
     /** Needs `storage`. */
     get(key: string): Promise<unknown>;
     set(key: string, value: unknown): Promise<void>;
+  };
+  files: {
+    /** Needs `files:private`. Stores a private file (base64, max 10 MB) outside /uploads; flat names only. */
+    put(name: string, contentBase64: string): Promise<{ name: string; size: number }>;
+    delete(name: string): Promise<boolean>;
+    list(): Promise<{ name: string; size: number }[]>;
+    /**
+     * A signed link `/api/v1/downloads/<token>` valid for ttlSeconds (1-86400, default 900).
+     * Check the visitor's right to the file (purchase, licence, membership) before you hand it out.
+     */
+    signedUrl(name: string, options?: { ttlSeconds?: number; filename?: string }): Promise<{ url: string; expiresAt: string }>;
   };
   http: {
     /** Needs `http:fetch:<host>`. HTTPS only; private/loopback addresses and cross-host redirects are blocked. */

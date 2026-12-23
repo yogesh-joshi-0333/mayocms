@@ -256,6 +256,14 @@ const ctx = Object.freeze({
     get: (key) => callHostApi('storage.get', { key }),
     set: (key, value) => callHostApi('storage.set', { key, value }),
   }),
+  files: Object.freeze({
+    // Needs `files:private`. Private files outside /uploads (base64, max 10 MB, flat names).
+    put: (name, contentBase64) => callHostApi('files.put', { name, content: contentBase64 }),
+    delete: (name) => callHostApi('files.delete', { name }),
+    list: () => callHostApi('files.list', {}),
+    // A signed, short-lived download link; check the visitor's right to the file first.
+    signedUrl: (name, options) => callHostApi('files.signedUrl', { name, options: options || {} }),
+  }),
   http: Object.freeze({
     fetch: (url) => callHostApi('http.fetch', { url }),
   }),

@@ -96,6 +96,7 @@ module.exports = {
 | `site.page(path, fn)` | — | `site:pages` (§1.14) |
 | `schedules.every(name, every, fn)` | — | `schedules` (§1.15) |
 | `mail.send({ to, subject, text })` | Promise | `mail:send` (§1.15) |
+| `files.put(name, base64)`, `files.delete(name)`, `files.list()`, `files.signedUrl(name, { ttlSeconds, filename })` | Promise | `files:private` (§1.19) |
 | `admin.notice(id, { text, tone, capability })`, `admin.clearNotice(id)` | Promise | `admin:notices` (§1.15) |
 | `cli.command(name, fn)` | — | `cli:commands` (§1.15) |
 | `i18n.t(key, vars)`, `i18n.locale` | string | — (§1.15) |
@@ -442,6 +443,20 @@ In the route, `res.redirect(url)` sends the visitor on: to a path of this site (
 ### 1.18 Payments
 
 `ctx.payments` starts Stripe Checkout, reads the plugin's own orders and refunds them (permissions `payments:checkout`, `payments:refund`), with payment hooks delivered only to the owning plugin. Full guide: [payments.md](payments.md).
+
+### 1.19 Protected downloads (`files:private`)
+
+For digital products and course files. `ctx.files` keeps a plugin's files in `<site>/data/private-files/<slug>/`, outside `/uploads`, so they are never served directly.
+
+```js
+await ctx.files.put('ebook.pdf', base64);                    // max 10 MB, flat names: letters, digits, . - _
+// In your own route, after checking the purchase / licence / membership:
+const { url, expiresAt } = await ctx.files.signedUrl('ebook.pdf', { ttlSeconds: 600, filename: 'My-Book.pdf' });
+```
+
+- `url` is `/api/v1/downloads/<token>`: HMAC-signed (key `download_secret`, generated per site), valid for `ttlSeconds` (1–86 400, default 900). Anyone holding the link can download until it expires, so sign links per request and keep them short.
+- The download is always `application/octet-stream` with `Content-Disposition: attachment`, `nosniff` and `no-store`. Wrong, altered or expired tokens, missing files and plugins that are no longer active (or lost `files:private`) all get the same 404.
+- `files.list()` returns `[{ name, size }]`; `files.delete(name)` returns whether a file was removed.
 
 ---
 
