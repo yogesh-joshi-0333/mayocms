@@ -1,0 +1,15 @@
+# Keep the build context small and free of local data and secrets.
+.git
+**/node_modules
+**/dist
+site
+data
+uploads
+**/.env
+**/.env.*
+!**/.env.example
+*.log
+coverage
+test-results
+playwright-report
+.DS_Store
