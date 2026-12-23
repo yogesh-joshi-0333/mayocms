@@ -2187,3 +2187,7 @@ Weak-spots quick win 11 (K2): `compareSemver` split `1.0.0-rc.1` on dots, so it 
 - Each order row shows "via Stripe / Razorpay / plugin gateway <plugin>/<id>" (helper `paidVia` in `src/admin/payment-labels.ts`; data already in the orders API).
 - Test `tests/unit/admin-payments-gateway-name.test.ts` (3/3; fails without the change); admin tsc + eslint clean.
 - Next: refund events from gateway webhooks (optional), then R2.2 HTML email.
+## 2026-12-22 — R5 Docker and Fly/Railway/DigitalOcean templates (branch `feat/deploy-docker`)
+- Added `Dockerfile` (two stages, Node 26 slim, `npm ci` + `npm run build`, runs as the unprivileged `node` user, `HOST=0.0.0.0`, `PORT=4444`, `MAYO_SITE_DIR=/data` volume, health check on `/api/v1/setup/health`), `.dockerignore`, `docker-compose.yml` (Mayo + Postgres 17, secrets only from `.env` via `${VAR:?}`), `fly.toml` (Dockerfile, `/data` mount, health check), `railway.json` (Dockerfile builder, health path), `.do/app.yaml` (Node buildpack, secrets declared without values). Docs: `deploy/docker`, `deploy/fly`, `deploy/railway`, `deploy/digitalocean` + sidebar.
+- Verified: `tests/unit/deploy-files.test.ts` 10/10 (7 new tests fail without the files): real scripts, non-root `USER`, port and health path read from the app, no secrets, docs pages in the sidebar.
+- **Written, not tested live.** No `docker build` or platform deploy was run (agent server has 1 GB RAM). Open: owner or CI to try `docker compose up` once and a real Fly/Railway/DO deploy.
