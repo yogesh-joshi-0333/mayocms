@@ -1,0 +1,112 @@
+---
+title: Package and publish
+description: Pack a plugin or theme into a ZIP, sign it, write its catalogue entry and get it listed.
+---
+
+This page takes a finished plugin (or HTML theme) from your folder to a marketplace listing. Every command
+here is run by a test in the Mayo repository, so it works as written. Run the commands from your Mayo
+folder (`npm run cli -- …`), or use `mayo …` if you installed the CLI globally. The example plugin is the
+starter from `npm run cli -- scaffold:plugin hello-kit`.
+
+## 1. Pack the ZIP
+
+```sh title="Terminal"
+npm run cli -- plugin:pack ./plugins/hello-kit --out hello-kit-1.0.0.zip
+```
+
+Use `theme:pack` for an HTML theme. The ZIP puts every file under `hello-kit/`, the layout Mayo installs.
+Dot files (`.env`, `.git`), `node_modules` and symlinks are left out, so secrets never end up in a package.
+
+Before each release:
+
+- Raise `version` in `plugin.json` (semver, e.g. `1.0.0` → `1.0.1`). Sites refuse to install an older
+  version over a newer one.
+- Keep `permissions` to what the code really uses. The site owner sees and approves the list.
+- Set `mayo` to the Mayo versions you tested, e.g. `">=0.2.0"`.
+- Upload the ZIP once in **Admin → Plugins** on a test site: the security scanner runs there and must
+  not refuse it.
+
+## 2. Create your publisher key (once)
+
+```sh title="Terminal"
+npm run cli -- marketplace:keygen hello-pub
+```
+
+It prints the key id, a public key line and a private key. Save the private key (from `-----BEGIN` to
+`-----END PRIVATE KEY-----`) as `hello-pub.pem` and keep it secret; never commit it. The public line,
+`hello-pub:<base64>`, is what sites put in `MAYO_MARKETPLACE_KEYS` to trust you.
+
+## 3. Sign the ZIP
+
+```sh title="Terminal"
+npm run cli -- marketplace:sign hello-kit-1.0.0.zip --key hello-pub.pem
+```
+
+It prints the `sha256` and the `signature` of the ZIP. Sign again for every new ZIP: change one byte and the
+old signature no longer matches.
+
+## 4. Write the catalogue entry
+
+Upload the ZIP somewhere public over HTTPS, then write its entry:
+
+```json title="entry.json"
+{
+  "slug": "hello-kit",
+  "kind": "plugin",
+  "name": "Hello Kit",
+  "version": "1.0.0",
+  "description": "Says hello on /api/v1/hello-kit/hello.",
+  "author": "Hello Studio",
+  "downloadUrl": "https://example.com/hello-kit-1.0.0.zip",
+  "sha256": "<sha256 from marketplace:sign>",
+  "signature": "<signature from marketplace:sign>",
+  "publisherKeyId": "hello-pub",
+  "permissions": ["hooks:save_post", "hooks:the_content", "rest:register"],
+  "mayo": ">=0.1.0"
+}
+```
+
+`permissions` must match `plugin.json`. Then sign the entry itself, so nobody can change its name, price,
+permissions or download address on the way:
+
+```sh title="Terminal"
+npm run cli -- marketplace:sign-entry entry.json --key hello-pub.pem
+```
+
+Add the printed value to the entry as `"metaSignature"`. Fields you leave out get their defaults
+(`price: "free"`, `tags: []` …) before signing, exactly as sites read them. Change any field later and sign the
+entry again: a site drops an entry whose `metaSignature` does not match.
+
+## 5. Publish the catalogue
+
+A catalogue is one JSON file with all your entries:
+
+```json title="catalog.json"
+{ "items": [ { "slug": "hello-kit", "...": "the signed entry from step 4" } ] }
+```
+
+Serve it over HTTPS. A site that wants your packages sets:
+
+```sh title=".env"
+MARKETPLACE_URL=https://example.com/catalog.json
+MAYO_MARKETPLACE_KEYS=hello-pub:<base64 public key>
+```
+
+Your plugin then shows in **Admin → Marketplace** as signed by `hello-pub` and installs with one click. For
+paid items, licence keys and the full list of fields, see [Marketplace packages](/reference/marketplace/).
+
+## Listing rules for the official marketplace
+
+To get a package into the official Mayo catalogue, open an issue or pull request with the ZIP, the entry and
+your public key line. It is listed when:
+
+- The name, code, images and text are your own (or under a licence that allows it, credited in `author`).
+  No copied code, names or branding of other products.
+- It installs from the ZIP on a fresh site, the security scanner does not refuse it, and it works with its
+  default settings.
+- It asks only for the permissions it uses, and says in `description` what it does.
+- It loads nothing from other sites (fonts, scripts, trackers) unless the site owner turns it on.
+- Each release has a higher `version` and a new signature.
+
+Entries in the official catalogue are signed with Mayo's own key, so a listed package installs on every site
+without extra keys.

@@ -64,6 +64,7 @@ export default defineConfig({
             { label: 'Post types and models', slug: 'plugins/content-and-models' },
             { label: 'Public pages and shortcodes', slug: 'plugins/pages-and-shortcodes' },
             { label: 'Schedules, email and more', slug: 'plugins/schedules-and-mail' },
+            { label: 'Package and publish', slug: 'plugins/package-and-publish' },
           ],
         },
         {
