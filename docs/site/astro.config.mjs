@@ -57,6 +57,7 @@ export default defineConfig({
           label: 'Plugins',
           items: [
             { label: 'Plugins overview', slug: 'plugins' },
+            { label: 'Your first plugin in 30 minutes', slug: 'plugins/first-plugin' },
             { label: 'Build a plugin', slug: 'plugins/build' },
             { label: 'Hooks and filters', slug: 'plugins/hooks-and-filters' },
             { label: 'Capabilities and roles', slug: 'plugins/capabilities-and-roles' },

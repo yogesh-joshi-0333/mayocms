@@ -2162,3 +2162,8 @@ Weak-spots quick win 11 (K2): `compareSemver` split `1.0.0-rc.1` on dots, so it 
 - Still open (needs the owner, task W2 in `docs/TASKS.md`): the 5 moderate advisories (`css-what` through the Astro toolchain).
 - Also fixed here: `tests/integration/sitemap.test.ts` (added by the image-sitemap PR #121) failed on **Postgres** because its `media_assets` rows left out `variants_json`, which is `NOT NULL` on Postgres but nullable on SQLite and MySQL. #121 only ran the SQLite suites (the database jobs run when database files change), so `main` had a red Postgres run waiting. The test now sets `variantsJson`. Finding for the gap review (TASKS R2): column nullability differs between the three schemas (`media_assets.variants_json`); check the others and, where it matters, align them with a new migration (old ones are immutable).
 
+
+## 2026-12-23 — Docs: "Your first plugin in 30 minutes" (R3 slice 3, branch `feat/docs-first-plugin`)
+- New tutorial `plugins/first-plugin.mdx` + sidebar entry: build **Notice Bar** (settings form, `body:start` slot, `[notice]` shortcode, public REST route, packaging) in six steps.
+- Test `tests/integration/docs-first-plugin.test.ts` takes `plugin.json` and `index.cjs` straight from the page, installs and activates them, saves settings and checks the route, the slot (`getSlot`) and the shortcode (WordPress API), so the tutorial cannot drift from the code (2/2; fails without the page).
+- Next R3 slices: build a theme tutorial, package + publish, review guidelines, reference list, CONTRIBUTING + issue templates.
