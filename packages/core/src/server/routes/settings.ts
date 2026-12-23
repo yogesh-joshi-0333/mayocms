@@ -142,7 +142,7 @@ export function settingsRouter(): Router {
     const { db } = getDatabase(getDbPath());
     const nowIso = new Date().toISOString();
     // PATCH: keep only what was sent (zod fills defaults such as '' for missing fields).
-    const data = partial
+    const data: Partial<z.infer<typeof UpdateSettingsSchema>> = partial
       ? Object.fromEntries(Object.entries(parsed.data).filter(([key]) => sentKeys.has(key)))
       : parsed.data;
 
