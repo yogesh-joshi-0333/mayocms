@@ -31,7 +31,7 @@ Last updated: 2026-12-22 (ecosystem direction added: R2–R4).
 ## Ready now (take the first free one)
 
 ### R1. Finish the open pull requests
-Run `gh pr list --state open` first. As of 2026-12-23 the combined PR #143 and the CI change #145 are merged (the older #119–#142 and #146 are closed as included). Still open: **#147** (ask before in-app navigation drops unsaved editor changes): its lint fails because `window.confirm` is banned in the admin; use `confirmDialog` from `packages/core/src/admin/components/Dialog.tsx` (it is async, so the router's navigation has to wait for it), keep the tests, merge when green. And the branch `fix/quality-review-a11y` (admin keyboard and screen-reader fixes, pushed as untested WIP): test it, fix it, one PR. If the list is empty, delete this task.
+Run `gh pr list --state open` first. As of 2026-12-23 every PR from earlier sessions is merged (the seven that were open were combined and merged in one go, including the fix for #147). If the list is empty, delete this task. If a PR is open, merge it when its checks are green; if two PRs conflict, combine them on one branch rather than merging them one at a time (each merge makes the next one conflict).
 *Done when:* no open PR is left from an earlier session and `main` is pulled.
 
 ### R2. Plugin platform readiness for commerce, membership and courses (core)
@@ -61,7 +61,7 @@ Free, public, own-name equivalents of the popular WordPress kinds, built as Mayo
 Pick the first free item you can finish in one PR; keep going down the list.
 *Done when:* each plugin/theme is merged and listed in `docs/site/marketplace/catalog.json` (free, signed ZIPs are made on the owner's PC).
 
-### R4. Deeper gap and quality review (core)
+### R5. Deeper gap and quality review (core)
 The cross-platform scan and the TODO / swallowed-error scan were clean (2026-12-20). Still open:
 - **Admin accessibility:** run the axe e2e scan across *every* admin screen (not only the ones in `tests/e2e/`) and fix what it finds; keyboard-only walk through setup, login, post editor, media, themes, plugins, users, settings.
 - **Empty and error states:** every admin list and form needs a readable empty state and a readable error (no raw JSON, no blank screen) when the API fails or returns nothing.
@@ -70,7 +70,7 @@ The cross-platform scan and the TODO / swallowed-error scan were clean (2026-12-
 Write the findings into `docs/reviews/<date>-gap-review.md` (keep it short), fix the small ones in the same PR, and add a row to this file for each big one.
 *Done when:* the review file exists, the findings are fixed or listed here, tests added.
 
-### R5. Docker, and templates for Railway, Fly and DigitalOcean (master plan M5)
+### R6. Docker, and templates for Railway, Fly and DigitalOcean (master plan M5)
 **Status 2026-12-22: written on branch `feat/deploy-docker`** (Dockerfile, `.dockerignore`, `docker-compose.yml`, `fly.toml`, `railway.json`, `.do/app.yaml`, docs pages, `tests/unit/deploy-files.test.ts`). Not tested live; no `docker build` was run (the agent server has 1 GB RAM). Done once that PR is merged.
 Vercel (`vercel.json`, `api/`) and Render (`render.yaml`) are done. Add:
 - `Dockerfile` (Node 26, `npm ci`, `npm run build`, runs as a non-root user, `HOST=0.0.0.0`, site data in a volume at `/data` with `MAYO_SITE_DIR=/data`), `.dockerignore`, and a `docker-compose.yml` with Mayo plus Postgres.
@@ -80,12 +80,12 @@ Vercel (`vercel.json`, `api/`) and Render (`render.yaml`) are done. Add:
 You cannot test a live deploy; say so in the docs and the log ("written, not tested live").
 *Done when:* files, docs and test merged; master plan row M5 updated.
 
-### R6. Small gaps
+### R7. Small gaps
 - Add `PAYMENTS_PROVIDER` to `packages/core/.env.example` and the configuration docs page (the Razorpay variables stay out: Razorpay is skipped).
 - Setup wizard last step: show the address the owner used in the browser and the exact line `SITE_URL=<that address>` to put in `.env` (the wizard does not write `.env`). Test it.
 *Done when:* both merged with tests.
 
-### R7. SEO step 3 (optional polish)
+### R8. SEO step 3 (optional polish)
 Default SEO step 1 and 2 are done (structured data, robots.txt, noindex, image sitemap, `og:locale`, the "allow search engines" setting). Remaining: a `BreadcrumbList` in the JSON-LD of posts and pages in a category, `rel="prev"` / `rel="next"` links on paged archives and the paged home page, and an `x-default` hreflang. Put the helpers in `packages/core/src/shared/seo.ts` with unit tests like the existing ones.
 *Done when:* merged with tests.
 

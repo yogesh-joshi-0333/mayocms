@@ -20,26 +20,26 @@ describe('unsaved changes guard', () => {
     expect(event.returnValue).toBe('');
   });
 
-  it('lets in-app navigation through without asking when nothing is unsaved', () => {
+  it('lets in-app navigation through without asking when nothing is unsaved', async () => {
     setPageDirty(false);
     const ask = vi.fn(() => false);
-    expect(confirmLeave(ask)).toBe(true);
+    expect(await confirmLeave(ask)).toBe(true);
     expect(ask).not.toHaveBeenCalled();
   });
 
-  it('asks before in-app navigation drops unsaved changes, and stays when the user says no', () => {
+  it('asks before in-app navigation drops unsaved changes, and stays when the user says no', async () => {
     setPageDirty(true);
-    expect(confirmLeave(() => false)).toBe(false);
-    expect(confirmLeave(() => true)).toBe(true);
+    expect(await confirmLeave(() => false)).toBe(false);
+    expect(await confirmLeave(async () => true)).toBe(true);
     // Once the user agreed to leave, the next navigation does not ask again.
     const ask = vi.fn(() => false);
-    expect(confirmLeave(ask)).toBe(true);
+    expect(await confirmLeave(ask)).toBe(true);
     expect(ask).not.toHaveBeenCalled();
   });
 
   it('is checked by the admin router before it changes the page', () => {
     const src = readFileSync(join(__dirname, '..', '..', 'src', 'admin', 'AdminApp.tsx'), 'utf8');
     const navigate = src.slice(src.indexOf('const navigate = useCallback'), src.indexOf('setCurrentPath(path);'));
-    expect(navigate).toContain('confirmLeave()');
+    expect(navigate).toContain('await confirmLeave()');
   });
 });

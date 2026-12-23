@@ -37,5 +37,8 @@
     "sharp@0.34.5": true,
     "sharp@0.35.5": true,
     "better-sqlite3@12.11.1": true
+  },
+  "overrides": {
+    "domutils": "^4.1.2"
   }
 }

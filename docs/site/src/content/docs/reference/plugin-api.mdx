@@ -63,6 +63,7 @@ Declare every permission in `plugin.json`. An admin must approve them. Anything 
 | `cli:commands` | Commands for `mayo plugin:run` |
 | `payments:checkout` | Start Stripe Checkout and read the plugin's own orders |
 | `payments:refund` | Refund the plugin's own orders and cancel its subscriptions |
+| `payments:gateway` | Be a payment gateway other plugins can take payments through (its own provider account and webhooks) |
 | `files:private` | Keep private files outside `/uploads` and hand out signed, short-lived download links |
 
 Admin menus, `capabilities` and `roles` need no permission of their own. The approval screen lists them anyway.

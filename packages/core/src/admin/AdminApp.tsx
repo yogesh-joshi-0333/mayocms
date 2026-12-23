@@ -98,11 +98,14 @@ export function AdminApp() {
   }, [loadPostTypes]);
 
   const navigate = useCallback((path: string) => {
-    if (window.location.pathname !== path && !confirmLeave()) return; // unsaved editor changes: ask first
-    if (window.location.pathname !== path) {
-      window.history.pushState({}, '', path);
-    }
-    setCurrentPath(path);
+    void (async () => {
+      // Unsaved editor changes: ask first (a dialog, so this waits for the answer).
+      if (window.location.pathname !== path && !(await confirmLeave())) return;
+      if (window.location.pathname !== path) {
+        window.history.pushState({}, '', path);
+      }
+      setCurrentPath(path);
+    })();
   }, []);
 
   useEffect(() => {

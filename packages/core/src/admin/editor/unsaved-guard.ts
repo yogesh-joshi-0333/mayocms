@@ -3,6 +3,7 @@
  * @description Warn before the browser tab is closed or reloaded while the editor holds changes that are not saved.
  */
 import { useEffect, useMemo, useRef } from 'react';
+import { confirmDialog } from '../components/Dialog';
 
 /** True when something changed since the last load or save. `baseline` is null until the editor has loaded. */
 export function hasUnsavedChanges(baseline: string | null, current: string): boolean {
@@ -25,11 +26,15 @@ export function setPageDirty(dirty: boolean): void {
 
 /**
  * In-app navigation does not fire `beforeunload`, so the admin router calls this first.
- * Returns true when it is fine to leave: nothing unsaved, or the user agreed to discard the changes.
+ * Resolves true when it is fine to leave: nothing unsaved, or the user agreed to discard the changes.
+ * The question uses the admin's own dialog (the browser's `confirm` is not allowed in the admin).
  */
-export function confirmLeave(ask: (message: string) => boolean = (message) => window.confirm(message)): boolean {
+export async function confirmLeave(
+  ask: (message: string) => Promise<boolean> | boolean = (message) =>
+    confirmDialog({ title: 'Unsaved changes', message, confirmText: 'Leave', danger: true }),
+): Promise<boolean> {
   if (!pageIsDirty) return true;
-  if (!ask('You have unsaved changes. Leave this page and lose them?')) return false;
+  if (!(await ask('You have unsaved changes. Leave this page and lose them?'))) return false;
   pageIsDirty = false;
   return true;
 }
