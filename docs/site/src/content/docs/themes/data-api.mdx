@@ -19,7 +19,7 @@ const posts = await getPosts({ limit: 6 });
 
 | Function | Returns |
 |---|---|
-| `getSite()` | `{ title, tagline, brandName, color, logoUrl, locale }` |
+| `getSite()` | `{ title, tagline, brandName, color, logoUrl, locale, timezone, dateFormat }` |
 | `getMenu(location?)` | Menu items for `'header'` or `'footer'` |
 | `getPosts({ type?, limit?, offset?, term?, viewer? })` | Posts (`limit` 1–100) |
 | `getPost(type, slug, viewer?)` | One post, or `null` |
@@ -62,6 +62,21 @@ For themes that build their own pages from stored blocks and Theme Builder layou
 | `tableHeaderSummary(table)` | The header row as plain text, for an accessible name |
 | `readableTextColor(background)` | White or dark slate, whichever reads better on `background` |
 | `ensureContrast(color, background?, min?)` | `color` darkened or lightened until it reaches `min` contrast (default 4.5) |
+| `formatSiteDate(date, site)` | A stored date in the site's time zone and date format (Settings → Reading); `''` when empty |
+
+### Dates
+
+Dates are stored in UTC. Show them with the site's own time zone and date format:
+
+```astro
+---
+import { formatSiteDate, getSite } from 'mayocms/theme';
+const site = await getSite();
+---
+<time datetime={post.publishedAt}>{formatSiteDate(post.publishedAt, site)}</time>
+```
+
+The date format uses these tokens: `YYYY` `YY` (year), `MMMM` `MMM` `MM` `M` (month: March, Mar, 03, 3), `DD` `D` (day), `dddd` `ddd` (Monday, Mon), `HH` `H` `hh` `h` (hour, 24 h or 12 h), `mm` `ss`, `A` `a` (AM/pm). Text in `[brackets]` is kept as it is, for example `D MMMM YYYY [at] HH:mm`. An unknown time zone falls back to UTC, an empty format to `YYYY-MM-DD`.
 
 ## Members-only content
 

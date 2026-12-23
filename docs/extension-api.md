@@ -519,7 +519,7 @@ Start from a working starter: `npm run cli -- scaffold:theme my-theme` (HTML tem
 
 ### HTML template themes
 
-`index.html` (required), `post.html`, `archive.html`; placeholders `{{siteTitle}}`, `{{siteTagline}}`, `{{brandName}}`, `{{primaryColor}}`, `{{pageTitle}}`, `{{navigation}}`, `{{content}}` (full, escaped post body on single posts); `assets/` is served at `/theme-assets/`. `/search?q=…` lists the results inside `archive.html` (or `index.html`) with a search form. A theme with JavaScript files (`.js`, `.mjs`, `.cjs`, `.ecma`) needs `plugins:manage` to upload: its scripts run from the site's own origin with the powers of any signed-in visitor.
+`index.html` (required), `post.html`, `archive.html`; placeholders `{{siteTitle}}`, `{{siteTagline}}`, `{{brandName}}`, `{{primaryColor}}`, `{{pageTitle}}`, `{{navigation}}`, `{{content}}` (full, escaped post body on single posts), `{{postDate}}` (single post or page: `<time>` in the site's time zone and date format, empty elsewhere); `assets/` is served at `/theme-assets/`. `/search?q=…` lists the results inside `archive.html` (or `index.html`) with a search form. A theme with JavaScript files (`.js`, `.mjs`, `.cjs`, `.ecma`) needs `plugins:manage` to upload: its scripts run from the site's own origin with the powers of any signed-in visitor.
 
 ### 2.1 `theme.json`
 
@@ -584,7 +584,8 @@ All functions are read-only and return published content only (or a valid signed
 | Export | Signature / Purpose | Example (from starter) |
 |---|---|---|
 | `getCanonicalUrl` | `(pathname: string, search?: string) => string` | `const url = getCanonicalUrl(Astro.url.pathname, Astro.url.search);` — the page's public address from `SITE_URL` (not the request). Only `?page=N` (N>1) is kept. `MayoHead` already prints `<link rel="canonical">` and `og:url` from it. |
-| `getSite` | `() => Promise<ThemeSite>` (`title`, `tagline`, `brandName`, `color`, `logoUrl`, `locale`) | `const site = await getSite();` |
+| `getSite` | `() => Promise<ThemeSite>` (`title`, `tagline`, `brandName`, `color`, `logoUrl`, `locale`, `timezone`, `dateFormat`) | `const site = await getSite();` |
+| `formatSiteDate` | `(date, { timezone?, dateFormat? }) => string`: a stored (UTC) date in the site's time zone and date format (Settings → Reading, tokens `YYYY MM DD MMMM HH mm A`..., `[text]` kept); `''` when empty or invalid | `formatSiteDate(post.publishedAt, site)` |
 | `getMenu` | `(location?: 'header' \| 'footer') => Promise<ThemeMenuItem[]>` | `const menu = await getMenu('header');` |
 | `getPosts` | `(q?: { type?, limit?, offset?, term?, viewer? }) => Promise<ThemePost[]>` (`limit` clamped 1–100) | `const posts = await getPosts({ limit: 6 });` |
 | `getPost` | `(type: string, slug: string, viewer?: ThemeViewer) => Promise<ThemePost \| null>` | `const post = await getPost('post', routePost.slug);` |

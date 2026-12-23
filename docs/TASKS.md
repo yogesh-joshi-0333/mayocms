@@ -2,7 +2,7 @@
 
 **This is the single list of "what to do next".** `docs/AGENT_LOG.md` is the history (what was done and how it was checked); this file is the future. Keep it current: every PR that finishes or changes a task edits its row here.
 
-Last updated: 2026-12-22 (ecosystem direction added: R2–R4).
+Last updated: 2026-12-23 (B8 timezone + date format done).
 
 ## How to pick work (read this first)
 
@@ -32,7 +32,7 @@ Last updated: 2026-12-22 (ecosystem direction added: R2–R4).
 
 ### R1. Fix the bugs from the 2026-12-23 scan (before any new feature)
 Work through [docs/reviews/2026-12-23-framework-scan.md](reviews/2026-12-23-framework-scan.md): group A (users lose content or access) first, then B, then C, in ID order. Follow "How an AI agent should use this file" there: show each bug with a failing test first, group IDs that touch the same file into one PR, and mark the ID "Done, #PR". The security items of that scan are in the owner's private notes and are fixed on the owner's PC.
-**Status 2026-12-23:** the security items, A1 to A6, A13 and B3 to B7 are done (PR `fix/access-checks`). A7 is done (PR `fix/restore-migrate`), A8 is done (PR `fix/updater-backup-check`), A9 is done (PR `fix/json-import-remap`), A10 is done (PR `fix/gutenberg-gaps-nesting`), A11 is done (PR `fix/tiptap-html-blocks`), A12 is done (PR `fix/wp-trash`), A14 is done (PR `fix/admin-color-partial-save`), A15 is done (PR `fix/ai-tables-backup`), B1 is done (PR `fix/public-login-2fa`), B2 is done (PR `fix/theme-account-pages`), B8 posts per page is done (PR `fix/posts-per-page`). Do not redo them. **Continue B8** (timezone + date format in theme dates, then permalink structure: build it or hide the field), then B9 to B23, then C1 to C10.
+**Status 2026-12-23:** the security items, A1 to A6, A13 and B3 to B7 are done (PR `fix/access-checks`). A7 is done (PR `fix/restore-migrate`), A8 is done (PR `fix/updater-backup-check`), A9 is done (PR `fix/json-import-remap`), A10 is done (PR `fix/gutenberg-gaps-nesting`), A11 is done (PR `fix/tiptap-html-blocks`), A12 is done (PR `fix/wp-trash`), A14 is done (PR `fix/admin-color-partial-save`), A15 is done (PR `fix/ai-tables-backup`), B1 is done (PR `fix/public-login-2fa`), B2 is done (PR `fix/theme-account-pages`), B8 posts per page is done (PR `fix/posts-per-page`), B8 timezone + date format is done (PR `fix/site-date-format`). Do not redo them. **Continue B8** (permalink structure: build it or hide the field), then B9 to B23, then C1 to C10.
 *Done when:* every A, B and C row is marked done or "not a bug" with the reason.
 
 ### R2. Plugin platform readiness for commerce, membership and courses (core)
