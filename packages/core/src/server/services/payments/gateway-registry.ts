@@ -64,6 +64,11 @@ export function listPaymentGateways(): Array<GatewayInfo & { key: string; plugin
     .sort((a, b) => a.key.localeCompare(b.key));
 }
 
+/** One running gateway by key, or null. */
+export function getPaymentGateway(key: string): (GatewayInfo & { key: string; plugin: string }) | null {
+  return listPaymentGateways().find((g) => g.key === key) ?? null;
+}
+
 /** Runs one handler of a registered gateway; throws when the gateway or handler does not exist. */
 export async function runPaymentGateway(key: string, operation: GatewayOperation, payload: unknown): Promise<unknown> {
   const g = gateways.get(key);
