@@ -12,6 +12,7 @@ import { execAll, execGet, execRun, execTransaction } from '../../db/async-adapt
 import { mediaAssets, posts, siteSettings } from '../../db/schema.js';
 import { publicRouteCache } from '../cache/route-cache.js';
 import { canMutatePost, canPublish, canSavePostStatus, PUBLISH_STATUSES } from '../content/content-rules.js';
+import { lockedPostIds } from '../content/post-access.js';
 import { archivePostRevision } from '../content/revision-service.js';
 import { deletePostFromFts, syncPostToFts } from '../content/search-service.js';
 import { pluginEngine } from '../plugins/plugin-engine.js';
@@ -121,7 +122,10 @@ const getPost = defineTool({
     ) {
       throw new ToolError('FORBIDDEN', 'Forbidden: insufficient permissions to read non-published content', 403);
     }
-    return row ? { ...row, contentBlocks: JSON.parse(row.contentBlocks) as unknown[] } : null;
+    if (!row) return null;
+    // Members-only and level-restricted posts: the same rule as the content API.
+    const locked = (await lockedPostIds([row], ctx.user)).has(row.id);
+    return { ...row, contentBlocks: locked ? [] : (JSON.parse(row.contentBlocks) as unknown[]), locked };
   },
 });
 

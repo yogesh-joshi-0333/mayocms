@@ -186,6 +186,20 @@ describe('G13: roles editor API (CRUD, built-in protection, privilege escalation
     expect(addUsersManage.status).toBe(403);
   });
 
+  it('a role that only manages users cannot edit, empty or delete a role with more permissions', async () => {
+    const mk = async (body: unknown) => ((await (await send('POST', '/api/v1/users/roles', body)).json()) as { data: { id: string } }).data.id;
+    const managerRole = await mk({ name: 'Only users', description: '', permissions: ['users:manage'] });
+    const strongRole = await mk({ name: 'Strong', description: '', permissions: ['settings:manage'] });
+    await send('POST', '/api/v1/users', { username: 'onlyusers', email: 'onlyusers@example.com', displayName: 'Only', password: 'SuperSecret123!', roleId: managerRole });
+    const login = await send('POST', '/api/v1/auth/login', { email: 'onlyusers', password: 'SuperSecret123!' }, '');
+    const cookie = (login.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+    expect((await send('PATCH', '/api/v1/users/roles/admin', { permissions: [] }, cookie)).status).toBe(403);
+    expect((await send('PATCH', '/api/v1/users/roles/admin', { name: 'Hacked' }, cookie)).status).toBe(403);
+    expect((await send('DELETE', `/api/v1/users/roles/${strongRole}`, undefined, cookie)).status).toBe(403);
+    // Super-admins still can.
+    expect((await send('DELETE', `/api/v1/users/roles/${strongRole}`)).status).toBe(200);
+  });
+
   it('A2: role assignment prevents privilege escalation and protects super-admin accounts', async () => {
     const subLogin = await send('POST', '/api/v1/auth/login', { email: 'subadmin', password: 'UserSecret123!' }, '');
     const subCookie = (subLogin.headers.get('set-cookie') ?? '').split(';')[0] ?? '';

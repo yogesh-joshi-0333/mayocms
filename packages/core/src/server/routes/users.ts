@@ -18,6 +18,7 @@ import { permissions, rolePermissions, roles, siteSettings, users } from '../db/
 import { requirePermission } from '../middleware/auth.js';
 import {
   canAssignRole,
+  canEditRole,
   canModifyTargetUser,
   checkAddedPermissions,
 } from '../services/auth/role-rules.js';
@@ -289,6 +290,16 @@ export function usersRouter(): Router {
       return;
     }
 
+    const editCheck = await canEditRole(db, req.userSession!.user, id);
+    if (!editCheck.ok) {
+      res.status(editCheck.status ?? 403).json({
+        success: false,
+        error: { code: editCheck.code ?? 'PRIVILEGE_ESCALATION', message: editCheck.message ?? 'Cannot change this role.', httpStatus: editCheck.status ?? 403 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
     let uniquePerms: string[] | undefined;
     if (parsed.data.permissions !== undefined) {
       uniquePerms = Array.from(new Set(parsed.data.permissions));
@@ -387,6 +398,16 @@ export function usersRouter(): Router {
       res.status(403).json({
         success: false,
         error: { code: 'SYSTEM_ROLE_LOCKED', message: 'Built-in roles cannot be deleted.', httpStatus: 403 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
+    const editCheck = await canEditRole(db, req.userSession!.user, id);
+    if (!editCheck.ok) {
+      res.status(editCheck.status ?? 403).json({
+        success: false,
+        error: { code: editCheck.code ?? 'PRIVILEGE_ESCALATION', message: editCheck.message ?? 'Cannot change this role.', httpStatus: editCheck.status ?? 403 },
         meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
       });
       return;

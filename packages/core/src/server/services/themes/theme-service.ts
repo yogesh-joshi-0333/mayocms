@@ -128,7 +128,7 @@ function listBundledThemes(activeSlug: string, skip: Set<string>): InstalledThem
 }
 
 import { ThemeError } from './theme-error.js';
-import { isMemberViewer, pluginPageUser } from './route-resolver.js';
+import { isMemberViewer, lockPostsForViewer, pluginPageUser } from './route-resolver.js';
 import { resolvePluginPage } from '../plugins/plugin-pages.js';
 import { renderSlot } from '../plugins/site-slots.js';
 export { ThemeError };
@@ -791,9 +791,14 @@ export async function handleCustomThemeRequest(
     if (post.visibility === 'members') {
       // Members pages differ per viewer: keep them out of every cache.
       res.setHeader('Cache-Control', 'private, no-store');
-      if (!(await isMemberViewer({ cookie: req.headers.cookie }))) {
+      const viewer = { cookie: req.headers.cookie };
+      if (!(await isMemberViewer(viewer))) {
         const signIn = `/login?next=${encodeURIComponent(req.path)}`;
         return `<article>${title}<p>${escapeHtml(post.excerpt ?? '')}</p><p><a href="${escapeHtml(signIn)}">Sign in to read</a></p></article>`;
+      }
+      // Signed in, but the post is restricted to a member level this viewer does not hold.
+      if ((await lockPostsForViewer([post], viewer))[0]?.locked) {
+        return `<article>${title}<p>${escapeHtml(post.excerpt ?? '')}</p><p>Your membership does not include this content.</p></article>`;
       }
     }
     const after = await renderSlot('post:after-content', { path: req.path, post });

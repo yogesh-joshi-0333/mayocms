@@ -17,6 +17,7 @@ import { comments, posts, siteSettings, users } from '../db/schema.js';
 import { optionalAuth, requireEditorLevel, requirePermission } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import { getSiteDir } from '../config/paths.js';
+import { lockedPostIds } from '../services/content/post-access.js';
 import { sendMail } from '../services/email/mailer.js';
 
 const CreateCommentSchema = z.object({
@@ -125,10 +126,10 @@ export function commentsRouter(): Router {
         .from(posts)
         .where(eq(posts.id, parsed.data.postId))
     );
-    // Only a post this visitor could read may be commented on: published, and for members-only posts signed in.
+    // Only a post this visitor could read may be commented on: published, and not locked for them.
     // Editors and above may also comment on posts they are still working on. One answer for every refusal, so the
     // existence of a draft is not revealed.
-    const readable = post && (isPrivileged || (post.status === 'published' && (post.visibility !== 'members' || Boolean(req.userSession))));
+    const readable = post && (isPrivileged || (post.status === 'published' && (await lockedPostIds([post], req.userSession?.user)).size === 0));
     if (!post || !readable) {
       res.status(404).json({
         success: false,

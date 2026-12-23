@@ -2276,3 +2276,9 @@ Weak-spots quick win 11 (K2): `compareSemver` split `1.0.0-rc.1` on dots, so it 
 - Reviewed all of `packages/core/src`. Result: `docs/reviews/2026-12-23-framework-scan.md` (bugs in groups A, B and C, missing features F1–F20, code improvements, order of work). Security findings are in the owner's private notes, not here.
 - Checked: 14 findings were made to happen on a throwaway site with a temporary test (since deleted), most others were confirmed by reading the code, and the few that were not are marked "Reported". One reported bug was wrong and was removed.
 - `docs/TASKS.md` R1 is now "fix the scan bugs"; the old R1 (finish open PRs) was done. No code changed.
+
+## 2026-12-23 — Tighter access checks (branch `fix/access-checks`)
+- One rule decides who may read a members-only post: `lockedPostIds` in `services/content/post-access.ts` (themes: `lockPostsForViewer`). The content API, AI tools, comments and HTML-template themes now use it. Being allowed to write posts is not a membership; editors and above, and a post's own author, read everything. **New code that returns a post body must use it.**
+- `/wp-json` lists with `context=edit` return only the caller's own posts below editor. Its application-password routes follow the same rules as `/api/v1/auth/app-passwords` (shared guards in `middleware/credential-guards.ts`), so creating one now needs `password` in the body.
+- A role with permissions the caller does not hold can no longer be edited or deleted by that caller (`canEditRole`).
+- Tests: `plugin-members-content.test.ts`, `roles-editor.test.ts`, `wp-v2-api.test.ts`; the new cases failed before the change.
