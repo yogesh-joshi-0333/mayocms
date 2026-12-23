@@ -1,0 +1,336 @@
+import { brandStyle } from '../ui';
+import { useCallback, useEffect, useState } from 'react';
+import { Fingerprint, KeyRound, UserCog } from 'lucide-react';
+import { TwoFactorCard } from '../components/TwoFactorCard';
+import { promptDialog } from '../components/Dialog';
+import type { AdminUser, SiteBrandingSettings } from '../types';
+
+interface AppPasswordItem {
+  id: string;
+  name: string;
+  lastUsedAt: string | null;
+  createdAt: string;
+}
+
+interface PasskeyItem {
+  id: string;
+  name: string;
+  credentialId: string;
+  createdAt: string;
+}
+
+function toBase64Url(buf: ArrayBuffer): string {
+  const bytes = new Uint8Array(buf);
+  let str = '';
+  for (const b of bytes) str += String.fromCharCode(b);
+  return btoa(str).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function fromBase64Url(b64: string): Uint8Array<ArrayBuffer> {
+  const pad = b64.replace(/-/g, '+').replace(/_/g, '/');
+  const bin = atob(pad);
+  const bytes = new Uint8Array(new ArrayBuffer(bin.length));
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+/** Adding a way to sign in asks for the current password again (security follow-up F4). */
+function askCurrentPassword(): Promise<string | null> {
+  return promptDialog({
+    title: 'Confirm your password',
+    message: 'Adding a way to sign in needs your current password.',
+    label: 'Current password',
+    secret: true,
+    confirmText: 'Continue',
+  });
+}
+
+interface AccountSecurityViewProps {
+  user: AdminUser;
+  settings: SiteBrandingSettings;
+}
+
+/**
+ * The signed-in user's own sign-in security: app passwords, two-factor and passkeys.
+ * Open to every role (scan B21); the API routes only need a session and act on the caller.
+ */
+export function AccountSecurityView({ user, settings }: AccountSecurityViewProps) {
+  const [error, setError] = useState<string | null>(null);
+  const [appPasswords, setAppPasswords] = useState<AppPasswordItem[]>([]);
+  const [appPassName, setAppPassName] = useState('');
+  const [generatedToken, setGeneratedToken] = useState<string | null>(null);
+  const [creatingAppPass, setCreatingAppPass] = useState(false);
+  const [passkeysList, setPasskeysList] = useState<PasskeyItem[]>([]);
+  const [passkeyName, setPasskeyName] = useState('');
+  const [creatingPasskey, setCreatingPasskey] = useState(false);
+
+  const loadData = useCallback(async () => {
+    try {
+      const [appPassRes, passkeysRes] = await Promise.all([
+        fetch('/api/v1/auth/app-passwords'),
+        fetch('/api/v1/auth/passkeys'),
+      ]);
+      if (!appPassRes.ok || !passkeysRes.ok) throw new Error('Could not load your sign-in methods.');
+      const appPassJson = (await appPassRes.json()) as { success: boolean; data?: AppPasswordItem[] };
+      const passkeysJson = (await passkeysRes.json()) as { success: boolean; data?: PasskeyItem[] };
+      if (appPassJson.success && appPassJson.data) setAppPasswords(appPassJson.data);
+      if (passkeysJson.success && passkeysJson.data) setPasskeysList(passkeysJson.data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load your sign-in methods.');
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-slate-100 flex items-center gap-2">
+          <UserCog className="w-6 h-6 text-emerald-400" aria-hidden="true" /> My account
+        </h1>
+        <p className="text-sm text-slate-400 mt-1">
+          Signed in as <strong className="text-slate-200">{user.displayName || user.username}</strong> ({user.email}). Manage how you sign in.
+        </p>
+      </div>
+
+      {error && (
+        <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
+          {error}
+        </div>
+      )}
+
+      {/* Application Passwords (Basic Auth REST API Tokens) */}
+      <div className="rounded-3xl glass p-6 space-y-4">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
+              <KeyRound className="w-4 h-4 text-blue-400" /> Application Passwords
+            </h2>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Generate non-cookie API tokens for external integrations via HTTP Basic Auth (
+              <code>username:token</code>).
+            </p>
+          </div>
+        </div>
+
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!appPassName.trim()) return;
+            const password = await askCurrentPassword();
+            if (!password) return;
+            setCreatingAppPass(true);
+            setGeneratedToken(null);
+            try {
+              const res = await fetch('/api/v1/auth/app-passwords', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name: appPassName.trim(), password }),
+              });
+              const json = (await res.json()) as {
+                success: boolean;
+                data?: { token: string };
+                error?: { message?: string };
+              };
+              if (res.ok && json.success && json.data) {
+                setGeneratedToken(json.data.token);
+                setAppPassName('');
+                setError(null);
+                await loadData();
+              } else {
+                setError(json.error?.message ?? 'Could not create the application password.');
+              }
+            } finally {
+              setCreatingAppPass(false);
+            }
+          }}
+          className="flex flex-wrap gap-2"
+        >
+          <input
+            type="text"
+            value={appPassName}
+            onChange={(e) => setAppPassName(e.target.value)}
+            aria-label="Application password name"
+            placeholder="New application password name (e.g. Zapier Sync)"
+            className="flex-1 min-w-[220px] px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+          />
+          <button
+            type="submit"
+            disabled={creatingAppPass || !appPassName.trim()}
+            className="px-4 py-2 rounded text-sm font-semibold text-white disabled:opacity-50"
+            style={brandStyle(settings.adminColor)}
+          >
+            {creatingAppPass ? 'Generating...' : 'Generate Token'}
+          </button>
+        </form>
+
+        {generatedToken && (
+          <div className="p-3.5 rounded-md border border-emerald-500/40 bg-emerald-500/10 text-sm text-emerald-200 space-y-1">
+            <p className="font-semibold">New Application Password (copy now — shown once):</p>
+            <code className="block px-3 py-2 rounded bg-slate-950 text-emerald-300 font-mono text-xs select-all">
+              {generatedToken}
+            </code>
+          </div>
+        )}
+
+        {appPasswords.length > 0 && (
+          <div className="divide-y divide-slate-800 border-t border-slate-800 pt-2">
+            {appPasswords.map((ap) => (
+              <div key={ap.id} className="py-2.5 flex items-center justify-between gap-3 text-sm">
+                <div>
+                  <p className="font-medium text-slate-200">{ap.name}</p>
+                  <p className="text-xs text-slate-400">
+                    Created {new Date(ap.createdAt).toLocaleDateString()}
+                    {ap.lastUsedAt
+                      ? ` · Last used ${new Date(ap.lastUsedAt).toLocaleDateString()}`
+                      : ' · Never used'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await fetch(`/api/v1/auth/app-passwords/${ap.id}`, { method: 'DELETE' });
+                    await loadData();
+                  }}
+                  className="px-2.5 py-1 rounded text-xs text-red-400 hover:bg-red-500/10"
+                >
+                  Revoke
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <TwoFactorCard />
+
+      {/* Passkeys (WebAuthn) */}
+      <div className="rounded-3xl glass p-6 space-y-4">
+        <div>
+          <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
+            <Fingerprint className="w-4 h-4 text-emerald-400" /> Passkeys (WebAuthn)
+          </h2>
+          <p className="text-xs text-slate-400 mt-0.5">
+            Register hardware security keys or biometric passkeys for passwordless admin sign-in.
+          </p>
+        </div>
+
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!passkeyName.trim() || !window.PublicKeyCredential) return;
+            const password = await askCurrentPassword();
+            if (!password) return;
+            setCreatingPasskey(true);
+            setError(null);
+            try {
+              const optRes = await fetch('/api/v1/auth/passkeys/register/options', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ password }),
+              });
+              if (!optRes.ok) {
+                const failure = (await optRes.json().catch(() => ({}))) as { error?: { message?: string } };
+                throw new Error(failure.error?.message ?? 'Could not start passkey setup.');
+              }
+              const optJson = (await optRes.json()) as {
+                data?: {
+                  challenge: string;
+                  rp: { name: string; id: string };
+                  user: { id: string; name: string; displayName: string };
+                  pubKeyCredParams: PublicKeyCredentialParameters[];
+                  authenticatorSelection: AuthenticatorSelectionCriteria;
+                  attestation: AttestationConveyancePreference;
+                  timeout: number;
+                };
+              };
+              if (!optRes.ok || !optJson.data) throw new Error('Failed to start registration.');
+
+              const cred = (await navigator.credentials.create({
+                publicKey: {
+                  challenge: fromBase64Url(optJson.data.challenge),
+                  rp: optJson.data.rp,
+                  user: {
+                    id: fromBase64Url(optJson.data.user.id),
+                    name: optJson.data.user.name,
+                    displayName: optJson.data.user.displayName,
+                  },
+                  pubKeyCredParams: optJson.data.pubKeyCredParams,
+                  authenticatorSelection: optJson.data.authenticatorSelection,
+                  attestation: optJson.data.attestation,
+                  timeout: optJson.data.timeout,
+                },
+              })) as PublicKeyCredential | null;
+
+              if (!cred) throw new Error('Passkey creation was cancelled.');
+              // The server verifies the raw attestation and extracts the key itself.
+              const resp = cred.response as AuthenticatorAttestationResponse;
+
+              const verifyRes = await fetch('/api/v1/auth/passkeys/register/verify', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  name: passkeyName.trim(),
+                  clientDataJSON: toBase64Url(resp.clientDataJSON),
+                  attestationObject: toBase64Url(resp.attestationObject),
+                }),
+              });
+              if (!verifyRes.ok) throw new Error('Failed to register passkey.');
+              setPasskeyName('');
+              await loadData();
+            } catch (err) {
+              setError(err instanceof Error ? err.message : 'Unable to register passkey.');
+            } finally {
+              setCreatingPasskey(false);
+            }
+          }}
+          className="flex flex-wrap gap-2"
+        >
+          <input
+            type="text"
+            value={passkeyName}
+            onChange={(e) => setPasskeyName(e.target.value)}
+            aria-label="Passkey name"
+            placeholder="Passkey label (e.g. MacBook Touch ID)"
+            className="flex-1 min-w-[220px] px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+          />
+          <button
+            type="submit"
+            disabled={creatingPasskey || !passkeyName.trim()}
+            className="px-4 py-2 rounded text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50"
+          >
+            {creatingPasskey ? 'Registering...' : 'Register Passkey'}
+          </button>
+        </form>
+
+        {passkeysList.length > 0 && (
+          <div className="divide-y divide-slate-800 border-t border-slate-800 pt-2">
+            {passkeysList.map((pk) => (
+              <div key={pk.id} className="py-2.5 flex items-center justify-between gap-3 text-sm">
+                <div>
+                  <p className="font-medium text-slate-200">{pk.name}</p>
+                  <p className="text-xs text-slate-400 font-mono">
+                    ID: {pk.credentialId.slice(0, 18)}... · Added{' '}
+                    {new Date(pk.createdAt).toLocaleDateString()}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await fetch(`/api/v1/auth/passkeys/${pk.id}`, { method: 'DELETE' });
+                    await loadData();
+                  }}
+                  className="px-2.5 py-1 rounded text-xs text-red-400 hover:bg-red-500/10"
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

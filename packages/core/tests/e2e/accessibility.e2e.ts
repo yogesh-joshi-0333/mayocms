@@ -38,6 +38,7 @@ const adminPages = [
   ['media', '/admin/media'],
   ['settings', '/admin/settings'],
   ['users', '/admin/users'],
+  ['my account', '/admin/account'],
   ['themes', '/admin/themes'],
   ['plugins', '/admin/plugins'],
   ['menus', '/admin/menus'],

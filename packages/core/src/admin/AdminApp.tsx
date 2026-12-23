@@ -15,6 +15,7 @@ import { confirmLeave } from './editor/unsaved-guard';
 const DashboardView = lazy(() => import('./views/DashboardView').then((m) => ({ default: m.DashboardView })));
 const SettingsView = lazy(() => import('./views/SettingsView').then((m) => ({ default: m.SettingsView })));
 const UsersView = lazy(() => import('./views/UsersView').then((m) => ({ default: m.UsersView })));
+const AccountSecurityView = lazy(() => import('./views/AccountSecurityView').then((m) => ({ default: m.AccountSecurityView })));
 const SchemaBuilderView = lazy(() => import('./views/SchemaBuilderView').then((m) => ({ default: m.SchemaBuilderView })));
 const ContentListView = lazy(() => import('./views/ContentListView').then((m) => ({ default: m.ContentListView })));
 const MediaLibraryView = lazy(() => import('./views/MediaLibraryView').then((m) => ({ default: m.MediaLibraryView })));
@@ -255,6 +256,8 @@ export function AdminApp() {
         <SettingsView settings={settings} onSettingsUpdated={handleSettingsUpdated} />
       ) : currentPath === '/admin/users' ? (
         <UsersView currentUser={user} settings={settings} />
+      ) : currentPath === '/admin/account' ? (
+        <AccountSecurityView user={user} settings={settings} />
       ) : currentPath === '/admin/media' ? (
         <MediaLibraryView settings={settings} />
       ) : currentPath === '/admin/forms' ? (
