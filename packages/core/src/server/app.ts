@@ -148,6 +148,18 @@ export async function createApp(config: AppConfig): Promise<Express> {
   // Brotli/gzip for text answers (HTML, JSON, CSS, JavaScript); built in, no extra package.
   app.use(compressionMiddleware());
 
+  // Exact origins (scheme://host:port) from CORS_ORIGIN; malformed entries are ignored.
+  const normalizeOrigin = (raw: string): string | null => {
+    if (raw === 'null') return null;
+    try {
+      const parsed = new URL(raw);
+      return ['http:', 'https:'].includes(parsed.protocol) ? parsed.origin : null;
+    } catch {
+      return null;
+    }
+  };
+  const allowedCorsOrigins = new Set(corsOrigins.map(normalizeOrigin).filter((o): o is string => o !== null));
+
   // CSRF Origin/Referer guard for cookie-authenticated state-changing API requests
   // Also guards developer routes from routes.ts (see site-app.ts).
   const csrfOriginGuard = (req: Request, res: Response, next: NextFunction): void => {
@@ -169,7 +181,14 @@ export async function createApp(config: AppConfig): Promise<Express> {
     const referer = req.get('referer');
     const secFetchSite = req.get('sec-fetch-site');
 
-    if (secFetchSite && secFetchSite !== 'same-origin' && secFetchSite !== 'none') {
+    // A front end on an origin listed in CORS_ORIGIN is marked same-site or cross-site by the browser. Let it through
+    // only when its Origin header matches a listed origin exactly (scheme, host and port); a Referer is not enough.
+    if (
+      secFetchSite &&
+      secFetchSite !== 'same-origin' &&
+      secFetchSite !== 'none' &&
+      !(origin !== undefined && allowedCorsOrigins.has(normalizeOrigin(origin) ?? ''))
+    ) {
       res.status(403).json({
         success: false,
         error: { code: 'CSRF_ORIGIN_MISMATCH', message: 'Cross-site mutation blocked.', httpStatus: 403 },

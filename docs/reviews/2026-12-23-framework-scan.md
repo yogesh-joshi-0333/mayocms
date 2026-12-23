@@ -59,7 +59,7 @@ Paths are under `packages/core/src/`.
 | B14 | **Done (PR `fix/revision-restore-cache`).** Restoring a revision does not clear the page cache or update search. Form changes do not clear the cache either. | `content-dynamic.ts`, `plugins/form-builder/index.ts` | Read |
 | B15 | **Done (PR `fix/import-search`).** Imported posts are missing from search. | `importer/wxr-importer.ts` | Reported |
 | B16 | **Done (PR `fix/client-errors-4xx`).** Bad JSON shows "internal server error" and fills the error log. Files over the limit are reported to do the same. | `middleware/error-handler.ts` | Run |
-| B17 | Origins allowed in `CORS_ORIGIN` still cannot save when signed in. | `server/app.ts` | Read |
+| B17 | **Done (PR `fix/cors-origin-csrf`).** Origins allowed in `CORS_ORIGIN` still cannot save when signed in. | `server/app.ts` | Read |
 | B18 | Password reset by username fails if the username has capital letters. | `services/auth/password-reset.ts` | Read |
 | B19 | `/fr` shows posts of all languages. | `themes/route-resolver.ts` | Read |
 | B20 | The content list shows only the newest 50 posts, with no next page. | `admin/views/ContentListView.tsx` | Read |
