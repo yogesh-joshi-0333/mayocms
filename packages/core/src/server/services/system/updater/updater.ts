@@ -26,7 +26,7 @@ import {
   writeFileSync,
   writeSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { UpdateError, type ReleaseManifest } from './manifest.js';
 
 export type UpdateStatus =
@@ -77,6 +77,20 @@ const updatesDir = (siteDir: string) => join(siteDir, 'data', 'updates');
 const stateFile = (siteDir: string) => join(updatesDir(siteDir), 'state.json');
 const lockFile = (siteDir: string) => join(updatesDir(siteDir), 'lock');
 const snapshotDir = (siteDir: string, id: string) => join(updatesDir(siteDir), id);
+/** Where the backup service keeps database backups (`getBackupsDir` in services/db/backup-service.ts). */
+const backupsDir = (siteDir: string) => join(siteDir, 'data', 'backups');
+
+/** A rollback that restores the database must find its backup before it changes anything (scan A8). */
+function assertDatabaseBackupKept(siteDir: string, snapshot: SnapshotInfo): void {
+  const name = snapshot.databaseBackup;
+  if (!name) return; // nothing to restore: the update had no backup, so the rollback keeps the database
+  if (basename(name) !== name || !existsSync(join(backupsDir(siteDir), name))) {
+    throw new UpdateError(
+      'BACKUP_MISSING',
+      `The database backup from before that update (${basename(name)}) is no longer in data/backups. Restore it there first, or roll back the files only.`,
+    );
+  }
+}
 
 // ---- state -----------------------------------------------------------------------------------------------------------
 
@@ -348,6 +362,7 @@ export async function rollbackTo(options: RollbackOptions): Promise<void> {
   const now = options.now ?? Date.now;
   const snapshot = SNAPSHOT_ID.test(snapshotId) ? listSnapshots(siteDir).find((s) => s.id === snapshotId) : undefined;
   if (!snapshot) throw new UpdateError('NO_SNAPSHOT', 'That earlier version is no longer available.');
+  if (options.restoreDatabase) assertDatabaseBackupKept(siteDir, snapshot);
   const release = acquireLock(siteDir, now);
   try {
     writeUpdateState(siteDir, { status: 'rolling-back', event: 'rollback-started', detail: snapshot.id }, now);
@@ -430,9 +445,9 @@ export function requestUpdate(siteDir: string, version: string, now: () => numbe
 
 /** Asks to go back to a saved version (optionally with the database from before that update). */
 export function requestRollback(siteDir: string, snapshotId: string, restoreDatabase: boolean, now: () => number = Date.now): void {
-  if (!SNAPSHOT_ID.test(snapshotId) || !listSnapshots(siteDir).some((snap) => snap.id === snapshotId)) {
-    throw new UpdateError('NO_SNAPSHOT', 'That earlier version is no longer available.');
-  }
+  const snapshot = SNAPSHOT_ID.test(snapshotId) ? listSnapshots(siteDir).find((snap) => snap.id === snapshotId) : undefined;
+  if (!snapshot) throw new UpdateError('NO_SNAPSHOT', 'That earlier version is no longer available.');
+  if (restoreDatabase) assertDatabaseBackupKept(siteDir, snapshot);
   assertIdle(siteDir);
   writeUpdateState(siteDir, { status: 'rollback-requested', requested: { kind: 'rollback', snapshotId, restoreDatabase }, message: undefined, event: 'rollback-requested', detail: snapshotId }, now);
 }

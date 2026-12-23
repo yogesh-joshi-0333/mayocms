@@ -23,7 +23,8 @@ export type UpdateErrorCode =
   | 'INTEGRITY_MISMATCH'
   | 'ROLLED_BACK'
   | 'ROLLBACK_FAILED'
-  | 'NO_SNAPSHOT';
+  | 'NO_SNAPSHOT'
+  | 'BACKUP_MISSING';
 
 /** An expected failure with a stable code; the message is safe to show to an admin. */
 export class UpdateError extends Error {
