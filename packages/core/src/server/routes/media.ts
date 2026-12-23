@@ -24,7 +24,7 @@ import {
   updateMediaMetadata,
 } from '../services/media/media-service.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
-import { getSiteDir } from '../config/paths.js';
+import { getSiteDir, getUploadsDir } from '../config/paths.js';
 
 const UpdateMediaSchema = z.object({
   altText: z.string().trim().max(300).optional(),
@@ -56,13 +56,6 @@ const BulkDeleteSchema = z.object({
 function getDbPath(): string {
   const baseDir = getSiteDir();
   return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
-}
-
-function getUploadsDir(): string {
-  if (process.env.MAYO_SITE_DIR) {
-    return join(process.env.MAYO_SITE_DIR, 'uploads');
-  }
-  return getEnvConfig().UPLOADS_DIR;
 }
 
 /** Uploader-only restriction for callers without media:delete; undefined means "any asset". */

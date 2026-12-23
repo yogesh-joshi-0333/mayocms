@@ -32,7 +32,7 @@ import { canSavePostStatus } from '../services/content/content-rules.js';
 import { fromEditableHtml, toEditableHtml } from '../services/content/wp-content.js';
 import { MediaError, processAndStoreMedia } from '../services/media/media-service.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
-import { getSiteDir } from '../config/paths.js';
+import { getSiteDir, getUploadsDir } from '../config/paths.js';
 import { confirmCurrentPassword, signedInOnly } from '../middleware/credential-guards.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
 import { AuthError } from '../services/auth/auth-service.js';
@@ -55,12 +55,6 @@ export function publicAuthorSlug(displayName: string): string {
 function getDbPath(): string {
   const baseDir = getSiteDir();
   return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
-}
-
-function getUploadsDir(): string {
-  const baseDir = process.env.MAYO_SITE_DIR;
-  if (baseDir) return join(baseDir, 'uploads');
-  return getEnvConfig().UPLOADS_DIR;
 }
 
 type InternalStatus =
