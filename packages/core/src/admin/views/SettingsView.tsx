@@ -11,19 +11,20 @@ import type { SiteBrandingSettings } from '../types';
 interface SettingsViewProps {
   settings: SiteBrandingSettings;
   onSettingsUpdated: (next: SiteBrandingSettings) => void;
+  /** Tab shown first (tests and deep links); defaults to General. */
+  initialTab?: SettingsTab;
 }
 
-type SettingsTab = 'general' | 'reading' | 'discussion' | 'permalinks' | 'languages' | 'privacy';
+export type SettingsTab = 'general' | 'reading' | 'discussion' | 'datetime' | 'languages' | 'privacy';
 
-export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps) {
-  const [tab, setTab] = useState<SettingsTab>('general');
+export function SettingsView({ settings, onSettingsUpdated, initialTab = 'general' }: SettingsViewProps) {
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [form, setForm] = useState<SiteBrandingSettings>({
     postsPerPage: 10,
     blogPublic: true,
     registrationOpen: false,
     commentsEnabled: true,
     commentModeration: true,
-    permalinkStructure: '/:postType/:slug',
     timezone: 'UTC',
     dateFormat: 'YYYY-MM-DD',
     faviconUrl: '',
@@ -75,7 +76,7 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
           <Palette className="w-6 h-6 text-blue-400" /> Site Settings & Branding
         </h1>
         <p className="text-sm text-slate-400 mt-1">
-          Configure General, Reading, Discussion, Permalinks, and White-Label Branding.
+          Configure General, Reading, Discussion, Date & Time, and White-Label Branding.
         </p>
       </div>
 
@@ -85,7 +86,7 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
             ['general', 'General & Branding'],
             ['reading', 'Reading'],
             ['discussion', 'Discussion'],
-            ['permalinks', 'Permalinks'],
+            ['datetime', 'Date & Time'],
             ['languages', 'Languages'],
             ['privacy', 'Privacy'],
           ] as const
@@ -343,21 +344,13 @@ export function SettingsView({ settings, onSettingsUpdated }: SettingsViewProps)
           </div>
         )}
 
-        {tab === 'permalinks' && (
+        {tab === 'datetime' && (
           <>
-            <div>
-              <label htmlFor="settings-permalink-structure" className="block text-sm font-medium text-slate-200 mb-1.5">
-                Permalink Structure
-              </label>
-              <select id="settings-permalink-structure"
-                value={form.permalinkStructure ?? '/:postType/:slug'}
-                onChange={(e) => setForm({ ...form, permalinkStructure: e.target.value })}
-                className="w-full px-3.5 py-2.5 rounded bg-slate-950 border border-slate-700 text-slate-100 font-mono text-sm"
-              >
-                <option value="/:postType/:slug">Post Type & Name (/:postType/:slug)</option>
-                <option value="/:slug">Post Name (/:slug)</option>
-              </select>
-            </div>
+            {/* Scan B8: links are fixed (no permalink structure setting yet), so only show them. */}
+            <p className="text-sm text-slate-400">
+              Page links are <code className="font-mono text-slate-200">/&lt;slug&gt;</code>; posts and other content types use{' '}
+              <code className="font-mono text-slate-200">/&lt;type&gt;/&lt;slug&gt;</code>.
+            </p>
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <label htmlFor="settings-timezone" className="block text-sm font-medium text-slate-200 mb-1.5">Timezone</label>
