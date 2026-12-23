@@ -774,6 +774,44 @@ export async function applyUnmatchedRefunds(conn: DatabaseConnection): Promise<v
 
 const REFUND_LOCK_MS = 60_000;
 
+/** What a gateway's refund handler must return: the provider's refund id. */
+const GatewayRefundSchema = z.object({ id: z.string().regex(/^[\x21-\x7e]{1,80}$/) });
+
+/**
+ * Refunds an order made through a plugin gateway with that gateway's `refund` handler (TASKS R2.1
+ * slice 4). The handler only gets this order's session id, the amount the host already checked, the
+ * currency and an idempotency key (same key on a retry, so a lost answer never refunds twice).
+ */
+function gatewayRefunder(order: AdminOrder): Pick<PaymentProvider, 'refund'> {
+  const key = order.gateway ?? '';
+  const gateway = getPaymentGateway(key);
+  if (!gateway) throw new PaymentError('UNKNOWN_GATEWAY', `Payment gateway "${key}" is not installed or not active.`, 409);
+  if (!gateway.operations.includes('refund')) {
+    throw new PaymentError('NOT_SUPPORTED', `Payment gateway "${key}" cannot refund from Mayo. Refund the payment in the provider's dashboard.`, 409);
+  }
+  return {
+    async refund(req) {
+      const prefix = `${key}#`;
+      if (!req.paymentIntent.startsWith(prefix)) throw new PaymentError('NOT_REFUNDABLE', 'This payment was not taken by the order\'s gateway.', 409);
+      let raw: unknown;
+      try {
+        raw = await runPaymentGateway(key, 'refund', {
+          sessionId: req.paymentIntent.slice(prefix.length),
+          amount: req.amount,
+          currency: order.currency,
+          orderId: req.orderId,
+          idempotencyKey: req.idempotencyKey,
+        });
+      } catch {
+        throw new PaymentError('PROVIDER_ERROR', `Payment gateway "${key}" could not make the refund.`, 502);
+      }
+      const parsed = GatewayRefundSchema.safeParse(raw);
+      if (!parsed.success) throw new PaymentError('PROVIDER_ERROR', `Payment gateway "${key}" returned an invalid refund (needs an id).`, 502);
+      return { id: parsed.data.id };
+    },
+  };
+}
+
 export async function refundOrder(
   conn: DatabaseConnection,
   id: string,
@@ -786,9 +824,9 @@ export async function refundOrder(
   // A subscription that was refunded can have a newer renewal that is still refundable.
   const refundable = ['paid', 'partially_refunded', 'flagged'].includes(order.status) || (order.kind === 'subscription' && order.status === 'refunded');
   if (!refundable) throw new PaymentError('NOT_REFUNDABLE', 'Only paid orders can be refunded.', 409);
-  if (order.provider === 'gateway') throw new PaymentError('NOT_SUPPORTED', 'Refunds through plugin gateways are not available yet.', 409);
-  const provider = getPaymentProvider(order.provider as ProviderName);
-  if ((provider.mode === 'live') !== order.livemode) throw new PaymentError('MODE_MISMATCH', 'This order was made in a different (test/live) mode than the current key.', 409);
+  const builtIn = order.provider === 'gateway' ? null : getPaymentProvider(order.provider as ProviderName);
+  const provider = builtIn ?? gatewayRefunder(order);
+  if (builtIn && (builtIn.mode === 'live') !== order.livemode) throw new PaymentError('MODE_MISMATCH', 'This order was made in a different (test/live) mode than the current key.', 409);
   await ensurePaymentTables(conn);
 
   // 1. Reserve: one refund per charge at a time, decided under the order lock.
