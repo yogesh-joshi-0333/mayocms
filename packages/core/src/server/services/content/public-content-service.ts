@@ -513,18 +513,30 @@ async function relatedPosts(ids: string[]): Promise<Map<string, PublicRelatedPos
  * The home page feed: published blog posts only (pages and custom post types have their own URLs and archives).
  * Used by the default theme, HTML themes and the `index` route given to Astro themes.
  */
-export async function getHomeFeedPosts(limit: number = HOME_FEED_PER_PAGE, offset: number = 0): Promise<PublicPostDTO[]> {
-  return getPublishedPosts('post', limit, offset);
+export async function getHomeFeedPosts(limit?: number, offset: number = 0): Promise<PublicPostDTO[]> {
+  return getPublishedPosts('post', limit ?? (await getPostsPerPage()), offset);
 }
 
-/** Posts per home page; `?page=N` shows older ones. */
-export const HOME_FEED_PER_PAGE = 12;
+/** Fallback when the "Posts per page" setting is missing or invalid. */
+export const HOME_FEED_PER_PAGE = 10;
 
-/** One page of the home feed: one extra row tells whether an older page exists. */
+/** Settings → Reading → "Posts per page" (1 to 100): home feed and archive pages. */
+export async function getPostsPerPage(): Promise<number> {
+  const { db } = getDatabase(getDbPath());
+  const { siteSettings } = schemaFor(db);
+  const rows = await execAll(
+    db.select({ value: siteSettings.value }).from(siteSettings).where(eq(siteSettings.key, 'posts_per_page')).limit(1)
+  );
+  const n = Math.floor(Number(rows[0]?.value));
+  return Number.isFinite(n) && n >= 1 ? Math.min(n, 100) : HOME_FEED_PER_PAGE;
+}
+
+/** One page of the home feed (`?page=N` shows older ones): one extra row tells whether an older page exists. */
 export async function getHomeFeedPage(pageParam: string | null): Promise<{ posts: PublicPostDTO[]; page: number; hasNextPage: boolean }> {
   const page = Math.min(Math.max(Math.floor(Number(pageParam) || 1), 1), 10_000);
-  const found = await getHomeFeedPosts(HOME_FEED_PER_PAGE + 1, (page - 1) * HOME_FEED_PER_PAGE);
-  return { posts: found.slice(0, HOME_FEED_PER_PAGE), page, hasNextPage: found.length > HOME_FEED_PER_PAGE };
+  const perPage = await getPostsPerPage();
+  const found = await getHomeFeedPosts(perPage + 1, (page - 1) * perPage);
+  return { posts: found.slice(0, perPage), page, hasNextPage: found.length > perPage };
 }
 
 export async function getPublishedPosts(

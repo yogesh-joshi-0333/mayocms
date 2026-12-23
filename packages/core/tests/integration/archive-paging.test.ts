@@ -9,6 +9,7 @@ import { createApp } from '../../src/server/app.js';
 import { closeDatabase } from '../../src/server/db/client.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 import { getPosts, resolveRoute } from '../../src/server/theme-api.js';
+import { getHomeFeedPage, getHomeFeedPosts } from '../../src/server/services/content/public-content-service.js';
 
 // A category with thousands of posts must not be loaded and printed in one page.
 describe('archive paging', () => {
@@ -41,6 +42,8 @@ describe('archive paging', () => {
       const res = await send('POST', '/api/v1/content/post', { title: `Item ${n}`, slug: `item-${n}`, status: 'published', contentBlocks: [], termIds: [termId] });
       expect(res.status, await res.clone().text()).toBe(201);
     }
+    const saved = await send('PATCH', '/api/v1/settings', { postsPerPage: 50 });
+    expect(saved.status, await saved.clone().text()).toBe(200);
   });
 
   afterAll(async () => {
@@ -72,5 +75,26 @@ describe('archive paging', () => {
   it('getPosts for a term keeps its limit and offset', async () => {
     const posts = await getPosts({ term: { taxonomy: 'category', slug: 'news' }, limit: 10, offset: 50 });
     expect(posts).toHaveLength(5);
+  });
+
+  // Scan B8: Settings → Reading → "Posts per page" was saved but never used.
+  it('follows the Posts per page setting on the home feed and archives', async () => {
+    try {
+      expect((await send('PATCH', '/api/v1/settings', { postsPerPage: 7 })).status).toBe(200);
+      const category = await resolveRoute(new URL('http://x/category/news?page=2'));
+      expect(category.posts).toHaveLength(7);
+      expect(category).toMatchObject({ page: 2, hasNextPage: true });
+      const archive = await resolveRoute(new URL('http://x/post'));
+      expect(archive.posts).toHaveLength(7);
+      expect(await getHomeFeedPage('1')).toMatchObject({ page: 1, hasNextPage: true });
+      const total = (await getHomeFeedPosts(100)).length;
+      const last = Math.ceil(total / 7);
+      const home = await getHomeFeedPage(String(last));
+      expect(home.posts).toHaveLength(total - (last - 1) * 7);
+      expect(home).toMatchObject({ page: last, hasNextPage: false });
+      expect(await getHomeFeedPosts()).toHaveLength(7);
+    } finally {
+      await send('PATCH', '/api/v1/settings', { postsPerPage: 50 });
+    }
   });
 });

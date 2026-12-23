@@ -6,6 +6,7 @@ import {
   getPostForPreview,
   getPublishedPostBySlug,
   getHomeFeedPage,
+  getPostsPerPage,
   getPublishedPosts,
   getPublishedPostsByTerm,
   searchPublishedPosts,
@@ -178,7 +179,7 @@ async function resolveRouteData(url: URL): Promise<ThemeRoute> {
     };
   }
 
-  const perPage = 50;
+  const perPage = await getPostsPerPage();
   const page = Math.min(Math.max(Math.floor(Number(url.searchParams.get('page')) || 1), 1), 10_000);
   const offset = (page - 1) * perPage;
 
