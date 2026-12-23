@@ -10,6 +10,8 @@
  */
 
 import { fireHook } from '../plugins/core-hooks.js';
+import { pluginEngine } from '../plugins/plugin-engine.js';
+import { sanitizeEmailHtml } from './email-html.js';
 import net from 'node:net';
 import tls from 'node:tls';
 import { randomBytes } from 'node:crypto';
@@ -22,6 +24,8 @@ export interface MailMessage {
   to: string;
   subject: string;
   text: string;
+  /** Optional HTML part, sent as multipart/alternative next to `text`. Callers must pass sanitised HTML. */
+  html?: string;
 }
 
 export interface MailResult {
@@ -67,20 +71,39 @@ export function buildMimeMessage(from: string, msg: MailMessage, now: Date = new
   }
   if (!EMAIL_RE.test(msg.to)) throw new Error('Invalid recipient address.');
   const domain = from.split('@')[1]?.replace(/[>\s]/g, '') || 'localhost';
-  const body = Buffer.from(msg.text.replace(/\r?\n/g, '\r\n'), 'utf8')
-    .toString('base64')
-    .replace(/.{1,76}/g, '$&\r\n');
-  return [
+  const encode = (value: string): string =>
+    Buffer.from(value.replace(/\r?\n/g, '\r\n'), 'utf8')
+      .toString('base64')
+      .replace(/.{1,76}/g, '$&\r\n');
+  const headers = [
     `From: ${from}`,
     `To: ${msg.to}`,
     `Subject: ${encodeHeader(msg.subject)}`,
     `Date: ${now.toUTCString()}`,
     `Message-ID: <${randomBytes(12).toString('hex')}@${domain}>`,
     'MIME-Version: 1.0',
+  ];
+  if (!msg.html) {
+    return [...headers, 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64', '', encode(msg.text)].join('\r\n');
+  }
+  // Base64 parts can never contain the random boundary.
+  const boundary = `mayo-${randomBytes(12).toString('hex')}`;
+  return [
+    ...headers,
+    `Content-Type: multipart/alternative; boundary="${boundary}"`,
+    '',
+    `--${boundary}`,
     'Content-Type: text/plain; charset=utf-8',
     'Content-Transfer-Encoding: base64',
     '',
-    body,
+    encode(msg.text),
+    `--${boundary}`,
+    'Content-Type: text/html; charset=utf-8',
+    'Content-Transfer-Encoding: base64',
+    '',
+    encode(msg.html),
+    `--${boundary}--`,
+    '',
   ].join('\r\n');
 }
 
@@ -195,7 +218,20 @@ export async function sendMail(msg: MailMessage): Promise<MailResult> {
   return Promise.race([deliverMail(msg), late]).finally(() => clearTimeout(timer));
 }
 
-async function deliverMail(msg: MailMessage): Promise<MailResult> {
+/**
+ * Site-wide email layout: plugins with `hooks:email_html` may wrap or restyle the HTML part (context: the
+ * subject only; the recipient is private). The result is sanitised again; a non-string or empty result
+ * keeps the original HTML. Plain-text-only mail is never touched.
+ */
+export async function applyEmailLayout(msg: MailMessage): Promise<MailMessage> {
+  if (!msg.html) return msg;
+  const out = await pluginEngine.filters.apply<unknown>('email_html', msg.html, { subject: msg.subject }).catch(() => msg.html);
+  const html = typeof out === 'string' && out !== msg.html ? sanitizeEmailHtml(out) : '';
+  return html ? { ...msg, html } : msg;
+}
+
+async function deliverMail(input: MailMessage): Promise<MailResult> {
+  const msg = await applyEmailLayout(input);
   try {
     if (transportOverride) return await transportOverride(msg);
     const env = getEnvConfig();

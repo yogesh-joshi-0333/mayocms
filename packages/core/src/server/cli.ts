@@ -8,6 +8,7 @@
  *   - user:reset-2fa <username>
  *   - scaffold:theme <slug>
  *   - scaffold:plugin <slug>
+ *   - plugin:pack <dir> | theme:pack <dir>
  */
 
 // Only light modules are imported here. Each command loads what it needs, so --help, make:* and
@@ -186,6 +187,8 @@ export async function runCli(
       '  scaffold:theme <slug> [--astro]               Create a new theme starter',
       '  theme:build <dir> [--out <file.zip>]          Build an Astro theme into an astro-ssr ZIP',
       '  scaffold:plugin <slug>                        Create a new plugin starter',
+      '  plugin:pack <dir> [--out <file.zip>]          Pack a plugin folder into an uploadable ZIP',
+      '  theme:pack <dir> [--out <file.zip>]           Pack an HTML theme folder into an uploadable ZIP',
       '  generate:types                                Generate TS types for post types and models',
       '  ai:context                                    Write AGENTS.md (site context for AI tools) into the site folder',
       '  ai "<prompt>" [--user <login>] [--json]       Ask the AI assistant (provider set in Admin → AI Policy & Log); writes become proposals per the AI policy',
@@ -547,6 +550,47 @@ export async function runCli(
     }
   }
 
+  if (command === 'plugin:pack' || command === 'theme:pack') {
+    const kind = command === 'plugin:pack' ? 'plugin' : 'theme';
+    const outIdx = args.findIndex((a) => a === '--out');
+    const outArg = outIdx >= 0 ? args[outIdx + 1] : undefined;
+    const dirArg = args.find((a, idx) => !a.startsWith('-') && (outIdx < 0 || idx !== outIdx + 1));
+    if (!dirArg || (outIdx >= 0 && !outArg)) {
+      throw new Error(`Usage: mayo ${command} <dir> [--out <file.zip>]`);
+    }
+    const sourceDir = resolve(dirArg);
+    const manifestPath = join(sourceDir, `${kind}.json`);
+    if (!existsSync(manifestPath)) {
+      throw new Error(`${kind}.json not found in ${sourceDir}`);
+    }
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
+    const slug = validateSlug(String(manifest.slug ?? ''));
+    const outZipPath = resolve(outArg ?? `${slug}.zip`);
+    const { default: AdmZip } = await import('adm-zip');
+    const zip = new AdmZip();
+    let count = 0;
+    // Files go under <slug>/ like the marketplace ZIPs. Dot files (.git, .env), node_modules and
+    // symlinks are left out so secrets and links outside the folder never end up in a package.
+    const addDir = (dir: string, prefix: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+        const full = join(dir, entry.name);
+        if (full === outZipPath) continue;
+        const rel = `${prefix}/${entry.name}`;
+        if (entry.isDirectory()) {
+          addDir(full, rel);
+        } else if (entry.isFile()) {
+          zip.addFile(rel, readFileSync(full));
+          count += 1;
+        }
+      }
+    };
+    addDir(sourceDir, slug);
+    mkdirSync(dirname(outZipPath), { recursive: true });
+    zip.writeZip(outZipPath);
+    return `Packed ${kind} '${slug}' (${count} files) -> ${outZipPath}`;
+  }
+
   if (command === 'scaffold:plugin') {
     const slug = validateSlug(args[0] ?? '');
     const pluginDir = resolve(baseDir, 'plugins', slug);
@@ -716,8 +760,14 @@ export async function runCli(
     const entryFile = args.find((a, i) => !a.startsWith('--') && i !== keyIdx + 1);
     if (!entryFile || !keyFile) throw new Error('Usage: mayo marketplace:sign-entry <entry.json> --key <private-key-file>');
     const { signCatalogEntry } = await import('./services/marketplace/package-signing.js');
-    const entry = JSON.parse(readFileSync(resolve(entryFile), 'utf8')) as Record<string, unknown>;
-    return `metaSignature: ${signCatalogEntry(entry, readFileSync(resolve(keyFile), 'utf8'))}`;
+    const { MarketplaceItemSchema } = await import('./services/marketplace/marketplace-service.js');
+    // Sites check the entry after the catalogue schema fills in its defaults (author, price, tags ...) and drops
+    // unknown fields, so sign exactly that form; a short entry.json then verifies too.
+    const parsed = MarketplaceItemSchema.safeParse(JSON.parse(readFileSync(resolve(entryFile), 'utf8')));
+    if (!parsed.success) {
+      throw new Error(`Invalid catalogue entry: ${parsed.error.issues.map((i) => `${i.path.join('.') || 'entry'}: ${i.message}`).join('; ')}`);
+    }
+    return `metaSignature: ${signCatalogEntry(parsed.data as Record<string, unknown>, readFileSync(resolve(keyFile), 'utf8'))}`;
   }
 
   if (command === 'backup:create' || command === 'backup') {

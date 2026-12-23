@@ -38,6 +38,7 @@ import {
   type DiscoveredPlugin,
 } from '../services/plugins/plugin-loader.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
+import { dependentsBlocking, missingRequirements, requirementOrder } from '../services/plugins/plugin-dependencies.js';
 import {
   describePermissionPlainEnglish,
   permissionSetsMatch,
@@ -122,7 +123,8 @@ export function dynamicPluginApiDispatcher(): Router {
 export async function activateInstalledPlugins(onError: (slug: string, err: unknown) => void): Promise<void> {
   if (!existsSync(join(getBaseDir(), 'data', 'installed.lock'))) return;
   const { db } = getDatabase(getDbPath());
-  for (const plugin of await syncPluginsWithDatabase(db, getBaseDir())) {
+  // Required plugins start before the plugins that need them (plugin.json "requires").
+  for (const plugin of requirementOrder(await syncPluginsWithDatabase(db, getBaseDir()))) {
     if (!plugin.isActive || plugin.isBuiltin) continue;
     // Manifest permissions are the consented ones: re-uploading a plugin deactivates it (see installPluginFromZip).
     await activatePluginRuntime(db, plugin, (prefix, subRouter) => {
@@ -527,6 +529,9 @@ export function pluginsRouter(): Router {
 
         const nextState = !target.isActive;
         let warning: string | undefined;
+        // plugin.json "requires": switch on only after its required plugins; a required plugin stays on.
+        const blocked = nextState ? missingRequirements(target, discovered) : dependentsBlocking(slug, discovered);
+        if (blocked) throw new PluginError(nextState ? 'PLUGIN_REQUIREMENTS_MISSING' : 'PLUGIN_REQUIRED_BY_OTHERS', blocked, 409);
         const declaredPermissions = target.manifest.permissions ?? [];
 
         if (nextState && !target.isBuiltin) {
@@ -620,6 +625,8 @@ export function pluginsRouter(): Router {
       try {
         const { db } = getDatabase(getDbPath());
         const slug = String(req.params.slug);
+        const blocked = dependentsBlocking(slug, await syncPluginsWithDatabase(db, getBaseDir()));
+        if (blocked) throw new PluginError('PLUGIN_REQUIRED_BY_OTHERS', blocked, 409);
         await pluginEngine.filters.apply(lifecycleFilterName(slug, 'deactivate'), null, {}).catch(() => null);
         await deactivatePluginRuntime(slug, (prefix) => {
           mountedPluginRouters.delete(prefix);

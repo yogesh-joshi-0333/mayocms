@@ -98,6 +98,18 @@ describe('plugin schedules, mail, notices, lifecycle, i18n and CLI', () => {
     expect((await send('POST', '/api/v1/digest/mail', { to: 'x@y.test', subject: 'Hi', text: 'Body' })).status).toBe(200);
   });
 
+  it('mail sends sanitised HTML with a plain-text twin', async () => {
+    const html = '<h1>Order <b>#7</b></h1><p onclick="x()">Thanks! <a href="https://shop.test/o/7">View order</a></p><script>alert(1)</script><img src="https://t.test/p.gif"><a href="javascript:alert(1)">bad</a>';
+    const res = await send('POST', '/api/v1/digest/mail', { to: 'x@y.test', subject: 'Order', html });
+    expect(res.status).toBe(200);
+    const last = sent.at(-1);
+    expect(last?.html).toBe('<h1>Order #7</h1><p>Thanks! <a href="https://shop.test/o/7" rel="noopener noreferrer">View order</a></p><a>bad</a>');
+    expect(last?.text).toBe('Order #7\n\nThanks! View order (https://shop.test/o/7)\n\nbad');
+    expect((await send('POST', '/api/v1/digest/mail', { to: 'x@y.test', subject: 'Empty', html: '<script>x</script><img src="https://t.test/p.gif">' })).status).toBe(400);
+    expect((await send('POST', '/api/v1/digest/mail', { to: 'x@y.test', subject: 'Big', html: 'a'.repeat(100_001) })).status).toBe(400);
+    expect((await send('POST', '/api/v1/digest/mail', { to: 'x@y.test', subject: 'None' })).status).toBe(400);
+  });
+
   it('an update passes the previous version; deactivation runs deactivate() and stops schedules and notices', async () => {
     expect((await install('1.1.0')).status).toBe(201);
     expect((await activate()).status).toBe(200);

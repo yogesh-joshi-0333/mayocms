@@ -48,6 +48,7 @@ export default defineConfig({
           items: [
             { label: 'Themes overview', slug: 'themes' },
             { label: 'HTML template themes', slug: 'themes/html-templates' },
+            { label: 'Build a theme in 30 minutes', slug: 'themes/build-a-theme' },
             { label: 'Astro themes', slug: 'themes/astro' },
             { label: 'Visual editor', slug: 'themes/visual-editor' },
             { label: 'Theme data API', slug: 'themes/data-api' },
@@ -57,6 +58,7 @@ export default defineConfig({
           label: 'Plugins',
           items: [
             { label: 'Plugins overview', slug: 'plugins' },
+            { label: 'Your first plugin in 30 minutes', slug: 'plugins/first-plugin' },
             { label: 'Build a plugin', slug: 'plugins/build' },
             { label: 'Hooks and filters', slug: 'plugins/hooks-and-filters' },
             { label: 'Capabilities and roles', slug: 'plugins/capabilities-and-roles' },
@@ -64,6 +66,7 @@ export default defineConfig({
             { label: 'Post types and models', slug: 'plugins/content-and-models' },
             { label: 'Public pages and shortcodes', slug: 'plugins/pages-and-shortcodes' },
             { label: 'Schedules, email and more', slug: 'plugins/schedules-and-mail' },
+            { label: 'Package and publish', slug: 'plugins/package-and-publish' },
           ],
         },
         {
@@ -96,6 +99,10 @@ export default defineConfig({
             { label: 'Deploy your site', slug: 'deploy' },
             { label: 'Deploy on Vercel', slug: 'deploy/vercel' },
             { label: 'Deploy on Render', slug: 'deploy/render' },
+            { label: 'Deploy with Docker', slug: 'deploy/docker' },
+            { label: 'Deploy on Fly.io', slug: 'deploy/fly' },
+            { label: 'Deploy on Railway', slug: 'deploy/railway' },
+            { label: 'Deploy on DigitalOcean', slug: 'deploy/digitalocean' },
           ],
         },
         {

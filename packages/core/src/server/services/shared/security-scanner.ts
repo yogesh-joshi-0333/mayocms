@@ -13,7 +13,7 @@ import { optionalAuth } from '../../middleware/auth.js';
 import { claimShortcode, shortcodeFilterName } from '../plugins/shortcodes.js';
 import { claimPluginPage, pageFilterName } from '../plugins/plugin-pages.js';
 import { allowVisitor, visitorIdFor } from '../plugins/plugin-visitor.js';
-import { checkSchedule, scheduleFilterName, startSchedule } from '../plugins/plugin-schedules.js';
+import { checkSchedule, jobFilterName, registerJobHandler, scheduleFilterName, SCHEDULE_NAME, startSchedule } from '../plugins/plugin-schedules.js';
 
 /** Engine filter for a plugin's activate/deactivate export (called by the plugins routes). */
 export const commandFilterName = (plugin: string, name: string) => `plugin_command:${plugin}:${name}`;
@@ -25,6 +25,7 @@ import { Router, type Request, type Response } from 'express';
 import { PACKAGE_DIR } from '../../config/paths.js';
 import { isSiteSlot, sanitizeSlotHtml, slotFilterName } from '../plugins/site-slots.js';
 import { registerRouteAction, ROUTE_ACTION_NAME } from '../plugins/route-actions.js';
+import { parseGatewayInfo, registerPaymentGateway } from '../payments/gateway-registry.js';
 
 export interface SecurityFinding {
   file: string;
@@ -454,6 +455,24 @@ export async function activatePluginInWorkerSandbox(
             pluginSlug
           );
           void startSchedule(pluginSlug, scName, String(msg.every));
+        } else if (msg.type === 'register_job' && !isRestart) {
+          const jobName = String(msg.name);
+          if (!grantedSet.has('schedules') || !SCHEDULE_NAME.test(jobName)) {
+            if (!settled) {
+              settled = true;
+              clearTimeout(initTimer);
+              if (!child.killed) child.kill('SIGKILL');
+              rejectReady(grantedSet.has('schedules') ? new Error(`Plugin "${pluginSlug}": invalid job name "${jobName}".`) : denyPerm('schedules'));
+            }
+            return;
+          }
+          filters.on(
+            jobFilterName(pluginSlug, jobName),
+            async (_value: unknown, context?: unknown) => callChild({ type: 'apply_filter', name: `job:${jobName}`, value: null, context, priority: 10 }),
+            10,
+            pluginSlug
+          );
+          registerJobHandler(pluginSlug, jobName);
         } else if (msg.type === 'register_command' && !isRestart) {
           const cmd = String(msg.name);
           if (!grantedSet.has('cli:commands') || !/^[a-z][a-z0-9_-]{0,31}$/.test(cmd)) {
@@ -518,6 +537,33 @@ export async function activatePluginInWorkerSandbox(
             10,
             pluginSlug
           );
+        } else if (msg.type === 'register_payment_gateway' && !isRestart) {
+          const info = grantedSet.has('payments:gateway') ? parseGatewayInfo(msg.gateway) : null;
+          const problem = !grantedSet.has('payments:gateway')
+            ? denyPerm('payments:gateway')
+            : typeof info === 'string'
+              ? new Error(`Plugin "${pluginSlug}": ${info}`)
+              : null;
+          const taken = !problem && info && typeof info !== 'string'
+            ? registerPaymentGateway(pluginSlug, info, async (operation, payload) => {
+                try {
+                  return await callChild({ type: 'run_payment_gateway', gateway: info.id, operation, payload });
+                } catch (err) {
+                  if ((err as { pluginThrew?: boolean }).pluginThrew) options?.onFailure?.(pluginSlug, 'crash');
+                  throw err;
+                }
+              })
+            : null;
+          const failure = problem ?? (taken ? new Error(`Plugin "${pluginSlug}": ${taken}`) : null);
+          if (failure) {
+            if (!settled) {
+              settled = true;
+              clearTimeout(initTimer);
+              if (!child.killed) child.kill('SIGKILL');
+              rejectReady(failure);
+            }
+            return;
+          }
         } else if (msg.type === 'register_route_action' && !isRestart) {
           const name = String(msg.name);
           if (!grantedSet.has('routes:action') || !ROUTE_ACTION_NAME.test(name)) {

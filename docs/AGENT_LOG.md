@@ -2165,3 +2165,68 @@ Weak-spots quick win 11 (K2): `compareSemver` split `1.0.0-rc.1` on dots, so it 
 ## 2026-12-23 — Plugin and theme reference that cannot drift (branch `feat/docs-reference-drift`)
 - TASKS R3 "reference list": `packages/core/tests/unit/reference-docs.test.ts` reads the lists from the source (exact plugin permissions, every core action fired with `fireHook`/`hooks.emit`/`enqueueHook`, every filter, model and plugin post-type field types, every theme API function) and fails when a docs page does not name one.
 - Gaps it found and that are now documented: permission `site:session` (plugin-api reference), 9 model field types (`richtext`, `decimal`, `datetime`, `slug`, `email`, `url`, `belongsTo`, `manyToMany`, `computed`) in Post types and models, and 21 theme API helpers (Theme Builder layouts, block renderers, contrast, srcset, canonical URL) in the theme data API page. Hooks and filters were already complete.
+
+## 2026-12-23 — Docs: build a theme in 30 minutes (branch `feat/docs-build-theme`)
+- New tutorial `themes/build-a-theme.mdx` (sidebar under Themes): the **Paper** HTML template theme, step by step (`theme.json` with `type` and `mayo`, `index.html`, `post.html`, `archive.html`, `assets/style.css`, zip + upload), plus where plugin slots go.
+- Tested as written: `tests/integration/docs-build-theme.test.ts` zips the page's own files, uploads and activates them, and checks the home page, a post, a post type archive and the stylesheet (placeholders, escaping, brand colour). Fails without the page.
+- The theme dispatcher is only mounted next to a built Astro front end, so the test mounts `handleCustomThemeRequest` on its own server and does not need a build. Finding: a site without `dist/` cannot serve uploaded HTML template themes either; worth a look in the gap review.
+## 2026-12-23 — Docs: "Your first plugin in 30 minutes" (R3 slice 3, branch `feat/docs-first-plugin`)
+- New tutorial `plugins/first-plugin.mdx` + sidebar entry: build **Notice Bar** (settings form, `body:start` slot, `[notice]` shortcode, public REST route, packaging) in six steps.
+- Test `tests/integration/docs-first-plugin.test.ts` takes `plugin.json` and `index.cjs` straight from the page, installs and activates them, saves settings and checks the route, the slot (`getSlot`) and the shortcode (WordPress API), so the tutorial cannot drift from the code (2/2; fails without the page).
+- Next R3 slices: build a theme tutorial, package + publish, review guidelines, reference list, CONTRIBUTING + issue templates.
+## 2026-12-23 — R3 slice 1: `plugin:pack` / `theme:pack` and a scaffold -> pack -> install test (branch `feat/scaffold-install-test`)
+- New CLI commands `plugin:pack <dir> [--out]` and `theme:pack <dir> [--out]`: read the slug from `plugin.json` / `theme.json` and write a ZIP with every file under `<slug>/` (the upload layout). Dot files (`.env`, `.git`), `node_modules` and symlinks are left out. Documented in `reference/cli.mdx`.
+- Test `tests/integration/scaffold-pack-install.test.ts`: a plugin scaffolded in an author folder is packed, uploaded (security scanner included), activated with its declared permissions and serves its route; a scaffolded HTML theme is packed, uploaded and activated; a folder without a manifest is refused. Fails without the commands.
+- Note: `starter-kit.test.ts` "starter theme renders the home page" fails on the 1 GB server (placeholder page, no built dist) and on main too; the new test checks install + activation only and leaves rendering to that test.
+- R3 next: plugin test recipe (`plugin:test` or a Vitest recipe), then the docs pages.
+
+## 2026-12-23 — R3 slice 3c: "Package and publish" docs, tested as written (branch `feat/docs-package-publish`, stacked on #162)
+- New page `plugins/package-and-publish.mdx` (sidebar: Plugins): scaffold, `plugin:pack`, `marketplace:keygen`, `marketplace:sign`, the catalogue entry, `marketplace:sign-entry`, the catalogue and the site's `.env`, plus the listing rules for the official catalogue.
+- Bug found while writing it: sites verify `metaSignature` on the entry **after** the catalogue schema fills in defaults (`price`, `tags`, `author` ...) and drops unknown fields, but `marketplace:sign-entry` signed the raw file. A short `entry.json` signed fine and was then silently dropped from every site's marketplace as forged. `sign-entry` now validates the entry with `MarketplaceItemSchema` and signs the parsed form (same bytes as before for a full entry; a bad entry gets a clear error).
+- Test `tests/integration/docs-package-publish.test.ts` runs the page's own `npm run cli --` lines and `entry.json`, serves the catalogue locally, trusts the printed key, and checks the entry is listed as signed, installs (signedBy) and serves its route. Fails without the fix (entry dropped).
+- R3 next: review guidelines page, reference list (generated from code), CONTRIBUTING section + issue templates.
+## 2026-12-23 — Plugin one-off jobs (branch `feat/plugin-jobs`)
+- TASKS R2 item 6: `plugin-schedules` only had fixed intervals, so renewals, drip lessons and abandoned-cart mail (one run per order/member/cart at a given time) had no home. New, same `schedules` permission: `ctx.schedules.on(name, handler)`, `ctx.schedules.at(name, when, data)` (JSON up to 8 KB, at most a year ahead, 1000 pending per plugin) and `ctx.schedules.cancel(id)`. Jobs are stored in `site_settings` (`plugin_job:<slug>/<id>`, no migration), checked every minute, run once, retried after 5/10/20/40 minutes when the handler throws (5 tries), wait while the plugin is off and are deleted with the plugin. Docs: `plugins/schedules-and-mail.mdx`, plugin API reference.
+- Test: `tests/integration/plugin-jobs.test.ts` (4/4, fails without the change); `plugin-p19.test.ts` 4/4.
+- Open: several servers can run the same job twice (documented: make handlers safe to repeat; a claim/lock column would need a table); an admin list of pending jobs; notes for `docs/planning/implementation/ecosystem-platform.md` once #149 merges (that file is not on `main` yet).
+## 2026-12-23 — Plugin dependencies, slice 1 (branch `feat/plugin-dependencies`)
+- TASKS R2 item 5: `plugin.json` `requires: [{ slug, version? }]` (version = range in the `mayo` format). Switching a plugin on is refused (409 `PLUGIN_REQUIREMENTS_MISSING`) with a sentence saying which plugin is not installed, switched off or the wrong version; switching off or deleting a plugin an active plugin needs is refused (409 `PLUGIN_REQUIRED_BY_OTHERS`); at start-up required plugins start first (`services/plugins/plugin-dependencies.ts`). Extension points for add-ons already exist (`provides`, Hooks v2). Schema JSON + plugin API reference updated.
+- Tests: `tests/unit/plugin-dependencies.test.ts` (4/4), `tests/integration/plugin-requires.test.ts` (1/1, fails without the route change); `plugin-schema.test.ts` passes.
+- Open (next slice): re-uploading a base plugin deactivates it while add-ons stay on; marketplace install could offer to install the missing required plugins; admin Plugins list could show "needs X".
+## 2026-12-23 — R2.2 HTML email for plugins, slice 1 (branch `feat/plugin-html-email`)
+- `ctx.mail.send` now takes `text`, `html` or both. `html` (max 100 000 characters) goes through the strict content allowlist (`sanitizeEmailHtml` in `services/email/email-html.ts`): no scripts, styles, images, forms or attributes; links only to absolute http/https/mailto (relative and `//` links lose their href); HTML with nothing readable left is refused. Without `text`, a plain-text twin is built from the HTML (`htmlToText`, links as `label (url)`).
+- The mailer sends `multipart/alternative` (base64 text + HTML parts, random boundary) when a message has `html`; plain messages are unchanged. Docs: `extension-api.md` §1.15. Tests: `tests/unit/email-html.test.ts`, new case in `tests/integration/plugin-p19.test.ts` (both fail without the change).
+- Next slice: a template hook (site-wide email layout a theme or plugin can supply, applied to core and plugin HTML mail). Planning notes go into `ecosystem-platform.md` once PR #149 (which adds it) is merged.
+
+## 2026-12-23 — R2.2 HTML email, slice 2: email layout filter (branch `feat/plugin-email-layout`, stacked on `feat/plugin-html-email`)
+- New core filter `email_html` (`hooks:email_html`): plugins can wrap every outgoing HTML email (core and plugin) in a site-wide layout. Context is `{ subject }` only (the recipient is private). Applied in the mailer (`applyEmailLayout` in `services/email/mailer.ts`) before the transport; the result is sanitised again with `sanitizeEmailHtml`, and a non-string or empty result keeps the original HTML. Plain-text-only mail never runs it; the text twin is unchanged.
+- `MayoFilterName` gains `email_html`; docs in `extension-api.md` (filters section). Test: `tests/unit/email-layout.test.ts` (2/2, both fail without the change).
+- Next: R2.3 protected downloads (signed short-lived links).
+## 2026-12-22 — R2 step 1: plugins can be payment gateways (branch `feat/plugin-payment-gateways`)
+- New permission `payments:gateway` and `ctx.payments.gateway({ id, name, currencies }, { checkout, refund?, webhook? })`. The host keeps running gateways in `services/payments/gateway-registry.ts` (`"<plugin>/<id>"`, validated info, removed on deactivate) and runs their handlers in the plugin's process.
+- Test `tests/unit/plugin-payment-gateways.test.ts` (3/3; all fail without the change). Docs: `extension-api.md` §1.18, notes and next slices in `docs/planning/implementation/ecosystem-platform.md`.
+- Open (next slices): checkout through a gateway, public signature-checked webhook route, refunds through the gateway.
+
+## 2026-12-22 — R2 step 2: checkout through a plugin gateway (branch `feat/plugin-gateway-checkout`, stacked on #149)
+- `ctx.payments.checkout({ gateway: '<plugin>/<id>', ... })` stores the order (`provider 'gateway'`, new `gateway` column via `ensurePaymentTables`), calls the gateway's `checkout` and returns its URL. The URL must be https and the session id is namespaced `<key>#<id>`; a bad answer fails the order. One-time payments only; gateway orders are not refundable yet (slice 4).
+- Test `tests/unit/plugin-gateway-checkout.test.ts` (4/4; all fail without the change); server tsc + eslint clean. Docs: `extension-api.md` §1.18, `ecosystem-platform.md`.
+- Next: slice 3, the public webhook route for gateways.
+
+## 2026-12-22 — R2 step 3: plugin gateway webhooks (branch `feat/plugin-gateway-webhooks`, stacked on #150)
+- Public `POST /api/v1/payments/gateways/:plugin/:id/webhook` (raw body, 256 KB, rate limit). The gateway's `webhook` handler gets `{ rawBody, headers }` (allowlisted headers, never cookies), checks the signature and returns `{ events }`; each event is applied once and only to orders made through that gateway (`paid` with the exact total, `failed`, `expired`), and the usual payment hooks fire.
+- Test `tests/integration/plugin-gateway-webhook.test.ts` (4/4; all fail without the change); related payments tests 19/19. Docs: `extension-api.md` §1.18, `ecosystem-platform.md`.
+- Next: slice 4, refunds through the gateway's `refund` handler + gateway name on the admin Payments screen.
+
+## 2026-12-22 — R2 step 4: refunds through a plugin gateway (branch `feat/plugin-gateway-refunds`, stacked on #151)
+- `refundOrder` now refunds gateway orders with the gateway's `refund` handler (`{ sessionId, amount, currency, orderId, idempotencyKey }` -> `{ id }`), same checks and per-charge lock as Stripe; no handler = `NOT_SUPPORTED`, bad answer = `PROVIDER_ERROR` with the lock released.
+- Test `tests/integration/plugin-gateway-refund.test.ts` (3/3; 2 fail without the change, the third guards the no-handler refusal); related payments tests 33/33; server tsc + eslint clean. Docs: `extension-api.md` §1.18, `ecosystem-platform.md`.
+- Next: gateway name on the admin Payments screen; refund events from gateway webhooks.
+
+## 2026-12-22 — R2 step 5: gateway name on the admin Payments screen (branch `feat/plugin-gateway-admin-name`, stacked on #152)
+- Each order row shows "via Stripe / Razorpay / plugin gateway <plugin>/<id>" (helper `paidVia` in `src/admin/payment-labels.ts`; data already in the orders API).
+- Test `tests/unit/admin-payments-gateway-name.test.ts` (3/3; fails without the change); admin tsc + eslint clean.
+- Next: refund events from gateway webhooks (optional), then R2.2 HTML email.
+## 2026-12-22 — R5 Docker and Fly/Railway/DigitalOcean templates (branch `feat/deploy-docker`)
+- Added `Dockerfile` (two stages, Node 26 slim, `npm ci` + `npm run build`, runs as the unprivileged `node` user, `HOST=0.0.0.0`, `PORT=4444`, `MAYO_SITE_DIR=/data` volume, health check on `/api/v1/setup/health`), `.dockerignore`, `docker-compose.yml` (Mayo + Postgres 17, secrets only from `.env` via `${VAR:?}`), `fly.toml` (Dockerfile, `/data` mount, health check), `railway.json` (Dockerfile builder, health path), `.do/app.yaml` (Node buildpack, secrets declared without values). Docs: `deploy/docker`, `deploy/fly`, `deploy/railway`, `deploy/digitalocean` + sidebar.
+- Verified: `tests/unit/deploy-files.test.ts` 10/10 (7 new tests fail without the files): real scripts, non-root `USER`, port and health path read from the app, no secrets, docs pages in the sidebar.
+- **Written, not tested live.** No `docker build` or platform deploy was run (agent server has 1 GB RAM). Open: owner or CI to try `docker compose up` once and a real Fly/Railway/DO deploy.
