@@ -1,0 +1,50 @@
+---
+title: Deploy with Docker
+description: Run Mayo in a container, alone with SQLite or next to PostgreSQL with Docker Compose.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+The repository has a `Dockerfile` and a `docker-compose.yml`. The image builds Mayo with Node.js 26, runs it as the unprivileged `node` user, listens on port `4444` and keeps all site data (database file, uploads, uploaded themes and plugins, `.env`) in the `/data` volume (`MAYO_SITE_DIR=/data`).
+
+:::caution
+These files are written and checked by tests, but not tested on a live host yet. Please report problems.
+:::
+
+## Docker Compose (Mayo + PostgreSQL)
+
+<Steps>
+
+1. Clone the repository and create a `.env` file next to `docker-compose.yml` (never commit it):
+
+   ```ini
+   POSTGRES_PASSWORD=<a long random value>
+   MAYO_SETUP_TOKEN=<a long random value>
+   SITE_URL=https://example.com
+   ```
+
+2. Start it:
+
+   ```sh
+   docker compose up -d
+   ```
+
+3. Open `http://localhost:4444/setup`, enter the `MAYO_SETUP_TOKEN` value as the setup code, choose **PostgreSQL** and use `postgres://mayo:<POSTGRES_PASSWORD>@db:5432/mayo`.
+
+</Steps>
+
+## Docker alone (SQLite)
+
+```sh
+docker build -t mayo .
+docker run -d --name mayo -p 4444:4444 -v mayo-data:/data mayo
+docker logs mayo   # shows the setup code
+```
+
+Then open `http://localhost:4444/setup`.
+
+## What to know
+
+- **Back up** the `/data` volume (and the Postgres volume when you use Compose). Everything Mayo writes is there.
+- **HTTPS:** put a reverse proxy (Caddy, nginx, Traefik) in front, set `TRUST_PROXY=1` and `SITE_URL` to the public `https://` address. See [Deploy your site](/docs/deploy/).
+- **Updates:** pull the new version and run `docker compose up -d --build`. The data volume stays.
