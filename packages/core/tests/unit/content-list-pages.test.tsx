@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { ContentListPager, contentListQuery } from '../../src/admin/views/ContentListView.js';
+
+const noop = () => {};
+
+// Scan B20: the admin content list asked for the newest 50 posts only and had no next page.
+describe('admin content list pages through every post (scan B20)', () => {
+  it('asks the API for the chosen page', () => {
+    const params = new URLSearchParams(contentListQuery('draft', '  hello ', 3));
+    expect(params.get('page')).toBe('3');
+    expect(params.get('status')).toBe('draft');
+    expect(params.get('search')).toBe('hello');
+    expect(Number(params.get('limit'))).toBeGreaterThan(0);
+  });
+
+  it('leaves out an empty search', () => {
+    expect(new URLSearchParams(contentListQuery('all', '   ', 1)).has('search')).toBe(false);
+  });
+
+  it('shows the page position and a working next button on page 1 of 3', () => {
+    const html = renderToStaticMarkup(createElement(ContentListPager, { page: 1, totalPages: 3, total: 120, onPage: noop }));
+    expect(html).toContain('Page 1 of 3');
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>[^<]*Previous/);
+    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>[^<]*Next/);
+  });
+
+  it('disables next on the last page', () => {
+    const html = renderToStaticMarkup(createElement(ContentListPager, { page: 3, totalPages: 3, total: 120, onPage: noop }));
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>[^<]*Next/);
+    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>[^<]*Previous/);
+  });
+
+  it('renders nothing when everything fits on one page', () => {
+    expect(renderToStaticMarkup(createElement(ContentListPager, { page: 1, totalPages: 1, total: 5, onPage: noop }))).toBe('');
+  });
+});
