@@ -37,13 +37,13 @@ Paths are under `packages/core/src/`.
 | A12 | **Done (PR `fix/wp-trash`).** "Trash" from a WordPress app deletes the post for good. | `server/routes/wp-v2.ts` DELETE | Move to trash unless `force=true` | Reported |
 | A13 | **Done (PR `fix/access-checks`).** Editing a many-to-many field removes links that are not in the first 100 options. | `admin/views/ModelRecordsView.tsx` | Keep hidden links; add search or paging | Read |
 | A14 | **Done (PR `fix/admin-color-partial-save`).** Changing the admin colour after signing in can switch comment moderation back on (stale settings are sent as a whole). | `admin/AdminApp.tsx` | Reload settings after login; send only what changed | Read |
-| A15 | AI settings, proposals and the AI audit log are not copied by a database switch or logical backup. | `server/services/db/db-switch.ts` | Add the `mayo_ai_*` tables | Read |
+| A15 | **Done (PR `fix/ai-tables-backup`).** AI settings, proposals and the AI audit log are not copied by a database switch or logical backup. | `server/services/db/db-switch.ts` | Add the `mayo_ai_*` tables | Read |
 
 ### Group B: features that do not work as shown
 
 | ID | What happens | Where | Proof |
 |---|---|---|---|
-| B1 | People with 2FA cannot sign in on the public `/login` page; it never asks for the code. | `client/pages/login.astro` | Read |
+| B1 | **Done (PR `fix/public-login-2fa`).** People with 2FA cannot sign in on the public `/login` page; it never asks for the code. | `client/pages/login.astro` | Read |
 | B2 | **Done (PR `fix/theme-account-pages`).** Custom themes break `/login`, `/register`, `/account` (and `/search` in HTML themes). | `server/services/themes/theme-service.ts` | Read |
 | B3 | **Done (PR `fix/access-checks`).** Each save moves a scheduled post by the editor's timezone (India: 5.5 hours). Model date fields have the same bug. | `PostEditorView.tsx`, `ModelRecordsView.tsx` | Read |
 | B4 | **Done (PR `fix/access-checks`).** "Scheduled" with a bad or missing date is accepted and never publishes. | `content-dynamic.ts`, `wp-v2.ts`, `ai/builtin-tools.ts` | Run |

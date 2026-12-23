@@ -16,7 +16,8 @@ import { execTransaction } from '../../db/async-adapter.js';
 import type { AuthenticatedUser } from '../auth/auth-service.js';
 import { getBackupsDir } from '../db/backup-service.js';
 import { createSiteBackup } from '../db/logical-backup.js';
-import { sqlFor, type Sql } from '../schema/model-service.js';
+import type { Sql } from '../schema/model-service.js';
+import { ensureAiTables } from './tables.js';
 import { getTool, ToolError, type AiTool, type ToolContext } from './tool-registry.js';
 
 export type ProposalStatus = 'pending' | 'applying' | 'applied' | 'rejected' | 'stale' | 'undone';
@@ -46,27 +47,8 @@ export interface Proposal {
   reviewedAt: string | null;
 }
 
-const ready = new WeakSet<DatabaseConnection>();
-
-/** Creates the AI tables on first use (VARCHAR keys: MySQL cannot index TEXT). */
-export async function aiTables(conn: DatabaseConnection): Promise<Sql> {
-  const sql = sqlFor(conn);
-  if (!ready.has(conn)) {
-    await sql.run(
-      'CREATE TABLE IF NOT EXISTS mayo_ai_proposals (id VARCHAR(64) PRIMARY KEY, tool VARCHAR(100) NOT NULL, input TEXT NOT NULL, target VARCHAR(255) NOT NULL, ' +
-        'diff TEXT NOT NULL, base_hash VARCHAR(64) NOT NULL, status VARCHAR(20) NOT NULL, claim VARCHAR(64), author_id VARCHAR(64) NOT NULL, author_name VARCHAR(255), ' +
-        'via VARCHAR(20) NOT NULL, reviewer_id VARCHAR(64), reviewer_name VARCHAR(255), note TEXT, result TEXT, after_hash VARCHAR(64), backup VARCHAR(255), ' +
-        'created_at VARCHAR(40) NOT NULL, reviewed_at VARCHAR(40))'
-    );
-    await sql.run('CREATE TABLE IF NOT EXISTS mayo_ai_settings (name VARCHAR(100) PRIMARY KEY, value TEXT NOT NULL)');
-    await sql.run(
-      'CREATE TABLE IF NOT EXISTS mayo_ai_audit (id VARCHAR(64) PRIMARY KEY, created_at VARCHAR(40) NOT NULL, user_id VARCHAR(64) NOT NULL, username VARCHAR(255), ' +
-        'via VARCHAR(20) NOT NULL, tool VARCHAR(100) NOT NULL, input_summary TEXT, outcome VARCHAR(20) NOT NULL, detail TEXT, proposal_id VARCHAR(64))'
-    );
-    ready.add(conn);
-  }
-  return sql;
-}
+/** Creates the AI tables on first use (see ./tables.ts, shared with backups and db:switch). */
+export const aiTables = ensureAiTables;
 
 /** Stable fingerprint of a target's state (key order does not matter). */
 export function stateHash(state: unknown): string {
