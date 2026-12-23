@@ -51,6 +51,7 @@ Declare every permission in `plugin.json`. An admin must approve them. Anything 
 | `admin:page` | The settings form |
 | `admin:notices` | Text notices at the top of the admin |
 | `site:render` | Add HTML to public pages |
+| `site:data` | Share read-only data and sanitised HTML parts with themes |
 | `site:pages` | Add public pages |
 | `site:session` | Recognise a returning visitor with a cookie, for example to keep a shopping cart |
 | `shortcodes` | Shortcodes in posts and pages |
@@ -84,6 +85,7 @@ Admin menus, `capabilities` and `roles` need no permission of their own. The app
 | Member | Permission |
 |---|---|
 | `site.render(slot, fn)` | `site:render` |
+| `site.data(name, fn)`, `site.part(name, fn)` | `site:data` |
 | `site.page(path, fn)` | `site:pages` |
 | `shortcodes.add(name, fn)` | `shortcodes` |
 | `routes.action(name, fn)` | `routes:action` |

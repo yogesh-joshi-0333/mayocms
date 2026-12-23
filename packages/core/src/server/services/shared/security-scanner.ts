@@ -11,6 +11,7 @@ import { getEnvConfig } from '../../config/env.js';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { optionalAuth } from '../../middleware/auth.js';
 import { claimShortcode, shortcodeFilterName } from '../plugins/shortcodes.js';
+import { THEME_DATA_NAME, themeDataFilterName, themePartFilterName } from '../plugins/theme-data.js';
 import { claimPluginPage, pageFilterName } from '../plugins/plugin-pages.js';
 import { allowVisitor, visitorIdFor } from '../plugins/plugin-visitor.js';
 import { checkSchedule, jobFilterName, registerJobHandler, scheduleFilterName, SCHEDULE_NAME, startSchedule } from '../plugins/plugin-schedules.js';
@@ -515,6 +516,25 @@ export async function activatePluginInWorkerSandbox(
           filters.on(
             name,
             async (_value: unknown, context?: unknown) => callChild({ type: 'apply_filter', name, value: null, context, priority: 10 }),
+            10,
+            pluginSlug
+          );
+        } else if (msg.type === 'register_theme_data' && !isRestart) {
+          const dataName = String(msg.name);
+          const kind = msg.kind === 'part' ? 'part' : 'data';
+          if (!grantedSet.has('site:data') || !THEME_DATA_NAME.test(dataName)) {
+            if (!settled) {
+              settled = true;
+              clearTimeout(initTimer);
+              if (!child.killed) child.kill('SIGKILL');
+              rejectReady(grantedSet.has('site:data') ? new Error(`Plugin "${pluginSlug}": invalid theme ${kind} name "${dataName}".`) : denyPerm('site:data'));
+            }
+            return;
+          }
+          const hostName = kind === 'part' ? themePartFilterName(pluginSlug, dataName) : themeDataFilterName(pluginSlug, dataName);
+          filters.on(
+            hostName,
+            async (_value: unknown, context?: unknown) => callChild({ type: 'apply_filter', name: `theme_${kind}:${dataName}`, value: null, context, priority: 10 }),
             10,
             pluginSlug
           );

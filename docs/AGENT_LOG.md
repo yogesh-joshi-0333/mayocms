@@ -2236,3 +2236,9 @@ Weak-spots quick win 11 (K2): `compareSemver` split `1.0.0-rc.1` on dots, so it 
 - New public route `GET /api/v1/downloads/:token` (`routes/downloads.ts`, rate limited): serves the file as `application/octet-stream` attachment with `nosniff` and `no-store`; bad/expired tokens, missing files and plugins no longer running with `files:private` all get 404.
 - Docs: `extension-api.md` §1.19, plugin API reference. Tests: `tests/unit/plugin-files.test.ts` (4), `tests/integration/plugin-files.test.ts` (real plugin worker; both fail without the change). Server tsc clean.
 - Later slices (optional): admin upload of large files for a plugin (no 10 MB worker limit), one-time links, download hook for logging. Next queue item: R2.4 theme integration.
+
+## 2026-12-23 — R2.4 theme integration, slice 1 (branch `feat/plugin-theme-data`)
+- New permission `site:data`: `ctx.site.data(name, fn)` (read-only JSON) and `ctx.site.part(name, fn)` (HTML part) let a plugin offer product grids, course lists etc. to themes without themes reading plugin internals (`services/plugins/theme-data.ts`).
+- Theme API (`mayocms/theme`): `getPluginData(plugin, name, query?)` returns a plain JSON copy (max 256 KB, query max 4 KB); `getPluginPart(plugin, name, args?)` returns HTML sanitised with the plugin allowlist. Fallback: `null` / `''` when the plugin is off, the name is unknown, or the plugin fails/times out.
+- Docs: `extension-api.md` §1.19 + §2.4 rows, plugin API reference, theme data API page. Test: `tests/integration/plugin-theme-data.test.ts` (4/4, real plugin worker; fails without the change).
+- Seen, not changed: `tests/integration/plugin-site-slots.test.ts` has 4 failures on this server on `main` too (default theme slot markers missing; likely needs a built theme). Later slice (optional): default theme sample section using `getPluginPart`.

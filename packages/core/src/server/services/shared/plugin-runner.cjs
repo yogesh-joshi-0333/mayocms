@@ -117,6 +117,23 @@ const ctx = Object.freeze({
       });
       if (list.length === 1) process.send({ type: 'register_slot', slot: String(slot) });
     },
+    // Needs `site:data`. Read-only JSON for themes: getPluginData('<your-slug>', name, query).
+    // handler({ query }) returns plain data (max 256 KB); return null when there is nothing.
+    data: (name, handler) => {
+      setBridge('theme_data:' + String(name), async (_v, c) => {
+        const out = await handler(c || { query: {} });
+        return out === undefined ? null : out;
+      });
+      process.send({ type: 'register_theme_data', kind: 'data', name: String(name) });
+    },
+    // Needs `site:data`. An HTML part for themes: getPluginPart('<your-slug>', name, args). Sanitised.
+    part: (name, handler) => {
+      setBridge('theme_part:' + String(name), async (_v, c) => {
+        const out = await handler(c || { query: {} });
+        return typeof out === 'string' ? out : '';
+      });
+      process.send({ type: 'register_theme_data', kind: 'part', name: String(name) });
+    },
     // Needs `site:pages`. A public page such as '/cart' or '/courses/:slug' inside the theme layout.
     // handler({ path, params, query, user }) returns { title, html, status? } or { redirect: '/path' }.
     page: (path, handler) => {

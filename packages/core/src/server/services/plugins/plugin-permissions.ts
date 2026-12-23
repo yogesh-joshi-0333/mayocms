@@ -20,6 +20,7 @@ const EXACT_PERMISSIONS = new Set([
   'rest:register',
   'admin:page',
   'site:render',
+  'site:data',
   'shortcodes',
   'site:pages',
   'site:session',
@@ -115,6 +116,7 @@ export function describePermissionPlainEnglish(perm: string): string {
   if (perm === 'site:session') return 'Recognise a returning visitor with a cookie, for example to keep a shopping cart';
   if (perm === 'site:pages') return 'Add its own public pages (like /cart) shown inside your theme; the HTML is always sanitised';
   if (perm === 'shortcodes') return 'Provide shortcodes like [name] that editors put in posts; the output is always sanitised';
+  if (perm === 'site:data') return 'Share read-only data and HTML parts (like a product grid) that your theme can show; parts are always sanitised';
   if (perm === 'site:render') return 'Add content to public pages (meta tags, page start/end, after posts); always sanitised';
   return perm;
 }

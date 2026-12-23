@@ -29,6 +29,7 @@ import { blocksToHtml, type TipTapNode } from './services/content/tiptap-html.js
 import { sanitizeHeadHtml, sanitizePluginHtml } from './services/content/html-sanitizer.js';
 import { pluginEngine } from './services/plugins/plugin-engine.js';
 import { renderSlot, type SlotPostInput } from './services/plugins/site-slots.js';
+export { getPluginData, getPluginPart } from './services/plugins/theme-data.js';
 import {
   canAccessModel,
   publishedOnlyFor,
