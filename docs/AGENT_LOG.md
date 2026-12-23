@@ -2162,3 +2162,9 @@ Weak-spots quick win 11 (K2): `compareSemver` split `1.0.0-rc.1` on dots, so it 
 - Still open (needs the owner, task W2 in `docs/TASKS.md`): the 5 moderate advisories (`css-what` through the Astro toolchain).
 - Also fixed here: `tests/integration/sitemap.test.ts` (added by the image-sitemap PR #121) failed on **Postgres** because its `media_assets` rows left out `variants_json`, which is `NOT NULL` on Postgres but nullable on SQLite and MySQL. #121 only ran the SQLite suites (the database jobs run when database files change), so `main` had a red Postgres run waiting. The test now sets `variantsJson`. Finding for the gap review (TASKS R2): column nullability differs between the three schemas (`media_assets.variants_json`); check the others and, where it matters, align them with a new migration (old ones are immutable).
 
+
+## 2026-12-23 — R2.4 theme integration, slice 1 (branch `feat/plugin-theme-data`)
+- New permission `site:data`: `ctx.site.data(name, fn)` (read-only JSON) and `ctx.site.part(name, fn)` (HTML part) let a plugin offer product grids, course lists etc. to themes without themes reading plugin internals (`services/plugins/theme-data.ts`).
+- Theme API (`mayocms/theme`): `getPluginData(plugin, name, query?)` returns a plain JSON copy (max 256 KB, query max 4 KB); `getPluginPart(plugin, name, args?)` returns HTML sanitised with the plugin allowlist. Fallback: `null` / `''` when the plugin is off, the name is unknown, or the plugin fails/times out.
+- Docs: `extension-api.md` §1.19 + §2.4 rows, plugin API reference, theme data API page. Test: `tests/integration/plugin-theme-data.test.ts` (4/4, real plugin worker; fails without the change).
+- Seen, not changed: `tests/integration/plugin-site-slots.test.ts` has 4 failures on this server on `main` too (default theme slot markers missing; likely needs a built theme). Later slice (optional): default theme sample section using `getPluginPart`.

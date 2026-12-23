@@ -55,6 +55,7 @@ my-plugin/
 | `http:fetch:<host>` | `ctx.http.fetch(url)` to exactly that host (HTTPS only; private/loopback IPs blocked; no cross-host redirects) |
 | `admin:page` | Add an admin page |
 | `site:render` | `ctx.site.render(slot, fn)`: add sanitised HTML to public pages (see 1.7) |
+| `site:data` | `ctx.site.data(name, fn)`, `ctx.site.part(name, fn)`: read-only data and sanitised HTML parts for themes (see 1.19) |
 | `routes:action` | `ctx.routes.action(name, fn)`: actions Admin → Routes can run (see 1.8) |
 
 **Approval screen (consent v2):** before activation the admin sees every requested permission in plain words **and** everything else the plugin declares: admin menus and who sees them, database tables and their fields, capabilities and which roles get them, user roles and their permissions, and hooks it provides. `GET /api/v1/plugins` returns these as `declarations`. Re-uploading a plugin always deactivates it, so a new version with new declarations needs a new approval.
@@ -92,6 +93,7 @@ module.exports = {
 | `models.list(model, { page, limit, search, sort, where })`, `models.get(model, id)`, `models.create(model, data)`, `models.update(model, id, data)`, `models.delete(model, id)` | Promise | `models:own` |
 | `http.fetch(url)` | Promise `{ status, body }` | `http:fetch:<host>` |
 | `site.render(slot, fn)` | — | `site:render` |
+| `site.data(name, fn)`, `site.part(name, fn)` | — | `site:data` (§1.19) |
 | `shortcodes.add(name, fn)` | — | `shortcodes` (§1.13) |
 | `site.page(path, fn)` | — | `site:pages` (§1.14) |
 | `schedules.every(name, every, fn)` | — | `schedules` (§1.15) |
@@ -443,6 +445,17 @@ In the route, `res.redirect(url)` sends the visitor on: to a path of this site (
 
 `ctx.payments` starts Stripe Checkout, reads the plugin's own orders and refunds them (permissions `payments:checkout`, `payments:refund`), with payment hooks delivered only to the owning plugin. Full guide: [payments.md](payments.md).
 
+### 1.19 Data and template parts for themes (`site:data`)
+
+A theme must be able to show plugin data (a product grid, a course list) without reading plugin tables or files. With the approved `site:data` permission a plugin offers named, read-only providers:
+
+```js
+ctx.site.data('products', ({ query }) => listProducts({ limit: Number(query.limit) || 12 })); // plain JSON
+ctx.site.part('product-grid', ({ query }) => '<ul>…</ul>');                                    // HTML
+```
+
+A theme reads them by plugin slug and name with `getPluginData(plugin, name, query?)` and `getPluginPart(plugin, name, args?)` from `mayocms/theme` (§2.4). Names: `[a-z][a-z0-9_-]{0,31}`. The query is passed as plain JSON (max 4 KB). Data comes back as a plain JSON copy (max 256 KB; functions and prototypes dropped); its strings are plugin text, so print them escaped (`{item.title}` in Astro), never with `set:html`. Parts are sanitised with the `the_content` allowlist (no scripts, styles or event handlers). **Fallback:** when the plugin is not active, does not provide that name, returns `null`, throws or times out, the theme gets `null` / `''` and should hide the section or show its own content; a theme that does not know a plugin at all still shows the plugin's slots (§1.7) and public pages (§1.14).
+
 ---
 
 ## 2. Themes
@@ -522,6 +535,8 @@ All functions are read-only and return published content only (or a valid signed
 | `getComments` | `(postId: string) => Promise<ThemeComment[]>` | `const comments = await getComments(post.id);` |
 | `resolveRoute` | `(url: URL, viewer?: ThemeViewer) => Promise<ThemeRoute>` (locked posts come back with `contentBlocks: []`, `customFields: {}`, `locked: true`) | `const route = await resolveRoute(Astro.url);` |
 | `renderContent` | `(post: ThemePost) => string` (sanitised HTML + `the_content` filter) | `<div class="prose" set:html={renderContent(post)} />` |
+| `getPluginData` | `(plugin: string, name: string, query?: object) => Promise<unknown>` (plain JSON copy of a plugin's read-only data, see 1.19; `null` when not available) | `const shop = await getPluginData('shop', 'products', { limit: 6 });` |
+| `getPluginPart` | `(plugin: string, name: string, args?: object) => Promise<string>` (sanitised HTML part, see 1.19; `''` when not available) | `<Fragment set:html={await getPluginPart('shop', 'product-grid')} />` |
 | `getSlot` | `(name: 'head' \| 'body:start' \| 'body:end' \| 'post:after-content', context?: { path?: string; post?: ThemePost }) => Promise<string>` (sanitised plugin output, see 1.7; `''` for a locked post's `post:after-content`) | `<Fragment set:html={await getSlot('post:after-content', { path: Astro.url.pathname, post })} />` |
 | `getTerms` | `(taxonomy: 'category' \| 'post_tag', opts?: { postId? }) => Promise<ThemeTerm[]>` (`id`, `name`, `slug`, `description`, `count`: terms with published posts, by name; with `postId` only that post's terms) | `const cats = await getTerms('category');` |
 | `getAlternates` | `(postId: string, origin: string) => Promise<Array<{ locale, href }>>` (hreflang links of a post's published translations; `[]` when it has none) | `const alts = await getAlternates(post.id, Astro.url.origin);` |

@@ -27,6 +27,8 @@ const posts = await getPosts({ limit: 6 });
 | `getComments(postId)` | Approved comments of a post |
 | `resolveRoute(url, viewer?)` | What the URL points to: kind, post, posts, archive, term, locale, status |
 | `renderContent(post)` | Sanitised HTML of the post body (with the `the_content` filter) |
+| `getPluginData(plugin, name, query?)` | A plugin's read-only data (plain JSON), or `null` when the plugin is off; print its strings escaped |
+| `getPluginPart(plugin, name, args?)` | A plugin's sanitised HTML part (e.g. a product grid), or `''` when the plugin is off |
 | `getSlot(name, { path?, post? })` | Sanitised plugin output for `head`, `body:start`, `body:end` or `post:after-content` |
 | `getTerms(taxonomy, { postId? })` | Categories (`'category'`) or tags (`'post_tag'`) |
 | `getAlternates(postId, origin)` | hreflang links to a post's translations |
