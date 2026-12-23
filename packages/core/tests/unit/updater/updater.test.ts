@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { UpdateError, type ReleaseManifest } from '../../../src/server/services/system/updater/manifest.js';
@@ -52,7 +52,12 @@ const fakeNpm = (opts: { integrity?: string; fail?: boolean; versionOnDisk?: str
   };
   return Object.assign(run, { calls });
 };
-const backup = async () => ({ fileName: 'backup-1.json' });
+/** A database backup that really is on disk, where the backup service keeps them. */
+const backup = async () => {
+  mkdirSync(join(site, 'data', 'backups'), { recursive: true });
+  writeFileSync(join(site, 'data', 'backups', 'backup-1.json'), 'db');
+  return { fileName: 'backup-1.json' };
+};
 
 beforeEach(() => {
   site = makeSite();
@@ -164,6 +169,39 @@ describe('rollbackTo', () => {
     expect(readJson('package.json').dependencies.mayocms).toBe('0.1.0');
     expect(restored).toEqual(['backup-1.json']);
     expect(readUpdateState(site)).toMatchObject({ status: 'rolled-back', to: '0.1.0' });
+  });
+
+  it('checks the database backup still exists before it puts any old file back (scan A8)', async () => {
+    await applyUpdate({ siteDir: site, manifest: manifest(), currentVersion: '0.1.0', runNpm: fakeNpm(), backupDatabase: backup });
+    markHealthy(site, '0.2.0');
+    rmSync(join(site, 'data', 'backups', 'backup-1.json'));
+    const restored: string[] = [];
+    const [snap] = listSnapshots(site);
+    await expect(rollbackTo({ siteDir: site, snapshotId: snap!.id, restoreDatabase: async (f) => void restored.push(f) })).rejects.toMatchObject({ code: 'BACKUP_MISSING' });
+    // nothing changed: still the new code, the database untouched, and the snapshot kept for a files-only rollback
+    expect(readFileSync(join(site, 'node_modules', 'mayocms', 'dist', 'app.js'), 'utf8')).toBe('NEW CODE');
+    expect(restored).toEqual([]);
+    expect(listSnapshots(site).map((s) => s.id)).toContain(snap!.id);
+    expect(existsSync(join(site, 'data', 'updates', 'lock'))).toBe(false);
+    // and the admin request is refused at once, instead of failing later with the server stopped
+    const { requestRollback } = await import('../../../src/server/services/system/updater/updater.js');
+    expect(() => requestRollback(site, snap!.id, true)).toThrow(expect.objectContaining({ code: 'BACKUP_MISSING' }));
+    expect(() => requestRollback(site, snap!.id, false)).not.toThrow();
+  });
+
+  it('backup pruning keeps the backups that update snapshots need (scan A8)', async () => {
+    const { pruneOldBackups } = await import('../../../src/server/services/db/backup-service.js');
+    await applyUpdate({ siteDir: site, manifest: manifest(), currentVersion: '0.1.0', runNpm: fakeNpm(), backupDatabase: async () => {
+      mkdirSync(join(site, 'data', 'backups'), { recursive: true });
+      writeFileSync(join(site, 'data', 'backups', 'mayo-backup-2026-01-01.db'), 'db');
+      utimesSync(join(site, 'data', 'backups', 'mayo-backup-2026-01-01.db'), new Date('2026-01-01'), new Date('2026-01-01'));
+      return { fileName: 'mayo-backup-2026-01-01.db' };
+    } });
+    for (let i = 2; i <= 4; i++) writeFileSync(join(site, 'data', 'backups', `mayo-backup-2026-01-0${i}.db`), 'db');
+    pruneOldBackups(join(site, 'data', 'backups'), 2);
+    const left = readdirSync(join(site, 'data', 'backups')).sort();
+    expect(left).toContain('mayo-backup-2026-01-01.db');
+    expect(left).toHaveLength(3);
   });
 
   it('can roll back files only, keeping the newer database', async () => {
