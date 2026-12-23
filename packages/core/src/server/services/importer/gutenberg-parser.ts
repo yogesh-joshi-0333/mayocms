@@ -263,7 +263,6 @@ function parseHtmlFragmentToNodes(html: string): TipTapNode[] {
     if (idx > lastIndex) nodes.push(...textParagraphs(html.slice(lastIndex, idx)));
 
     const tag = (match[1] ?? '').toLowerCase();
-    const attrs = match[2] ?? '';
     // A list ends at its own closer, not at the closer of a list nested in it.
     const list = tag === 'ul' || tag === 'ol' ? lists.get(idx) : undefined;
     const inner = list ? list.inner : match[3] ?? '';
