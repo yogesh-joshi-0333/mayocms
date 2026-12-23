@@ -30,9 +30,9 @@ Last updated: 2026-12-22 (ecosystem direction added: R2–R4).
 
 ## Ready now (take the first free one)
 
-### R1. Finish the open pull requests
-Run `gh pr list --state open` first. As of 2026-12-23 every PR from earlier sessions is merged (the seven that were open were combined and merged in one go, including the fix for #147). If the list is empty, delete this task. If a PR is open, merge it when its checks are green; if two PRs conflict, combine them on one branch rather than merging them one at a time (each merge makes the next one conflict).
-*Done when:* no open PR is left from an earlier session and `main` is pulled.
+### R1. Fix the bugs from the 2026-12-23 scan (before any new feature)
+Work through [docs/reviews/2026-12-23-framework-scan.md](reviews/2026-12-23-framework-scan.md): group A (users lose content or access) first, then B, then C, in ID order. Follow "How an AI agent should use this file" there: show each bug with a failing test first, group IDs that touch the same file into one PR, and mark the ID "Done, #PR". The security items of that scan are in the owner's private notes and are fixed on the owner's PC.
+*Done when:* every A, B and C row is marked done or "not a bug" with the reason.
 
 ### R2. Plugin platform readiness for commerce, membership and courses (core)
 The owner wants a real ecosystem: shop (WooCommerce class), membership, courses (LMS), payment gateways and the plugins that extend them, built as plugins on a platform that can carry them. Mayo plugins can already own tables (`models:own`), add public pages (`site:pages`), keep a visitor session (`site:session`), take Stripe checkout and refund (`payments:*`), send mail, add roles, post types and admin pages. What is missing is below. Check each against the code first (`packages/core/src/server/services/plugins/`, `docs/extension-api.md`); build only what is really missing, one PR per item, each with a test and an `extension-api.md` section:
