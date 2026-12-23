@@ -16,9 +16,10 @@ import { releaseVisitor } from './plugin-visitor.js';
 import { forgetPluginRoutes, notePluginRoutes } from './plugin-routes-registry.js';
 import { PluginAssetsSchema, registerPluginAssets, releasePluginAssets } from './plugin-assets.js';
 import { PluginContentSchema } from './plugin-content.js';
-import { stopPluginSchedules } from './plugin-schedules.js';
+import { cancelJob, deletePluginJobs, scheduleJob, stopPluginSchedules } from './plugin-schedules.js';
 import { clearPluginNotice, clearPluginNotices, setPluginNotice } from './plugin-notices.js';
 import { sendMail } from '../email/mailer.js';
+import { EMAIL_HTML_MAX, htmlToText, sanitizeEmailHtml } from '../email/email-html.js';
 import { getLocaleConfig } from '../content/i18n-service.js';
 import { cancelOrderSubscription, createCheckout, getOrder, refundOrder, type AdminOrder } from '../payments/payment-service.js';
 
@@ -39,6 +40,7 @@ import { plugins, posts, siteSettings } from '../../db/schema.js';
 import { validateManifestPermissions } from './plugin-permissions.js';
 import { safePluginFetch } from './plugin-http.js';
 import { removeRouteActionsForPlugin } from './route-actions.js';
+import { removePaymentGatewaysForPlugin } from '../payments/gateway-registry.js';
 import { extractPackageZip } from '../shared/zip-utils.js';
 import {
   activatePluginInWorkerSandbox,
@@ -129,6 +131,16 @@ export const PluginManifestSchema = z.object({
   version: z.string().min(1),
   /** Which Mayo versions this works on, e.g. ">=0.1.0 <2". Checked on install and activation. */
   mayo: z.string().max(60).refine(isMayoRange, 'mayo must be a version range such as ">=0.1.0".').optional(),
+  /** Plugins this one needs, e.g. [{ slug: "shop", version: ">=1.2" }]: checked on activation; they start first. */
+  requires: z
+    .array(
+      z.object({
+        slug: z.string().regex(/^[a-z0-9-]+$/),
+        version: z.string().max(60).refine(isMayoRange, 'requires version must be a range such as ">=1.0.0".').optional(),
+      })
+    )
+    .max(20)
+    .optional(),
   description: z.string().optional().default(''),
   author: z.string().optional().default('mayo'),
   entry: z.string().optional().default('index.ts'),
@@ -452,6 +464,8 @@ export async function deleteCustomPlugin(
   }
   rmSync(pluginDir, { recursive: true, force: true });
   await execRun(db.delete(plugins).where(eq(plugins.slug, slug)));
+  // Its pending one-off jobs would never run again.
+  await deletePluginJobs(slug).catch(() => undefined);
 }
 
 export function getPluginProcessPid(slug: string): number | undefined {
@@ -469,6 +483,7 @@ export async function deactivatePluginRuntime(
 ): Promise<void> {
   pluginEngine.removeAllForPlugin(slug);
   removeRouteActionsForPlugin(slug);
+  removePaymentGatewaysForPlugin(slug);
   releasePluginShortcodes(slug);
   releasePluginPages(slug);
   releaseVisitor(slug);
@@ -643,17 +658,22 @@ export async function activatePluginRuntime(
             throw new Error(`Unknown method ${method}`);
           }
           if (method === 'mail.send') {
-            // Plain text, one recipient per call, rate limited per plugin (no HTML: no phishing pages).
+            // One recipient per call, rate limited per plugin. HTML is sanitised (no scripts, styles, images or
+            // forms; absolute http/https/mailto links only) and always travels with a plain-text twin.
             requirePerm('mail:send');
             const m = (args.message ?? {}) as Record<string, unknown>;
             const to = typeof m.to === 'string' ? m.to.trim() : '';
             const subject = typeof m.subject === 'string' ? m.subject.trim() : '';
-            const text = typeof m.text === 'string' ? m.text : '';
+            const rawHtml = typeof m.html === 'string' ? m.html : '';
+            if (rawHtml.length > EMAIL_HTML_MAX) throw new Error(`mail.send: "html" is too long (max ${EMAIL_HTML_MAX} characters).`);
+            const html = rawHtml ? sanitizeEmailHtml(rawHtml) : '';
+            if (rawHtml && !html) throw new Error('mail.send: "html" has no readable content left after sanitising.');
+            const text = typeof m.text === 'string' && m.text ? m.text : html ? htmlToText(html) : '';
             if (!/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(to) || to.length > 254) throw new Error('mail.send: "to" must be one email address.');
             if (!subject || subject.length > 200 || /[\r\n]/.test(subject)) throw new Error('mail.send: "subject" is required (one line, max 200 characters).');
-            if (!text || text.length > 20_000) throw new Error('mail.send: "text" is required (max 20000 characters).');
+            if (!text || text.length > 20_000) throw new Error('mail.send: "text" or "html" is required (text max 20000 characters).');
             if (!takeMailToken(slug)) throw new Error(`mail.send: rate limit reached (${MAIL_PER_HOUR} emails per hour per plugin).`);
-            return sendMail({ to, subject, text });
+            return sendMail(html ? { to, subject, text, html } : { to, subject, text });
           }
           if (method === 'admin.notice') {
             requirePerm('admin:notices');
@@ -706,6 +726,11 @@ export async function activatePluginRuntime(
             // Also for plugins approved before secret keys were refused at grant time.
             if (isSecretSettingKey(key)) throw new Error(`Option '${key}' is a secret and cannot be read by plugins.`);
             return (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, key))))?.value ?? null;
+          }
+          if (method === 'schedules.at' || method === 'schedules.cancel') {
+            requirePerm('schedules');
+            if (method === 'schedules.at') return await scheduleJob(slug, args.name, args.when, args.data);
+            return await cancelJob(slug, args.id);
           }
           if (method === 'storage.get' || method === 'storage.set') {
             requirePerm('storage');

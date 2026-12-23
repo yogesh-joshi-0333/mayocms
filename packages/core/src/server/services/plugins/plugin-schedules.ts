@@ -7,11 +7,17 @@
  * up). The last run time is stored (site_settings `plugin_schedule:<slug>/<name>`), so a restart
  * keeps the cadence instead of running everything at boot. A run never overlaps the previous one;
  * each call has the usual plugin time limit and failure counting.
+ *
+ * One-off jobs (R2 item 6: renewals, drip content, abandoned-cart mail): `ctx.schedules.on(name,
+ * handler)` + `ctx.schedules.at(name, when, data)` / `cancel(id)`. Jobs are stored in site_settings
+ * (`plugin_job:<slug>/<id>`), survive restarts, wait while the plugin is off, run once when due
+ * (checked every minute) and are retried with a growing delay when the handler throws.
  */
 
-import { eq } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { eq, like } from 'drizzle-orm';
 import { getDatabase, schemaFor } from '../../db/client.js';
-import { execGet, execRun } from '../../db/async-adapter.js';
+import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import { pluginEngine } from './plugin-engine.js';
 
 export const SCHEDULE_INTERVALS: Record<string, number> = {
@@ -121,8 +127,147 @@ export function stopPluginSchedules(plugin: string): void {
     if (s.timer) clearTimeout(s.timer);
     schedules.delete(key);
   }
+  for (const key of jobHandlers) if (key.startsWith(`${plugin}/`)) jobHandlers.delete(key);
 }
 
 export function listSchedules(): Array<{ plugin: string; name: string; everyMs: number }> {
   return [...schedules.values()].map(({ plugin, name, everyMs }) => ({ plugin, name, everyMs }));
+}
+
+// ---- One-off jobs -------------------------------------------------------------------------------
+
+export const MAX_JOBS_PER_PLUGIN = 1000;
+export const MAX_JOB_DATA = 8 * 1024;
+export const MAX_JOB_DELAY_MS = 366 * 24 * 60 * 60_000;
+export const MAX_JOB_ATTEMPTS = 5;
+const JOB_POLL_MS = 60_000;
+const JOB_PREFIX = 'plugin_job:';
+
+interface StoredJob {
+  name: string;
+  runAt: string;
+  data: unknown;
+  attempts: number;
+  createdAt: string;
+}
+
+const JOB_KEY = '__mayo_plugin_jobs__';
+const gj = globalThis as unknown as Record<string, { handlers: Set<string>; busy: Set<string>; timer: ReturnType<typeof setInterval> | null } | undefined>;
+const jobState = gj[JOB_KEY] ?? (gj[JOB_KEY] = { handlers: new Set<string>(), busy: new Set<string>(), timer: null });
+const jobHandlers = jobState.handlers;
+
+export const jobFilterName = (plugin: string, name: string) => `plugin_job:${plugin}/${name}`;
+const jobKey = (plugin: string, id: string) => `${JOB_PREFIX}${plugin}/${id}`;
+/** LIKE pattern for one plugin's jobs (slugs are [a-z0-9-], so no LIKE wildcards inside). */
+const jobPattern = (plugin?: string) => `${JOB_PREFIX}${plugin ? `${plugin}/` : ''}%`;
+
+/** Called when a running plugin registers `ctx.schedules.on(name, handler)`; starts the poller. */
+export function registerJobHandler(plugin: string, name: string): void {
+  jobHandlers.add(`${plugin}/${name}`);
+  if (!jobState.timer) {
+    jobState.timer = setInterval(() => void runDueJobs().catch(() => undefined), JOB_POLL_MS);
+    jobState.timer.unref?.();
+  }
+}
+
+function parseWhen(when: unknown, now: number): number | null {
+  const t = typeof when === 'number' ? when : typeof when === 'string' ? Date.parse(when) : NaN;
+  if (!Number.isFinite(t)) return null;
+  return Math.max(t, now);
+}
+
+/** Queues a one-off job for `plugin`; returns its id. Throws a readable error on bad input. */
+export async function scheduleJob(plugin: string, name: unknown, when: unknown, data: unknown): Promise<{ id: string; runAt: string }> {
+  if (typeof name !== 'string' || !SCHEDULE_NAME.test(name)) throw new Error(`Invalid job name "${String(name)}".`);
+  const now = Date.now();
+  const at = parseWhen(when, now);
+  if (at === null) throw new Error('Job time must be a date, an ISO date string or a timestamp in milliseconds.');
+  if (at - now > MAX_JOB_DELAY_MS) throw new Error('A job can be scheduled at most one year ahead.');
+  const json = JSON.stringify(data === undefined ? null : data);
+  if (json.length > MAX_JOB_DATA) throw new Error(`Job data is larger than ${MAX_JOB_DATA} bytes.`);
+  const { db } = getDatabase();
+  const { siteSettings } = schemaFor(db);
+  const pending = await execAll<{ key: string }>(db.select({ key: siteSettings.key }).from(siteSettings).where(like(siteSettings.key, jobPattern(plugin))));
+  if (pending.length >= MAX_JOBS_PER_PLUGIN) throw new Error(`At most ${MAX_JOBS_PER_PLUGIN} pending jobs per plugin.`);
+  const id = randomUUID();
+  const runAt = new Date(at).toISOString();
+  const nowIso = new Date(now).toISOString();
+  const job: StoredJob = { name, runAt, data: JSON.parse(json), attempts: 0, createdAt: nowIso };
+  await execRun(db.insert(siteSettings).values({ key: jobKey(plugin, id), value: JSON.stringify(job), isPublic: false, updatedAt: nowIso }));
+  return { id, runAt };
+}
+
+/** Removes one of the plugin's own pending jobs; false when there was none. */
+export async function cancelJob(plugin: string, id: unknown): Promise<boolean> {
+  if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/.test(id)) return false;
+  const { db } = getDatabase();
+  const { siteSettings } = schemaFor(db);
+  const key = jobKey(plugin, id);
+  const row = await execGet(db.select({ key: siteSettings.key }).from(siteSettings).where(eq(siteSettings.key, key)));
+  if (!row) return false;
+  await execRun(db.delete(siteSettings).where(eq(siteSettings.key, key)));
+  return true;
+}
+
+/** Pending jobs (admin/tests); without `plugin`, every plugin's. */
+export async function listJobs(plugin?: string): Promise<Array<{ plugin: string; id: string; name: string; runAt: string; attempts: number }>> {
+  const { db } = getDatabase();
+  const { siteSettings } = schemaFor(db);
+  const rows = await execAll<{ key: string; value: string }>(db.select({ key: siteSettings.key, value: siteSettings.value }).from(siteSettings).where(like(siteSettings.key, jobPattern(plugin))));
+  const out: Array<{ plugin: string; id: string; name: string; runAt: string; attempts: number }> = [];
+  for (const row of rows) {
+    const [slug, id] = row.key.slice(JOB_PREFIX.length).split('/');
+    try {
+      const job = JSON.parse(row.value) as StoredJob;
+      if (slug && id) out.push({ plugin: slug, id, name: job.name, runAt: job.runAt, attempts: job.attempts });
+    } catch {
+      /* unreadable row: skipped */
+    }
+  }
+  return out.sort((a, b) => a.runAt.localeCompare(b.runAt));
+}
+
+/** Drops every job of a plugin (plugin deleted). */
+export async function deletePluginJobs(plugin: string): Promise<void> {
+  const { db } = getDatabase();
+  const { siteSettings } = schemaFor(db);
+  await execRun(db.delete(siteSettings).where(like(siteSettings.key, jobPattern(plugin))));
+}
+
+/**
+ * Runs every due job whose plugin is running and handles its name. A job that throws is kept and
+ * tried again after 5, 10, 20, 40 minutes; after MAX_JOB_ATTEMPTS failures it is dropped.
+ * Returns how many jobs finished.
+ */
+export async function runDueJobs(now: number = Date.now()): Promise<number> {
+  const { db } = getDatabase();
+  const { siteSettings } = schemaFor(db);
+  const rows = await execAll<{ key: string; value: string }>(db.select({ key: siteSettings.key, value: siteSettings.value }).from(siteSettings).where(like(siteSettings.key, jobPattern())));
+  let done = 0;
+  for (const row of rows) {
+    const slug = row.key.slice(JOB_PREFIX.length).split('/')[0] ?? '';
+    let job: StoredJob;
+    try {
+      job = JSON.parse(row.value) as StoredJob;
+    } catch {
+      continue;
+    }
+    if (Date.parse(job.runAt) > now || !jobHandlers.has(`${slug}/${job.name}`) || jobState.busy.has(row.key)) continue;
+    jobState.busy.add(row.key);
+    try {
+      const id = row.key.slice(JOB_PREFIX.length + slug.length + 1);
+      const error = await pluginEngine.runLifecycle(jobFilterName(slug, job.name), { id, name: job.name, data: job.data, attempt: job.attempts + 1, runAt: job.runAt });
+      if (error === null || job.attempts + 1 >= MAX_JOB_ATTEMPTS) {
+        await execRun(db.delete(siteSettings).where(eq(siteSettings.key, row.key)));
+        if (error === null) done += 1;
+      } else {
+        const next: StoredJob = { ...job, attempts: job.attempts + 1, runAt: new Date(now + 5 * 60_000 * 2 ** job.attempts).toISOString() };
+        const nowIso = new Date(now).toISOString();
+        await execRun(db.update(siteSettings).set({ value: JSON.stringify(next), updatedAt: nowIso }).where(eq(siteSettings.key, row.key)));
+      }
+    } finally {
+      jobState.busy.delete(row.key);
+    }
+  }
+  return done;
 }

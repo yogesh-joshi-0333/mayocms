@@ -69,11 +69,13 @@ Generators never overwrite a file unless you pass `--force`.
 | Command | |
 |---|---|
 | `theme:build <dir> [--out <file.zip>]` | Build an Astro theme into a prebuilt `astro-ssr` ZIP |
+| `theme:pack <dir> [--out <file.zip>]` | Pack an HTML theme folder into a ZIP you can upload in Admin → Themes |
 
 ## Plugin commands
 
 | Command | |
 |---|---|
+| `plugin:pack <dir> [--out <file.zip>]` | Pack a plugin folder into a ZIP you can upload in Admin → Plugins (dot files and `node_modules` are left out) |
 | `plugin:run <slug> <command> [args...]` | Run a command that an active plugin provides (permission `cli:commands`) |
 
 ## AI
