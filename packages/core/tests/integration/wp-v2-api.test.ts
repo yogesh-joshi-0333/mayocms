@@ -185,7 +185,7 @@ describe('TASK 7: WordPress-Compatible REST API (/wp-json/wp/v2)', () => {
     const futRes = await fetch(`${baseUrl}/wp-json/wp/v2/pages`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
-      body: JSON.stringify({ title: 'Future Page', status: 'future' }),
+      body: JSON.stringify({ title: 'Future Page', status: 'future', date: '2099-01-01T10:00:00Z' }),
     });
     expect(futRes.status).toBe(201);
     const futJson = (await futRes.json()) as { status: string; type: string };

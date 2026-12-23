@@ -2283,3 +2283,16 @@ Weak-spots quick win 11 (K2): `compareSemver` split `1.0.0-rc.1` on dots, so it 
 - A role with permissions the caller does not hold can no longer be edited or deleted by that caller (`canEditRole`).
 - Tests: `plugin-members-content.test.ts`, `roles-editor.test.ts`, `wp-v2-api.test.ts`; the new cases failed before the change.
 - Second batch, same branch: a stored AI key is dropped when the provider or address changes; only a super-admin deletes backups; account endpoints are matched without regard to case in the cross-site guard; search pages are not cached and share the search API's limit; sign-up answers before the verification mail is sent; `SharedState.peek` (the two-factor lock is read, not taken); `/api/v1/health` shows details only to people with `settings:manage`; `.env` is written with mode 600. Test: `security-hardening.test.ts`.
+
+## 2026-12-23 — Editing never loses work (branch `fix/access-checks`, third commit)
+Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1).**
+- **Stored text for editing (A1):** `GET /api/v1/content/:type/:id?context=edit` returns the post without plugin filters or shortcodes, only to people who may edit it. Both editors load it. Anything that loads a post to save it back must use it.
+- **Conflicts (A2):** `PATCH` accepts `baseUpdatedAt`; if the post was saved since, it answers 409 `POST_CONFLICT`. Leaving it out works as before. Autosave runs only when something changed, never sends the status, and stops after a conflict; the Save button offers to overwrite.
+- **Unknown blocks (A3, A4):** `admin/editor/unknown-blocks.ts` wraps blocks TipTap cannot load and puts them back on save; the design block declares `layout`.
+- **Packages (A5):** `extractPackageZip` takes a `checkStaged` callback that runs before the swap, so a refused theme or plugin leaves the installed one alone.
+- **Users (A6, B7):** the last active super-admin cannot be demoted or suspended (409 `LAST_SUPER_ADMIN`). Deleting a user with content answers 409 `USER_HAS_CONTENT` until `?reassignTo=<user id>` is given; the Users screen asks.
+- **Dates (B3, B4):** `shared/local-datetime.ts` converts stored UTC to the date input. `publishedAt` is validated and stored as UTC ISO; `scheduled` needs a date in the API, `/wp-json` and the AI tools (which got `publishedAt`).
+- **Fields (B5, B6):** excerpt, SEO title and description can be cleared with `null`; a slug in use answers 409 `POST_SLUG_EXISTS`.
+- **Records (A13):** links outside the first 100 options are listed too, so a save keeps them.
+- Tests: `editing-safety.test.ts`, `editor-safety.test.ts`.
+- Not checked: the new dialogs were not clicked through by hand; Postgres, MySQL, macOS and Linux were not run; the `.env` mode test is skipped on Windows.

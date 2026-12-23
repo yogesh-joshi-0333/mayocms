@@ -25,6 +25,7 @@ import {
 import { hashPassword } from '../services/auth/password.js';
 import { createInvite } from '../services/auth/password-reset.js';
 import { notifyCredentialChange } from '../services/auth/credential-notice.js';
+import { publicRouteCache } from '../services/cache/route-cache.js';
 import { getEnvConfig } from '../config/env.js';
 import { randomBytes } from 'node:crypto';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
@@ -725,6 +726,25 @@ export function usersRouter(): Router {
       return;
     }
 
+    // A site must keep someone who can manage it: nobody else can give the super-admin role back.
+    const losesOwner =
+      existing.roleId === 'super-admin' &&
+      existing.status === 'active' &&
+      ((parsed.data.roleId !== undefined && parsed.data.roleId !== 'super-admin') || (parsed.data.status !== undefined && parsed.data.status !== 'active'));
+    if (losesOwner) {
+      const other = await execGet(
+        db.select({ id: users.id }).from(users).where(and(eq(users.roleId, 'super-admin'), eq(users.status, 'active'), ne(users.id, userId)))
+      );
+      if (!other) {
+        res.status(409).json({
+          success: false,
+          error: { code: 'LAST_SUPER_ADMIN', message: 'This is the only active super-admin. Make someone else super-admin first.', httpStatus: 409 },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+    }
+
     const updateValues: Partial<typeof users.$inferInsert> = {
       updatedAt: new Date().toISOString(),
     };
@@ -850,7 +870,41 @@ export function usersRouter(): Router {
       return;
     }
 
-    await execRun(db.delete(users).where(eq(users.id, userId)));
+    // Posts, revisions and media belong to someone: hand them over, or say that a new owner is needed.
+    const { posts, postRevisions, mediaAssets } = schemaFor(db);
+    const count = async (table: typeof posts | typeof postRevisions | typeof mediaAssets, column: Parameters<typeof eq>[0]) =>
+      Number((await execGet(db.select({ n: sql<number>`count(*)` }).from(table).where(eq(column, userId))))?.n ?? 0);
+    const owned = {
+      posts: await count(posts, posts.authorId),
+      revisions: await count(postRevisions, postRevisions.authorId),
+      media: await count(mediaAssets, mediaAssets.uploadedBy),
+    };
+    const newOwner = typeof req.query.reassignTo === 'string' ? req.query.reassignTo : '';
+    if (owned.posts + owned.revisions + owned.media > 0) {
+      const target = newOwner && newOwner !== userId ? await execGet(db.select({ id: users.id }).from(users).where(eq(users.id, newOwner))) : undefined;
+      if (!target) {
+        res.status(409).json({
+          success: false,
+          error: {
+            code: 'USER_HAS_CONTENT',
+            message: `This user has ${owned.posts} post(s) and ${owned.media} media file(s). Choose who should own them (reassignTo).`,
+            details: owned,
+            httpStatus: 409,
+          },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+    }
+    await execTransaction(db, async (tx) => {
+      if (newOwner) {
+        await execRun(tx.update(posts).set({ authorId: newOwner }).where(eq(posts.authorId, userId)));
+        await execRun(tx.update(postRevisions).set({ authorId: newOwner }).where(eq(postRevisions.authorId, userId)));
+        await execRun(tx.update(mediaAssets).set({ uploadedBy: newOwner }).where(eq(mediaAssets.uploadedBy, userId)));
+      }
+      await execRun(tx.delete(users).where(eq(users.id, userId)));
+    });
+    publicRouteCache.invalidateAll();
     await deleteMemberLevels(userId).catch(() => undefined);
     fireHook('delete_user', { userId, roleId: existing.roleId });
     res.status(200).json({

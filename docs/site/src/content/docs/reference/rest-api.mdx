@@ -40,6 +40,8 @@ curl https://example.com/wp-json/wp/v2/posts?per_page=5
 
 Like WordPress, authors and contributors see only their own drafts.
 
+To edit a post through `/api/v1`, load it with `?context=edit` (the stored text, without plugin output) and send its `updatedAt` back as `baseUpdatedAt` in the `PATCH`. If someone saved it in between, the answer is 409 `POST_CONFLICT` and nothing is overwritten. `DELETE /api/v1/users/:id` needs `?reassignTo=<user id>` when the user has posts or media.
+
 Update a post with `POST`, `PUT` or `PATCH` on `/wp-json/wp/v2/posts/:id`. With `context=edit`, `content.raw` is HTML. Content sent back unchanged keeps the stored blocks exactly; blocks that HTML cannot describe (designs, columns, forms, galleries) appear as `<!-- mayo:block N -->`: keep the comment to keep the block. The version before each change is kept as a revision.
 
 ## Models

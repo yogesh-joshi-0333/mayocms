@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { formDialog, promptDialog } from '../components/Dialog';
-import { useEditor, useEditorState, EditorContent } from '@tiptap/react';
+import { getSchema, useEditor, useEditorState, EditorContent } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
 import StarterKit from '@tiptap/starter-kit';
 import ImageExtension from '@tiptap/extension-image';
@@ -40,7 +40,9 @@ import {
   FormEmbedBlock,
   GalleryBlock,
   HeroBlock,
+  UnknownBlock,
 } from './custom-blocks';
+import { canLoadBlock, protectBlocks, restoreBlocks } from './unknown-blocks';
 import { MediaLibraryModal } from '../components/MediaLibraryModal';
 import type { MediaAsset, SiteBrandingSettings } from '../types';
 
@@ -84,8 +86,8 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
     { id: 'table', label: 'Table' },
   ] as const;
 
-  const editor = useEditor({
-    extensions: [
+  const extensions = useMemo(
+    () => [
       StarterKit.configure({
         heading: { levels: [1, 2, 3] },
       }),
@@ -102,13 +104,24 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
       ColumnsBlock,
       ButtonBlock,
       DesignBlock,
+      UnknownBlock,
       TableKit.configure({ table: { resizable: false } }),
     ],
+    []
+  );
+  // One block the schema cannot load would blank the whole document, so such blocks are wrapped first.
+  const [startBlocks] = useState(() => {
+    const schema = getSchema(extensions);
+    return protectBlocks(initialBlocks, (b) => canLoadBlock(schema, b));
+  });
+
+  const editor = useEditor({
+    extensions,
     content: {
       type: 'doc',
       content:
-        initialBlocks.length > 0
-          ? initialBlocks
+        startBlocks.length > 0
+          ? startBlocks
           : [{ type: 'paragraph', content: [] }],
     },
     editorProps: {
@@ -174,7 +187,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
       const nodes = Array.isArray(json.content)
         ? (json.content as Array<Record<string, unknown>>)
         : [];
-      onChange(nodes);
+      onChange(restoreBlocks(nodes));
     },
   });
 

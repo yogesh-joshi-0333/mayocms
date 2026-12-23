@@ -43,7 +43,7 @@ export async function confirmLeave(
  * `snapshot` is a string that changes whenever any editable field changes. The first snapshot taken once `ready`
  * is true is the saved state; call `markSaved()` after a save or autosave, `forget()` before reloading the post.
  */
-export function useUnsavedGuard(snapshot: string, ready: boolean): { markSaved: (savedSnapshot?: string) => void; forget: () => void } {
+export function useUnsavedGuard(snapshot: string, ready: boolean): { markSaved: (savedSnapshot?: string) => void; forget: () => void; isDirty: () => boolean } {
   const baseline = useRef<string | null>(null);
   const latest = useRef(snapshot);
   latest.current = snapshot;
@@ -67,6 +67,7 @@ export function useUnsavedGuard(snapshot: string, ready: boolean): { markSaved: 
         baseline.current = savedSnapshot ?? latest.current;
         if (baseline.current === latest.current) setPageDirty(false);
       },
+      isDirty: () => hasUnsavedChanges(baseline.current, latest.current),
       forget: () => {
         baseline.current = null;
         setPageDirty(false);

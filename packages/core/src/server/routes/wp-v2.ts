@@ -954,6 +954,11 @@ export function wpJsonRouter(): Router {
         return;
       }
 
+      if (status === 'scheduled' && !(wpDate(body.date))) {
+        wpError(res, 400, 'rest_invalid_param', 'A scheduled post needs a date.');
+        return;
+      }
+
       const { db, sqlite } = getDatabase(getDbPath());
       const contentBlocks = blocksFrom(res, wpText(body.content) ?? '', '[]');
       if (contentBlocks === null) return;
@@ -1013,6 +1018,11 @@ export function wpJsonRouter(): Router {
       const nextStatus = body.status !== undefined ? toInternalStatus(body.status) : existing.status;
       if (!canSavePostStatus(user, existing.status, nextStatus)) {
         wpError(res, 403, 'rest_cannot_publish', 'Contributors cannot publish or change published content.');
+        return;
+      }
+
+      if (nextStatus === 'scheduled' && !(wpDate(body.date) ?? existing.publishedAt)) {
+        wpError(res, 400, 'rest_invalid_param', 'A scheduled post needs a date.');
         return;
       }
 
