@@ -67,6 +67,7 @@ export default defineConfig({
             { label: 'Public pages and shortcodes', slug: 'plugins/pages-and-shortcodes' },
             { label: 'Schedules, email and more', slug: 'plugins/schedules-and-mail' },
             { label: 'Package and publish', slug: 'plugins/package-and-publish' },
+            { label: 'Test your plugin', slug: 'plugins/testing' },
           ],
         },
         {
