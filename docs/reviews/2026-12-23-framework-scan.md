@@ -56,7 +56,7 @@ Paths are under `packages/core/src/`.
 | B11 | **Done (PR `fix/theme-update-rebuild`).** Updating the active Astro theme shows no change; it is not rebuilt. | `theme-service.ts` | Read |
 | B12 | **Done (PR `fix/wp-api-links`).** Links in the WP API are always `http://localhost:4444`. | `server/routes/wp-v2.ts` | Run |
 | B13 | Standard MCP clients are refused after connecting. | `server/routes/mcp.ts` | Run |
-| B14 | Restoring a revision does not clear the page cache or update search. Form changes do not clear the cache either. | `content-dynamic.ts`, `plugins/form-builder/index.ts` | Read |
+| B14 | **Done (PR `fix/revision-restore-cache`).** Restoring a revision does not clear the page cache or update search. Form changes do not clear the cache either. | `content-dynamic.ts`, `plugins/form-builder/index.ts` | Read |
 | B15 | Imported posts are missing from search. | `importer/wxr-importer.ts` | Reported |
 | B16 | Bad JSON shows "internal server error" and fills the error log. Files over the limit are reported to do the same. | `middleware/error-handler.ts` | Run |
 | B17 | Origins allowed in `CORS_ORIGIN` still cannot save when signed in. | `server/app.ts` | Read |
