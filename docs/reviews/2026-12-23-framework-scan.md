@@ -54,7 +54,7 @@ Paths are under `packages/core/src/`.
 | B9 | **Done (PR `fix/s3-media-urls`).** S3 storage: image links still point to the local `/uploads`, and cropping always fails. | `services/media/*` | Read |
 | B10 | **Done (PR `fix/uploads-dir`).** With both `MAYO_SITE_DIR` and `UPLOADS_DIR` set, uploads go to one folder and are served from another. | `server/routes/media.ts` | Read |
 | B11 | **Done (PR `fix/theme-update-rebuild`).** Updating the active Astro theme shows no change; it is not rebuilt. | `theme-service.ts` | Read |
-| B12 | Links in the WP API are always `http://localhost:4444`. | `server/routes/wp-v2.ts` | Run |
+| B12 | **Done (PR `fix/wp-api-links`).** Links in the WP API are always `http://localhost:4444`. | `server/routes/wp-v2.ts` | Run |
 | B13 | Standard MCP clients are refused after connecting. | `server/routes/mcp.ts` | Run |
 | B14 | Restoring a revision does not clear the page cache or update search. Form changes do not clear the cache either. | `content-dynamic.ts`, `plugins/form-builder/index.ts` | Read |
 | B15 | Imported posts are missing from search. | `importer/wxr-importer.ts` | Reported |
