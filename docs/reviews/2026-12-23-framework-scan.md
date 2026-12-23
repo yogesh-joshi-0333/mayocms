@@ -50,7 +50,7 @@ Paths are under `packages/core/src/`.
 | B5 | **Done (PR `fix/access-checks`).** An excerpt, SEO title or SEO description cannot be cleared. | `PostEditorView.tsx` | Read |
 | B6 | **Done (PR `fix/access-checks`).** Changing a slug to one in use gives "internal server error". | `content-dynamic.ts` PATCH | Run |
 | B7 | **Done (PR `fix/access-checks`).** A user who has written posts cannot be deleted (server error). Offer to move the posts to someone else. | `server/routes/users.ts` | Run |
-| B8 | Settings that do nothing: posts per page, permalink structure, timezone, date format. | `server/routes/settings.ts` | Read |
+| B8 | Settings that do nothing: posts per page, permalink structure, timezone, date format. | `server/routes/settings.ts` | Read. Posts per page done, #182; timezone, date format, permalinks open |
 | B9 | S3 storage: image links still point to the local `/uploads`, and cropping always fails. | `services/media/*` | Read |
 | B10 | With both `MAYO_SITE_DIR` and `UPLOADS_DIR` set, uploads go to one folder and are served from another. | `server/routes/media.ts` | Read |
 | B11 | Updating the active Astro theme shows no change; it is not rebuilt. | `theme-service.ts` | Read |
