@@ -84,6 +84,12 @@ const WARNING_RULES: Array<{ rule: string; pattern: RegExp; message: string }> =
   },
 ];
 
+/** Every scanner rule with its severity, for docs and tooling (read-only copy). */
+export const SECURITY_SCAN_RULES: ReadonlyArray<{ rule: string; severity: SecurityFinding['severity']; message: string }> = [
+  ...CRITICAL_RULES.map(({ rule, message }) => ({ rule, severity: 'critical' as const, message })),
+  ...WARNING_RULES.map(({ rule, message }) => ({ rule, severity: 'warning' as const, message })),
+];
+
 function collectFiles(dir: string): string[] {
   const files: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {

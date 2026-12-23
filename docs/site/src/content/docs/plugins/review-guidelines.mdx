@@ -1,0 +1,54 @@
+---
+title: Review guidelines
+description: What the security scanner checks automatically and what a reviewer checks by hand before a plugin or theme is listed.
+---
+
+Every plugin and theme passes two checks: an **automatic scan** that runs on every upload, and a **human review** before it is signed and listed in the official marketplace. Run the same checks yourself before you submit.
+
+## 1. The automatic scan
+
+When a plugin or theme ZIP is uploaded (or a theme is edited or duplicated in the admin), Mayo scans every `.js`, `.cjs`, `.mjs`, `.ts`, `.mts`, `.cts` and `.astro` file (not `node_modules`). Each rule below gives a finding of one severity:
+
+- **critical**: the upload is refused and the files are removed. Plugins with a critical finding never run.
+- **warning**: the upload is accepted; the admin shows the warning so the site owner can decide.
+
+| Rule | Severity | What it catches |
+| --- | --- | --- |
+| `NO_FS_ACCESS` | critical | Importing or requiring `fs` / `fs/promises`. |
+| `NO_FS_MUTATION` | critical | File write, delete, rename, mkdir or chmod calls. |
+| `NO_CHILD_PROCESS` | critical | `child_process`, `execSync`, `execFileSync`, `spawnSync`. |
+| `NO_DYNAMIC_CODE_EXEC` | critical | `eval(...)` and `new Function(...)`. |
+| `NO_PROCESS_MUTATION` | critical | `process.exit`, `kill`, `abort`, `chdir`, `dlopen`. |
+| `ENV_ACCESS` | warning | Reading `process.env` (it is empty inside the plugin sandbox). |
+| `NETWORK_FETCH` | warning | `fetch(...)` or `XMLHttpRequest(...)` calls. |
+
+The scan is a pattern check, so it can be wrong both ways: a comment that says `eval(` is flagged, and clever code can hide from it. That is why the scanner is **advisory**: it stops obvious mistakes, and the sandbox and the human review do the rest.
+
+Full-power Astro SSR themes (`"type": "astro-ssr"`) are not refused on critical findings, because they run unsandboxed by design. Install them only from a source you trust, such as the signed official marketplace.
+
+## 2. The plugin sandbox
+
+Plugins run in a separate worker process, not inside Mayo:
+
+- Only `crypto`, `url` and `querystring` (also with the `node:` prefix) can be required. Everything else, such as `fs`, `path`, `net`, `os`, `child_process` or another file of your own plugin, is refused, so ship the entry file as one bundle.
+- The plugin talks to Mayo only through `ctx`, and each `ctx` area needs a permission in `plugin.json` that an admin approved. See [Build a plugin](/plugins/build/) and [Capabilities and roles](/plugins/capabilities-and-roles/).
+- Outbound HTTP goes through `ctx.http`, only to hosts an admin approved (`http:fetch:<host>`), and private, loopback and link-local addresses are always blocked.
+
+Ask for the fewest permissions you need. A reviewer asks why for each one.
+
+## 3. The human review checklist
+
+Before a package is signed for the official marketplace, a reviewer checks:
+
+1. **Licence.** Your own code, or MIT / BSD / Apache / CC0 with the original licence and credit kept. No copied GPL code, names or branding from other platforms.
+2. **The scan passes.** No critical findings. Every warning has a reason (for example, browser `fetch` to the site's own API).
+3. **All server-side code is read.** Every `.astro` frontmatter and every `.ts` / `.js` / `.mjs` file that runs on the server. Themes import only `mayocms/theme`, `mayocms/theme/components/*` and `astro`. No file system, child processes, `eval`, environment variables, secrets, or network calls to other hosts.
+4. **Permissions match the features.** Nothing is requested "just in case".
+5. **Browser code.** No inline scripts (they break the Content Security Policy), no third-party trackers or CDNs, no external fonts unless the README says so.
+6. **It works on a fresh site.** Install from the ZIP, activate, then check home, a post, a page, an archive, search and the 404 page. Members-only posts stay locked. No console errors.
+7. **Source, not only a build.** Themes ship their source so site owners can edit and duplicate them.
+8. **Version.** `version` in `plugin.json` / `theme.json` goes up with every release.
+
+## Check it yourself first
+
+Upload your ZIP to a local test site (**Admin → Plugins** or **Admin → Themes**). The upload result lists every finding with its file and rule, the same list a reviewer sees.
