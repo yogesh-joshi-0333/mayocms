@@ -32,6 +32,26 @@
       "type": "string",
       "maxLength": 60
     },
+    "requires": {
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]+$"
+          },
+          "version": {
+            "type": "string",
+            "maxLength": 60
+          }
+        },
+        "required": [
+          "slug"
+        ]
+      }
+    },
     "description": {
       "default": "",
       "type": "string"
