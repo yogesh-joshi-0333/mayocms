@@ -2151,6 +2151,10 @@ Weak-spots quick win 11 (K2): `compareSemver` split `1.0.0-rc.1` on dots, so it 
 - Open decision for the owner: the home feed now lists blog posts only (#140/#141). A site whose front page was made of pages or custom post types shows an empty home page with no fallback. Left as built and documented here.
 - Not in this change: the `.env.example` still lacks `PAYMENTS_PROVIDER` (the Razorpay variables are left out on purpose, Razorpay is skipped).
 - macOS jobs on those PRs were red for 15 minutes to over an hour on docs-only PRs too: runner availability, not code. Re-run them if they repeat.
+
+## 2026-12-22 — Unsaved editor changes: ask on in-app navigation too (branch `fix/admin-unsaved-in-app-nav`)
+- The G11 guard only covered closing or reloading the tab (`beforeunload`). Clicking a sidebar link moves pages with `pushState`, which fires no `beforeunload`, so unsaved post edits were dropped silently. `confirmLeave()` (`admin/editor/unsaved-guard.ts`) asks first; the admin router's `navigate` calls it and stays put when the user says no. Not covered: the browser Back button (`popstate` cannot be cancelled).
+- Test: `unsaved-guard.test.ts` (3 new cases, fail without the fix).
 ## 2026-12-22 — CI: per-system runs only on a full run (branch `ci/skip-mac-ubuntu`)
 - Owner's request, twice: macOS and Ubuntu, then Windows too, were too slow (macOS jobs waited 15 minutes to over an hour for a runner and were cancelled, on docs-only PRs too). New switch `allos` (job `changes`): true only on the weekly schedule, a manual run, or a pull request labelled `full-ci`. On a normal pull request the `test`, `install` and `installer` jobs do nothing and pass in seconds; Linux still runs lint, build and typecheck; the database suites, browser tests and audit still run when their files change.
 - A skipped job still needs a runner to report "passed", so every non-Linux matrix entry runs on a Linux runner when `allos` is off (its name stays `(windows-latest)` / `(macos-latest)`, which `main` requires). Every job name and every operating system stays in the matrix. Test: `tests/unit/ci-workflow.test.ts`.

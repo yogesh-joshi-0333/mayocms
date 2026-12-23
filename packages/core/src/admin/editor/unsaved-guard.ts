@@ -15,6 +15,25 @@ export function unloadPrompt(event: { preventDefault(): void; returnValue?: unkn
   event.returnValue = ''; // some browsers only prompt when this is set
 }
 
+/** True while an editor on the page holds unsaved changes. Set by `useUnsavedGuard`, read by `confirmLeave`. */
+let pageIsDirty = false;
+
+/** Record whether the page holds unsaved changes (used by the hook; exported for tests). */
+export function setPageDirty(dirty: boolean): void {
+  pageIsDirty = dirty;
+}
+
+/**
+ * In-app navigation does not fire `beforeunload`, so the admin router calls this first.
+ * Returns true when it is fine to leave: nothing unsaved, or the user agreed to discard the changes.
+ */
+export function confirmLeave(ask: (message: string) => boolean = (message) => window.confirm(message)): boolean {
+  if (!pageIsDirty) return true;
+  if (!ask('You have unsaved changes. Leave this page and lose them?')) return false;
+  pageIsDirty = false;
+  return true;
+}
+
 /**
  * `snapshot` is a string that changes whenever any editable field changes. The first snapshot taken once `ready`
  * is true is the saved state; call `markSaved()` after a save or autosave, `forget()` before reloading the post.
@@ -28,8 +47,12 @@ export function useUnsavedGuard(snapshot: string, ready: boolean): { markSaved: 
   const dirty = ready && hasUnsavedChanges(baseline.current, snapshot);
   useEffect(() => {
     if (!dirty) return;
+    setPageDirty(true);
     window.addEventListener('beforeunload', unloadPrompt);
-    return () => window.removeEventListener('beforeunload', unloadPrompt);
+    return () => {
+      setPageDirty(false);
+      window.removeEventListener('beforeunload', unloadPrompt);
+    };
   }, [dirty]);
 
   // Stable functions, so they can be used inside callbacks and effects without re-running them.
@@ -37,9 +60,11 @@ export function useUnsavedGuard(snapshot: string, ready: boolean): { markSaved: 
     () => ({
       markSaved: (savedSnapshot?: string) => {
         baseline.current = savedSnapshot ?? latest.current;
+        if (baseline.current === latest.current) setPageDirty(false);
       },
       forget: () => {
         baseline.current = null;
+        setPageDirty(false);
       },
     }),
     [],
