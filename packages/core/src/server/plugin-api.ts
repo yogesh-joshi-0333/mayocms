@@ -30,7 +30,7 @@ export interface MayoActionPayloads {
 }
 
 /** Filters Mayo applies; each receives and returns a string (see docs/extension-api.md §1.6). */
-export type MayoFilterName = 'the_title' | 'the_content' | 'the_excerpt' | 'wp_head' | 'wp_footer';
+export type MayoFilterName = 'the_title' | 'the_content' | 'the_excerpt' | 'wp_head' | 'wp_footer' | 'email_html';
 
 /** Permissions a plugin can declare in plugin.json (the admin approves them on activation). */
 export type MayoPermission =
