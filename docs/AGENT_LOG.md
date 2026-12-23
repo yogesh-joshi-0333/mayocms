@@ -2172,3 +2172,31 @@ Weak-spots quick win 11 (K2): `compareSemver` split `1.0.0-rc.1` on dots, so it 
 - New core filter `email_html` (`hooks:email_html`): plugins can wrap every outgoing HTML email (core and plugin) in a site-wide layout. Context is `{ subject }` only (the recipient is private). Applied in the mailer (`applyEmailLayout` in `services/email/mailer.ts`) before the transport; the result is sanitised again with `sanitizeEmailHtml`, and a non-string or empty result keeps the original HTML. Plain-text-only mail never runs it; the text twin is unchanged.
 - `MayoFilterName` gains `email_html`; docs in `extension-api.md` (filters section). Test: `tests/unit/email-layout.test.ts` (2/2, both fail without the change).
 - Next: R2.3 protected downloads (signed short-lived links).
+## 2026-12-22 — R2 step 1: plugins can be payment gateways (branch `feat/plugin-payment-gateways`)
+- New permission `payments:gateway` and `ctx.payments.gateway({ id, name, currencies }, { checkout, refund?, webhook? })`. The host keeps running gateways in `services/payments/gateway-registry.ts` (`"<plugin>/<id>"`, validated info, removed on deactivate) and runs their handlers in the plugin's process.
+- Test `tests/unit/plugin-payment-gateways.test.ts` (3/3; all fail without the change). Docs: `extension-api.md` §1.18, notes and next slices in `docs/planning/implementation/ecosystem-platform.md`.
+- Open (next slices): checkout through a gateway, public signature-checked webhook route, refunds through the gateway.
+
+## 2026-12-22 — R2 step 2: checkout through a plugin gateway (branch `feat/plugin-gateway-checkout`, stacked on #149)
+- `ctx.payments.checkout({ gateway: '<plugin>/<id>', ... })` stores the order (`provider 'gateway'`, new `gateway` column via `ensurePaymentTables`), calls the gateway's `checkout` and returns its URL. The URL must be https and the session id is namespaced `<key>#<id>`; a bad answer fails the order. One-time payments only; gateway orders are not refundable yet (slice 4).
+- Test `tests/unit/plugin-gateway-checkout.test.ts` (4/4; all fail without the change); server tsc + eslint clean. Docs: `extension-api.md` §1.18, `ecosystem-platform.md`.
+- Next: slice 3, the public webhook route for gateways.
+
+## 2026-12-22 — R2 step 3: plugin gateway webhooks (branch `feat/plugin-gateway-webhooks`, stacked on #150)
+- Public `POST /api/v1/payments/gateways/:plugin/:id/webhook` (raw body, 256 KB, rate limit). The gateway's `webhook` handler gets `{ rawBody, headers }` (allowlisted headers, never cookies), checks the signature and returns `{ events }`; each event is applied once and only to orders made through that gateway (`paid` with the exact total, `failed`, `expired`), and the usual payment hooks fire.
+- Test `tests/integration/plugin-gateway-webhook.test.ts` (4/4; all fail without the change); related payments tests 19/19. Docs: `extension-api.md` §1.18, `ecosystem-platform.md`.
+- Next: slice 4, refunds through the gateway's `refund` handler + gateway name on the admin Payments screen.
+
+## 2026-12-22 — R2 step 4: refunds through a plugin gateway (branch `feat/plugin-gateway-refunds`, stacked on #151)
+- `refundOrder` now refunds gateway orders with the gateway's `refund` handler (`{ sessionId, amount, currency, orderId, idempotencyKey }` -> `{ id }`), same checks and per-charge lock as Stripe; no handler = `NOT_SUPPORTED`, bad answer = `PROVIDER_ERROR` with the lock released.
+- Test `tests/integration/plugin-gateway-refund.test.ts` (3/3; 2 fail without the change, the third guards the no-handler refusal); related payments tests 33/33; server tsc + eslint clean. Docs: `extension-api.md` §1.18, `ecosystem-platform.md`.
+- Next: gateway name on the admin Payments screen; refund events from gateway webhooks.
+
+## 2026-12-22 — R2 step 5: gateway name on the admin Payments screen (branch `feat/plugin-gateway-admin-name`, stacked on #152)
+- Each order row shows "via Stripe / Razorpay / plugin gateway <plugin>/<id>" (helper `paidVia` in `src/admin/payment-labels.ts`; data already in the orders API).
+- Test `tests/unit/admin-payments-gateway-name.test.ts` (3/3; fails without the change); admin tsc + eslint clean.
+- Next: refund events from gateway webhooks (optional), then R2.2 HTML email.
+## 2026-12-22 — R5 Docker and Fly/Railway/DigitalOcean templates (branch `feat/deploy-docker`)
+- Added `Dockerfile` (two stages, Node 26 slim, `npm ci` + `npm run build`, runs as the unprivileged `node` user, `HOST=0.0.0.0`, `PORT=4444`, `MAYO_SITE_DIR=/data` volume, health check on `/api/v1/setup/health`), `.dockerignore`, `docker-compose.yml` (Mayo + Postgres 17, secrets only from `.env` via `${VAR:?}`), `fly.toml` (Dockerfile, `/data` mount, health check), `railway.json` (Dockerfile builder, health path), `.do/app.yaml` (Node buildpack, secrets declared without values). Docs: `deploy/docker`, `deploy/fly`, `deploy/railway`, `deploy/digitalocean` + sidebar.
+- Verified: `tests/unit/deploy-files.test.ts` 10/10 (7 new tests fail without the files): real scripts, non-root `USER`, port and health path read from the app, no secrets, docs pages in the sidebar.
+- **Written, not tested live.** No `docker build` or platform deploy was run (agent server has 1 GB RAM). Open: owner or CI to try `docker compose up` once and a real Fly/Railway/DO deploy.

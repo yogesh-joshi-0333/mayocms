@@ -71,6 +71,7 @@ Write the findings into `docs/reviews/<date>-gap-review.md` (keep it short), fix
 *Done when:* the review file exists, the findings are fixed or listed here, tests added.
 
 ### R5. Docker, and templates for Railway, Fly and DigitalOcean (master plan M5)
+**Status 2026-12-22: written on branch `feat/deploy-docker`** (Dockerfile, `.dockerignore`, `docker-compose.yml`, `fly.toml`, `railway.json`, `.do/app.yaml`, docs pages, `tests/unit/deploy-files.test.ts`). Not tested live; no `docker build` was run (the agent server has 1 GB RAM). Done once that PR is merged.
 Vercel (`vercel.json`, `api/`) and Render (`render.yaml`) are done. Add:
 - `Dockerfile` (Node 26, `npm ci`, `npm run build`, runs as a non-root user, `HOST=0.0.0.0`, site data in a volume at `/data` with `MAYO_SITE_DIR=/data`), `.dockerignore`, and a `docker-compose.yml` with Mayo plus Postgres.
 - `fly.toml`, `railway.json` (or `railway.toml`), and a DigitalOcean App Platform `.do/app.yaml`, each with the same rule as Render: a hosted database, set up once on the owner's computer first.
