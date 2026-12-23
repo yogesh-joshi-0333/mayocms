@@ -17,6 +17,26 @@ ctx.schedules.every('digest', '1h', async ({ name, scheduledAt }) => { /* … */
 - With [several servers](/docs/deploy/#run-more-than-one-process), every server runs the schedule, so make the task safe to repeat.
 - Each run has the usual [time limit](/docs/reference/plugin-api/#limits), so do work in small batches.
 
+### One-off jobs
+
+For work that belongs to one order, member or cart (a renewal reminder, the next lesson of a drip course, an abandoned-cart email), queue a job. Same `schedules` permission.
+
+```js
+ctx.schedules.on('cart-reminder', async ({ id, data, attempt }) => {
+  await ctx.mail.send({ to: data.email, subject: 'You left something in your cart', text: '…' });
+});
+
+const { id, runAt } = await ctx.schedules.at('cart-reminder', Date.now() + 3 * 60 * 60_000, { email: 'jane@example.com' });
+await ctx.schedules.cancel(id); // she checked out after all
+```
+
+- `when` is a `Date`, an ISO date string or a timestamp in milliseconds, at most a year ahead. A time in the past means "as soon as possible".
+- `data` is JSON, up to 8 KB. At most 1000 pending jobs per plugin.
+- Jobs are stored in the database and survive restarts. Mayo checks for due jobs every minute, so a job can start up to a minute late.
+- A job runs once. If the handler throws, it is tried again after 5, 10, 20 and 40 minutes; after 5 failed tries it is dropped. `attempt` tells the handler which try this is.
+- While the plugin is switched off its jobs wait; deleting the plugin deletes them.
+- With several servers, more than one server can pick up the same job, so make the handler safe to repeat.
+
 ## Email
 
 With `mail:send`, send plain text to one address. It uses the site's `SMTP_*` settings.

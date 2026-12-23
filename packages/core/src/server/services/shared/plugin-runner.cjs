@@ -138,6 +138,17 @@ const ctx = Object.freeze({
       setBridge('schedule:' + String(name), async (_v, c) => { await handler(c || {}); return true; });
       process.send({ type: 'register_schedule', name: String(name), every: String(every) });
     },
+    // Needs `schedules`. One-off jobs: on(name, handler) handles them; handler({ id, name, data, attempt, runAt }).
+    // A handler that throws is retried later (5, 10, 20, 40 minutes; 5 tries in all).
+    on: (name, handler) => {
+      if (typeof handler !== 'function') throw new Error('Job handler must be a function.');
+      setBridge('job:' + String(name), async (_v, c) => { await handler(c || {}); return true; });
+      process.send({ type: 'register_job', name: String(name) });
+    },
+    // Queues one run of the `name` handler at `when` (Date, ISO string or ms timestamp; at most a year
+    // ahead) with `data` (JSON, up to 8 KB). Resolves to { id, runAt }; survives restarts.
+    at: (name, when, data) => callHostApi('schedules.at', { name: String(name), when: when instanceof Date ? when.toISOString() : when, data: data === undefined ? null : data }),
+    cancel: (id) => callHostApi('schedules.cancel', { id: String(id) }),
   }),
   payments: Object.freeze({
     // Needs `payments:checkout`. Starts a Stripe Checkout: resolves to { orderId, url }; send the visitor to url.
