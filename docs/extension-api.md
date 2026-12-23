@@ -56,6 +56,8 @@ my-plugin/
 | `admin:page` | Add an admin page |
 | `site:render` | `ctx.site.render(slot, fn)`: add sanitised HTML to public pages (see 1.7) |
 | `routes:action` | `ctx.routes.action(name, fn)`: actions Admin → Routes can run (see 1.8) |
+| `members:read` | `ctx.members.has/list`: membership levels of a user (§1.19) |
+| `members:grant` | `ctx.members.grant/revoke`: give levels and take back its own (§1.19) |
 
 **Approval screen (consent v2):** before activation the admin sees every requested permission in plain words **and** everything else the plugin declares: admin menus and who sees them, database tables and their fields, capabilities and which roles get them, user roles and their permissions, and hooks it provides. `GET /api/v1/plugins` returns these as `declarations`. Re-uploading a plugin always deactivates it, so a new version with new declarations needs a new approval.
 
@@ -442,6 +444,22 @@ In the route, `res.redirect(url)` sends the visitor on: to a path of this site (
 ### 1.18 Payments
 
 `ctx.payments` starts Stripe Checkout, reads the plugin's own orders and refunds them (permissions `payments:checkout`, `payments:refund`), with payment hooks delivered only to the owning plugin. Full guide: [payments.md](payments.md).
+
+### 1.19 Membership levels (`members:read`, `members:grant`)
+
+A level is a short name (`gold`, `course-101`: a-z, 0-9, `-`, `_`, max 64) a plugin gives a user, optionally until a date. Levels are shared, so a Members plugin can grant `gold` after a payment and a Courses plugin can check it.
+
+```js
+await ctx.members.grant(userId, 'gold', { expiresAt: '2027-01-31T00:00:00Z' }); // members:grant; no expiresAt = forever
+await ctx.members.has(userId, 'gold');   // members:read -> true until it expires
+await ctx.members.list(userId);          // [{ level, plugin, grantedAt, expiresAt }]
+await ctx.members.revoke(userId, 'gold'); // false when this plugin did not grant it
+```
+
+- Only the plugin that granted a level to a user can change its expiry or revoke it; granting a live level another plugin gave is refused. Expired levels count as absent. Max 100 levels per user.
+- Calling `grant` again renews (sets a new expiry). Typical renewal: grant on `payment_succeeded`, revoke or let expire on `subscription_canceled`.
+- Stored in site settings (`member_levels:<userId>`, never public); forgotten when the user is deleted. Plugin deletion keeps levels it granted (they still expire).
+- Not yet: core content restricted by level (`visibility: members` still means any signed-in user); check `ctx.members.has` in your own pages and routes.
 
 ---
 

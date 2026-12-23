@@ -17,6 +17,7 @@ import { forgetPluginRoutes, notePluginRoutes } from './plugin-routes-registry.j
 import { PluginAssetsSchema, registerPluginAssets, releasePluginAssets } from './plugin-assets.js';
 import { PluginContentSchema } from './plugin-content.js';
 import { stopPluginSchedules } from './plugin-schedules.js';
+import { grantLevel, hasLevel, listLevels, revokeLevel } from './plugin-members.js';
 import { clearPluginNotice, clearPluginNotices, setPluginNotice } from './plugin-notices.js';
 import { sendMail } from '../email/mailer.js';
 import { getLocaleConfig } from '../content/i18n-service.js';
@@ -706,6 +707,17 @@ export async function activatePluginRuntime(
             // Also for plugins approved before secret keys were refused at grant time.
             if (isSecretSettingKey(key)) throw new Error(`Option '${key}' is a secret and cannot be read by plugins.`);
             return (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, key))))?.value ?? null;
+          }
+          if (method.startsWith('members.')) {
+            // Levels are shared between plugins; a plugin changes only the levels it granted.
+            if (method === 'members.has' || method === 'members.list') {
+              requirePerm('members:read');
+              return method === 'members.has' ? await hasLevel(args.userId, args.level) : await listLevels(args.userId);
+            }
+            requirePerm('members:grant');
+            if (method === 'members.grant') return await grantLevel(slug, args.userId, args.level, args.options);
+            if (method === 'members.revoke') return await revokeLevel(slug, args.userId, args.level);
+            throw new Error(`Unknown method ${method}`);
           }
           if (method === 'storage.get' || method === 'storage.set') {
             requirePerm('storage');

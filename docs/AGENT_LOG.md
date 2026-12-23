@@ -2162,3 +2162,9 @@ Weak-spots quick win 11 (K2): `compareSemver` split `1.0.0-rc.1` on dots, so it 
 - Still open (needs the owner, task W2 in `docs/TASKS.md`): the 5 moderate advisories (`css-what` through the Astro toolchain).
 - Also fixed here: `tests/integration/sitemap.test.ts` (added by the image-sitemap PR #121) failed on **Postgres** because its `media_assets` rows left out `variants_json`, which is `NOT NULL` on Postgres but nullable on SQLite and MySQL. #121 only ran the SQLite suites (the database jobs run when database files change), so `main` had a red Postgres run waiting. The test now sets `variantsJson`. Finding for the gap review (TASKS R2): column nullability differs between the three schemas (`media_assets.variants_json`); check the others and, where it matters, align them with a new migration (old ones are immutable).
 
+## 2026-12-23 — Plugin membership levels (branch `feat/plugin-members`, TASKS R2 item 7, slice 1)
+- New permissions `members:read` (`ctx.members.has/list`) and `members:grant` (`ctx.members.grant/revoke`). A level is a short shared name a plugin gives a user, optionally until `expiresAt`; only the granting plugin can renew or revoke it; expired levels count as absent; max 100 per user. Stored in site settings `member_levels:<userId>` (not public), removed when the user is deleted. Docs: `extension-api.md` §1.19 and the plugin API reference.
+- Test: `tests/integration/plugin-members.test.ts` (two plugins: grant/check across plugins, permission refusal, bad input, expiry, revoke only own).
+- Not yet (slice 2): core content restricted by level (today `visibility: members` = any signed-in user), theme viewer levels, admin view of a user's levels.
+- `tests/integration/plugin-types.test.ts` fails on `main` on the 1 GB server too (child `tsc`), not caused by this change.
+
