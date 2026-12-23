@@ -29,7 +29,9 @@ describe('registration does not reveal which emails or usernames exist', () => {
     const res = await send('POST', '/api/v1/auth/register', { username, email, displayName: username, password }, false);
     return { status: res.status, body: ((await res.json()) as { data: unknown }).data };
   };
-  const tokenFor = (email: string) => {
+  /** The mail goes out after the answer (waiting for it would show which addresses are new). */
+  const tokenFor = async (email: string, count = 1) => {
+    for (let i = 0; i < 100 && outbox.filter((m) => m.to === email).length < count; i++) await new Promise((r) => setTimeout(r, 20));
     const mails = outbox.filter((m) => m.to === email);
     return mails[mails.length - 1]?.text.match(/token=([a-zA-Z0-9_-]+)/)?.[1];
   };
@@ -83,23 +85,24 @@ describe('registration does not reveal which emails or usernames exist', () => {
   it('answers 201 the same way for new, taken, and verified accounts', async () => {
     const fresh = await register('bob', 'bob@example.com');
     expect(fresh.status).toBe(201);
-    expect(tokenFor('bob@example.com')).toBeTruthy();
+    expect(await tokenFor('bob@example.com')).toBeTruthy();
     const mailCount = outbox.length;
 
     expect(await register('bobby', 'bob@example.com')).toEqual(fresh); // pending email, < 24h
     expect(await register('bob', 'other@example.com')).toEqual(fresh); // taken username
     expect(await register('newadmin', 'admin@example.com')).toEqual(fresh); // verified account
+    await new Promise((r) => setTimeout(r, 200));
     expect(outbox.length).toBe(mailCount);
   });
 
   it('replaces a never-verified account older than 24h with a fresh sign-up', async () => {
     await register('carol', 'carol@example.com', 'SquatterPass123!');
-    const staleToken = tokenFor('carol@example.com');
+    const staleToken = await tokenFor('carol@example.com');
     const dayAgo = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
     await rawQuery('UPDATE users SET created_at = ? WHERE email = ?', [dayAgo, 'carol@example.com']);
 
     expect((await register('carol2', 'carol@example.com', 'RealOwnerPass123!')).status).toBe(201);
-    const freshToken = tokenFor('carol@example.com');
+    const freshToken = await tokenFor('carol@example.com', 2);
     expect(freshToken).toBeTruthy();
     expect(freshToken).not.toBe(staleToken);
     expect((await send('POST', '/api/v1/auth/verify-email', { token: staleToken }, false)).status).not.toBe(200);

@@ -172,12 +172,9 @@ export async function recordFailedTotpCode(userId: string, nowMs: number = Date.
   }
 }
 
-/** True while the account is paused. Looking does not change anything (the value is put back as it was). */
+/** True while the account is paused. Only reads, so parallel guesses all see the lock. */
 export async function isTotpLocked(userId: string, nowMs: number = Date.now()): Promise<boolean> {
-  const until = await getSharedState().take('totp-lock', userId, nowMs);
-  if (until === null) return false;
-  await getSharedState().put('totp-lock', userId, until, Math.max(1, Number(until) - nowMs), nowMs);
-  return true;
+  return (await getSharedState().peek('totp-lock', userId, nowMs)) !== null;
 }
 
 export async function clearTotpFailures(userId: string): Promise<void> {

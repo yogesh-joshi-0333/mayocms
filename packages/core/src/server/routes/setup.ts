@@ -144,7 +144,8 @@ export function setupRouter(): Router {
 
     res.json({
       success: true,
-      data: { ...report, telemetryAvailable: !telemetryForcedOff() },
+      // Once installed there is nothing left to check, and the server's details are nobody's business.
+      data: report.isInstalled ? { isInstalled: true, telemetryAvailable: !telemetryForcedOff() } : { ...report, telemetryAvailable: !telemetryForcedOff() },
       meta: {
         timestamp: new Date().toISOString(),
         version: '1.0.0',

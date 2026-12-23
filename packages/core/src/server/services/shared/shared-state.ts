@@ -23,6 +23,8 @@ export interface SharedState {
   hit(space: string, key: string, windowMs: number, now?: number): Promise<{ count: number; resetAt: number }>;
   /** Stores a value until it expires (overwrites an existing one). */
   put(space: string, key: string, value: string, ttlMs: number, now?: number): Promise<void>;
+  /** Reads a value without changing it; null when missing or expired. */
+  peek(space: string, key: string, now?: number): Promise<string | null>;
   /** Removes and returns the value atomically: of two concurrent callers only one gets it. */
   take(space: string, key: string, now?: number): Promise<string | null>;
   /** True when `holder` now holds the lease (newly acquired, renewed, or taken over after expiry). */
@@ -91,6 +93,11 @@ export class MemorySharedState implements SharedState {
       if (map.size >= MAX_ENTRIES_PER_SPACE) throw new SharedStateFullError(space);
     }
     map.set(key, { value, count: 0, expiresAt: now + ttlMs });
+  }
+
+  async peek(space: string, key: string, now: number = Date.now()) {
+    const entry = this.space(space).get(key);
+    return entry && entry.expiresAt > now ? entry.value : null;
   }
 
   async take(space: string, key: string, now: number = Date.now()) {
@@ -182,6 +189,12 @@ export class DbSharedState implements SharedState {
         .values({ key: `${space}:${key}`, value, expiresAt: now + ttlMs })
         .onConflictDoUpdate({ target: t.key, set: { value, count: 0, expiresAt: now + ttlMs } })
     );
+  }
+
+  async peek(space: string, key: string, now: number = Date.now()) {
+    const t = this.table;
+    const row = await execGet(this.db.select({ value: t.value, expiresAt: t.expiresAt }).from(t).where(eq(t.key, `${space}:${key}`)));
+    return row && Number(row.expiresAt) > now ? row.value : null;
   }
 
   async take(space: string, key: string, now: number = Date.now()) {

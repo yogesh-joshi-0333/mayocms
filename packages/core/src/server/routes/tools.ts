@@ -68,7 +68,7 @@ function getDbPath(): string {
 /** Site settings that must never leave the site in an export. */
 export { isSecretSettingKey };
 
-const backupOwnerOnly = requireSuperAdmin('Only a super-admin can download or restore backups.');
+const backupOwnerOnly = requireSuperAdmin('Only a super-admin can download, restore or delete backups.');
 
 export function toolsRouter(): Router {
   const router = Router();
@@ -318,7 +318,7 @@ export function toolsRouter(): Router {
         const conn = getDatabase(getDbPath());
         const rawMax = (req.body as { maxRetained?: unknown } | undefined)?.maxRetained;
         const maxRetained =
-          typeof rawMax === 'number' && Number.isInteger(rawMax) && rawMax > 0 ? rawMax : 10;
+          typeof rawMax === 'number' && Number.isInteger(rawMax) ? Math.max(rawMax, 10) : 10; // a lower number would delete older backups
         const backup = await createSiteBackup(conn, {
           backupsDir: getBackupsDir(getBaseDir()),
           maxRetained,
@@ -417,6 +417,7 @@ export function toolsRouter(): Router {
   router.delete(
     '/backups/:fileName',
     requirePermission('settings:manage'),
+    backupOwnerOnly,
     (req: Request, res: Response, next: NextFunction) => {
       try {
         const fileName = String(req.params.fileName ?? '');

@@ -819,12 +819,13 @@ export function authRouter(): Router {
       const siteTitle = (
         await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'site_title')))
       )?.value;
-      // Issues a fresh token and voids any earlier one for this account.
-      await sendEmailVerification(
+      // Issues a fresh token and voids any earlier one for this account. Not awaited: waiting for the mail server only
+      // for new accounts would show which addresses are already registered.
+      void sendEmailVerification(
         db,
         { id, email: normalizedEmail, displayName: parsed.data.displayName },
         { siteUrl: getEnvConfig().SITE_URL, siteName: siteTitle }
-      );
+      ).catch((err: unknown) => authLogger.error({ err }, 'Sending a verification email failed'));
       accepted();
     }
   );

@@ -11,6 +11,7 @@
  * Related: TASK-101, FR-INST-001, FR-THEME-001
  */
 
+import { createRateLimiter } from './middleware/rate-limit.js';
 import { robotsTxt } from '../shared/seo.js';
 import { isIndexingAllowed } from './services/content/search-visibility.js';
 import { fireHook } from './services/plugins/core-hooks.js';
@@ -61,8 +62,11 @@ export interface AppConfig {
   logger: Logger;
 }
 
-/** Query params the public pages actually read; anything else bypasses the page cache. */
-const CACHEABLE_QUERY_PARAMS = new Set(['q', 'page']);
+/**
+ * Query params that may make a separate cached page; anything else bypasses the page cache. Not `q`: every search
+ * word would become an entry, and a few hundred made-up words would push out all real pages.
+ */
+const CACHEABLE_QUERY_PARAMS = new Set(['page']);
 
 export function buildPublicCacheKey(path: string, query: Record<string, unknown>): string | null {
   const keys = Object.keys(query);
@@ -154,7 +158,8 @@ export async function createApp(config: AppConfig): Promise<Express> {
     const cookies = req.cookies as Record<string, string | undefined> | undefined;
     // Sign-in, registration and password-reset endpoints are checked without a session too: otherwise another site
     // could submit a form that signs the visitor in to an account of its own choosing ("login CSRF").
-    const accountEndpoint = /^\/api\/v1\/auth\//.test(req.originalUrl.split('?')[0] ?? '');
+    // Case-insensitive, because Express matches routes that way.
+    const accountEndpoint = /^\/api\/v1\/auth\//i.test(req.originalUrl.split('?')[0] ?? '');
     if ((!cookies?.[getSessionCookieName()] && !accountEndpoint) || req.headers.authorization?.startsWith('Basic ')) {
       next();
       return;
@@ -346,6 +351,9 @@ export async function createApp(config: AppConfig): Promise<Express> {
       next(err);
     }
   });
+
+  // The search page runs the same query as the search API, so it shares the API's limit (also under a language prefix).
+  app.get(/^(?:\/[a-z]{2,3}(?:-[a-z0-9]{2,8})?)?\/search\/?$/i, createRateLimiter({ name: 'search', max: env.SEARCH_RATE_LIMIT_MAX, windowMs: 60_000 }));
 
   // Indexing switched off in Settings: public pages say so too (robots.txt alone is only a request).
   app.use((req: Request, res: Response, next: NextFunction) => {
