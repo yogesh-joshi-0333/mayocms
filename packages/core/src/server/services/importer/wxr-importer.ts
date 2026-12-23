@@ -7,7 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { schemaFor, type MayoDB } from '../../db/client.js';
-import { execGet, execRun } from '../../db/async-adapter.js';
+import { execGet, execRun, execTransaction } from '../../db/async-adapter.js';
 import type { posts as postsTable, terms as termsTable } from '../../db/schema.js';
 import { publicRouteCache } from '../cache/route-cache.js';
 import { createRedirect } from '../content/redirect-service.js';
@@ -315,41 +315,59 @@ export async function importJsonExport(
     errors: [],
   };
 
-  if (Array.isArray(payload.postTypes)) {
-    for (const cpt of payload.postTypes) {
-      await execRun(db.insert(customPostTypes).values(cpt).onConflictDoNothing());
+  // All or nothing: an item that cannot be written leaves the site as it was (scan A9).
+  await execTransaction(db, async (tx) => {
+    if (Array.isArray(payload.postTypes)) {
+      for (const cpt of payload.postTypes) {
+        await execRun(tx.insert(customPostTypes).values(cpt).onConflictDoNothing());
+      }
     }
-  }
 
-  if (Array.isArray(payload.terms)) {
-    for (const t of payload.terms) {
-      const exists = await execGet(db
-        .select({ id: terms.id })
-        .from(terms)
-        .where(and(eq(terms.taxonomySlug, t.taxonomySlug), eq(terms.slug, t.slug))));
-      if (!exists) {
-        await execRun(db.insert(terms).values({ ...t, id: randomUUID() }));
+    // Ids and internal numbers (wpId) belong to the site that made the export: new rows get their
+    // own, and parent links are moved to the new ids (or to the row this site already has).
+    if (Array.isArray(payload.terms)) {
+      const termIds = new Map<string, string>();
+      const toInsert: Array<typeof termsTable.$inferInsert> = [];
+      for (const t of payload.terms) {
+        const exists = await execGet(tx
+          .select({ id: terms.id })
+          .from(terms)
+          .where(and(eq(terms.taxonomySlug, t.taxonomySlug), eq(terms.slug, t.slug))));
+        const newId = exists?.id ?? randomUUID();
+        if (t.id) termIds.set(t.id, newId);
+        if (!exists) toInsert.push({ ...t, id: newId });
+      }
+      for (const { wpId: _wpId, ...t } of toInsert) {
+        await execRun(tx.insert(terms).values({ ...t, parentId: t.parentId ? termIds.get(t.parentId) ?? null : null }));
         report.importedTerms += 1;
       }
     }
-  }
 
-  if (Array.isArray(payload.posts)) {
-    for (const p of payload.posts) {
-      const exists = await execGet(db
-        .select({ id: posts.id })
-        .from(posts)
-        .where(and(eq(posts.postTypeSlug, p.postTypeSlug), eq(posts.slug, p.slug))));
-      if (exists) {
-        report.skipped += 1;
-        continue;
+    if (Array.isArray(payload.posts)) {
+      const postIds = new Map<string, string>();
+      const toInsert: Array<typeof postsTable.$inferInsert> = [];
+      for (const p of payload.posts) {
+        const exists = await execGet(tx
+          .select({ id: posts.id })
+          .from(posts)
+          .where(and(eq(posts.postTypeSlug, p.postTypeSlug), eq(posts.slug, p.slug))));
+        const newId = exists?.id ?? randomUUID();
+        if (p.id) postIds.set(p.id, newId);
+        if (exists) report.skipped += 1;
+        else toInsert.push({ ...p, id: newId });
       }
-      await execRun(db.insert(posts)
-        .values({ ...p, id: randomUUID(), authorId: actorUserId, featuredImageId: null }));
-      if (p.postTypeSlug === 'page') report.importedPages += 1;
-      else report.importedPosts += 1;
+      for (const { wpId: _wpId, ...p } of toInsert) {
+        await execRun(tx.insert(posts).values({
+          ...p,
+          parentId: p.parentId ? postIds.get(p.parentId) ?? null : null,
+          authorId: actorUserId,
+          featuredImageId: null,
+        }));
+        if (p.postTypeSlug === 'page') report.importedPages += 1;
+        else report.importedPosts += 1;
+      }
     }
-  }
+  });
 
   publicRouteCache.invalidateAll();
   return report;
