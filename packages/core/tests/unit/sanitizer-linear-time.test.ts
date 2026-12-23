@@ -27,6 +27,8 @@ const PAYLOADS: Record<string, string> = {
   'unclosed table rows': fill('<tr><td>'),
   'unclosed block comments': fill('<!-- wp:paragraph '),
   'unclosed block attributes': fill('<!-- wp:paragraph {'),
+  'unclosed nested blocks': fill('<!-- wp:group --><ul><li>a'),
+  'closers without openers': fill('<!-- /wp:group --></li></ul>'),
   'unclosed css comments': fill('/*'),
   'unclosed css urls': '.a{background:' + fill('url(') + '}',
   'keyframes without braces': '@keyframes k{' + fill('0% '),
