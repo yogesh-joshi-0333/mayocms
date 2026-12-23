@@ -96,6 +96,7 @@ module.exports = {
 | `site.page(path, fn)` | — | `site:pages` (§1.14) |
 | `schedules.every(name, every, fn)` | — | `schedules` (§1.15) |
 | `mail.send({ to, subject, text?, html? })` | Promise | `mail:send` (§1.15) |
+| `files.put(name, base64)`, `files.delete(name)`, `files.list()`, `files.signedUrl(name, { ttlSeconds, filename })` | Promise | `files:private` (§1.19) |
 | `admin.notice(id, { text, tone, capability })`, `admin.clearNotice(id)` | Promise | `admin:notices` (§1.15) |
 | `cli.command(name, fn)` | — | `cli:commands` (§1.15) |
 | `i18n.t(key, vars)`, `i18n.locale` | string | — (§1.15) |
@@ -456,6 +457,20 @@ ctx.payments.gateway({ id: 'mypay', name: 'My Pay', currencies: ['usd', 'eur'] }
 ```
 
 Ids are lowercase letters, digits, `-`, `_` (up to 40); the name is 1-60 characters; currencies are 1-50 lower-case ISO 4217 codes. A missing permission, bad info or a second gateway with the same id stops the plugin from activating. Handlers run in the plugin's process with the usual timeout and failure counter, and the gateway disappears when the plugin is deactivated. **Checkout through a gateway** (R2 step 2): a plugin with `payments:checkout` passes `gateway: "<plugin-slug>/<id>"` to `ctx.payments.checkout(...)`. The host validates the order as usual (site currency list, totals, rate limits), checks the currency is in the gateway's list, stores the order (`provider: 'gateway'`, `gateway: key`, `pending`) and calls the gateway's `checkout` with `{ orderId, kind, currency, items, amountTotal, successUrl, cancelUrl, customerEmail? }`. The handler must return `{ url, sessionId, livemode? }`: `url` must be `https:`, `sessionId` 1-80 printable characters (stored as `"<key>#<sessionId>"`). Anything else, or a thrown error, fails the order with `PROVIDER_ERROR` (502). Other errors: `UNKNOWN_GATEWAY`, `CURRENCY_NOT_ALLOWED`, `SUBSCRIPTIONS_NOT_SUPPORTED` (one-time payments only for now). Nothing is marked paid until the gateway webhook (next step) confirms it. **Gateway webhooks** (R2 step 3): point your provider at `POST /api/v1/payments/gateways/<plugin-slug>/<id>/webhook` (public, no session or CSRF, raw body up to 256 KB of any content type, rate-limited). The host calls the gateway's `webhook` handler with `{ rawBody, headers }`: `rawBody` is the body as a UTF-8 string, `headers` only `content-type`, `user-agent` and signature-style headers (`x-*`, `webhook-*`, `*signature*`, `stripe-*`, `paypal-*`; never cookies, `x-forwarded-*` or `x-mayo-*`). The handler checks the provider's signature with its own secret and **throws** when it is wrong (answer 400 `INVALID_SIGNATURE`); otherwise it returns `{ events: [{ id, type: 'paid' | 'failed' | 'expired', sessionId, amount?, currency? }] }` (up to 20). Each event id is applied once; only orders made through that same gateway with that `sessionId` change; `paid` fulfils the order (and fires `payment_succeeded` for the plugin that made it) only when `amount` equals the order total, otherwise the order is `flagged`. The answer is `{ processed, duplicate, ignored }`; a gateway without a `webhook` handler answers 404. **Gateway refunds** (R2 step 4): refunding a gateway order (admin Payments screen, REST `POST /orders/:id/refund` or `ctx.payments.refund`) goes through the same checks and per-charge lock as Stripe, then calls the gateway's `refund` handler with `{ sessionId, amount, currency, orderId, idempotencyKey }` (`amount` in the smallest unit, already checked against what is left; the same retry gets the same `idempotencyKey`, pass it to your provider so a lost answer never refunds twice). Return `{ id }` (the provider's refund id, 1-80 printable characters); a thrown error or other answer is `PROVIDER_ERROR` (502) and nothing is recorded. A gateway without a `refund` handler answers `NOT_SUPPORTED` (refund in the provider's dashboard), an inactive one `UNKNOWN_GATEWAY`.
+
+### 1.19 Protected downloads (`files:private`)
+
+For digital products and course files. `ctx.files` keeps a plugin's files in `<site>/data/private-files/<slug>/`, outside `/uploads`, so they are never served directly.
+
+```js
+await ctx.files.put('ebook.pdf', base64);                    // max 10 MB, flat names: letters, digits, . - _
+// In your own route, after checking the purchase / licence / membership:
+const { url, expiresAt } = await ctx.files.signedUrl('ebook.pdf', { ttlSeconds: 600, filename: 'My-Book.pdf' });
+```
+
+- `url` is `/api/v1/downloads/<token>`: HMAC-signed (key `download_secret`, generated per site), valid for `ttlSeconds` (1–86 400, default 900). Anyone holding the link can download until it expires, so sign links per request and keep them short.
+- The download is always `application/octet-stream` with `Content-Disposition: attachment`, `nosniff` and `no-store`. Wrong, altered or expired tokens, missing files and plugins that are no longer active (or lost `files:private`) all get the same 404.
+- `files.list()` returns `[{ name, size }]`; `files.delete(name)` returns whether a file was removed.
 
 ---
 

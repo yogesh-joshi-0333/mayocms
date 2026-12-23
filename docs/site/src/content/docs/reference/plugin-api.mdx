@@ -60,6 +60,7 @@ Declare every permission in `plugin.json`. An admin must approve them. Anything 
 | `cli:commands` | Commands for `mayo plugin:run` |
 | `payments:checkout` | Start Stripe Checkout and read the plugin's own orders |
 | `payments:refund` | Refund the plugin's own orders and cancel its subscriptions |
+| `files:private` | Keep private files outside `/uploads` and hand out signed, short-lived download links |
 
 Admin menus, `capabilities` and `roles` need no permission of their own. The approval screen lists them anyway.
 
@@ -126,6 +127,8 @@ Admin menus, `capabilities` and `roles` need no permission of their own. The app
 | `payments.getOrder(id)` returns your own order, or `null` | `payments:checkout` |
 | `payments.refund(id, amount)` | `payments:refund` |
 | `payments.cancelSubscription(id)` | `payments:refund` |
+| `files.put(name, base64)`, `files.delete(name)`, `files.list()` (max 10 MB per file, flat names) | `files:private` |
+| `files.signedUrl(name, { ttlSeconds?, filename? })` returns `{ url, expiresAt }` (`/api/v1/downloads/<token>`, 1-86400 s, default 900) | `files:private` |
 
 Card details are typed on Stripe's page and never reach the plugin. Grant access only from the `payment_succeeded` hook, never from the success page. The site needs Stripe keys and a webhook; see the [payments guide](/docs/guides/payments/).
 
