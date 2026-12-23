@@ -2375,3 +2375,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - `SettingsView` got an optional `initialTab` prop (used by the test).
 - Test: `tests/unit/admin-settings-permalinks.test.tsx` (2, both fail without the change). `admin-input-labels-a11y` passes; admin tsc and eslint clean.
 - B8 is done. Possible later feature: a real permalink structure (shared `postUrl()` helper first, then routing + 301 from the old form). **Next: B9** (S3 storage links and cropping).
+
+## 2026-12-23 — Uploads are written to and served from the same folder (branch `fix/uploads-dir`, scan B10)
+- With `MAYO_SITE_DIR` and `UPLOADS_DIR` both set, the media and WP-API upload routes and the setup logo wrote to `<site>/uploads` while `/uploads` was served from `UPLOADS_DIR`, so every new file was a broken link. New `getUploadsDir(siteDir?)` in `config/paths.ts` (read live: `UPLOADS_DIR`, relative to the site folder, else `<site>/uploads`) is now the one rule for `routes/media.ts`, `routes/wp-v2.ts`, `routes/setup.ts` (logo), the `/uploads` static route in `app.ts`, the image-sizes job (`builtin-jobs.ts`) and the setup health check.
+- Test: `tests/integration/uploads-dir.test.ts` (upload with both set: file lands in `UPLOADS_DIR`, not `<site>/uploads`, and `GET /uploads/...` is 200; fails without the change). `media-editing`, `media-original-metadata`, `media-revisions`, `site-config`, `site-dir-rule`, `startup-and-health` pass; `site-dir` (2) and `branding-and-setup` (1 public-HTML case) fail the same on `main` on this server (no `dist` build). Eslint clean (2 old warnings); tsc -> CI.
+- Also merged #185 (B9). **Next: B11** (active Astro theme not rebuilt on update).
