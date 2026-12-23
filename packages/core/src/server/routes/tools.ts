@@ -208,12 +208,12 @@ export function toolsRouter(): Router {
           ? 'json'
           : 'wxr';
 
-      const { db } = getDatabase(getDbPath());
+      const { db, sqlite } = getDatabase(getDbPath());
       const actorId = req.userSession!.user.id;
       const report =
         format === 'json'
-          ? await importJsonExport(db, rawContent, actorId)
-          : await importWxrXml(db, rawContent, actorId, { preview: req.body?.preview === 'true', redirects: req.body?.redirects !== 'false' });
+          ? await importJsonExport(db, rawContent, actorId, { sqlite })
+          : await importWxrXml(db, rawContent, actorId, { preview: req.body?.preview === 'true', redirects: req.body?.redirects !== 'false', sqlite });
 
       res.status(200).json({
         success: true,
