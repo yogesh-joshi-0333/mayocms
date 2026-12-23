@@ -7,8 +7,8 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { dirname, join, resolve, sep } from 'node:path';
 import Database from 'better-sqlite3';
 import { closeDatabase, getDatabase, requireSqlite } from '../../db/client.js';
 import { latestMigrationTime, runMigrations } from '../../db/migrate.js';
@@ -136,13 +136,35 @@ export function listDatabaseBackups(backupsDir: string = getBackupsDir()): Backu
   return items;
 }
 
+/**
+ * Backups that a saved update snapshot (data/updates/<id>/meta.json, next to data/backups) would restore on rollback.
+ * Pruning keeps them, so "roll back with the database" keeps working after many scheduled backups (scan A8).
+ */
+function backupsNeededByUpdateSnapshots(backupsDir: string): Set<string> {
+  const needed = new Set<string>();
+  const updatesDir = join(dirname(resolve(backupsDir)), 'updates');
+  if (!existsSync(updatesDir)) return needed;
+  for (const entry of readdirSync(updatesDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    try {
+      const meta = JSON.parse(readFileSync(join(updatesDir, entry.name, 'meta.json'), 'utf8')) as { databaseBackup?: unknown };
+      if (typeof meta.databaseBackup === 'string') needed.add(meta.databaseBackup);
+    } catch {
+      // an incomplete snapshot has no meta.json and is never offered for rollback
+    }
+  }
+  return needed;
+}
+
 export function pruneOldBackups(backupsDir: string, maxRetained: number): number {
   if (maxRetained <= 0) return 0;
   const items = listDatabaseBackups(backupsDir);
   if (items.length <= maxRetained) return 0;
 
+  const keep = backupsNeededByUpdateSnapshots(backupsDir);
   let deleted = 0;
   for (const old of items.slice(maxRetained)) {
+    if (keep.has(old.fileName)) continue;
     try {
       rmSync(resolveBackupFilePath(old.fileName, backupsDir), { force: true });
       deleted += 1;
