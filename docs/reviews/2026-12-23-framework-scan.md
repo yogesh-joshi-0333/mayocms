@@ -15,7 +15,7 @@ Security findings are kept in the owner's private notes until they are fixed, so
 
 ## Part 1. Bugs
 
-**Status 2026-12-23:** the security items and A1 to A6, A13 and B3 to B7 are done (PR `fix/access-checks`), A7 in PR `fix/restore-migrate`, A8 in PR `fix/updater-backup-check`, A9 in PR `fix/json-import-remap`, A10 in PR `fix/gutenberg-gaps-nesting`. Next: A11. Rows without "Done" are open.
+**Status 2026-12-23:** the security items and A1 to A6, A13 and B3 to B7 are done (PR `fix/access-checks`), A7 in PR `fix/restore-migrate`, A8 in PR `fix/updater-backup-check`, A9 in PR `fix/json-import-remap`, A10 in PR `fix/gutenberg-gaps-nesting`, A11 in PR `fix/tiptap-html-blocks`. Next: A12. Rows without "Done" are open.
 
 Paths are under `packages/core/src/`.
 
@@ -33,7 +33,7 @@ Paths are under `packages/core/src/`.
 | A8 | **Done (PR `fix/updater-backup-check`).** Rolling back an update puts the old files back before checking that the database backup still exists (only 10 are kept). | `server/services/system/updater/updater.ts` | Keep backups that snapshots need; check first | Read |
 | A9 | **Done (PR `fix/json-import-remap`).** Importing a Mayo export into another site can stop half-way: old internal numbers collide, and there is no transaction. | `server/services/importer/wxr-importer.ts` | Drop `wpId`, remap parents, use one transaction | Read |
 | A10 | **Done (PR `fix/gutenberg-gaps-nesting`).** WordPress import drops text that is outside block comments. Nested lists are reported to be scrambled. | `server/services/importer/gutenberg-parser.ts` | Convert the gaps too; match nested blocks by depth | Read |
-| A11 | Images, galleries, buttons and columns vanish in HTML themes, the WP API and the WordPress export. | `server/services/content/tiptap-html.ts` | Render every block type | Read |
+| A11 | **Done (PR `fix/tiptap-html-blocks`).** Images, galleries, buttons and columns vanish in HTML themes, the WP API and the WordPress export. | `server/services/content/tiptap-html.ts` | Render every block type | Read |
 | A12 | "Trash" from a WordPress app deletes the post for good. | `server/routes/wp-v2.ts` DELETE | Move to trash unless `force=true` | Reported |
 | A13 | **Done (PR `fix/access-checks`).** Editing a many-to-many field removes links that are not in the first 100 options. | `admin/views/ModelRecordsView.tsx` | Keep hidden links; add search or paging | Read |
 | A14 | Changing the admin colour after signing in can switch comment moderation back on (stale settings are sent as a whole). | `admin/AdminApp.tsx` | Reload settings after login; send only what changed | Read |
