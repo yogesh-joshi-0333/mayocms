@@ -760,8 +760,14 @@ export async function runCli(
     const entryFile = args.find((a, i) => !a.startsWith('--') && i !== keyIdx + 1);
     if (!entryFile || !keyFile) throw new Error('Usage: mayo marketplace:sign-entry <entry.json> --key <private-key-file>');
     const { signCatalogEntry } = await import('./services/marketplace/package-signing.js');
-    const entry = JSON.parse(readFileSync(resolve(entryFile), 'utf8')) as Record<string, unknown>;
-    return `metaSignature: ${signCatalogEntry(entry, readFileSync(resolve(keyFile), 'utf8'))}`;
+    const { MarketplaceItemSchema } = await import('./services/marketplace/marketplace-service.js');
+    // Sites check the entry after the catalogue schema fills in its defaults (author, price, tags ...) and drops
+    // unknown fields, so sign exactly that form; a short entry.json then verifies too.
+    const parsed = MarketplaceItemSchema.safeParse(JSON.parse(readFileSync(resolve(entryFile), 'utf8')));
+    if (!parsed.success) {
+      throw new Error(`Invalid catalogue entry: ${parsed.error.issues.map((i) => `${i.path.join('.') || 'entry'}: ${i.message}`).join('; ')}`);
+    }
+    return `metaSignature: ${signCatalogEntry(parsed.data as Record<string, unknown>, readFileSync(resolve(keyFile), 'utf8'))}`;
   }
 
   if (command === 'backup:create' || command === 'backup') {
