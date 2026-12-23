@@ -22,6 +22,7 @@ import { noCodeRoutesRouter } from './no-code-routes.js';
 import { redirectsRouter } from './redirects.js';
 import { dynamicPluginApiDispatcher, pluginsRouter } from './plugins.js';
 import { schemaRouter } from './schema.js';
+import { optionalAuth } from '../middleware/auth.js';
 import { searchRouter } from './search.js';
 import { settingsRouter } from './settings.js';
 import { setupRouter } from './setup.js';
@@ -38,14 +39,19 @@ import { createFormsRouter } from '../../plugins/form-builder/index.js';
 export function apiRouter(): Router {
   const router = Router();
 
-  // Health check: version, database and background-job status. 503 when the database fails.
-  router.get('/health', async (_req: Request, res: Response) => {
+  // Health check for load balancers and the updater: 200 or 503. Versions, uptime and job counts help an attacker pick
+  // a target, so only people who manage the site get the full report.
+  router.get('/health', async (req: Request, res: Response) => {
     const { db } = getDatabase();
     const report = await getHealthReport(db);
-    res.status(report.status === 'healthy' ? 200 : 503).json({
-      success: report.status === 'healthy',
-      data: report,
-      meta: { timestamp: new Date().toISOString(), version: report.version },
+    const healthy = report.status === 'healthy';
+    if (healthy) await new Promise<void>((done, fail) => optionalAuth()(req, res, (err?: unknown) => (err ? fail(err as Error) : done())));
+    const user = req.userSession?.user;
+    const mayManage = !!user && (user.roleId === 'super-admin' || user.permissions.includes('settings:manage'));
+    res.status(healthy ? 200 : 503).json({
+      success: healthy,
+      data: mayManage ? report : { status: report.status },
+      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
     });
   });
 

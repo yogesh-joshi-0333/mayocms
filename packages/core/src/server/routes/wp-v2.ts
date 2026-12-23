@@ -32,7 +32,10 @@ import { fromEditableHtml, toEditableHtml } from '../services/content/wp-content
 import { MediaError, processAndStoreMedia } from '../services/media/media-service.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
 import { getSiteDir } from '../config/paths.js';
+import { confirmCurrentPassword, signedInOnly } from '../middleware/credential-guards.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
+import { AuthError } from '../services/auth/auth-service.js';
+import { notifyCredentialChange } from '../services/auth/credential-notice.js';
 import { canAccessModel, getModel, getRecord, listRecords, publishedOnlyFor, WP_RESERVED_SLUGS, type ModelDefinition, type ModelRecord } from '../services/schema/model-service.js';
 import { SchemaError } from '../services/schema/schema-service.js';
 
@@ -396,7 +399,16 @@ export function wpJsonRouter(): Router {
     );
   });
 
-  v2.post('/users/me/application-passwords', requireAuth(), async (req: Request, res: Response) => {
+  // Same rules as /api/v1/auth/app-passwords: a signed-in browser, the current password, and a notice to the owner.
+  const credentialLimiter = createRateLimiter({ name: 'wp-app-passwords', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 });
+  v2.post('/users/me/application-passwords', requireAuth(), signedInOnly, credentialLimiter, async (req: Request, res: Response) => {
+    try {
+      await confirmCurrentPassword(req);
+    } catch (err) {
+      if (!(err instanceof AuthError)) throw err;
+      wpError(res, err.httpStatus, 'rest_cannot_create_application_passwords', err.message);
+      return;
+    }
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
     if (!name) {
       wpError(res, 400, 'rest_missing_callback_param', 'Missing parameter(s): name');
@@ -404,6 +416,7 @@ export function wpJsonRouter(): Router {
     }
     const { db } = getDatabase(getDbPath());
     const created = await createApplicationPassword(db, req.userSession!.user.id, name);
+    notifyCredentialChange(req.userSession!.user, 'app-password', name);
     res.status(201).json({
       uuid: created.id,
       name: created.name,
@@ -412,7 +425,7 @@ export function wpJsonRouter(): Router {
     });
   });
 
-  v2.delete('/users/me/application-passwords/:uuid', requireAuth(), async (req: Request, res: Response) => {
+  v2.delete('/users/me/application-passwords/:uuid', requireAuth(), signedInOnly, async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     await revokeApplicationPassword(db, req.userSession!.user.id, String(req.params.uuid));
     res.status(200).json({ deleted: true });
@@ -639,7 +652,8 @@ export function wpJsonRouter(): Router {
       const context = req.query.context === 'edit' ? 'edit' : 'view';
       const embed = req.query._embed !== undefined;
 
-      // Authors/contributors may list non-public posts, but only their own (same rule as MCP).
+      // Authors/contributors may list non-public posts, and the raw text of any post, but only their own: edit
+      // context has no members-only lock (the single-post route has the same rule).
       let ownerOnly: string | null = null;
       if (requestedStatus !== 'published' || context === 'edit') {
         const user = req.userSession?.user;
@@ -648,7 +662,7 @@ export function wpJsonRouter(): Router {
           wpError(res, 401, 'rest_forbidden', 'Authentication required for non-public queries.');
           return;
         }
-        if (!canManageAll && requestedStatus !== 'published') ownerOnly = user.id;
+        if (!canManageAll) ownerOnly = user.id;
       }
 
       const condition = and(
@@ -940,6 +954,11 @@ export function wpJsonRouter(): Router {
         return;
       }
 
+      if (status === 'scheduled' && !(wpDate(body.date))) {
+        wpError(res, 400, 'rest_invalid_param', 'A scheduled post needs a date.');
+        return;
+      }
+
       const { db, sqlite } = getDatabase(getDbPath());
       const contentBlocks = blocksFrom(res, wpText(body.content) ?? '', '[]');
       if (contentBlocks === null) return;
@@ -999,6 +1018,11 @@ export function wpJsonRouter(): Router {
       const nextStatus = body.status !== undefined ? toInternalStatus(body.status) : existing.status;
       if (!canSavePostStatus(user, existing.status, nextStatus)) {
         wpError(res, 403, 'rest_cannot_publish', 'Contributors cannot publish or change published content.');
+        return;
+      }
+
+      if (nextStatus === 'scheduled' && !(wpDate(body.date) ?? existing.publishedAt)) {
+        wpError(res, 400, 'rest_invalid_param', 'A scheduled post needs a date.');
         return;
       }
 

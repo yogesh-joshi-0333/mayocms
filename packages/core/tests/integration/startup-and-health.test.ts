@@ -118,7 +118,8 @@ describe('item 13: health and update check', () => {
   });
 
   it('reports version, database and job status', async () => {
-    const res = await fetch(`${baseUrl}/api/v1/health`);
+    const login = await fetch(`${baseUrl}/api/v1/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'admin', password: 'SuperSecret123!' }) });
+    const res = await fetch(`${baseUrl}/api/v1/health`, { headers: { Cookie: (login.headers.get('set-cookie') ?? '').split(';')[0]! } });
     expect(res.status).toBe(200);
     const body = (await res.json()) as { data: Record<string, unknown> };
     expect(body.data).toMatchObject({ status: 'healthy', version: getMayoVersion(), database: 'ok' });

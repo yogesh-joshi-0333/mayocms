@@ -198,7 +198,7 @@ describe('AI assistant (settings, server-side tool loop, CLI)', () => {
   });
 
   it('Anthropic format: a write becomes a proposal under the default policy, shown in the result', async () => {
-    await configure({ provider: 'anthropic', baseUrl: '' });
+    await configure({ provider: 'anthropic', baseUrl: '', apiKey: API_KEY }); // a new service needs its key entered again
     const before = (await postsNow()).length;
     const sent = fakeProvider([anthropicCall('create_post', { title: 'Assistant draft' }), anthropicText('I proposed the post.')]);
     const res = await chat('editor1', 'Write a draft called Assistant draft');

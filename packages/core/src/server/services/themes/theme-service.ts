@@ -128,7 +128,7 @@ function listBundledThemes(activeSlug: string, skip: Set<string>): InstalledThem
 }
 
 import { ThemeError } from './theme-error.js';
-import { isMemberViewer, pluginPageUser } from './route-resolver.js';
+import { isMemberViewer, lockPostsForViewer, pluginPageUser } from './route-resolver.js';
 import { resolvePluginPage } from '../plugins/plugin-pages.js';
 import { renderSlot } from '../plugins/site-slots.js';
 export { ThemeError };
@@ -225,6 +225,7 @@ export async function installThemeFromZip(
 
   let parsedManifest: ThemeManifest | null = null;
 
+  let security!: SecurityScanReport;
   const { targetDir } = extractPackageZip(zipBuffer, 'theme.json', (manifestRaw) => {
     let json: unknown;
     try {
@@ -261,39 +262,36 @@ export async function installThemeFromZip(
 
     parsedManifest = parsed.data;
     return join(root, parsed.data.slug);
-  });
-
-  const security = scanPackageSecurity(targetDir, 'theme');
-  if (security.status === 'blocked' && parsedManifest!.type !== 'astro-ssr') {
-    rmSync(targetDir, { recursive: true, force: true });
-    const reasons = security.findings
-      .filter((f) => f.severity === 'critical')
-      .map((f) => `${f.file}: ${f.message}`)
-      .join('; ');
-    throw new ThemeError(
-      'SECURITY_VIOLATION',
-      `Theme upload blocked by security scanner: ${reasons}`,
-      403
-    );
-  }
-
-  if ((parsedManifest!.type ?? 'template') === 'template' && !existsSync(join(targetDir, 'index.html'))) {
-    rmSync(targetDir, { recursive: true, force: true });
-    throw new ThemeError('INVALID_THEME_PACKAGE', 'An HTML template theme must contain index.html.', 400);
-  }
-
-  if (parsedManifest!.type === 'astro') {
-    const hasTemplateIndex = existsSync(join(targetDir, 'templates', 'index.astro'));
-    const hasPageIndex = existsSync(join(targetDir, 'pages', 'index.astro'));
-    if (!hasTemplateIndex && !hasPageIndex) {
-      rmSync(targetDir, { recursive: true, force: true });
+  }, (stagingDir) => {
+    security = scanPackageSecurity(stagingDir, 'theme');
+    if (security.status === 'blocked' && parsedManifest!.type !== 'astro-ssr') {
+      const reasons = security.findings
+        .filter((f) => f.severity === 'critical')
+        .map((f) => `${f.file}: ${f.message}`)
+        .join('; ');
       throw new ThemeError(
-        'INVALID_THEME_PACKAGE',
-        'Astro theme must contain templates/index.astro or pages/index.astro.',
-        400
+        'SECURITY_VIOLATION',
+        `Theme upload blocked by security scanner: ${reasons}`,
+        403
       );
     }
-  }
+
+    if ((parsedManifest!.type ?? 'template') === 'template' && !existsSync(join(stagingDir, 'index.html'))) {
+      throw new ThemeError('INVALID_THEME_PACKAGE', 'An HTML template theme must contain index.html.', 400);
+    }
+
+    if (parsedManifest!.type === 'astro') {
+      const hasTemplateIndex = existsSync(join(stagingDir, 'templates', 'index.astro'));
+      const hasPageIndex = existsSync(join(stagingDir, 'pages', 'index.astro'));
+      if (!hasTemplateIndex && !hasPageIndex) {
+        throw new ThemeError(
+          'INVALID_THEME_PACKAGE',
+          'Astro theme must contain templates/index.astro or pages/index.astro.',
+          400
+        );
+      }
+    }
+  });
 
   const activeSlug = await getActiveThemeSlug(db);
   const warnings = themeCompatibilityWarnings(targetDir, parsedManifest!.type ?? 'template');
@@ -791,9 +789,14 @@ export async function handleCustomThemeRequest(
     if (post.visibility === 'members') {
       // Members pages differ per viewer: keep them out of every cache.
       res.setHeader('Cache-Control', 'private, no-store');
-      if (!(await isMemberViewer({ cookie: req.headers.cookie }))) {
+      const viewer = { cookie: req.headers.cookie };
+      if (!(await isMemberViewer(viewer))) {
         const signIn = `/login?next=${encodeURIComponent(req.path)}`;
         return `<article>${title}<p>${escapeHtml(post.excerpt ?? '')}</p><p><a href="${escapeHtml(signIn)}">Sign in to read</a></p></article>`;
+      }
+      // Signed in, but the post is restricted to a member level this viewer does not hold.
+      if ((await lockPostsForViewer([post], viewer))[0]?.locked) {
+        return `<article>${title}<p>${escapeHtml(post.excerpt ?? '')}</p><p>Your membership does not include this content.</p></article>`;
       }
     }
     const after = await renderSlot('post:after-content', { path: req.path, post });

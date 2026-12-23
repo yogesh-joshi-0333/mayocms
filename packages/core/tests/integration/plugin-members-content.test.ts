@@ -118,6 +118,53 @@ describe('plugin members: content restricted by level', () => {
     expect((await getPost('post', 'gold-only', { cookie: cookies.admin }))?.locked).toBe(false);
   });
 
+  it('locks it on every other way to read a post too: AI tool, compatibility API, comments', async () => {
+    for (const role of ['author', 'contributor']) {
+      expect((await send('admin', 'POST', '/api/v1/users', { username: role, email: `${role}@p.test`, displayName: role, password: 'Password123!', roleId: role })).status).toBe(201);
+      await login(role, `${role}@p.test`, 'Password123!');
+      // Being allowed to write posts is not a membership.
+      expect(await restView(role)).toEqual({ single: 0, list: 0 });
+    }
+    for (const who of ['sub', 'author', 'contributor']) {
+      const tool = await send(who, 'POST', '/api/v1/ai/tools/get_post', { idOrSlug: 'gold-only' });
+      expect(await tool.text()).not.toContain('Secret');
+      const wp = await send(who, 'GET', '/wp-json/wp/v2/posts?context=edit&per_page=100');
+      expect(await wp.text()).not.toContain('Secret');
+      const comment = await send(who, 'POST', '/api/v1/comments', { postId, authorName: who, authorEmail: `${who}@p.test`, content: 'Hello there' });
+      expect(comment.status).toBe(404);
+    }
+    expect(await (await send('admin', 'POST', '/api/v1/ai/tools/get_post', { idOrSlug: 'gold-only' })).text()).toContain('Secret');
+    expect(await (await send('admin', 'GET', '/wp-json/wp/v2/posts?context=edit&per_page=100')).text()).toContain('Secret');
+  });
+
+  it('an author still reads and edits their own restricted post', async () => {
+    const made = await send('author', 'POST', '/api/v1/content/post', { title: 'Mine', slug: 'mine', status: 'published', visibility: 'members', contentBlocks: [{ type: 'paragraph', content: [{ type: 'text', text: 'OwnText' }] }] });
+    const mine = ((await made.json()) as { data: { post: { id: string } } }).data.post.id;
+    expect((await call('club', 'restrict', { postId: mine, levels: ['gold'] })).status).toBe(200);
+    expect(await (await send('author', 'GET', `/api/v1/content/post/${mine}`)).text()).toContain('OwnText');
+    expect(await (await send('author', 'GET', '/wp-json/wp/v2/posts?context=edit')).text()).toContain('OwnText');
+    expect(await (await send('sub', 'GET', `/api/v1/content/post/${mine}`)).text()).not.toContain('OwnText');
+  });
+
+  it('locks it in an HTML-template theme', async () => {
+    const zip = new AdmZip();
+    zip.addFile('plain/theme.json', Buffer.from(JSON.stringify({ slug: 'plain', name: 'Plain', version: '1.0.0', type: 'template' })));
+    zip.addFile('plain/index.html', Buffer.from('<!doctype html><title>{{title}}</title><main>{{content}}</main>'));
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(zip.toBuffer())], { type: 'application/zip' }), 'plain.zip');
+    expect((await fetch(`${baseUrl}/api/v1/themes/upload`, { method: 'POST', headers: { Origin: baseUrl, Cookie: cookies.admin! }, body: form })).status).toBe(201);
+    expect((await send('admin', 'POST', '/api/v1/themes/plain/activate')).status).toBe(200);
+    try {
+      expect(await (await send('admin', 'GET', '/post/gold-only')).text()).toContain('Secret');
+      const locked = await (await send('sub', 'GET', '/post/gold-only')).text();
+      expect(locked).toContain('Gold only');
+      expect(locked).not.toContain('Secret');
+      expect(await (await send('', 'GET', '/post/gold-only')).text()).toContain('Sign in to read');
+    } finally {
+      await send('admin', 'POST', '/api/v1/themes/default/activate');
+    }
+  });
+
   it('unlocks it once the user holds one of the levels', async () => {
     expect((await call('club', 'grant', { userId: subId, level: 'platinum' })).status).toBe(200);
     expect(await restView('sub')).toEqual({ single: 1, list: 1 });

@@ -330,6 +330,7 @@ export async function installPluginFromZip(
 
   let parsedManifest: PluginManifest | null = null;
 
+  let security!: ReturnType<typeof scanPackageSecurity>;
   const { targetDir } = extractPackageZip(zipBuffer, 'plugin.json', (manifestRaw) => {
     let json: unknown;
     try {
@@ -391,30 +392,28 @@ export async function installPluginFromZip(
 
     parsedManifest = parsed.data;
     return join(customDir, parsed.data.slug);
+  }, (stagingDir) => {
+    if (!parsedManifest!.entry.endsWith('.cjs') && !parsedManifest!.entry.endsWith('.js')) {
+      throw new PluginError(
+        'UNSUPPORTED_PLUGIN_ENTRY',
+        'Uploaded third-party plugins must use a .cjs or .js entry file (raw .ts/.mjs host imports are disabled for security).',
+        400
+      );
+    }
+
+    security = scanPackageSecurity(stagingDir, 'plugin');
+    if (security.status === 'blocked') {
+      const reasons = security.findings
+        .filter((f) => f.severity === 'critical')
+        .map((f) => `${f.file}: ${f.message}`)
+        .join('; ');
+      throw new PluginError(
+        'SECURITY_VIOLATION',
+        `Plugin upload blocked by security scanner: ${reasons}`,
+        403
+      );
+    }
   });
-
-  if (!parsedManifest!.entry.endsWith('.cjs') && !parsedManifest!.entry.endsWith('.js')) {
-    rmSync(targetDir, { recursive: true, force: true });
-    throw new PluginError(
-      'UNSUPPORTED_PLUGIN_ENTRY',
-      'Uploaded third-party plugins must use a .cjs or .js entry file (raw .ts/.mjs host imports are disabled for security).',
-      400
-    );
-  }
-
-  const security = scanPackageSecurity(targetDir, 'plugin');
-  if (security.status === 'blocked') {
-    rmSync(targetDir, { recursive: true, force: true });
-    const reasons = security.findings
-      .filter((f) => f.severity === 'critical')
-      .map((f) => `${f.file}: ${f.message}`)
-      .join('; ');
-    throw new PluginError(
-      'SECURITY_VIOLATION',
-      `Plugin upload blocked by security scanner: ${reasons}`,
-      403
-    );
-  }
 
   const nowIso = new Date().toISOString();
   await execRun(db.insert(plugins)

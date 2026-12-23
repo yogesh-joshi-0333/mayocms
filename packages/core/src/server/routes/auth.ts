@@ -11,6 +11,7 @@ import { isEmailConfigured } from '../services/email/mailer.js';
 import { notifyCredentialChange } from '../services/auth/credential-notice.js';
 import { randomUUID } from 'node:crypto';
 import { secureCookie } from '../config/secure-cookie.js';
+import { confirmCurrentPassword, signedInOnly } from '../middleware/credential-guards.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
 import {
   confirmPasswordReset,
@@ -153,23 +154,6 @@ async function completeLogin(
   });
 }
 
-/**
- * Credentials (app passwords, passkeys, two-factor) are managed from a signed-in browser session only, never
- * with an app password: otherwise a leaked app password could mint a new one or a passkey and outlive its
- * own revocation (WordPress refuses the same).
- */
-function signedInOnly(req: Request, res: Response, next: NextFunction): void {
-  if (req.userSession?.sessionId !== 'app-password') {
-    next();
-    return;
-  }
-  res.status(403).json({
-    success: false,
-    error: { code: 'SIGN_IN_REQUIRED', message: 'Manage passwords, passkeys and two-factor sign-in from a signed-in browser, not with an app password.', httpStatus: 403 },
-    meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
-  });
-}
-
 /** The wrong-code attempt, per sign-in ticket, that sends the owner a security notice. */
 const WRONG_CODE_NOTICE_AT = 3;
 
@@ -299,22 +283,6 @@ export function authRouter(): Router {
       return;
     }
     next(err);
-  };
-  /**
-   * Adding a way to sign in (an authenticator, an application password, a passkey) needs the current password again:
-   * a stolen or left-open session must not be enough to plant a lasting way back in. A wrong password answers 403
-   * (not 401, which would look like an expired session).
-   */
-  const confirmCurrentPassword = async (req: Request): Promise<void> => {
-    const parsed = z.object({ password: z.string().min(1).max(200) }).safeParse(req.body);
-    if (!parsed.success) throw new AuthError('PASSWORD_REQUIRED', 'Enter your current password to continue.', 403);
-    const { db } = getDatabase(getDbPath());
-    try {
-      await verifyCredentials(db, { identifier: req.userSession!.user.username, password: parsed.data.password });
-    } catch (err) {
-      if (err instanceof AuthError && err.httpStatus === 401) throw new AuthError('PASSWORD_INCORRECT', 'That password is not correct.', 403);
-      throw err;
-    }
   };
   const ok = (res: Response, data: unknown) =>
     res.status(200).json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
@@ -851,12 +819,13 @@ export function authRouter(): Router {
       const siteTitle = (
         await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'site_title')))
       )?.value;
-      // Issues a fresh token and voids any earlier one for this account.
-      await sendEmailVerification(
+      // Issues a fresh token and voids any earlier one for this account. Not awaited: waiting for the mail server only
+      // for new accounts would show which addresses are already registered.
+      void sendEmailVerification(
         db,
         { id, email: normalizedEmail, displayName: parsed.data.displayName },
         { siteUrl: getEnvConfig().SITE_URL, siteName: siteTitle }
-      );
+      ).catch((err: unknown) => authLogger.error({ err }, 'Sending a verification email failed'));
       accepted();
     }
   );

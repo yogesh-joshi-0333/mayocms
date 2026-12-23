@@ -6,6 +6,7 @@
  * Related: TASK-401
  */
 
+import { UNKNOWN_BLOCK } from './unknown-blocks';
 import { mergeAttributes, Node } from '@tiptap/core';
 
 export const HeroBlock = Node.create({
@@ -213,6 +214,8 @@ export const DesignBlock = Node.create({
       html: { default: '' },
       css: { default: '' },
       project: { default: null },
+      // 'full': this design is the page's own layout. Must be declared, or TipTap drops it on save.
+      layout: { default: null },
     };
   },
 
@@ -232,6 +235,32 @@ export const DesignBlock = Node.create({
       ['p', { class: 'text-sm font-semibold text-slate-100' }, 'Visual design'],
       ['p', { class: 'text-xs text-slate-400 mt-1' }, words || 'Empty design'],
       ['p', { class: 'text-[11px] text-slate-500 mt-2' }, 'Change it with the "Visual editor" button at the top of this page.'],
+    ];
+  },
+});
+
+/** A block this editor cannot show (see unknown-blocks.ts). It can be moved or deleted, and is saved back as it was. */
+export const UnknownBlock = Node.create({
+  name: UNKNOWN_BLOCK,
+  group: 'block',
+  atom: true,
+  selectable: true,
+  draggable: true,
+
+  addAttributes() {
+    return { json: { default: '{}' } };
+  },
+
+  parseHTML() {
+    return [{ tag: 'div[data-block-type="unknown"]' }];
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    return [
+      'div',
+      { ...HTMLAttributes, 'data-block-type': 'unknown', class: 'my-4 rounded-xl border-2 border-dashed border-slate-600 bg-slate-900 p-4 text-center' },
+      ['p', { class: 'text-sm font-semibold text-slate-100' }, 'This block cannot be edited here'],
+      ['p', { class: 'text-xs text-slate-400 mt-1' }, 'It is kept exactly as it is when you save.'],
     ];
   },
 });

@@ -185,7 +185,7 @@ describe('TASK 7: WordPress-Compatible REST API (/wp-json/wp/v2)', () => {
     const futRes = await fetch(`${baseUrl}/wp-json/wp/v2/pages`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
-      body: JSON.stringify({ title: 'Future Page', status: 'future' }),
+      body: JSON.stringify({ title: 'Future Page', status: 'future', date: '2099-01-01T10:00:00Z' }),
     });
     expect(futRes.status).toBe(201);
     const futJson = (await futRes.json()) as { status: string; type: string };
@@ -236,11 +236,16 @@ describe('TASK 7: WordPress-Compatible REST API (/wp-json/wp/v2)', () => {
     expect(settingsRes.status).toBe(200);
     expect(((await settingsRes.json()) as { title: string }).title).toBe('Updated via WP v2');
 
-    const apCreate = await fetch(`${baseUrl}/wp-json/wp/v2/users/me/application-passwords`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
-      body: JSON.stringify({ name: 'WP Mobile App' }),
-    });
+    const createAp = (body: unknown, headers: Record<string, string> = { Cookie: adminCookie }) =>
+      fetch(`${baseUrl}/wp-json/wp/v2/users/me/application-passwords`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: JSON.stringify(body),
+      });
+    // A new way to sign in needs the current password, as in the admin.
+    expect((await createAp({ name: 'No password' })).status).toBe(403);
+    expect((await createAp({ name: 'Wrong password', password: 'not-it' })).status).toBe(403);
+    const apCreate = await createAp({ name: 'WP Mobile App', password: 'Password123!' });
     expect(apCreate.status).toBe(201);
     const apJson = (await apCreate.json()) as { uuid: string; password: string };
     expect(apJson.password.length).toBeGreaterThan(10);
@@ -252,6 +257,11 @@ describe('TASK 7: WordPress-Compatible REST API (/wp-json/wp/v2)', () => {
       },
     });
     expect(basicRes.status).toBe(200);
+
+    // An app password can neither make another one nor revoke one, even with the account password.
+    const basic = { Authorization: `Basic ${Buffer.from(`admin:${apJson.password}`).toString('base64')}` };
+    expect((await createAp({ name: 'Second', password: 'Password123!' }, basic)).status).toBe(403);
+    expect((await fetch(`${baseUrl}/wp-json/wp/v2/users/me/application-passwords/${apJson.uuid}`, { method: 'DELETE', headers: basic })).status).toBe(403);
   });
 
   it('blocks cookie-authenticated POST to /wp-json/wp/v2/posts with a foreign Origin (403 CSRF)', async () => {

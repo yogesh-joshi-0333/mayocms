@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Fingerprint, KeyRound, Loader2, Mail, Plus, Trash2, Users, X } from 'lucide-react';
 import { RolesSection } from '../components/RolesSection';
 import { TwoFactorCard } from '../components/TwoFactorCard';
-import { promptDialog } from '../components/Dialog';
+import { formDialog, promptDialog } from '../components/Dialog';
 import type { AdminUser, ManagedUser, RoleOption, SiteBrandingSettings } from '../types';
 
 interface AppPasswordItem {
@@ -232,8 +232,21 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
 
   const handleDelete = async (userId: string) => {
     try {
-      const res = await fetch(`/api/v1/users/${userId}`, { method: 'DELETE' });
-      const json = (await res.json()) as { success: boolean; error?: { message: string } };
+      type DeleteResult = { success: boolean; error?: { code?: string; message: string; details?: { posts: number; media: number } } };
+      let res = await fetch(`/api/v1/users/${userId}`, { method: 'DELETE' });
+      let json = (await res.json()) as DeleteResult;
+      if (json.error?.code === 'USER_HAS_CONTENT') {
+        const owned = json.error.details;
+        const answer = await formDialog({
+          title: 'Who gets their content?',
+          message: `This user has ${owned?.posts ?? 0} post(s) and ${owned?.media ?? 0} media file(s). Nothing is deleted: choose the new owner.`,
+          fields: [{ name: 'owner', label: 'New owner', required: true, options: users.filter((u) => u.id !== userId).map((u) => ({ value: u.id, label: u.displayName || u.username })) }],
+          confirmText: 'Move and delete user',
+        });
+        if (!answer?.owner) return;
+        res = await fetch(`/api/v1/users/${userId}?reassignTo=${encodeURIComponent(answer.owner)}`, { method: 'DELETE' });
+        json = (await res.json()) as DeleteResult;
+      }
       if (!res.ok || !json.success) {
         throw new Error(json.error?.message ?? 'Failed to delete user.');
       }

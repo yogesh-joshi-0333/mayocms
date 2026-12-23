@@ -15,25 +15,27 @@ Security findings are kept in the owner's private notes until they are fixed, so
 
 ## Part 1. Bugs
 
+**Status 2026-12-23:** the security items and A1 to A6, A13 and B3 to B7 are done (PR `fix/access-checks`). Next: A7. Rows without "Done" are open.
+
 Paths are under `packages/core/src/`.
 
 ### Group A: users lose content or access (do first)
 
 | ID | What happens | Where | Fix | Proof |
 |---|---|---|---|---|
-| A1 | Opening and saving a published post stores plugin output in place of the original. Shortcodes become fixed HTML; with some filters the whole post becomes one plain paragraph. | `server/routes/content-dynamic.ts` GET one post | Return raw content for editing (`?context=edit`) and use it in both editors | Read |
-| A2 | An old open tab un-publishes a post and overwrites newer edits: autosave runs every 30 s even with no change and always sends `draft`. | `admin/views/PostEditorView.tsx` | Save only when changed, never send the status, refuse a save based on an older version | Read |
-| A3 | A post with a block the editor does not know (`rawHtml`) opens blank; saving erases it. | `admin/editor/TipTapEditor.tsx` | Read-only node for unknown blocks; block saving if loading failed | Read |
-| A4 | Editing text in the normal editor drops the `layout` value of a full-page visual design. | `admin/editor/custom-blocks.ts` | Add the `layout` attribute | Read |
-| A5 | A refused theme upload deletes the working theme it was updating. Plugin uploads are reported to do the same. | `server/services/themes/theme-service.ts`, `plugins/plugin-loader.ts` | Check the new files in a staging folder, swap only if they pass | Read |
-| A6 | The only super-admin can demote themselves; nobody owns the site any more. | `server/routes/users.ts` | Refuse a change that leaves no active super-admin | Run |
+| A1 | **Done (PR `fix/access-checks`).** Opening and saving a published post stores plugin output in place of the original. Shortcodes become fixed HTML; with some filters the whole post becomes one plain paragraph. | `server/routes/content-dynamic.ts` GET one post | Return raw content for editing (`?context=edit`) and use it in both editors | Read |
+| A2 | **Done (PR `fix/access-checks`).** An old open tab un-publishes a post and overwrites newer edits: autosave runs every 30 s even with no change and always sends `draft`. | `admin/views/PostEditorView.tsx` | Save only when changed, never send the status, refuse a save based on an older version | Read |
+| A3 | **Done (PR `fix/access-checks`).** A post with a block the editor does not know (`rawHtml`) opens blank; saving erases it. | `admin/editor/TipTapEditor.tsx` | Read-only node for unknown blocks; block saving if loading failed | Read |
+| A4 | **Done (PR `fix/access-checks`).** Editing text in the normal editor drops the `layout` value of a full-page visual design. | `admin/editor/custom-blocks.ts` | Add the `layout` attribute | Read |
+| A5 | **Done (PR `fix/access-checks`).** A refused theme upload deletes the working theme it was updating. Plugin uploads are reported to do the same. | `server/services/themes/theme-service.ts`, `plugins/plugin-loader.ts` | Check the new files in a staging folder, swap only if they pass | Read |
+| A6 | **Done (PR `fix/access-checks`).** The only super-admin can demote themselves; nobody owns the site any more. | `server/routes/users.ts` | Refuse a change that leaves no active super-admin | Run |
 | A7 | Restoring an old `.db` backup does not run migrations, so pages can fail until a restart. | `server/services/db/backup-service.ts` | Migrate after restore, refuse backups from a newer Mayo, clear all caches | Read |
 | A8 | Rolling back an update puts the old files back before checking that the database backup still exists (only 10 are kept). | `server/services/system/updater/updater.ts` | Keep backups that snapshots need; check first | Read |
 | A9 | Importing a Mayo export into another site can stop half-way: old internal numbers collide, and there is no transaction. | `server/services/importer/wxr-importer.ts` | Drop `wpId`, remap parents, use one transaction | Read |
 | A10 | WordPress import drops text that is outside block comments. Nested lists are reported to be scrambled. | `server/services/importer/gutenberg-parser.ts` | Convert the gaps too; match nested blocks by depth | Read |
 | A11 | Images, galleries, buttons and columns vanish in HTML themes, the WP API and the WordPress export. | `server/services/content/tiptap-html.ts` | Render every block type | Read |
 | A12 | "Trash" from a WordPress app deletes the post for good. | `server/routes/wp-v2.ts` DELETE | Move to trash unless `force=true` | Reported |
-| A13 | Editing a many-to-many field removes links that are not in the first 100 options. | `admin/views/ModelRecordsView.tsx` | Keep hidden links; add search or paging | Read |
+| A13 | **Done (PR `fix/access-checks`).** Editing a many-to-many field removes links that are not in the first 100 options. | `admin/views/ModelRecordsView.tsx` | Keep hidden links; add search or paging | Read |
 | A14 | Changing the admin colour after signing in can switch comment moderation back on (stale settings are sent as a whole). | `admin/AdminApp.tsx` | Reload settings after login; send only what changed | Read |
 | A15 | AI settings, proposals and the AI audit log are not copied by a database switch or logical backup. | `server/services/db/db-switch.ts` | Add the `mayo_ai_*` tables | Read |
 
@@ -43,11 +45,11 @@ Paths are under `packages/core/src/`.
 |---|---|---|---|
 | B1 | People with 2FA cannot sign in on the public `/login` page; it never asks for the code. | `client/pages/login.astro` | Read |
 | B2 | Custom themes break `/login`, `/register`, `/account` (and `/search` in HTML themes). | `server/services/themes/theme-service.ts` | Read |
-| B3 | Each save moves a scheduled post by the editor's timezone (India: 5.5 hours). Model date fields have the same bug. | `PostEditorView.tsx`, `ModelRecordsView.tsx` | Read |
-| B4 | "Scheduled" with a bad or missing date is accepted and never publishes. | `content-dynamic.ts`, `wp-v2.ts`, `ai/builtin-tools.ts` | Run |
-| B5 | An excerpt, SEO title or SEO description cannot be cleared. | `PostEditorView.tsx` | Read |
-| B6 | Changing a slug to one in use gives "internal server error". | `content-dynamic.ts` PATCH | Run |
-| B7 | A user who has written posts cannot be deleted (server error). Offer to move the posts to someone else. | `server/routes/users.ts` | Run |
+| B3 | **Done (PR `fix/access-checks`).** Each save moves a scheduled post by the editor's timezone (India: 5.5 hours). Model date fields have the same bug. | `PostEditorView.tsx`, `ModelRecordsView.tsx` | Read |
+| B4 | **Done (PR `fix/access-checks`).** "Scheduled" with a bad or missing date is accepted and never publishes. | `content-dynamic.ts`, `wp-v2.ts`, `ai/builtin-tools.ts` | Run |
+| B5 | **Done (PR `fix/access-checks`).** An excerpt, SEO title or SEO description cannot be cleared. | `PostEditorView.tsx` | Read |
+| B6 | **Done (PR `fix/access-checks`).** Changing a slug to one in use gives "internal server error". | `content-dynamic.ts` PATCH | Run |
+| B7 | **Done (PR `fix/access-checks`).** A user who has written posts cannot be deleted (server error). Offer to move the posts to someone else. | `server/routes/users.ts` | Run |
 | B8 | Settings that do nothing: posts per page, permalink structure, timezone, date format. | `server/routes/settings.ts` | Read |
 | B9 | S3 storage: image links still point to the local `/uploads`, and cropping always fails. | `services/media/*` | Read |
 | B10 | With both `MAYO_SITE_DIR` and `UPLOADS_DIR` set, uploads go to one folder and are served from another. | `server/routes/media.ts` | Read |

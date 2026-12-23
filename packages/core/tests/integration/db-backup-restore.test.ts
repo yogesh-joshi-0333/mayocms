@@ -10,7 +10,7 @@ import { runCli } from '../../src/server/cli.js';
 import { closeDatabase } from '../../src/server/db/client.js';
 import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
 import { publicRouteCache } from '../../src/server/services/cache/route-cache.js';
-import { getBackupsDir } from '../../src/server/services/db/backup-service.js';
+import { getBackupsDir, listDatabaseBackups, pruneOldBackups } from '../../src/server/services/db/backup-service.js';
 import { onSqlite } from '../helpers/dialect.js';
 
 // SQLite sites back up by copying the database file (*.db); PostgreSQL/MySQL sites get logical backups (*.json.gz).
@@ -181,7 +181,7 @@ describe('Feature 1: Automated Database Backup & Restoration', () => {
     expect(slugs).toContain('before-backup');
     expect(slugs).not.toContain('after-backup');
 
-    // Retention pruning: create with maxRetained = 2
+    // A request cannot ask for so few backups that older ones are deleted; pruning itself keeps the newest.
     const pruneRes = await fetch(`${baseUrl}/api/v1/tools/backups`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
@@ -194,7 +194,12 @@ describe('Feature 1: Automated Database Backup & Restoration', () => {
     const listBackupsBody = (await listBackupsRes.json()) as {
       data: { items: Array<{ fileName: string }> };
     };
-    expect(listBackupsBody.data.items.length).toBeLessThanOrEqual(2);
+    expect(listBackupsBody.data.items.length).toBeGreaterThan(2);
+    const newest = listBackupsBody.data.items[0]!.fileName;
+    pruneOldBackups(getBackupsDir(), 2);
+    const left = listDatabaseBackups(getBackupsDir()).map((i) => i.fileName);
+    expect(left).toHaveLength(2);
+    expect(left).toContain(newest);
   });
 
   it('rejects invalid filenames and corrupt backup files on restore/delete', async () => {

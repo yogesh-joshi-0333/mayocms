@@ -40,7 +40,9 @@ export function isValidZipBuffer(buffer: Buffer): boolean {
 export function extractPackageZip(
   buffer: Buffer,
   manifestFileName: string,
-  resolveTargetDir: (manifestRaw: string) => string
+  resolveTargetDir: (manifestRaw: string) => string,
+  /** Checks the unpacked files before they replace anything; throw to refuse. The installed version then stays as it is. */
+  checkStaged?: (stagingDir: string) => void
 ): { targetDir: string; manifestRaw: string } {
   if (!isValidZipBuffer(buffer)) {
     throw new ZipSecurityError('INVALID_ZIP_FILE', 'Uploaded file is not a valid ZIP archive.');
@@ -213,6 +215,8 @@ export function extractPackageZip(
       mkdirSync(dirname(destPath), { recursive: true });
       writeFileSync(destPath, entryBuffers.get(entry.entryName)!);
     }
+
+    checkStaged?.(stagingDir);
 
     if (existsSync(targetDir)) {
       backupDir = join(parentDir, `.mayo-backup-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);

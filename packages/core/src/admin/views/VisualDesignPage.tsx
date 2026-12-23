@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ExternalLink, Loader2 } from 'lucide-react';
 import { BLOCK_CSS, DesignEditor, PART_STARTERS, TEMPLATE_STARTER, type DesignValue } from '../editor/DesignEditor';
 import { confirmDialog } from '../components/Dialog';
@@ -72,6 +72,8 @@ export function VisualDesignPage({ postType, postId, settings }: Props) {
   const [editorKey, setEditorKey] = useState(0);
   const [status, setStatus] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [ready, setReady] = useState(false);
+  // The version loaded here; the server refuses to overwrite a newer one.
+  const baseUpdatedAt = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     void (async () => {
@@ -79,7 +81,7 @@ export function VisualDesignPage({ postType, postId, settings }: Props) {
         const [previewRes, tplRes, postRes] = await Promise.all([
           fetch(`/api/v1/design/preview/${encodeURIComponent(postType)}${isTemplateRoute ? '' : `?id=${encodeURIComponent(postId)}`}`),
           fetch(`/api/v1/design/templates/${encodeURIComponent(postType)}`),
-          isTemplateRoute ? Promise.resolve(null) : fetch(`/api/v1/content/${encodeURIComponent(postType)}/${encodeURIComponent(postId)}`),
+          isTemplateRoute ? Promise.resolve(null) : fetch(`/api/v1/content/${encodeURIComponent(postType)}/${encodeURIComponent(postId)}?context=edit`),
         ]);
         const preview = (await previewRes.json()) as { data?: { post: { title: string; url: string; sample: boolean }; widgets: Record<string, string> } };
         setWidgets(preview.data?.widgets ?? {});
@@ -94,10 +96,11 @@ export function VisualDesignPage({ postType, postId, settings }: Props) {
 
         let list: Block[] = [];
         if (postRes) {
-          const json = (await postRes.json()) as { data?: { post: { title: string; contentBlocks?: Block[] } }; error?: { message: string } };
+          const json = (await postRes.json()) as { data?: { post: { title: string; updatedAt?: string; contentBlocks?: Block[] } }; error?: { message: string } };
           if (!postRes.ok || !json.data) throw new Error(json.error?.message ?? 'Could not load the page.');
           list = json.data.post.contentBlocks ?? [];
           setPostTitle(json.data.post.title);
+          baseUpdatedAt.current = json.data.post.updatedAt;
         }
         setBlocks(list);
         const hasOwn = list.some(isOwnLayout);
@@ -160,10 +163,11 @@ export function VisualDesignPage({ postType, postId, settings }: Props) {
         const res = await fetch(`/api/v1/content/${encodeURIComponent(postType)}/${encodeURIComponent(postId)}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ contentBlocks: updated }),
+          body: JSON.stringify({ contentBlocks: updated, baseUpdatedAt: baseUpdatedAt.current }),
         });
-        const json = (await res.json()) as { error?: { message: string } };
+        const json = (await res.json()) as { data?: { post?: { updatedAt?: string } }; error?: { message: string } };
         if (!res.ok) throw new Error(json.error?.message ?? 'Could not save the design.');
+        baseUpdatedAt.current = json.data?.post?.updatedAt ?? baseUpdatedAt.current;
         setBlocks(updated);
         notifyEditorTab();
         saved(`Saved. Only this ${L.one} uses this design`);
@@ -189,9 +193,12 @@ export function VisualDesignPage({ postType, postId, settings }: Props) {
     const res = await fetch(`/api/v1/content/${encodeURIComponent(postType)}/${encodeURIComponent(postId)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ contentBlocks: updated }),
+      body: JSON.stringify({ contentBlocks: updated, baseUpdatedAt: baseUpdatedAt.current }),
     });
-    if (res.ok) {
+    const json = (await res.json()) as { data?: { post?: { updatedAt?: string } }; error?: { message: string } };
+    if (!res.ok) setStatus({ kind: 'error', text: json.error?.message ?? 'Could not remove the design.' });
+    else {
+      baseUpdatedAt.current = json.data?.post?.updatedAt ?? baseUpdatedAt.current;
       setBlocks(updated);
       notifyEditorTab();
       setMode('template');

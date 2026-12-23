@@ -12,6 +12,7 @@ import { execAll, execGet, execRun, execTransaction } from '../../db/async-adapt
 import { mediaAssets, posts, siteSettings } from '../../db/schema.js';
 import { publicRouteCache } from '../cache/route-cache.js';
 import { canMutatePost, canPublish, canSavePostStatus, PUBLISH_STATUSES } from '../content/content-rules.js';
+import { lockedPostIds } from '../content/post-access.js';
 import { archivePostRevision } from '../content/revision-service.js';
 import { deletePostFromFts, syncPostToFts } from '../content/search-service.js';
 import { pluginEngine } from '../plugins/plugin-engine.js';
@@ -121,7 +122,10 @@ const getPost = defineTool({
     ) {
       throw new ToolError('FORBIDDEN', 'Forbidden: insufficient permissions to read non-published content', 403);
     }
-    return row ? { ...row, contentBlocks: JSON.parse(row.contentBlocks) as unknown[] } : null;
+    if (!row) return null;
+    // Members-only and level-restricted posts: the same rule as the content API.
+    const locked = (await lockedPostIds([row], ctx.user)).has(row.id);
+    return { ...row, contentBlocks: locked ? [] : (JSON.parse(row.contentBlocks) as unknown[]), locked };
   },
 });
 
@@ -211,6 +215,14 @@ function syncSearch(ctx: ToolContext, row: { id: string; postTypeSlug: string; s
   if (ctx.conn.dialect === 'sqlite') syncPostToFts(ctx.conn.sqlite!, row);
 }
 
+/** When a scheduled post goes live; stored as UTC ISO text, which is what the scheduler compares. */
+const publishDate = z
+  .string()
+  .refine((v) => !Number.isNaN(Date.parse(v)), 'publishedAt must be a date and time, e.g. 2030-01-31T09:00:00Z')
+  .transform((v) => new Date(v).toISOString())
+  .optional();
+const publishDateSchema = { type: 'string', format: 'date-time', description: 'Required for status "scheduled": when to publish.' };
+
 const createPostInput = z.object({
   postType: z.string().default('post'),
   title: z.coerce.string().default(''),
@@ -218,6 +230,7 @@ const createPostInput = z.object({
   excerpt: z.string().optional(),
   status: z.enum(POST_STATUSES).default('draft'),
   contentText: z.string().optional(),
+  publishedAt: publishDate,
 });
 
 function slugFor(args: z.output<typeof createPostInput>): string {
@@ -248,12 +261,14 @@ const createPost = defineTool({
       excerpt: { type: 'string' },
       status: { type: 'string', enum: ['draft', 'published', 'scheduled'], default: 'draft' },
       contentText: { type: 'string' },
+      publishedAt: publishDateSchema,
     },
   },
   output: z.object({ id: z.string(), postTypeSlug: z.string(), title: z.string(), slug: z.string(), status: z.string() }),
   async check(ctx, args) {
     if (!userHas(ctx.user, 'posts:create')) throw new ToolError('FORBIDDEN', 'Forbidden: missing posts:create permission', 403);
     if (!args.title.trim()) throw new ToolError('VALIDATION_ERROR', 'title is required', 400);
+    if (args.status === 'scheduled' && !args.publishedAt) throw new ToolError('VALIDATION_ERROR', 'A scheduled post needs publishedAt.', 400);
     if (PUBLISH_STATUSES.includes(args.status) && !canPublish(ctx.user)) {
       throw new ToolError('FORBIDDEN', 'Forbidden: your role cannot publish content directly. Save as draft or pending review.', 403);
     }
@@ -268,6 +283,7 @@ const createPost = defineTool({
       slug: slugFor(args),
       excerpt: args.excerpt ?? null,
       status: args.status,
+      ...(args.publishedAt ? { publishedAt: args.publishedAt } : {}),
       authorId: ctx.user.id,
       ...(args.contentText?.trim() ? { contentText: args.contentText.trim() } : {}),
     };
@@ -295,7 +311,7 @@ const createPost = defineTool({
         contentBlocks: JSON.stringify(blocks),
         authorId: ctx.user.id,
         status: args.status,
-        publishedAt: args.status === 'published' ? nowIso : null,
+        publishedAt: args.status === 'published' ? (args.publishedAt ?? nowIso) : args.status === 'scheduled' ? args.publishedAt! : null,
         createdAt: nowIso,
         updatedAt: nowIso,
       })
@@ -313,6 +329,7 @@ const updatePostInput = z.object({
   title: z.string().optional(),
   excerpt: z.string().optional(),
   status: z.enum(POST_STATUSES).optional(),
+  publishedAt: publishDate,
 });
 
 async function writePost(
@@ -355,6 +372,7 @@ const updatePost = defineTool({
       title: { type: 'string' },
       excerpt: { type: 'string' },
       status: { type: 'string', enum: ['draft', 'published', 'scheduled', 'archived'] },
+      publishedAt: publishDateSchema,
     },
   },
   output: z.object({ updated: z.boolean(), id: z.string(), status: z.string() }),
@@ -364,6 +382,7 @@ const updatePost = defineTool({
     if (!existing) throw new ToolError('NOT_FOUND', `Post '${args.id}' not found`, 404);
     if (!canMutatePost(ctx.user, existing.authorId)) throw new ToolError('FORBIDDEN', 'Forbidden: you can only edit your own content.', 403);
     const nextStatus = args.status ?? existing.status;
+    if (nextStatus === 'scheduled' && !(args.publishedAt ?? existing.publishedAt)) throw new ToolError('VALIDATION_ERROR', 'A scheduled post needs publishedAt.', 400);
     if (!canSavePostStatus(ctx.user, existing.status, nextStatus)) {
       throw new ToolError('FORBIDDEN', 'Forbidden: your role cannot publish or change published content.', 403);
     }
@@ -376,6 +395,7 @@ const updatePost = defineTool({
       ...(args.title !== undefined ? { title: args.title } : {}),
       ...(args.excerpt !== undefined ? { excerpt: args.excerpt } : {}),
       ...(args.status !== undefined ? { status: args.status } : {}),
+      ...(args.publishedAt !== undefined ? { publishedAt: args.publishedAt } : {}),
     };
   },
   async restore(ctx, before) {
@@ -393,7 +413,7 @@ const updatePost = defineTool({
       title: args.title ?? existing.title,
       excerpt: args.excerpt ?? existing.excerpt,
       status: nextStatus,
-      publishedAt: nextStatus === 'published' && !existing.publishedAt ? nowIso : existing.publishedAt,
+      publishedAt: args.publishedAt ?? (nextStatus === 'published' && !existing.publishedAt ? nowIso : existing.publishedAt),
     });
     return { updated: true, id: args.id, status: nextStatus };
   },

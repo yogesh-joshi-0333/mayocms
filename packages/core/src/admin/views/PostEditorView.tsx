@@ -1,9 +1,10 @@
 import { brandStyle } from '../ui';
 import { alertDialog, confirmDialog } from '../components/Dialog';
 import { DESIGN_CHANNEL } from './VisualDesignPage';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, Eye, History, Loader2, Palette, RotateCcw, Save } from 'lucide-react';
 import { TipTapEditor } from '../editor/TipTapEditor';
+import { isoToLocalInput } from '../../shared/local-datetime';
 import { useUnsavedGuard } from '../editor/unsaved-guard';
 import { MediaLibraryModal } from '../components/MediaLibraryModal';
 import { CustomFieldInput } from '../components/CustomFieldInput';
@@ -69,6 +70,10 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
     !loading,
   );
 
+  // The version of the post this page was loaded from. The server refuses a save based on an older one.
+  const baseUpdatedAt = useRef<string | undefined>(undefined);
+  const conflict = useRef(false);
+
   const loadPost = useCallback(async () => {
     try {
       const [catRes, tagRes] = await Promise.all([
@@ -117,7 +122,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
     setError(null);
     try {
       const [postRes, revRes] = await Promise.all([
-        fetch(`/api/v1/content/${postType.slug}/${postId}`),
+        fetch(`/api/v1/content/${postType.slug}/${postId}?context=edit`),
         fetch(`/api/v1/content/${postType.slug}/${postId}/revisions`),
       ]);
       const postJson = (await postRes.json()) as {
@@ -148,6 +153,8 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
         featuredImageId?: string | null;
         featuredImageUrl?: string | null;
       };
+      baseUpdatedAt.current = p.updatedAt;
+      conflict.current = false;
       setTitle(p.title);
       setSlug(p.slug);
       setExcerpt(p.excerpt ?? '');
@@ -158,7 +165,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
       setVisibility(p.visibility === 'members' ? 'members' : 'public');
       setParentId(p.parentId ?? '');
       setIsSticky(Boolean(p.isSticky));
-      setPublishedAt(p.publishedAt ? p.publishedAt.slice(0, 16) : '');
+      setPublishedAt(isoToLocalInput(p.publishedAt));
       setStatus(
         p.status === 'trash'
           ? 'draft'
@@ -195,19 +202,22 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
     if (!isEditing || status !== 'draft' || !title.trim()) return;
     const autosaved = JSON.stringify([title, slug, excerpt, seoTitle, seoDescription, ogImage, featuredImage?.id ?? null, status, visibility, isSticky, publishedAt, parentId, contentBlocks, customFields, selectedTermIds, locale]);
     const timer = setInterval(async () => {
+      // Nothing changed, or someone else saved meanwhile: leave the stored post alone.
+      if (!guard.isDirty() || conflict.current) return;
       try {
         const res = await fetch(`/api/v1/content/${postType.slug}/${postId}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
+          // No status: autosave keeps the text safe, it never publishes or unpublishes.
           body: JSON.stringify({
+            baseUpdatedAt: baseUpdatedAt.current,
             title,
             slug: slug.trim() || undefined,
-            excerpt: excerpt.trim() || undefined,
-            seoTitle: seoTitle.trim() || undefined,
-            seoDescription: seoDescription.trim() || undefined,
+            excerpt: excerpt.trim() || null,
+            seoTitle: seoTitle.trim() || null,
+            seoDescription: seoDescription.trim() || null,
             featuredImageId: featuredImage?.id ?? null,
             parentId: parentId || null,
-            status: 'draft',
             contentBlocks,
             customFields,
             termIds: selectedTermIds,
@@ -215,8 +225,16 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
           }),
         });
         if (res.ok) {
+          const json = (await res.json()) as { data?: { post?: { updatedAt?: string } } };
+          baseUpdatedAt.current = json.data?.post?.updatedAt ?? baseUpdatedAt.current;
           guard.markSaved(autosaved);
           setSavedMessage(`Autosaved at ${new Date().toLocaleTimeString()}`);
+        } else if (res.status === 409) {
+          const json = (await res.json()) as { error?: { code?: string; message?: string } };
+          if (json.error?.code === 'POST_CONFLICT') {
+            conflict.current = true;
+            setError(json.error.message ?? 'This post was changed somewhere else.');
+          }
         }
       } catch {
         // Silent background autosave
@@ -254,15 +272,16 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
         : `/api/v1/content/${postType.slug}`;
       const method = isEditing ? 'PATCH' : 'POST';
 
-      const res = await fetch(url, {
+      const send = (overwrite: boolean) => fetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          ...(isEditing && !overwrite ? { baseUpdatedAt: baseUpdatedAt.current } : {}),
           title,
           slug: slug.trim() || undefined,
-          excerpt: excerpt.trim() || undefined,
-          seoTitle: seoTitle.trim() || undefined,
-          seoDescription: seoDescription.trim() || undefined,
+          excerpt: excerpt.trim() || (isEditing ? null : undefined),
+          seoTitle: seoTitle.trim() || (isEditing ? null : undefined),
+          seoDescription: seoDescription.trim() || (isEditing ? null : undefined),
           ogImage: ogImage.trim() || null,
           featuredImageId: featuredImage?.id ?? null,
           parentId: parentId || null,
@@ -280,11 +299,20 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
         }),
       });
 
-      const json = (await res.json()) as {
-        success: boolean;
-        data?: { post: ContentPostItem };
-        error?: { message: string };
-      };
+      type SaveResult = { success: boolean; data?: { post: ContentPostItem }; error?: { code?: string; message: string } };
+      let res = await send(false);
+      let json = (await res.json()) as SaveResult;
+      if (json.error?.code === 'POST_CONFLICT') {
+        const overwrite = await confirmDialog({
+          title: 'Someone else changed this',
+          message: 'It was saved somewhere else after you opened it. If you overwrite it, their changes are replaced by yours. If you cancel, your text stays here so you can copy it before reloading.',
+          confirmText: 'Overwrite',
+          danger: true,
+        });
+        if (!overwrite) throw new Error(json.error.message);
+        res = await send(true);
+        json = (await res.json()) as SaveResult;
+      }
 
       if (!res.ok || !json.success || !json.data) {
         throw new Error(json.error?.message ?? 'Failed to save.');

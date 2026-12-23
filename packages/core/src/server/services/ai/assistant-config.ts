@@ -90,8 +90,12 @@ export async function setAssistantSettings(conn: DatabaseConnection, input: unkn
   }
   const { apiKey, baseUrl, ...rest } = parsed.data;
   const prev = await readStored(conn);
-  let apiKeyBox = prev?.apiKeyBox ?? null;
-  let keyLast4 = prev?.keyLast4 ?? null;
+  const nextBaseUrl = (baseUrl || DEFAULT_BASE_URL[rest.provider]).replace(/\/+$/, '');
+  // The stored key belongs to the service it was entered for. A new provider or address must not receive it: the
+  // person changing the address may not be the one who knows the key. It has to be entered again.
+  const sameService = prev !== null && prev.provider === rest.provider && new URL(prev.baseUrl).origin === new URL(nextBaseUrl).origin;
+  let apiKeyBox = sameService ? prev.apiKeyBox : null;
+  let keyLast4 = sameService ? prev.keyLast4 : null;
   if (apiKey === '') {
     apiKeyBox = null;
     keyLast4 = null;
@@ -99,7 +103,7 @@ export async function setAssistantSettings(conn: DatabaseConnection, input: unkn
     apiKeyBox = encryptSecret(apiKey); // throws a clear 503 when MAYO_SECRET_KEY is missing
     keyLast4 = apiKey.slice(-4);
   }
-  const stored: Stored = { ...rest, baseUrl: (baseUrl || DEFAULT_BASE_URL[rest.provider]).replace(/\/+$/, ''), apiKeyBox, keyLast4 };
+  const stored: Stored = { ...rest, baseUrl: nextBaseUrl, apiKeyBox, keyLast4 };
   const sql = await aiTables(conn);
   await sql.run("DELETE FROM mayo_ai_settings WHERE name = 'assistant'");
   await sql.run("INSERT INTO mayo_ai_settings (name, value) VALUES ('assistant', ?)", [JSON.stringify(stored)]);

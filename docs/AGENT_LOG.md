@@ -2276,3 +2276,23 @@ Weak-spots quick win 11 (K2): `compareSemver` split `1.0.0-rc.1` on dots, so it 
 - Reviewed all of `packages/core/src`. Result: `docs/reviews/2026-12-23-framework-scan.md` (bugs in groups A, B and C, missing features F1–F20, code improvements, order of work). Security findings are in the owner's private notes, not here.
 - Checked: 14 findings were made to happen on a throwaway site with a temporary test (since deleted), most others were confirmed by reading the code, and the few that were not are marked "Reported". One reported bug was wrong and was removed.
 - `docs/TASKS.md` R1 is now "fix the scan bugs"; the old R1 (finish open PRs) was done. No code changed.
+
+## 2026-12-23 — Tighter access checks (branch `fix/access-checks`)
+- One rule decides who may read a members-only post: `lockedPostIds` in `services/content/post-access.ts` (themes: `lockPostsForViewer`). The content API, AI tools, comments and HTML-template themes now use it. Being allowed to write posts is not a membership; editors and above, and a post's own author, read everything. **New code that returns a post body must use it.**
+- `/wp-json` lists with `context=edit` return only the caller's own posts below editor. Its application-password routes follow the same rules as `/api/v1/auth/app-passwords` (shared guards in `middleware/credential-guards.ts`), so creating one now needs `password` in the body.
+- A role with permissions the caller does not hold can no longer be edited or deleted by that caller (`canEditRole`).
+- Tests: `plugin-members-content.test.ts`, `roles-editor.test.ts`, `wp-v2-api.test.ts`; the new cases failed before the change.
+- Second batch, same branch: a stored AI key is dropped when the provider or address changes; only a super-admin deletes backups; account endpoints are matched without regard to case in the cross-site guard; search pages are not cached and share the search API's limit; sign-up answers before the verification mail is sent; `SharedState.peek` (the two-factor lock is read, not taken); `/api/v1/health` shows details only to people with `settings:manage`; `.env` is written with mode 600. Test: `security-hardening.test.ts`.
+
+## 2026-12-23 — Editing never loses work (branch `fix/access-checks`, third commit)
+Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1).**
+- **Stored text for editing (A1):** `GET /api/v1/content/:type/:id?context=edit` returns the post without plugin filters or shortcodes, only to people who may edit it. Both editors load it. Anything that loads a post to save it back must use it.
+- **Conflicts (A2):** `PATCH` accepts `baseUpdatedAt`; if the post was saved since, it answers 409 `POST_CONFLICT`. Leaving it out works as before. Autosave runs only when something changed, never sends the status, and stops after a conflict; the Save button offers to overwrite.
+- **Unknown blocks (A3, A4):** `admin/editor/unknown-blocks.ts` wraps blocks TipTap cannot load and puts them back on save; the design block declares `layout`.
+- **Packages (A5):** `extractPackageZip` takes a `checkStaged` callback that runs before the swap, so a refused theme or plugin leaves the installed one alone.
+- **Users (A6, B7):** the last active super-admin cannot be demoted or suspended (409 `LAST_SUPER_ADMIN`). Deleting a user with content answers 409 `USER_HAS_CONTENT` until `?reassignTo=<user id>` is given; the Users screen asks.
+- **Dates (B3, B4):** `shared/local-datetime.ts` converts stored UTC to the date input. `publishedAt` is validated and stored as UTC ISO; `scheduled` needs a date in the API, `/wp-json` and the AI tools (which got `publishedAt`).
+- **Fields (B5, B6):** excerpt, SEO title and description can be cleared with `null`; a slug in use answers 409 `POST_SLUG_EXISTS`.
+- **Records (A13):** links outside the first 100 options are listed too, so a save keeps them.
+- Tests: `editing-safety.test.ts`, `editor-safety.test.ts`.
+- Not checked: the new dialogs were not clicked through by hand; Postgres, MySQL, macOS and Linux were not run; the `.env` mode test is skipped on Windows.

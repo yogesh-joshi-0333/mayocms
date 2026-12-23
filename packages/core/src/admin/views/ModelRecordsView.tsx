@@ -1,3 +1,4 @@
+import { isoToLocalInput } from '../../shared/local-datetime';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { confirmDialog } from '../components/Dialog';
 import { ArrowLeft, Loader2, Pencil, Plus, Search, Trash2 } from 'lucide-react';
@@ -223,10 +224,17 @@ function RecordList({ model, settings, onNavigate, base }: { model: AccessibleMo
 
 const STATUS_FIELD: ModelField = { id: 'status', name: 'status', label: 'Status', type: 'select', options: ['draft', 'published'] };
 
+/** Linked ids that are not among the loaded options (only the first 100 are): they need an option too, or a save drops the link. */
+export function unlistedIds(value: unknown, options: Array<{ id: unknown }> = []): string[] {
+  const linked = (Array.isArray(value) ? value : [value]).filter((v): v is string => typeof v === 'string' && v !== '');
+  const known = new Set(options.map((o) => String(o.id)));
+  return linked.filter((id) => !known.has(id));
+}
+
 function toInput(f: ModelField, v: unknown): unknown {
   if (v === null || v === undefined) return f.type === 'manyToMany' ? [] : f.type === 'boolean' ? false : '';
   if (f.type === 'json') return JSON.stringify(v, null, 2);
-  if (f.type === 'datetime') return String(v).slice(0, 16);
+  if (f.type === 'datetime') return isoToLocalInput(v);
   return v;
 }
 
@@ -316,6 +324,9 @@ function RecordForm({ model, settings, recordId, onDone }: { model: AccessibleMo
             {(relationOptions[f.target!] ?? []).map((r) => (
               <option key={r.id} value={r.id}>{recordLabel(r)}</option>
             ))}
+            {unlistedIds(v, relationOptions[f.target!]).map((rid) => (
+              <option key={rid} value={rid}>Linked record {rid}</option>
+            ))}
           </select>
         );
       case 'manyToMany':
@@ -329,6 +340,9 @@ function RecordForm({ model, settings, recordId, onDone }: { model: AccessibleMo
           >
             {(relationOptions[f.target!] ?? []).map((r) => (
               <option key={r.id} value={r.id}>{recordLabel(r)}</option>
+            ))}
+            {unlistedIds(v, relationOptions[f.target!]).map((rid) => (
+              <option key={rid} value={rid}>Linked record {rid}</option>
             ))}
           </select>
         );

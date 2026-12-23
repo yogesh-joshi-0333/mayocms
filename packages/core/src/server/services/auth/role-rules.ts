@@ -91,6 +91,20 @@ export async function canModifyTargetUser(db: MayoDB, caller: RoleCaller, target
   return { ok: true };
 }
 
+/**
+ * Checks whether `caller` may edit or delete the role itself. Taking permissions away from a stronger role would
+ * lock out its users and make their accounts editable, so only a caller holding all of them may touch it.
+ */
+export async function canEditRole(db: MayoDB, caller: RoleCaller, roleId: string): Promise<RoleCheckResult> {
+  if (caller.roleId === 'super-admin' || !(await roleHoldsMore(db, caller, roleId))) return { ok: true };
+  return {
+    ok: false,
+    status: 403,
+    code: 'PRIVILEGE_ESCALATION',
+    message: 'You cannot change a role that has permissions you do not hold.',
+  };
+}
+
 /** True when the role `roleId` has a permission that `caller` does not hold. */
 async function roleHoldsMore(db: MayoDB, caller: RoleCaller, roleId: string): Promise<boolean> {
   const rolePerms = await execAll(

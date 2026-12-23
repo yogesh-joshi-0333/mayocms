@@ -205,15 +205,16 @@ export async function restrictPost(plugin: string, postId: unknown, levels: unkn
 
 /**
  * Of these members-only posts, the ones `user` may not read because they need a level the user lacks.
- * Anonymous viewers (user null) are locked out of every restricted post.
+ * Anonymous viewers (user null) are locked out of every restricted post. Editors and above read everything; being
+ * allowed to write posts (author, contributor) is not a membership. Prefer `lockedPostIds` (content/post-access.ts).
  */
 export async function levelLockedPostIds(
   postIds: string[],
-  user: { id?: string; permissions?: string[] } | null
+  user: { id?: string; roleId?: string; permissions?: string[] } | null
 ): Promise<Set<string>> {
   const locked = new Set<string>();
   const ids = [...new Set(postIds)].filter((id) => /^[A-Za-z0-9_-]{1,64}$/.test(id));
-  if (ids.length === 0 || user?.permissions?.includes('posts:update')) return locked;
+  if (ids.length === 0 || ['super-admin', 'admin', 'editor'].includes(user?.roleId ?? '')) return locked;
   const { db } = getDatabase();
   const { siteSettings } = schemaFor(db);
   const rows = await execAll<{ key: string; value: string }>(

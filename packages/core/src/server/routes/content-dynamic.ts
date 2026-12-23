@@ -37,7 +37,7 @@ import {
   LOCALE_CODE_RE,
 } from '../services/content/i18n-service.js';
 import { getSiteDir } from '../config/paths.js';
-import { levelLockedPostIds } from '../services/plugins/plugin-members.js';
+import { lockedPostIds } from '../services/content/post-access.js';
 import { createPreviewToken } from '../services/content/preview-service.js';
 import { canMutatePost as canMutatePostRule, canPublish, canSavePostStatus, PUBLISH_STATUSES } from '../services/content/content-rules.js';
 
@@ -55,16 +55,22 @@ const PostFieldsSchema = z.object({
     .regex(/^[a-z0-9-]+$/, 'Slug may only contain lowercase letters, numbers, and hyphens')
     .max(200)
     .optional(),
-  excerpt: z.string().trim().max(500).optional(),
+  excerpt: z.string().trim().max(500).optional().nullable(),
   contentBlocks: z.array(z.record(z.string(), z.unknown())).optional(),
   featuredImageId: z.string().optional().nullable(),
   parentId: z.string().optional().nullable(),
-  publishedAt: z.string().optional().nullable(),
+  // Stored as UTC ISO text: the scheduler compares it as text, so any other form would never come due.
+  publishedAt: z
+    .string()
+    .refine((v) => !Number.isNaN(Date.parse(v)), 'Enter a valid date and time.')
+    .transform((v) => new Date(v).toISOString())
+    .optional()
+    .nullable(),
   isSticky: z.boolean().optional(),
   status: STATUS.optional(),
   visibility: z.enum(['public', 'members']).optional(),
-  seoTitle: z.string().trim().max(160).optional(),
-  seoDescription: z.string().trim().max(320).optional(),
+  seoTitle: z.string().trim().max(160).optional().nullable(),
+  seoDescription: z.string().trim().max(320).optional().nullable(),
   ogImage: z.string().trim().max(500).optional().nullable(),
   locale: z.string().regex(LOCALE_CODE_RE, 'Invalid locale code').optional(),
   translationGroupId: z.string().optional().nullable(),
@@ -85,7 +91,10 @@ const CreatePostSchema = PostFieldsSchema.extend({
  * Updating has NO defaults: a field left out of a PATCH keeps its value. (Deriving this from
  * CreatePostSchema.partial() kept the defaults and reset status, content, sticky and locale.)
  */
-const UpdatePostSchema = PostFieldsSchema.partial();
+const UpdatePostSchema = PostFieldsSchema.partial().extend({
+  /** The `updatedAt` the caller loaded. When the post was saved since, the update is refused (409 POST_CONFLICT). */
+  baseUpdatedAt: z.string().optional(),
+});
 
 function getDbPath(): string {
   const baseDir = getSiteDir();
@@ -258,11 +267,9 @@ export function contentDynamicRouter(): Router {
       cpt.fields
     );
 
-    const levelLocked = req.userSession
-      ? await levelLockedPostIds(rows.filter((r) => r.visibility === 'members').map((r) => r.id), req.userSession.user)
-      : new Set<string>();
+    const lockedIds = await lockedPostIds(rows, req.userSession?.user);
     const items = rows.map((row) => {
-      const locked = row.visibility === 'members' && (!req.userSession || levelLocked.has(row.id));
+      const locked = lockedIds.has(row.id);
       return {
         id: row.id,
         postTypeSlug: row.postTypeSlug,
@@ -542,6 +549,18 @@ export function contentDynamicRouter(): Router {
       return;
     }
 
+    // For editing: the text as it is stored. Without this, plugin output (shortcodes, the_content) would be loaded into
+    // the editor and saved over the original.
+    const forEditing = req.query.context === 'edit';
+    if (forEditing && !canMutatePost(req, row.authorId)) {
+      res.status(403).json({
+        success: false,
+        error: { code: 'AUTH_FORBIDDEN', message: 'You can only edit your own content.', httpStatus: 403 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+
     if (row.status !== 'published') {
       // Unpublished posts: editors and up see any; authors/contributors only their own (as in the lists).
       const viewer = req.userSession?.user;
@@ -571,11 +590,10 @@ export function contentDynamicRouter(): Router {
 
     let finalTitle = row.title;
     let finalExcerpt = row.excerpt;
-    const isMembersLocked =
-      row.visibility === 'members' && (!req.userSession || (await levelLockedPostIds([row.id], req.userSession.user)).has(row.id));
+    const isMembersLocked = (await lockedPostIds([row], req.userSession?.user)).has(row.id);
     let finalContentBlocks = isMembersLocked ? [] : (JSON.parse(row.contentBlocks) as unknown[]);
 
-    if (row.status === 'published' && !isMembersLocked) {
+    if (row.status === 'published' && !isMembersLocked && !forEditing) {
       finalTitle = stripAllTags(
         await pluginEngine.filters.apply('the_title', row.title, { post: row })
       );
@@ -688,6 +706,38 @@ export function contentDynamicRouter(): Router {
     }
 
     const input = parsed.data;
+    if (input.baseUpdatedAt !== undefined && input.baseUpdatedAt !== existing.updatedAt) {
+      res.status(409).json({
+        success: false,
+        error: { code: 'POST_CONFLICT', message: 'This was changed somewhere else after you opened it. Reload it to see the latest version.', httpStatus: 409 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+    if ((input.status ?? existing.status) === 'scheduled' && !(input.publishedAt === undefined ? existing.publishedAt : input.publishedAt)) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Choose the date and time to publish.', httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      });
+      return;
+    }
+    if (input.slug !== undefined && input.slug !== existing.slug) {
+      const taken = await execGet(
+        db
+          .select({ id: posts.id })
+          .from(posts)
+          .where(and(eq(posts.postTypeSlug, postTypeSlug), eq(posts.slug, input.slug)))
+      );
+      if (taken && taken.id !== id) {
+        res.status(409).json({
+          success: false,
+          error: { code: 'POST_SLUG_EXISTS', message: `A '${postTypeSlug}' with slug '${input.slug}' already exists.`, httpStatus: 409 },
+          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        });
+        return;
+      }
+    }
     if (!canSavePostStatus(req.userSession!.user, existing.status, input.status ?? existing.status)) {
       res.status(403).json({
         success: false,
@@ -809,7 +859,7 @@ export function contentDynamicRouter(): Router {
       postTypeSlug,
       slug: updateValues.slug ?? existing.slug,
       title: updateValues.title ?? existing.title,
-      excerpt: updateValues.excerpt ?? existing.excerpt,
+      excerpt: updateValues.excerpt !== undefined ? updateValues.excerpt : existing.excerpt,
       contentBlocks: updateValues.contentBlocks ?? existing.contentBlocks,
       status: updateValues.status ?? existing.status,
       visibility: updateValues.visibility ?? existing.visibility,
