@@ -149,7 +149,7 @@ describe('resolveRoute', () => {
     }
     const first = await resolveRoute(new URL('http://x/'));
     expect(first).toMatchObject({ kind: 'index', page: 1, hasNextPage: true });
-    expect(first.posts).toHaveLength(12);
+    expect(first.posts).toHaveLength(10); // seeded "Posts per page" (scan B8)
     const second = await resolveRoute(new URL('http://x/?page=2'));
     expect(second).toMatchObject({ kind: 'index', page: 2 });
     expect((second.posts ?? []).length).toBeGreaterThan(0);
