@@ -23,10 +23,10 @@ describe('origins in CORS_ORIGIN can save when signed in', () => {
   const prev = { site: process.env.MAYO_SITE_DIR, db: process.env.DATABASE_PATH, cors: process.env.CORS_ORIGIN };
 
   const createPost = (headers: Record<string, string>) =>
-    fetch(`${baseUrl}/api/v1/posts`, {
+    fetch(`${baseUrl}/api/v1/content/post`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: cookie, ...headers },
-      body: JSON.stringify({ title: 'From the front end', content: '<p>Hi</p>', status: 'draft' }),
+      body: JSON.stringify({ title: 'From the front end', status: 'draft', contentBlocks: [] }),
     });
 
   beforeAll(async () => {
