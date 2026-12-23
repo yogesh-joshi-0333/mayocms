@@ -1,5 +1,5 @@
 /**
- * Orders taken through Stripe: list, filter, refund and cancel subscriptions (permission
+ * Orders taken through Stripe, Razorpay or a plugin gateway: list, filter, refund and cancel subscriptions (permission
  * payments:manage). Amounts are stored in the currency's smallest unit; the server validates every
  * refund again.
  */
@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { CreditCard, Loader2 } from 'lucide-react';
 import { alertDialog, confirmDialog, promptDialog } from '../components/Dialog';
 import { brandStyle } from '../ui';
+import { paidVia } from '../payment-labels';
 import type { SiteBrandingSettings } from '../types';
 
 interface Order {
@@ -16,6 +17,8 @@ interface Order {
   status: string;
   kind: 'payment' | 'subscription';
   livemode: boolean;
+  provider?: string;
+  gateway?: string | null;
   currency: string;
   amountTotal: number;
   refundedAmount: number;
@@ -204,6 +207,7 @@ export function PaymentsView({ settings }: { settings: SiteBrandingSettings }) {
                     </td>
                     <td className="py-2 pr-4 whitespace-nowrap">
                       {money(o.amountTotal, o.currency)}
+                      <span className="block text-xs text-slate-400">via {paidVia(o)}</span>
                       {o.refundedAmount > 0 && <span className="block text-xs text-slate-400">refunded {money(o.refundedAmount, o.currency)}</span>}
                     </td>
                     <td className="py-2 pr-4">
