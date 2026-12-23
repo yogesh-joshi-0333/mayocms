@@ -11,9 +11,13 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync,
 import { dirname, join, resolve, sep } from 'node:path';
 import Database from 'better-sqlite3';
 import { closeDatabase, getDatabase, requireSqlite } from '../../db/client.js';
+import { latestMigrationTime, runMigrations } from '../../db/migrate.js';
 import { getSiteDir } from '../../config/paths.js';
 import { createLogger } from '../../logger.js';
 import { publicRouteCache } from '../cache/route-cache.js';
+import { invalidateRedirectCache } from '../content/redirect-service.js';
+import { resetIndexingCache } from '../content/search-visibility.js';
+import { invalidateNoCodeRoutes } from '../routes/no-code-routes.js';
 import { holdsSingletonLease } from '../shared/shared-state.js';
 
 const backupLogger = createLogger();
@@ -82,6 +86,34 @@ export function verifySqliteBackupIntegrity(backupPath: string): void {
       probe.close();
     }
   }
+}
+
+/**
+ * Refuses a backup whose schema was made by a newer Mayo: this version cannot know its tables,
+ * and running it would break pages. Backups from older versions are fine (they are migrated).
+ */
+export function assertBackupNotNewer(backupPath: string, newestKnown: number = latestMigrationTime()): void {
+  const probe = new Database(backupPath, { readonly: true, fileMustExist: true });
+  try {
+    const hasTable = probe
+      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '__drizzle_migrations'")
+      .get(); // Intentional: raw better-sqlite3 backup probe, not Drizzle
+    if (!hasTable) return;
+    const row = probe.prepare('SELECT MAX(created_at) AS newest FROM __drizzle_migrations').get() as { newest: number | string | null };
+    if (row.newest !== null && Number(row.newest) > newestKnown) {
+      throw new BackupError('BACKUP_TOO_NEW', 'This backup was made by a newer version of Mayo. Update Mayo first, then restore it.', 409);
+    }
+  } finally {
+    probe.close();
+  }
+}
+
+/** Forgets everything remembered about the old database after it was replaced. */
+async function forgetDatabaseCaches(): Promise<void> {
+  publicRouteCache.invalidateAll();
+  invalidateRedirectCache();
+  resetIndexingCache();
+  await invalidateNoCodeRoutes();
 }
 
 export function listDatabaseBackups(backupsDir: string = getBackupsDir()): BackupInfo[] {
@@ -181,6 +213,7 @@ export async function restoreDatabaseBackup(options: {
   const backupsDir = options.backupsDir ?? getBackupsDir();
   const sourcePath = resolveBackupFilePath(options.fileName, backupsDir);
   verifySqliteBackupIntegrity(sourcePath);
+  assertBackupNotNewer(sourcePath);
 
   let safetyBackup: BackupInfo | null = null;
   if (existsSync(options.dbPath)) {
@@ -202,20 +235,27 @@ export async function restoreDatabaseBackup(options: {
       }
     }
     copyFileSync(sourcePath, options.dbPath);
-    getDatabase(options.dbPath);
-    publicRouteCache.invalidateAll();
+    // A backup from an older Mayo lacks the newer tables and columns: bring it up to date now,
+    // not at the next restart. Drizzle runs the pending migrations in one transaction.
+    runMigrations(getDatabase(options.dbPath).db);
   } catch (err) {
     if (safetyBackup) {
       try {
+        closeDatabase();
         const safetyPath = resolveBackupFilePath(safetyBackup.fileName, backupsDir);
+        for (const sidecar of [`${options.dbPath}-wal`, `${options.dbPath}-shm`]) {
+          rmSync(sidecar, { force: true });
+        }
         copyFileSync(safetyPath, options.dbPath);
         getDatabase(options.dbPath);
       } catch {
         // Best-effort rollback
       }
     }
+    await forgetDatabaseCaches().catch(() => undefined);
     throw err;
   }
+  await forgetDatabaseCaches();
 
   return {
     restoredFrom: options.fileName,

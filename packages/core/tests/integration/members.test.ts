@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -144,8 +144,15 @@ describe('B4: members registration, email verification, profile, and members-onl
       ''
     );
     expect(reg.status).toBe(201);
-    const mail = outbox.find((m) => m.to === 'alice@example.com');
-    expect(mail).toBeDefined();
+    // The verification mail is sent in the background (waiting for it would show which addresses already exist).
+    const mail = await vi.waitFor(
+      () => {
+        const found = outbox.find((m) => m.to === 'alice@example.com');
+        if (!found) throw new Error('verification mail not sent yet');
+        return found;
+      },
+      { timeout: 5000, interval: 20 }
+    );
     const tokenMatch = mail!.text.match(/token=([a-zA-Z0-9_-]+)/);
     expect(tokenMatch?.[1]).toBeTruthy();
 
