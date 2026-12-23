@@ -32,7 +32,7 @@ Last updated: 2026-12-22 (ecosystem direction added: R2–R4).
 
 ### R1. Fix the bugs from the 2026-12-23 scan (before any new feature)
 Work through [docs/reviews/2026-12-23-framework-scan.md](reviews/2026-12-23-framework-scan.md): group A (users lose content or access) first, then B, then C, in ID order. Follow "How an AI agent should use this file" there: show each bug with a failing test first, group IDs that touch the same file into one PR, and mark the ID "Done, #PR". The security items of that scan are in the owner's private notes and are fixed on the owner's PC.
-**Status 2026-12-23:** the security items, A1 to A6, A13 and B3 to B7 are done (PR `fix/access-checks`). A7 is done (PR `fix/restore-migrate`), A8 is done (PR `fix/updater-backup-check`), A9 is done (PR `fix/json-import-remap`). Do not redo them. **Start with A10**, then A11, A12, A14, A15, then B1, B2, B8 to B23, then C1 to C10.
+**Status 2026-12-23:** the security items, A1 to A6, A13 and B3 to B7 are done (PR `fix/access-checks`). A7 is done (PR `fix/restore-migrate`), A8 is done (PR `fix/updater-backup-check`), A9 is done (PR `fix/json-import-remap`), A10 is done (PR `fix/gutenberg-gaps-nesting`). Do not redo them. **Start with A11**, then A12, A14, A15, then B1, B2, B8 to B23, then C1 to C10.
 *Done when:* every A, B and C row is marked done or "not a bug" with the reason.
 
 ### R2. Plugin platform readiness for commerce, membership and courses (core)
