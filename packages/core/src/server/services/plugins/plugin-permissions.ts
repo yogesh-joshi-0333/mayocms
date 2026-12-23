@@ -103,7 +103,7 @@ export function describePermissionPlainEnglish(perm: string): string {
   if (perm === 'admin:page') return 'Add a custom admin page';
   if (perm === 'routes:action') return 'Provide actions that admin-defined public routes (Admin → Routes) can run; HTML output is sanitised';
   if (perm === 'schedules') return 'Run its own tasks on a schedule (every 5 minutes or longer) while it is active';
-  if (perm === 'mail:send') return 'Send plain-text emails to any address through your site (max 50 per hour)';
+  if (perm === 'mail:send') return 'Send emails (plain text or safe HTML) to any address through your site (max 50 per hour)';
   if (perm === 'content:types') return 'Add its own post types, custom fields and taxonomies (listed below)';
   if (perm === 'payments:checkout') return 'Take payments through your Stripe account (hosted Stripe checkout; the plugin never sees card details) and read its own orders';
   if (perm === 'payments:refund') return 'Refund its own orders and cancel its own subscriptions';

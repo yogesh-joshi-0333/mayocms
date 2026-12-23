@@ -413,8 +413,12 @@ export interface MayoPluginContext {
     every(name: string, every: '5m' | '15m' | '30m' | '1h' | '6h' | '12h' | '1d' | '1w', handler: (info: { name: string; scheduledAt: string }) => void | Promise<void>): void;
   };
   mail: {
-    /** Needs `mail:send`. Plain text to one address; 50 per hour per plugin. */
-    send(message: { to: string; subject: string; text: string }): Promise<{ sent: boolean; reason?: string }>;
+    /**
+     * Needs `mail:send`. One address; 50 per hour per plugin. Give `text`, `html` or both: `html` is
+     * sanitised (no scripts, styles, images or forms; absolute http/https/mailto links only) and gets a
+     * plain-text twin built from it when `text` is missing.
+     */
+    send(message: { to: string; subject: string; text?: string; html?: string }): Promise<{ sent: boolean; reason?: string }>;
   };
   admin: {
     /** Needs `admin:notices`. A text notice at the top of the admin (max 5 per plugin). */

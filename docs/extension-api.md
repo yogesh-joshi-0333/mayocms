@@ -95,7 +95,7 @@ module.exports = {
 | `shortcodes.add(name, fn)` | — | `shortcodes` (§1.13) |
 | `site.page(path, fn)` | — | `site:pages` (§1.14) |
 | `schedules.every(name, every, fn)` | — | `schedules` (§1.15) |
-| `mail.send({ to, subject, text })` | Promise | `mail:send` (§1.15) |
+| `mail.send({ to, subject, text?, html? })` | Promise | `mail:send` (§1.15) |
 | `admin.notice(id, { text, tone, capability })`, `admin.clearNotice(id)` | Promise | `admin:notices` (§1.15) |
 | `cli.command(name, fn)` | — | `cli:commands` (§1.15) |
 | `i18n.t(key, vars)`, `i18n.locale` | string | — (§1.15) |
@@ -391,7 +391,7 @@ module.exports = {
 ```
 
 - **Schedules** (`schedules`): every `5m`, `15m`, `30m`, `1h`, `6h`, `12h`, `1d` or `1w` while the plugin is active (max 10 per plugin). The last run time is stored, so restarts keep the cadence; runs never overlap; each call has the usual 1 s limit.
-- **Email** (`mail:send`): plain text only (no HTML), one address per call, one-line subject (max 200), text up to 20 000 characters, **50 per hour per plugin**. Uses the site's SMTP settings; returns `{ sent, reason? }`.
+- **Email** (`mail:send`): plain text, safe HTML or both. `html` (max 100 000 characters) is sanitised with the strict content allowlist: headings, paragraphs, lists, tables, bold/italic/code, blockquotes and links to absolute `http`, `https` or `mailto` URLs; scripts, styles, images, forms and every other attribute are removed, relative links lose their `href`, and HTML with nothing readable left is refused. Without `text`, a plain-text twin is built from the HTML (links shown as `label (url)`), so every message reads without HTML. One address per call, one-line subject (max 200), text up to 20 000 characters, **50 per hour per plugin**. Uses the site's SMTP settings; returns `{ sent, reason? }`.
 - **Admin notices** (`admin:notices`): `ctx.admin.notice('setup', { text, tone: 'warning', capability: 'settings:manage' })`: plain text (max 300) shown at the top of every admin screen to users with `capability` (default `settings:manage`); max 5 per plugin; users can dismiss them for their session; cleared when the plugin stops (`GET /api/v1/plugins/notices`).
 - **Lifecycle**: export `activate(ctx, { version, previousVersion })` (runs after approval and after each update; `previousVersion` is null the first time) and `deactivate(ctx)` (before it is deactivated or deleted). `activate` may run for up to 30 s. If it throws or times out, the plugin stays active, the admin is told, and `previousVersion` stays as it was, so it runs again at the next activation: write upgrades so that running them twice is safe.
 - **CLI** (`cli:commands`): `mayo plugin:run <slug> <name> [args...]` starts the active plugin in the CLI process, runs the handler with `{ args }` and prints what it returns.
