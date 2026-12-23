@@ -39,14 +39,16 @@ export async function requestPasswordReset(
   identifier: string,
   options: { siteUrl: string; siteName?: string; now?: Date }
 ): Promise<{ emailed: boolean }> {
-  const ident = identifier.trim().toLowerCase();
-  if (!ident) return { emailed: false };
+  // Same matching as login: emails are stored lower-case, usernames keep their case.
+  const username = identifier.trim();
+  const email = username.toLowerCase();
+  if (!username) return { emailed: false };
 
   const user = await execGet(
     db
       .select({ id: users.id, email: users.email, displayName: users.displayName, status: users.status })
       .from(users)
-      .where(or(eq(users.email, ident), eq(users.username, ident)))
+      .where(or(eq(users.email, email), eq(users.username, username)))
   );
   if (!user || user.status !== 'active') return { emailed: false };
 

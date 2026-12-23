@@ -11,6 +11,9 @@ import { setMailTransport, type MailMessage } from '../../src/server/services/em
 import { confirmPasswordReset, requestPasswordReset } from '../../src/server/services/auth/password-reset.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 import { pluginEngine } from '../../src/server/services/plugins/plugin-engine.js';
+import { eq } from 'drizzle-orm';
+import { users } from '../../src/server/db/schema.js';
+import { execRun } from '../../src/server/db/async-adapter.js';
 
 const cookieOf = (h: string | null) => (h ?? '').split(';')[0] ?? '';
 
@@ -186,5 +189,18 @@ describe('C15: password reset by email', () => {
     await expect(confirmPasswordReset(db, second, 'Valid1234!', later)).rejects.toMatchObject({
       code: 'INVALID_RESET_TOKEN',
     });
+  });
+
+  it('B18: finds an account whose username has capital letters', async () => {
+    const { db } = getDatabase(dbPath);
+    await execRun(db.update(users).set({ username: 'AdminUser' }).where(eq(users.username, 'admin')));
+    try {
+      outbox.length = 0;
+      const res = await requestPasswordReset(db, 'AdminUser', { siteUrl: baseUrl });
+      expect(res.emailed).toBe(true);
+      expect(outbox[0]?.to).toBe('admin@example.com');
+    } finally {
+      await execRun(db.update(users).set({ username: 'admin' }).where(eq(users.username, 'AdminUser')));
+    }
   });
 });
