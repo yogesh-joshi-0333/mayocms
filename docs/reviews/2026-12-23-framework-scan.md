@@ -15,7 +15,7 @@ Security findings are kept in the owner's private notes until they are fixed, so
 
 ## Part 1. Bugs
 
-**Status 2026-12-23:** the security items and A1 to A6, A13 and B3 to B7 are done (PR `fix/access-checks`), A7 in PR `fix/restore-migrate`, A8 in PR `fix/updater-backup-check`, A9 in PR `fix/json-import-remap`, A10 in PR `fix/gutenberg-gaps-nesting`, A11 in PR `fix/tiptap-html-blocks`, A12 in PR `fix/wp-trash`, A14 in PR `fix/admin-color-partial-save`, A15 in PR `fix/ai-tables-backup`, B1 in PR `fix/public-login-2fa`, B2 in PR `fix/theme-account-pages`. Next: B8. Rows without "Done" are open.
+**Status 2026-12-23:** the security items and A1 to A6, A13 and B3 to B7 are done (PR `fix/access-checks`), A7 in PR `fix/restore-migrate`, A8 in PR `fix/updater-backup-check`, A9 in PR `fix/json-import-remap`, A10 in PR `fix/gutenberg-gaps-nesting`, A11 in PR `fix/tiptap-html-blocks`, A12 in PR `fix/wp-trash`, A14 in PR `fix/admin-color-partial-save`, A15 in PR `fix/ai-tables-backup`, B1 in PR `fix/public-login-2fa`, B2 in PR `fix/theme-account-pages`, B8 in PRs `fix/posts-per-page`, `fix/site-date-format`, `fix/hide-permalink-setting`. Next: B9. Rows without "Done" are open.
 
 Paths are under `packages/core/src/`.
 
@@ -50,7 +50,7 @@ Paths are under `packages/core/src/`.
 | B5 | **Done (PR `fix/access-checks`).** An excerpt, SEO title or SEO description cannot be cleared. | `PostEditorView.tsx` | Read |
 | B6 | **Done (PR `fix/access-checks`).** Changing a slug to one in use gives "internal server error". | `content-dynamic.ts` PATCH | Run |
 | B7 | **Done (PR `fix/access-checks`).** A user who has written posts cannot be deleted (server error). Offer to move the posts to someone else. | `server/routes/users.ts` | Run |
-| B8 | Settings that do nothing: posts per page, permalink structure, timezone, date format. | `server/routes/settings.ts` | Read. Posts per page done, #182; timezone + date format done (PR `fix/site-date-format`); permalinks open |
+| B8 | Settings that do nothing: posts per page, permalink structure, timezone, date format. | `server/routes/settings.ts` | Read. Posts per page done, #182; timezone + date format done (PR `fix/site-date-format`); permalinks: field hidden (PR `fix/hide-permalink-setting`, links stay `/<slug>` and `/<type>/<slug>`). Done |
 | B9 | **Done (PR `fix/s3-media-urls`).** S3 storage: image links still point to the local `/uploads`, and cropping always fails. | `services/media/*` | Read |
 | B10 | With both `MAYO_SITE_DIR` and `UPLOADS_DIR` set, uploads go to one folder and are served from another. | `server/routes/media.ts` | Read |
 | B11 | Updating the active Astro theme shows no change; it is not rebuilt. | `theme-service.ts` | Read |
