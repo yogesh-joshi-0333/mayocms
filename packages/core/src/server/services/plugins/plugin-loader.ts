@@ -17,7 +17,7 @@ import { forgetPluginRoutes, notePluginRoutes } from './plugin-routes-registry.j
 import { PluginAssetsSchema, registerPluginAssets, releasePluginAssets } from './plugin-assets.js';
 import { PluginContentSchema } from './plugin-content.js';
 import { stopPluginSchedules } from './plugin-schedules.js';
-import { grantLevel, hasLevel, listLevels, revokeLevel } from './plugin-members.js';
+import { grantLevel, hasLevel, listLevels, postRestriction, restrictPost, revokeLevel } from './plugin-members.js';
 import { clearPluginNotice, clearPluginNotices, setPluginNotice } from './plugin-notices.js';
 import { sendMail } from '../email/mailer.js';
 import { getLocaleConfig } from '../content/i18n-service.js';
@@ -714,9 +714,14 @@ export async function activatePluginRuntime(
               requirePerm('members:read');
               return method === 'members.has' ? await hasLevel(args.userId, args.level) : await listLevels(args.userId);
             }
+            if (method === 'members.restriction') {
+              requirePerm('members:read');
+              return (await postRestriction(args.postId))?.levels ?? [];
+            }
             requirePerm('members:grant');
             if (method === 'members.grant') return await grantLevel(slug, args.userId, args.level, args.options);
             if (method === 'members.revoke') return await revokeLevel(slug, args.userId, args.level);
+            if (method === 'members.restrict') return await restrictPost(slug, args.postId, args.levels);
             throw new Error(`Unknown method ${method}`);
           }
           if (method === 'storage.get' || method === 'storage.set') {

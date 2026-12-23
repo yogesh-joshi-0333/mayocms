@@ -243,6 +243,10 @@ const ctx = Object.freeze({
     // Needs `members:grant`. options.expiresAt: ISO date/time in the future (omit for no expiry).
     grant: (userId, level, options) => callHostApi('members.grant', { userId, level, options }),
     revoke: (userId, level) => callHostApi('members.revoke', { userId, level }),
+    // Needs `members:grant`. A members-only post then also needs one of `levels` ([] removes it).
+    restrict: (postId, levels) => callHostApi('members.restrict', { postId, levels }),
+    // Needs `members:read`. The levels a post needs ([] when none).
+    restriction: (postId) => callHostApi('members.restriction', { postId }),
   }),
   users: Object.freeze({
     setRole: (userId, role) => callHostApi('users.setRole', { userId, role }),

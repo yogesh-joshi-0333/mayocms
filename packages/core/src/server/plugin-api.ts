@@ -402,6 +402,13 @@ export interface MayoPluginContext {
     grant(userId: string, level: string, options?: { expiresAt?: string | null }): Promise<MayoMemberLevel>;
     /** Needs `members:grant`. Takes back a level this plugin granted; false when there was none. */
     revoke(userId: string, level: string): Promise<boolean>;
+    /**
+     * Needs `members:grant`. A members-only post then also needs one of `levels` (any one); `[]` removes
+     * the restriction. Users who can edit posts always see it. Refused when another plugin restricted it.
+     */
+    restrict(postId: string, levels: string[]): Promise<string[]>;
+    /** Needs `members:read`. The levels a post needs (`[]` when none). */
+    restriction(postId: string): Promise<string[]>;
   };
   schedules: {
     /** Needs `schedules`. Runs while the plugin is active; runs never overlap. */

@@ -2168,3 +2168,8 @@ Weak-spots quick win 11 (K2): `compareSemver` split `1.0.0-rc.1` on dots, so it 
 - Not yet (slice 2): core content restricted by level (today `visibility: members` = any signed-in user), theme viewer levels, admin view of a user's levels.
 - `tests/integration/plugin-types.test.ts` fails on `main` on the 1 GB server too (child `tsc`), not caused by this change.
 
+## 2026-12-23 — Content restricted by member level (branch `feat/plugin-members-content`, TASKS R2 item 7, slice 2, stacked on #160)
+- `ctx.members.restrict(postId, levels)` (`members:grant`, `[]` removes; only the restricting plugin can change it) and `ctx.members.restriction(postId)` (`members:read`). Stored in site settings `member_restrict:<postId>` (not public).
+- A members-only post with a restriction is locked for signed-in users without one of the levels, like for visitors: theme routes (`resolveRoute`), theme API `getPost/getPosts/search` (new `lockPostsForViewer`), and `GET /api/v1/content/:type` + `/:type/:id`. Users with `posts:update` always see it. Docs: `extension-api.md` §1.19, plugin API reference.
+- Test: `tests/integration/plugin-members-content.test.ts` (3/3; 2 fail without the change).
+- Not yet: comments on a restricted post follow the plain members rule; admin screen for restrictions. `members*.test.ts` (4 tests) fail on this 1 GB server with and without this change (pre-existing).

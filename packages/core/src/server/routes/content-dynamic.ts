@@ -37,6 +37,7 @@ import {
   LOCALE_CODE_RE,
 } from '../services/content/i18n-service.js';
 import { getSiteDir } from '../config/paths.js';
+import { levelLockedPostIds } from '../services/plugins/plugin-members.js';
 import { createPreviewToken } from '../services/content/preview-service.js';
 import { canMutatePost as canMutatePostRule, canPublish, canSavePostStatus, PUBLISH_STATUSES } from '../services/content/content-rules.js';
 
@@ -257,8 +258,11 @@ export function contentDynamicRouter(): Router {
       cpt.fields
     );
 
+    const levelLocked = req.userSession
+      ? await levelLockedPostIds(rows.filter((r) => r.visibility === 'members').map((r) => r.id), req.userSession.user)
+      : new Set<string>();
     const items = rows.map((row) => {
-      const locked = row.visibility === 'members' && !req.userSession;
+      const locked = row.visibility === 'members' && (!req.userSession || levelLocked.has(row.id));
       return {
         id: row.id,
         postTypeSlug: row.postTypeSlug,
@@ -567,7 +571,8 @@ export function contentDynamicRouter(): Router {
 
     let finalTitle = row.title;
     let finalExcerpt = row.excerpt;
-    const isMembersLocked = row.visibility === 'members' && !req.userSession;
+    const isMembersLocked =
+      row.visibility === 'members' && (!req.userSession || (await levelLockedPostIds([row.id], req.userSession.user)).has(row.id));
     let finalContentBlocks = isMembersLocked ? [] : (JSON.parse(row.contentBlocks) as unknown[]);
 
     if (row.status === 'published' && !isMembersLocked) {
