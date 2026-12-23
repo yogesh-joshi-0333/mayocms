@@ -28,6 +28,8 @@ export async function ensurePaymentTables(conn: DatabaseConnection): Promise<Sql
   );
   // Orders made before there was more than one gateway have no provider: they are Stripe's.
   await sql.run('ALTER TABLE mayo_payment_orders ADD COLUMN provider VARCHAR(16)').catch(() => undefined);
+  // Orders paid through a plugin gateway (provider 'gateway') keep its "<plugin>/<id>" key here.
+  await sql.run('ALTER TABLE mayo_payment_orders ADD COLUMN gateway VARCHAR(160)').catch(() => undefined);
   // One row per charge: a one-time order has one, a subscription one per paid invoice.
   await sql.run(
     'CREATE TABLE IF NOT EXISTS mayo_payment_charges (payment_intent VARCHAR(255) PRIMARY KEY, order_id VARCHAR(64) NOT NULL, amount BIGINT NOT NULL, refunded_amount BIGINT NOT NULL, locked_until BIGINT NOT NULL, created_at VARCHAR(40) NOT NULL' +

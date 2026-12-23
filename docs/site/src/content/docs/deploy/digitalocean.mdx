@@ -1,0 +1,29 @@
+---
+title: Deploy on DigitalOcean
+description: Run Mayo on DigitalOcean App Platform with a hosted database.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+[DigitalOcean App Platform](https://www.digitalocean.com/products/app-platform) runs Mayo as a Node.js service described in `.do/app.yaml`. It keeps no files between deploys, so Mayo needs a **Postgres or MySQL** database that lives somewhere else (SQLite will not work).
+
+:::caution
+`.do/app.yaml` is written and checked by tests, but not tested on a live app yet.
+:::
+
+<Steps>
+
+1. **Get a database** (for example a DigitalOcean Managed PostgreSQL) and copy its connection string.
+
+2. **Set up the site on your computer against it.** Clone Mayo as in [Install Mayo](/docs/install/), add the connection string to the site's `.env` (see [Databases](/docs/develop/databases/)) and finish the `/setup` wizard.
+
+3. **Deploy.** Change `github.repo` in `.do/app.yaml` to your fork, then create the app with `doctl apps create --spec .do/app.yaml` (or in the dashboard). Fill in `DATABASE_URL`, `MAYO_SETUP_TOKEN` and `SITE_URL` in the app's settings.
+
+4. **Open your site.** It is already installed. Sign in at `/admin`.
+
+</Steps>
+
+## What to know
+
+- **Uploads** written to the disk are lost on deploy. Set `STORAGE_PROVIDER=s3` and the `S3_*` settings (for example DigitalOcean Spaces) before uploading media.
+- **Uploaded themes and plugins** are also lost on deploy. Put themes in the repository.

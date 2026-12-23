@@ -95,7 +95,7 @@ module.exports = {
 | `shortcodes.add(name, fn)` | — | `shortcodes` (§1.13) |
 | `site.page(path, fn)` | — | `site:pages` (§1.14) |
 | `schedules.every(name, every, fn)` | — | `schedules` (§1.15) |
-| `mail.send({ to, subject, text })` | Promise | `mail:send` (§1.15) |
+| `mail.send({ to, subject, text?, html? })` | Promise | `mail:send` (§1.15) |
 | `admin.notice(id, { text, tone, capability })`, `admin.clearNotice(id)` | Promise | `admin:notices` (§1.15) |
 | `cli.command(name, fn)` | — | `cli:commands` (§1.15) |
 | `i18n.t(key, vars)`, `i18n.locale` | string | — (§1.15) |
@@ -192,6 +192,8 @@ Return the same kind of value you received. A string returned for blocks replace
 
 
 **More filters (wave 1):** `wp_nav_menu_items` (value: the menu links `[{ label, href, children? }]`, context `{ location }`; the result is checked: safe hrefs, labels max 100, one submenu level, max 50 links; every theme type) and `comment_text` (value: an approved comment's text, context `{ commentId, postId }`; plain text out, tags are removed).
+
+**Email layout:** `email_html` (needs `hooks:email_html`; value: the HTML part of an outgoing email, context `{ subject }`, never the recipient). Use it for a site-wide email look (header, footer, unsubscribe link) on every HTML email, core and plugin. The result is sanitised with the email allowlist (see **Email** in §1.15); a non-string or empty result keeps the original HTML. The plain-text twin is not changed, and plain-text-only emails never run this filter.
 
 ### 1.7 Public-site slots (`site:render`)
 
@@ -391,7 +393,7 @@ module.exports = {
 ```
 
 - **Schedules** (`schedules`): every `5m`, `15m`, `30m`, `1h`, `6h`, `12h`, `1d` or `1w` while the plugin is active (max 10 per plugin). The last run time is stored, so restarts keep the cadence; runs never overlap; each call has the usual 1 s limit.
-- **Email** (`mail:send`): plain text only (no HTML), one address per call, one-line subject (max 200), text up to 20 000 characters, **50 per hour per plugin**. Uses the site's SMTP settings; returns `{ sent, reason? }`.
+- **Email** (`mail:send`): plain text, safe HTML or both. `html` (max 100 000 characters) is sanitised with the strict content allowlist: headings, paragraphs, lists, tables, bold/italic/code, blockquotes and links to absolute `http`, `https` or `mailto` URLs; scripts, styles, images, forms and every other attribute are removed, relative links lose their `href`, and HTML with nothing readable left is refused. Without `text`, a plain-text twin is built from the HTML (links shown as `label (url)`), so every message reads without HTML. One address per call, one-line subject (max 200), text up to 20 000 characters, **50 per hour per plugin**. Uses the site's SMTP settings; returns `{ sent, reason? }`.
 - **Admin notices** (`admin:notices`): `ctx.admin.notice('setup', { text, tone: 'warning', capability: 'settings:manage' })`: plain text (max 300) shown at the top of every admin screen to users with `capability` (default `settings:manage`); max 5 per plugin; users can dismiss them for their session; cleared when the plugin stops (`GET /api/v1/plugins/notices`).
 - **Lifecycle**: export `activate(ctx, { version, previousVersion })` (runs after approval and after each update; `previousVersion` is null the first time) and `deactivate(ctx)` (before it is deactivated or deleted). `activate` may run for up to 30 s. If it throws or times out, the plugin stays active, the admin is told, and `previousVersion` stays as it was, so it runs again at the next activation: write upgrades so that running them twice is safe.
 - **CLI** (`cli:commands`): `mayo plugin:run <slug> <name> [args...]` starts the active plugin in the CLI process, runs the handler with `{ args }` and prints what it returns.
@@ -442,6 +444,18 @@ In the route, `res.redirect(url)` sends the visitor on: to a path of this site (
 ### 1.18 Payments
 
 `ctx.payments` starts Stripe Checkout, reads the plugin's own orders and refunds them (permissions `payments:checkout`, `payments:refund`), with payment hooks delivered only to the owning plugin. Full guide: [payments.md](payments.md).
+
+**Payment gateway plugins** (permission `payments:gateway`, R2 step 1). A plugin can *be* a gateway that other plugins take payments through, addressed as `"<plugin-slug>/<id>"`:
+
+```js
+ctx.payments.gateway({ id: 'mypay', name: 'My Pay', currencies: ['usd', 'eur'] }, {
+  checkout: async (input) => ({ url: 'https://pay.example/s/123', sessionId: '123' }), // required
+  refund: async (input) => ({ id: 're_123' }), // optional
+  webhook: async (input) => ({ events: [] }), // optional
+});
+```
+
+Ids are lowercase letters, digits, `-`, `_` (up to 40); the name is 1-60 characters; currencies are 1-50 lower-case ISO 4217 codes. A missing permission, bad info or a second gateway with the same id stops the plugin from activating. Handlers run in the plugin's process with the usual timeout and failure counter, and the gateway disappears when the plugin is deactivated. **Checkout through a gateway** (R2 step 2): a plugin with `payments:checkout` passes `gateway: "<plugin-slug>/<id>"` to `ctx.payments.checkout(...)`. The host validates the order as usual (site currency list, totals, rate limits), checks the currency is in the gateway's list, stores the order (`provider: 'gateway'`, `gateway: key`, `pending`) and calls the gateway's `checkout` with `{ orderId, kind, currency, items, amountTotal, successUrl, cancelUrl, customerEmail? }`. The handler must return `{ url, sessionId, livemode? }`: `url` must be `https:`, `sessionId` 1-80 printable characters (stored as `"<key>#<sessionId>"`). Anything else, or a thrown error, fails the order with `PROVIDER_ERROR` (502). Other errors: `UNKNOWN_GATEWAY`, `CURRENCY_NOT_ALLOWED`, `SUBSCRIPTIONS_NOT_SUPPORTED` (one-time payments only for now). Nothing is marked paid until the gateway webhook (next step) confirms it. **Gateway webhooks** (R2 step 3): point your provider at `POST /api/v1/payments/gateways/<plugin-slug>/<id>/webhook` (public, no session or CSRF, raw body up to 256 KB of any content type, rate-limited). The host calls the gateway's `webhook` handler with `{ rawBody, headers }`: `rawBody` is the body as a UTF-8 string, `headers` only `content-type`, `user-agent` and signature-style headers (`x-*`, `webhook-*`, `*signature*`, `stripe-*`, `paypal-*`; never cookies, `x-forwarded-*` or `x-mayo-*`). The handler checks the provider's signature with its own secret and **throws** when it is wrong (answer 400 `INVALID_SIGNATURE`); otherwise it returns `{ events: [{ id, type: 'paid' | 'failed' | 'expired', sessionId, amount?, currency? }] }` (up to 20). Each event id is applied once; only orders made through that same gateway with that `sessionId` change; `paid` fulfils the order (and fires `payment_succeeded` for the plugin that made it) only when `amount` equals the order total, otherwise the order is `flagged`. The answer is `{ processed, duplicate, ignored }`; a gateway without a `webhook` handler answers 404. **Gateway refunds** (R2 step 4): refunding a gateway order (admin Payments screen, REST `POST /orders/:id/refund` or `ctx.payments.refund`) goes through the same checks and per-charge lock as Stripe, then calls the gateway's `refund` handler with `{ sessionId, amount, currency, orderId, idempotencyKey }` (`amount` in the smallest unit, already checked against what is left; the same retry gets the same `idempotencyKey`, pass it to your provider so a lost answer never refunds twice). Return `{ id }` (the provider's refund id, 1-80 printable characters); a thrown error or other answer is `PROVIDER_ERROR` (502) and nothing is recorded. A gateway without a `refund` handler answers `NOT_SUPPORTED` (refund in the provider's dashboard), an inactive one `UNKNOWN_GATEWAY`.
 
 ---
 

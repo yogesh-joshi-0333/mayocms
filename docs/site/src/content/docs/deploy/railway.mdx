@@ -1,0 +1,28 @@
+---
+title: Deploy on Railway
+description: Run Mayo on Railway from the Dockerfile, with a hosted database.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+[Railway](https://railway.com) reads `railway.json` and builds the repository's `Dockerfile`. Mayo uses a **Postgres or MySQL** database (Railway's own Postgres works).
+
+:::caution
+`railway.json` is written and checked by tests, but not tested on a live Railway project yet.
+:::
+
+<Steps>
+
+1. **Get a database** (for example add PostgreSQL to the Railway project) and copy its connection string.
+
+2. **Set up the site on your computer against it.** Clone Mayo as in [Install Mayo](/docs/install/), add the connection string to the site's `.env` (see [Databases](/docs/develop/databases/)) and finish the `/setup` wizard.
+
+3. **Deploy.** Create a service from your fork of the repository and set the variables `DATABASE_URL`, `SITE_URL`, `MAYO_SETUP_TOKEN` (a long random value) and `MAYO_EXPERIMENTAL_POSTGRES=1` (or `MAYO_EXPERIMENTAL_MYSQL=1`). Railway sets `PORT` itself.
+
+4. **Open your site.** It is already installed. Sign in at `/admin`.
+
+</Steps>
+
+## What to know
+
+- Attach a **volume** at `/data` to keep uploads and uploaded themes and plugins, or use S3-compatible storage (`STORAGE_PROVIDER=s3`).
