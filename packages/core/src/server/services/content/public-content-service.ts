@@ -7,10 +7,11 @@
  */
 
 import { join } from 'node:path';
-import { and, asc, count, desc, eq, inArray, like, ne, or, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, like, ne, notInArray, or, type SQL } from 'drizzle-orm';
 import { getDatabase, schemaFor } from '../../db/client.js';
 import { execAll, execGet } from '../../db/async-adapter.js';
 import { searchPublished } from './search-service.js';
+import { getLocaleConfig } from './i18n-service.js';
 import { deserializeFieldValue } from '../schema/field-validator.js';
 import { getSiteDir } from '../../config/paths.js';
 import { mediaPublicUrl } from '../media/storage-provider.js';
@@ -251,7 +252,7 @@ export async function getApprovedCommentsForPost(postId: string): Promise<Public
 export async function getPublishedPostsByTerm(
   taxonomySlug: string,
   termSlug: string,
-  options: { limit?: number; offset?: number; type?: string } = {}
+  options: { limit?: number; offset?: number; type?: string; locale?: string } = {}
 ): Promise<{ term: { name: string; slug: string; description: string | null } | null; items: PublicPostDTO[] }> {
   const { db } = getDatabase(getDbPath());
   const { posts, postTerms, terms, users } = schemaFor(db);
@@ -284,7 +285,14 @@ export async function getPublishedPostsByTerm(
       .from(postTerms)
       .innerJoin(posts, eq(postTerms.postId, posts.id))
       .innerJoin(users, eq(posts.authorId, users.id))
-      .where(and(eq(postTerms.termId, termRow.id), eq(posts.status, 'published'), options.type ? eq(posts.postTypeSlug, options.type) : undefined))
+      .where(
+        and(
+          eq(postTerms.termId, termRow.id),
+          eq(posts.status, 'published'),
+          options.type ? eq(posts.postTypeSlug, options.type) : undefined,
+          await localeCondition(options.locale)
+        )
+      )
       .orderBy(desc(posts.publishedAt), desc(posts.createdAt))
       // Never the whole term: a large category would otherwise be read and printed in one request.
       .limit(options.limit ?? 50)
@@ -344,12 +352,13 @@ export async function getPublicTerms(taxonomySlug: string, postId?: string): Pro
   return rows.map((r) => ({ ...r, count: Number(r.count) }));
 }
 
-export async function searchPublishedPosts(query: string): Promise<PublicPostDTO[]> {
+export async function searchPublishedPosts(query: string, options: { locale?: string } = {}): Promise<PublicPostDTO[]> {
   const q = query.trim();
   if (!q) return [];
   const connection = getDatabase(getDbPath());
   const { db } = connection;
   const { posts, users } = schemaFor(db);
+  const inLocale = await localeCondition(options.locale);
 
   const ftsHits = await searchPublished(connection, q, 30);
   if (ftsHits.length > 0) {
@@ -371,7 +380,7 @@ export async function searchPublishedPosts(query: string): Promise<PublicPostDTO
         })
         .from(posts)
         .innerJoin(users, eq(posts.authorId, users.id))
-        .where(and(eq(posts.status, 'published'), eq(posts.visibility, 'public'), inArray(posts.id, hitIds)))
+        .where(and(eq(posts.status, 'published'), eq(posts.visibility, 'public'), inArray(posts.id, hitIds), inLocale))
     );
 
     const byId = new Map(rows.map((r) => [r.id, r]));
@@ -419,7 +428,8 @@ export async function searchPublishedPosts(query: string): Promise<PublicPostDTO
         and(
           eq(posts.status, 'published'),
           eq(posts.visibility, 'public'),
-          or(like(posts.title, pattern), like(posts.excerpt, pattern), like(posts.contentBlocks, pattern))
+          or(like(posts.title, pattern), like(posts.excerpt, pattern), like(posts.contentBlocks, pattern)),
+          inLocale
         )
       )
       .orderBy(desc(posts.publishedAt))
@@ -518,11 +528,31 @@ async function relatedPosts(ids: string[]): Promise<Map<string, PublicRelatedPos
 }
 
 /**
+ * Which posts a listing shows for one language (scan B19). No condition when no locale is given or the
+ * site has one language. The default language also shows posts in a language the site no longer lists,
+ * so nothing written before a language was turned off disappears.
+ */
+async function localeCondition(locale: string | undefined): Promise<SQL | undefined> {
+  if (!locale) return undefined;
+  const { db } = getDatabase(getDbPath());
+  const { posts } = schemaFor(db);
+  const { defaultLocale, supportedLocales } = await getLocaleConfig(db);
+  if (supportedLocales.length < 2) return undefined;
+  if (locale !== defaultLocale) return eq(posts.locale, locale);
+  return notInArray(posts.locale, supportedLocales.filter((l) => l !== defaultLocale));
+}
+
+/** The site's default language (Settings → Languages), for pages without a language prefix. */
+export async function getDefaultLocale(): Promise<string> {
+  return (await getLocaleConfig(getDatabase(getDbPath()).db)).defaultLocale;
+}
+
+/**
  * The home page feed: published blog posts only (pages and custom post types have their own URLs and archives).
  * Used by the default theme, HTML themes and the `index` route given to Astro themes.
  */
-export async function getHomeFeedPosts(limit?: number, offset: number = 0): Promise<PublicPostDTO[]> {
-  return getPublishedPosts('post', limit ?? (await getPostsPerPage()), offset);
+export async function getHomeFeedPosts(limit?: number, offset: number = 0, locale?: string): Promise<PublicPostDTO[]> {
+  return getPublishedPosts('post', limit ?? (await getPostsPerPage()), offset, { locale });
 }
 
 /** Fallback when the "Posts per page" setting is missing or invalid. */
@@ -540,23 +570,29 @@ export async function getPostsPerPage(): Promise<number> {
 }
 
 /** One page of the home feed (`?page=N` shows older ones): one extra row tells whether an older page exists. */
-export async function getHomeFeedPage(pageParam: string | null): Promise<{ posts: PublicPostDTO[]; page: number; hasNextPage: boolean }> {
+export async function getHomeFeedPage(
+  pageParam: string | null,
+  locale?: string
+): Promise<{ posts: PublicPostDTO[]; page: number; hasNextPage: boolean }> {
   const page = Math.min(Math.max(Math.floor(Number(pageParam) || 1), 1), 10_000);
   const perPage = await getPostsPerPage();
-  const found = await getHomeFeedPosts(perPage + 1, (page - 1) * perPage);
+  const found = await getHomeFeedPosts(perPage + 1, (page - 1) * perPage, locale);
   return { posts: found.slice(0, perPage), page, hasNextPage: found.length > perPage };
 }
 
 export async function getPublishedPosts(
   postTypeSlug?: string,
   limit: number = 20,
-  offset: number = 0
+  offset: number = 0,
+  options: { locale?: string } = {}
 ): Promise<PublicPostDTO[]> {
   const { db } = getDatabase(getDbPath());
   const { posts, users } = schemaFor(db);
-  const condition = postTypeSlug
-    ? and(eq(posts.status, 'published'), eq(posts.postTypeSlug, postTypeSlug))
-    : eq(posts.status, 'published');
+  const condition = and(
+    eq(posts.status, 'published'),
+    postTypeSlug ? eq(posts.postTypeSlug, postTypeSlug) : undefined,
+    await localeCondition(options.locale)
+  );
 
   const rows = await execAll(
     db

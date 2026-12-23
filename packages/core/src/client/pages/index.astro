@@ -3,10 +3,14 @@ import HomeTemplate from '../../../themes/default/templates/HomeTemplate.astro';
 import {
   getPublicSiteSettings,
   getHomeFeedPage,
+  getDefaultLocale,
 } from '../../server/services/content/public-content-service';
 
 const settings = await getPublicSiteSettings();
-const { posts: recentPosts, page, hasNextPage } = await getHomeFeedPage(Astro.url.searchParams.get('page'));
+const { posts: recentPosts, page, hasNextPage } = await getHomeFeedPage(
+  Astro.url.searchParams.get('page'),
+  await getDefaultLocale()
+);
 ---
 
 <HomeTemplate settings={settings} recentPosts={recentPosts} page={page} hasNextPage={hasNextPage} />
