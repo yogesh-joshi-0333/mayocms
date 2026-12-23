@@ -44,6 +44,8 @@ To edit a post through `/api/v1`, load it with `?context=edit` (the stored text,
 
 Update a post with `POST`, `PUT` or `PATCH` on `/wp-json/wp/v2/posts/:id`. With `context=edit`, `content.raw` is HTML. Content sent back unchanged keeps the stored blocks exactly; blocks that HTML cannot describe (designs, columns, forms, galleries) appear as `<!-- mayo:block N -->`: keep the comment to keep the block. The version before each change is kept as a revision.
 
+`DELETE /wp-json/wp/v2/posts/:id` moves the post to the trash, as WordPress does, and returns it with `status: "trash"`; deleting it again answers 410 `rest_already_trashed`. Add `?force=true` to delete it for good.
+
 ## Models
 
 | Method | Path | Permission |
