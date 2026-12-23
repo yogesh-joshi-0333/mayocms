@@ -35,7 +35,7 @@ npm run cli -- db:switch --to postgres --url postgres://user:pass@host:5432/mayo
 npm run cli -- db:switch --to sqlite
 ```
 
-Stop Mayo before switching and start it again afterwards. The old database is left untouched. Uploads stay in `uploads/`. Tables from your own `migrations/` are not copied; run `db:migrate` on the new database.
+All your data means content, users and settings, Model Builder models and their records, no-code routes, payments, and the AI policy, assistant settings, proposals and audit log (logical backups hold the same tables). Stop Mayo before switching and start it again afterwards. The old database is left untouched. Uploads stay in `uploads/`. Tables from your own `migrations/` are not copied; run `db:migrate` on the new database.
 
 ## Your own migrations
 

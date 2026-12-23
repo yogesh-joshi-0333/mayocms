@@ -151,6 +151,8 @@ describe.each(targets)('F11: mayo db:switch SQLite -> %s -> SQLite', (_name, cli
     expect(put.status).toBe(200);
     expect((await fetch(`${baseUrl}/api/v1/models/brand/${brand}`, { method: 'PUT', headers: json, body: JSON.stringify({ flagship: parent }) })).status).toBe(200);
     expect((await post('/api/v1/routes', { method: 'GET', path: '/shop', action: 'list', model: 'product' }, cookie)).status).toBe(201);
+    // AI settings (scan A15): the AI tables are created on first use and must move too.
+    expect((await fetch(`${baseUrl}/api/v1/ai/policy`, { method: 'PUT', headers: json, body: JSON.stringify({ site: 'direct', roles: {} }) })).status).toBe(200);
     server.close();
     closeDatabase();
   });
@@ -206,6 +208,8 @@ describe.each(targets)('F11: mayo db:switch SQLite -> %s -> SQLite', (_name, cli
     expect(before.m_product).toBe(2);
     expect(before.m_product__tags).toBe(1);
     expect(before.mayo_routes).toBe(1);
+    expect(before.mayo_ai_settings).toBe(1);
+    expect(db.prepare("SELECT value FROM mayo_ai_settings WHERE name = 'policy'").get()).toEqual({ value: JSON.stringify({ site: 'direct', roles: {} }) });
     expect(db.prepare('SELECT p.name, p.price, p.in_stock, b.name AS brand FROM m_product p LEFT JOIN m_brand b ON b.id = p.brand ORDER BY p.name').all()).toEqual([
       { name: 'Kit', price: 19.9, in_stock: 1, brand: 'Acme' },
       { name: 'Part', price: 2, in_stock: 0, brand: null },
