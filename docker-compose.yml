@@ -1,0 +1,42 @@
+# Mayo plus PostgreSQL on one machine: `docker compose up -d`, then open http://localhost:4444/setup.
+# Put the secrets in a .env file next to this file (never commit it), for example:
+#   POSTGRES_PASSWORD=<a long random value>
+#   MAYO_SETUP_TOKEN=<a long random value>   (the setup page asks for it)
+#   SITE_URL=https://example.com
+# For SQLite only, remove the "db" service, "depends_on" and the DATABASE_* lines. See docs: Deploy with Docker.
+services:
+  mayo:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "4444:4444"
+    environment:
+      SITE_URL: ${SITE_URL:-http://localhost:4444}
+      MAYO_SETUP_TOKEN: ${MAYO_SETUP_TOKEN:?set MAYO_SETUP_TOKEN in .env}
+      MAYO_EXPERIMENTAL_POSTGRES: "1"
+      DATABASE_CLIENT: postgres
+      DATABASE_URL: postgres://mayo:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/mayo
+    volumes:
+      - mayo-data:/data
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: mayo
+      POSTGRES_DB: mayo
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mayo -d mayo"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  mayo-data:
+  db-data:
