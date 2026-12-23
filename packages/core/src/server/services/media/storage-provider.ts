@@ -93,7 +93,7 @@ export class S3StorageProvider implements StorageProvider {
   }
 
   private signHeaders(
-    method: 'PUT' | 'DELETE',
+    method: 'GET' | 'PUT' | 'DELETE',
     url: URL,
     payloadHash: string,
     extraHeaders: Record<string, string> = {}
@@ -155,6 +155,17 @@ export class S3StorageProvider implements StorageProvider {
     return this.getPublicUrl(key);
   }
 
+  async getObject(key: string): Promise<Buffer> {
+    const url = this.buildObjectUrl(key);
+    const headers = this.signHeaders('GET', url, sha256Hex(''));
+    const res = await this.fetchFn(url.toString(), { method: 'GET', headers });
+    if (res.status === 404) throw new Error(`Storage object '${key}' not found.`);
+    if (!res.ok) {
+      throw new Error(`S3 GET failed (${res.status}): ${await res.text()}`);
+    }
+    return Buffer.from(await res.arrayBuffer());
+  }
+
   async deleteObject(key: string): Promise<void> {
     const url = this.buildObjectUrl(key);
     const payloadHash = sha256Hex('');
@@ -166,12 +177,33 @@ export class S3StorageProvider implements StorageProvider {
   }
 
   getPublicUrl(key: string): string {
-    const cleanKey = key.replace(/^\/+/, '');
-    if (this.config.publicUrl) {
-      return `${this.config.publicUrl.replace(/\/+$/, '')}/${cleanKey}`;
-    }
-    return this.buildObjectUrl(cleanKey).toString();
+    return s3PublicUrl(this.config, key);
   }
+}
+
+function s3PublicUrl(config: Pick<S3StorageConfig, 'endpoint' | 'bucket' | 'publicUrl'>, key: string): string {
+  const cleanKey = key.replace(/^\/+/, '');
+  if (config.publicUrl) {
+    return `${config.publicUrl.replace(/\/+$/, '')}/${cleanKey}`;
+  }
+  return new URL(`${config.endpoint.replace(/\/+$/, '')}/${config.bucket}/${cleanKey}`).toString();
+}
+
+/**
+ * Public URL of a stored media file (its storage key, e.g. `2026/12/<id>.webp`) for the configured storage:
+ * `/uploads/<key>` on local disk, the bucket or `S3_PUBLIC_URL` address with `STORAGE_PROVIDER=s3`.
+ * Needs no credentials, so listing media never fails on an S3 setting that only uploads use.
+ */
+export function mediaPublicUrl(key: string): string {
+  const env = getEnvConfig();
+  if (env.STORAGE_PROVIDER === 's3' && (env.S3_PUBLIC_URL || (env.S3_ENDPOINT && env.S3_BUCKET))) {
+    try {
+      return s3PublicUrl({ endpoint: env.S3_ENDPOINT, bucket: env.S3_BUCKET, publicUrl: env.S3_PUBLIC_URL || undefined }, key);
+    } catch {
+      // A malformed S3_ENDPOINT: fall back to the local address rather than break every page.
+    }
+  }
+  return `/uploads/${key.replace(/^\/+/, '')}`;
 }
 
 export function getStorageProvider(uploadsDir: string): StorageProvider {
