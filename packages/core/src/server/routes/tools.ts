@@ -238,7 +238,7 @@ export function toolsRouter(): Router {
   // ---- Admin → Updates (super-admin only: it installs software and can replace the database) ----
   const updatesOwnerOnly = requireSuperAdmin('Only a super-admin can update or roll back Mayo.');
   const updateStatusCode: Record<string, number> = {
-    BUSY: 409, BAD_REQUEST: 400, NOT_NEWER: 409, NOT_A_PACKAGE_INSTALL: 409, NO_SNAPSHOT: 404, UNREACHABLE: 502, BAD_MANIFEST: 502, BAD_SIGNATURE: 502, NODE_TOO_OLD: 409,
+    BUSY: 409, BAD_REQUEST: 400, NOT_NEWER: 409, NOT_A_PACKAGE_INSTALL: 409, NO_SNAPSHOT: 404, BACKUP_MISSING: 409, UNREACHABLE: 502, BAD_MANIFEST: 502, BAD_SIGNATURE: 502, NODE_TOO_OLD: 409,
   };
   const updateFailure = (res: Response, err: unknown, next: NextFunction): void => {
     if (!(err instanceof UpdateError)) return next(err);
