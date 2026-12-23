@@ -60,7 +60,7 @@ Paths are under `packages/core/src/`.
 | B15 | **Done (PR `fix/import-search`).** Imported posts are missing from search. | `importer/wxr-importer.ts` | Reported |
 | B16 | **Done (PR `fix/client-errors-4xx`).** Bad JSON shows "internal server error" and fills the error log. Files over the limit are reported to do the same. | `middleware/error-handler.ts` | Run |
 | B17 | **Done (PR `fix/cors-origin-csrf`).** Origins allowed in `CORS_ORIGIN` still cannot save when signed in. | `server/app.ts` | Read |
-| B18 | Password reset by username fails if the username has capital letters. | `services/auth/password-reset.ts` | Read |
+| B18 | **Done (PR `fix/reset-username-case`).** Password reset by username fails if the username has capital letters. | `services/auth/password-reset.ts` | Read |
 | B19 | `/fr` shows posts of all languages. | `themes/route-resolver.ts` | Read |
 | B20 | The content list shows only the newest 50 posts, with no next page. | `admin/views/ContentListView.tsx` | Read |
 | B21 | Editors and authors have no screen for their own 2FA, passkeys and app passwords. | `admin/components/AdminLayout.tsx` | Reported |
