@@ -114,6 +114,20 @@ export function AdminApp() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
+  // Signed out, the API returns only the public settings; reload after sign-in to get the rest.
+  const loadSettings = useCallback(async (settingsRes?: Response) => {
+    const res = settingsRes ?? (await fetch('/api/v1/settings'));
+    if (!res.ok) return;
+    const settingsJson = (await res.json()) as {
+      success: boolean;
+      data?: SiteBrandingSettings;
+    };
+    if (settingsJson.success && settingsJson.data) {
+      setSettings(settingsJson.data);
+      document.title = `${settingsJson.data.brandName} — Admin`;
+    }
+  }, []);
+
   const bootstrap = useCallback(async () => {
     setBooting(true);
     try {
@@ -122,16 +136,7 @@ export function AdminApp() {
         fetch('/api/v1/auth/me'),
       ]);
 
-      if (settingsRes.ok) {
-        const settingsJson = (await settingsRes.json()) as {
-          success: boolean;
-          data?: SiteBrandingSettings;
-        };
-        if (settingsJson.success && settingsJson.data) {
-          setSettings(settingsJson.data);
-          document.title = `${settingsJson.data.brandName} — Admin`;
-        }
-      }
+      await loadSettings(settingsRes);
 
       if (meRes.ok) {
         const meJson = (await meRes.json()) as {
@@ -154,7 +159,7 @@ export function AdminApp() {
     } finally {
       setBooting(false);
     }
-  }, [navigate]);
+  }, [navigate, loadSettings]);
 
   useEffect(() => {
     void bootstrap();
@@ -162,7 +167,7 @@ export function AdminApp() {
 
   const handleLoginSuccess = async (loggedInUser: AdminUser) => {
     setUser(loggedInUser);
-    await loadPostTypes();
+    await Promise.all([loadSettings(), loadPostTypes()]);
     navigate('/admin');
   };
 
@@ -175,14 +180,14 @@ export function AdminApp() {
   // Palette button: show the colour at once, save shortly after the user stops changing it.
   const saveTimer = useRef<number | undefined>(undefined);
   const handleAdminColorChange = (adminColor: string) => {
-    const next = { ...settings, adminColor };
-    setSettings(next);
+    setSettings((prev) => ({ ...prev, adminColor }));
     window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => {
+      // Send only the colour: the rest of `settings` may be the public copy loaded before sign-in.
       void fetch('/api/v1/settings', {
-        method: 'PUT',
+        method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(next),
+        body: JSON.stringify({ adminColor }),
       });
     }, 600);
   };
