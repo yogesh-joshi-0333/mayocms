@@ -108,15 +108,30 @@ export function settingsRouter(): Router {
    * PUT /api/v1/settings
    * Updates white-label branding and global site configuration.
    */
-  router.put('/', requirePermission('settings:manage'), async (req: Request, res: Response) => {
-    const parsed = UpdateSettingsSchema.safeParse(req.body);
-    if (!parsed.success) {
+  router.put('/', requirePermission('settings:manage'), (req: Request, res: Response) =>
+    saveSettings(req, res, false));
+
+  /**
+   * PATCH /api/v1/settings
+   * Saves only the fields that are sent (the admin colour button uses it), so a
+   * stale copy of the other settings can never overwrite newer values.
+   */
+  router.patch('/', requirePermission('settings:manage'), (req: Request, res: Response) =>
+    saveSettings(req, res, true));
+
+  async function saveSettings(req: Request, res: Response, partial: boolean): Promise<void> {
+    const body: unknown = req.body;
+    const sentKeys = new Set(body && typeof body === 'object' ? Object.keys(body) : []);
+    const parsed = partial
+      ? UpdateSettingsSchema.partial().safeParse(body)
+      : UpdateSettingsSchema.safeParse(body);
+    if (!parsed.success || (partial && sentKeys.size === 0)) {
       res.status(400).json({
         success: false,
         error: {
           code: 'VALIDATION_ERROR',
           message: 'Invalid settings payload.',
-          details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+          details: parsed.success ? [] : parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
           httpStatus: 400,
         },
         meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
@@ -126,17 +141,19 @@ export function settingsRouter(): Router {
 
     const { db } = getDatabase(getDbPath());
     const nowIso = new Date().toISOString();
-    const data = parsed.data;
+    // PATCH: keep only what was sent (zod fills defaults such as '' for missing fields).
+    const data: Partial<z.infer<typeof UpdateSettingsSchema>> = partial
+      ? Object.fromEntries(Object.entries(parsed.data).filter(([key]) => sentKeys.has(key)))
+      : parsed.data;
 
-    const pairs: Array<[string, string, boolean]> = [
-      ['site_title', data.siteTitle, true],
-      ['site_tagline', data.siteTagline, true],
-      ['brand_name', data.brandName, true],
-      ['primary_color', data.primaryColor, true],
-      ['logo_url', data.logoUrl, true],
-      ['favicon_url', data.faviconUrl, true],
-      ['footer_text', data.footerText, true],
-    ];
+    const pairs: Array<[string, string, boolean]> = [];
+    if (data.siteTitle !== undefined) pairs.push(['site_title', data.siteTitle, true]);
+    if (data.siteTagline !== undefined) pairs.push(['site_tagline', data.siteTagline, true]);
+    if (data.brandName !== undefined) pairs.push(['brand_name', data.brandName, true]);
+    if (data.primaryColor !== undefined) pairs.push(['primary_color', data.primaryColor, true]);
+    if (data.logoUrl !== undefined) pairs.push(['logo_url', data.logoUrl, true]);
+    if (data.faviconUrl !== undefined) pairs.push(['favicon_url', data.faviconUrl, true]);
+    if (data.footerText !== undefined) pairs.push(['footer_text', data.footerText, true]);
     if (data.fontFamily !== undefined) pairs.push(['font_family', data.fontFamily, true]);
     // Public because the sign-in page (before login) uses it too.
     if (data.adminColor !== undefined) pairs.push(['admin_color', data.adminColor, true]);
@@ -170,7 +187,7 @@ export function settingsRouter(): Router {
       data,
       meta: { timestamp: nowIso, version: '1.0.0' },
     });
-  });
+  }
 
   /**
    * GET /api/v1/settings/locales

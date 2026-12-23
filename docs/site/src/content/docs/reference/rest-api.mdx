@@ -19,6 +19,7 @@ description: Mayo's own API, the compatibility API, models, payments, MCP and AI
 | AI tools | `GET /api/v1/ai/tools`, `POST /api/v1/ai/tools/:name` | Signed in; each tool checks its own permission |
 | AI policy, proposals, audit | `/api/v1/ai/policy`, `/api/v1/ai/proposals`, `/api/v1/ai/audit` | `settings:manage` |
 | No-code routes | `/api/v1/routes` | `settings:manage` |
+| Site settings | `GET /api/v1/settings` (public fields when signed out), `PUT` (whole form), `PATCH` (only the fields sent) | `settings:manage` to change |
 
 ## Authentication
 

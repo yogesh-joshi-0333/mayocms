@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -162,5 +162,43 @@ describe('G15: branding settings, setup logo upload, and /setup redirect', () =>
     expect(html).toContain('Custom &lt;b&gt;escaped&lt;/b&gt; footer');
     expect(html).not.toContain('All rights reserved.');
     expect(html).toContain('Georgia');
+  });
+
+  it('A14: PATCH saves only the sent fields, so a stale admin colour save keeps comment moderation off', async () => {
+    const full = await send('PUT', '/api/v1/settings', {
+      siteTitle: 'Patch Site',
+      siteTagline: 'Keep me',
+      brandName: 'Mayo',
+      primaryColor: '#2563eb',
+      footerText: 'Keep footer',
+      commentModeration: false,
+    });
+    expect(full.status).toBe(200);
+
+    expect((await send('PATCH', '/api/v1/settings', { adminColor: '#6d28d9' }, false)).status).toBe(401);
+    expect((await send('PATCH', '/api/v1/settings', {})).status).toBe(400);
+    expect((await send('PATCH', '/api/v1/settings', { adminColor: 'red' })).status).toBe(400);
+
+    const patch = await send('PATCH', '/api/v1/settings', { adminColor: '#6d28d9' });
+    expect(patch.status).toBe(200);
+
+    const get = await send('GET', '/api/v1/settings');
+    const json = (await get.json()) as {
+      data: { adminColor: string; commentModeration: boolean; siteTagline: string; footerText: string; siteTitle: string };
+    };
+    expect(json.data.adminColor).toBe('#6d28d9');
+    expect(json.data.commentModeration).toBe(false);
+    expect(json.data.siteTagline).toBe('Keep me');
+    expect(json.data.footerText).toBe('Keep footer');
+    expect(json.data.siteTitle).toBe('Patch Site');
+  });
+
+  it('A14: the admin colour button sends only the colour and settings reload after sign-in', () => {
+    const src = readFileSync(join(__dirname, '..', '..', 'src', 'admin', 'AdminApp.tsx'), 'utf8');
+    const colour = src.slice(src.indexOf('const handleAdminColorChange'), src.indexOf('const handleSettingsUpdated'));
+    expect(colour).toContain("method: 'PATCH'");
+    expect(colour).toContain('JSON.stringify({ adminColor })');
+    const login = src.slice(src.indexOf('const handleLoginSuccess'), src.indexOf('const handleLogout'));
+    expect(login).toContain('loadSettings()');
   });
 });
