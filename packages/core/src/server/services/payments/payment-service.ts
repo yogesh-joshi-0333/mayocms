@@ -1133,6 +1133,111 @@ export async function handleRazorpayEvent(conn: DatabaseConnection, eventId: str
 }
 
 // ---------------------------------------------------------------------------------------------
+// Plugin gateway webhooks (TASKS R2.1 slice 3)
+
+/** Request headers a gateway's webhook handler sees. Never cookies or proxy/session headers. */
+const GATEWAY_HEADER = /^(content-type|user-agent|webhook-[a-z0-9-]+|x-[a-z0-9-]+|[a-z0-9-]*signature[a-z0-9-]*|paypal-[a-z0-9-]+|stripe-[a-z0-9-]+)$/;
+const GATEWAY_HEADER_DENY = /^(x-forwarded-|x-real-ip$|x-csrf|x-xsrf|x-mayo-)/;
+
+/** Keeps the headers a provider signs with; drops the rest. */
+export function gatewayWebhookHeaders(raw: Record<string, string | string[] | undefined>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(raw)) {
+    const key = name.toLowerCase();
+    if (!GATEWAY_HEADER.test(key) || GATEWAY_HEADER_DENY.test(key) || value === undefined) continue;
+    const text = Array.isArray(value) ? value.join(', ') : value;
+    if (text.length > 4_096) continue;
+    out[key] = text;
+    if (Object.keys(out).length >= 30) break;
+  }
+  return out;
+}
+
+/** What a gateway's webhook handler must return after it checked the provider's signature. */
+const GatewayEventsSchema = z.object({
+  events: z
+    .array(
+      z.object({
+        /** The provider's event id: a redelivery with the same id changes nothing. */
+        id: z.string().regex(/^[\x21-\x7e]{1,80}$/),
+        type: z.enum(['paid', 'failed', 'expired']),
+        /** The `sessionId` the gateway returned from checkout. */
+        sessionId: z.string().regex(/^[\x21-\x7e]{1,80}$/),
+        /** Smallest currency unit; must equal the order total for `paid`. */
+        amount: z.number().int().nonnegative().optional(),
+        currency: z.string().regex(/^[a-z]{3}$/).optional(),
+      })
+    )
+    .max(20),
+});
+
+async function applyGatewayEvent(conn: DatabaseConnection, sql: Sql, key: string, eventId: string, event: z.infer<typeof GatewayEventsSchema>['events'][number]): Promise<boolean> {
+  // Only an order made through THIS gateway, with the session it returned, can be touched.
+  const [hit] = await sql.all("SELECT id FROM mayo_payment_orders WHERE provider_session_id = ? AND provider = 'gateway' AND gateway = ?", [`${key}#${event.sessionId}`, key]);
+  const row = hit ? await lockOrder(conn, sql, String(hit.id)) : undefined;
+  const actor = `gateway:${key}`;
+  if (!row) {
+    await audit(sql, null, 'event_unknown_order', actor, { event: eventId });
+    return false;
+  }
+  if (event.type !== 'paid') {
+    await failOrder(sql, row, actor, eventId, event.type === 'expired');
+    return true;
+  }
+  const matches = event.amount === num(row.amount_total) && (event.currency === undefined || event.currency === String(row.currency));
+  if (matches) await recordCharge(sql, String(row.id), `${key}#${event.sessionId}`, event.amount!);
+  await settleOrder(sql, row, actor, eventId, matches, event.amount ?? null);
+  return true;
+}
+
+/**
+ * A webhook call for plugin gateway `key` ("<plugin>/<id>"). The gateway's own `webhook` handler gets
+ * the raw body and the allowlisted headers, checks the provider's signature with its own secret and
+ * returns the verified events. Each event is applied once (same guarantees as Stripe's).
+ */
+export async function handleGatewayWebhook(
+  conn: DatabaseConnection,
+  key: string,
+  input: { rawBody: Buffer; headers: Record<string, string | string[] | undefined> }
+): Promise<{ processed: number; duplicate: number; ignored: number }> {
+  const gateway = getPaymentGateway(key);
+  if (!gateway || !gateway.operations.includes('webhook')) throw new PaymentError('UNKNOWN_GATEWAY', 'No such payment gateway webhook.', 404);
+  let raw: unknown;
+  try {
+    raw = await runPaymentGateway(key, 'webhook', { rawBody: input.rawBody.toString('utf8'), headers: gatewayWebhookHeaders(input.headers) });
+  } catch {
+    // The handler throws when the signature is wrong: one generic answer, the provider retries.
+    throw new PaymentError('INVALID_SIGNATURE', 'The gateway refused this webhook.', 400);
+  }
+  const parsed = GatewayEventsSchema.safeParse(raw ?? { events: [] });
+  if (!parsed.success) throw new PaymentError('PROVIDER_ERROR', `Payment gateway "${key}" returned invalid webhook events.`, 502);
+  const sql = await ensurePaymentTables(conn);
+  const counts = { processed: 0, duplicate: 0, ignored: 0 };
+  for (const event of parsed.data.events) {
+    const id = `gw_${key}#${event.id}`;
+    if (await seen(sql, id)) {
+      counts.duplicate++;
+      continue;
+    }
+    try {
+      const handled = await inTransaction(conn, async (tx) => {
+        await tx.run('INSERT INTO mayo_payment_events (id, type, received_at) VALUES (?, ?, ?)', [id, `gateway.${event.type}`, now()]);
+        return applyGatewayEvent(conn, tx, key, id, event);
+      });
+      counts[handled ? 'processed' : 'ignored']++;
+    } catch (err) {
+      if (await seen(sql, id)) {
+        counts.duplicate++;
+        continue;
+      }
+      throw err;
+    }
+  }
+  void deliverPaymentHooks(conn).catch(() => undefined);
+  return counts;
+}
+
+// ---------------------------------------------------------------------------------------------
 // Permission
 
 const permissionReady = new WeakSet<DatabaseConnection>();
