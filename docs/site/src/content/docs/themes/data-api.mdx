@@ -33,6 +33,34 @@ const posts = await getPosts({ limit: 6 });
 | `getModelRecords(model, { page?, limit?, search?, sort?, filters?, viewer? })` | [Model Builder](/docs/develop/models/) records |
 | `getModelRecord(model, idOrSlug, viewer?)` | One record, or `null` |
 
+## Rendering helpers
+
+For themes that build their own pages from stored blocks and Theme Builder layouts.
+
+| Function | Returns |
+|---|---|
+| `getDesignLayout(post)` | The visual-editor layout of a post or page as finished HTML, or `null` |
+| `getDesignPart(part)` | The Theme Builder `'header'` or `'footer'` as HTML, or `null` to use your own |
+| `getArchiveLayout(items, title)` | The Theme Builder archive layout with the posts filled in, or `null` |
+| `renderDesignBlock(attrs)` | HTML and scoped CSS of a visual-editor `design` block |
+| `renderPluginForm(attrs)` | HTML of a `pluginForm` block |
+| `getFormForBlock(formSlug)` | A form from the form builder, or `null` |
+| `applyThemeFilter(name, value, context?)` | `value` after plugin filters `wp_head`, `wp_footer`, `the_title` or `the_content`, sanitised |
+| `getCanonicalUrl(pathname, search?)` | The page's public address from `SITE_URL`, for `<link rel="canonical">` and `og:url` |
+| `getDefaultSettings()` | The public site settings |
+| `getFocalPoints(urls)` | A `Map` of image URL to its focal point `{ x, y }` |
+| `mediaSrcset(src)` | `{ srcset, sizes }` for an uploaded image, or `null` |
+| `sanitizeHtml(html)` | HTML with scripts and unsafe attributes removed |
+| `escapeHtml(text)` | Text safe to put inside HTML |
+| `sanitizeHref(url)` | The URL, or `'#'` when it is not a safe link |
+| `extractPlainText(node)` | The plain text of a block |
+| `renderInlineHtml(nodes)` | HTML of inline text with its marks (bold, links...) |
+| `renderListItemHtml(item)` | HTML of a list item |
+| `renderTableHtml(table)` | A table block as a semantic `<table>` |
+| `tableHeaderSummary(table)` | The header row as plain text, for an accessible name |
+| `readableTextColor(background)` | White or dark slate, whichever reads better on `background` |
+| `ensureContrast(color, background?, min?)` | `color` darkened or lightened until it reaches `min` contrast (default 4.5) |
+
 ## Members-only content
 
 Functions that return posts take an optional last argument, the **viewer**. Without it the visitor is anonymous. Pass the request cookie so signed-in members can read members-only posts:
