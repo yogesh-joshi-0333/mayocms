@@ -109,7 +109,8 @@ describe('plugin docs contract', () => {
     expect(created.status).toBe(201);
     const wpId = ((await created.json()) as { id: number }).id;
     expect((await send('PUT', `/wp-json/wp/v2/posts/${wpId}`, { status: 'publish' })).status).toBe(200);
-    expect((await send('DELETE', `/wp-json/wp/v2/posts/${wpId}`)).status).toBe(200);
+    // Without force=true a WordPress-API delete only moves the post to the trash (scan A12); force deletes it.
+    expect((await send('DELETE', `/wp-json/wp/v2/posts/${wpId}?force=true`)).status).toBe(200);
 
     let mine: Array<[string, string, string]> = [];
     for (let i = 0; i < 50 && mine.length < 6; i++) {

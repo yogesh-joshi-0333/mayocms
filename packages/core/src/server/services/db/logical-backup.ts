@@ -32,6 +32,7 @@ import { ensureFtsIndex } from '../content/search-service.js';
 import { invalidateRedirectCache } from '../content/redirect-service.js';
 import { ensureRoutesTable, invalidateNoCodeRoutes } from '../routes/no-code-routes.js';
 import { ensurePaymentTables } from '../payments/tables.js';
+import { ensureAiTables } from '../ai/tables.js';
 import { dialectDdl, inTransaction, listModels, sqlFor, type ModelDefinition } from '../schema/model-service.js';
 import {
   BackupError,
@@ -103,6 +104,7 @@ export async function createLogicalBackup(
   await listModels(conn); // creates the bookkeeping tables when missing
   await ensureRoutesTable(conn);
   await ensurePaymentTables(conn);
+  await ensureAiTables(conn);
   const { quote } = dialectDdl(conn.dialect);
   const tables = coreTables(conn);
   mkdirSync(backupsDir, { recursive: true });
@@ -299,6 +301,7 @@ async function writeBackupData(conn: DatabaseConnection, backup: OpenBackup): Pr
   await listModels(conn);
   await ensureRoutesTable(conn);
   await ensurePaymentTables(conn);
+  await ensureAiTables(conn);
   const destModels = await listModels(conn);
   const tables = coreTables(conn);
   const db = conn.db as unknown as LooseDb;
@@ -329,7 +332,7 @@ async function writeBackupData(conn: DatabaseConnection, backup: OpenBackup): Pr
         if (Number(row?.n ?? 0) !== expected) throw new Error(`Restore check failed for ${name}: ${expected} rows in the backup, ${Number(row?.n ?? 0)} restored.`);
         counts[name] = expected;
       }
-      const runtime = await writeRuntimeTables({ models, rows: (t) => backup.rows('runtime', t) }, sql, conn.dialect, destModels);
+      const runtime = await writeRuntimeTables({ models, rows: (t) => backup.rows('runtime', t), has: (t) => Object.hasOwn(backup.manifest.tables, t) }, sql, conn.dialect, destModels);
       return { ...counts, ...runtime };
     } finally {
       if (conn.mysql) await sql.run('SET FOREIGN_KEY_CHECKS = 1');
