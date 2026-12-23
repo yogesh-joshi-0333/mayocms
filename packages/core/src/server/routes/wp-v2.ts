@@ -26,6 +26,7 @@ import { sanitizePluginHtml, stripAllTags } from '../services/content/html-sanit
 import { deletePostFromFts, syncPostToFts } from '../services/content/search-service.js';
 import { blocksToHtml, escapeHtml, renderInlineHtml, type TipTapNode } from '../services/content/tiptap-html.js';
 import { validateContentBlocks } from '../services/content/block-validator.js';
+import { mediaPublicUrl } from '../services/media/storage-provider.js';
 import { archivePostRevision } from '../services/content/revision-service.js';
 import { canSavePostStatus } from '../services/content/content-rules.js';
 import { fromEditableHtml, toEditableHtml } from '../services/content/wp-content.js';
@@ -592,7 +593,7 @@ export function wpJsonRouter(): Router {
         title: { rendered: m.originalName },
         mime_type: m.mimeType,
         alt_text: m.altText ?? '',
-        source_url: `/uploads/${m.fileName}`,
+        source_url: mediaPublicUrl(m.fileName),
       }))
     );
   });

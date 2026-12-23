@@ -13,6 +13,7 @@ import { execAll, execGet } from '../../db/async-adapter.js';
 import { searchPublished } from './search-service.js';
 import { deserializeFieldValue } from '../schema/field-validator.js';
 import { getSiteDir } from '../../config/paths.js';
+import { mediaPublicUrl } from '../media/storage-provider.js';
 import { isFontFamilyKey, type FontFamilyKey } from '../../../shared/fonts.js';
 import { getActivePreviewDraft } from '../themes/customizer-preview.js';
 import { pluginEngine } from '../plugins/plugin-engine.js';
@@ -645,7 +646,7 @@ async function loadPostDTO(where: SQL | undefined): Promise<PublicPostDTO | null
     seoDescription: row.seoDescription,
     ogImage: row.ogImage ?? null,
     visibility: (row.visibility === 'members' ? 'members' : 'public') as 'public' | 'members',
-    featuredImageUrl: row.featuredImageFileName ? `/uploads/${row.featuredImageFileName}` : null,
+    featuredImageUrl: row.featuredImageFileName ? mediaPublicUrl(row.featuredImageFileName) : null,
     customFields: (await customFieldsFor([row])).get(row.id) ?? {},
   };
 }

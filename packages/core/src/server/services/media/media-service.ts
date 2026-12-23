@@ -14,7 +14,7 @@ import { getEnvConfig } from '../../config/env.js';
 import type { MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import { mediaAssets } from '../../db/schema.js';
-import { getStorageProvider, type StorageProvider } from './storage-provider.js';
+import { getStorageProvider, mediaPublicUrl, type StorageProvider } from './storage-provider.js';
 
 export type AllowedMimeType =
   | 'image/jpeg'
@@ -130,7 +130,7 @@ function toMediaDTO(row: typeof mediaAssets.$inferSelect): MediaAssetDTO {
     width: row.width,
     height: row.height,
     altText: row.altText,
-    url: `/uploads/${row.fileName}`,
+    url: mediaPublicUrl(row.fileName),
     variants,
     focalPoint: variants.focalPoint ?? null,
     uploadedBy: row.uploadedBy,
@@ -503,7 +503,7 @@ export async function getFocalPointsForUrls(
     try {
       const v = JSON.parse(r.variantsJson) as MediaAssetVariants;
       if (!v.focalPoint) continue;
-      for (const candidate of [`/uploads/${r.fileName}`, v.thumbnail, v.medium, v.large, v.original]) {
+      for (const candidate of [mediaPublicUrl(r.fileName), `/uploads/${r.fileName}`, v.thumbnail, v.medium, v.large, v.original]) {
         if (candidate && urls.includes(candidate)) {
           result.set(candidate, v.focalPoint);
         }
