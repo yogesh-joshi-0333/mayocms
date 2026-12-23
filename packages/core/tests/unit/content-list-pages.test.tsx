@@ -22,14 +22,14 @@ describe('admin content list pages through every post (scan B20)', () => {
   it('shows the page position and a working next button on page 1 of 3', () => {
     const html = renderToStaticMarkup(createElement(ContentListPager, { page: 1, totalPages: 3, total: 120, onPage: noop }));
     expect(html).toContain('Page 1 of 3');
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>[^<]*Previous/);
-    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>[^<]*Next/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>(?:(?!<\/button>).)*Previous/);
+    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>(?:(?!<\/button>).)*Next/);
   });
 
   it('disables next on the last page', () => {
     const html = renderToStaticMarkup(createElement(ContentListPager, { page: 3, totalPages: 3, total: 120, onPage: noop }));
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>[^<]*Next/);
-    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>[^<]*Previous/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>(?:(?!<\/button>).)*Next/);
+    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>(?:(?!<\/button>).)*Previous/);
   });
 
   it('renders nothing when everything fits on one page', () => {
