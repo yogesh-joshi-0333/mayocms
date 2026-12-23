@@ -29,6 +29,7 @@ import { blocksToHtml, type TipTapNode } from './services/content/tiptap-html.js
 import { sanitizeHeadHtml, sanitizePluginHtml } from './services/content/html-sanitizer.js';
 import { pluginEngine } from './services/plugins/plugin-engine.js';
 import { renderSlot, type SlotPostInput } from './services/plugins/site-slots.js';
+export { getPluginData, getPluginPart } from './services/plugins/theme-data.js';
 import {
   canAccessModel,
   publishedOnlyFor,
@@ -41,6 +42,7 @@ import {
 import {
   isMemberViewer,
   lockForViewer,
+  lockPostsForViewer,
   resolveRoute,
   viewerUser,
   type ThemeRoute,
@@ -217,27 +219,31 @@ export async function getPosts(q?: GetPostsQuery): Promise<ThemePost[]> {
   const limit = clampLimit(q?.limit, 20);
   const offset = clampOffset(q?.offset);
   const member = await isMemberViewer(q?.viewer);
-  const convert = (dto: PublicPostDTO) => toThemePost(dto, member);
+  const convert = async (list: PublicPostDTO[]) =>
+    Promise.all((await lockPostsForViewer(list, q?.viewer)).map((dto) => toThemePost(dto, member)));
 
   if (q?.term) {
     const res = await getPublishedPostsByTerm(q.term.taxonomy, q.term.slug, { limit, offset, type: q.type });
-    return Promise.all(res.items.map(convert));
+    return convert(res.items);
   }
 
   const items = await getPublishedPosts(q?.type, offset + limit);
-  return Promise.all(items.slice(offset, offset + limit).map(convert));
+  return convert(items.slice(offset, offset + limit));
 }
 
 export async function getPost(type: string, slug: string, viewer?: ThemeViewer): Promise<ThemePost | null> {
   const dto = await getPublishedPostBySlug(type, slug);
-  return dto ? toThemePost(dto, await isMemberViewer(viewer), true) : null;
+  if (!dto) return null;
+  const [locked] = await lockPostsForViewer([dto], viewer);
+  return toThemePost(locked, await isMemberViewer(viewer), true);
 }
 
 export async function search(query: string, limit?: number, viewer?: ThemeViewer): Promise<ThemePost[]> {
   const capped = clampLimit(limit, 20);
   const items = await searchPublishedPosts(query);
   const member = await isMemberViewer(viewer);
-  return Promise.all(items.slice(0, capped).map((dto) => toThemePost(dto, member)));
+  const locked = await lockPostsForViewer(items.slice(0, capped), viewer);
+  return Promise.all(locked.map((dto) => toThemePost(dto, member)));
 }
 
 export type { ModelRecord };

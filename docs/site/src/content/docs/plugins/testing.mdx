@@ -1,0 +1,62 @@
+---
+title: Test your plugin
+description: Run your plugin's hooks, routes and shortcodes against a throw-away site with Vitest.
+---
+
+`mayocms/testing` starts a real Mayo site in a temp folder (SQLite, admin signed in), installs your
+plugin folder through the normal installer (security scanner included) and gives you `fetch` helpers.
+No server, no database setup.
+
+## Setup
+
+```bash
+npm install --save-dev mayocms vitest
+```
+
+## A test
+
+```ts
+// tests/plugin.test.ts
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { fileURLToPath } from 'node:url';
+import { createTestSite, type TestSite } from 'mayocms/testing';
+
+let site: TestSite;
+const pluginDir = fileURLToPath(new URL('..', import.meta.url)); // folder with plugin.json
+
+beforeAll(async () => {
+  site = await createTestSite();
+  await site.installPlugin(pluginDir); // grants the permissions in plugin.json
+});
+afterAll(() => site.close());
+
+it('adds the hello shortcode', async () => {
+  const para = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+  await site.request('POST', '/api/v1/content/post', {
+    title: 'Hi', slug: 'hi', status: 'published', contentBlocks: [para('[hello name="Ada"]')],
+  });
+  const res = await site.get('/wp-json/wp/v2/posts?slug=hi');
+  expect(await res.text()).toContain('Hello Ada');
+});
+
+it('serves my REST route', async () => {
+  const res = await site.request('GET', '/api/v1/my-plugin/orders');
+  expect(res.status).toBe(200);
+});
+```
+
+Run it with `npx vitest run`.
+
+## The API
+
+| Member | What it does |
+| --- | --- |
+| `createTestSite({ siteTitle? })` | Starts the site and signs in as admin. |
+| `site.installPlugin(dir, { permissions? })` | Zips the folder (dot files, `node_modules` and symlinks left out), uploads and activates it. Throws with the server's message if the scanner or activation refuses it. Pass `permissions` to test what happens when a permission is not granted. |
+| `site.request(method, path, body?)` | `fetch` as the signed-in admin, JSON body, CSRF `Origin` header set. |
+| `site.get(path)` | `fetch` signed out (public pages, public APIs). |
+| `site.url`, `site.siteDir` | Base URL and the temp site folder. |
+| `site.close()` | Stops the server, restores `MAYO_SITE_DIR` / `DATABASE_PATH` and deletes the folder. |
+
+One site per test file: the site sets `MAYO_SITE_DIR` for the process, so keep Vitest's default
+one-file-per-worker setup and do not run two sites in the same file at once.

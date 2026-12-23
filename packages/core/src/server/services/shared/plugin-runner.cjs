@@ -117,6 +117,23 @@ const ctx = Object.freeze({
       });
       if (list.length === 1) process.send({ type: 'register_slot', slot: String(slot) });
     },
+    // Needs `site:data`. Read-only JSON for themes: getPluginData('<your-slug>', name, query).
+    // handler({ query }) returns plain data (max 256 KB); return null when there is nothing.
+    data: (name, handler) => {
+      setBridge('theme_data:' + String(name), async (_v, c) => {
+        const out = await handler(c || { query: {} });
+        return out === undefined ? null : out;
+      });
+      process.send({ type: 'register_theme_data', kind: 'data', name: String(name) });
+    },
+    // Needs `site:data`. An HTML part for themes: getPluginPart('<your-slug>', name, args). Sanitised.
+    part: (name, handler) => {
+      setBridge('theme_part:' + String(name), async (_v, c) => {
+        const out = await handler(c || { query: {} });
+        return typeof out === 'string' ? out : '';
+      });
+      process.send({ type: 'register_theme_data', kind: 'part', name: String(name) });
+    },
     // Needs `site:pages`. A public page such as '/cart' or '/courses/:slug' inside the theme layout.
     // handler({ path, params, query, user }) returns { title, html, status? } or { redirect: '/path' }.
     page: (path, handler) => {
@@ -259,6 +276,18 @@ const ctx = Object.freeze({
     readCore: (key) => callHostApi('options.readCore', { key }),
   }),
   // Move a user between 'subscriber' and this plugin's own roles (permission users:roles:own).
+  members: Object.freeze({
+    // Needs `members:read`. Levels are shared: any plugin with members:read sees levels granted by others.
+    has: (userId, level) => callHostApi('members.has', { userId, level }),
+    list: (userId) => callHostApi('members.list', { userId }),
+    // Needs `members:grant`. options.expiresAt: ISO date/time in the future (omit for no expiry).
+    grant: (userId, level, options) => callHostApi('members.grant', { userId, level, options }),
+    revoke: (userId, level) => callHostApi('members.revoke', { userId, level }),
+    // Needs `members:grant`. A members-only post then also needs one of `levels` ([] removes it).
+    restrict: (postId, levels) => callHostApi('members.restrict', { postId, levels }),
+    // Needs `members:read`. The levels a post needs ([] when none).
+    restriction: (postId) => callHostApi('members.restriction', { postId }),
+  }),
   users: Object.freeze({
     setRole: (userId, role) => callHostApi('users.setRole', { userId, role }),
   }),
@@ -278,6 +307,14 @@ const ctx = Object.freeze({
   storage: Object.freeze({
     get: (key) => callHostApi('storage.get', { key }),
     set: (key, value) => callHostApi('storage.set', { key, value }),
+  }),
+  files: Object.freeze({
+    // Needs `files:private`. Private files outside /uploads (base64, max 10 MB, flat names).
+    put: (name, contentBase64) => callHostApi('files.put', { name, content: contentBase64 }),
+    delete: (name) => callHostApi('files.delete', { name }),
+    list: () => callHostApi('files.list', {}),
+    // A signed, short-lived download link; check the visitor's right to the file first.
+    signedUrl: (name, options) => callHostApi('files.signedUrl', { name, options: options || {} }),
   }),
   http: Object.freeze({
     fetch: (url) => callHostApi('http.fetch', { url }),

@@ -17,9 +17,11 @@ import { forgetPluginRoutes, notePluginRoutes } from './plugin-routes-registry.j
 import { PluginAssetsSchema, registerPluginAssets, releasePluginAssets } from './plugin-assets.js';
 import { PluginContentSchema } from './plugin-content.js';
 import { cancelJob, deletePluginJobs, scheduleJob, stopPluginSchedules } from './plugin-schedules.js';
+import { grantLevel, hasLevel, listLevels, postRestriction, restrictPost, revokeLevel } from './plugin-members.js';
 import { clearPluginNotice, clearPluginNotices, setPluginNotice } from './plugin-notices.js';
 import { sendMail } from '../email/mailer.js';
 import { EMAIL_HTML_MAX, htmlToText, sanitizeEmailHtml } from '../email/email-html.js';
+import { createDownloadToken, deletePluginFile, listPluginFiles, putPluginFile, resolvePluginFile } from './plugin-files.js';
 import { getLocaleConfig } from '../content/i18n-service.js';
 import { cancelOrderSubscription, createCheckout, getOrder, refundOrder, type AdminOrder } from '../payments/payment-service.js';
 
@@ -732,6 +734,22 @@ export async function activatePluginRuntime(
             if (method === 'schedules.at') return await scheduleJob(slug, args.name, args.when, args.data);
             return await cancelJob(slug, args.id);
           }
+          if (method.startsWith('members.')) {
+            // Levels are shared between plugins; a plugin changes only the levels it granted.
+            if (method === 'members.has' || method === 'members.list') {
+              requirePerm('members:read');
+              return method === 'members.has' ? await hasLevel(args.userId, args.level) : await listLevels(args.userId);
+            }
+            if (method === 'members.restriction') {
+              requirePerm('members:read');
+              return (await postRestriction(args.postId))?.levels ?? [];
+            }
+            requirePerm('members:grant');
+            if (method === 'members.grant') return await grantLevel(slug, args.userId, args.level, args.options);
+            if (method === 'members.revoke') return await revokeLevel(slug, args.userId, args.level);
+            if (method === 'members.restrict') return await restrictPost(slug, args.postId, args.levels);
+            throw new Error(`Unknown method ${method}`);
+          }
           if (method === 'storage.get' || method === 'storage.set') {
             requirePerm('storage');
             const key = `storage_${slug}_${String(args.key ?? '')}`;
@@ -745,6 +763,19 @@ export async function activatePluginRuntime(
               .values({ key, value: valStr, isPublic: false, updatedAt: nowIso })
               .onConflictDoUpdate({ target: siteSettings.key, set: { value: valStr, updatedAt: nowIso } }));
             return true;
+          }
+          if (method.startsWith('files.')) {
+            requirePerm('files:private');
+            if (method === 'files.put') return putPluginFile(slug, args.name, args.content);
+            if (method === 'files.delete') return deletePluginFile(slug, args.name);
+            if (method === 'files.list') return listPluginFiles(slug);
+            if (method === 'files.signedUrl') {
+              const o = (args.options ?? {}) as Record<string, unknown>;
+              const { token, expiresAt } = await createDownloadToken(db, slug, args.name, { ttlSeconds: o.ttlSeconds, filename: o.filename });
+              if (!resolvePluginFile(slug, args.name)) throw new Error('files.signedUrl: no such file.');
+              return { url: `/api/v1/downloads/${token}`, expiresAt: new Date(expiresAt).toISOString() };
+            }
+            throw new Error(`Unknown method ${method}`);
           }
           if (method === 'http.fetch') {
             const urlStr = String(args.url ?? '');

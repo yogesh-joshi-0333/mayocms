@@ -20,6 +20,7 @@ const EXACT_PERMISSIONS = new Set([
   'rest:register',
   'admin:page',
   'site:render',
+  'site:data',
   'shortcodes',
   'site:pages',
   'site:session',
@@ -30,8 +31,11 @@ const EXACT_PERMISSIONS = new Set([
   'payments:checkout',
   'payments:refund',
   'payments:gateway',
+  'files:private',
   'content:types',
   'routes:action',
+  'members:read',
+  'members:grant',
 ]);
 
 export function isValidPluginPermission(perm: string): boolean {
@@ -101,11 +105,14 @@ export function describePermissionPlainEnglish(perm: string): string {
   if (perm === 'rest:register') return 'Register custom REST API routes under its plugin prefix';
   if (perm.startsWith('http:fetch:')) return `Make outbound HTTPS requests to "${perm.slice(11)}"`;
   if (perm === 'admin:page') return 'Add a custom admin page';
+  if (perm === 'members:read') return 'Check which membership levels a user has (for example to unlock a course)';
+  if (perm === 'members:grant') return 'Give membership levels to users and take back the ones it gave (for example after a payment)';
   if (perm === 'routes:action') return 'Provide actions that admin-defined public routes (Admin → Routes) can run; HTML output is sanitised';
   if (perm === 'schedules') return 'Run its own tasks on a schedule (every 5 minutes or longer) while it is active';
   if (perm === 'mail:send') return 'Send emails (plain text or safe HTML) to any address through your site (max 50 per hour)';
   if (perm === 'content:types') return 'Add its own post types, custom fields and taxonomies (listed below)';
   if (perm === 'payments:checkout') return 'Take payments through your Stripe account (hosted Stripe checkout; the plugin never sees card details) and read its own orders';
+  if (perm === 'files:private') return 'Keep private files outside the public uploads folder and give visitors short-lived download links to them';
   if (perm === 'payments:refund') return 'Refund its own orders and cancel its own subscriptions';
   if (perm === 'payments:gateway') return 'Be a payment gateway other plugins can take payments through (its own provider account and webhooks)';
   if (perm === 'cli:commands') return 'Provide commands the site owner can run with "mayo plugin:run"';
@@ -113,6 +120,7 @@ export function describePermissionPlainEnglish(perm: string): string {
   if (perm === 'site:session') return 'Recognise a returning visitor with a cookie, for example to keep a shopping cart';
   if (perm === 'site:pages') return 'Add its own public pages (like /cart) shown inside your theme; the HTML is always sanitised';
   if (perm === 'shortcodes') return 'Provide shortcodes like [name] that editors put in posts; the output is always sanitised';
+  if (perm === 'site:data') return 'Share read-only data and HTML parts (like a product grid) that your theme can show; parts are always sanitised';
   if (perm === 'site:render') return 'Add content to public pages (meta tags, page start/end, after posts); always sanitised';
   return perm;
 }

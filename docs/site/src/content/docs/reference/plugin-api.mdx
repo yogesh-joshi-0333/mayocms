@@ -51,15 +51,20 @@ Declare every permission in `plugin.json`. An admin must approve them. Anything 
 | `admin:page` | The settings form |
 | `admin:notices` | Text notices at the top of the admin |
 | `site:render` | Add HTML to public pages |
+| `site:data` | Share read-only data and sanitised HTML parts with themes |
 | `site:pages` | Add public pages |
 | `site:session` | Recognise a returning visitor with a cookie, for example to keep a shopping cart |
 | `shortcodes` | Shortcodes in posts and pages |
 | `routes:action` | Actions for no-code routes |
 | `schedules` | Run tasks on a schedule |
+| `members:read` | Check a user's membership levels and the levels a post needs |
+| `members:grant` | Give membership levels, take back its own, restrict members-only posts to levels |
 | `mail:send` | Send plain-text email |
 | `cli:commands` | Commands for `mayo plugin:run` |
 | `payments:checkout` | Start Stripe Checkout and read the plugin's own orders |
 | `payments:refund` | Refund the plugin's own orders and cancel its subscriptions |
+| `payments:gateway` | Be a payment gateway other plugins can take payments through (its own provider account and webhooks) |
+| `files:private` | Keep private files outside `/uploads` and hand out signed, short-lived download links |
 
 Admin menus, `capabilities` and `roles` need no permission of their own. The approval screen lists them anyway.
 
@@ -83,6 +88,7 @@ Admin menus, `capabilities` and `roles` need no permission of their own. The app
 | Member | Permission |
 |---|---|
 | `site.render(slot, fn)` | `site:render` |
+| `site.data(name, fn)`, `site.part(name, fn)` | `site:data` |
 | `site.page(path, fn)` | `site:pages` |
 | `shortcodes.add(name, fn)` | `shortcodes` |
 | `routes.action(name, fn)` | `routes:action` |
@@ -115,6 +121,8 @@ Admin menus, `capabilities` and `roles` need no permission of their own. The app
 | `schedules.on(name, fn)`, `schedules.at(name, when, data?)`, `schedules.cancel(id)` | `schedules` |
 | `mail.send({ to, subject, text })` returns `{ sent, reason? }` | `mail:send` |
 | `admin.notice(id, { text, tone, capability })`, `admin.clearNotice(id)` | `admin:notices` |
+| `members.has(userId, level)`, `members.list(userId)`, `members.restriction(postId)` | `members:read` |
+| `members.grant(userId, level, { expiresAt })`, `members.revoke(userId, level)`, `members.restrict(postId, levels)` | `members:grant` |
 | `cli.command(name, fn)` | `cli:commands` |
 | `i18n.locale`, `i18n.t(key, vars)` | None |
 
@@ -126,6 +134,8 @@ Admin menus, `capabilities` and `roles` need no permission of their own. The app
 | `payments.getOrder(id)` returns your own order, or `null` | `payments:checkout` |
 | `payments.refund(id, amount)` | `payments:refund` |
 | `payments.cancelSubscription(id)` | `payments:refund` |
+| `files.put(name, base64)`, `files.delete(name)`, `files.list()` (max 10 MB per file, flat names) | `files:private` |
+| `files.signedUrl(name, { ttlSeconds?, filename? })` returns `{ url, expiresAt }` (`/api/v1/downloads/<token>`, 1-86400 s, default 900) | `files:private` |
 
 Card details are typed on Stripe's page and never reach the plugin. Grant access only from the `payment_succeeded` hook, never from the success page. The site needs Stripe keys and a webhook; see the [payments guide](/docs/guides/payments/).
 

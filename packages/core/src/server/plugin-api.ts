@@ -51,6 +51,7 @@ export type MayoPermission =
   | `http:fetch:${string}`
   | 'admin:page'
   | 'site:render'
+  | 'site:data'
   | 'shortcodes'
   | 'site:pages'
   | 'site:session'
@@ -58,9 +59,12 @@ export type MayoPermission =
   | 'mail:send'
   | 'admin:notices'
   | 'cli:commands'
+  | 'members:read'
+  | 'members:grant'
   | 'payments:checkout'
   | 'payments:refund'
   | 'payments:gateway'
+  | 'files:private'
   | 'routes:action';
 
 export interface MayoPageContext {
@@ -375,6 +379,16 @@ export interface MayoPluginContext {
      */
     render(slot: MayoSiteSlot, handler: (context: MayoSlotContext) => string | Promise<string>): void;
     /**
+     * Needs `site:data`. Read-only data for themes: a theme calls `getPluginData('<your-slug>', name, query)`
+     * and gets a plain JSON copy (max 256 KB), or null when your plugin is off. `name`: [a-z][a-z0-9_-]{0,31}.
+     */
+    data(name: string, handler: (context: { query: Record<string, unknown> }) => unknown): void;
+    /**
+     * Needs `site:data`. An HTML part (e.g. a product grid) for themes: `getPluginPart('<your-slug>', name, args)`.
+     * Sanitised like `the_content` (no scripts); the theme gets '' when your plugin is off.
+     */
+    part(name: string, handler: (context: { query: Record<string, unknown> }) => string | Promise<string>): void;
+    /**
      * Needs `site:pages`. A public page such as '/cart' or '/courses/:slug', shown inside the active
      * theme's page template when no real page has that address. HTML is sanitised; never cached.
      */
@@ -408,6 +422,23 @@ export interface MayoPluginContext {
   };
   /** Needs `users:roles:own`. Moves a user between 'subscriber' and one of this plugin's roles (short name) only. */
   users: { setRole(userId: string, role: string): Promise<{ id: string; roleId: string }> };
+  members: {
+    /** Needs `members:read`. True when the user holds the level and it has not expired (granted by any plugin). */
+    has(userId: string, level: string): Promise<boolean>;
+    /** Needs `members:read`. The user's live levels. */
+    list(userId: string): Promise<MayoMemberLevel[]>;
+    /** Needs `members:grant`. Gives a level (or changes its expiry); refused when another plugin granted it. */
+    grant(userId: string, level: string, options?: { expiresAt?: string | null }): Promise<MayoMemberLevel>;
+    /** Needs `members:grant`. Takes back a level this plugin granted; false when there was none. */
+    revoke(userId: string, level: string): Promise<boolean>;
+    /**
+     * Needs `members:grant`. A members-only post then also needs one of `levels` (any one); `[]` removes
+     * the restriction. Users who can edit posts always see it. Refused when another plugin restricted it.
+     */
+    restrict(postId: string, levels: string[]): Promise<string[]>;
+    /** Needs `members:read`. The levels a post needs (`[]` when none). */
+    restriction(postId: string): Promise<string[]>;
+  };
   schedules: {
     /** Needs `schedules`. Runs while the plugin is active; runs never overlap. */
     every(name: string, every: '5m' | '15m' | '30m' | '1h' | '6h' | '12h' | '1d' | '1w', handler: (info: { name: string; scheduledAt: string }) => void | Promise<void>): void;
@@ -477,10 +508,31 @@ export interface MayoPluginContext {
     get(key: string): Promise<unknown>;
     set(key: string, value: unknown): Promise<void>;
   };
+  files: {
+    /** Needs `files:private`. Stores a private file (base64, max 10 MB) outside /uploads; flat names only. */
+    put(name: string, contentBase64: string): Promise<{ name: string; size: number }>;
+    delete(name: string): Promise<boolean>;
+    list(): Promise<{ name: string; size: number }[]>;
+    /**
+     * A signed link `/api/v1/downloads/<token>` valid for ttlSeconds (1-86400, default 900).
+     * Check the visitor's right to the file (purchase, licence, membership) before you hand it out.
+     */
+    signedUrl(name: string, options?: { ttlSeconds?: number; filename?: string }): Promise<{ url: string; expiresAt: string }>;
+  };
   http: {
     /** Needs `http:fetch:<host>`. HTTPS only; private/loopback addresses and cross-host redirects are blocked. */
     fetch(url: string): Promise<{ status: number; body: string }>;
   };
+}
+
+/** A membership level a user holds (`ctx.members`). */
+export interface MayoMemberLevel {
+  level: string;
+  /** Slug of the plugin that granted it. */
+  plugin: string;
+  grantedAt: string;
+  /** ISO time, or null for no expiry. */
+  expiresAt: string | null;
 }
 
 /** What a plugin's entry file exports. */

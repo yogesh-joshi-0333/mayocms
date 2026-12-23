@@ -55,7 +55,10 @@ my-plugin/
 | `http:fetch:<host>` | `ctx.http.fetch(url)` to exactly that host (HTTPS only; private/loopback IPs blocked; no cross-host redirects) |
 | `admin:page` | Add an admin page |
 | `site:render` | `ctx.site.render(slot, fn)`: add sanitised HTML to public pages (see 1.7) |
+| `site:data` | `ctx.site.data(name, fn)`, `ctx.site.part(name, fn)`: read-only data and sanitised HTML parts for themes (see 1.19) |
 | `routes:action` | `ctx.routes.action(name, fn)`: actions Admin → Routes can run (see 1.8) |
+| `members:read` | `ctx.members.has/list/restriction`: membership levels of a user, levels a post needs (§1.19) |
+| `members:grant` | `ctx.members.grant/revoke/restrict`: give levels, take back its own, restrict posts to levels (§1.19) |
 
 **Approval screen (consent v2):** before activation the admin sees every requested permission in plain words **and** everything else the plugin declares: admin menus and who sees them, database tables and their fields, capabilities and which roles get them, user roles and their permissions, and hooks it provides. `GET /api/v1/plugins` returns these as `declarations`. Re-uploading a plugin always deactivates it, so a new version with new declarations needs a new approval.
 
@@ -92,10 +95,12 @@ module.exports = {
 | `models.list(model, { page, limit, search, sort, where })`, `models.get(model, id)`, `models.create(model, data)`, `models.update(model, id, data)`, `models.delete(model, id)` | Promise | `models:own` |
 | `http.fetch(url)` | Promise `{ status, body }` | `http:fetch:<host>` |
 | `site.render(slot, fn)` | — | `site:render` |
+| `site.data(name, fn)`, `site.part(name, fn)` | — | `site:data` (§1.20) |
 | `shortcodes.add(name, fn)` | — | `shortcodes` (§1.13) |
 | `site.page(path, fn)` | — | `site:pages` (§1.14) |
 | `schedules.every(name, every, fn)` | — | `schedules` (§1.15) |
 | `mail.send({ to, subject, text?, html? })` | Promise | `mail:send` (§1.15) |
+| `files.put(name, base64)`, `files.delete(name)`, `files.list()`, `files.signedUrl(name, { ttlSeconds, filename })` | Promise | `files:private` (§1.19) |
 | `admin.notice(id, { text, tone, capability })`, `admin.clearNotice(id)` | Promise | `admin:notices` (§1.15) |
 | `cli.command(name, fn)` | — | `cli:commands` (§1.15) |
 | `i18n.t(key, vars)`, `i18n.locale` | string | — (§1.15) |
@@ -457,6 +462,55 @@ ctx.payments.gateway({ id: 'mypay', name: 'My Pay', currencies: ['usd', 'eur'] }
 
 Ids are lowercase letters, digits, `-`, `_` (up to 40); the name is 1-60 characters; currencies are 1-50 lower-case ISO 4217 codes. A missing permission, bad info or a second gateway with the same id stops the plugin from activating. Handlers run in the plugin's process with the usual timeout and failure counter, and the gateway disappears when the plugin is deactivated. **Checkout through a gateway** (R2 step 2): a plugin with `payments:checkout` passes `gateway: "<plugin-slug>/<id>"` to `ctx.payments.checkout(...)`. The host validates the order as usual (site currency list, totals, rate limits), checks the currency is in the gateway's list, stores the order (`provider: 'gateway'`, `gateway: key`, `pending`) and calls the gateway's `checkout` with `{ orderId, kind, currency, items, amountTotal, successUrl, cancelUrl, customerEmail? }`. The handler must return `{ url, sessionId, livemode? }`: `url` must be `https:`, `sessionId` 1-80 printable characters (stored as `"<key>#<sessionId>"`). Anything else, or a thrown error, fails the order with `PROVIDER_ERROR` (502). Other errors: `UNKNOWN_GATEWAY`, `CURRENCY_NOT_ALLOWED`, `SUBSCRIPTIONS_NOT_SUPPORTED` (one-time payments only for now). Nothing is marked paid until the gateway webhook (next step) confirms it. **Gateway webhooks** (R2 step 3): point your provider at `POST /api/v1/payments/gateways/<plugin-slug>/<id>/webhook` (public, no session or CSRF, raw body up to 256 KB of any content type, rate-limited). The host calls the gateway's `webhook` handler with `{ rawBody, headers }`: `rawBody` is the body as a UTF-8 string, `headers` only `content-type`, `user-agent` and signature-style headers (`x-*`, `webhook-*`, `*signature*`, `stripe-*`, `paypal-*`; never cookies, `x-forwarded-*` or `x-mayo-*`). The handler checks the provider's signature with its own secret and **throws** when it is wrong (answer 400 `INVALID_SIGNATURE`); otherwise it returns `{ events: [{ id, type: 'paid' | 'failed' | 'expired', sessionId, amount?, currency? }] }` (up to 20). Each event id is applied once; only orders made through that same gateway with that `sessionId` change; `paid` fulfils the order (and fires `payment_succeeded` for the plugin that made it) only when `amount` equals the order total, otherwise the order is `flagged`. The answer is `{ processed, duplicate, ignored }`; a gateway without a `webhook` handler answers 404. **Gateway refunds** (R2 step 4): refunding a gateway order (admin Payments screen, REST `POST /orders/:id/refund` or `ctx.payments.refund`) goes through the same checks and per-charge lock as Stripe, then calls the gateway's `refund` handler with `{ sessionId, amount, currency, orderId, idempotencyKey }` (`amount` in the smallest unit, already checked against what is left; the same retry gets the same `idempotencyKey`, pass it to your provider so a lost answer never refunds twice). Return `{ id }` (the provider's refund id, 1-80 printable characters); a thrown error or other answer is `PROVIDER_ERROR` (502) and nothing is recorded. A gateway without a `refund` handler answers `NOT_SUPPORTED` (refund in the provider's dashboard), an inactive one `UNKNOWN_GATEWAY`.
 
+### 1.19 Protected downloads (`files:private`)
+
+For digital products and course files. `ctx.files` keeps a plugin's files in `<site>/data/private-files/<slug>/`, outside `/uploads`, so they are never served directly.
+
+```js
+await ctx.files.put('ebook.pdf', base64);                    // max 10 MB, flat names: letters, digits, . - _
+// In your own route, after checking the purchase / licence / membership:
+const { url, expiresAt } = await ctx.files.signedUrl('ebook.pdf', { ttlSeconds: 600, filename: 'My-Book.pdf' });
+```
+
+- `url` is `/api/v1/downloads/<token>`: HMAC-signed (key `download_secret`, generated per site), valid for `ttlSeconds` (1–86 400, default 900). Anyone holding the link can download until it expires, so sign links per request and keep them short.
+- The download is always `application/octet-stream` with `Content-Disposition: attachment`, `nosniff` and `no-store`. Wrong, altered or expired tokens, missing files and plugins that are no longer active (or lost `files:private`) all get the same 404.
+- `files.list()` returns `[{ name, size }]`; `files.delete(name)` returns whether a file was removed.
+
+### 1.20 Data and template parts for themes (`site:data`)
+
+A theme must be able to show plugin data (a product grid, a course list) without reading plugin tables or files. With the approved `site:data` permission a plugin offers named, read-only providers:
+
+```js
+ctx.site.data('products', ({ query }) => listProducts({ limit: Number(query.limit) || 12 })); // plain JSON
+ctx.site.part('product-grid', ({ query }) => '<ul>…</ul>');                                    // HTML
+```
+
+A theme reads them by plugin slug and name with `getPluginData(plugin, name, query?)` and `getPluginPart(plugin, name, args?)` from `mayocms/theme` (§2.4). Names: `[a-z][a-z0-9_-]{0,31}`. The query is passed as plain JSON (max 4 KB). Data comes back as a plain JSON copy (max 256 KB; functions and prototypes dropped); its strings are plugin text, so print them escaped (`{item.title}` in Astro), never with `set:html`. Parts are sanitised with the `the_content` allowlist (no scripts, styles or event handlers). **Fallback:** when the plugin is not active, does not provide that name, returns `null`, throws or times out, the theme gets `null` / `''` and should hide the section or show its own content; a theme that does not know a plugin at all still shows the plugin's slots (§1.7) and public pages (§1.14).
+
+### 1.21 Membership levels (`members:read`, `members:grant`)
+
+A level is a short name (`gold`, `course-101`: a-z, 0-9, `-`, `_`, max 64) a plugin gives a user, optionally until a date. Levels are shared, so a Members plugin can grant `gold` after a payment and a Courses plugin can check it.
+
+```js
+await ctx.members.grant(userId, 'gold', { expiresAt: '2027-01-31T00:00:00Z' }); // members:grant; no expiresAt = forever
+await ctx.members.has(userId, 'gold');   // members:read -> true until it expires
+await ctx.members.list(userId);          // [{ level, plugin, grantedAt, expiresAt }]
+await ctx.members.revoke(userId, 'gold'); // false when this plugin did not grant it
+```
+
+- Only the plugin that granted a level to a user can change its expiry or revoke it; granting a live level another plugin gave is refused. Expired levels count as absent. Max 100 levels per user.
+- Calling `grant` again renews (sets a new expiry). Typical renewal: grant on `payment_succeeded`, revoke or let expire on `subscription_canceled`.
+- Stored in site settings (`member_levels:<userId>`, never public); forgotten when the user is deleted. Plugin deletion keeps levels it granted (they still expire).
+- **Content restricted by level:** a members-only post can also need one of a list of levels.
+
+```js
+await ctx.members.restrict(postId, ['gold', 'platinum']); // members:grant; [] removes it
+await ctx.members.restriction(postId);                     // members:read -> ['gold', 'platinum']
+```
+
+  It only applies while the post's visibility is "members". Signed-in users without any of the levels then see it locked exactly like visitors (theme pages, `getPost`/`getPosts`/`search` in themes, `GET /api/v1/content/...`): no body, no custom fields. Users who can edit posts (`posts:update`) always see it. Only the plugin that restricted a post can change it. Stored in site settings (`member_restrict:<postId>`, never public).
+- Not yet: comments on a level-restricted post follow the plain members rule; an admin screen for restrictions.
+
 ---
 
 ## 2. Themes
@@ -536,6 +590,8 @@ All functions are read-only and return published content only (or a valid signed
 | `getComments` | `(postId: string) => Promise<ThemeComment[]>` | `const comments = await getComments(post.id);` |
 | `resolveRoute` | `(url: URL, viewer?: ThemeViewer) => Promise<ThemeRoute>` (locked posts come back with `contentBlocks: []`, `customFields: {}`, `locked: true`) | `const route = await resolveRoute(Astro.url);` |
 | `renderContent` | `(post: ThemePost) => string` (sanitised HTML + `the_content` filter) | `<div class="prose" set:html={renderContent(post)} />` |
+| `getPluginData` | `(plugin: string, name: string, query?: object) => Promise<unknown>` (plain JSON copy of a plugin's read-only data, see 1.19; `null` when not available) | `const shop = await getPluginData('shop', 'products', { limit: 6 });` |
+| `getPluginPart` | `(plugin: string, name: string, args?: object) => Promise<string>` (sanitised HTML part, see 1.19; `''` when not available) | `<Fragment set:html={await getPluginPart('shop', 'product-grid')} />` |
 | `getSlot` | `(name: 'head' \| 'body:start' \| 'body:end' \| 'post:after-content', context?: { path?: string; post?: ThemePost }) => Promise<string>` (sanitised plugin output, see 1.7; `''` for a locked post's `post:after-content`) | `<Fragment set:html={await getSlot('post:after-content', { path: Astro.url.pathname, post })} />` |
 | `getTerms` | `(taxonomy: 'category' \| 'post_tag', opts?: { postId? }) => Promise<ThemeTerm[]>` (`id`, `name`, `slug`, `description`, `count`: terms with published posts, by name; with `postId` only that post's terms) | `const cats = await getTerms('category');` |
 | `getAlternates` | `(postId: string, origin: string) => Promise<Array<{ locale, href }>>` (hreflang links of a post's published translations; `[]` when it has none) | `const alts = await getAlternates(post.id, Astro.url.origin);` |

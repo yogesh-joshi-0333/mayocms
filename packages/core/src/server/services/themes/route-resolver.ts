@@ -16,6 +16,7 @@ import { getLocaleConfig } from '../content/i18n-service.js';
 import { getSessionCookieName, resolveSession } from '../auth/auth-service.js';
 import type { TemplateRouteKind } from './template-hierarchy.js';
 import { resolvePluginPage, type PluginPageViewer } from '../plugins/plugin-pages.js';
+import { levelLockedPostIds } from '../plugins/plugin-members.js';
 
 export type ThemeRoute = {
   kind: TemplateRouteKind;
@@ -42,7 +43,7 @@ export interface ThemeViewer {
   cookie?: string | null;
   isMember?: boolean;
   /** Signed-in user's role and permissions (set by controllers); otherwise read from the `cookie` session. Used for model read permissions. */
-  user?: { roleId: string; permissions: string[] } | null;
+  user?: { id?: string; roleId: string; permissions: string[] } | null;
 }
 
 async function viewerSession(viewer: ThemeViewer) {
@@ -82,8 +83,20 @@ export async function pluginPageUser(viewer: ThemeViewer = {}): Promise<PluginPa
 
 /** Strips body and custom fields from a members-only post the viewer may not read. */
 export function lockForViewer(post: PublicPostDTO, isMember: boolean): PublicPostDTO {
+  if (post.locked === true) return post; // already locked (for example by a member level)
   if (post.visibility !== 'members' || isMember) return { ...post, locked: false };
   return { ...post, contentBlocks: [], customFields: {}, locked: true };
+}
+
+/** lockForViewer for a list, plus member levels: a members-only post restricted to levels the viewer lacks is locked too. */
+export async function lockPostsForViewer(list: PublicPostDTO[], viewer: ThemeViewer = {}): Promise<PublicPostDTO[]> {
+  const member = await isMemberViewer(viewer);
+  const out = list.map((p) => lockForViewer(p, member));
+  const open = out.filter((p) => p.visibility === 'members' && !p.locked).map((p) => p.id);
+  if (open.length === 0) return out;
+  const who = viewer.user !== undefined ? viewer.user : ((await viewerSession(viewer))?.user ?? null);
+  const levelLocked = await levelLockedPostIds(open, who);
+  return out.map((p) => (levelLocked.has(p.id) ? { ...p, contentBlocks: [], customFields: {}, locked: true } : p));
 }
 
 export async function resolveRoute(url: URL, viewer: ThemeViewer = {}): Promise<ThemeRoute> {
@@ -96,11 +109,10 @@ export async function resolveRoute(url: URL, viewer: ThemeViewer = {}): Promise<
       return { kind: 'page', slugOrType: page.post.slug, status: page.status, locale: route.locale, post: page.post, pluginPage: true };
     }
   }
-  const member = await isMemberViewer(viewer);
   return {
     ...route,
-    ...(route.post ? { post: lockForViewer(route.post, member) } : {}),
-    ...(route.posts ? { posts: route.posts.map((p) => lockForViewer(p, member)) } : {}),
+    ...(route.post ? { post: (await lockPostsForViewer([route.post], viewer))[0] } : {}),
+    ...(route.posts ? { posts: await lockPostsForViewer(route.posts, viewer) } : {}),
   };
 }
 
