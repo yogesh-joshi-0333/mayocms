@@ -10,6 +10,8 @@
  */
 
 import { fireHook } from '../plugins/core-hooks.js';
+import { pluginEngine } from '../plugins/plugin-engine.js';
+import { sanitizeEmailHtml } from './email-html.js';
 import net from 'node:net';
 import tls from 'node:tls';
 import { randomBytes } from 'node:crypto';
@@ -216,7 +218,20 @@ export async function sendMail(msg: MailMessage): Promise<MailResult> {
   return Promise.race([deliverMail(msg), late]).finally(() => clearTimeout(timer));
 }
 
-async function deliverMail(msg: MailMessage): Promise<MailResult> {
+/**
+ * Site-wide email layout: plugins with `hooks:email_html` may wrap or restyle the HTML part (context: the
+ * subject only; the recipient is private). The result is sanitised again; a non-string or empty result
+ * keeps the original HTML. Plain-text-only mail is never touched.
+ */
+export async function applyEmailLayout(msg: MailMessage): Promise<MailMessage> {
+  if (!msg.html) return msg;
+  const out = await pluginEngine.filters.apply<unknown>('email_html', msg.html, { subject: msg.subject }).catch(() => msg.html);
+  const html = typeof out === 'string' && out !== msg.html ? sanitizeEmailHtml(out) : '';
+  return html ? { ...msg, html } : msg;
+}
+
+async function deliverMail(input: MailMessage): Promise<MailResult> {
+  const msg = await applyEmailLayout(input);
   try {
     if (transportOverride) return await transportOverride(msg);
     const env = getEnvConfig();
