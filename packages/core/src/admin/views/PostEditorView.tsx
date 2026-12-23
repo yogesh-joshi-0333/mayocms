@@ -291,6 +291,8 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
       }
 
       setSavedMessage('Saved successfully.');
+      // Saved: leaving the page afterwards (back to the list) must not ask about unsaved changes.
+      guard.markSaved();
       if (!isEditing) {
         onBack();
       } else {
