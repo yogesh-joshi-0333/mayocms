@@ -52,10 +52,20 @@ function clientMessage(err: unknown): string {
   return 'Tool execution failed';
 }
 
+/** Protocol versions Mayo can speak; the first is the default when a client asks for one we do not know. */
+const PROTOCOL_VERSIONS = ['2024-11-05', '2025-03-26', '2025-06-18'] as const;
+
 export function mcpRouter(): Router {
   const router = Router();
 
-  router.get('/', requireAuth(), (_req: Request, res: Response) => {
+  router.get('/', requireAuth(), (req: Request, res: Response) => {
+    // Streamable HTTP clients probe GET for a server-sent event stream. Mayo has none: 405 tells them to use POST only.
+    const accept = String(req.headers.accept ?? '');
+    if (accept.includes('text/event-stream') && !accept.includes('application/json')) {
+      res.setHeader('Allow', 'POST');
+      res.status(405).end();
+      return;
+    }
     res.status(200).json({
       success: true,
       data: {
@@ -81,12 +91,27 @@ export function mcpRouter(): Router {
     const method = body?.method;
     const params = body?.params ?? {};
 
+    // A JSON-RPC message without an id (a notification such as notifications/initialized) or a client's reply to
+    // a request expects no answer: Streamable HTTP says 202 Accepted with no body.
+    const isMessage = Boolean(body) && typeof body === 'object' && !Array.isArray(body);
+    if (isMessage && (!Object.hasOwn(body, 'id') || (method === undefined && (Object.hasOwn(body, 'result') || Object.hasOwn(body, 'error'))))) {
+      res.status(202).end();
+      return;
+    }
+
+    if (method === 'ping') {
+      res.status(200).json({ jsonrpc: '2.0', id: rpcId, result: {} });
+      return;
+    }
+
     if (method === 'initialize') {
+      const asked = params.protocolVersion;
+      const protocolVersion = PROTOCOL_VERSIONS.find((v) => v === asked) ?? PROTOCOL_VERSIONS[0];
       res.status(200).json({
         jsonrpc: '2.0',
         id: rpcId,
         result: {
-          protocolVersion: '2024-11-05',
+          protocolVersion,
           serverInfo: { name: 'mayo-mcp', version: '1.0.0' },
           capabilities: { tools: {}, resources: {}, prompts: {} },
         },
