@@ -5,12 +5,14 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import type Database from 'better-sqlite3';
 import { and, eq } from 'drizzle-orm';
 import { schemaFor, type MayoDB } from '../../db/client.js';
 import { execGet, execRun, execTransaction } from '../../db/async-adapter.js';
 import type { posts as postsTable, terms as termsTable } from '../../db/schema.js';
 import { publicRouteCache } from '../cache/route-cache.js';
 import { createRedirect } from '../content/redirect-service.js';
+import { syncPostToFts } from '../content/search-service.js';
 import { parseGutenbergToTipTap } from './gutenberg-parser.js';
 
 export interface ImportReport {
@@ -33,6 +35,8 @@ export interface ImportOptions {
   preview?: boolean;
   /** Redirect each published item's old WordPress address to its new one, so links and rankings survive. */
   redirects?: boolean;
+  /** The SQLite handle, when the site runs on SQLite: imported posts are added to the search index (scan B15). */
+  sqlite?: Database.Database;
 }
 
 /** The path of an item's old address, or null for `?p=1` style links and the home page. */
@@ -252,6 +256,9 @@ export async function importWxrXml(
           createdAt: nowIso,
           updatedAt: nowIso,
         }));
+      if (options.sqlite) {
+        syncPostToFts(options.sqlite, { id: postId, postTypeSlug: wpType, slug, title, excerpt: excerpt || null, contentBlocks: JSON.stringify(contentBlocks), status, visibility });
+      }
 
       // Attach matching category/tag terms from <category domain="..." nicename="...">
       const termRefs = [...itemXml.matchAll(/<category\s+[^>]*domain="(category|post_tag)"[^>]*nicename="([^"]+)"[^>]*>/gi)];
@@ -295,7 +302,8 @@ export async function importWxrXml(
 export async function importJsonExport(
   db: MayoDB,
   jsonContent: string,
-  actorUserId: string
+  actorUserId: string,
+  options: Pick<ImportOptions, 'sqlite'> = {}
 ): Promise<ImportReport> {
   const { customPostTypes, posts, terms } = schemaFor(db);
   const parsed = JSON.parse(jsonContent) as {
@@ -315,6 +323,7 @@ export async function importJsonExport(
     errors: [],
   };
 
+  const imported: Array<typeof postsTable.$inferInsert & { id: string }> = [];
   // All or nothing: an item that cannot be written leaves the site as it was (scan A9).
   await execTransaction(db, async (tx) => {
     if (Array.isArray(payload.postTypes)) {
@@ -357,18 +366,36 @@ export async function importJsonExport(
         else toInsert.push({ ...p, id: newId });
       }
       for (const { wpId: _wpId, ...p } of toInsert) {
-        await execRun(tx.insert(posts).values({
+        const row = {
           ...p,
+          id: p.id!,
           parentId: p.parentId ? postIds.get(p.parentId) ?? null : null,
           authorId: actorUserId,
           featuredImageId: null,
-        }));
+        };
+        await execRun(tx.insert(posts).values(row));
+        imported.push(row);
         if (p.postTypeSlug === 'page') report.importedPages += 1;
         else report.importedPosts += 1;
       }
     }
   });
 
+  // Only after the import is committed: a failed one must not leave search entries behind.
+  if (options.sqlite) {
+    for (const p of imported) {
+      syncPostToFts(options.sqlite, {
+        id: p.id,
+        postTypeSlug: p.postTypeSlug,
+        slug: p.slug,
+        title: p.title,
+        excerpt: p.excerpt ?? null,
+        contentBlocks: p.contentBlocks,
+        status: p.status ?? 'draft',
+        visibility: p.visibility ?? 'public',
+      });
+    }
+  }
   publicRouteCache.invalidateAll();
   return report;
 }
