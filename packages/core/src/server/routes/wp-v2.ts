@@ -125,6 +125,11 @@ function applyFieldsFilter(obj: Record<string, unknown>, fieldsParam: unknown): 
   return out;
 }
 
+/** The public site address for WP API links: SITE_URL (like canonical links, sitemap and feed), no trailing slash. */
+function wpSiteUrl(): string {
+  return getEnvConfig().SITE_URL.replace(/\/+$/, '');
+}
+
 async function formatWpPost(
   row: typeof posts.$inferSelect,
   options: {
@@ -259,7 +264,7 @@ export function wpJsonRouter(): Router {
     res.status(200).json({
       name: map.site_title ?? 'Mayo',
       description: map.site_tagline ?? '',
-      url: map.site_url ?? 'http://localhost:4444',
+      url: wpSiteUrl(),
       namespaces: ['wp/v2'],
       authentication: { 'application-passwords': { endpoints: { authorization: '/admin/users' } } },
       routes: {
@@ -436,7 +441,7 @@ export function wpJsonRouter(): Router {
     res.status(200).json({
       title: map.site_title ?? 'Mayo',
       description: map.site_tagline ?? '',
-      url: map.site_url ?? 'http://localhost:4444',
+      url: wpSiteUrl(),
       posts_per_page: Number(map.posts_per_page ?? 10),
     });
   });
@@ -465,7 +470,7 @@ export function wpJsonRouter(): Router {
     res.status(200).json({
       title: map.site_title ?? 'Mayo',
       description: map.site_tagline ?? '',
-      url: map.site_url ?? 'http://localhost:4444',
+      url: wpSiteUrl(),
       posts_per_page: Number(map.posts_per_page ?? 10),
     });
   });
@@ -681,13 +686,7 @@ export function wpJsonRouter(): Router {
           .offset((page - 1) * perPage)
       );
 
-      const siteUrlRow = await execGet(
-        db
-          .select()
-          .from(siteSettings)
-          .where(eq(siteSettings.key, 'site_url'))
-      );
-      const siteUrl = siteUrlRow?.value ?? 'http://localhost:4444';
+      const siteUrl = wpSiteUrl();
 
       const postIds = rows.map((r) => r.id);
       const termRowsAll =
@@ -804,9 +803,7 @@ export function wpJsonRouter(): Router {
         }
       }
 
-      const siteUrl =
-        (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'site_url'))))?.value ??
-        'http://localhost:4444';
+      const siteUrl = wpSiteUrl();
       const authorRow = await execGet(
         db
           .select({
@@ -919,7 +916,7 @@ export function wpJsonRouter(): Router {
 
     /** The saved post as the editing client should see it. */
     const editItem = async (db: Db, row: typeof posts.$inferSelect) => {
-      const siteUrl = (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'site_url'))))?.value ?? 'http://localhost:4444';
+      const siteUrl = wpSiteUrl();
       const authorWpId = (await execGet(db.select({ wpId: users.wpId }).from(users).where(eq(users.id, row.authorId))))?.wpId ?? 0;
       const termRows = await execAll(
         db
@@ -1115,9 +1112,7 @@ export function wpJsonRouter(): Router {
       if (sqlite) deletePostFromFts(sqlite, id);
       publicRouteCache.invalidateAll();
       void pluginEngine.hooks.emit('deleted_post', { postId: id, postTypeSlug: existing.postTypeSlug });
-      const siteUrl =
-        (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'site_url'))))?.value ??
-        'http://localhost:4444';
+      const siteUrl = wpSiteUrl();
       res.status(200).json({ deleted: true, previous: await formatWpPost(existing, { siteUrl }) });
     });
   };
