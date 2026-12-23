@@ -2296,3 +2296,9 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - **Records (A13):** links outside the first 100 options are listed too, so a save keeps them.
 - Tests: `editing-safety.test.ts`, `editor-safety.test.ts`.
 - Not checked: the new dialogs were not clicked through by hand; Postgres, MySQL, macOS and Linux were not run; the `.env` mode test is skipped on Windows.
+
+## 2026-12-23 — Rollback checks the database backup first (branch `fix/updater-backup-check`, scan A8)
+- `rollbackTo` and `requestRollback` (`services/system/updater/updater.ts`) now check that the snapshot's database backup is still in `data/backups` **before** any file is put back, when the database is to be restored. Missing: `UpdateError` `BACKUP_MISSING` (409 from `POST /api/v1/tools/updates/rollback`, the CLI prints the message); nothing changes and a files-only rollback still works.
+- `pruneOldBackups` (`services/db/backup-service.ts`) skips backups named in `data/updates/<id>/meta.json`, so scheduled backups (10 kept) no longer delete the one a rollback needs.
+- Tests: two new cases in `tests/unit/updater/updater.test.ts` (both failed before the change); `tests/unit/updater/` 65/65; eslint clean on changed files.
+- Not checked: Postgres/MySQL (the logic is file-only), the admin Updates screen was not clicked through. **Next: A9** (WXR import into another site: drop `wpId`, remap parents, one transaction).

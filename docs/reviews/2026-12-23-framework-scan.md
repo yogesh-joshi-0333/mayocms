@@ -15,7 +15,7 @@ Security findings are kept in the owner's private notes until they are fixed, so
 
 ## Part 1. Bugs
 
-**Status 2026-12-23:** the security items and A1 to A6, A13 and B3 to B7 are done (PR `fix/access-checks`). Next: A7. Rows without "Done" are open.
+**Status 2026-12-23:** the security items and A1 to A6, A13 and B3 to B7 are done (PR `fix/access-checks`), A7 in PR `fix/restore-migrate`, A8 in PR `fix/updater-backup-check`. Next: A9. Rows without "Done" are open.
 
 Paths are under `packages/core/src/`.
 
@@ -30,7 +30,7 @@ Paths are under `packages/core/src/`.
 | A5 | **Done (PR `fix/access-checks`).** A refused theme upload deletes the working theme it was updating. Plugin uploads are reported to do the same. | `server/services/themes/theme-service.ts`, `plugins/plugin-loader.ts` | Check the new files in a staging folder, swap only if they pass | Read |
 | A6 | **Done (PR `fix/access-checks`).** The only super-admin can demote themselves; nobody owns the site any more. | `server/routes/users.ts` | Refuse a change that leaves no active super-admin | Run |
 | A7 | Restoring an old `.db` backup does not run migrations, so pages can fail until a restart. | `server/services/db/backup-service.ts` | Migrate after restore, refuse backups from a newer Mayo, clear all caches | Read |
-| A8 | Rolling back an update puts the old files back before checking that the database backup still exists (only 10 are kept). | `server/services/system/updater/updater.ts` | Keep backups that snapshots need; check first | Read |
+| A8 | **Done (PR `fix/updater-backup-check`).** Rolling back an update puts the old files back before checking that the database backup still exists (only 10 are kept). | `server/services/system/updater/updater.ts` | Keep backups that snapshots need; check first | Read |
 | A9 | Importing a Mayo export into another site can stop half-way: old internal numbers collide, and there is no transaction. | `server/services/importer/wxr-importer.ts` | Drop `wpId`, remap parents, use one transaction | Read |
 | A10 | WordPress import drops text that is outside block comments. Nested lists are reported to be scrambled. | `server/services/importer/gutenberg-parser.ts` | Convert the gaps too; match nested blocks by depth | Read |
 | A11 | Images, galleries, buttons and columns vanish in HTML themes, the WP API and the WordPress export. | `server/services/content/tiptap-html.ts` | Render every block type | Read |
