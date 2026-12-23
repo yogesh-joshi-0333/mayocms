@@ -176,17 +176,18 @@ const { title = site.title, description = site.tagline, type = 'website', publis
 </html>
 `,
     'components/PostCard.astro': `---
-import type { ThemePost } from 'mayocms/theme';
+import { formatSiteDate, getSite, type ThemePost } from 'mayocms/theme';
 
 interface Props {
   post: Pick<ThemePost, 'title' | 'url' | 'excerpt' | 'publishedAt'>;
 }
 
 const { post } = Astro.props;
+const site = await getSite();
 ---
 <article class="post-card">
   <h2><a href={post.url}>{post.title}</a></h2>
-  {post.publishedAt && <time datetime={post.publishedAt}>{new Date(post.publishedAt).toLocaleDateString()}</time>}
+  {post.publishedAt && <time datetime={post.publishedAt}>{formatSiteDate(post.publishedAt, site)}</time>}
   {post.excerpt && <p>{post.excerpt}</p>}
 </article>
 `,
@@ -209,7 +210,7 @@ const posts = await getPosts({ limit: 6 });
 </Base>
 `,
     'templates/single.astro': `---
-import { getPost, renderContent } from 'mayocms/theme';
+import { formatSiteDate, getPost, getSite, renderContent } from 'mayocms/theme';
 import Base from '../layouts/Base.astro';
 
 const { post: routePost, route } = Astro.props as {
@@ -219,6 +220,7 @@ const { post: routePost, route } = Astro.props as {
 // Pass the cookie so signed-in members get the full post; everyone else gets it locked.
 const viewer = { cookie: Astro.request.headers.get('cookie') };
 const post = routePost ? await getPost(routePost.postTypeSlug ?? route?.slugOrType ?? 'post', routePost.slug, viewer) : null;
+const site = await getSite();
 const signIn = \`/login?next=\${encodeURIComponent(Astro.url.pathname)}\`;
 ---
 <Base
@@ -233,7 +235,7 @@ const signIn = \`/login?next=\${encodeURIComponent(Astro.url.pathname)}\`;
   ) : post ? (
     <article class="single-post">
       <h1>{post.title}</h1>
-      {post.publishedAt && <time datetime={post.publishedAt}>{new Date(post.publishedAt).toLocaleDateString()}</time>}
+      {post.publishedAt && <time datetime={post.publishedAt}>{formatSiteDate(post.publishedAt, site)}</time>}
       {post.locked ? (
         <div class="members-lock">
           {post.excerpt && <p>{post.excerpt}</p>}

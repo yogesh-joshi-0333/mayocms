@@ -65,6 +65,7 @@ export {
 export { mediaSrcset } from '../shared/media-srcset.js';
 export { ensureContrast, readableTextColor } from '../shared/contrast.js';
 export { FONT_STACKS } from '../shared/fonts.js';
+export { formatSiteDate } from '../shared/site-date.js';
 
 export interface ThemeSite {
   title: string;
@@ -73,6 +74,10 @@ export interface ThemeSite {
   color: string;
   logoUrl: string;
   locale: string;
+  /** Settings → Reading time zone (IANA name, default `UTC`). */
+  timezone: string;
+  /** Settings → Reading date format (default `YYYY-MM-DD`); pass the site to `formatSiteDate(date, site)`. */
+  dateFormat: string;
 }
 
 export type ThemeMenuItem = PublicNavLink;
@@ -216,6 +221,8 @@ export async function getSite(): Promise<ThemeSite> {
     color: settings.primaryColor,
     logoUrl: settings.logoUrl,
     locale: localeConfig.defaultLocale,
+    timezone: settings.timezone,
+    dateFormat: settings.dateFormat,
   };
 }
 

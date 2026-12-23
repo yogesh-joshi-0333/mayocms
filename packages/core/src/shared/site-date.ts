@@ -1,0 +1,87 @@
+/**
+ * @module shared/site-date.ts
+ * @description Dates on the public site, in the site's time zone and date format (Settings → Reading).
+ * Dates are stored in UTC. The format uses tokens like `YYYY-MM-DD` or `D MMMM YYYY`; text in `[brackets]` is kept as is.
+ */
+
+export interface SiteDateSettings {
+  /** IANA time zone, e.g. `Asia/Kolkata`. Unknown or empty means UTC. */
+  timezone?: string | null;
+  /** Format tokens, e.g. `YYYY-MM-DD`. Empty means `YYYY-MM-DD`. */
+  dateFormat?: string | null;
+}
+
+export const DEFAULT_DATE_FORMAT = 'YYYY-MM-DD';
+
+/** True when `tz` is a time zone this Node.js knows (IANA name or `UTC`). */
+export function isValidTimeZone(tz: unknown): boolean {
+  if (typeof tz !== 'string' || !tz.trim() || tz.length > 60) return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz.trim() });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const TOKEN = /\[([^\]]*)\]|YYYY|YY|MMMM|MMM|MM|M|dddd|ddd|DD|D|HH|H|hh|h|mm|ss|A|a/g;
+
+const two = (n: number) => String(n).padStart(2, '0');
+
+/**
+ * Formats a stored date for visitors. Returns '' for an empty or invalid date.
+ * Tokens: YYYY YY MMMM MMM MM M DD D dddd ddd HH H hh h mm ss A a.
+ */
+export function formatSiteDate(value: string | number | Date | null | undefined, settings: SiteDateSettings = {}): string {
+  if (value === null || value === undefined || value === '') return '';
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  const timeZone = isValidTimeZone(settings.timezone) ? settings.timezone!.trim() : 'UTC';
+  const format = settings.dateFormat?.trim() ? settings.dateFormat.trim().slice(0, 40) : DEFAULT_DATE_FORMAT;
+
+  const parts: Record<string, string> = {};
+  for (const p of new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: 'numeric',
+    second: 'numeric',
+    hourCycle: 'h23',
+    weekday: 'long',
+  }).formatToParts(d)) {
+    parts[p.type] = p.value;
+  }
+  const names = (opt: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-US', { timeZone, ...opt }).format(d);
+  const year = Number(parts.year);
+  const month = Number(parts.month);
+  const day = Number(parts.day);
+  const hour = Number(parts.hour) % 24;
+  const hour12 = hour % 12 === 0 ? 12 : hour % 12;
+
+  return format.replace(TOKEN, (token, literal: string | undefined) => {
+    if (literal !== undefined) return literal;
+    switch (token) {
+      case 'YYYY': return String(year).padStart(4, '0');
+      case 'YY': return two(year % 100);
+      case 'MMMM': return names({ month: 'long' });
+      case 'MMM': return names({ month: 'short' });
+      case 'MM': return two(month);
+      case 'M': return String(month);
+      case 'dddd': return parts.weekday ?? '';
+      case 'ddd': return names({ weekday: 'short' });
+      case 'DD': return two(day);
+      case 'D': return String(day);
+      case 'HH': return two(hour);
+      case 'H': return String(hour);
+      case 'hh': return two(hour12);
+      case 'h': return String(hour12);
+      case 'mm': return two(Number(parts.minute));
+      case 'ss': return two(Number(parts.second));
+      case 'A': return hour < 12 ? 'AM' : 'PM';
+      case 'a': return hour < 12 ? 'am' : 'pm';
+      default: return token;
+    }
+  });
+}

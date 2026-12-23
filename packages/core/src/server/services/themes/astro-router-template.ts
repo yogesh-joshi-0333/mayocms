@@ -96,6 +96,8 @@ const fallbackSettings = {
   fontFamily: 'system' as const,
   commentsEnabled: false,
   registrationOpen: false,
+  timezone: site.timezone,
+  dateFormat: site.dateFormat,
 };
 ---{
   MatchedTemplate ? (
