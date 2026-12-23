@@ -7,11 +7,15 @@
  * Levels are shared: a Members plugin grants `gold`, a Courses plugin checks it. Only the plugin that
  * granted a level to a user can change or revoke it. Expired levels count as absent. Stored in
  * site_settings (`member_levels:<userId>`, never public).
+ *
+ * Content restricted by level (`ctx.members.restrict`): a members-only post can also require one of a
+ * list of levels (`member_restrict:<postId>`). Signed-in users without any of them see it locked, like
+ * visitors; users who can edit posts (`posts:update`) always see it.
  */
 
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { getDatabase, schemaFor } from '../../db/client.js';
-import { execGet, execRun } from '../../db/async-adapter.js';
+import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 
 export const LEVEL_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 /** Levels one user may hold at once (all plugins together). */
@@ -135,4 +139,91 @@ export async function hasLevel(userId: unknown, level: unknown): Promise<boolean
 /** When a user is deleted: forget their levels. */
 export async function deleteMemberLevels(userId: string): Promise<void> {
   await writeStored(checkUserId(userId), {});
+}
+
+/** Levels one post may list. */
+export const MAX_LEVELS_PER_POST = 20;
+
+const restrictKey = (postId: string) => `member_restrict:${postId}`;
+
+interface Restriction {
+  plugin: string;
+  levels: string[];
+}
+
+function parseRestriction(value: string): Restriction | null {
+  try {
+    const r = JSON.parse(value) as Partial<Restriction>;
+    if (typeof r?.plugin !== 'string' || !Array.isArray(r.levels)) return null;
+    const levels = r.levels.filter((l): l is string => typeof l === 'string' && LEVEL_NAME.test(l));
+    return levels.length ? { plugin: r.plugin, levels } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The levels a post needs (any one of them), or null when it needs none. */
+export async function postRestriction(postId: unknown): Promise<Restriction | null> {
+  const id = checkUserId(postId);
+  const { db } = getDatabase();
+  const { siteSettings } = schemaFor(db);
+  const row = await execGet<{ value: string }>(db.select({ value: siteSettings.value }).from(siteSettings).where(eq(siteSettings.key, restrictKey(id))));
+  return row ? parseRestriction(row.value) : null;
+}
+
+/**
+ * Makes a post need one of `levels` (an empty list removes the restriction). Only applies while the
+ * post's visibility is "members". Refused when another plugin restricted the post.
+ */
+export async function restrictPost(plugin: string, postId: unknown, levels: unknown): Promise<string[]> {
+  const id = String(postId ?? '');
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new Error('members.restrict: "postId" is not a valid post id.');
+  if (!Array.isArray(levels)) throw new Error('members.restrict: "levels" must be an array of level names.');
+  const names = [...new Set(levels.map(checkLevel))];
+  if (names.length > MAX_LEVELS_PER_POST) throw new Error(`members.restrict: at most ${MAX_LEVELS_PER_POST} levels per post.`);
+  const { db } = getDatabase();
+  const { siteSettings, posts } = schemaFor(db);
+  if (!(await execGet(db.select({ id: posts.id }).from(posts).where(eq(posts.id, id))))) {
+    throw new Error(`members.restrict: no post "${id}".`);
+  }
+  const current = await postRestriction(id);
+  if (current && current.plugin !== plugin) {
+    throw new Error(`members.restrict: post "${id}" is restricted by plugin "${current.plugin}".`);
+  }
+  const key = restrictKey(id);
+  if (names.length === 0) {
+    await execRun(db.delete(siteSettings).where(eq(siteSettings.key, key)));
+    return [];
+  }
+  const value = JSON.stringify({ plugin, levels: names });
+  const nowIso = new Date().toISOString();
+  await execRun(
+    db.insert(siteSettings).values({ key, value, isPublic: false, updatedAt: nowIso }).onConflictDoUpdate({ target: siteSettings.key, set: { value, updatedAt: nowIso } })
+  );
+  return names;
+}
+
+/**
+ * Of these members-only posts, the ones `user` may not read because they need a level the user lacks.
+ * Anonymous viewers (user null) are locked out of every restricted post.
+ */
+export async function levelLockedPostIds(
+  postIds: string[],
+  user: { id?: string; permissions?: string[] } | null
+): Promise<Set<string>> {
+  const locked = new Set<string>();
+  const ids = [...new Set(postIds)].filter((id) => /^[A-Za-z0-9_-]{1,64}$/.test(id));
+  if (ids.length === 0 || user?.permissions?.includes('posts:update')) return locked;
+  const { db } = getDatabase();
+  const { siteSettings } = schemaFor(db);
+  const rows = await execAll<{ key: string; value: string }>(
+    db.select({ key: siteSettings.key, value: siteSettings.value }).from(siteSettings).where(inArray(siteSettings.key, ids.map(restrictKey)))
+  );
+  if (rows.length === 0) return locked;
+  const held = new Set(user?.id ? (await listLevels(user.id)).map((l) => l.level) : []);
+  for (const row of rows) {
+    const r = parseRestriction(row.value);
+    if (r && !r.levels.some((l) => held.has(l))) locked.add(row.key.slice('member_restrict:'.length));
+  }
+  return locked;
 }

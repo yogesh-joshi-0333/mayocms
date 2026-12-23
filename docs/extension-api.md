@@ -57,8 +57,8 @@ my-plugin/
 | `site:render` | `ctx.site.render(slot, fn)`: add sanitised HTML to public pages (see 1.7) |
 | `site:data` | `ctx.site.data(name, fn)`, `ctx.site.part(name, fn)`: read-only data and sanitised HTML parts for themes (see 1.19) |
 | `routes:action` | `ctx.routes.action(name, fn)`: actions Admin → Routes can run (see 1.8) |
-| `members:read` | `ctx.members.has/list`: membership levels of a user (§1.19) |
-| `members:grant` | `ctx.members.grant/revoke`: give levels and take back its own (§1.19) |
+| `members:read` | `ctx.members.has/list/restriction`: membership levels of a user, levels a post needs (§1.19) |
+| `members:grant` | `ctx.members.grant/revoke/restrict`: give levels, take back its own, restrict posts to levels (§1.19) |
 
 **Approval screen (consent v2):** before activation the admin sees every requested permission in plain words **and** everything else the plugin declares: admin menus and who sees them, database tables and their fields, capabilities and which roles get them, user roles and their permissions, and hooks it provides. `GET /api/v1/plugins` returns these as `declarations`. Re-uploading a plugin always deactivates it, so a new version with new declarations needs a new approval.
 
@@ -501,7 +501,15 @@ await ctx.members.revoke(userId, 'gold'); // false when this plugin did not gran
 - Only the plugin that granted a level to a user can change its expiry or revoke it; granting a live level another plugin gave is refused. Expired levels count as absent. Max 100 levels per user.
 - Calling `grant` again renews (sets a new expiry). Typical renewal: grant on `payment_succeeded`, revoke or let expire on `subscription_canceled`.
 - Stored in site settings (`member_levels:<userId>`, never public); forgotten when the user is deleted. Plugin deletion keeps levels it granted (they still expire).
-- Not yet: core content restricted by level (`visibility: members` still means any signed-in user); check `ctx.members.has` in your own pages and routes.
+- **Content restricted by level:** a members-only post can also need one of a list of levels.
+
+```js
+await ctx.members.restrict(postId, ['gold', 'platinum']); // members:grant; [] removes it
+await ctx.members.restriction(postId);                     // members:read -> ['gold', 'platinum']
+```
+
+  It only applies while the post's visibility is "members". Signed-in users without any of the levels then see it locked exactly like visitors (theme pages, `getPost`/`getPosts`/`search` in themes, `GET /api/v1/content/...`): no body, no custom fields. Users who can edit posts (`posts:update`) always see it. Only the plugin that restricted a post can change it. Stored in site settings (`member_restrict:<postId>`, never public).
+- Not yet: comments on a level-restricted post follow the plain members rule; an admin screen for restrictions.
 
 ---
 
