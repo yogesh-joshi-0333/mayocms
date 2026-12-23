@@ -22,6 +22,7 @@ Everything a plugin can declare, request and call. For a first plugin, start wit
 | `blocks` | [Editor blocks](/docs/plugins/pages-and-shortcodes/#editor-blocks) |
 | `assets` | [Stylesheets](/docs/plugins/schedules-and-mail/#static-assets) |
 | `provides` | [Your own hooks](/docs/plugins/hooks-and-filters/#your-own-hooks) |
+| `requires` | Plugins this one needs, e.g. `[{ "slug": "shop", "version": ">=1.2 <2" }]` (`version` optional, same range format as `mayo`). It can be switched on only when they are installed, on and in range, and they start first; a required plugin cannot be switched off or deleted while a plugin that needs it is on. Add-ons extend it through its [own hooks](/docs/plugins/hooks-and-filters/#your-own-hooks) |
 | `manifestVersion` | Optional, `1` or `2` |
 
 For editor autocomplete, add `"$schema": "https://mayo.devyogesh.com/schemas/plugin.schema.json"`.
@@ -110,6 +111,7 @@ Admin menus, `capabilities` and `roles` need no permission of their own. The app
 | Member | Permission |
 |---|---|
 | `schedules.every(name, interval, fn)` | `schedules` |
+| `schedules.on(name, fn)`, `schedules.at(name, when, data?)`, `schedules.cancel(id)` | `schedules` |
 | `mail.send({ to, subject, text })` returns `{ sent, reason? }` | `mail:send` |
 | `admin.notice(id, { text, tone, capability })`, `admin.clearNotice(id)` | `admin:notices` |
 | `cli.command(name, fn)` | `cli:commands` |

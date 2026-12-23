@@ -58,6 +58,7 @@ export default defineConfig({
           label: 'Plugins',
           items: [
             { label: 'Plugins overview', slug: 'plugins' },
+            { label: 'Your first plugin in 30 minutes', slug: 'plugins/first-plugin' },
             { label: 'Build a plugin', slug: 'plugins/build' },
             { label: 'Hooks and filters', slug: 'plugins/hooks-and-filters' },
             { label: 'Capabilities and roles', slug: 'plugins/capabilities-and-roles' },
@@ -97,6 +98,10 @@ export default defineConfig({
             { label: 'Deploy your site', slug: 'deploy' },
             { label: 'Deploy on Vercel', slug: 'deploy/vercel' },
             { label: 'Deploy on Render', slug: 'deploy/render' },
+            { label: 'Deploy with Docker', slug: 'deploy/docker' },
+            { label: 'Deploy on Fly.io', slug: 'deploy/fly' },
+            { label: 'Deploy on Railway', slug: 'deploy/railway' },
+            { label: 'Deploy on DigitalOcean', slug: 'deploy/digitalocean' },
           ],
         },
         {
