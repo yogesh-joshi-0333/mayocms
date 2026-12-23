@@ -26,6 +26,7 @@ import {
   getPublishedPostBySlug,
   getHomeFeedPosts,
   getPublishedPosts,
+  searchPublishedPosts,
   type PublicPostDTO,
 } from '../content/public-content-service.js';
 import { extractPackageZip } from '../shared/zip-utils.js';
@@ -664,6 +665,24 @@ function escapeHtml(input: string): string {
     .replace(/'/g, '&#39;');
 }
 
+/** Sign-in, sign-up and account pages are Mayo's own (forms, 2FA, passkeys); most themes have none. */
+const CORE_ACCOUNT_PAGES = new Set(['login', 'register', 'account']);
+
+/**
+ * The account page a request is for (`login`, `register`, `account`), when the active theme does not
+ * ship its own: then the built-in page answers instead of the theme's 404. Only an Astro source theme can
+ * have one (`pages/<name>.astro`).
+ */
+export function coreAccountPage(theme: InstalledTheme, path: string): string | null {
+  const match = /^\/([a-z]+)\/?$/.exec(path);
+  const name = match?.[1];
+  if (!name || !CORE_ACCOUNT_PAGES.has(name)) return null;
+  if (theme.type === 'astro' && theme.directory && existsSync(join(theme.directory, 'pages', `${name}.astro`))) {
+    return null;
+  }
+  return name;
+}
+
 function renderTemplateTokens(template: string, vars: Record<string, string>): string {
   return template.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_m, key: string) => vars[key] ?? '');
 }
@@ -710,6 +729,11 @@ export async function handleCustomThemeRequest(
       }
     }
     res.status(404).end();
+    return;
+  }
+
+  if (coreAccountPage(theme, req.path)) {
+    next();
     return;
   }
 
@@ -816,7 +840,23 @@ export async function handleCustomThemeRequest(
   let notFound = false;
   let status = 200;
 
-  if (segments.length === 0) {
+  if (segments.length === 1 && segments[0] === 'search') {
+    const query = typeof req.query.q === 'string' ? req.query.q.slice(0, 200) : '';
+    const results = await searchPublishedPosts(query);
+    templateFile = existsSync(join(theme.directory, 'archive.html')) ? 'archive.html' : 'index.html';
+    pageTitle = query ? `Search: ${query}` : 'Search';
+    // Results depend on the query string: keep them out of the page cache.
+    res.setHeader('Cache-Control', 'private, no-store');
+    contentHtml = results.length
+      ? results
+          .map(
+            (p) =>
+              `<article><h2><a href="/${escapeHtml(p.postTypeSlug)}/${escapeHtml(p.slug)}">${escapeHtml(p.title)}</a></h2><p>${escapeHtml(p.excerpt ?? '')}</p></article>`
+          )
+          .join('')
+      : `<p>${query ? `No results for “${escapeHtml(query)}”.` : 'Type a word to search.'}</p>`;
+    contentHtml = `<form role="search" method="get" action="/search"><input type="search" name="q" value="${escapeHtml(query)}" aria-label="Search"> <button type="submit">Search</button></form>${contentHtml}`;
+  } else if (segments.length === 0) {
     const recent = await getHomeFeedPosts();
     contentHtml = recent
       .map(
