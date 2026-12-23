@@ -1054,6 +1054,20 @@ export function contentDynamicRouter(): Router {
         );
       });
 
+      // The public page and search must show the restored text, like a normal save (scan B14).
+      const searchConnection = getDatabase(getDbPath());
+      if (searchConnection.dialect === 'sqlite') syncPostToFts(searchConnection.sqlite!, {
+        id,
+        postTypeSlug,
+        slug: existing.slug,
+        title: revision.title,
+        excerpt: existing.excerpt,
+        contentBlocks: revision.contentBlocks,
+        status: existing.status,
+        visibility: existing.visibility,
+      });
+      publicRouteCache.invalidateAll();
+
       res.status(200).json({
         success: true,
         data: {
