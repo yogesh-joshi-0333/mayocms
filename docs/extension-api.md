@@ -519,7 +519,7 @@ Start from a working starter: `npm run cli -- scaffold:theme my-theme` (HTML tem
 
 ### HTML template themes
 
-`index.html` (required), `post.html`, `archive.html`; placeholders `{{siteTitle}}`, `{{siteTagline}}`, `{{brandName}}`, `{{primaryColor}}`, `{{pageTitle}}`, `{{navigation}}`, `{{content}}` (full, escaped post body on single posts); `assets/` is served at `/theme-assets/`. A theme with JavaScript files (`.js`, `.mjs`, `.cjs`, `.ecma`) needs `plugins:manage` to upload: its scripts run from the site's own origin with the powers of any signed-in visitor.
+`index.html` (required), `post.html`, `archive.html`; placeholders `{{siteTitle}}`, `{{siteTagline}}`, `{{brandName}}`, `{{primaryColor}}`, `{{pageTitle}}`, `{{navigation}}`, `{{content}}` (full, escaped post body on single posts); `assets/` is served at `/theme-assets/`. `/search?q=…` lists the results inside `archive.html` (or `index.html`) with a search form. A theme with JavaScript files (`.js`, `.mjs`, `.cjs`, `.ecma`) needs `plugins:manage` to upload: its scripts run from the site's own origin with the powers of any signed-in visitor.
 
 ### 2.1 `theme.json`
 
@@ -548,6 +548,8 @@ The first file that exists wins:
 | Not found | `404` → `index` |
 
 The rendered template name is exposed in the `X-Mayo-Template` response header (useful when debugging).
+
+**Account pages.** `/login`, `/register` and `/account` are Mayo's own pages (sign-in with 2FA and passkeys, sign-up, the member's account). Whatever theme is active, they are served by Mayo, unless an Astro source theme ships its own `pages/login.astro`, `pages/register.astro` or `pages/account.astro`.
 
 The home page (`/`) gets the 12 newest published **blog posts** (`post` type) as its feed. Pages and custom post types are left out: they have their own URLs and archives. `/?page=N` shows older posts; the `index` route gives Astro themes `page` and `hasNextPage` (as archives do), and the default theme shows "Newer posts" / "Older posts" links.
 
