@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import AdmZip from 'adm-zip';
@@ -10,7 +10,7 @@ import pino from 'pino';
 import { createApp } from '../../src/server/app.js';
 import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
-import { handleCustomThemeRequest } from '../../src/server/services/themes/theme-service.js';
+import { coreAccountPage, handleCustomThemeRequest, type InstalledTheme } from '../../src/server/services/themes/theme-service.js';
 
 // Scan B2: with an uploaded theme active, /login, /register and /account answered 404 (the theme has no
 // such pages) and an HTML theme had no /search. Account pages belong to Mayo; search uses the theme.
@@ -114,5 +114,16 @@ describe('custom theme: account pages and search', () => {
     expect(none).toContain('<main class="plain">');
     expect(none).toContain('No results for “&lt;b&gt;zzz”.');
     expect(none).not.toContain('<b>zzz');
+  });
+
+  it('lets an Astro theme that ships its own account page keep it', () => {
+    const dir = join(siteDir, 'astro-own-login');
+    mkdirSync(join(dir, 'pages'), { recursive: true });
+    writeFileSync(join(dir, 'pages', 'login.astro'), '---\n---\n<h1>Theme login</h1>\n');
+    const theme = { slug: 'own', name: 'Own', version: '1.0.0', type: 'astro', directory: dir } as InstalledTheme;
+    expect(coreAccountPage(theme, '/login')).toBeNull();
+    expect(coreAccountPage(theme, '/register')).toBe('register');
+    expect(coreAccountPage({ ...theme, type: 'template' } as InstalledTheme, '/login')).toBe('login');
+    expect(coreAccountPage(theme, '/loginx')).toBeNull();
   });
 });
