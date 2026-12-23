@@ -22,6 +22,8 @@ export interface MailMessage {
   to: string;
   subject: string;
   text: string;
+  /** Optional HTML part, sent as multipart/alternative next to `text`. Callers must pass sanitised HTML. */
+  html?: string;
 }
 
 export interface MailResult {
@@ -67,20 +69,39 @@ export function buildMimeMessage(from: string, msg: MailMessage, now: Date = new
   }
   if (!EMAIL_RE.test(msg.to)) throw new Error('Invalid recipient address.');
   const domain = from.split('@')[1]?.replace(/[>\s]/g, '') || 'localhost';
-  const body = Buffer.from(msg.text.replace(/\r?\n/g, '\r\n'), 'utf8')
-    .toString('base64')
-    .replace(/.{1,76}/g, '$&\r\n');
-  return [
+  const encode = (value: string): string =>
+    Buffer.from(value.replace(/\r?\n/g, '\r\n'), 'utf8')
+      .toString('base64')
+      .replace(/.{1,76}/g, '$&\r\n');
+  const headers = [
     `From: ${from}`,
     `To: ${msg.to}`,
     `Subject: ${encodeHeader(msg.subject)}`,
     `Date: ${now.toUTCString()}`,
     `Message-ID: <${randomBytes(12).toString('hex')}@${domain}>`,
     'MIME-Version: 1.0',
+  ];
+  if (!msg.html) {
+    return [...headers, 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64', '', encode(msg.text)].join('\r\n');
+  }
+  // Base64 parts can never contain the random boundary.
+  const boundary = `mayo-${randomBytes(12).toString('hex')}`;
+  return [
+    ...headers,
+    `Content-Type: multipart/alternative; boundary="${boundary}"`,
+    '',
+    `--${boundary}`,
     'Content-Type: text/plain; charset=utf-8',
     'Content-Transfer-Encoding: base64',
     '',
-    body,
+    encode(msg.text),
+    `--${boundary}`,
+    'Content-Type: text/html; charset=utf-8',
+    'Content-Transfer-Encoding: base64',
+    '',
+    encode(msg.html),
+    `--${boundary}--`,
+    '',
   ].join('\r\n');
 }
 
