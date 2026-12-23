@@ -36,6 +36,10 @@
       "types": "./dist/server/theme-api.d.ts",
       "default": "./dist/server/theme-api.js"
     },
+    "./testing": {
+      "types": "./dist/server/testing.d.ts",
+      "default": "./dist/server/testing.js"
+    },
     "./theme/components/*": "./dist/server/theme-components/*",
     "./package.json": "./package.json"
   },
