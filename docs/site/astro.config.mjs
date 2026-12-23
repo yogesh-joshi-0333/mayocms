@@ -96,6 +96,10 @@ export default defineConfig({
             { label: 'Deploy your site', slug: 'deploy' },
             { label: 'Deploy on Vercel', slug: 'deploy/vercel' },
             { label: 'Deploy on Render', slug: 'deploy/render' },
+            { label: 'Deploy with Docker', slug: 'deploy/docker' },
+            { label: 'Deploy on Fly.io', slug: 'deploy/fly' },
+            { label: 'Deploy on Railway', slug: 'deploy/railway' },
+            { label: 'Deploy on DigitalOcean', slug: 'deploy/digitalocean' },
           ],
         },
         {

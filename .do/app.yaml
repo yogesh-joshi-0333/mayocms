@@ -1,0 +1,38 @@
+# Mayo on DigitalOcean App Platform (https://www.digitalocean.com/products/app-platform). Uses a hosted Postgres or
+# MySQL database: do the one-time setup on your own computer against it first, then deploy with the same
+# DATABASE_URL (docs: Deploy on DigitalOcean). App Platform keeps no files between deploys, so uploads need
+# S3-compatible storage (STORAGE_PROVIDER=s3, e.g. DigitalOcean Spaces). Written, not tested on a live app yet.
+name: mayo
+services:
+  - name: web
+    github:
+      repo: yogesh-joshi-0333/mayocms # change to your fork
+      branch: main
+      deploy_on_push: true
+    environment_slug: node-js
+    build_command: npm ci && npm run build
+    run_command: npm start
+    http_port: 4444
+    instance_count: 1
+    instance_size_slug: apps-s-1vcpu-1gb
+    health_check:
+      http_path: /api/v1/setup/health
+    envs:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: PORT
+        value: "4444"
+      - key: MAYO_EXPERIMENTAL_POSTGRES
+        value: "1"
+      - key: MAYO_EXPERIMENTAL_MYSQL
+        value: "1"
+      - key: DATABASE_URL
+        type: SECRET
+        scope: RUN_TIME # paste the connection string of your Postgres or MySQL database in the dashboard
+      - key: MAYO_SETUP_TOKEN
+        type: SECRET
+        scope: RUN_TIME # any long random value; the setup page asks for it
+      - key: SITE_URL
+        scope: RUN_TIME # your site's address, e.g. https://mayo-xxxxx.ondigitalocean.app
