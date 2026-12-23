@@ -65,6 +65,8 @@ All of them are optional. `packages/core/.env.example` has most of them with com
 | `STORAGE_PROVIDER` | `local` | `s3` stores media in S3-compatible storage |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PUBLIC_URL` | region `us-east-1` | Settings for `s3` |
 
+With `s3`, media links (the media library, featured images, `/wp-json/wp/v2/media`) point to `S3_PUBLIC_URL/<key>` when it is set, otherwise to `S3_ENDPOINT/S3_BUCKET/<key>`, so the bucket (or the CDN in front of it) must allow public reads. Cropping reads the original back with a signed request. Files uploaded before you switched storage stay where they were: copy them to the bucket under the same keys (`YYYY/MM/<file>`).
+
 ### Sign-in and security
 
 See [Security](/docs/basics/security/).

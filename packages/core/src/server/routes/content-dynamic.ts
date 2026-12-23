@@ -37,6 +37,7 @@ import {
   LOCALE_CODE_RE,
 } from '../services/content/i18n-service.js';
 import { getSiteDir } from '../config/paths.js';
+import { mediaPublicUrl } from '../services/media/storage-provider.js';
 import { lockedPostIds } from '../services/content/post-access.js';
 import { createPreviewToken } from '../services/content/preview-service.js';
 import { canMutatePost as canMutatePostRule, canPublish, canSavePostStatus, PUBLISH_STATUSES } from '../services/content/content-rules.js';
@@ -633,7 +634,7 @@ export function contentDynamicRouter(): Router {
           seoDescription: row.seoDescription,
           ogImage: row.ogImage,
           featuredImageId: row.featuredImageId,
-          featuredImageUrl: row.featuredImageFileName ? `/uploads/${row.featuredImageFileName}` : null,
+          featuredImageUrl: row.featuredImageFileName ? mediaPublicUrl(row.featuredImageFileName) : null,
           author: { id: row.authorId, displayName: row.authorName },
           publishedAt: row.publishedAt,
           createdAt: row.createdAt,

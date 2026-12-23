@@ -14,6 +14,7 @@ import {
 } from '../../db/schema.js';
 import { getLocaleConfig } from '../content/i18n-service.js';
 import { getEnvConfig } from '../../config/env.js';
+import { mediaPublicUrl } from '../media/storage-provider.js';
 
 export async function runSiteSummary(db: MayoDB) {
   const [allPosts, allPlugins, themeRow, languages] = await Promise.all([
@@ -144,7 +145,7 @@ export async function runUnusedMedia(db: MayoDB) {
       id: m.id,
       fileName: m.fileName,
       originalName: m.originalName,
-      url: `/uploads/${m.fileName}`,
+      url: mediaPublicUrl(m.fileName),
     }));
 
   return { count: items.length, items };
