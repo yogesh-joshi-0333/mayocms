@@ -300,9 +300,23 @@ export async function installThemeFromZip(
   // A warning only: published themes exist whose range was written too strictly to enforce.
   const unfit = incompatibility(parsedManifest!.name, parsedManifest!.mayo);
   if (unfit) warnings.push(unfit);
+  const isActive = activeSlug === parsedManifest!.slug;
+  if (isActive && parsedManifest!.type === 'astro') {
+    // The site serves the active theme's last build, not its files: build the new version now, or
+    // the update shows no change. A failed build keeps the previous build live.
+    try {
+      await rebuildAstroTheme(db, parsedManifest!.slug, baseDir);
+    } catch (err) {
+      await markThemeNeedsBuild(db, parsedManifest!.slug);
+      const reason = err instanceof Error ? err.message : String(err);
+      warnings.push(`The new version did not build, so the site still shows the previous version (${reason}). Fix the theme, then press Build.`);
+    }
+  } else if (isActive) {
+    publicRouteCache.invalidateAll();
+  }
   return {
     ...parsedManifest!,
-    isActive: activeSlug === parsedManifest!.slug,
+    isActive,
     directory: targetDir,
     security,
     ...(warnings.length ? { warnings } : {}),
