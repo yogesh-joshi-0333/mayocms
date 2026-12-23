@@ -39,6 +39,7 @@ import { plugins, posts, siteSettings } from '../../db/schema.js';
 import { validateManifestPermissions } from './plugin-permissions.js';
 import { safePluginFetch } from './plugin-http.js';
 import { removeRouteActionsForPlugin } from './route-actions.js';
+import { removePaymentGatewaysForPlugin } from '../payments/gateway-registry.js';
 import { extractPackageZip } from '../shared/zip-utils.js';
 import {
   activatePluginInWorkerSandbox,
@@ -469,6 +470,7 @@ export async function deactivatePluginRuntime(
 ): Promise<void> {
   pluginEngine.removeAllForPlugin(slug);
   removeRouteActionsForPlugin(slug);
+  removePaymentGatewaysForPlugin(slug);
   releasePluginShortcodes(slug);
   releasePluginPages(slug);
   releaseVisitor(slug);

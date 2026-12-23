@@ -443,6 +443,18 @@ In the route, `res.redirect(url)` sends the visitor on: to a path of this site (
 
 `ctx.payments` starts Stripe Checkout, reads the plugin's own orders and refunds them (permissions `payments:checkout`, `payments:refund`), with payment hooks delivered only to the owning plugin. Full guide: [payments.md](payments.md).
 
+**Payment gateway plugins** (permission `payments:gateway`, R2 step 1). A plugin can *be* a gateway that other plugins take payments through, addressed as `"<plugin-slug>/<id>"`:
+
+```js
+ctx.payments.gateway({ id: 'mypay', name: 'My Pay', currencies: ['usd', 'eur'] }, {
+  checkout: async (input) => ({ url: 'https://pay.example/s/123', sessionId: '123' }), // required
+  refund: async (input) => ({ ok: true }),   // optional
+  webhook: async (input) => ({ events: [] }), // optional
+});
+```
+
+Ids are lowercase letters, digits, `-`, `_` (up to 40); the name is 1-60 characters; currencies are 1-50 lower-case ISO 4217 codes. A missing permission, bad info or a second gateway with the same id stops the plugin from activating. Handlers run in the plugin's process with the usual timeout and failure counter, and the gateway disappears when the plugin is deactivated. Still to come (see `docs/planning/implementation/ecosystem-platform.md`): `ctx.payments.checkout({ gateway })` creating the order through it, the public signature-checked webhook route, and refunds through the gateway.
+
 ---
 
 ## 2. Themes
