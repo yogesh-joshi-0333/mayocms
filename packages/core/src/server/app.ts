@@ -37,7 +37,7 @@ import { pluginEngine } from './services/plugins/plugin-engine.js';
 import { getEnvConfig } from './config/env.js';
 import { getSessionCookieName, resolveSession } from './services/auth/auth-service.js';
 import { draftKeyFor, readDraft, runWithPreviewDraft } from './services/themes/customizer-preview.js';
-import { getSiteDir, PACKAGE_DIR } from './config/paths.js';
+import { getSiteDir, getUploadsDir, PACKAGE_DIR } from './config/paths.js';
 import { isSystemInstalled, restoreInstalledMarker } from './services/installer/health-check.js';
 import { ensureSetupToken } from './services/installer/setup-token.js';
 import { publicRouteCache } from './services/cache/route-cache.js';
@@ -280,7 +280,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
   // ---------------------------------------------------------------------------
 
   // Serve uploaded media files
-  app.use('/uploads', express.static(env.UPLOADS_DIR, { maxAge: '30d' }));
+  app.use('/uploads', express.static(getUploadsDir(), { maxAge: '30d' }));
   // Active plugins' CSS, images and fonts (never JavaScript; see plugin-assets.ts).
   app.get(/^\/plugin-assets\//, servePluginAsset);
 

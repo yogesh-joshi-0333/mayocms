@@ -92,10 +92,11 @@ describe('B10: UPLOADS_DIR is used for writing and serving uploads', () => {
     });
     expect(res.status).toBe(201);
     const { url } = ((await res.json()) as { data: { url: string } }).data;
-    const fileName = url.split('/').pop()!;
+    const rel = url.replace(/^\/uploads\//, '').split('/');
+    expect(rel.length).toBeGreaterThan(1);
 
-    expect(existsSync(join(uploadsDir, fileName))).toBe(true);
-    expect(existsSync(join(siteDir, 'uploads', fileName))).toBe(false);
+    expect(existsSync(join(uploadsDir, ...rel))).toBe(true);
+    expect(existsSync(join(siteDir, 'uploads', ...rel))).toBe(false);
     const served = await fetch(`${baseUrl}${url}`);
     expect(served.status).toBe(200);
   });

@@ -7,7 +7,7 @@
 
 import { accessSync, constants, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { getSiteDir } from '../../config/paths.js';
+import { getSiteDir, getUploadsDir } from '../../config/paths.js';
 import { detectDatabaseDialect, getDatabase, schemaFor } from '../../db/client.js';
 import { execGet } from '../../db/async-adapter.js';
 import { eq } from 'drizzle-orm';
@@ -82,7 +82,7 @@ function isDirectoryWritable(dirPath: string): boolean {
 
 export function checkSystemHealth(baseDir: string = getSiteDir()): SystemHealthReport {
   const dataDir = join(baseDir, 'data');
-  const uploadsDir = join(baseDir, 'uploads');
+  const uploadsDir = getUploadsDir(baseDir);
 
   return {
     isInstalled: isSystemInstalled(baseDir),
