@@ -44,7 +44,7 @@ export function keyColumns(table: unknown): unknown[] {
   return primary.length ? primary : columns;
 }
 export const runtimeKey = (table: string, joins: Set<string>) =>
-  joins.has(table) ? ['source_id', 'target_id'] : table === 'mayo_models' ? ['slug'] : table === 'mayo_payment_charges' || table === 'mayo_payment_unmatched' ? ['payment_intent'] : ['id'];
+  joins.has(table) ? ['source_id', 'target_id'] : table === 'mayo_models' ? ['slug'] : table === 'mayo_ai_settings' ? ['name'] : table === 'mayo_payment_charges' || table === 'mayo_payment_unmatched' ? ['payment_intent'] : ['id'];
 
 export async function eachBatch(read: (offset: number) => Promise<Row[]>, use: (rows: Row[]) => Promise<void>): Promise<void> {
   for (let offset = 0; ; offset += BATCH) {

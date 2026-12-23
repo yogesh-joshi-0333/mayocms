@@ -20,6 +20,7 @@ import { execAll, execRun } from '../../db/async-adapter.js';
 import { ensureFtsIndex } from '../content/search-service.js';
 import { ensureRoutesTable } from '../routes/no-code-routes.js';
 import { ensurePaymentTables, PAYMENT_TABLES } from '../payments/tables.js';
+import { AI_TABLES, ensureAiTables } from '../ai/tables.js';
 import { dialectDdl, hasColumn, joinTableName, listModels, planModelChange, sqlFor, tableName, type ModelDefinition, type Sql } from '../schema/model-service.js';
 import { BATCH, eachBatch, keyColumns, runtimeKey, snapshot } from './batches.js';
 
@@ -112,6 +113,8 @@ async function copyRuntimeTables(source: DatabaseConnection, dest: DatabaseConne
   await ensureRoutesTable(dest);
   await ensurePaymentTables(source);
   await ensurePaymentTables(dest);
+  await ensureAiTables(source);
+  await ensureAiTables(dest);
   const srcQuote = dialectDdl(source.dialect).quote;
   const src = sqlFor(source);
   const joins = new Set(models.flatMap((m) => modelTablesOf(m).slice(0, -1)));
@@ -135,13 +138,13 @@ export interface RuntimeTablesSource {
 }
 
 /** Runtime tables in the order they are written (also the tables a logical backup holds besides the core ones). */
-export const BOOKKEEPING_TABLES = ['mayo_models', 'mayo_model_changes', 'mayo_routes', ...PAYMENT_TABLES];
+export const BOOKKEEPING_TABLES = ['mayo_models', 'mayo_model_changes', 'mayo_routes', ...PAYMENT_TABLES, ...AI_TABLES];
 export const modelTablesOf = (m: ModelDefinition) => [...m.fields.filter((f) => f.type === 'manyToMany').map((f) => joinTableName(m.slug, f.name)), tableName(m.slug)];
 
 /**
  * Replaces the tables Mayo creates at runtime rather than through migrations: Model Builder
  * (`mayo_models`, `mayo_model_changes`, every `m_<slug>` table and join table) and no-code
- * routes (`mayo_routes`). The target's model tables (`destModels`) are dropped; the source's are
+ * routes (`mayo_routes`), payments and AI (proposals, settings, audit). The target's model tables (`destModels`) are dropped; the source's are
  * created through the target dialect's model DDL: first without relation fields, then the rows,
  * then the relation columns and join tables are added and filled, so foreign keys between models
  * (even circular ones) never block the copy. Used by db:switch and by logical backup restore.
