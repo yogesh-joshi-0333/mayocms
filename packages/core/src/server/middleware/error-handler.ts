@@ -25,6 +25,40 @@ export function isNativeModuleMismatch(err: unknown): boolean {
   return e.code === 'ERR_DLOPEN_FAILED' || /NODE_MODULE_VERSION/.test(String(e.message ?? ''));
 }
 
+interface ClientError {
+  httpStatus: number;
+  code: string;
+  message: string;
+}
+
+/**
+ * Errors caused by the request itself (scan B16): bad JSON or a body over the limit
+ * (body-parser), a file over the upload limit or an unexpected field (multer), or any
+ * other http-errors error marked `expose` with a 4xx status. Returns null for real
+ * server errors.
+ */
+export function toClientError(err: unknown): ClientError | null {
+  const e = err as { type?: string; name?: string; code?: string; status?: number; statusCode?: number; expose?: boolean; message?: string } | null;
+  if (!e || typeof e !== 'object') return null;
+  if (e.type === 'entity.parse.failed') {
+    return { httpStatus: 400, code: 'INVALID_JSON', message: 'The request body is not valid JSON.' };
+  }
+  if (e.type === 'entity.too.large') {
+    return { httpStatus: 413, code: 'PAYLOAD_TOO_LARGE', message: 'The request body is too large.' };
+  }
+  if (e.name === 'MulterError') {
+    if (e.code === 'LIMIT_FILE_SIZE') {
+      return { httpStatus: 413, code: 'FILE_TOO_LARGE', message: 'The file is larger than the upload limit.' };
+    }
+    return { httpStatus: 400, code: 'INVALID_UPLOAD', message: String(e.message ?? 'Invalid upload.') };
+  }
+  const status = e.status ?? e.statusCode;
+  if (e.expose === true && typeof status === 'number' && status >= 400 && status < 500) {
+    return { httpStatus: status, code: 'BAD_REQUEST', message: String(e.message ?? 'Bad request.') };
+  }
+  return null;
+}
+
 export function globalErrorHandler(logger: Logger): ErrorRequestHandler {
   return (err: AppError, req: Request, res: Response, _next: NextFunction): void => {
     // A native addon (better-sqlite3, argon2, sharp) compiled for another Node.js version.
@@ -34,6 +68,21 @@ export function globalErrorHandler(logger: Logger): ErrorRequestHandler {
       res.status(500).json({
         success: false,
         error: { code: 'NATIVE_MODULE_MISMATCH', message: NATIVE_MODULE_MISMATCH_MESSAGE, httpStatus: 500 },
+        meta: { timestamp: new Date().toISOString(), version: '0.1.0' },
+      });
+      return;
+    }
+
+    // A client mistake: answer 4xx and log at warn so it does not fill the error log.
+    const clientError = err.httpStatus === undefined ? toClientError(err) : null;
+    if (clientError) {
+      logger.warn(
+        { method: req.method, url: req.originalUrl, statusCode: clientError.httpStatus, code: clientError.code },
+        `Client error: ${clientError.message}`
+      );
+      res.status(clientError.httpStatus).json({
+        success: false,
+        error: clientError,
         meta: { timestamp: new Date().toISOString(), version: '0.1.0' },
       });
       return;
