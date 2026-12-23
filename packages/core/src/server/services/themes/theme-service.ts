@@ -24,6 +24,7 @@ import {
   getPublicNavigation,
   getPublicSiteSettings,
   getPublishedPostBySlug,
+  getDefaultLocale,
   getHomeFeedPosts,
   getPublishedPosts,
   searchPublishedPosts,
@@ -874,7 +875,7 @@ export async function handleCustomThemeRequest(
       : `<p>${query ? `No results for “${escapeHtml(query)}”.` : 'Type a word to search.'}</p>`;
     contentHtml = `<form role="search" method="get" action="/search"><input type="search" name="q" value="${escapeHtml(query)}" aria-label="Search"> <button type="submit">Search</button></form>${contentHtml}`;
   } else if (segments.length === 0) {
-    const recent = await getHomeFeedPosts();
+    const recent = await getHomeFeedPosts(undefined, 0, await getDefaultLocale());
     contentHtml = recent
       .map(
         (p) =>

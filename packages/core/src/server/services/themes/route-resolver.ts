@@ -135,7 +135,7 @@ async function resolveRouteData(url: URL): Promise<ThemeRoute> {
   }
 
   if (segments.length === 0) {
-    const { posts, page, hasNextPage } = await getHomeFeedPage(url.searchParams.get('page'));
+    const { posts, page, hasNextPage } = await getHomeFeedPage(url.searchParams.get('page'), activeLocale);
     return {
       kind: 'index',
       status: 200,
@@ -169,7 +169,7 @@ async function resolveRouteData(url: URL): Promise<ThemeRoute> {
 
   if (segments.length === 1 && segments[0] === 'search') {
     const query = url.searchParams.get('q') ?? '';
-    const posts = await searchPublishedPosts(query);
+    const posts = await searchPublishedPosts(query, { locale: activeLocale });
     return {
       kind: 'search',
       status: 200,
@@ -208,7 +208,7 @@ async function resolveRouteData(url: URL): Promise<ThemeRoute> {
     const archiveInfo = await getArchivePostType(seg);
     if (archiveInfo) {
       // One extra row tells whether there is an older page.
-      const found = await getPublishedPosts(archiveInfo.slug, perPage + 1, offset);
+      const found = await getPublishedPosts(archiveInfo.slug, perPage + 1, offset, { locale: activeLocale });
       const posts = found.slice(0, perPage);
       return {
         kind: 'archive',
@@ -223,7 +223,7 @@ async function resolveRouteData(url: URL): Promise<ThemeRoute> {
     }
   } else if (segments.length === 2 && (segments[0] === 'category' || segments[0] === 'tag')) {
     const taxSlug = segments[0] === 'category' ? 'category' : 'post_tag';
-    const res = await getPublishedPostsByTerm(taxSlug, segments[1]!, { limit: perPage + 1, offset });
+    const res = await getPublishedPostsByTerm(taxSlug, segments[1]!, { limit: perPage + 1, offset, locale: activeLocale });
     if (res.term) {
       return {
         kind: segments[0],
