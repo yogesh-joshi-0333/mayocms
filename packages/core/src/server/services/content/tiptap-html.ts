@@ -1,6 +1,7 @@
 import { renderDesignBlock, type DesignBlockAttrs } from './design-sanitizer.js';
 import { sanitizePluginHtml } from './html-sanitizer.js';
 import { renderPluginForm } from '../plugins/plugin-forms.js';
+import { mediaSrcset } from '../../../shared/media-srcset.js';
 
 export interface TipTapNode {
   type?: string;
@@ -138,6 +139,85 @@ export function tableHeaderSummary(table: TipTapNode): string {
   return cells.map((c) => extractPlainText(c).trim()).filter(Boolean).join(', ').slice(0, 120);
 }
 
+/** A URL that is safe in `src`/`href`, or null (empty, `#` or an unsafe scheme such as javascript: or data:). */
+function safeUrl(raw: unknown): string | null {
+  const url = sanitizeHref(typeof raw === 'string' ? raw : '');
+  return url === '#' ? null : url;
+}
+
+function renderImageHtml(attrs: Record<string, unknown> | undefined): string {
+  const src = safeUrl(attrs?.src);
+  if (!src) return '';
+  const alt = typeof attrs?.alt === 'string' ? attrs.alt : '';
+  const responsive = mediaSrcset(src);
+  const srcset = responsive ? ` srcset="${escapeHtml(responsive.srcset)}" sizes="${escapeHtml(responsive.sizes)}"` : '';
+  const caption = alt ? `<figcaption>${escapeHtml(alt)}</figcaption>` : '';
+  return `<figure class="mayo-figure"><img src="${escapeHtml(src)}"${srcset} alt="${escapeHtml(alt)}" loading="lazy" />${caption}</figure>`;
+}
+
+function renderGalleryHtml(attrs: Record<string, unknown> | undefined): string {
+  const images = Array.isArray(attrs?.images) ? (attrs.images as Array<{ url?: unknown; alt?: unknown }>) : [];
+  const items = images
+    .map((img) => {
+      const src = safeUrl(img?.url);
+      if (!src) return '';
+      const alt = typeof img.alt === 'string' ? img.alt : '';
+      return `<figure><img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" loading="lazy" /></figure>`;
+    })
+    .join('');
+  return items ? `<div class="mayo-gallery">${items}</div>` : '';
+}
+
+function linkHtml(label: string, url: unknown): string {
+  return `<a href="${escapeHtml(safeUrl(url) ?? '#')}">${escapeHtml(label)}</a>`;
+}
+
+/**
+ * Editor blocks built only from escaped text and checked URLs (no HTML from users or plugins).
+ * Returns null for other block types.
+ */
+export function renderLayoutBlockHtml(b: TipTapNode): string | null {
+  const attrs = b.attrs;
+  const str = (v: unknown, fallback = '') => (typeof v === 'string' ? v : fallback);
+  switch (b.type) {
+    case 'image':
+      return renderImageHtml(attrs);
+    case 'gallery':
+      return renderGalleryHtml(attrs);
+    case 'button': {
+      const style = attrs?.style === 'secondary' || attrs?.style === 'outline' ? attrs.style : 'primary';
+      return `<p class="mayo-button mayo-button-${style}">${linkHtml(str(attrs?.label, 'Learn More'), attrs?.url)}</p>`;
+    }
+    case 'columns': {
+      const cols = attrs?.columns === 3 ? 3 : 2;
+      const items = Array.isArray(attrs?.items) ? attrs.items.slice(0, cols) : [];
+      return `<div class="mayo-columns mayo-columns-${cols}">${items.map((t) => `<div>${escapeHtml(String(t))}</div>`).join('')}</div>`;
+    }
+    case 'hero': {
+      const title = str(attrs?.title);
+      const subtitle = str(attrs?.subtitle);
+      const cta = str(attrs?.ctaLabel);
+      return (
+        '<section class="mayo-hero">' +
+        (title ? `<h2>${escapeHtml(title)}</h2>` : '') +
+        (subtitle ? `<p>${escapeHtml(subtitle)}</p>` : '') +
+        (cta ? `<p>${linkHtml(cta, attrs?.ctaUrl)}</p>` : '') +
+        '</section>'
+      );
+    }
+    case 'callout': {
+      const variant = attrs?.variant === 'warning' || attrs?.variant === 'success' ? attrs.variant : 'info';
+      return `<aside class="mayo-callout mayo-callout-${variant}"><p>${renderInlineHtml(b.content)}</p></aside>`;
+    }
+    case 'codeBlock':
+      return `<pre><code>${escapeHtml(extractPlainText(b))}</code></pre>`;
+    case 'horizontalRule':
+      return '<hr />';
+    default:
+      return null;
+  }
+}
+
 /** Renders a post's TipTap blocks (JSON string or parsed array) to safe HTML. Text is always escaped. */
 export function blocksToHtml(contentBlocks: string | TipTapNode[]): string {
   try {
@@ -156,6 +236,8 @@ export function blocksToHtml(contentBlocks: string | TipTapNode[]): string {
           return `<blockquote>${renderInlineHtml(b.content)}</blockquote>`;
         }
         if (b.type === 'table') return renderTableHtml(b);
+        const layout = renderLayoutBlockHtml(b);
+        if (layout !== null) return layout;
         if (b.type === 'design') return renderDesignBlock(b.attrs as DesignBlockAttrs);
         if (b.type === 'pluginForm') return renderPluginForm(b.attrs);
         // Plugin output (shortcodes, the_content filters): always through the plugin allowlist.
