@@ -33,4 +33,97 @@ describe('one-click deploy files', () => {
       expect(() => read(`api${cron.path.replace(/^\/api/, '')}.mjs`)).not.toThrow();
     }
   });
+
+  describe('container and platform templates', () => {
+    const healthPath = '/api/v1/setup/health';
+    const defaultPort = /PORT: z\.coerce\.number\(\)[^\n]*\.default\((\d+)\)/.exec(read('packages/core/src/server/config/env.ts'))?.[1];
+    const secretLike = /postgres(ql)?:\/\/[^$\s]*:[^$\s{]+@|mysql:\/\/[^$\s]*:[^$\s{]+@|sk_live_|sk_test_|BEGIN [A-Z ]*PRIVATE KEY/;
+
+    it('knows the app port and the health route', () => {
+      expect(defaultPort).toBe('4444');
+      expect(read('packages/core/src/server/routes/setup.ts')).toContain(`GET ${healthPath}`);
+    });
+
+    it('Dockerfile builds with real scripts, runs as a non-root user and keeps site data in /data', () => {
+      const docker = read('Dockerfile');
+      expect(docker).toMatch(/^FROM node:26[-.\w]*/m);
+      expect(docker).toContain('npm ci');
+      expect(docker).toContain('npm run build');
+      expect(docker).toMatch(/CMD \["npm", "start"\]/);
+      expect(rootScripts.build).toBeTruthy();
+      expect(rootScripts.start).toBeTruthy();
+      // The last USER line decides who runs the app: never root.
+      const users = [...docker.matchAll(/^USER\s+(\S+)/gm)].map((m) => m[1]);
+      expect(users.length).toBeGreaterThan(0);
+      expect(users.at(-1)).not.toMatch(/^(root|0)$/);
+      expect(docker).toMatch(/MAYO_SITE_DIR=\/data/);
+      expect(docker).toMatch(/HOST=0\.0\.0\.0/);
+      expect(docker).toMatch(/VOLUME \["\/data"\]/);
+      expect(docker).toContain(`EXPOSE ${defaultPort}`);
+      expect(docker).toContain(healthPath);
+      expect(docker).not.toMatch(secretLike);
+    });
+
+    it('.dockerignore keeps local data, builds and secrets out of the image', () => {
+      const lines = read('.dockerignore').split(/\r?\n/).map((l) => l.trim());
+      for (const entry of ['.git', '**/node_modules', '**/dist', 'site', '**/.env']) expect(lines).toContain(entry);
+    });
+
+    it('docker-compose.yml runs Mayo with Postgres, takes secrets from the environment and mounts /data', () => {
+      const compose = read('docker-compose.yml');
+      expect(compose).toMatch(/^\s+mayo:\s*$/m);
+      expect(compose).toMatch(/^\s+db:\s*$/m);
+      expect(compose).toMatch(/image: postgres:\d+/);
+      expect(compose).toContain(`"${defaultPort}:${defaultPort}"`);
+      expect(compose).toContain(':/data');
+      expect(compose).toMatch(/POSTGRES_PASSWORD: \$\{POSTGRES_PASSWORD:\?/);
+      expect(compose).toMatch(/MAYO_SETUP_TOKEN: \$\{MAYO_SETUP_TOKEN:\?/);
+      expect(compose).not.toMatch(secretLike);
+    });
+
+    it('fly.toml uses the Dockerfile, the app port, the health route and a /data volume, with no secrets', () => {
+      const fly = read('fly.toml');
+      expect(fly).toMatch(/dockerfile = "Dockerfile"/);
+      expect(fly).toContain(`internal_port = ${defaultPort}`);
+      expect(fly).toContain(`path = "${healthPath}"`);
+      expect(fly).toMatch(/destination = "\/data"/);
+      expect(fly).not.toMatch(/^\s*(DATABASE_URL|MAYO_SETUP_TOKEN)\s*=/m); // set with `fly secrets set`
+      expect(fly).not.toMatch(secretLike);
+    });
+
+    it('railway.json builds the Dockerfile and checks the health route', () => {
+      const railway = JSON.parse(read('railway.json')) as {
+        build: { builder: string; dockerfilePath: string };
+        deploy: { healthcheckPath: string };
+      };
+      expect(railway.build.builder).toBe('DOCKERFILE');
+      expect(() => read(railway.build.dockerfilePath)).not.toThrow();
+      expect(railway.deploy.healthcheckPath).toBe(healthPath);
+      expect(read('railway.json')).not.toMatch(/DATABASE_URL/);
+    });
+
+    it('.do/app.yaml builds and starts with real scripts, matches port and health route, and holds no secret values', () => {
+      const app = read('.do/app.yaml');
+      expect(app).toContain('build_command: npm ci && npm run build');
+      expect(app).toContain('run_command: npm start');
+      expect(app).toContain(`http_port: ${defaultPort}`);
+      expect(app).toContain(`http_path: ${healthPath}`);
+      // Secrets are declared without a value and filled in on the dashboard.
+      for (const key of ['DATABASE_URL', 'MAYO_SETUP_TOKEN']) {
+        const block = new RegExp(`key: ${key}\\n(\\s+\\w+: .*\\n?)*`).exec(app)?.[0] ?? '';
+        expect(block).toContain('type: SECRET');
+        expect(block).not.toMatch(/\bvalue:/);
+      }
+      expect(app).not.toMatch(secretLike);
+    });
+
+    it('every target has a docs page in the sidebar that says it is not tested live', () => {
+      const sidebar = read('docs/site/astro.config.mjs');
+      for (const page of ['docker', 'fly', 'railway', 'digitalocean']) {
+        expect(sidebar).toContain(`slug: 'deploy/${page}'`);
+        expect(read(`docs/site/src/content/docs/deploy/${page}.mdx`)).toMatch(/not tested on a live/);
+      }
+    });
+  });
 });
+

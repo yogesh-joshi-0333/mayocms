@@ -30,7 +30,7 @@ export interface MayoActionPayloads {
 }
 
 /** Filters Mayo applies; each receives and returns a string (see docs/extension-api.md §1.6). */
-export type MayoFilterName = 'the_title' | 'the_content' | 'the_excerpt' | 'wp_head' | 'wp_footer';
+export type MayoFilterName = 'the_title' | 'the_content' | 'the_excerpt' | 'wp_head' | 'wp_footer' | 'email_html';
 
 /** Permissions a plugin can declare in plugin.json (the admin approves them on activation). */
 export type MayoPermission =
@@ -60,6 +60,7 @@ export type MayoPermission =
   | 'cli:commands'
   | 'payments:checkout'
   | 'payments:refund'
+  | 'payments:gateway'
   | 'routes:action';
 
 export interface MayoPageContext {
@@ -97,6 +98,22 @@ export interface MayoCheckoutInput {
   successPath: string;
   cancelPath: string;
   metadata?: Record<string, string>;
+}
+
+export interface MayoGatewayInfo {
+  /** Lowercase letters, digits, "-", "_" (up to 40). */
+  id: string;
+  /** Shown to the site owner (1-60 characters). */
+  name: string;
+  /** ISO 4217, lower case, e.g. ['usd', 'eur']. */
+  currencies: string[];
+}
+
+export interface MayoGatewayHandlers {
+  /** Start a hosted checkout at your provider; send the visitor to `url`. */
+  checkout(input: unknown): { url: string; sessionId?: string } | Promise<{ url: string; sessionId?: string }>;
+  refund?(input: unknown): unknown;
+  webhook?(input: unknown): unknown;
 }
 
 export interface MayoOrder {
@@ -394,10 +411,20 @@ export interface MayoPluginContext {
   schedules: {
     /** Needs `schedules`. Runs while the plugin is active; runs never overlap. */
     every(name: string, every: '5m' | '15m' | '30m' | '1h' | '6h' | '12h' | '1d' | '1w', handler: (info: { name: string; scheduledAt: string }) => void | Promise<void>): void;
+    /** Handles one-off jobs called `name`. A handler that throws is retried (5, 10, 20, 40 minutes; 5 tries). */
+    on(name: string, handler: (job: { id: string; name: string; data: unknown; attempt: number; runAt: string }) => void | Promise<void>): void;
+    /** Queues one run of the `name` handler at `when` (at most a year ahead; data is JSON up to 8 KB). Survives restarts. */
+    at(name: string, when: Date | string | number, data?: unknown): Promise<{ id: string; runAt: string }>;
+    /** Removes a pending job of this plugin; false when there was none. */
+    cancel(id: string): Promise<boolean>;
   };
   mail: {
-    /** Needs `mail:send`. Plain text to one address; 50 per hour per plugin. */
-    send(message: { to: string; subject: string; text: string }): Promise<{ sent: boolean; reason?: string }>;
+    /**
+     * Needs `mail:send`. One address; 50 per hour per plugin. Give `text`, `html` or both: `html` is
+     * sanitised (no scripts, styles, images or forms; absolute http/https/mailto links only) and gets a
+     * plain-text twin built from it when `text` is missing.
+     */
+    send(message: { to: string; subject: string; text?: string; html?: string }): Promise<{ sent: boolean; reason?: string }>;
   };
   admin: {
     /** Needs `admin:notices`. A text notice at the top of the admin (max 5 per plugin). */
@@ -412,6 +439,11 @@ export interface MayoPluginContext {
     /** Needs `payments:refund`. All that is left, or `amount`. */
     refund(id: string, amount?: number): Promise<MayoOrder>;
     cancelSubscription(id: string): Promise<MayoOrder>;
+    /**
+     * Needs `payments:gateway`. Makes this plugin a payment gateway, addressed as "<plugin-slug>/<id>".
+     * `checkout` is required; handlers run in the plugin's process with the usual timeout.
+     */
+    gateway(info: MayoGatewayInfo, handlers: MayoGatewayHandlers): void;
   };
   cli: {
     /** Needs `cli:commands`. "mayo plugin:run <slug> <name> [args...]" prints what the handler returns. */

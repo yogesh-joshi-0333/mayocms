@@ -1,0 +1,88 @@
+---
+title: Your first plugin in 30 minutes
+description: Build a small working plugin step by step, with a settings form, a page slot, a shortcode and a REST route.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+You will build **Notice Bar**: a site-wide message that an admin types in a settings form. It shows at the top of every page, in a `[notice]` shortcode and at `GET /api/v1/notice-bar/notice`. Each step takes about five minutes. You need a running Mayo site in development mode (`npm run dev`) and an admin account.
+
+<Steps>
+
+1. **Create the starter.** In your site folder:
+
+   ```sh
+   npm run cli -- scaffold:plugin notice-bar
+   ```
+
+   This creates `plugins/notice-bar/` with `plugin.json`, `index.cjs` and `README.md`. In an installed site, use `npx mayo scaffold:plugin notice-bar`.
+
+2. **Describe the plugin.** Replace `plugins/notice-bar/plugin.json` with:
+
+   ```json title="plugin.json"
+   {
+     "slug": "notice-bar",
+     "name": "Notice Bar",
+     "version": "1.0.0",
+     "description": "Shows a short message at the top of every page.",
+     "author": "You",
+     "entry": "index.cjs",
+     "permissions": ["admin:page", "options:own", "site:render", "shortcodes", "rest:register"],
+     "settings": [
+       { "key": "text", "label": "Message", "type": "text", "default": "" },
+       { "key": "enabled", "label": "Show the message", "type": "boolean", "default": true }
+     ]
+   }
+   ```
+
+   Each permission unlocks one part of the plugin API: `admin:page` and `options:own` for the settings form, `site:render` for the page slot, `shortcodes` for `[notice]`, `rest:register` for the route. An admin approves them when they turn the plugin on.
+
+3. **Write the code.** Replace `plugins/notice-bar/index.cjs` with:
+
+   ```js title="index.cjs"
+   // @ts-check
+   const escapeHtml = (s) =>
+     String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+   /** The saved message, or '' when it is empty or switched off. */
+   async function readNotice(ctx) {
+     const text = (await ctx.options.get('text')) ?? '';
+     const enabled = (await ctx.options.get('enabled')) !== 'false';
+     return enabled ? text.trim() : '';
+   }
+
+   const toHtml = (text) => (text ? `<p><span class="notice-bar">${escapeHtml(text)}</span></p>` : '');
+
+   /** @type {import('mayocms/plugin').MayoPlugin} */
+   module.exports = {
+     register(ctx) {
+       // Top of every public page.
+       ctx.site.render('body:start', async () => toHtml(await readNotice(ctx)));
+
+       // [notice] on its own line in a post.
+       ctx.shortcodes.add('notice', async () => toHtml(await readNotice(ctx)));
+
+       // Public: GET /api/v1/notice-bar/notice
+       const router = ctx.createRouter();
+       router.get('/notice', async (req, res) => res.json({ text: await readNotice(ctx) }));
+       ctx.mountApiRouter('/', router);
+     },
+   };
+   ```
+
+   Saved settings come back as strings (`"false"`, not `false`), or `null` before the first save. Always escape text before you put it in HTML: Mayo sanitises your output too, but escaping keeps a message like `a < b` readable.
+
+4. **Turn it on.** Open **Admin → Plugins**, switch **Notice Bar** on and approve its permissions. Open its settings, type a message, save, and reload your home page: the message is at the top. In development mode Mayo restarts the plugin each time you save `index.cjs`.
+
+5. **Try the other two outputs.** Put `[notice]` as its own paragraph in a post, and open `/api/v1/notice-bar/notice` in the browser. Switch **Show the message** off and all three go quiet.
+
+6. **Package it.** Zip the `notice-bar` folder and upload the ZIP in **Admin → Plugins** on another site. To publish it, see [Marketplace packages](/docs/reference/marketplace/).
+
+</Steps>
+
+## Where to go next
+
+- Style the message: ship a stylesheet as a [static asset](/docs/plugins/schedules-and-mail/#static-assets) and target `.notice-bar`.
+- Protect routes that change data with `{ auth }`: see [Build a plugin](/docs/plugins/build/#protect-your-routes).
+- React to content changes with [hooks and filters](/docs/plugins/hooks-and-filters/).
+- Every field and method: the [Plugin API reference](/docs/reference/plugin-api/).
