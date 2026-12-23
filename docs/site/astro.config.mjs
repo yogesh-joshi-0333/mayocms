@@ -48,6 +48,7 @@ export default defineConfig({
           items: [
             { label: 'Themes overview', slug: 'themes' },
             { label: 'HTML template themes', slug: 'themes/html-templates' },
+            { label: 'Build a theme in 30 minutes', slug: 'themes/build-a-theme' },
             { label: 'Astro themes', slug: 'themes/astro' },
             { label: 'Visual editor', slug: 'themes/visual-editor' },
             { label: 'Theme data API', slug: 'themes/data-api' },

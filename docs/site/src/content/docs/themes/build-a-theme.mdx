@@ -1,0 +1,165 @@
+---
+title: Build a theme in 30 minutes
+description: Make, test and upload your own HTML template theme, step by step.
+---
+
+import { FileTree, Steps } from '@astrojs/starlight/components';
+
+You will build **Paper**, a small, clean blog theme. It is an [HTML template theme](/themes/html-templates/):
+plain HTML files with placeholders, no code and no build step. Every file on this page is installed and
+checked by Mayo's own test suite, so it works as written.
+
+<FileTree>
+- paper/
+  - theme.json
+  - index.html home page
+  - post.html single posts and pages
+  - archive.html post type archives
+  - assets/
+    - style.css
+</FileTree>
+
+<Steps>
+
+1. **Describe the theme.** `type: "template"` tells Mayo this is a template theme. `mayo` says which Mayo
+   versions it works on: Mayo refuses to install or activate it on others.
+
+   ```json title="theme.json"
+   {
+     "slug": "paper",
+     "name": "Paper",
+     "version": "1.0.0",
+     "description": "A small, clean blog theme.",
+     "author": "Your Name",
+     "type": "template",
+     "mayo": ">=0.1.0"
+   }
+   ```
+
+2. **Write the home page.** Mayo fills `{{content}}` with the newest posts (title, link and excerpt) and
+   `{{navigation}}` with the header menu. `{{primaryColor}}` is the brand colour from **Admin → Settings**,
+   so the theme follows the site's branding.
+
+   ```html title="index.html"
+   <!doctype html>
+   <html lang="en">
+     <head>
+       <meta charset="utf-8" />
+       <meta name="viewport" content="width=device-width, initial-scale=1" />
+       <title>{{siteTitle}} · {{siteTagline}}</title>
+       <link rel="stylesheet" href="/theme-assets/style.css" />
+     </head>
+     <body style="--brand: {{primaryColor}}">
+       <header class="paper-header">
+         <a class="paper-logo" href="/">{{siteTitle}}</a>
+         <nav>{{navigation}}</nav>
+       </header>
+       <main class="paper-home">
+         <p class="paper-tagline">{{siteTagline}}</p>
+         {{content}}
+       </main>
+       <footer class="paper-footer">{{brandName}}</footer>
+     </body>
+   </html>
+   ```
+
+3. **Write the post page.** Single posts and pages use `post.html`. Here `{{content}}` is the whole post:
+   its title, its body and anything plugins add after it.
+
+   ```html title="post.html"
+   <!doctype html>
+   <html lang="en">
+     <head>
+       <meta charset="utf-8" />
+       <meta name="viewport" content="width=device-width, initial-scale=1" />
+       <title>{{pageTitle}} · {{siteTitle}}</title>
+       <link rel="stylesheet" href="/theme-assets/style.css" />
+     </head>
+     <body style="--brand: {{primaryColor}}">
+       <header class="paper-header">
+         <a class="paper-logo" href="/">{{siteTitle}}</a>
+         <nav>{{navigation}}</nav>
+       </header>
+       <main class="paper-post">{{content}}</main>
+       <footer class="paper-footer"><a href="/">← All posts</a></footer>
+     </body>
+   </html>
+   ```
+
+4. **Write the archive page.** A post type with **Has archive** switched on (for example *Recipes* at
+   `/recipes`) lists its entries with `archive.html`. `{{pageTitle}}` is the post type's plural name.
+
+   ```html title="archive.html"
+   <!doctype html>
+   <html lang="en">
+     <head>
+       <meta charset="utf-8" />
+       <meta name="viewport" content="width=device-width, initial-scale=1" />
+       <title>{{pageTitle}} · {{siteTitle}}</title>
+       <link rel="stylesheet" href="/theme-assets/style.css" />
+     </head>
+     <body style="--brand: {{primaryColor}}">
+       <header class="paper-header">
+         <a class="paper-logo" href="/">{{siteTitle}}</a>
+         <nav>{{navigation}}</nav>
+       </header>
+       <main class="paper-archive">
+         <h1>{{pageTitle}}</h1>
+         {{content}}
+       </main>
+     </body>
+   </html>
+   ```
+
+5. **Style it.** Files in `assets/` are served at `/theme-assets/`.
+
+   ```css title="assets/style.css"
+   body {
+     margin: 0 auto;
+     max-width: 42rem;
+     padding: 0 1rem;
+     font: 18px/1.6 Georgia, serif;
+     color: #222;
+   }
+   .paper-header {
+     display: flex;
+     justify-content: space-between;
+     align-items: center;
+     padding: 1.5rem 0;
+     border-bottom: 3px solid var(--brand, #222);
+   }
+   .paper-header nav a {
+     margin-left: 1rem;
+   }
+   .paper-logo {
+     font-weight: bold;
+     text-decoration: none;
+     color: inherit;
+   }
+   a {
+     color: var(--brand, #222);
+   }
+   .paper-tagline {
+     color: #666;
+   }
+   .paper-footer {
+     margin: 3rem 0;
+     color: #666;
+   }
+   ```
+
+6. **Zip and upload.** Zip the `paper` folder, open **Admin → Themes → Upload**, choose the zip and press
+   **Activate**. Open your site: the home page lists your posts and a click on one opens it in `post.html`.
+
+</Steps>
+
+## Plugins still work
+
+Mayo adds plugin output to every template theme for you: the `head` slot before `</head>`, `body:start`
+right after `<body>` and `body:end` before `</body>`. You do not need placeholders for them.
+
+## Next steps
+
+- Change the look without code: [Visual editor](/themes/visual-editor/).
+- Need loops, components or data from plugins? Build an [Astro theme](/themes/astro/) with the
+  [Theme data API](/themes/data-api/).
