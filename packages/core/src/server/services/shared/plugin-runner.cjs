@@ -41,6 +41,7 @@ const actionHandlers = new Map();
 const filterHandlers = new Map();
 const routeHandlers = [];
 const routeActions = new Map();
+const paymentGateways = new Map();
 const pendingApiCalls = new Map();
 // Which host request the running plugin code belongs to (follows awaits).
 const { AsyncLocalStorage } = require('node:async_hooks');
@@ -149,6 +150,17 @@ const ctx = Object.freeze({
     // Needs `payments:refund`. Refund (all, or amount) or cancel the subscription of one of your orders.
     refund: (id, amount) => callHostApi('payments.refund', { id, amount }),
     cancelSubscription: (id) => callHostApi('payments.cancelSubscription', { id }),
+    // Needs `payments:gateway`. Be a gateway: info { id, name, currencies }, handlers { checkout, refund?, webhook? }.
+    gateway: (info, handlers) => {
+      const id = String(info && info.id);
+      const ops = {};
+      for (const op of ['checkout', 'refund', 'webhook']) if (handlers && typeof handlers[op] === 'function') ops[op] = handlers[op];
+      paymentGateways.set(id, ops);
+      process.send({
+        type: 'register_payment_gateway',
+        gateway: { id, name: info && info.name, currencies: info && info.currencies, operations: Object.keys(ops) },
+      });
+    },
   }),
   cli: Object.freeze({
     // Needs `cli:commands`. "mayo plugin:run <slug> <name> [args...]" runs handler({ args }) and prints the returned text.
@@ -367,6 +379,12 @@ async function handleMessage(msg) {
         val = await h(val, msg.context);
       }
       process.send({ type: 'rpc_res', id: msg.id, result: val });
+    } else if (msg.type === 'run_payment_gateway') {
+      const ops = paymentGateways.get(msg.gateway);
+      const handler = ops && Object.prototype.hasOwnProperty.call(ops, msg.operation) ? ops[msg.operation] : null;
+      if (!handler) throw new Error('Unknown payment gateway handler "' + msg.gateway + '.' + msg.operation + '".');
+      const result = await handler(msg.payload);
+      process.send({ type: 'rpc_res', id: msg.id, result: result === undefined ? null : result });
     } else if (msg.type === 'run_route_action') {
       const handler = routeActions.get(msg.name);
       if (!handler) throw new Error('Unknown route action "' + msg.name + '".');

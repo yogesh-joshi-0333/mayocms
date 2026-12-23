@@ -16,6 +16,7 @@ import {
   cancelOrderSubscription,
   ensurePaymentPermission,
   getOrder,
+  handleGatewayWebhook,
   handleRazorpayEvent,
   handleStripeEvent,
   type RazorpayEvent,
@@ -44,6 +45,21 @@ function handle(fn: (req: Request, res: Response) => Promise<void>) {
 
 export function paymentsRouter(): Router {
   const router = Router();
+
+  // Plugin gateway → Mayo (TASKS R2.1). No cookies, no CSRF; the gateway's own webhook handler checks
+  // the provider's signature on the raw body. Only orders made through that gateway can change.
+  router.post(
+    '/gateways/:plugin/:id/webhook',
+    createRateLimiter({ name: 'payments-gateway-webhook', max: 300, windowMs: 60_000 }),
+    handle(async (req, res) => {
+      const plugin = String(req.params.plugin ?? '');
+      const id = String(req.params.id ?? '');
+      if (!/^[a-z0-9][a-z0-9-]{0,99}$/.test(plugin) || !/^[a-z0-9][a-z0-9_-]{0,39}$/.test(id)) throw new PaymentError('UNKNOWN_GATEWAY', 'No such payment gateway webhook.', 404);
+      if (!Buffer.isBuffer(req.body)) throw new PaymentError('INVALID_BODY', 'Expected a raw body.', 400);
+      const result = await handleGatewayWebhook(getDatabase(), `${plugin}/${id}`, { rawBody: req.body, headers: req.headers });
+      res.status(200).json({ success: true, data: result, meta: meta() });
+    })
+  );
 
   // Razorpay → Mayo. No cookies, no CSRF; trust comes from the signature only.
   router.post(
