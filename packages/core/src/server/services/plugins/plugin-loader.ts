@@ -131,6 +131,16 @@ export const PluginManifestSchema = z.object({
   version: z.string().min(1),
   /** Which Mayo versions this works on, e.g. ">=0.1.0 <2". Checked on install and activation. */
   mayo: z.string().max(60).refine(isMayoRange, 'mayo must be a version range such as ">=0.1.0".').optional(),
+  /** Plugins this one needs, e.g. [{ slug: "shop", version: ">=1.2" }]: checked on activation; they start first. */
+  requires: z
+    .array(
+      z.object({
+        slug: z.string().regex(/^[a-z0-9-]+$/),
+        version: z.string().max(60).refine(isMayoRange, 'requires version must be a range such as ">=1.0.0".').optional(),
+      })
+    )
+    .max(20)
+    .optional(),
   description: z.string().optional().default(''),
   author: z.string().optional().default('mayo'),
   entry: z.string().optional().default('index.ts'),
