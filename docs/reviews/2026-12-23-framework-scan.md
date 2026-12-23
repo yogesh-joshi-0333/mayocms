@@ -15,7 +15,7 @@ Security findings are kept in the owner's private notes until they are fixed, so
 
 ## Part 1. Bugs
 
-**Status 2026-12-23:** the security items and A1 to A6, A13 and B3 to B7 are done (PR `fix/access-checks`), A7 in PR `fix/restore-migrate`, A8 in PR `fix/updater-backup-check`, A9 in PR `fix/json-import-remap`, A10 in PR `fix/gutenberg-gaps-nesting`, A11 in PR `fix/tiptap-html-blocks`, A12 in PR `fix/wp-trash`, A14 in PR `fix/admin-color-partial-save`. Next: A15. Rows without "Done" are open.
+**Status 2026-12-23:** the security items and A1 to A6, A13 and B3 to B7 are done (PR `fix/access-checks`), A7 in PR `fix/restore-migrate`, A8 in PR `fix/updater-backup-check`, A9 in PR `fix/json-import-remap`, A10 in PR `fix/gutenberg-gaps-nesting`, A11 in PR `fix/tiptap-html-blocks`, A12 in PR `fix/wp-trash`, A14 in PR `fix/admin-color-partial-save`, A15 in PR `fix/ai-tables-backup`, B1 in PR `fix/public-login-2fa`, B2 in PR `fix/theme-account-pages`. Next: B8. Rows without "Done" are open.
 
 Paths are under `packages/core/src/`.
 
@@ -44,7 +44,7 @@ Paths are under `packages/core/src/`.
 | ID | What happens | Where | Proof |
 |---|---|---|---|
 | B1 | People with 2FA cannot sign in on the public `/login` page; it never asks for the code. | `client/pages/login.astro` | Read |
-| B2 | Custom themes break `/login`, `/register`, `/account` (and `/search` in HTML themes). | `server/services/themes/theme-service.ts` | Read |
+| B2 | **Done (PR `fix/theme-account-pages`).** Custom themes break `/login`, `/register`, `/account` (and `/search` in HTML themes). | `server/services/themes/theme-service.ts` | Read |
 | B3 | **Done (PR `fix/access-checks`).** Each save moves a scheduled post by the editor's timezone (India: 5.5 hours). Model date fields have the same bug. | `PostEditorView.tsx`, `ModelRecordsView.tsx` | Read |
 | B4 | **Done (PR `fix/access-checks`).** "Scheduled" with a bad or missing date is accepted and never publishes. | `content-dynamic.ts`, `wp-v2.ts`, `ai/builtin-tools.ts` | Run |
 | B5 | **Done (PR `fix/access-checks`).** An excerpt, SEO title or SEO description cannot be cleared. | `PostEditorView.tsx` | Read |

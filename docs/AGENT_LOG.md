@@ -2336,3 +2336,9 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - `AdminApp.tsx`: the palette button sends `PATCH {adminColor}` only, and settings are reloaded after sign-in (`loadSettings`), so the admin (and the Settings form) no longer works from the public copy loaded on the login page, where `commentModeration` is always `true`.
 - Tests: two new cases in `tests/integration/branding-and-setup.test.ts` (both fail without the change). `admin-color`, `core-hooks-wave1`, `security-hardening`, `register-enumeration` pass; `customizer-preview` (3) and the G15 public-HTML case fail the same on `main` on this server (no `dist` build). Server tsc and eslint clean. Docs: `reference/rest-api.mdx`.
 - Not done: the Settings form still sends `adminColor` from when it was opened (changing the palette, then saving the form in the same visit, puts the old colour back). Also merged #177 (A12). **Next: A15.**
+
+## 2026-12-23 — Sign-in, sign-up and account pages work with any theme (branch `fix/theme-account-pages`, scan B2)
+- `handleCustomThemeRequest` (`services/themes/theme-service.ts`) now hands `/login`, `/register` and `/account` (with or without a trailing slash) to Mayo's built-in pages whatever theme is active, instead of the theme's 404. An Astro source theme that ships its own `pages/<name>.astro` keeps its page (`coreAccountPage`).
+- HTML template themes now answer `/search?q=…`: results (or "No results for …", query escaped) with a search form, inside `archive.html` or `index.html`, `Cache-Control: private, no-store`.
+- Test: `tests/integration/theme-account-pages.test.ts` (4 cases; the account-page and search cases fail without the change). `docs-build-theme` passes; eslint clean. `astro-theme-serving`, `members-html-theme`, `members-theme-lock`, `theme-plugin-zip` fail the same 7 cases on `main` on this server (no `dist` build); CI builds it. Docs: `extension-api.md` §2 (HTML themes, account pages).
+- **Next: B8.**
