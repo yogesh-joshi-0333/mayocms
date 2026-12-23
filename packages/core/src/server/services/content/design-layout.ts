@@ -24,6 +24,7 @@ import { MAX_SHORTCODES_PER_POST, renderShortcodeText } from '../plugins/shortco
 import { sanitizePluginHtml } from './html-sanitizer.js';
 import { getFormByIdOrSlug, type FormDTO } from '../../../plugins/form-builder/form-service.js';
 import { blocksToHtml, type TipTapNode } from './tiptap-html.js';
+import { formatSiteDate } from '../../../shared/site-date.js';
 import {
   getPublicNavigation,
   getPublicSiteSettings,
@@ -151,7 +152,8 @@ export interface WidgetContext {
   forms?: Map<string, FormDTO>;
   /** Output of `shortcode` widgets, keyed by their data-mayo-shortcode value as written in the HTML. */
   shortcodes?: Map<string, string>;
-  site: { title: string; tagline: string; logoUrl: string };
+  /** `timezone` / `dateFormat`: Settings → Reading, used by the date widgets (UTC, `YYYY-MM-DD` when missing). */
+  site: { title: string; tagline: string; logoUrl: string; timezone?: string; dateFormat?: string };
   categories: Array<{ name: string; slug: string }>;
   tags: Array<{ name: string; slug: string }>;
   menu: Array<{ label: string; href: string }>;
@@ -168,7 +170,13 @@ export async function buildWidgetContext(post: PublicPostDTO): Promise<WidgetCon
   ]);
   return {
     post,
-    site: { title: settings.siteTitle, tagline: settings.siteTagline, logoUrl: settings.logoUrl },
+    site: {
+      title: settings.siteTitle,
+      tagline: settings.siteTagline,
+      logoUrl: settings.logoUrl,
+      timezone: settings.timezone,
+      dateFormat: settings.dateFormat,
+    },
     categories: categories.map((t) => ({ name: t.name, slug: t.slug })),
     tags: tags.map((t) => ({ name: t.name, slug: t.slug })),
     menu: menu.map((m) => ({ label: m.label, href: m.href })),
@@ -236,7 +244,7 @@ export function widgetHtml(name: string, ctx: WidgetContext): string {
     case 'post-excerpt':
       return esc(p.excerpt ?? '');
     case 'post-date':
-      return p.publishedAt ? esc(new Date(p.publishedAt).toLocaleDateString('en', { year: 'numeric', month: 'long', day: 'numeric' })) : '';
+      return esc(formatSiteDate(p.publishedAt, ctx.site));
     case 'post-author':
       return esc(p.authorName ?? '');
     case 'post-categories':
@@ -262,7 +270,7 @@ export function widgetHtml(name: string, ctx: WidgetContext): string {
         .map((item) => {
           const url = safeHref(postUrl(item));
           const img = item.featuredImageUrl || item.ogImage;
-          const date = item.publishedAt ? new Date(item.publishedAt).toLocaleDateString('en', { year: 'numeric', month: 'short', day: 'numeric' }) : '';
+          const date = formatSiteDate(item.publishedAt, ctx.site);
           return `<article class="mayo-card">${img ? `<a href="${url}"><img src="${safeHref(img)}" alt="${esc(item.title)}" loading="lazy" /></a>` : ''}<h3><a href="${url}">${esc(item.title)}</a></h3>${item.excerpt ? `<p>${esc(item.excerpt)}</p>` : ''}${date ? `<p class="mayo-card-date">${esc(date)}</p>` : ''}</article>`;
         })
         .join('');

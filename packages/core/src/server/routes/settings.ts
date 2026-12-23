@@ -20,6 +20,7 @@ import { getLocaleConfig, LOCALE_CODE_RE, setLocaleConfig } from '../services/co
 import { getSiteDir } from '../config/paths.js';
 import { buildTelemetryPayload, getTelemetryState, setTelemetryEnabled } from '../services/system/telemetry.js';
 import { FONT_FAMILY_KEYS, isFontFamilyKey } from '../../shared/fonts.js';
+import { isValidTimeZone } from '../../shared/site-date.js';
 
 const UpdateSettingsSchema = z.object({
   siteTitle: z.string().trim().min(1, 'Site title is required').max(100),
@@ -43,7 +44,12 @@ const UpdateSettingsSchema = z.object({
   commentsEnabled: z.boolean().optional(),
   commentModeration: z.boolean().optional(),
   permalinkStructure: z.string().trim().max(100).optional(),
-  timezone: z.string().trim().max(60).optional(),
+  timezone: z
+    .string()
+    .trim()
+    .max(60)
+    .refine((tz) => isValidTimeZone(tz), { message: 'Unknown time zone. Use a name like UTC, Europe/Berlin or Asia/Kolkata.' })
+    .optional(),
   dateFormat: z.string().trim().max(40).optional(),
 });
 

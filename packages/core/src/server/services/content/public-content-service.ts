@@ -18,6 +18,7 @@ import { getActivePreviewDraft } from '../themes/customizer-preview.js';
 import { pluginEngine } from '../plugins/plugin-engine.js';
 import { stripAllTags } from './html-sanitizer.js';
 import { sanitizeHref } from './tiptap-html.js';
+import { DEFAULT_DATE_FORMAT, isValidTimeZone } from '../../../shared/site-date.js';
 
 export interface PublicSiteSettings {
   siteTitle: string;
@@ -30,6 +31,10 @@ export interface PublicSiteSettings {
   fontFamily: FontFamilyKey;
   commentsEnabled: boolean;
   registrationOpen: boolean;
+  /** Settings → Reading: IANA time zone for dates shown to visitors (default `UTC`). */
+  timezone: string;
+  /** Settings → Reading: date format tokens (default `YYYY-MM-DD`), see `formatSiteDate`. */
+  dateFormat: string;
 }
 
 export interface PublicNavLink {
@@ -141,6 +146,8 @@ export async function getPublicSiteSettings(): Promise<PublicSiteSettings> {
     fontFamily: isFontFamilyKey(map.font_family) ? map.font_family : 'system',
     commentsEnabled: (map.comments_enabled ?? 'true') === 'true',
     registrationOpen: (map.registration_open ?? 'false') === 'true',
+    timezone: isValidTimeZone(map.timezone) ? map.timezone!.trim() : 'UTC',
+    dateFormat: map.date_format?.trim() || DEFAULT_DATE_FORMAT,
   };
 }
 

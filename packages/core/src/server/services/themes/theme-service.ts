@@ -31,6 +31,7 @@ import {
 } from '../content/public-content-service.js';
 import { extractPackageZip } from '../shared/zip-utils.js';
 import { scanPackageSecurity, type SecurityScanReport } from '../shared/security-scanner.js';
+import { formatSiteDate } from '../../../shared/site-date.js';
 import { blocksToHtml, type TipTapNode } from '../content/tiptap-html.js';
 import {
   buildAstroTheme,
@@ -836,6 +837,8 @@ export async function handleCustomThemeRequest(
   const segments = req.path.split('/').filter(Boolean);
   let templateFile = 'index.html';
   let pageTitle = site.siteTitle;
+  /** Publish date of the post shown, for the `{{postDate}}` token. */
+  let postDate: string | null = null;
   let contentHtml = '';
   let notFound = false;
   let status = 200;
@@ -870,6 +873,7 @@ export async function handleCustomThemeRequest(
     if (post) {
       templateFile = existsSync(join(theme.directory, 'post.html')) ? 'post.html' : 'index.html';
       pageTitle = post.title;
+      postDate = post.publishedAt;
       contentHtml = await postArticleHtml(post);
     } else {
       const archive = await getArchivePostType(seg);
@@ -896,6 +900,7 @@ export async function handleCustomThemeRequest(
     } else {
       templateFile = existsSync(join(theme.directory, 'post.html')) ? 'post.html' : 'index.html';
       pageTitle = post.title;
+      postDate = post.publishedAt;
       contentHtml = await postArticleHtml(post);
     }
   } else {
@@ -937,6 +942,7 @@ export async function handleCustomThemeRequest(
     brandName: escapeHtml(site.brandName),
     primaryColor: escapeHtml(site.primaryColor),
     pageTitle: escapeHtml(pageTitle),
+    postDate: postDate ? `<time datetime="${escapeHtml(postDate)}">${escapeHtml(formatSiteDate(postDate, site))}</time>` : '',
     navigation: navHtml,
     content: contentHtml,
   }), slotHead, slotBodyStart, slotBodyEnd);

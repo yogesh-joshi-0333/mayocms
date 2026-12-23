@@ -1,7 +1,7 @@
 ---
 import ThemeLayout from '../layouts/ThemeLayout.astro';
 import BlockRenderer from '../components/blocks/BlockRenderer.astro';
-import { getComments, getSlot } from 'mayocms/theme';
+import { formatSiteDate, getComments, getSlot } from 'mayocms/theme';
 import type {
   PublicPostDTO,
   PublicSiteSettings,
@@ -49,7 +49,7 @@ const afterContentHtml = await getSlot('post:after-content', { path: Astro.url.p
       </h1>
       <p style="font-size: 0.85rem; color: #64748b; margin-top: 0.5rem;">
         By {post.authorName}
-        {post.publishedAt && ` • ${new Date(post.publishedAt).toLocaleDateString()}`}
+        {post.publishedAt && <> • <time datetime={post.publishedAt}>{formatSiteDate(post.publishedAt, settings)}</time></>}
       </p>
     </header>
 
@@ -119,7 +119,7 @@ const afterContentHtml = await getSlot('post:after-content', { path: Astro.url.p
               <p style="font-size: 0.85rem; font-weight: 700; color: #0f172a;">
                 {c.authorName}
                 <span style="font-weight: 400; color: #64748b; margin-left: 0.5rem;">
-                  {new Date(c.createdAt).toLocaleDateString()}
+                  <time datetime={c.createdAt}>{formatSiteDate(c.createdAt, settings)}</time>
                 </span>
               </p>
               <p style="font-size: 0.92rem; color: #334155; margin-top: 0.35rem;">{c.content}</p>
