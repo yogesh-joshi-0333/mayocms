@@ -25,7 +25,7 @@ import { canonicalUrl } from './services/content/canonical-url.js';
 import { getEnvConfig } from './config/env.js';
 import { getFocalPointsForUrls } from './services/media/media-service.js';
 import { getFormByIdOrSlug } from '../plugins/form-builder/form-service.js';
-import { blocksToHtml, type TipTapNode } from './services/content/tiptap-html.js';
+import { blocksToHtml, renderLayoutBlockHtml, type TipTapNode } from './services/content/tiptap-html.js';
 import { sanitizeHeadHtml, sanitizePluginHtml } from './services/content/html-sanitizer.js';
 import { pluginEngine } from './services/plugins/plugin-engine.js';
 import { renderSlot, type SlotPostInput } from './services/plugins/site-slots.js';
@@ -141,6 +141,14 @@ function blocksToThemeHtml(blocks: TipTapNode[]): string {
     if (b?.type === 'design') {
       flush();
       parts.push(renderDesignBlock(b.attrs as DesignBlockAttrs));
+      continue;
+    }
+    // Images, galleries, buttons, columns...: built by the renderer from escaped text and checked URLs,
+    // so they skip the strict text allowlist (which has no <img>) like designs skip it.
+    const layout = b ? renderLayoutBlockHtml(b) : null;
+    if (layout !== null) {
+      flush();
+      parts.push(layout);
     } else run.push(b);
   }
   flush();

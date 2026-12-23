@@ -175,7 +175,9 @@ async function formatWpPost(
       const filteredContent = await pluginEngine.filters.apply('the_content', renderedContent, {
         post: row,
       });
-      if (typeof filteredContent === 'string') {
+      // Our own renderer's output is already safe (and has images the strict allowlist would drop):
+      // only HTML a plugin changed goes through the allowlist.
+      if (typeof filteredContent === 'string' && filteredContent !== renderedContent) {
         renderedContent = sanitizePluginHtml(filteredContent);
       }
     }

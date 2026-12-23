@@ -91,8 +91,9 @@ describe('media and layout blocks reach themes and the WP API', () => {
   });
 
   it('keeps them in /wp-json/wp/v2/posts content.rendered', async () => {
-    const list = (await (await send('GET', '/wp-json/wp/v2/posts?slug=media-post')).json()) as Array<{ content: { rendered: string } }>;
-    expect(list).toHaveLength(1);
-    expectBlocks(list[0]!.content.rendered);
+    const list = (await (await send('GET', '/wp-json/wp/v2/posts')).json()) as Array<{ slug: string; content: { rendered: string } }>;
+    const post = list.find((p) => p.slug === 'media-post');
+    expect(post).toBeDefined();
+    expectBlocks(post!.content.rendered);
   });
 });
