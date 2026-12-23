@@ -61,6 +61,22 @@ await ctx.models.update('ticket', items[0].id, { priority: 'low' });
 await ctx.models.delete('ticket', items[0].id);
 ```
 
+Model field types:
+
+| Type | Stores |
+|---|---|
+| `text`, `richtext` | Short text, or formatted text from the editor |
+| `number`, `decimal` | Whole numbers, or exact decimals such as prices |
+| `boolean` | Yes or no |
+| `datetime` | A date and time |
+| `select` | One of `options` |
+| `media` | A file from the media library |
+| `json` | Any JSON value |
+| `slug`, `email`, `url` | Checked text: a URL-safe name, an email address, a web address |
+| `belongsTo` | A link to one record of the `target` model |
+| `manyToMany` | Links to many records of the `target` model |
+| `computed` | A read-only value worked out from other fields by an `expression` |
+
 `where` takes `{ field: value }`, or `{ 'field.op': value }` with `eq`, `ne`, `gt`, `gte`, `lt`, `lte` or `like`.
 
 - At most 20 models. Relations can point only to your own models.
