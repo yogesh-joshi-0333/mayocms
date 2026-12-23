@@ -10,7 +10,7 @@ import { eq } from 'drizzle-orm';
 import sharp from 'sharp';
 import { mediaAssets } from '../../db/schema.js';
 import { execGet, execRun } from '../../db/async-adapter.js';
-import { getEnvConfig } from '../../config/env.js';
+import { getUploadsDir } from '../../config/paths.js';
 import { publishDueScheduledPosts, scheduleNextPublishJob } from '../content/scheduler.js';
 import { deliverWebhookJob } from '../webhooks/webhook-service.js';
 import { registerJobHandler } from './job-queue.js';
@@ -46,7 +46,7 @@ export function registerBuiltinJobHandlers(): void {
     const row = await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, data.mediaId)));
     if (!row) return;
 
-    const uploadsDir = data.uploadsDir ?? getEnvConfig().UPLOADS_DIR;
+    const uploadsDir = data.uploadsDir ?? getUploadsDir();
     const sourcePath = join(uploadsDir, row.fileName);
     if (!existsSync(sourcePath)) {
       throw new Error(`Source media file not found: ${row.fileName}`);

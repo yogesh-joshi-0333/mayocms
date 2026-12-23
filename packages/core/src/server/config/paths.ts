@@ -5,7 +5,7 @@
  */
 
 import { existsSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 function findPackageDir(): string {
@@ -44,6 +44,16 @@ export function resolveSiteDir(opts: { envSiteDir?: string; cwd: string; package
 /** Resolves the current site directory (see resolveSiteDir). */
 export function getSiteDir(): string {
   return resolveSiteDir({ envSiteDir: process.env.MAYO_SITE_DIR, cwd: process.cwd(), packageDir: PACKAGE_DIR });
+}
+
+/**
+ * The uploads folder: `UPLOADS_DIR` (relative paths are relative to the site folder), else
+ * `<site>/uploads`. Read live so writing and serving always agree (scan B10).
+ */
+export function getUploadsDir(siteDir: string = getSiteDir()): string {
+  const configured = process.env.UPLOADS_DIR?.trim();
+  if (!configured) return join(siteDir, 'uploads');
+  return isAbsolute(configured) ? configured : resolve(siteDir, configured);
 }
 
 /** Snapshot of SITE_DIR at module load time. Prefer getSiteDir() when env vars may be set dynamically. */

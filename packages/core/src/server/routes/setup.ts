@@ -33,7 +33,7 @@ import {
 import { seedInitialDatabase } from '../services/installer/seeder.js';
 import { acquireInstallLock, isValidSetupToken, removeSetupToken } from '../services/installer/setup-token.js';
 import { scheduleNextPublishJob } from '../services/content/scheduler.js';
-import { getSiteDir } from '../config/paths.js';
+import { getSiteDir, getUploadsDir } from '../config/paths.js';
 import { setTelemetryEnabled, telemetryForcedOff } from '../services/system/telemetry.js';
 
 const InstallInputSchema = z.object({
@@ -493,10 +493,7 @@ export function setupRouter(): Router {
           .toBuffer();
 
         const fileName = `setup-logo-${randomUUID().slice(0, 8)}.webp`;
-        const uploadsDir = process.env.MAYO_SITE_DIR
-          ? join(process.env.MAYO_SITE_DIR, 'uploads')
-          : getEnvConfig().UPLOADS_DIR;
-        const storage = getStorageProvider(uploadsDir);
+        const storage = getStorageProvider(getUploadsDir());
         const url = await storage.putObject(fileName, webpBuffer, 'image/webp');
 
         res.status(201).json({
