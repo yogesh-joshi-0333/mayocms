@@ -29,6 +29,7 @@ import { eq } from 'drizzle-orm';
 import { execGet } from '../../server/db/async-adapter.js';
 import { plugins } from '../../server/db/schema.js';
 import { getSiteDir } from '../../server/config/paths.js';
+import { publicRouteCache } from '../../server/services/cache/route-cache.js';
 
 const FormFieldSchema = z.object({
   key: z.string().trim().min(1).regex(/^[a-zA-Z][a-zA-Z0-9_]*$/),
@@ -154,6 +155,8 @@ export function createFormsRouter(): Router {
       try {
         const { db } = getDatabase(getDbPath());
         const form = await createForm(db, parsed.data);
+        // Pages embed forms by slug: drop cached pages so they show the change (scan B14).
+        publicRouteCache.invalidateAll();
         res.status(201).json({
           success: true,
           data: { form },
@@ -170,6 +173,7 @@ export function createFormsRouter(): Router {
       const { db } = getDatabase(getDbPath());
       const id = String(req.params.id);
       await deleteForm(db, id);
+      publicRouteCache.invalidateAll();
       res.status(200).json({
         success: true,
         data: { deletedId: id },
@@ -198,6 +202,7 @@ export function createFormsRouter(): Router {
     try {
       const { db } = getDatabase(getDbPath());
       const form = await updateForm(db, String(req.params.id), parsed.data);
+      publicRouteCache.invalidateAll();
       res.status(200).json({ success: true, data: { form }, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
     } catch (err) {
       handleFormError(err, res, next);
