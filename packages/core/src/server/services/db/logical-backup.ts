@@ -332,7 +332,7 @@ async function writeBackupData(conn: DatabaseConnection, backup: OpenBackup): Pr
         if (Number(row?.n ?? 0) !== expected) throw new Error(`Restore check failed for ${name}: ${expected} rows in the backup, ${Number(row?.n ?? 0)} restored.`);
         counts[name] = expected;
       }
-      const runtime = await writeRuntimeTables({ models, rows: (t) => backup.rows('runtime', t) }, sql, conn.dialect, destModels);
+      const runtime = await writeRuntimeTables({ models, rows: (t) => backup.rows('runtime', t), has: (t) => Object.hasOwn(backup.manifest.tables, t) }, sql, conn.dialect, destModels);
       return { ...counts, ...runtime };
     } finally {
       if (conn.mysql) await sql.run('SET FOREIGN_KEY_CHECKS = 1');

@@ -135,6 +135,8 @@ export interface RuntimeTablesSource {
   models: ModelDefinition[];
   /** A table's rows in batches; may be asked for the same table twice. */
   rows(table: string): AsyncIterable<Array<Record<string, unknown>>>;
+  /** False when the source predates a bookkeeping table (an older backup): the target's rows are kept. */
+  has?(table: string): boolean;
 }
 
 /** Runtime tables in the order they are written (also the tables a logical backup holds besides the core ones). */
@@ -176,6 +178,7 @@ export async function writeRuntimeTables(
     counts[table] = copied;
   };
   const copyAll = async (table: string) => {
+    if (source.has && !source.has(table)) return;
     await dst.run(`DELETE FROM ${quote(table)}`);
     let expected = 0;
     for await (const rows of source.rows(table)) {

@@ -1,7 +1,9 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { createDatabase } from '../../src/server/db/client.js';
 import { runMigrations } from '../../src/server/db/migrate.js';
 import { getAiPolicy, listAudit, recordAudit, setAiPolicy } from '../../src/server/services/ai/ai-gateway.js';
@@ -44,6 +46,30 @@ describe('AI tables in logical backups and db:switch', () => {
     } finally {
       await source.close();
       await target.close();
+    }
+  });
+
+  it('restoring a backup made before the AI tables were copied keeps the site\'s AI data', async () => {
+    const site = createDatabase(join(dir, 'site.db'));
+    try {
+      runMigrations(site.db);
+      const backupsDir = join(dir, 'old-backups');
+      const { fileName } = await createLogicalBackup(site, { backupsDir });
+      // Rewrite it as an older Mayo wrote it: no AI tables in the data or the row counts.
+      const path = join(backupsDir, fileName);
+      const lines = gunzipSync(readFileSync(path)).toString('utf8').trim().split('\n');
+      const end = JSON.parse(lines.pop()!) as { end: true; tables: Record<string, number>; sha256: string };
+      const kept = lines.filter((l) => !AI_TABLES.includes(String((JSON.parse(l) as { table?: string }).table)));
+      for (const t of AI_TABLES) delete end.tables[t];
+      const body = kept.map((l) => `${l}\n`).join('');
+      end.sha256 = createHash('sha256').update(body).digest('hex');
+      writeFileSync(path, gzipSync(`${body}${JSON.stringify(end)}\n`));
+
+      await setAiPolicy(site, { site: 'read', roles: {} });
+      await restoreLogicalBackup(site, { fileName, backupsDir });
+      expect(await getAiPolicy(site)).toEqual({ site: 'read', roles: {} });
+    } finally {
+      await site.close();
     }
   });
 });
