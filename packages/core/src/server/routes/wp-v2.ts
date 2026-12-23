@@ -1097,6 +1097,21 @@ export function wpJsonRouter(): Router {
         wpError(res, 403, 'rest_cannot_delete', 'Contributors cannot delete published content.');
         return;
       }
+      // Like WordPress: without force=true the post goes to the trash and can be restored.
+      const force = ['true', '1'].includes(String(req.query.force ?? (req.body as { force?: unknown } | undefined)?.force ?? '').toLowerCase());
+      if (!force) {
+        if (existing.status === 'trash') {
+          wpError(res, 410, 'rest_already_trashed', 'The post has already been moved to the trash.');
+          return;
+        }
+        await execRun(db.update(posts).set({ status: 'trash', updatedAt: new Date().toISOString() }).where(eq(posts.id, id)));
+        const trashed = (await execGet(db.select().from(posts).where(eq(posts.id, id))))!;
+        if (sqlite) syncPostToFts(sqlite, trashed);
+        publicRouteCache.invalidateAll();
+        void pluginEngine.hooks.emit('transition_post_status', { postId: id, postTypeSlug: trashed.postTypeSlug, oldStatus: existing.status, newStatus: 'trash' });
+        res.status(200).json(await editItem(db, trashed));
+        return;
+      }
       // Awaited, like the /api/v1 delete: listeners still see the post.
       await pluginEngine.hooks.emit('before_delete_post', { postId: id, postTypeSlug: existing.postTypeSlug });
       await execRun(db.delete(posts).where(eq(posts.id, id)));

@@ -124,4 +124,24 @@ describe('WordPress API writes', () => {
     expect(cleared.post).toMatchObject({ slug: 'my-new-slug', categories: [], featured_media: 0 });
     expect((await wp('POST', `/posts/${second.post.id}`, { featured_media: 999999 })).status).toBe(400);
   });
+  it('DELETE moves a post to the trash; only force=true deletes it for good', async () => {
+    const made = await wp('POST', '/posts', { title: 'Trash me', status: 'publish' });
+    expect(made.status).toBe(201);
+    const id = made.post.id;
+
+    const trashed = await wp('DELETE', `/posts/${id}`);
+    expect(trashed.status).toBe(200);
+    expect(trashed.post.status).toBe('trash');
+    expect(trashed.post.title.raw).toBe('Trash me');
+    expect((await wp('GET', `/posts/${id}?context=edit`)).post.status).toBe('trash');
+
+    const again = await wp('DELETE', `/posts/${id}`);
+    expect(again.status).toBe(410);
+    expect(again.post.code).toBe('rest_already_trashed');
+
+    const gone = await send('DELETE', `/wp-json/wp/v2/posts/${id}?force=true`);
+    expect(gone.status).toBe(200);
+    expect(((await gone.json()) as { deleted: boolean }).deleted).toBe(true);
+    expect((await wp('GET', `/posts/${id}?context=edit`)).status).toBe(404);
+  });
 });
