@@ -51,8 +51,11 @@ describe('R3: scaffold -> pack -> upload -> activate', () => {
   afterAll(() => {
     server?.close();
     closeDatabase();
-    process.env.MAYO_SITE_DIR = prev.site;
-    process.env.DATABASE_PATH = prev.db;
+    // Assigning undefined to process.env would store the string 'undefined'.
+    if (prev.site === undefined) delete process.env.MAYO_SITE_DIR;
+    else process.env.MAYO_SITE_DIR = prev.site;
+    if (prev.db === undefined) delete process.env.DATABASE_PATH;
+    else process.env.DATABASE_PATH = prev.db;
     publicRouteCache.invalidateAll();
     for (const d of [siteDir, authorDir]) rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
