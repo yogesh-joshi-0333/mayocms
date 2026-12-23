@@ -47,6 +47,24 @@ const nextPath = safeLocalPath(Astro.url.searchParams.get('next'), '/account');
           style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem;"
         />
       </div>
+      <div data-mayo-login-code hidden>
+        <label for="login-code" style="display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 0.25rem;">
+          Authentication code
+        </label>
+        <input
+          id="login-code"
+          name="code"
+          type="text"
+          inputmode="numeric"
+          autocomplete="one-time-code"
+          maxlength="12"
+          disabled
+          style="width: 100%; padding: 0.6rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem;"
+        />
+        <p style="font-size: 0.8rem; color: #64748b; margin-top: 0.25rem;">
+          Enter the 6-digit code from your authenticator app.
+        </p>
+      </div>
       <button
         type="submit"
         style={`padding: 0.65rem 1.25rem; border: none; border-radius: 8px; color: var(--mayo-on-accent, #fff); font-weight: 600; cursor: pointer; background-color: ${settings.primaryColor};`}
@@ -63,6 +81,8 @@ const nextPath = safeLocalPath(Astro.url.searchParams.get('next'), '/account');
   </section>
 
   <script>
+    import { loginStep } from '../scripts/login-flow';
+
     const verifyEl = document.querySelector<HTMLElement>('[data-mayo-verify-status]');
     const verifyToken = verifyEl?.getAttribute('data-token');
     if (verifyEl && verifyToken) {
@@ -84,22 +104,49 @@ const nextPath = safeLocalPath(Astro.url.searchParams.get('next'), '/account');
 
     const form = document.querySelector<HTMLFormElement>('form[data-mayo-login]');
     const statusEl = document.querySelector<HTMLElement>('[data-mayo-login-status]');
+    const codeBox = document.querySelector<HTMLElement>('[data-mayo-login-code]');
+    const codeInput = document.querySelector<HTMLInputElement>('#login-code');
+    const credentialInputs = Array.from(document.querySelectorAll<HTMLInputElement>('#login-email, #login-password'));
+    // Set when the account has two-factor login on: the password was right, now the code is needed.
+    let ticket: string | null = null;
+    const showCodeStep = (on: boolean) => {
+      if (codeBox) codeBox.hidden = !on;
+      if (codeInput) {
+        codeInput.disabled = !on;
+        codeInput.required = on;
+        if (!on) codeInput.value = '';
+      }
+      for (const input of credentialInputs) input.readOnly = on;
+      if (on) codeInput?.focus();
+    };
     form?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const data = Object.fromEntries(new FormData(form).entries());
-      const res = await fetch('/api/v1/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
+      const data = new FormData(form);
+      const outcome = await loginStep(fetch, {
+        email: String(data.get('email') ?? ''),
+        password: String(data.get('password') ?? ''),
+        ticket,
+        code: String(data.get('code') ?? ''),
       });
-      const json = await res.json();
-      if (res.ok && json.success) {
+      if (outcome.kind === 'signed-in') {
         // Checked again here: resolved like the browser will, and kept only on this site.
         const target = new URL(form.getAttribute('data-next') || '/account', window.location.origin);
         window.location.href = target.origin === window.location.origin ? target.pathname + target.search + target.hash : '/account';
-      } else if (statusEl) {
+        return;
+      }
+      if (outcome.kind === 'code-needed') {
+        ticket = outcome.ticket;
+        if (statusEl) statusEl.style.display = 'none';
+        showCodeStep(true);
+        return;
+      }
+      if (outcome.restart) {
+        ticket = null;
+        showCodeStep(false);
+      }
+      if (statusEl) {
         statusEl.style.display = 'block';
-        statusEl.textContent = json.error?.message || 'Invalid credentials.';
+        statusEl.textContent = outcome.message;
       }
     });
   </script>
