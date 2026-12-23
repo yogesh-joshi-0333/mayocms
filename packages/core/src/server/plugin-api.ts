@@ -59,6 +59,8 @@ export type MayoPermission =
   | 'mail:send'
   | 'admin:notices'
   | 'cli:commands'
+  | 'members:read'
+  | 'members:grant'
   | 'payments:checkout'
   | 'payments:refund'
   | 'payments:gateway'
@@ -420,6 +422,16 @@ export interface MayoPluginContext {
   };
   /** Needs `users:roles:own`. Moves a user between 'subscriber' and one of this plugin's roles (short name) only. */
   users: { setRole(userId: string, role: string): Promise<{ id: string; roleId: string }> };
+  members: {
+    /** Needs `members:read`. True when the user holds the level and it has not expired (granted by any plugin). */
+    has(userId: string, level: string): Promise<boolean>;
+    /** Needs `members:read`. The user's live levels. */
+    list(userId: string): Promise<MayoMemberLevel[]>;
+    /** Needs `members:grant`. Gives a level (or changes its expiry); refused when another plugin granted it. */
+    grant(userId: string, level: string, options?: { expiresAt?: string | null }): Promise<MayoMemberLevel>;
+    /** Needs `members:grant`. Takes back a level this plugin granted; false when there was none. */
+    revoke(userId: string, level: string): Promise<boolean>;
+  };
   schedules: {
     /** Needs `schedules`. Runs while the plugin is active; runs never overlap. */
     every(name: string, every: '5m' | '15m' | '30m' | '1h' | '6h' | '12h' | '1d' | '1w', handler: (info: { name: string; scheduledAt: string }) => void | Promise<void>): void;
@@ -504,6 +516,16 @@ export interface MayoPluginContext {
     /** Needs `http:fetch:<host>`. HTTPS only; private/loopback addresses and cross-host redirects are blocked. */
     fetch(url: string): Promise<{ status: number; body: string }>;
   };
+}
+
+/** A membership level a user holds (`ctx.members`). */
+export interface MayoMemberLevel {
+  level: string;
+  /** Slug of the plugin that granted it. */
+  plugin: string;
+  grantedAt: string;
+  /** ISO time, or null for no expiry. */
+  expiresAt: string | null;
 }
 
 /** What a plugin's entry file exports. */

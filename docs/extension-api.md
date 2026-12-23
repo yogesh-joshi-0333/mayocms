@@ -57,6 +57,8 @@ my-plugin/
 | `site:render` | `ctx.site.render(slot, fn)`: add sanitised HTML to public pages (see 1.7) |
 | `site:data` | `ctx.site.data(name, fn)`, `ctx.site.part(name, fn)`: read-only data and sanitised HTML parts for themes (see 1.19) |
 | `routes:action` | `ctx.routes.action(name, fn)`: actions Admin → Routes can run (see 1.8) |
+| `members:read` | `ctx.members.has/list`: membership levels of a user (§1.19) |
+| `members:grant` | `ctx.members.grant/revoke`: give levels and take back its own (§1.19) |
 
 **Approval screen (consent v2):** before activation the admin sees every requested permission in plain words **and** everything else the plugin declares: admin menus and who sees them, database tables and their fields, capabilities and which roles get them, user roles and their permissions, and hooks it provides. `GET /api/v1/plugins` returns these as `declarations`. Re-uploading a plugin always deactivates it, so a new version with new declarations needs a new approval.
 
@@ -93,7 +95,7 @@ module.exports = {
 | `models.list(model, { page, limit, search, sort, where })`, `models.get(model, id)`, `models.create(model, data)`, `models.update(model, id, data)`, `models.delete(model, id)` | Promise | `models:own` |
 | `http.fetch(url)` | Promise `{ status, body }` | `http:fetch:<host>` |
 | `site.render(slot, fn)` | — | `site:render` |
-| `site.data(name, fn)`, `site.part(name, fn)` | — | `site:data` (§1.19) |
+| `site.data(name, fn)`, `site.part(name, fn)` | — | `site:data` (§1.20) |
 | `shortcodes.add(name, fn)` | — | `shortcodes` (§1.13) |
 | `site.page(path, fn)` | — | `site:pages` (§1.14) |
 | `schedules.every(name, every, fn)` | — | `schedules` (§1.15) |
@@ -484,6 +486,22 @@ ctx.site.part('product-grid', ({ query }) => '<ul>…</ul>');                   
 ```
 
 A theme reads them by plugin slug and name with `getPluginData(plugin, name, query?)` and `getPluginPart(plugin, name, args?)` from `mayocms/theme` (§2.4). Names: `[a-z][a-z0-9_-]{0,31}`. The query is passed as plain JSON (max 4 KB). Data comes back as a plain JSON copy (max 256 KB; functions and prototypes dropped); its strings are plugin text, so print them escaped (`{item.title}` in Astro), never with `set:html`. Parts are sanitised with the `the_content` allowlist (no scripts, styles or event handlers). **Fallback:** when the plugin is not active, does not provide that name, returns `null`, throws or times out, the theme gets `null` / `''` and should hide the section or show its own content; a theme that does not know a plugin at all still shows the plugin's slots (§1.7) and public pages (§1.14).
+
+### 1.21 Membership levels (`members:read`, `members:grant`)
+
+A level is a short name (`gold`, `course-101`: a-z, 0-9, `-`, `_`, max 64) a plugin gives a user, optionally until a date. Levels are shared, so a Members plugin can grant `gold` after a payment and a Courses plugin can check it.
+
+```js
+await ctx.members.grant(userId, 'gold', { expiresAt: '2027-01-31T00:00:00Z' }); // members:grant; no expiresAt = forever
+await ctx.members.has(userId, 'gold');   // members:read -> true until it expires
+await ctx.members.list(userId);          // [{ level, plugin, grantedAt, expiresAt }]
+await ctx.members.revoke(userId, 'gold'); // false when this plugin did not grant it
+```
+
+- Only the plugin that granted a level to a user can change its expiry or revoke it; granting a live level another plugin gave is refused. Expired levels count as absent. Max 100 levels per user.
+- Calling `grant` again renews (sets a new expiry). Typical renewal: grant on `payment_succeeded`, revoke or let expire on `subscription_canceled`.
+- Stored in site settings (`member_levels:<userId>`, never public); forgotten when the user is deleted. Plugin deletion keeps levels it granted (they still expire).
+- Not yet: core content restricted by level (`visibility: members` still means any signed-in user); check `ctx.members.has` in your own pages and routes.
 
 ---
 

@@ -276,6 +276,14 @@ const ctx = Object.freeze({
     readCore: (key) => callHostApi('options.readCore', { key }),
   }),
   // Move a user between 'subscriber' and this plugin's own roles (permission users:roles:own).
+  members: Object.freeze({
+    // Needs `members:read`. Levels are shared: any plugin with members:read sees levels granted by others.
+    has: (userId, level) => callHostApi('members.has', { userId, level }),
+    list: (userId) => callHostApi('members.list', { userId }),
+    // Needs `members:grant`. options.expiresAt: ISO date/time in the future (omit for no expiry).
+    grant: (userId, level, options) => callHostApi('members.grant', { userId, level, options }),
+    revoke: (userId, level) => callHostApi('members.revoke', { userId, level }),
+  }),
   users: Object.freeze({
     setRole: (userId, role) => callHostApi('users.setRole', { userId, role }),
   }),

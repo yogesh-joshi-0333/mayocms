@@ -57,6 +57,8 @@ Declare every permission in `plugin.json`. An admin must approve them. Anything 
 | `shortcodes` | Shortcodes in posts and pages |
 | `routes:action` | Actions for no-code routes |
 | `schedules` | Run tasks on a schedule |
+| `members:read` | Check a user's membership levels |
+| `members:grant` | Give membership levels and take back its own |
 | `mail:send` | Send plain-text email |
 | `cli:commands` | Commands for `mayo plugin:run` |
 | `payments:checkout` | Start Stripe Checkout and read the plugin's own orders |
@@ -118,6 +120,8 @@ Admin menus, `capabilities` and `roles` need no permission of their own. The app
 | `schedules.on(name, fn)`, `schedules.at(name, when, data?)`, `schedules.cancel(id)` | `schedules` |
 | `mail.send({ to, subject, text })` returns `{ sent, reason? }` | `mail:send` |
 | `admin.notice(id, { text, tone, capability })`, `admin.clearNotice(id)` | `admin:notices` |
+| `members.has(userId, level)`, `members.list(userId)` | `members:read` |
+| `members.grant(userId, level, { expiresAt })`, `members.revoke(userId, level)` | `members:grant` |
 | `cli.command(name, fn)` | `cli:commands` |
 | `i18n.locale`, `i18n.t(key, vars)` | None |
 

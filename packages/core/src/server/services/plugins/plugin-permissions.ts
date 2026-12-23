@@ -34,6 +34,8 @@ const EXACT_PERMISSIONS = new Set([
   'files:private',
   'content:types',
   'routes:action',
+  'members:read',
+  'members:grant',
 ]);
 
 export function isValidPluginPermission(perm: string): boolean {
@@ -103,6 +105,8 @@ export function describePermissionPlainEnglish(perm: string): string {
   if (perm === 'rest:register') return 'Register custom REST API routes under its plugin prefix';
   if (perm.startsWith('http:fetch:')) return `Make outbound HTTPS requests to "${perm.slice(11)}"`;
   if (perm === 'admin:page') return 'Add a custom admin page';
+  if (perm === 'members:read') return 'Check which membership levels a user has (for example to unlock a course)';
+  if (perm === 'members:grant') return 'Give membership levels to users and take back the ones it gave (for example after a payment)';
   if (perm === 'routes:action') return 'Provide actions that admin-defined public routes (Admin → Routes) can run; HTML output is sanitised';
   if (perm === 'schedules') return 'Run its own tasks on a schedule (every 5 minutes or longer) while it is active';
   if (perm === 'mail:send') return 'Send emails (plain text or safe HTML) to any address through your site (max 50 per hour)';

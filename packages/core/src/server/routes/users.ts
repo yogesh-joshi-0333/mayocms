@@ -27,6 +27,7 @@ import { notifyCredentialChange } from '../services/auth/credential-notice.js';
 import { getEnvConfig } from '../config/env.js';
 import { randomBytes } from 'node:crypto';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
+import { deleteMemberLevels } from '../services/plugins/plugin-members.js';
 import { getSiteDir } from '../config/paths.js';
 
 const InviteUserSchema = z.object({
@@ -829,6 +830,7 @@ export function usersRouter(): Router {
     }
 
     await execRun(db.delete(users).where(eq(users.id, userId)));
+    await deleteMemberLevels(userId).catch(() => undefined);
     fireHook('delete_user', { userId, roleId: existing.roleId });
     res.status(200).json({
       success: true,

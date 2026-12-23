@@ -2242,3 +2242,9 @@ Weak-spots quick win 11 (K2): `compareSemver` split `1.0.0-rc.1` on dots, so it 
 - Theme API (`mayocms/theme`): `getPluginData(plugin, name, query?)` returns a plain JSON copy (max 256 KB, query max 4 KB); `getPluginPart(plugin, name, args?)` returns HTML sanitised with the plugin allowlist. Fallback: `null` / `''` when the plugin is off, the name is unknown, or the plugin fails/times out.
 - Docs: `extension-api.md` §1.19 + §2.4 rows, plugin API reference, theme data API page. Test: `tests/integration/plugin-theme-data.test.ts` (4/4, real plugin worker; fails without the change).
 - Seen, not changed: `tests/integration/plugin-site-slots.test.ts` has 4 failures on this server on `main` too (default theme slot markers missing; likely needs a built theme). Later slice (optional): default theme sample section using `getPluginPart`.
+## 2026-12-23 — Plugin membership levels (branch `feat/plugin-members`, TASKS R2 item 7, slice 1)
+- New permissions `members:read` (`ctx.members.has/list`) and `members:grant` (`ctx.members.grant/revoke`). A level is a short shared name a plugin gives a user, optionally until `expiresAt`; only the granting plugin can renew or revoke it; expired levels count as absent; max 100 per user. Stored in site settings `member_levels:<userId>` (not public), removed when the user is deleted. Docs: `extension-api.md` §1.19 and the plugin API reference.
+- Test: `tests/integration/plugin-members.test.ts` (two plugins: grant/check across plugins, permission refusal, bad input, expiry, revoke only own).
+- Not yet (slice 2): core content restricted by level (today `visibility: members` = any signed-in user), theme viewer levels, admin view of a user's levels.
+- `tests/integration/plugin-types.test.ts` fails on `main` on the 1 GB server too (child `tsc`), not caused by this change.
+
