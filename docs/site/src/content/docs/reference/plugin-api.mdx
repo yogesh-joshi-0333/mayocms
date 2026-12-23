@@ -22,6 +22,7 @@ Everything a plugin can declare, request and call. For a first plugin, start wit
 | `blocks` | [Editor blocks](/docs/plugins/pages-and-shortcodes/#editor-blocks) |
 | `assets` | [Stylesheets](/docs/plugins/schedules-and-mail/#static-assets) |
 | `provides` | [Your own hooks](/docs/plugins/hooks-and-filters/#your-own-hooks) |
+| `requires` | Plugins this one needs, e.g. `[{ "slug": "shop", "version": ">=1.2 <2" }]` (`version` optional, same range format as `mayo`). It can be switched on only when they are installed, on and in range, and they start first; a required plugin cannot be switched off or deleted while a plugin that needs it is on. Add-ons extend it through its [own hooks](/docs/plugins/hooks-and-filters/#your-own-hooks) |
 | `manifestVersion` | Optional, `1` or `2` |
 
 For editor autocomplete, add `"$schema": "https://mayo.devyogesh.com/schemas/plugin.schema.json"`.

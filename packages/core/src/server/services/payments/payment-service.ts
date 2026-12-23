@@ -24,6 +24,7 @@ import { inTransaction, sqlFor, type Sql } from '../schema/model-service.js';
 import { pluginEngine } from '../plugins/plugin-engine.js';
 import { ensurePaymentTables } from './tables.js';
 import { keyMode, StripeClient, StripeError, type StripeCheckoutSession } from './stripe.js';
+import { getPaymentGateway, runPaymentGateway } from './gateway-registry.js';
 import { isRazorpayCheckoutHost, RazorpayClient, RazorpayError, razorpayKeyMode } from './razorpay.js';
 
 // ---------------------------------------------------------------------------------------------
@@ -84,6 +85,8 @@ export interface Order {
 
 export interface AdminOrder extends Order {
   provider: string;
+  /** "<plugin>/<id>" when the order was made through a plugin gateway (provider 'gateway'). */
+  gateway: string | null;
   customerEmail: string | null;
   providerSessionId: string | null;
   providerPaymentIntent: string | null;
@@ -324,6 +327,7 @@ function toAdminOrder(r: Row): AdminOrder {
   return {
     ...toOrder(r),
     provider: String(r.provider ?? 'stripe'),
+    gateway: str(r.gateway),
     customerEmail: str(r.customer_email),
     providerSessionId: str(r.provider_session_id),
     providerPaymentIntent: str(r.provider_payment_intent),
@@ -468,6 +472,8 @@ const MAX_AMOUNT = 99_999_999; // Stripe's limit (8 digits in the smallest unit)
 const CheckoutSchema = z
   .object({
     reference: z.string().trim().max(200).optional(),
+    /** A plugin gateway "<plugin-slug>/<id>" instead of the site's Stripe/Razorpay keys. */
+    gateway: z.string().regex(/^[a-z0-9][a-z0-9-]{0,99}\/[a-z0-9][a-z0-9_-]{0,39}$/, 'gateway must be "<plugin-slug>/<id>".').optional(),
     kind: z.enum(['payment', 'subscription']).default('payment'),
     currency: z.string().trim().toLowerCase().regex(/^[a-z]{3}$/),
     items: z
@@ -555,6 +561,7 @@ export async function createCheckout(
     throw new PaymentError('RATE_LIMITED', 'Too many checkouts started. Try again in a minute.', 429);
   }
 
+  if (input.gateway) return checkoutThroughGateway(conn, plugin, input, total, caller, lookupUserEmail);
   const provider = getPaymentProvider();
   // A plugin may name any user id, so the account email is filled in only for the signed-in visitor
   // themself: otherwise the checkout page would show another person's email address.
@@ -589,6 +596,81 @@ export async function createCheckout(
   } catch (err) {
     await sql.run("UPDATE mayo_payment_orders SET status = 'failed', updated_at = ? WHERE id = ?", [now(), id]);
     await audit(sql, id, 'checkout_failed', `plugin:${plugin}`, { code: err instanceof PaymentError ? err.code : 'unknown' });
+    throw err;
+  }
+}
+
+type ParsedCheckout = z.output<typeof CheckoutSchema>;
+
+/** What a gateway's checkout handler must return; anything else fails the order. */
+const GatewaySessionSchema = z.object({
+  url: z.string().max(2048).refine((u) => {
+    try {
+      return new URL(u).protocol === 'https:';
+    } catch {
+      return false;
+    }
+  }, 'url must be an https URL'),
+  sessionId: z.string().regex(/^[\x21-\x7e]{1,80}$/),
+  livemode: z.boolean().optional(),
+});
+
+/**
+ * Checkout through a plugin gateway (TASKS R2.1 slice 2). Same rules as the built-in providers: the
+ * host fixes the total and stores the order before the gateway is asked; the gateway only creates
+ * its hosted page. Its session id is stored as "<gateway>#<id>" so it can never match another
+ * gateway's (or Stripe's) session. Nothing is marked paid here.
+ */
+async function checkoutThroughGateway(
+  conn: DatabaseConnection,
+  plugin: string,
+  input: ParsedCheckout,
+  total: number,
+  caller: CheckoutCaller,
+  lookupUserEmail?: (userId: string) => Promise<string | null>
+): Promise<{ orderId: string; url: string }> {
+  const key = input.gateway!;
+  const gateway = getPaymentGateway(key);
+  if (!gateway) throw new PaymentError('UNKNOWN_GATEWAY', `Payment gateway "${key}" is not installed or not active.`, 400);
+  if (!gateway.currencies.includes(input.currency)) throw new PaymentError('CURRENCY_NOT_ALLOWED', `Gateway "${key}" does not take "${input.currency}".`, 400);
+  if (input.kind === 'subscription') throw new PaymentError('SUBSCRIPTIONS_NOT_SUPPORTED', 'Subscriptions through plugin gateways are not available yet. Use one-time payments.', 400);
+  let email = input.customerEmail ?? null;
+  if (input.userId && input.userId === caller.userId && lookupUserEmail) email = (await lookupUserEmail(input.userId)) ?? email;
+
+  const sql = await ensurePaymentTables(conn);
+  const id = randomUUID();
+  const created = now();
+  await sql.run(
+    'INSERT INTO mayo_payment_orders (id, plugin, reference, status, kind, livemode, currency, amount_total, refunded_amount, items_json, metadata_json, user_id, customer_email, created_at, updated_at, provider, gateway) ' +
+      "VALUES (?, ?, ?, 'pending', ?, 0, ?, ?, 0, ?, ?, ?, ?, ?, ?, 'gateway', ?)",
+    [id, plugin, input.reference ?? null, input.kind, input.currency, total, JSON.stringify(input.items), JSON.stringify(input.metadata ?? {}), input.userId ?? null, email, created, created, key]
+  );
+  const site = getEnvConfig().SITE_URL.replace(/\/+$/, '');
+  const mark = (path: string) => `${site}${path}${path.includes('?') ? '&' : '?'}mayo_order=${id}`;
+  try {
+    let raw: unknown;
+    try {
+      raw = await runPaymentGateway(key, 'checkout', {
+        orderId: id,
+        kind: input.kind,
+        currency: input.currency,
+        items: input.items,
+        amountTotal: total,
+        successUrl: mark(input.successPath),
+        cancelUrl: mark(input.cancelPath),
+        customerEmail: email ?? undefined,
+      });
+    } catch {
+      throw new PaymentError('PROVIDER_ERROR', `Payment gateway "${key}" failed.`, 502);
+    }
+    const session = GatewaySessionSchema.safeParse(raw);
+    if (!session.success) throw new PaymentError('PROVIDER_ERROR', `Payment gateway "${key}" returned an invalid checkout (needs an https url and a sessionId).`, 502);
+    await sql.run('UPDATE mayo_payment_orders SET provider_session_id = ?, livemode = ?, updated_at = ? WHERE id = ?', [`${key}#${session.data.sessionId}`, session.data.livemode ? 1 : 0, now(), id]);
+    await audit(sql, id, 'checkout_created', `plugin:${plugin}`, { total, currency: input.currency, kind: input.kind, gateway: key });
+    return { orderId: id, url: session.data.url };
+  } catch (err) {
+    await sql.run("UPDATE mayo_payment_orders SET status = 'failed', updated_at = ? WHERE id = ?", [now(), id]);
+    await audit(sql, id, 'checkout_failed', `plugin:${plugin}`, { code: err instanceof PaymentError ? err.code : 'unknown', gateway: key });
     throw err;
   }
 }
@@ -692,6 +774,44 @@ export async function applyUnmatchedRefunds(conn: DatabaseConnection): Promise<v
 
 const REFUND_LOCK_MS = 60_000;
 
+/** What a gateway's refund handler must return: the provider's refund id. */
+const GatewayRefundSchema = z.object({ id: z.string().regex(/^[\x21-\x7e]{1,80}$/) });
+
+/**
+ * Refunds an order made through a plugin gateway with that gateway's `refund` handler (TASKS R2.1
+ * slice 4). The handler only gets this order's session id, the amount the host already checked, the
+ * currency and an idempotency key (same key on a retry, so a lost answer never refunds twice).
+ */
+function gatewayRefunder(order: AdminOrder): Pick<PaymentProvider, 'refund'> {
+  const key = order.gateway ?? '';
+  const gateway = getPaymentGateway(key);
+  if (!gateway) throw new PaymentError('UNKNOWN_GATEWAY', `Payment gateway "${key}" is not installed or not active.`, 409);
+  if (!gateway.operations.includes('refund')) {
+    throw new PaymentError('NOT_SUPPORTED', `Payment gateway "${key}" cannot refund from Mayo. Refund the payment in the provider's dashboard.`, 409);
+  }
+  return {
+    async refund(req) {
+      const prefix = `${key}#`;
+      if (!req.paymentIntent.startsWith(prefix)) throw new PaymentError('NOT_REFUNDABLE', 'This payment was not taken by the order\'s gateway.', 409);
+      let raw: unknown;
+      try {
+        raw = await runPaymentGateway(key, 'refund', {
+          sessionId: req.paymentIntent.slice(prefix.length),
+          amount: req.amount,
+          currency: order.currency,
+          orderId: req.orderId,
+          idempotencyKey: req.idempotencyKey,
+        });
+      } catch {
+        throw new PaymentError('PROVIDER_ERROR', `Payment gateway "${key}" could not make the refund.`, 502);
+      }
+      const parsed = GatewayRefundSchema.safeParse(raw);
+      if (!parsed.success) throw new PaymentError('PROVIDER_ERROR', `Payment gateway "${key}" returned an invalid refund (needs an id).`, 502);
+      return { id: parsed.data.id };
+    },
+  };
+}
+
 export async function refundOrder(
   conn: DatabaseConnection,
   id: string,
@@ -704,8 +824,9 @@ export async function refundOrder(
   // A subscription that was refunded can have a newer renewal that is still refundable.
   const refundable = ['paid', 'partially_refunded', 'flagged'].includes(order.status) || (order.kind === 'subscription' && order.status === 'refunded');
   if (!refundable) throw new PaymentError('NOT_REFUNDABLE', 'Only paid orders can be refunded.', 409);
-  const provider = getPaymentProvider(order.provider as ProviderName);
-  if ((provider.mode === 'live') !== order.livemode) throw new PaymentError('MODE_MISMATCH', 'This order was made in a different (test/live) mode than the current key.', 409);
+  const builtIn = order.provider === 'gateway' ? null : getPaymentProvider(order.provider as ProviderName);
+  const provider = builtIn ?? gatewayRefunder(order);
+  if (builtIn && (builtIn.mode === 'live') !== order.livemode) throw new PaymentError('MODE_MISMATCH', 'This order was made in a different (test/live) mode than the current key.', 409);
   await ensurePaymentTables(conn);
 
   // 1. Reserve: one refund per charge at a time, decided under the order lock.
@@ -1047,6 +1168,111 @@ export async function handleRazorpayEvent(conn: DatabaseConnection, eventId: str
   await applyUnmatchedRefunds(conn).catch(() => undefined);
   void deliverPaymentHooks(conn).catch(() => undefined);
   return handled ? 'processed' : 'ignored';
+}
+
+// ---------------------------------------------------------------------------------------------
+// Plugin gateway webhooks (TASKS R2.1 slice 3)
+
+/** Request headers a gateway's webhook handler sees. Never cookies or proxy/session headers. */
+const GATEWAY_HEADER = /^(content-type|user-agent|webhook-[a-z0-9-]+|x-[a-z0-9-]+|[a-z0-9-]*signature[a-z0-9-]*|paypal-[a-z0-9-]+|stripe-[a-z0-9-]+)$/;
+const GATEWAY_HEADER_DENY = /^(x-forwarded-|x-real-ip$|x-csrf|x-xsrf|x-mayo-)/;
+
+/** Keeps the headers a provider signs with; drops the rest. */
+export function gatewayWebhookHeaders(raw: Record<string, string | string[] | undefined>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(raw)) {
+    const key = name.toLowerCase();
+    if (!GATEWAY_HEADER.test(key) || GATEWAY_HEADER_DENY.test(key) || value === undefined) continue;
+    const text = Array.isArray(value) ? value.join(', ') : value;
+    if (text.length > 4_096) continue;
+    out[key] = text;
+    if (Object.keys(out).length >= 30) break;
+  }
+  return out;
+}
+
+/** What a gateway's webhook handler must return after it checked the provider's signature. */
+const GatewayEventsSchema = z.object({
+  events: z
+    .array(
+      z.object({
+        /** The provider's event id: a redelivery with the same id changes nothing. */
+        id: z.string().regex(/^[\x21-\x7e]{1,80}$/),
+        type: z.enum(['paid', 'failed', 'expired']),
+        /** The `sessionId` the gateway returned from checkout. */
+        sessionId: z.string().regex(/^[\x21-\x7e]{1,80}$/),
+        /** Smallest currency unit; must equal the order total for `paid`. */
+        amount: z.number().int().nonnegative().optional(),
+        currency: z.string().regex(/^[a-z]{3}$/).optional(),
+      })
+    )
+    .max(20),
+});
+
+async function applyGatewayEvent(conn: DatabaseConnection, sql: Sql, key: string, eventId: string, event: z.infer<typeof GatewayEventsSchema>['events'][number]): Promise<boolean> {
+  // Only an order made through THIS gateway, with the session it returned, can be touched.
+  const [hit] = await sql.all("SELECT id FROM mayo_payment_orders WHERE provider_session_id = ? AND provider = 'gateway' AND gateway = ?", [`${key}#${event.sessionId}`, key]);
+  const row = hit ? await lockOrder(conn, sql, String(hit.id)) : undefined;
+  const actor = `gateway:${key}`;
+  if (!row) {
+    await audit(sql, null, 'event_unknown_order', actor, { event: eventId });
+    return false;
+  }
+  if (event.type !== 'paid') {
+    await failOrder(sql, row, actor, eventId, event.type === 'expired');
+    return true;
+  }
+  const matches = event.amount === num(row.amount_total) && (event.currency === undefined || event.currency === String(row.currency));
+  if (matches) await recordCharge(sql, String(row.id), `${key}#${event.sessionId}`, event.amount!);
+  await settleOrder(sql, row, actor, eventId, matches, event.amount ?? null);
+  return true;
+}
+
+/**
+ * A webhook call for plugin gateway `key` ("<plugin>/<id>"). The gateway's own `webhook` handler gets
+ * the raw body and the allowlisted headers, checks the provider's signature with its own secret and
+ * returns the verified events. Each event is applied once (same guarantees as Stripe's).
+ */
+export async function handleGatewayWebhook(
+  conn: DatabaseConnection,
+  key: string,
+  input: { rawBody: Buffer; headers: Record<string, string | string[] | undefined> }
+): Promise<{ processed: number; duplicate: number; ignored: number }> {
+  const gateway = getPaymentGateway(key);
+  if (!gateway || !gateway.operations.includes('webhook')) throw new PaymentError('UNKNOWN_GATEWAY', 'No such payment gateway webhook.', 404);
+  let raw: unknown;
+  try {
+    raw = await runPaymentGateway(key, 'webhook', { rawBody: input.rawBody.toString('utf8'), headers: gatewayWebhookHeaders(input.headers) });
+  } catch {
+    // The handler throws when the signature is wrong: one generic answer, the provider retries.
+    throw new PaymentError('INVALID_SIGNATURE', 'The gateway refused this webhook.', 400);
+  }
+  const parsed = GatewayEventsSchema.safeParse(raw ?? { events: [] });
+  if (!parsed.success) throw new PaymentError('PROVIDER_ERROR', `Payment gateway "${key}" returned invalid webhook events.`, 502);
+  const sql = await ensurePaymentTables(conn);
+  const counts = { processed: 0, duplicate: 0, ignored: 0 };
+  for (const event of parsed.data.events) {
+    const id = `gw_${key}#${event.id}`;
+    if (await seen(sql, id)) {
+      counts.duplicate++;
+      continue;
+    }
+    try {
+      const handled = await inTransaction(conn, async (tx) => {
+        await tx.run('INSERT INTO mayo_payment_events (id, type, received_at) VALUES (?, ?, ?)', [id, `gateway.${event.type}`, now()]);
+        return applyGatewayEvent(conn, tx, key, id, event);
+      });
+      counts[handled ? 'processed' : 'ignored']++;
+    } catch (err) {
+      if (await seen(sql, id)) {
+        counts.duplicate++;
+        continue;
+      }
+      throw err;
+    }
+  }
+  void deliverPaymentHooks(conn).catch(() => undefined);
+  return counts;
 }
 
 // ---------------------------------------------------------------------------------------------

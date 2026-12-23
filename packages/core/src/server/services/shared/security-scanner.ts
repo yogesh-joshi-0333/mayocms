@@ -25,6 +25,7 @@ import { Router, type Request, type Response } from 'express';
 import { PACKAGE_DIR } from '../../config/paths.js';
 import { isSiteSlot, sanitizeSlotHtml, slotFilterName } from '../plugins/site-slots.js';
 import { registerRouteAction, ROUTE_ACTION_NAME } from '../plugins/route-actions.js';
+import { parseGatewayInfo, registerPaymentGateway } from '../payments/gateway-registry.js';
 
 export interface SecurityFinding {
   file: string;
@@ -536,6 +537,33 @@ export async function activatePluginInWorkerSandbox(
             10,
             pluginSlug
           );
+        } else if (msg.type === 'register_payment_gateway' && !isRestart) {
+          const info = grantedSet.has('payments:gateway') ? parseGatewayInfo(msg.gateway) : null;
+          const problem = !grantedSet.has('payments:gateway')
+            ? denyPerm('payments:gateway')
+            : typeof info === 'string'
+              ? new Error(`Plugin "${pluginSlug}": ${info}`)
+              : null;
+          const taken = !problem && info && typeof info !== 'string'
+            ? registerPaymentGateway(pluginSlug, info, async (operation, payload) => {
+                try {
+                  return await callChild({ type: 'run_payment_gateway', gateway: info.id, operation, payload });
+                } catch (err) {
+                  if ((err as { pluginThrew?: boolean }).pluginThrew) options?.onFailure?.(pluginSlug, 'crash');
+                  throw err;
+                }
+              })
+            : null;
+          const failure = problem ?? (taken ? new Error(`Plugin "${pluginSlug}": ${taken}`) : null);
+          if (failure) {
+            if (!settled) {
+              settled = true;
+              clearTimeout(initTimer);
+              if (!child.killed) child.kill('SIGKILL');
+              rejectReady(failure);
+            }
+            return;
+          }
         } else if (msg.type === 'register_route_action' && !isRestart) {
           const name = String(msg.name);
           if (!grantedSet.has('routes:action') || !ROUTE_ACTION_NAME.test(name)) {
