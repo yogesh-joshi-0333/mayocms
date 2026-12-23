@@ -111,6 +111,7 @@ Admin menus, `capabilities` and `roles` need no permission of their own. The app
 | Member | Permission |
 |---|---|
 | `schedules.every(name, interval, fn)` | `schedules` |
+| `schedules.on(name, fn)`, `schedules.at(name, when, data?)`, `schedules.cancel(id)` | `schedules` |
 | `mail.send({ to, subject, text })` returns `{ sent, reason? }` | `mail:send` |
 | `admin.notice(id, { text, tone, capability })`, `admin.clearNotice(id)` | `admin:notices` |
 | `cli.command(name, fn)` | `cli:commands` |

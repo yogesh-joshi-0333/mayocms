@@ -16,7 +16,7 @@ import { releaseVisitor } from './plugin-visitor.js';
 import { forgetPluginRoutes, notePluginRoutes } from './plugin-routes-registry.js';
 import { PluginAssetsSchema, registerPluginAssets, releasePluginAssets } from './plugin-assets.js';
 import { PluginContentSchema } from './plugin-content.js';
-import { stopPluginSchedules } from './plugin-schedules.js';
+import { cancelJob, deletePluginJobs, scheduleJob, stopPluginSchedules } from './plugin-schedules.js';
 import { clearPluginNotice, clearPluginNotices, setPluginNotice } from './plugin-notices.js';
 import { sendMail } from '../email/mailer.js';
 import { EMAIL_HTML_MAX, htmlToText, sanitizeEmailHtml } from '../email/email-html.js';
@@ -464,6 +464,8 @@ export async function deleteCustomPlugin(
   }
   rmSync(pluginDir, { recursive: true, force: true });
   await execRun(db.delete(plugins).where(eq(plugins.slug, slug)));
+  // Its pending one-off jobs would never run again.
+  await deletePluginJobs(slug).catch(() => undefined);
 }
 
 export function getPluginProcessPid(slug: string): number | undefined {
@@ -724,6 +726,11 @@ export async function activatePluginRuntime(
             // Also for plugins approved before secret keys were refused at grant time.
             if (isSecretSettingKey(key)) throw new Error(`Option '${key}' is a secret and cannot be read by plugins.`);
             return (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, key))))?.value ?? null;
+          }
+          if (method === 'schedules.at' || method === 'schedules.cancel') {
+            requirePerm('schedules');
+            if (method === 'schedules.at') return await scheduleJob(slug, args.name, args.when, args.data);
+            return await cancelJob(slug, args.id);
           }
           if (method === 'storage.get' || method === 'storage.set') {
             requirePerm('storage');

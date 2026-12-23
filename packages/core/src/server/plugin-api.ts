@@ -411,6 +411,12 @@ export interface MayoPluginContext {
   schedules: {
     /** Needs `schedules`. Runs while the plugin is active; runs never overlap. */
     every(name: string, every: '5m' | '15m' | '30m' | '1h' | '6h' | '12h' | '1d' | '1w', handler: (info: { name: string; scheduledAt: string }) => void | Promise<void>): void;
+    /** Handles one-off jobs called `name`. A handler that throws is retried (5, 10, 20, 40 minutes; 5 tries). */
+    on(name: string, handler: (job: { id: string; name: string; data: unknown; attempt: number; runAt: string }) => void | Promise<void>): void;
+    /** Queues one run of the `name` handler at `when` (at most a year ahead; data is JSON up to 8 KB). Survives restarts. */
+    at(name: string, when: Date | string | number, data?: unknown): Promise<{ id: string; runAt: string }>;
+    /** Removes a pending job of this plugin; false when there was none. */
+    cancel(id: string): Promise<boolean>;
   };
   mail: {
     /**
