@@ -128,6 +128,7 @@ describe('scan B14: revision restore and form changes refresh cache and search',
 
     publicRouteCache.set('/contact', CACHED);
     const updated = await send('PUT', `/api/v1/forms/${formId}`, {
+      name: 'Contact us',
       fields: [
         { key: 'name', label: 'Name', type: 'text', required: true },
         { key: 'phone', label: 'Phone', type: 'text', required: false },
