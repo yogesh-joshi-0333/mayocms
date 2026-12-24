@@ -2880,6 +2880,10 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Admin → Roles now shows an amber note under `plugins:manage` (server-level power; Astro themes need a Super Admin). `docs/marketplace-review.md` got a "Theme rules for the marketplace" table (template vs astro, signed only, Super Admin to install).
 - Checked: new `tests/unit/admin-roles-warning.test.tsx` (fails without the change), eslint. Open: R-03, MAYO-01, MAYO-11, axe scan, W13, Podcast theme.
 
+## 2026-12-24 — security bucket: MAYO-01 (suite on every code PR)
+- New CI job `suite` in `.github/workflows/ci.yml`: the unit and integration suite on Linux in 4 shards (`npm test -- --shard=N/4`) on every pull request that changes code; docs-only changes skip it. Header comment and `AGENTS.md` updated. The job is new, so no required check was renamed.
+- Test: `tests/unit/ci-workflow.test.ts` (new case fails without the job). eslint clean. Not run in CI yet: whether each shard fits in the 8-minute limit; check the first run and raise the shard count if not.
+- Open: MAYO-11, axe scan, W13 follow-ups, Podcast theme; #266 waits for CI.
 ## 2026-12-24 - R5 docs vs code slice 2b (REST route groups)
 - `docs/site/.../reference/rest-api.mdx`: new "Core endpoints" table, all 26 groups mounted in `routes/api.ts` with permissions. `reference-docs.test.ts` reads the mounts and fails if one is missing (verified failing without the doc change).
 - Checked: targeted vitest only. Open: per-endpoint docs, R5 admin axe scan, empty states on remaining screens. #267 and #268 waiting for CI.

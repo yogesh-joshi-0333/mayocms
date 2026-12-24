@@ -5,7 +5,7 @@ name: CI
 #    change finishes in seconds (its steps are skipped) and counts as passed.
 #  - A pull request runs only quick checks: Linux lint, build and typecheck, plus the database suites when database code
 #    changed, the browser tests when the UI changed, and the dependency audit when dependencies changed. The test suite
-#    is run locally before a push (AGENTS.md, docs/TASKS.md).
+#    is also run on Linux in 4 shards (job "suite") on every code change, and locally before a push (AGENTS.md).
 #  - The per-system runs (test, install, installer on Windows, macOS and Linux) are slow, so they run only once a week,
 #    by hand, and on a pull request labelled "full-ci" (output "allos"). Add the label before a release.
 #  - Everything else runs on every push to main, once a week, by hand, and on a pull request labelled "full-ci".
@@ -113,6 +113,34 @@ jobs:
         run: npm run typecheck
       - if: env.RUN == 'true'
         run: npm test
+
+  # The unit and integration suite on Linux, split into 4 shards, on every pull request that changes code (MAYO-01), so a
+  # change cannot merge without the suite having run. Windows and macOS stay in "test" (allos).
+  suite:
+    needs: changes
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      RUN: ${{ (needs.changes.outputs.code != 'false' || needs.changes.outputs.full != 'false') && 'true' || 'false' }}
+    steps:
+      - if: env.RUN == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - if: env.RUN == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "26"
+          cache: "npm"
+      - if: env.RUN == 'true'
+        run: npm ci --prefer-offline --no-audit --no-fund
+      - if: env.RUN == 'true'
+        run: npm run build
+      - if: env.RUN == 'true'
+        run: npm test -- --shard=${{ matrix.shard }}/4
 
   # Fails if test coverage of src/server drops below the thresholds in vitest.config.ts. It runs the whole suite
   # again, so it only runs on main, weekly and on request.
