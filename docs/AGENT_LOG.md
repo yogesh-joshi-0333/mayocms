@@ -2822,3 +2822,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Added `services/media/av-scan.ts` (clamdscan/clamscan from PATH or `AV_SCANNER_PATH`, no shell, 30 s timeout, temp file mode 0600; absent or failing scanner = skipped, "infected" = `INFECTED_FILE` 400). Wired into `storeAudio`. No new npm dependency. Documented in configuration.mdx and `.env.example`.
 - Checked: `tests/unit/av-scan.test.ts`, `tests/integration/media-audio.test.ts` (5/5), env-docs/env-example tests, eslint on changed files. POSIX-only cases skip on Windows.
 - Open: W13 slice 3 (free Podcast theme) after PR #251 merges.
+
+## 2026-12-24 — R5 docs vs code slice 2: ctx table
+- `docs/extension-api.md` ctx table was missing `filters.off`, `hooks.emit/off`, `filters.apply`, one-off `schedules.on/at/cancel`, `payments.checkout/getOrder/refund/cancelSubscription/gateway` and `members.*`. Added them.
+- New guard in `tests/unit/reference-docs.test.ts` reads every `ctx` member from `plugin-runner.cjs` and requires it in the table (fails without the doc fix, checked).
+- Open: REST routes and settings in `docs/site` vs code, then empty/error states, then the admin axe scan.

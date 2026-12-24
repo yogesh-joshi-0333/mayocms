@@ -121,4 +121,24 @@ describe('plugin and theme reference docs', () => {
     expect(fns.size).toBeGreaterThan(15);
     expect([...fns].sort().filter((f) => !pages.includes(f + '('))).toEqual([]);
   });
+  it('ctx table in extension-api.md lists every ctx member of plugin-runner.cjs', () => {
+    const runner = read(src, 'server', 'services', 'shared', 'plugin-runner.cjs');
+    const start = runner.indexOf('const ctx = Object.freeze({');
+    expect(start).toBeGreaterThan(0);
+    const body = runner.slice(start, runner.indexOf('\n});', start));
+    const members: string[] = [];
+    let group = '';
+    for (const line of body.split('\n')) {
+      const g = /^ {2}(\w+): Object\.freeze\(\{/.exec(line);
+      if (g) group = g[1]!;
+      else if (/^ {2}\w+: /.test(line) || /^ {2}\w+\(/.test(line)) group = '';
+      const top = /^ {2}(createRouter|mountApiRouter)\b/.exec(line);
+      if (top) members.push(top[1]!);
+      const m = /^ {4}(\w+)\s*[:(]/.exec(line);
+      if (m && group) members.push(group + '.' + m[1]);
+    }
+    expect(members.length).toBeGreaterThan(40);
+    const table = section(contract(), '| `ctx` member |', '\n\n');
+    expect(members.filter((m) => !table.includes(m))).toEqual([]);
+  });
 });

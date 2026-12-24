@@ -96,7 +96,8 @@ module.exports = {
 | `ctx` member | Returns | Permission |
 |---|---|---|
 | `hooks.on(name, fn)` | — | `hooks:<name>` |
-| `filters.on(name, fn)` | — | `hooks:<name>` |
+| `filters.on(name, fn)`, `filters.off(name, fn)` | — | `hooks:<name>` |
+| `hooks.off(name, fn)`, `hooks.emit(name, payload)`, `filters.apply(name, value, context)` | — / Promise | your own hooks and filters (§1.5) |
 | `createRouter()` → `get/post/put/patch/delete(path, handler, { auth })` | router | `rest:register` |
 | `mountApiRouter(prefix, router)` | — (prefix is forced to `/<slug>`) | `rest:register` |
 | `posts.list(opts)`, `posts.get(idOrSlug)` | Promise | `posts:read` / `posts:read:all` |
@@ -111,6 +112,10 @@ module.exports = {
 | `shortcodes.add(name, fn)` | — | `shortcodes` (§1.13) |
 | `site.page(path, fn)` | — | `site:pages` (§1.14) |
 | `schedules.every(name, every, fn)` | — | `schedules` (§1.15) |
+| `schedules.on(name, fn)`, `schedules.at(name, when, data)`, `schedules.cancel(id)` | — / Promise `{ id, runAt }` | `schedules`: one-off jobs, retried 5, 10, 20, 40 minutes (5 tries); `when` is at most a year ahead, `data` JSON up to 8 KB |
+| `payments.checkout(input)`, `payments.getOrder(id)` | Promise | `payments:checkout` (§1.18) |
+| `payments.refund(id, amount?)`, `payments.cancelSubscription(id)` | Promise | `payments:refund` (§1.18) |
+| `payments.gateway(info, handlers)` | — | `payments:gateway` (§1.18) |
 | `mail.send({ to, subject, text?, html? })` | Promise | `mail:send` (§1.15) |
 | `files.put(name, base64)`, `files.delete(name)`, `files.list()`, `files.signedUrl(name, { ttlSeconds, filename })` | Promise | `files:private` (§1.19) |
 | `admin.notice(id, { text, tone, capability })`, `admin.clearNotice(id)` | Promise | `admin:notices` (§1.15) |
@@ -119,6 +124,8 @@ module.exports = {
 | `users.setRole(userId, role)` | Promise | `users:roles:own` (§1.12) |
 | `auth.can(user, capability)` | boolean | — |
 | `routes.action(name, fn)` | — | `routes:action` |
+| `members.has(userId, level)`, `members.list(userId)`, `members.restriction(postId)` | Promise | `members:read` (§1.21) |
+| `members.grant(userId, level, options)`, `members.revoke(userId, level)`, `members.restrict(postId, levels)` | Promise | `members:grant` (§1.21) |
 
 `posts.create({ title })` saves a draft post owned by the signed-in visitor whose request you are handling, else the first administrator. A post created from inside your `save_post` or `transition_post_status` handler does not fire those hooks again.
 
