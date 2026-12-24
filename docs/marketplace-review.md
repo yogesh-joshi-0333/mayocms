@@ -19,6 +19,17 @@
 6. **Source, not prebuilt:** ship the theme source (type `astro` or `template`) so buyers can edit and duplicate it.
 7. **Version:** bump `version` in `theme.json` for every release.
 
+## Theme rules for the marketplace (R-04)
+
+| Theme kind | Runs where | Marketplace rule |
+|---|---|---|
+| `template` (simple HTML) | In the sandboxed renderer, no server code | Allowed after the checklist. Safest choice. |
+| `astro` / `astro-ssr` | **In the Mayo process, unsandboxed** | Only reviewed **and signed** by a Mayo reviewer. Never accept an unreviewed or buyer-uploaded one on a shared host. Source must be readable (no minified or prebuilt-only server code). |
+
+- Uploading, activating, rebuilding or duplicating an `astro` / `astro-ssr` theme needs a **Super Admin**, not just `plugins:manage` (MAYO-05). Admin → Roles shows a warning next to `plugins:manage`.
+- A theme author must not rely on a secret, the file system or the network from server code; the checklist above rejects it.
+- A theme that needs its own server code or keys is a plugin, not a theme.
+
 ## Sign and publish
 
 ```bash
