@@ -206,6 +206,39 @@ export async function listInstalledThemes(
   return [...themes, ...listBundledThemes(activeSlug, new Set(themes.map((t) => t.slug)))];
 }
 
+/**
+ * The active theme as the public site needs it on every request: its manifest and folder only. Unlike
+ * `listInstalledThemes` it does not security-scan every theme's files or ask the database whether each
+ * Astro theme needs a build (scan C9: that ran on every page view). A site theme wins over a bundled one.
+ */
+export function findServedTheme(slug: string, baseDir: string = getSiteDir()): InstalledTheme | null {
+  if (slug === 'default') return null;
+  const fromDir = (dir: string, bundled: boolean): InstalledTheme | null => {
+    const manifestPath = join(dir, 'theme.json');
+    if (!existsSync(manifestPath)) return null;
+    try {
+      const parsed = ThemeManifestSchema.safeParse(JSON.parse(readFileSync(manifestPath, 'utf8')));
+      if (!parsed.success || parsed.data.slug !== slug) return null;
+      return { ...parsed.data, isActive: true, directory: dir, ...(bundled ? { bundled: true } : {}) };
+    } catch {
+      return null;
+    }
+  };
+  const root = getThemesRootDir(baseDir);
+  if (existsSync(root)) {
+    // Usually the folder is named after the slug; otherwise look through the other manifests.
+    const direct = fromDir(join(root, slug), false);
+    if (direct) return direct;
+    for (const entry of readdirSync(root, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name === slug) continue;
+      const theme = fromDir(join(root, entry.name), false);
+      if (theme) return theme;
+    }
+  }
+  const bundledRoot = join(PACKAGE_DIR, 'themes');
+  return existsSync(bundledRoot) ? fromDir(join(bundledRoot, slug), true) : null;
+}
+
 /** Files served as JavaScript (express: .js .mjs .ecma), plus .cjs; Windows drops trailing dots and spaces. */
 const SCRIPT_FILE = /\.(?:[cm]?js|ecma)[\s.]*$/i;
 
@@ -719,7 +752,7 @@ export async function handleCustomThemeRequest(
     return;
   }
 
-  const theme = (await listInstalledThemes(db)).find((t) => t.slug === activeSlug);
+  const theme = findServedTheme(activeSlug);
   if (!theme || !theme.directory) {
     next();
     return;
