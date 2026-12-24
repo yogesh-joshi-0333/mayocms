@@ -21,4 +21,9 @@ describe('repository hygiene', () => {
     const lines = readFileSync(join(repo, '.gitignore'), 'utf8').split(/\r?\n/).map((l) => l.trim());
     expect(lines).toContain('*.zip');
   });
+
+  it('has a Code of Conduct and a supported-versions table in SECURITY.md', () => {
+    expect(readFileSync(join(repo, 'CODE_OF_CONDUCT.md'), 'utf8')).toMatch(/Code of Conduct/);
+    expect(readFileSync(join(repo, 'SECURITY.md'), 'utf8')).toMatch(/## Supported Versions/);
+  });
 });
