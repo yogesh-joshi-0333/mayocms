@@ -2475,3 +2475,10 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Fix (`services/jobs/job-queue.ts`): `recoverStaleJobs` (called at the start of `processNextJob`) hands back every job still `running` 15 minutes (`STALE_RUNNING_JOB_MS`) after it was claimed. The cut-off run counts as an attempt: the job becomes `failed` (due now, retried at once) or `dead` when that was its last attempt, with `lastError` "Interrupted: the server stopped while this job was running." A job claimed less than 15 minutes ago is left alone (another server may still be running it; no job type runs that long).
 - Verified: new case in `tests/integration/background-jobs.test.ts` (stale job retried and completed with attempts 2, exhausted one dead with attempts 3, recent one untouched); fails without the fix. `background-jobs`, `plugin-jobs`, `scheduler-job-chain` 13/13; eslint clean; typecheck and the PG/MySQL suites left to CI.
 - Open: C1 (#200) and C2 (#202) wait for green CI after main was merged in. **Next: C4** (updates rolled back on a server bound to one address).
+
+## 2026-12-24: scan C7, SQLite setup after a failed server database
+
+- Problem: `POST /api/v1/setup/install` with PostgreSQL or MySQL set `DATABASE_CLIENT`/`DATABASE_URL` in `process.env` and in `.env` before connecting. When that install failed (server down, wrong password), both stayed set, so the next try with SQLite still opened the failed server (500) and a restart would have used it too.
+- Fix (`server/routes/setup.ts`): `persistDatabaseEnv` now remembers the previous env values and `.env` text and returns an undo; the install `catch` calls it, so a failed server install leaves the site exactly as before.
+- Verified: new `tests/integration/setup-failed-server-db.test.ts` (PostgreSQL on port 1 fails, then SQLite installs, env and `.env` clean, dialect sqlite); fails without the fix. `setup-api`, `setup-token` pass; `branding-and-setup` G15 public-HTML case fails the same on main (no dist build). eslint clean; typecheck left to CI.
+- Open: #205 (C5) and #206 (C6) wait for CI / a main merge. Next: C8 (plugin jobs run twice with two servers).
