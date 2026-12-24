@@ -43,6 +43,9 @@ backup succeeds.
 
 **Snapshot** (`data/updates/<from>-<timestamp>/`): `package.json`, `package-lock.json`, a copy of `node_modules/mayocms`,
 a logical database backup, and `state.json`. The last two snapshots are kept.
+A rollback puts these files back, then runs `npm install --prefer-offline --no-audit --no-fund` so the other packages the
+update changed follow the restored lock file again; if that fails, the state message tells the owner to run `npm install`
+(scan C5).
 
 **Apply.** `npm install mayocms@<version> --save-exact --ignore-scripts=false --no-audit --no-fund` (argument array, no
 shell, fixed cwd = site folder). Afterwards the installed tarball integrity in `package-lock.json` must equal the

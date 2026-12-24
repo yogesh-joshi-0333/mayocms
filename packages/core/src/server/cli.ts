@@ -836,8 +836,11 @@ export async function runCli(
           siteDir: baseDir,
           snapshotId,
           restoreDatabase: t ? async (fileName) => void (await t.logical.restoreSiteBackup(t.db, { fileName, dbPath, backupsDir: t.backupsDir })) : null,
+          runNpm: engine.defaultNpmRunner,
         });
-        return `Rolled back. ${filesOnly ? 'Files only; the database was kept.' : 'The database was restored from before the update.'} Restart Mayo now.`;
+        const after = engine.readUpdateState(baseDir);
+        const note = after.history.at(-1)?.event === 'packages-not-restored' ? ` ${after.message}` : '';
+        return `Rolled back. ${filesOnly ? 'Files only; the database was kept.' : 'The database was restored from before the update.'}${note} Restart Mayo now.`;
       }
       const r = await updater.runUpdate({
         currentVersion: current,
