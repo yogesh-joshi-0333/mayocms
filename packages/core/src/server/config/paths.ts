@@ -56,5 +56,10 @@ export function getUploadsDir(siteDir: string = getSiteDir()): string {
   return isAbsolute(configured) ? configured : resolve(siteDir, configured);
 }
 
+/** The SQLite file: `DATABASE_PATH` if set, else `<site>/data/mayo.db`. Read live. */
+export function getDbPath(siteDir: string = getSiteDir()): string {
+  return process.env.DATABASE_PATH ?? join(siteDir, 'data', 'mayo.db');
+}
+
 /** Snapshot of SITE_DIR at module load time. Prefer getSiteDir() when env vars may be set dynamically. */
 export const SITE_DIR: string = getSiteDir();

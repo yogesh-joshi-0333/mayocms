@@ -2879,3 +2879,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-24 — security bucket: R-04 (roles warning, theme rules)
 - Admin → Roles now shows an amber note under `plugins:manage` (server-level power; Astro themes need a Super Admin). `docs/marketplace-review.md` got a "Theme rules for the marketplace" table (template vs astro, signed only, Super Admin to install).
 - Checked: new `tests/unit/admin-roles-warning.test.tsx` (fails without the change), eslint. Open: R-03, MAYO-01, MAYO-11, axe scan, W13, Podcast theme.
+
+## 2026-12-24 — security bucket: MAYO-11 foundation (respond helpers, getDbPath)
+- New `src/server/http/respond.ts` (`sendOk`, `sendError`: same envelope as the hand-written ones) and `getDbPath()` in `config/paths.ts`. `routes/redirects.ts` migrated as the pattern; output is byte-for-byte the same. The other routes move over gradually, one file per PR.
+- Checked: new `tests/unit/http-respond.test.ts` (fails without the files), `redirects.test.ts` 7/7, tsc of core, eslint. Merged #266 (R-03). Open: #267 (MAYO-01) waiting for CI, R5 axe scan, W13, Podcast theme.
