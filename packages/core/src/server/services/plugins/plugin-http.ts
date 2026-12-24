@@ -105,6 +105,32 @@ export interface SafePluginFetchOptions {
   requestFn?: typeof https.request;
   timeoutMs?: number;
   maxBytes?: number;
+  /** Looks up the plugin's own secret `name` for a `{{secret:name}}` reference; null when unset. */
+  resolveSecret?: (name: string) => Promise<string | null>;
+}
+
+const SECRET_REF = /\{\{secret:([a-z0-9][a-z0-9_-]{0,63})\}\}/g;
+
+/** Replaces `{{secret:name}}` in header values and the body. The plugin never sees the value. */
+export async function resolveSecretRefs(
+  req: { headers: Record<string, string>; body?: string },
+  resolve: ((name: string) => Promise<string | null>) | undefined
+): Promise<void> {
+  const swap = async (text: string, isHeader: boolean): Promise<string> => {
+    const names = [...new Set([...text.matchAll(SECRET_REF)].map((m) => m[1]!))];
+    if (names.length === 0) return text;
+    if (!resolve) throw new Error('Secret references are not available here.');
+    let out = text;
+    for (const name of names) {
+      const value = await resolve(name);
+      if (value === null || value === undefined) throw new Error(`Secret "${name}" is not set for this plugin.`);
+      if (isHeader && /[\r\n\0]/.test(value)) throw new Error(`Secret "${name}" is not valid in a header.`);
+      out = out.split(`{{secret:${name}}}`).join(value);
+    }
+    return out;
+  };
+  for (const k of Object.keys(req.headers)) req.headers[k] = await swap(req.headers[k]!, true);
+  if (req.body !== undefined) req.body = await swap(req.body, false);
 }
 
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -307,6 +333,7 @@ export async function safePluginFetch(
   }
   requirePerm(`http:fetch:${initialUrl.host}`);
   const req = normalizePluginFetchInit(init);
+  await resolveSecretRefs(req, options?.resolveSecret);
 
   const lookupFn = options?.lookup ?? ((host: string) => dnsLookup(host, { all: true }));
   const fetchFn = options?.fetchFn;

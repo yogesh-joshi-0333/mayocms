@@ -782,7 +782,10 @@ export async function activatePluginRuntime(
           }
           if (method === 'http.fetch') {
             const urlStr = String(args.url ?? '');
-            return await safePluginFetch(urlStr, requirePerm, undefined, args.init);
+            // {{secret:name}} resolves to this plugin's own setting `plugin_<slug>_secret_<name>` (never readable by the plugin).
+            const resolveSecret = async (name: string): Promise<string | null> =>
+              (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, `plugin_${slug.replace(/-/g, '_')}_secret_${name.replace(/-/g, '_')}`))))?.value ?? null;
+            return await safePluginFetch(urlStr, requirePerm, { resolveSecret }, args.init);
           }
           if (method === 'hooks.emit' || method === 'filters.apply') {
             // Hooks v2: a plugin fires only hooks it declares in plugin.json "provides", in its own
