@@ -16,8 +16,24 @@ Result: of about 140 routes, only these had no test call:
 
 Not counted as gaps: `DELETE /marketplace/licences/:kind/:slug` (tested through `api('DELETE', '/licences/...')` in `marketplace-licence.test.ts`), `GET /downloads/:token` (`plugin-files.test.ts`), `POST /payments/gateways/:plugin/:id/webhook` (`plugin-gateway-webhook.test.ts`). Routes outside `routes/*.ts` (public pages in `app.ts`, plugin routes behind the dispatcher, `/wp-json`) are covered by their own suites and were not part of this scan.
 
+## 2. Docs vs code, slice 1: plugin permissions, hooks and types (done 2026-12-24, branch `fix/r5-docs-vs-code`)
+
+Method: the exact permissions in `plugin-permissions.ts` and every action/filter the code fires (`fireHook`, `hooks.emit`, `enqueueHook`, `announce`, `filters.apply`, `applyThemeFilter`) compared with `docs/extension-api.md`, the site page `plugins/hooks-and-filters.mdx` and the `mayocms/plugin` types (`src/server/plugin-api.ts`).
+
+| Where | Wrong | Now |
+|---|---|---|
+| `extension-api.md` §1.3 | the permission table missed 12 real permissions (`shortcodes`, `site:pages`, `site:session`, `schedules`, `mail:send`, `admin:notices`, `cli:commands`, `payments:checkout`, `payments:refund`, `payments:gateway`, `files:private`, `content:types`); they were only explained further down | listed with what they grant and a section link |
+| `extension-api.md` §1.18 | payment hooks were not listed (only in `payments.md` and the site) | hook table with payloads |
+| `extension-api.md` | wrong section links: members (§1.19 → §1.21), `site:data` / theme parts / `getPluginData` (1.19 → 1.20) | fixed |
+| site `hooks-and-filters.mdx` | `record_created` / `record_updated` / `record_deleted` and the `email_html` filter missing | added |
+| `mayocms/plugin` types | `content:types` missing from `MayoPermission` (a typed `plugin.json` with it failed); `MayoActionPayloads` had 16 of 42 core actions, so `// @ts-check` plugins got a type error on `comment_post`, `payment_succeeded`, `form_submitted` …; `comment_text` and `wp_nav_menu_items` were not accepted by `ctx.filters.on` | all added (`wp_nav_menu_items` typed as `MayoMenuItem[]`) |
+
+Guard: `tests/unit/reference-docs.test.ts` now also fails when a permission is missing from the §1.3 table, a core hook from `extension-api.md`, or either from the types.
+
+Docs vs code still to do: REST routes and admin settings in `docs/site` (guides, `reference/*`), `ctx` members table vs `plugin-runner.cjs`.
+
 ## Still open in R5
 
 - Admin accessibility (axe on every admin screen, keyboard walk).
 - Empty and error states of every admin list and form.
-- Docs vs code (`docs/extension-api.md`, `docs/site/src/content/docs/`).
+- Docs vs code, slice 2: REST routes and settings in `docs/site`, the `ctx` members table vs `plugin-runner.cjs`.

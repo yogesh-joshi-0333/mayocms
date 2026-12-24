@@ -32,6 +32,7 @@ Core actions fire after the change succeeded, except `before_delete_post`.
 | `transition_post_status` | `{ postId, postTypeSlug, oldStatus, newStatus }`. `oldStatus` is `null` for a new post |
 | `before_delete_post` | `{ postId, postTypeSlug }`. The delete waits for you |
 | `deleted_post` | `{ postId, postTypeSlug }` |
+| `record_created`, `record_updated`, `record_deleted` | `{ model, id, ownerId }`. A record of any [Model Builder](/docs/plugins/content-and-models/) model changed; ids only, read the record yourself if you need it |
 | `created_term`, `delete_term` | `{ termId, taxonomy, slug }`; `created_term` adds `name, parentId` |
 | `comment_post` | `{ commentId, postId, status, authorName, userId, parentId, content }` |
 | `transition_comment_status` | `{ commentId, postId, oldStatus, newStatus }` |
@@ -95,6 +96,7 @@ Only the plugin that created the order receives these (see [Payments](/docs/guid
 | `wp_nav_menu_items` | `[{ label, href, children? }]` | Context `{ location }`. One submenu level, at most 50 links |
 | `comment_text` | Text of an approved comment | Context `{ commentId, postId }`. HTML tags are removed |
 | `pre_comment_approved` | Status of a new comment: `pending`, `approved` or `spam` | Runs before the comment is saved. Context `{ postId, authorName, content, parentId, userId }` (no email or IP). Any other value keeps Mayo's choice. A spam comment sends no mail and the sender sees "awaiting moderation" |
+| `email_html` | HTML part of an outgoing email | Context `{ subject }`, never the recipient. For a site-wide email look (header, footer). Sanitised with the email allowlist; an empty or non-text result keeps the original. Plain-text emails and the plain-text twin are not changed |
 
 To add something to the page head or footer, prefer [page slots](/docs/plugins/pages-and-shortcodes/#page-slots): they also work in HTML template themes.
 
