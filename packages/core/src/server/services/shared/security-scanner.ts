@@ -437,7 +437,7 @@ export async function activatePluginInWorkerSandbox(
             async (value: unknown, context?: unknown) => {
               // Sanitised per plugin, then appended to what earlier plugins rendered.
               const out = await callChild({ type: 'apply_filter', name, value: '', context });
-              return String(value ?? '') + sanitizeSlotHtml(slot, out);
+              return String(value ?? '') + sanitizeSlotHtml(slot, out, context);
             },
             10,
             pluginSlug

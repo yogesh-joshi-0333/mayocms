@@ -41,6 +41,7 @@ import { getSiteDir, getUploadsDir, PACKAGE_DIR } from './config/paths.js';
 import { isSystemInstalled, restoreInstalledMarker } from './services/installer/health-check.js';
 import { ensureSetupToken } from './services/installer/setup-token.js';
 import { publicRouteCache } from './services/cache/route-cache.js';
+import { CONSENT_PATH, consentMiddleware, consentRoute, currentConsent } from './services/plugins/consent.js';
 import { pageViewMiddleware } from './services/plugins/page-view.js';
 import { getDatabase } from './db/client.js';
 import { assistantKeyWithoutSecret } from './services/ai/assistant-config.js';
@@ -294,6 +295,8 @@ export async function createApp(config: AppConfig): Promise<Express> {
   // Installation Guard — Redirect to /setup if not installed
   // ---------------------------------------------------------------------------
   app.use(installGuard());
+  // The visitor's cookie choice is visible to everything that renders this request.
+  app.use(consentMiddleware());
 
   // ---------------------------------------------------------------------------
   // Static Asset Routes
@@ -331,6 +334,8 @@ export async function createApp(config: AppConfig): Promise<Express> {
   // ---------------------------------------------------------------------------
   // API Routes (/api/v1/*) & WordPress-Compatible REST API (/wp-json/wp/v2/*)
   // ---------------------------------------------------------------------------
+  // Cookie consent choice (a plain form; slot handlers read it as `consent`), see services/plugins/consent.ts.
+  app.post(CONSENT_PATH, consentRoute());
   app.use('/api/v1', apiRouter());
   app.use('/wp-json', wpJsonRouter());
   await activateInstalledPlugins((slug, err) =>
@@ -572,7 +577,10 @@ export async function createApp(config: AppConfig): Promise<Express> {
 
         // Only cache URLs whose query uses known params; otherwise `/?x=1`, `/?x=2`, …
         // would each create an entry and evict real pages from the LRU.
-        const cacheKey = buildPublicCacheKey(req.path, req.query as Record<string, unknown>);
+        const baseKey = buildPublicCacheKey(req.path, req.query as Record<string, unknown>);
+        // One copy per cookie choice: a consent banner shows only to visitors who have not chosen yet.
+        const consent = currentConsent();
+        const cacheKey = baseKey !== null && consent ? `${baseKey}#consent=${consent}` : baseKey;
         if (cacheKey === null) {
           next();
           return;
