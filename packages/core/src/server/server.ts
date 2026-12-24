@@ -80,7 +80,7 @@ export async function startServer(): Promise<Server> {
       logger.warn(`Using port ${actualPort} for this run. To keep it, set PORT=${actualPort} in ${join(siteDir, '.env')} (and update SITE_URL).`);
     }
 
-    confirmUpdateHealthy(siteDir, actualPort, logger);
+    confirmUpdateHealthy(siteDir, actualPort, logger, fetch, HOST);
 
     // Graceful shutdown
     const shutdown = (signal: string) => {
