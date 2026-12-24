@@ -371,7 +371,7 @@ const ctx = Object.freeze({
     signedUrl: (name, options) => callHostApi('files.signedUrl', { name, options: options || {} }),
   }),
   http: Object.freeze({
-    fetch: (url) => callHostApi('http.fetch', { url }),
+    fetch: (url, init) => callHostApi('http.fetch', { url, init: init && typeof init === 'object' ? { method: init.method, headers: init.headers, body: init.body } : undefined }),
   }),
 });
 

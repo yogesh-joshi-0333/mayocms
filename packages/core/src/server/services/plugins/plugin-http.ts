@@ -260,16 +260,53 @@ export function pinnedRequest(
   });
 }
 
+const ALLOWED_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
+const FORBIDDEN_HEADERS = new Set(['host', 'content-length', 'connection', 'transfer-encoding', 'upgrade', 'te', 'trailer', 'expect', 'proxy-authorization', 'proxy-connection', 'keep-alive']);
+const MAX_REQUEST_BODY = 1024 * 1024;
+
+export interface PluginFetchInit {
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string;
+}
+
+/** Validates a plugin-supplied fetch init; throws on anything unsafe. */
+export function normalizePluginFetchInit(init: unknown): { method: string; headers: Record<string, string>; body?: string } {
+  const i = (init && typeof init === 'object' ? init : {}) as PluginFetchInit;
+  const method = String(i.method ?? 'GET').toUpperCase();
+  if (!ALLOWED_METHODS.has(method)) throw new Error(`HTTP method "${method}" is not allowed.`);
+  const headers: Record<string, string> = {};
+  if (i.headers !== undefined && i.headers !== null) {
+    if (typeof i.headers !== 'object' || Array.isArray(i.headers)) throw new Error('headers must be an object.');
+    for (const [k, v] of Object.entries(i.headers)) {
+      if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(k)) throw new Error(`Invalid header name "${k}".`);
+      if (FORBIDDEN_HEADERS.has(k.toLowerCase())) throw new Error(`Header "${k}" is not allowed.`);
+      if (typeof v !== 'string' || /[\r\n\0]/.test(v)) throw new Error(`Invalid value for header "${k}".`);
+      headers[k] = v;
+    }
+  }
+  let body: string | undefined;
+  if (i.body !== undefined && i.body !== null) {
+    if (typeof i.body !== 'string') throw new Error('body must be a string.');
+    if (method === 'GET') throw new Error('A GET request cannot have a body.');
+    if (Buffer.byteLength(i.body) > MAX_REQUEST_BODY) throw new Error(`Request body is larger than ${MAX_REQUEST_BODY} bytes.`);
+    body = i.body;
+  }
+  return { method, headers, body };
+}
+
 export async function safePluginFetch(
   urlStr: string,
   requirePerm: (perm: string) => void,
-  options?: SafePluginFetchOptions
+  options?: SafePluginFetchOptions,
+  init?: unknown
 ): Promise<{ status: number; body: string }> {
   const initialUrl = new URL(urlStr);
   if (initialUrl.protocol !== 'https:') {
     throw new Error('Only HTTPS requests are allowed.');
   }
   requirePerm(`http:fetch:${initialUrl.host}`);
+  const req = normalizePluginFetchInit(init);
 
   const lookupFn = options?.lookup ?? ((host: string) => dnsLookup(host, { all: true }));
   const fetchFn = options?.fetchFn;
@@ -289,18 +326,20 @@ export async function safePluginFetch(
     let body: string;
 
     if (fetchFn) {
-      const resp = await fetchFn(currentUrl.toString(), { redirect: 'manual' });
+      const resp = await fetchFn(currentUrl.toString(), { redirect: 'manual', method: req.method, headers: req.headers, body: req.body });
       status = resp.status;
       locationHeader = resp.headers.get('location') ?? undefined;
       body = status >= 300 && status < 400 ? '' : await resp.text();
     } else {
-      const resp = await pinnedRequest(currentUrl, pinned, { requestFn, timeoutMs, maxBytes, deadlineMs: Math.max(1, endsAt - Date.now()) });
+      const resp = await pinnedRequest(currentUrl, pinned, { method: req.method, headers: req.headers, body: req.body, requestFn, timeoutMs, maxBytes, deadlineMs: Math.max(1, endsAt - Date.now()) });
       status = resp.status;
       const rawLoc = resp.headers.location;
       locationHeader = Array.isArray(rawLoc) ? rawLoc[0] : rawLoc;
       body = resp.body;
     }
 
+    // Redirects are followed for GET only: a body or credential headers must never travel to a second URL.
+    if (status >= 300 && status < 400 && req.method !== 'GET') return { status, body };
     if (status >= 300 && status < 400) {
       if (!locationHeader) {
         throw new Error('Redirect response missing Location header.');
