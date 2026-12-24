@@ -9,7 +9,7 @@
 import { updateEnvFile } from '../config/env-file.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
 import { getEnvConfig } from '../config/env.js';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { secretKeyConfigured } from '../services/ai/secret-box.js';
 import { randomUUID } from 'node:crypto';
@@ -94,8 +94,22 @@ function serverDatabaseDisabled(type: ServerDialect): string | null {
   return process.env[flag] === '1' ? null : `${label} support is experimental. Set ${flag}=1 to enable it.`;
 }
 
-function persistDatabaseEnv(baseDir: string, client: ServerDialect, databaseUrl: string): void {
+function persistDatabaseEnv(baseDir: string, client: ServerDialect, databaseUrl: string): () => void {
+  const envPath = join(baseDir, '.env');
+  const previousFile = existsSync(envPath) ? readFileSync(envPath, 'utf8') : null;
+  const previous = { DATABASE_CLIENT: process.env.DATABASE_CLIENT, DATABASE_URL: process.env.DATABASE_URL };
+  process.env.DATABASE_CLIENT = client;
+  process.env.DATABASE_URL = databaseUrl;
   updateEnvFile(baseDir, { DATABASE_CLIENT: client, DATABASE_URL: databaseUrl });
+  // Undo for a failed install, so a later try (for example SQLite) does not still use this server.
+  return () => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    if (previousFile === null) rmSync(envPath, { force: true });
+    else writeFileSync(envPath, previousFile, { encoding: 'utf8', mode: 0o600 });
+  };
 }
 
 function getBaseDir(): string {
@@ -331,6 +345,7 @@ export function setupRouter(): Router {
     const hadExistingDb = existsSync(dbPath);
     const lockPath = getLockFilePath(baseDir);
 
+    let restoreDatabaseEnv: (() => void) | null = null;
     if (serverType) {
       const dbUrl = (input.databaseUrl ?? process.env.DATABASE_URL ?? '').trim();
       try {
@@ -348,9 +363,7 @@ export function setupRouter(): Router {
         release();
         return;
       }
-      process.env.DATABASE_CLIENT = serverType;
-      process.env.DATABASE_URL = dbUrl;
-      persistDatabaseEnv(baseDir, serverType, dbUrl);
+      restoreDatabaseEnv = persistDatabaseEnv(baseDir, serverType, dbUrl);
     }
 
     try {
@@ -418,6 +431,7 @@ export function setupRouter(): Router {
     } catch (error) {
       // Only remove DB files if this request created a brand-new SQLite DB from scratch
       closeDatabase();
+      restoreDatabaseEnv?.();
       if (input.databaseType === 'sqlite' && !hadExistingDb) {
         if (existsSync(dbPath)) rmSync(dbPath, { force: true });
         if (existsSync(`${dbPath}-wal`)) rmSync(`${dbPath}-wal`, { force: true });
