@@ -2872,6 +2872,9 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-24 — security bucket: MAYO-03 (production default)
 - `mayo start` now sets `NODE_ENV=production` when neither the shell nor the site's `.env` sets it (`applyProductionDefault` in `cli.ts`); `mayo dev` still forces development. `.env.example` now says `NODE_ENV=production`. New `tests/unit/cli-production-default.test.ts` fails without the helper.
 - Checked: that test plus env-example and cli-docs tests, eslint. Open: the installers/`create-mayo` `.env` writers and a single `getEnvConfig().NODE_ENV` helper for `logger.ts`/`secure-cookie.ts` (follow-up), MAYO-01, 05, R-03, 11, R5 axe scan.
+## 2026-12-24 — security bucket: R-03 (explicit auth on plugin write routes)
+- A sandboxed plugin whose `post`/`put`/`patch`/`delete` route has no `auth` option now stops at activation (`security-scanner.ts`, `mount_router`); `{ auth: 'public' }` is still allowed. Free plugins Booking and Newsletter now mark their visitor form routes `{ auth: 'public' }`. Docs (`extension-api.md` 1.4, README) updated. #264 had a conflict with main: merged main into it and pushed.
+- Checked: new case in `plugin-route-auth.test.ts` fails without the change; 12 plugin integration files plus booking/free-plugins tests pass. Open: MAYO-01, MAYO-11 foundation, R5 axe scan, W13, Podcast theme.
 
 ## 2026-12-24 — security bucket: R-04 (roles warning, theme rules)
 - Admin → Roles now shows an amber note under `plugins:manage` (server-level power; Astro themes need a Super Admin). `docs/marketplace-review.md` got a "Theme rules for the marketplace" table (template vs astro, signed only, Super Admin to install).
@@ -2881,3 +2884,6 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - New CI job `suite` in `.github/workflows/ci.yml`: the unit and integration suite on Linux in 4 shards (`npm test -- --shard=N/4`) on every pull request that changes code; docs-only changes skip it. Header comment and `AGENTS.md` updated. The job is new, so no required check was renamed.
 - Test: `tests/unit/ci-workflow.test.ts` (new case fails without the job). eslint clean. Not run in CI yet: whether each shard fits in the 8-minute limit; check the first run and raise the shard count if not.
 - Open: MAYO-11, axe scan, W13 follow-ups, Podcast theme; #266 waits for CI.
+## 2026-12-24 — security bucket: MAYO-11 foundation (respond helpers, getDbPath)
+- New `src/server/http/respond.ts` (`sendOk`, `sendError`: same envelope as the hand-written ones) and `getDbPath()` in `config/paths.ts`. `routes/redirects.ts` migrated as the pattern; output is byte-for-byte the same. The other routes move over gradually, one file per PR.
+- Checked: new `tests/unit/http-respond.test.ts` (fails without the files), `redirects.test.ts` 7/7, tsc of core, eslint. Merged #266 (R-03). Open: #267 (MAYO-01) waiting for CI, R5 axe scan, W13, Podcast theme.

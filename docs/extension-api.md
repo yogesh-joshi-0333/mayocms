@@ -131,9 +131,9 @@ module.exports = {
 
 `options.set` stores text (pass strings). `storage.set` stores JSON, and `storage.get` returns that JSON as text: read it with `JSON.parse(await ctx.storage.get(key) ?? 'null')`.
 
-**Route protection.** Every route is public unless it says otherwise. The third argument sets who may call it, and Mayo checks this before any plugin code runs:
+**Route protection.** The third argument sets who may call a route, and Mayo checks this before any plugin code runs. `GET` routes are public when it is left out. **`post`, `put`, `patch` and `delete` routes must name it**: a plugin with a write route and no `auth` option stops at activation, so a forgotten option can never open a route to everyone.
 
-- `{ auth: 'public' }` (default): anyone.
+- `{ auth: 'public' }` (default for `GET`): anyone.
 - `{ auth: 'user' }`: any signed-in user; visitors get 401.
 - `{ auth: '<permission>' }`, such as `'settings:manage'` or `'posts:create'`: users with that permission (super-admins always pass); others get 403. Wildcards and malformed values stop activation.
 

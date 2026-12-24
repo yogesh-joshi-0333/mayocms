@@ -640,6 +640,17 @@ export async function activatePluginInWorkerSandbox(
               }
               return;
             }
+            // R-03: a route that changes data must say who may call it. `{ auth: 'public' }` is fine
+            // (a signup form), but forgetting the option must not silently open the route to everyone.
+            if (method !== 'get' && r.auth === undefined) {
+              if (!settled) {
+                settled = true;
+                clearTimeout(initTimer);
+                if (!child.killed) child.kill('SIGKILL');
+                rejectReady(new Error(`Plugin "${pluginSlug}" route ${r.method.toUpperCase()} ${r.path}: write routes need an explicit auth option ({ auth: 'public' | 'user' | '<permission>' }).`));
+              }
+              return;
+            }
             if (typeof subRouter[method] === 'function') {
               subRouter[method](r.path, async (req: Request, res: Response) => {
                 const user = req.userSession?.user ?? null;
