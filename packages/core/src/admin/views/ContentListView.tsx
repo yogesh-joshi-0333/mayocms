@@ -1,6 +1,6 @@
 import { brandStyle } from '../ui';
 import { useCallback, useEffect, useState } from 'react';
-import { Edit3, Eye, FileText, Loader2, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Edit3, Eye, FileText, Loader2, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
 import type { ContentPostItem, CustomPostType, SiteBrandingSettings } from '../types';
 
 interface ContentListViewProps {
@@ -8,6 +8,44 @@ interface ContentListViewProps {
   settings: SiteBrandingSettings;
   onCreateNew: () => void;
   onEditItem: (postId: string) => void;
+}
+
+const PAGE_SIZE = 50;
+
+/** Query string for one page of the list (the API caps `limit` at 100). */
+export function contentListQuery(status: string, search: string, page: number): string {
+  const params = new URLSearchParams({ status, limit: String(PAGE_SIZE), page: String(Math.max(1, page)) });
+  if (search.trim()) params.set('search', search.trim());
+  return params.toString();
+}
+
+interface ContentListPagerProps {
+  page: number;
+  totalPages: number;
+  total: number;
+  onPage: (page: number) => void;
+}
+
+/** Previous / next buttons under the list; hidden when everything fits on one page. */
+export function ContentListPager({ page, totalPages, total, onPage }: ContentListPagerProps) {
+  if (totalPages <= 1) return null;
+  const buttonClass =
+    'inline-flex items-center gap-1 px-3 py-1.5 rounded border border-slate-800 bg-slate-900 text-slate-200 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed';
+  return (
+    <nav aria-label="Pages" className="flex items-center justify-between gap-3 text-sm text-slate-400">
+      <span>
+        Page {page} of {totalPages} ({total} items)
+      </span>
+      <div className="flex gap-2">
+        <button type="button" className={buttonClass} disabled={page <= 1} onClick={() => onPage(page - 1)}>
+          <ChevronLeft className="w-4 h-4" aria-hidden="true" /> Previous
+        </button>
+        <button type="button" className={buttonClass} disabled={page >= totalPages} onClick={() => onPage(page + 1)}>
+          Next <ChevronRight className="w-4 h-4" aria-hidden="true" />
+        </button>
+      </div>
+    </nav>
+  );
 }
 
 export function ContentListView({
@@ -21,30 +59,36 @@ export function ContentListView({
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [search, setSearch] = useState<string>('');
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({ total: 0, totalPages: 1 });
 
   const loadPosts = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const params = new URLSearchParams({ status: statusFilter, limit: '50' });
-      if (search.trim()) params.set('search', search.trim());
-
-      const res = await fetch(`/api/v1/content/${postType.slug}?${params.toString()}`);
+      const res = await fetch(`/api/v1/content/${postType.slug}?${contentListQuery(statusFilter, search, page)}`);
       const json = (await res.json()) as {
         success: boolean;
-        data?: { items: ContentPostItem[] };
+        data?: { items: ContentPostItem[]; pagination?: { total: number; totalPages: number } };
         error?: { message: string };
       };
       if (!res.ok || !json.success || !json.data) {
         throw new Error(json.error?.message ?? 'Failed to load content.');
       }
+      const totalPages = Math.max(1, json.data.pagination?.totalPages ?? 1);
+      // Trashing the last item of the last page leaves it empty: step back to the new last page.
+      if (page > totalPages) {
+        setPage(totalPages);
+        return;
+      }
       setItems(json.data.items);
+      setPagination({ total: json.data.pagination?.total ?? json.data.items.length, totalPages });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to fetch items.');
     } finally {
       setLoading(false);
     }
-  }, [postType.slug, statusFilter, search]);
+  }, [postType.slug, statusFilter, search, page]);
 
   useEffect(() => {
     void loadPosts();
@@ -120,7 +164,10 @@ export function ContentListView({
             type="text"
             aria-label={`Search ${postType.pluralName.toLowerCase()}`}
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
             placeholder={`Search ${postType.pluralName.toLowerCase()}...`}
             className="w-full pl-10 pr-4 py-2 rounded bg-slate-900 border border-slate-800 text-slate-100 text-sm"
           />
@@ -128,7 +175,10 @@ export function ContentListView({
         <select
           aria-label="Filter by status"
           value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
+          onChange={(e) => {
+            setStatusFilter(e.target.value);
+            setPage(1);
+          }}
           className="px-3.5 py-2 rounded bg-slate-900 border border-slate-800 text-slate-200 text-sm"
         >
           <option value="all">All Statuses</option>
@@ -245,6 +295,8 @@ export function ContentListView({
           </table>
         </div>
       )}
+
+      <ContentListPager page={page} totalPages={pagination.totalPages} total={pagination.total} onPage={setPage} />
     </div>
   );
 }
