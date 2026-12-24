@@ -1,0 +1,37 @@
+---
+// The buying box of a product page: the price (a sale shows the old price struck through, with "Was"
+// for screen readers), "Sold out" for a product tagged `sold-out` (the button is then shown but
+// disabled), and the buy button: the product's own first button block (a payment link, a form page),
+// else "Order" to the `order` page (or `contact`) with the product named in the address.
+import { sanitizeHref, type ThemePost } from 'mayocms/theme';
+import { getOrderPage, orderHref, viewerOf, type ProductInfo } from './lib';
+
+interface Props {
+  post: ThemePost;
+  info: ProductInfo;
+}
+const { post, info } = Astro.props;
+const { product, soldOut } = info;
+const order = product?.buy ? null : await getOrderPage(viewerOf(Astro.request));
+const buy = product?.buy
+  ? { href: sanitizeHref(product.buy.href), label: product.buy.label }
+  : order
+    ? { href: orderHref(order.url, post.slug), label: order.slug === 'order' ? 'Order' : 'Ask about it' }
+    : null;
+---
+
+<section class="product-box" aria-label="Buy">
+  {product && (
+    <p class="product-price product-price-large">
+      <span class="visually-hidden">Price: </span><strong>{product.price}</strong>
+      {product.was && <s><span class="visually-hidden">Was </span>{product.was}</s>}
+      {product.was && <span class="badge badge-sale">Sale</span>}
+    </p>
+  )}
+  {soldOut && <p class="sold-out" role="status">Sold out</p>}
+  {buy && (soldOut ? (
+    <p class="product-actions"><button class="btn btn-solid btn-large" type="button" disabled aria-disabled="true">{buy.label} <span class="visually-hidden">(sold out)</span></button></p>
+  ) : (
+    <p class="product-actions"><a class="btn btn-solid btn-large" href={buy.href}>{buy.label}<span class="visually-hidden">: {post.title}</span></a></p>
+  ))}
+</section>
