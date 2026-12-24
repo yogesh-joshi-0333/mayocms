@@ -33,7 +33,7 @@ my-plugin/
 | `author` | string | | |
 | `entry` | string | | Default `index.ts` (built-in) — third-party must be `.cjs`/`.js` |
 | `permissions` | string[] | | See 1.3. Undeclared capabilities are denied at runtime |
-| `settings` | `PluginSettingField[]` | | Declarative settings form rendered in Admin → Plugins → Settings (requires `admin:page`). Fields: `{ key, label, type: "text" \| "textarea" \| "number" \| "boolean" \| "select", options?, default? }`. Saved in the plugin options store and read via `ctx.options.get(key)`. |
+| `settings` | `PluginSettingField[]` | | Declarative settings form rendered in Admin → Plugins → Settings (requires `admin:page`). Fields: `{ key, label, type: "text" \| "textarea" \| "number" \| "boolean" \| "select", options?, default? }`. Saved in the plugin options store and read via `ctx.options.get(key)` (a key never saved reads as `undefined`, so fall back to the default yourself). Saving clears the public page cache. |
 | `defaultActive`, `apiPrefix`, `adminPath`, `adminLabel` | | | Built-in plugins only |
 
 ### 1.3 Permissions (admin must consent; re-upload ⇒ re-consent)
