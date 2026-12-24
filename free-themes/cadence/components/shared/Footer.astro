@@ -1,0 +1,35 @@
+---
+// Footer: the footer menu (or nothing), Settings → footer text, the site's newsletter form when it has
+// a form with the slug `newsletter`, and the copyright line.
+import { getDefaultSettings, getFormForBlock, getMenu, getSite } from 'mayocms/theme';
+
+const [site, settings, menu, newsletter] = await Promise.all([getSite(), getDefaultSettings(), getMenu('footer'), getFormForBlock('newsletter')]);
+const links = menu.flatMap((i) => (i.children?.length ? [i, ...i.children] : [i])).filter((l) => l.href && l.href !== '#');
+const emailField = newsletter?.fields.find((f) => f.type === 'email');
+const year = new Date().getFullYear();
+---
+
+<footer class="site-footer">
+  <div class="wrap">
+    {newsletter && emailField && (
+      <form class="footer-signup" data-mayo-form={newsletter.slug}>
+        <label for="newsletter-email">{newsletter.name}</label>
+        <div class="visually-hidden-trap" aria-hidden="true">
+          <label for="newsletter-hp">Leave this empty</label>
+          <input id="newsletter-hp" type="text" name="_hp" tabindex="-1" autocomplete="off" />
+        </div>
+        <div class="signup-row">
+          <input id="newsletter-email" type="email" name={emailField.key} required autocomplete="email" placeholder="you@example.com" />
+          <button class="btn btn-solid" type="submit">Subscribe</button>
+        </div>
+        <p class="form-status" role="status" aria-live="polite"></p>
+      </form>
+    )}
+    {links.length > 0 && (
+      <nav aria-label="Footer">
+        <ul class="footer-links" role="list">{links.map((l) => <li><a href={l.href}>{l.label}</a></li>)}</ul>
+      </nav>
+    )}
+    {settings.footerText ? <p class="footer-text">{settings.footerText}</p> : <p class="footer-text">© {year} {site.title || site.brandName}</p>}
+  </div>
+</footer>

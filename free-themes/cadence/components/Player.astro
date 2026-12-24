@@ -1,0 +1,20 @@
+---
+// The episode player: the browser's own <audio controls> (keyboard and screen reader friendly, nothing
+// preloaded until it is played) and a download link. The file must be one of this site's own uploads
+// (see episode.ts); the CSP allows media from the site only.
+import type { Audio } from './episode';
+
+interface Props {
+  audio: Audio;
+  title: string;
+}
+const { audio, title } = Astro.props;
+---
+
+<div class="player">
+  <audio controls preload="none" aria-label={`Play: ${title}`}>
+    <source src={audio.src} type={audio.type} />
+    <a href={audio.src}>Download the episode</a>
+  </audio>
+  <p class="player-links"><a href={audio.src} download>Download</a></p>
+</div>
