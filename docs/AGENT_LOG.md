@@ -2853,3 +2853,6 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-24 — security bucket: R-08 (partial, no CLA)
 - Added `CODE_OF_CONDUCT.md` (linked from CONTRIBUTING), a Supported Versions table in `SECURITY.md`, and a note that the login lockout is temporary (15 minutes) and also hits the real owner (U-05).
 - Checked: `tests/unit/repo-hygiene.test.ts` 3/3 (new case fails without the files), eslint. Open: MAYO-01, 03/07/08, 05, R-03, 11, R5 axe scan.
+## 2026-12-24 — security bucket: MAYO-03 (production default)
+- `mayo start` now sets `NODE_ENV=production` when neither the shell nor the site's `.env` sets it (`applyProductionDefault` in `cli.ts`); `mayo dev` still forces development. `.env.example` now says `NODE_ENV=production`. New `tests/unit/cli-production-default.test.ts` fails without the helper.
+- Checked: that test plus env-example and cli-docs tests, eslint. Open: the installers/`create-mayo` `.env` writers and a single `getEnvConfig().NODE_ENV` helper for `logger.ts`/`secure-cookie.ts` (follow-up), MAYO-01, 05, R-03, 11, R5 axe scan.
