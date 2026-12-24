@@ -2827,6 +2827,10 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Failed delete (term, form, redirect) and restore (content list) did nothing visible; now the page error banner shows the API message. New `failureMessage()` in `admin/ui.ts` (also used for trash/delete in the content list, which could show a JSON parse error on a non-JSON body).
 - Checked: `tests/unit/admin-failure-message.test.ts` (3/3), eslint on changed files, `tsc -p tsconfig.admin.json` clean. Findings in section 3 of the gap review.
 - Open: walk Media, Users, Plugins, Themes, Webhooks, Comments, Menus for the same; then the admin axe scan. PRs #252 and #253 were waiting on CI when this run started.
+## 2026-12-24 — R5 docs vs code slice 2: ctx table
+- `docs/extension-api.md` ctx table was missing `filters.off`, `hooks.emit/off`, `filters.apply`, one-off `schedules.on/at/cancel`, `payments.checkout/getOrder/refund/cancelSubscription/gateway` and `members.*`. Added them.
+- New guard in `tests/unit/reference-docs.test.ts` reads every `ctx` member from `plugin-runner.cjs` and requires it in the table (fails without the doc fix, checked).
+- Open: REST routes and settings in `docs/site` vs code, then empty/error states, then the admin axe scan.
 ## 2026-12-24 — W13 slice 3: free Podcast theme "Cadence"
 - New `free-themes/cadence` (copy of the Vita base on the shared kit; added to `KIT_THEMES` and `COLLECTION`): latest episode with a player in the front-page hero, "Listen on" links from the `subscribe` page, episode list with players, episode page with player, facts and show notes. Audio only from this site's own `/uploads/` (`toAudio`), never autoplay or preload.
 - Checked: `tests/unit/free-themes.test.ts` 222/222 (new `cadence` block + the generic collection checks: manifest, licence, README, no inline script, kit copies in sync), eslint on the test files. The e2e `theme-cadence.e2e.ts` (uploads a real MP3, checks CSP `media-src`, axe) was not run here (Astro build needs more RAM): CI.
