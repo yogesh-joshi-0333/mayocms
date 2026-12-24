@@ -18,6 +18,7 @@ import { deletePostFromFts, searchPublished, syncPostToFts } from '../content/se
 import { pluginEngine } from '../plugins/plugin-engine.js';
 import { countRows, createModel, deleteModel, getModel, ModelInputSchema, type ModelDefinition } from '../schema/model-service.js';
 import { SchemaError } from '../schema/schema-service.js';
+import { createRedirect, deleteRedirect, RedirectError } from '../content/redirect-service.js';
 import { runBrokenInternalLinks, runSeoAudit, runSiteSummary, runUnusedMedia } from './mcp-analysis.js';
 import { runAccessibilityAudit } from './a11y-audit.js';
 import { listAudit } from './ai-gateway.js';
@@ -672,6 +673,56 @@ const listRoutes = defineTool({
   },
 });
 
+const createRoute = defineTool({
+  name: 'create_route',
+  risk: 'medium',
+  reversible: true,
+  idempotent: false,
+  description: 'Create a URL redirect (301/302) from a site path to a target (requires settings:manage). Needs approval.',
+  kind: 'write',
+  permission: 'settings:manage',
+  deny: (ctx) => (userHas(ctx.user, 'settings:manage') ? null : 'Forbidden: settings:manage required.'),
+  input: z.object({
+    fromPath: z.string().trim().min(1).max(300),
+    toUrl: z.string().trim().min(1).max(1000),
+    statusCode: z.coerce.number().refine((n) => n === 301 || n === 302, 'statusCode must be 301 or 302').default(301),
+  }),
+  inputSchema: {
+    type: 'object',
+    required: ['fromPath', 'toUrl'],
+    properties: { fromPath: { type: 'string' }, toUrl: { type: 'string' }, statusCode: { type: 'number', enum: [301, 302], default: 301 } },
+  },
+  output: z.object({ id: z.string(), fromPath: z.string(), toUrl: z.string(), statusCode: z.number() }),
+  async check(ctx) {
+    if (!userHas(ctx.user, 'settings:manage')) throw new ToolError('FORBIDDEN', 'Forbidden: settings:manage required.', 403);
+  },
+  async snapshot(_ctx, _args, output) {
+    return { target: output ? `route:${output.id}` : 'route:new', state: null };
+  },
+  async preview(_ctx, args) {
+    return { fromPath: args.fromPath, toUrl: args.toUrl, statusCode: args.statusCode };
+  },
+  async restore(ctx, _before, output) {
+    try {
+      await deleteRedirect(ctx.db, output.id);
+    } catch (err) {
+      if (!(err instanceof RedirectError)) throw err;
+    }
+    publicRouteCache.invalidateAll();
+  },
+  async run(ctx, args) {
+    await createRoute.check!(ctx, args);
+    try {
+      const row = await createRedirect(ctx.db, { fromPath: args.fromPath, toUrl: args.toUrl, statusCode: args.statusCode as 301 | 302 });
+      publicRouteCache.invalidateAll();
+      return { id: row.id, fromPath: row.fromPath, toUrl: row.toUrl, statusCode: row.statusCode };
+    } catch (err) {
+      if (err instanceof RedirectError) throw new ToolError(err.code, err.message, err.httpStatus);
+      throw err;
+    }
+  },
+});
+
 const getAuditEvents = defineTool({
   name: 'get_audit_events',
   description: 'Read the AI action audit log (requires settings:manage).',
@@ -772,6 +823,7 @@ const BUILTIN_TOOLS = [
   searchContent,
   createTerm,
   listRoutes,
+  createRoute,
   getAuditEvents,
   updateSeoFields,
 ] as unknown as AiTool[];

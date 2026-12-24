@@ -57,4 +57,14 @@ describe('routes, audit and SEO tools', () => {
     expect(t.reversible).toBe(true);
     expect(t.snapshot && t.restore).toBeTruthy();
   });
+
+  it('registers create_route as a medium-risk reversible write that needs approval', async () => {
+    const { getTool } = await import('../../src/server/services/ai/tool-registry.js');
+    const t = getTool('create_route')!;
+    expect(t.kind).toBe('write');
+    expect(t.risk).toBe('medium');
+    expect(t.reversible).toBe(true);
+    expect(t.lowRisk).toBeFalsy();
+    expect(t.snapshot && t.restore).toBeTruthy();
+  });
 });
