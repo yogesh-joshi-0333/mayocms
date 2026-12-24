@@ -39,3 +39,6 @@ installed.lock
 # Playwright output
 test-results/
 playwright-report/
+
+# Build artefacts (test fixtures are generated at test time)
+*.zip
