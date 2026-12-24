@@ -2458,3 +2458,10 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Fix (branch `fix/ci-db-suites`): the model-builder case expects `LONGTEXT`; the B14 case checks title words on every engine and body words on SQLite only.
 - Verified: B14 file passes on SQLite locally (2/2); the PostgreSQL and MySQL runs are proven by CI on the PR.
 - Open: body search on PostgreSQL and MySQL added to `docs/TASKS.md` R7.
+
+## 2026-12-24: scan C5, a rollback puts back every package the update changed
+
+- Problem: the update snapshot holds `package.json`, `package-lock.json` and `node_modules/mayocms` only. `npm install mayocms@x` can also upgrade, add or remove other packages of the site, so after a rollback (failed install, failed health check, or one asked for in the admin or with `mayo update:rollback`) the old Mayo ran on the new versions of its dependencies.
+- Fix (`services/system/updater/updater.ts`): after the snapshot files are back, `restoreOtherPackages` runs `npm install --prefer-offline --no-audit --no-fund`, which makes `node_modules` match the restored lock file (from npm's cache when it can). `RollbackOptions` has a new optional `runNpm`; the supervisor's rollbacks (`launch.ts`) and the CLI pass the real npm runner, and `applyUpdate`'s own fail path uses its runner (skipped when npm never started). If npm fails, the rollback still ends `rolled-back`, with a `packages-not-restored` history event and a message telling the owner to run `npm install` (the CLI prints it). Design doc updated.
+- Verified: the fake npm in `tests/unit/updater/updater.test.ts` now also upgrades a second package; 2 new cases plus a check in "npm fails half way" (all 3 fail without the fix); all updater unit suites 71/71; `tests/integration/update-cli.test.ts` 5/5; tsc for `packages/core` clean; eslint clean.
+- Open: `recoverInterruptedUpdate` (sync, runs before every start) still puts back only Mayo's own files after a power cut; it would need to become async in the supervisor. Next: C6 (C1, C3, C4 are in PRs #200, #203, #204).
