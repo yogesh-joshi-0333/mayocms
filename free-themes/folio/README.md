@@ -61,6 +61,11 @@ pictures only when the visitor allows motion. Tile pictures are decorative copie
 screen readers and the keyboard skip them. The only script (`public/folio/folio.js`) sends forms and
 comments to Mayo's API; everything else works without it.
 
+## Shared files
+
+`components/shared/`, `pages/[...slug].astro` and `public/folio/folio.js` are copies of the free themes kit in
+`free-themes/_shared`: change them there and run `node scripts/free-themes-sync.mjs` (see its README).
+
 ## Licence
 
 MIT, see `LICENSE`. Own design and code, written for Mayo.
