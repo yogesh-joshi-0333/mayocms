@@ -616,6 +616,7 @@ export function wpJsonRouter(): Router {
         const asset = await processAndStoreMedia(db, {
           buffer: buf,
           originalName,
+          declaredMime: req.get('content-type'),
           uploadedBy: req.userSession!.user.id,
           uploadsDir: getUploadsDir(),
         });

@@ -246,7 +246,7 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
           ref={fileInputRef}
           type="file"
           multiple
-          accept="image/jpeg,image/png,image/webp,image/gif,application/pdf"
+          accept="image/jpeg,image/png,image/webp,image/gif,application/pdf,audio/mpeg,audio/mp4,.mp3,.m4a"
           onChange={handleFileChange}
           className="hidden"
         />

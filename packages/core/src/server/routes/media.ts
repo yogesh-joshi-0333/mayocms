@@ -82,7 +82,8 @@ function handleMediaError(err: unknown, res: Response, next: NextFunction): void
 
 export function mediaRouter(): Router {
   const router = Router();
-  const maxBytes = getEnvConfig().MAX_UPLOAD_SIZE_MB * 1024 * 1024;
+  // The biggest of the two caps; the media service then applies the right one for images/PDF or audio.
+  const maxBytes = Math.max(getEnvConfig().MAX_UPLOAD_SIZE_MB, getEnvConfig().MAX_AUDIO_UPLOAD_SIZE_MB) * 1024 * 1024;
   const upload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: maxBytes },
@@ -135,6 +136,7 @@ export function mediaRouter(): Router {
         const asset = await processAndStoreMedia(db, {
           buffer: req.file.buffer,
           originalName: req.file.originalname,
+          declaredMime: req.file.mimetype,
           altText,
           uploadedBy: req.userSession!.user.id,
           uploadsDir: getUploadsDir(),
