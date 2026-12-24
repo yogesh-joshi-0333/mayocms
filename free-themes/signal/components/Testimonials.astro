@@ -1,0 +1,23 @@
+---
+// Client quotes on the front page, from the free FAQ and Testimonials plugin (mayo-faq) when it is
+// active: up to three, as figures with the name and role. Nothing without the plugin or quotes.
+import { getQuotes } from './lib';
+
+const quotes = await getQuotes(3);
+---
+
+{quotes.length > 0 && (
+  <section class="quotes" aria-labelledby="quotes-title">
+    <h2 id="quotes-title" class="section-title">What clients say</h2>
+    <ul class="quote-list" role="list">
+      {quotes.map((q) => (
+        <li>
+          <figure class="quote">
+            <blockquote><p>{q.quote}</p></blockquote>
+            <figcaption><strong>{q.name}</strong>{q.role && <span>{q.role}</span>}</figcaption>
+          </figure>
+        </li>
+      ))}
+    </ul>
+  </section>
+)}

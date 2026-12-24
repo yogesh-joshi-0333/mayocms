@@ -1,0 +1,23 @@
+---
+// "Have a project in mind?" band above the footer on every page, pointing to the published `contact`
+// page (its excerpt is the line under the heading). Hidden on the contact page itself and when the site
+// has no contact page.
+import { getPost } from 'mayocms/theme';
+import { viewerOf } from './lib';
+
+const contact = await getPost('page', 'contact', viewerOf(Astro.request));
+const here = Astro.url.pathname.replace(/\/+$/, '') || '/';
+const show = contact && here !== contact.url;
+---
+
+{show && (
+  <section class="cta-band" aria-labelledby="cta-title">
+    <div class="wrap cta-inner">
+      <div>
+        <h2 id="cta-title">Have a project in mind?</h2>
+        <p>{contact.excerpt || 'Tell us what you are planning. We are happy to talk it through.'}</p>
+      </div>
+      <a class="btn btn-solid btn-large" href={contact.url}>Start a project</a>
+    </div>
+  </section>
+)}

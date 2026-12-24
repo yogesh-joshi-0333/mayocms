@@ -1,0 +1,19 @@
+---
+// "What we do" on the front page: the blocks of the published page with the address name `services`
+// (columns blocks become a row of cards) and a link to that page. Nothing when the page is missing,
+// empty or members-only for this visitor.
+import Blocks from './shared/Blocks.astro';
+import { getPost } from 'mayocms/theme';
+import { viewerOf } from './lib';
+
+const page = await getPost('page', 'services', viewerOf(Astro.request));
+const show = page && !page.locked && page.blocks.length > 0;
+---
+
+{show && (
+  <section class="services" aria-labelledby="services-title">
+    <h2 id="services-title" class="section-title">What we do</h2>
+    <div class="prose services-body"><Blocks blocks={page.blocks} /></div>
+    <p class="section-link"><a href={page.url}>More about our services →</a></p>
+  </section>
+)}
