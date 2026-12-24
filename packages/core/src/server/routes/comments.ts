@@ -4,6 +4,7 @@
  */
 
 import { fireHook } from '../services/plugins/core-hooks.js';
+import { pluginEngine } from '../services/plugins/plugin-engine.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
 import { getEnvConfig } from '../config/env.js';
 import { randomUUID } from 'node:crypto';
@@ -32,6 +33,12 @@ const CreateCommentSchema = z.object({
 const ModerateCommentSchema = z.object({
   status: z.enum(['approved', 'pending', 'spam', 'trash']),
 });
+
+type CommentStatus = 'pending' | 'approved' | 'spam';
+
+function isNewCommentStatus(value: unknown): value is CommentStatus {
+  return value === 'pending' || value === 'approved' || value === 'spam';
+}
 
 function getDbPath(): string {
   const baseDir = getSiteDir();
@@ -155,7 +162,19 @@ export function commentsRouter(): Router {
 
     const requiresModeration = await getBoolSetting('comment_moderation', true);
 
-    const status = requiresModeration && !isPrivileged ? 'pending' : 'approved';
+    const defaultStatus: CommentStatus = requiresModeration && !isPrivileged ? 'pending' : 'approved';
+    // pre_comment_approved: a plugin (spam filter, word list) may decide the status before the comment is saved.
+    // The context has no email and no IP address. Anything but pending/approved/spam keeps Mayo's choice.
+    const filtered = await pluginEngine.filters
+      .apply<unknown>('pre_comment_approved', defaultStatus, {
+        postId: post.id,
+        authorName: parsed.data.authorName,
+        content: parsed.data.content,
+        parentId: parsed.data.parentId ?? null,
+        userId: req.userSession?.user.id ?? null,
+      })
+      .catch(() => defaultStatus);
+    const status: CommentStatus = isNewCommentStatus(filtered) ? filtered : defaultStatus;
     const id = randomUUID();
     const nowIso = new Date().toISOString();
 
@@ -179,8 +198,8 @@ export function commentsRouter(): Router {
     // The commenter's email is personal data: not sent to plugins.
     fireHook('comment_post', { commentId: id, postId: parsed.data.postId, status, authorName: parsed.data.authorName, userId: req.userSession?.user.id ?? null, parentId: parsed.data.parentId ?? null, content: parsed.data.content });
 
-    // Tell the post's author, unless they wrote the comment. Mail never delays or fails the comment.
-    if (req.userSession?.user.id !== post.authorId) {
+    // Tell the post's author, unless they wrote the comment or it was marked as spam. Mail never delays or fails the comment.
+    if (status !== 'spam' && req.userSession?.user.id !== post.authorId) {
       const author = await execGet(db.select({ email: users.email }).from(users).where(eq(users.id, post.authorId)));
       if (author?.email) {
         void sendMail({
@@ -201,11 +220,12 @@ export function commentsRouter(): Router {
 
     res.status(201).json({
       success: true,
+      // A spam verdict is not shown to the sender: it reads like any comment waiting for approval.
       data: {
         id,
-        status,
+        status: status === 'spam' ? 'pending' : status,
         message:
-          status === 'pending'
+          status !== 'approved'
             ? 'Your comment is awaiting moderation.'
             : 'Comment published!',
       },
