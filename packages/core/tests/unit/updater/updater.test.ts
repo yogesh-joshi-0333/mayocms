@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { UpdateError, type ReleaseManifest } from '../../../src/server/services/system/updater/manifest.js';
 import {
@@ -8,6 +9,8 @@ import {
   listSnapshots,
   markHealthy,
   readUpdateState,
+  recoverInterruptedUpdate,
+  requestUpdate,
   rollbackTo,
   type NpmRunner,
 } from '../../../src/server/services/system/updater/updater.js';
@@ -274,5 +277,75 @@ describe('requests (what the admin screen leaves for the supervisor)', () => {
   it('reads the installed version from disk', async () => {
     const { readInstalledVersion } = await import('../../../src/server/services/system/updater/updater.js');
     expect(readInstalledVersion(site)).toBe('0.1.0');
+  });
+});
+
+describe('an update or rollback cut off by a power cut (scan C2)', () => {
+  /** The pid of a process that has already ended, as a lock left by a crashed run would hold. */
+  const deadPid = () => spawnSync(process.execPath, ['-e', '']).pid!;
+  const statePath = () => join(site, 'data', 'updates', 'state.json');
+  const leaveDeadLock = () => writeFileSync(join(site, 'data', 'updates', 'lock'), JSON.stringify({ pid: deadPid(), at: Date.now() }));
+
+  /** Runs an update and freezes the folder as it was in the middle of npm install, as if the power went out then. */
+  async function crashDuringInstall(): Promise<void> {
+    let frozen = '';
+    const npm: NpmRunner = async (args, cwd) => {
+      frozen = readFileSync(statePath(), 'utf8');
+      return fakeNpm()(args, cwd);
+    };
+    await applyUpdate({ siteDir: site, manifest: manifest(), currentVersion: '0.1.0', runNpm: npm, backupDatabase: backup });
+    writeFileSync(statePath(), frozen);
+    writeFileSync(join(site, 'node_modules', 'mayocms', 'dist', 'app.js'), 'HALF INSTALLED');
+    leaveDeadLock();
+  }
+
+  it('a new update can be asked for after an install that never finished, and the old files are back', async () => {
+    await crashDuringInstall();
+    expect(readUpdateState(site).status).toBe('installing');
+    requestUpdate(site, '0.2.0');
+    expect(readUpdateState(site)).toMatchObject({ status: 'update-requested' });
+    expect(readFileSync(join(site, 'node_modules', 'mayocms', 'dist', 'app.js'), 'utf8')).toBe('OLD CODE');
+    expect(readJson('package.json').dependencies.mayocms).toBe('0.1.0');
+    expect(readUpdateState(site).history.some((h) => h.event === 'install-interrupted')).toBe(true);
+  });
+
+  it('finishes a files-only rollback that was cut off, even when the package folder was mid-swap', async () => {
+    await applyUpdate({ siteDir: site, manifest: manifest(), currentVersion: '0.1.0', runNpm: fakeNpm(), backupDatabase: backup });
+    markHealthy(site, '0.2.0');
+    const [snap] = listSnapshots(site);
+    let frozen = '';
+    await rollbackTo({ siteDir: site, snapshotId: snap!.id, restoreDatabase: async () => { frozen = readFileSync(statePath(), 'utf8'); } });
+    writeFileSync(statePath(), JSON.stringify({ ...JSON.parse(frozen), migrations: false }));
+    // the power went out between the two renames: the package folder is gone, the new copy is still aside
+    const pkg = join(site, 'node_modules', 'mayocms');
+    const aside = join(site, 'node_modules', `mayocms.restore-${deadPid()}-${Date.now()}`);
+    renameSync(pkg, aside);
+    leaveDeadLock();
+
+    expect(recoverInterruptedUpdate(site)).toBe(true);
+    expect(readUpdateState(site)).toMatchObject({ status: 'rolled-back', to: '0.1.0' });
+    expect(readFileSync(join(pkg, 'dist', 'app.js'), 'utf8')).toBe('OLD CODE');
+    expect(existsSync(aside)).toBe(false);
+    requestUpdate(site, '0.2.0');
+  });
+
+  it('says so when a rollback that was replacing the database was cut off', async () => {
+    await applyUpdate({ siteDir: site, manifest: manifest(), currentVersion: '0.1.0', runNpm: fakeNpm(), backupDatabase: backup });
+    const [snap] = listSnapshots(site);
+    let frozen = '';
+    await rollbackTo({ siteDir: site, snapshotId: snap!.id, restoreDatabase: async () => { frozen = readFileSync(statePath(), 'utf8'); } });
+    writeFileSync(statePath(), JSON.stringify({ ...JSON.parse(frozen), requested: { kind: 'rollback', snapshotId: snap!.id, restoreDatabase: true } }));
+    leaveDeadLock();
+    expect(recoverInterruptedUpdate(site)).toBe(true);
+    expect(readUpdateState(site)).toMatchObject({ status: 'failed', message: expect.stringMatching(/database/) });
+    requestUpdate(site, '0.2.0');
+  });
+
+  it('leaves a run alone while its process is still alive', async () => {
+    await crashDuringInstall();
+    writeFileSync(join(site, 'data', 'updates', 'lock'), JSON.stringify({ pid: process.pid, at: Date.now() }));
+    expect(recoverInterruptedUpdate(site)).toBe(false);
+    expect(() => requestUpdate(site, '0.2.0')).toThrow(/already/i);
+    expect(readFileSync(join(site, 'node_modules', 'mayocms', 'dist', 'app.js'), 'utf8')).toBe('HALF INSTALLED');
   });
 });
