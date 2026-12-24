@@ -71,7 +71,7 @@ Paths are under `packages/core/src/`.
 
 | ID | What happens | Where | Proof |
 |---|---|---|---|
-| C1 | Daily backups never run if the server restarts every day. | `db/backup-service.ts` | Read |
+| C1 | **Done (PR `fix/backup-after-restart`).** Daily backups never run if the server restarts every day. | `db/backup-service.ts` | Read |
 | C2 | **Done (PR `fix/interrupted-update`).** A power cut during an update blocks every later update. | `updater/updater.ts` | Read |
 | C3 | A job running when the server stops stays "running" for ever, so the webhook or publish is lost. | `jobs/job-queue.ts` | Read |
 | C4 | On a server bound to one address (`HOST=10.0.0.5`), good updates are rolled back. | `updater/health.ts` | Read |
