@@ -53,6 +53,7 @@ Write what you find into `docs/planning/implementation/ecosystem-platform.md` (s
 - `mayo plugin:test` (or a documented Vitest recipe): run a plugin's hooks and routes against a throw-away site, so authors can test without a server.
 - Docs: "Build your first plugin in 30 minutes", "Build a theme", "Package and publish" (ZIP, signing with `marketplace:sign`, the marketplace listing rules), "Review guidelines" (what the scanner and a human check), a plugin and theme **reference list** of every hook, permission, model field type and theme API function (generate it from the code where possible so it cannot drift).
 - A `CONTRIBUTING` section for plugin and theme authors, and issue templates for "plugin request" and "theme request".
+**Status 2026-12-24:** all items done: scaffold -> pack -> install test, `mayocms/testing`, the five docs pages and the reference list (merged), and the CONTRIBUTING section "Plugin and theme authors" with the `plugin_request` / `theme_request` issue templates (PR `docs/plugin-author-contributing`, test `tests/unit/contributing-docs.test.ts`).
 *Done when:* the docs pages and tests are merged and a fresh author can follow them without help.
 
 ### R4. Free plugin and theme collection in this repo (MIT)

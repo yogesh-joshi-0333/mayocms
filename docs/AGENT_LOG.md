@@ -2500,3 +2500,10 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Fix (`server/routes/setup.ts`): `persistDatabaseEnv` now remembers the previous env values and `.env` text and returns an undo; the install `catch` calls it, so a failed server install leaves the site exactly as before.
 - Verified: new `tests/integration/setup-failed-server-db.test.ts` (PostgreSQL on port 1 fails, then SQLite installs, env and `.env` clean, dialect sqlite); fails without the fix. `setup-api`, `setup-token` pass; `branding-and-setup` G15 public-HTML case fails the same on main (no dist build). eslint clean; typecheck left to CI.
 - Open: #205 (C5) and #206 (C6) wait for CI / a main merge. Next: C8 (plugin jobs run twice with two servers).
+
+## 2026-12-24: R3 last item, CONTRIBUTING for plugin and theme authors (branch `docs/plugin-author-contributing`)
+
+- `CONTRIBUTING.md` has a new section "Plugin and theme authors": scaffold, the 30-minute guides and `docs/extension-api.md`, `mayocms/testing`, `plugin:pack` / `theme:pack` / `theme:build`, signing and listing rules, review guidelines, and the rules for the free collection (`free-plugins/`, `free-themes/`, MIT, own names and code, one per PR with README, manifest, licence and tests).
+- New issue templates `.github/ISSUE_TEMPLATE/plugin_request.md` and `theme_request.md` (labels `plugin-request` / `theme-request`; GitHub ignores a label that does not exist yet, the owner can add them).
+- Verified: new `tests/unit/contributing-docs.test.ts` (section present, every link points to a real file, every CLI command named exists in `cli.ts`, both templates have name/about/title/labels); 4 of 5 cases fail without the change. `agent-docs`, `review-docs`, `reference-docs` pass; eslint clean.
+- Open: R3 is done. #209 (C9) and #210 (C10) wait for CI, then R1 is done. **Next: R4 free plugins and themes** (first: newsletter signup), or R5/R7 items.
