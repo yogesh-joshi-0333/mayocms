@@ -734,11 +734,21 @@ export async function activatePluginInWorkerSandbox(
         }
       });
 
+      // One crash per child, however it is reported ('error', 'exit' or both).
+      let crashHandled = false;
+      const restartFailed = () => {
+        if (!isRestart || intentionallyStopped || crashHandled) return;
+        crashHandled = true;
+        handleCrash();
+      };
+
       child.on('error', (err) => {
         if (!settled) {
           settled = true;
           clearTimeout(initTimer);
           rejectReady(err);
+          // A restart that never came up is a crash too: otherwise the plugin stays off but shows as active.
+          restartFailed();
         }
       });
 
@@ -753,38 +763,43 @@ export async function activatePluginInWorkerSandbox(
           settled = true;
           clearTimeout(initTimer);
           rejectReady(new Error(`Plugin '${pluginSlug}' exited prematurely with code ${exitCode}.`));
+          restartFailed();
           return;
         }
 
-        if (intentionallyStopped) return;
-
-        // Crash supervision: track crashes in 60s window, restart with backoff, auto-deactivate after 3 crashes
-        const now = Date.now();
-        options?.onFailure?.(pluginSlug, 'crash');
-        crashTimestamps.push(now);
-        while (crashTimestamps.length > 0 && now - crashTimestamps[0]! > crashWindowMs) {
-          crashTimestamps.shift();
-        }
-
-        if (crashTimestamps.length >= 3) {
-          intentionallyStopped = true;
-          options?.onCrashAutoDeactivate?.(
-            pluginSlug,
-            `Plugin '${pluginSlug}' crashed 3 times within 60 seconds and was automatically deactivated.`
-          );
-          return;
-        }
-
-        const backoff = backoffSchedule[Math.min(crashTimestamps.length - 1, backoffSchedule.length - 1)] ?? 2000;
-        setTimeout(() => {
-          if (!intentionallyStopped) {
-            void spawnSupervisedChild(true).catch(() => {
-              // Next exit/crash handler will escalate if needed
-            });
-          }
-        }, backoff);
+        if (intentionallyStopped || crashHandled) return;
+        crashHandled = true;
+        handleCrash();
       });
     });
+
+  // Crash supervision: track crashes in 60s window, restart with backoff, auto-deactivate after 3 crashes
+  function handleCrash(): void {
+    const now = Date.now();
+    options?.onFailure?.(pluginSlug, 'crash');
+    crashTimestamps.push(now);
+    while (crashTimestamps.length > 0 && now - crashTimestamps[0]! > crashWindowMs) {
+      crashTimestamps.shift();
+    }
+
+    if (crashTimestamps.length >= 3) {
+      intentionallyStopped = true;
+      options?.onCrashAutoDeactivate?.(
+        pluginSlug,
+        `Plugin '${pluginSlug}' crashed 3 times within 60 seconds and was automatically deactivated.`
+      );
+      return;
+    }
+
+    const backoff = backoffSchedule[Math.min(crashTimestamps.length - 1, backoffSchedule.length - 1)] ?? 2000;
+    setTimeout(() => {
+      if (!intentionallyStopped) {
+        void spawnSupervisedChild(true).catch(() => {
+          // The exit/error handler of that child counts the failure and escalates.
+        });
+      }
+    }, backoff);
+  }
 
   await spawnSupervisedChild(false);
 
