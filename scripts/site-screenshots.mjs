@@ -156,7 +156,7 @@ try {
   await browser.close();
 
   // The premium themes ship their own screenshots.
-  for (const theme of ['studio', 'journal', 'launch', 'practice', 'bistro']) {
+  for (const theme of ['studio', 'journal', 'launch', 'practice', 'bistro', 'atelier', 'loom', 'volt', 'botanica', 'carved', 'gilt', 'pantry', 'foundry', 'stride', 'kindling']) {
     // Paid themes live in the private mayo-premium repository; without it their images stay as they are.
     const src = join(process.env.MAYO_PREMIUM_DIR ?? '', theme, 'screenshots', 'home.png');
     if (existsSync(src)) await sharp(src).resize({ width: 960, height: 720, fit: 'cover', position: 'top' }).webp({ quality: 82 }).toFile(join(out, `theme-${theme}.webp`));

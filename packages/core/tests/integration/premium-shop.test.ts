@@ -136,7 +136,12 @@ describe.skipIf(!dir || !existsSync(dir))('Mayo Shop plugin', () => {
       await new Promise((r) => setTimeout(r, 100));
     }
     expect((await records('mayo_shop_purchase'))[0]).toMatchObject({ status: 'paid' });
-    expect(Number((await records('mayo_shop_product')).find((p) => p.handle === 'brass-lamp')!.stock)).toBe(1);
+    // The plugin marks the order paid first and takes the stock right after, so wait for the stock itself.
+    const stock = async () => Number((await records('mayo_shop_product')).find((p) => p.handle === 'brass-lamp')!.stock);
+    await vi.waitFor(async () => expect(await stock()).toBe(1), { timeout: 10_000, interval: 100 });
+    // Repeated webhook events must not take it twice.
+    await deliverPaymentHooks(getDatabase());
+    expect(await stock()).toBe(1);
     expect(await (await buyer.get('/cart')).text()).toContain('Your cart is empty');
   }, 60_000);
 });

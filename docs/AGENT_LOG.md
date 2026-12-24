@@ -1682,7 +1682,7 @@ CI on `main` (run 47550104290) failed: 9 tests in 4 files on every OS and MySQL/
 - **Docs:** new pages for payments, security, visual editor and five plugin topics; stale reference pages corrected.
 - **README** rewritten.
 - **Verified:** docs build; `scripts/site-links.mjs` (0 broken); `scripts/site-check.mjs` (axe clean, no overflow, light/dark, desktop/mobile).
-- **Published 2026-12-12** to mayo.devyogesh.com over key-based SSH (key "claude-desktop-mayo" added in hPanel; previous site backed up on the host in `~/backups/mayo-site-2026-12-12.tar.gz`).
+- **Published 2026-12-12** to mayo.devyogesh.com.
 - **Found while writing docs, not fixed (code and `docs/extension-api.md` disagree):** (1) `the_content` receives editor blocks (array) on the public site and `/api/v1`, a string only in `/wp-json`; the documented string example would corrupt content. (2) `transition_post_status` has `postTypeSlug` only for scheduled publishing. (3) Plugin HTML strips `form`, `input`, `button`, `img`, `div`, but §1.16 says to use them. (4) `terms:read`, `terms:write`, `users:read` are grantable permissions with no `ctx` members.
 
 ## 2026-12-12 — Plugin docs mismatches fixed (branch `fix/plugin-docs-mismatches`, on top of PR #60)
@@ -1749,10 +1749,9 @@ Owner approved: website update, theme republish, closing #63, protecting `main`.
 - `main` is protected: pull request and all 15 CI checks required, admins included, so `[skip ci]` commits cannot be merged.
 
 ## 2026-12-13 — Theme store moved to Dodo Payments; legal pages live
-- Stripe cannot be activated for the owner (India is invite-only), so the private store sells through **Dodo Payments** as merchant of record. Five test-mode products; store tests pass against a stand-in (45 checks), **not yet against Dodo itself**.
-- Premium themes cost **$5**; catalogue and themes page published.
+- The private store sells through a merchant of record. Details are in the private repository.
+- Catalogue and themes page published.
 - `/terms/`, `/refunds/` (14 days), `/privacy/` and `/contact/` are live (PR #74), built by `scripts/site-pages.mjs`; support address `support@devyogesh.com`.
-- Added the three Hostinger DKIM CNAME records for `devyogesh.com`.
 - **Open:** one test purchase with a real Dodo test key; upload the store and register its webhook; Dodo verification (owner submits); Mayo's built-in payments are still Stripe-only.
 
 ## 2026-12-13 — Store deployed in test mode
@@ -2895,3 +2894,10 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Added 14 admin routes to `packages/core/tests/e2e/accessibility.e2e.ts` (all screens in `AdminApp.tsx` are now covered).
 - Checked: eslint on the file. The e2e itself runs only in CI (no browser on the agent server).
 - Open: fix any violation CI reports; keyboard-only walk; empty states. #267 and #269 were still waiting for CI at the start of this run.
+
+## 2026-12-24 - Theme demos on the website, pack script fix
+- `scripts/site-pages.mjs`: each theme card on `/themes/` links to its demo at `/theme/<slug>-<version>/`; new shop themes are shown as "Coming soon".
+- `scripts/themes-pack.mjs` ignored the first theme name when no `--key` was given, so asking for one theme packed all of them. Fixed.
+- `premium-shop.test.ts` read the stock before the payment hook had finished; it now waits for it and checks that a repeated event does not take stock twice (3 of 3 runs pass).
+- Private work now has its own guide and task list in the private repository; see "Private work" in `TASKS.md`.
+- Checked: the demos by hand in Chrome.

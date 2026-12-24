@@ -9,7 +9,7 @@ Last updated: 2026-12-24 (MAYO-09 no ZIP tracked in git; R5 docs vs code slice 1
 1. `git pull`, then read `AGENTS.md` and this file. Skim the last 5 entries at the bottom of `docs/AGENT_LOG.md`.
 2. Check the state of GitHub first: `gh pr list --state open`. An open PR from an earlier session may already be the task you were about to start. Finish or merge it before starting new work.
 3. Take the **first task in "Ready now" that is not claimed** (no open PR or branch for it). Work in the order listed: core before new features (the owner's rule).
-4. **If "Ready now" is empty, stop and say so.** Do not invent work. Do not start anything from "Waiting on the owner" or "Needs the owner's PC".
+4. **If "Ready now" is empty, stop and say so.** Do not invent work. Do not start anything from "Waiting on the owner". Then look at "Private work".
 5. Do the task the way "Rules for every task" says below, then update this file and add a dated entry to the bottom of `docs/AGENT_LOG.md`.
 6. Then take the next Ready task. Keep going until the queue is empty or you are blocked.
 
@@ -120,23 +120,13 @@ Default SEO step 1 and 2 are done (structured data, robots.txt, noindex, image s
 | W4 | The throwaway Vercel project `mayocms` (shows a red check on PRs). | Keep it or delete it. |
 | W5 | npm login and publish of `mayocms` / `create-mayo`. | Only the owner can log in. |
 | W6 | Branch `feat/theme-builder-archives` (December work, never merged). | Merge it or drop it. |
-| W7 | Hosting password change, 2FA on the owner's accounts. | Owner's own accounts. |
-| W8 | Save the full backlog into the private `mayo-company` repo? | Private repo, owner's PC. |
-| W9 | **Licence enforcement after a cancelled plugin subscription.** The store already blocks download and update when a subscription ends; stopping an installed plugin is a product decision (an MIT plugin is easy to bypass). | Decide the policy first. |
 | W10 | Skipped on purpose, owner may overrule (MAYO-11 foundation done 2026-12-24, rest of the routes move over gradually): G7 (keep a plugin active across an update: touches the consent flow), G8 (parallel plugin start), G9/G10 (`apiMeta` / `getDbPath` refactors), site URL as a database setting. | Do not start unless the owner says so. |
 | W11 | Razorpay (F13 replay check, provider). | Skipped by the owner. |
-| W12 | **Free versus Pro split** for the ecosystem. Default if the owner says nothing: basics are free and MIT in this repo (R4); the full suites and the premium themes are paid and private. | Confirm or change the split, and say which plugin to build first on the owner's PC (default: Shop to a full store, then gateways, Members, Courses). |
 | W13 | **Audio for a podcast theme.** Mayo cannot store audio (media takes images and PDF) and the CSP `media-src` falls back to `'self'`, so an episode player cannot play audio from a podcast host either. | Allow audio uploads (`audio/mpeg`, `audio/mp4`, magic-byte checked, no transcoding) or add `media-src 'self' https:` to the CSP (like `img-src`). Either one unblocks a free podcast theme with a built-in player. **Approved by the owner 2026-12-24 (uploads, strict checks, `media-src 'self'`). Slice 1 done** (PR `feat/w13-audio-uploads`): `services/media/audio-validator.ts` (MP3 = optional ID3v2 + a chain of consistent MPEG frames to the end, only APE/ID3v1 trailers; MP4/M4A = well-formed box tree, audio brand, one `moov`, a `soun` track and no `vide` track; HTML/script/PHP/SVG markers and ZIP end records refused; name must end in `.mp3` / `.m4a` / `.mp4` with no risky inner extension; declared type must fit), stored as is under a random `.mp3` / `.m4a` name, `MAX_AUDIO_UPLOAD_SIZE_MB` (default 10), CSP `media-src 'self'`. Tests `tests/unit/audio-validator.test.ts`, `tests/integration/media-audio.test.ts`. **Slice 2a done:** the admin media library tiles say "Audio" and the details panel plays MP3/M4A with an `<audio controls>` player (`tests/unit/admin-media-audio.test.tsx`). **Slice 2b done:** `services/media/av-scan.ts` runs `clamdscan`/`clamscan` (PATH or `AV_SCANNER_PATH`, no shell, 30 s timeout, skipped when absent or failing, `INFECTED_FILE` when flagged); tests `tests/unit/av-scan.test.ts`, `media-audio.test.ts`. **Next slice:** (3) the free Podcast theme. |
 
-## Needs the owner's PC (private folders; not on the server)
+## Private work
 
-These need folders that are not in this public repo: `C:\xampp\htdocs\mayo-premium` (themes, plugins, store), `mayo-company`, `mayo-store-test`, and the devyogesh site. A session on a server or in the cloud cannot do them.
-
-- Sellable themes: the devyogesh site as a theme (owner decides what to keep: shader, deck, lens, his own content), a shop theme (first check how the Shop plugin exposes products to themes), more themes.
-- **The paid ecosystem (private `mayo-premium`):** the full commerce suite (Mayo Shop grown to a WooCommerce-class store: variants, coupons, taxes, shipping, inventory, orders, refunds, reports), gateway plugins (PayPal, Dodo, Razorpay, Stripe extras, UPI), Mayo Members (plans, drip, expiry), Mayo Courses (LMS: lessons, quizzes, progress, certificates), subscriptions, booking, and add-ons that extend them; 20+ premium themes. The public repo only gets the platform they need (R2) and the developer kit (R3).
-- The public demo site, the white-label kit, PayPal and other shop features.
-- Premium themes: render `rawHtml` blocks with `sanitizeHtml(html, { images: true })` (as the default theme now does) so plugin galleries keep their pictures.
-- Store work: Dodo products and webhook, licence emails, the hosting upload (SSH key, upload only, never delete).
+Paid themes and plugins, the store, theme demos and product planning have their own guide and task list in the private repository `mayo-premium` (`AGENTS.md`, `docs/TASKS.md`). An agent with access works from there. Do not copy plans, prices, unfinished-product lists or open security findings into this repository, its pull requests or its issues: anyone can read them.
 
 ## Done recently (so nobody redoes it)
 
