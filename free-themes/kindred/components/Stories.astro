@@ -1,0 +1,24 @@
+---
+// "Stories" on the front page, from the free FAQ and Testimonials plugin (mayo-faq) when it is active: up to
+// three quotes from the people the work reaches, volunteers and donors, with the name and role. Nothing
+// without the plugin or quotes.
+import { getStories } from './lib';
+
+const stories = await getStories(3);
+---
+
+{stories.length > 0 && (
+  <section class="quotes" aria-labelledby="stories-title">
+    <h2 id="stories-title" class="section-head">Stories</h2>
+    <ul class="quote-list" role="list">
+      {stories.map((q) => (
+        <li>
+          <figure class="quote">
+            <blockquote><p>{q.quote}</p></blockquote>
+            <figcaption><strong>{q.name}</strong>{q.role && <span>{q.role}</span>}</figcaption>
+          </figure>
+        </li>
+      ))}
+    </ul>
+  </section>
+)}

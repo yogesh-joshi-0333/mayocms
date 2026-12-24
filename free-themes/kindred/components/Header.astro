@@ -1,0 +1,57 @@
+---
+// Header: logo or name on the left, the header menu (items with children open as a disclosure, no
+// JavaScript needed), a search link and a "Donate" button (the donate page, else contact). Without a header
+// menu it shows "Our work", "Impact", "Get involved" and "News" (the front-page posts) links when those exist.
+import { getMenu, getPost, getPosts, getSite } from 'mayocms/theme';
+import { getDonate, getInvolved, getProgramsPage, viewerOf } from './lib';
+
+const viewer = viewerOf(Astro.request);
+const [site, menu, donate, programs, impact, involved, posts] = await Promise.all([
+  getSite(),
+  getMenu('header'),
+  getDonate(viewer),
+  getProgramsPage(viewer),
+  getPost('page', 'impact', viewer),
+  getInvolved(viewer),
+  getPosts({ type: 'post', limit: 1, viewer }),
+]);
+const fallback: typeof menu = [];
+if (programs) fallback.push({ label: 'Our work', href: programs.page.url, children: [] });
+if (impact) fallback.push({ label: 'Impact', href: impact.url, children: [] });
+if (involved) fallback.push({ label: involved.label, href: involved.url, children: [] });
+if (posts.length > 0) fallback.push({ label: 'News', href: '/#news', children: [] });
+const nav = menu.length > 0 ? menu : fallback;
+const name = site.title || site.brandName;
+const here = Astro.url.pathname.replace(/\/+$/, '') || '/';
+const current = (href: string) => ((href.replace(/\/+$/, '') || '/') === here ? 'page' : undefined);
+---
+
+
+<header class="site-header">
+  <div class="wrap bar">
+    <a class="brand" href="/" aria-current={here === '/' ? 'page' : undefined}>
+      {site.logoUrl ? <img class="brand-logo" src={site.logoUrl} alt={name} height="40" /> : <span class="brand-name">{name}</span>}
+    </a>
+    <nav class="site-nav" aria-label="Main">
+      <ul role="list">
+        {nav.map((item) =>
+          item.children && item.children.length > 0 ? (
+            <li class="has-sub">
+              <details>
+                <summary>{item.label}</summary>
+                <ul role="list">
+                  {item.href && item.href !== '#' && <li><a href={item.href} aria-current={current(item.href)}>{item.label}</a></li>}
+                  {item.children.map((child) => <li><a href={child.href} aria-current={current(child.href)}>{child.label}</a></li>)}
+                </ul>
+              </details>
+            </li>
+          ) : (
+            <li><a href={item.href} aria-current={current(item.href)}>{item.label}</a></li>
+          ),
+        )}
+        <li><a href="/search" aria-current={current('/search')}>Search</a></li>
+        {donate && <li><a class="btn btn-solid nav-cta" href={donate.url} aria-current={current(donate.url)}>Donate</a></li>}
+      </ul>
+    </nav>
+  </div>
+</header>

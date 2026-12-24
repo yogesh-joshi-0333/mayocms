@@ -1,6 +1,6 @@
 # Free themes shared kit (`free-themes/_shared`)
 
-The parts every theme of the free collection (Margin, Press, Folio, Signal, Ember, Keystone, Quire, Beacon, Counter, Syllabus, Commons) has in common, written once:
+The parts every theme of the free collection (Margin, Press, Folio, Signal, Ember, Keystone, Quire, Beacon, Counter, Syllabus, Commons, Kindred) has in common, written once:
 
 | File here | Copied to (in each theme) | What it is |
 |---|---|---|

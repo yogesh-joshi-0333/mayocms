@@ -1,0 +1,44 @@
+---
+// The donate page (`donate` or `give`): the title and excerpt, the gift amounts as cards (components/cause.ts:
+// list items that start with an amount) with "Give <amount>" buttons to the page's first button, then the page
+// itself without those amount lists, and common questions. Without amounts (or with a visual-editor layout, or when
+// the page is members-only for this visitor) it is shown like any other page.
+import Article from './Article.astro';
+import Amounts from './Amounts.astro';
+import Base from '../layouts/Base.astro';
+import Blocks from './shared/Blocks.astro';
+import Questions from './Questions.astro';
+import { fromRoute, getDonate, viewerOf, withoutAmounts, type RoutePost } from './lib';
+import { getDesignLayout, getSlot } from 'mayocms/theme';
+
+interface Props {
+  post: RoutePost;
+}
+const route = Astro.props.post;
+const post = fromRoute(route);
+const designed = await getDesignLayout(route);
+const donate = designed || post.locked ? null : await getDonate(viewerOf(Astro.request));
+const amounts = donate && donate.page.id === post.id ? donate.amounts : [];
+const after = amounts.length > 0 ? await getSlot('post:after-content', { path: Astro.url.pathname, post }) : '';
+---
+
+{amounts.length > 0 && donate ? (
+  <Base title={post.seoTitle || post.title} description={post.seoDescription || post.excerpt || undefined}>
+    <article class="donate-page" aria-labelledby="post-title">
+      <header class="wrap article-head centered">
+        <h1 id="post-title">{post.title}</h1>
+        {post.excerpt && <p class="lede">{post.excerpt}</p>}
+      </header>
+      <div class="wrap">
+        <Amounts amounts={amounts} give={donate.give} level={2} />
+      </div>
+      <div class="wrap narrow">
+        <div class="prose"><Blocks blocks={withoutAmounts(post.blocks) as typeof post.blocks} /></div>
+        {after && <div class="slot-after-content" set:html={after} />}
+        <Questions />
+      </div>
+    </article>
+  </Base>
+) : (
+  <Article post={route} />
+)}

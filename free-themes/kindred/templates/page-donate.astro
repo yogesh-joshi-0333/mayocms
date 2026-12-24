@@ -1,0 +1,8 @@
+---
+// The donate page (address name `donate`): gift amounts as cards when the page lists any (components/DonatePage.astro),
+// otherwise the normal page view. `page-give.astro` uses the same file for the other address name.
+import DonatePage from '../components/DonatePage.astro';
+import type { RoutePost } from '../components/lib';
+---
+
+<DonatePage post={Astro.props.post as RoutePost} />
