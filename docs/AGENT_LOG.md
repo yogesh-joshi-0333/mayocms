@@ -2840,3 +2840,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Comments view: a failed load, moderate or delete now shows a red alert with the API message (before: blank list / nothing). Menus view: failed load and failed create show the existing notice.
 - Checked: Users, Themes, Plugins, Webhooks already report failures. Test `tests/unit/admin-silent-failures-2.test.ts` (fails without the fix). eslint clean.
 - Stacked on PR #254 (slice 1). Open: Media library walk, admin axe scan, then the security bucket (MAYO-01...).
+
+## 2026-12-24 — R5 empty/error states, slice 3: Media library
+- Walked Media, Users, Plugins, Themes, Webhooks for silent failures. Only the media library had them: alt-text save, focal-point save and delete ignored a failed response. Now `patchMediaAsset` / `deleteMediaAsset` (exported from `MediaLibraryModal.tsx`) return a message that the existing error banner shows.
+- Checked: `tests/unit/admin-media-failures.test.ts` (4) plus the two other admin-media tests pass; `tsc -p tsconfig.admin.json` clean; eslint on changed files.
+- Stacked on #255 (and #254). Open: admin axe scan on every screen, then the security bucket items from STATUS.md.
