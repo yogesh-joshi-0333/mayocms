@@ -1,0 +1,57 @@
+{
+  "slug": "mayo-booking",
+  "name": "Booking",
+  "version": "1.0.0",
+  "description": "Appointment requests on your site: visitors pick a service and a day, then one of the free times. You confirm or decline in the admin and Mayo emails them. No scripts, no third-party service.",
+  "author": "Mayo",
+  "entry": "index.cjs",
+  "permissions": ["rest:register", "models:own", "site:pages", "mail:send", "options:own", "admin:page"],
+  "settings": [
+    { "key": "site_address", "label": "Site address used in the emails (e.g. https://example.com). Booking stays closed until it is set.", "type": "text" },
+    { "key": "notify_email", "label": "Send new requests and cancellations to this email address (optional)", "type": "text" },
+    { "key": "title", "label": "Page title", "type": "text", "default": "Book an appointment" },
+    { "key": "intro", "label": "Text above the booking form", "type": "text", "default": "Pick a service and a day, then choose a free time. We confirm every request by email." },
+    { "key": "services", "label": "Services, separated by commas", "type": "text", "default": "Appointment" },
+    { "key": "days", "label": "Open days, separated by commas (Mon, Tue, Wed, Thu, Fri, Sat, Sun)", "type": "text", "default": "Mon, Tue, Wed, Thu, Fri" },
+    { "key": "open_from", "label": "First appointment starts at (HH:MM, 24 hours)", "type": "text", "default": "09:00" },
+    { "key": "open_until", "label": "Last appointment ends by (HH:MM, 24 hours)", "type": "text", "default": "17:00" },
+    { "key": "slot_minutes", "label": "Length of one appointment in minutes (10 to 480)", "type": "number", "default": 30 },
+    { "key": "days_ahead", "label": "How many days ahead visitors can book (1 to 90)", "type": "number", "default": 14 }
+  ],
+  "models": [
+    {
+      "slug": "booking",
+      "label": "Bookings",
+      "fields": [
+        { "name": "name", "label": "Name", "type": "text", "required": true },
+        { "name": "email", "label": "Email", "type": "email", "required": true },
+        { "name": "service", "label": "Service", "type": "text", "required": true },
+        { "name": "date", "label": "Day (YYYY-MM-DD)", "type": "text", "required": true },
+        { "name": "time", "label": "Time (HH:MM)", "type": "text", "required": true },
+        { "name": "message", "label": "Message", "type": "textarea" },
+        { "name": "status", "label": "Status", "type": "select", "options": ["requested", "confirmed", "declined", "cancelled"], "required": true },
+        { "name": "slot", "label": "Slot key (one booking per time)", "type": "text", "required": true, "unique": true },
+        { "name": "token_hash", "label": "Cancel link key (hashed)", "type": "text" }
+      ]
+    }
+  ],
+  "admin": {
+    "menu": [{ "id": "bookings", "label": "Bookings", "icon": "calendar", "position": 40, "page": "bookings" }],
+    "pages": {
+      "bookings": {
+        "title": "Bookings",
+        "components": [
+          { "type": "markdown", "text": "Visitors book at **/book**. Set the **Site address**, services and opening hours in Plugins → Booking → Settings first. **Confirm** or **Decline** a request and the visitor gets an email; a declined or cancelled time is free again." },
+          { "type": "stats", "source": "rest:/stats" },
+          { "type": "table", "source": "rest:/bookings", "search": true, "pageSize": 50, "emptyText": "No bookings yet.",
+            "columns": ["date", "time", "service", "name", "email", "status", "message"],
+            "rowActions": [
+              { "label": "Confirm", "method": "post", "path": "rest:/bookings/:id/confirm" },
+              { "label": "Decline", "method": "post", "path": "rest:/bookings/:id/decline", "confirm": "Decline this request? The visitor gets an email and the time is free again.", "tone": "danger" },
+              { "label": "Delete", "method": "delete", "path": "rest:/bookings/:id", "confirm": "Delete this booking?", "tone": "danger" }
+            ] }
+        ]
+      }
+    }
+  }
+}
