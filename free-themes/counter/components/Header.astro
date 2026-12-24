@@ -1,0 +1,46 @@
+---
+// Header: logo or name on the left, the header menu (items with children open as a disclosure, no
+// JavaScript needed) and a search link. Without a header menu it shows "Shop" (the shop category),
+// "Our story" (the `about` page) and "Journal" (the front-page posts) when those exist.
+import { getMenu, getPosts, getSite } from 'mayocms/theme';
+import { getAboutPage, getShopCategory, viewerOf } from './lib';
+
+const viewer = viewerOf(Astro.request);
+const [site, menu, shop, about, posts] = await Promise.all([getSite(), getMenu('header'), getShopCategory(), getAboutPage(viewer), getPosts({ type: 'post', limit: 1, viewer })]);
+const fallback: typeof menu = [];
+if (shop) fallback.push({ label: 'Shop', href: `/category/${shop.slug}`, children: [] });
+if (about) fallback.push({ label: 'Our story', href: about.url, children: [] });
+if (posts.length > 0) fallback.push({ label: 'Journal', href: '/#journal', children: [] });
+const nav = menu.length > 0 ? menu : fallback;
+const name = site.title || site.brandName;
+const here = Astro.url.pathname.replace(/\/+$/, '') || '/';
+const current = (href: string) => ((href.replace(/\/+$/, '') || '/') === here ? 'page' : undefined);
+---
+
+<header class="site-header">
+  <div class="wrap bar">
+    <a class="brand" href="/" aria-current={here === '/' ? 'page' : undefined}>
+      {site.logoUrl ? <img class="brand-logo" src={site.logoUrl} alt={name} height="40" /> : <span class="brand-name">{name}</span>}
+    </a>
+    <nav class="site-nav" aria-label="Main">
+      <ul role="list">
+        {nav.map((item) =>
+          item.children && item.children.length > 0 ? (
+            <li class="has-sub">
+              <details>
+                <summary>{item.label}</summary>
+                <ul role="list">
+                  {item.href && item.href !== '#' && <li><a href={item.href} aria-current={current(item.href)}>{item.label}</a></li>}
+                  {item.children.map((child) => <li><a href={child.href} aria-current={current(child.href)}>{child.label}</a></li>)}
+                </ul>
+              </details>
+            </li>
+          ) : (
+            <li><a href={item.href} aria-current={current(item.href)}>{item.label}</a></li>
+          ),
+        )}
+        <li><a href="/search" aria-current={current('/search')}>Search</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>

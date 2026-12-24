@@ -1,0 +1,24 @@
+---
+// What customers say on the front page, from the free FAQ and Testimonials plugin (mayo-faq) when it is
+// active: up to three, as figures with the name and role (for example the job and company). Nothing without the
+// plugin or reviews.
+import { getReviews } from './lib';
+
+const reviews = await getReviews(3);
+---
+
+{reviews.length > 0 && (
+  <section class="quotes" aria-labelledby="reviews-title">
+    <h2 id="reviews-title" class="section-head">What customers say</h2>
+    <ul class="quote-list" role="list">
+      {reviews.map((q) => (
+        <li>
+          <figure class="quote">
+            <blockquote><p>{q.quote}</p></blockquote>
+            <figcaption><strong>{q.name}</strong>{q.role && <span>{q.role}</span>}</figcaption>
+          </figure>
+        </li>
+      ))}
+    </ul>
+  </section>
+)}

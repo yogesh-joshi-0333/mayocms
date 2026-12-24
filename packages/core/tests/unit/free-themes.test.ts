@@ -10,6 +10,7 @@ import { firstDishes, parseDish, toMenu } from '../../../../free-themes/ember/co
 import { MAX_PAGES, pathOf, placeOf, readingOrder, toSections } from '../../../../free-themes/quire/components/docs.js';
 import { phoneOf, toAreas, toPhone, toServices } from '../../../../free-themes/keystone/components/service.js';
 import { parsePrice, toFeatures, toPlans } from '../../../../free-themes/beacon/components/landing.js';
+import { isProduct, orderHref, parsePrice as parseShopPrice, toProduct, toPromises, withoutProductParts } from '../../../../free-themes/counter/components/shop.js';
 
 // The free MIT theme collection in free-themes/: every theme must install from a source ZIP and build
 // on activation (rendering is checked in tests/e2e/theme-<slug>.e2e.ts). These checks need no build:
@@ -18,7 +19,7 @@ import { parsePrice, toFeatures, toPlans } from '../../../../free-themes/beacon/
 // clean security scan.
 const freeThemes = resolve(import.meta.dirname, '../../../../free-themes');
 // Themes written for the collection (MAC is an older port with its own licence file and a Tailwind build).
-const COLLECTION = ['margin', 'press', 'folio', 'signal', 'ember', 'keystone', 'quire', 'beacon'];
+const COLLECTION = ['margin', 'press', 'folio', 'signal', 'ember', 'keystone', 'quire', 'beacon', 'counter'];
 // Files every collection theme shares: edited once in free-themes/_shared and copied into each theme by
 // scripts/free-themes-sync.mjs (an uploaded theme must stay self-contained, so the copies are committed).
 const SHARED = join(freeThemes, '_shared');
@@ -521,6 +522,72 @@ describe('free themes collection', () => {
       for (const part of ['toPlans(post.blocks)', 'getDesignLayout', 'post.locked', '<Article post={route} />']) expect(pricing).toContain(part);
       expect(read('components', 'Plans.astro')).toContain('with {plan.name}');
       expect(read('layouts', 'Base.astro')).toMatch(/<\/main>\s*<StartBand \/>\s*<Footer \/>/);
+    });
+  });
+
+  describe('counter (shop)', () => {
+    const dir = join(freeThemes, 'counter');
+    const read = (...p: string[]) => readFileSync(join(dir, ...p), 'utf8');
+    const t = (text: string) => ({ type: 'text', text });
+    const p = (...lines: string[]) => ({ type: 'paragraph', content: lines.flatMap((l, i) => (i > 0 ? [{ type: 'hardBreak' }, t(l)] : [t(l)])) });
+    const ul = (...items: string[]) => ({ type: 'bulletList', content: items.map((i) => ({ type: 'listItem', content: [p(i)] })) });
+    const button = (url: string, label?: string) => ({ type: 'button', attrs: { url, label } });
+
+    it('reads a price line with an optional sale price, and nothing else', () => {
+      expect(parseShopPrice('$24')).toEqual({ price: '$24', was: null });
+      expect(parseShopPrice('$18 (was $24)')).toEqual({ price: '$18', was: '$24' });
+      expect(parseShopPrice('18 € was 24 €')).toEqual({ price: '18 €', was: '24 €' });
+      expect(parseShopPrice('from £9')).toEqual({ price: 'From £9', was: null });
+      expect(parseShopPrice('FREE')).toEqual({ price: 'Free', was: null });
+      expect(parseShopPrice(' ₹1,499 ')).toEqual({ price: '₹1,499', was: null });
+      for (const no of ['Handmade in 2024', '$24 for two, $40 for four', 'Ask for a price', '']) expect(parseShopPrice(no), no).toBeNull();
+    });
+
+    it('reads a post as a product: first price line and first real button', () => {
+      expect(toProduct([p('Soft wool, made by hand.'), p('Colour: blue', '$18 (was $24)'), p('$99'), button('#'), button('/pay/scarf', 'Buy the scarf'), button('/other')])).toEqual({
+        price: '$18',
+        was: '$24',
+        buy: { href: '/pay/scarf', label: 'Buy the scarf' },
+      });
+      expect(toProduct([p('£12'), button('/pay')])!.buy).toEqual({ href: '/pay', label: 'Buy now' });
+      expect(toProduct([p('£12')])!.buy).toBeNull();
+      expect(toProduct([p('No price here'), button('/pay')])).toBeNull();
+      expect(toProduct('junk')).toBeNull();
+    });
+
+    it('hides the price line and buy button the product box shows, keeps the rest', () => {
+      const blocks = [p('Intro'), p('$24'), p('$30'), button('/pay', 'Buy'), button('/more', 'More')];
+      const product = toProduct(blocks);
+      expect(withoutProductParts(blocks, product)).toEqual([p('Intro'), p('$30'), button('/more', 'More')]);
+      expect(withoutProductParts(blocks, null)).toBe(blocks);
+    });
+
+    it('knows products by category and builds the order address', () => {
+      expect(isProduct(['news', 'shop'])).toBe(true);
+      expect(isProduct(['products'])).toBe(true);
+      expect(isProduct(['news'])).toBe(false);
+      expect(orderHref('/order', 'blue scarf&co')).toBe('/order?product=blue%20scarf%26co');
+    });
+
+    it('reads the promises page list as short lines', () => {
+      expect(toPromises([p('Intro'), ul('Free delivery — On orders over $50', 'Returns: 30 days', 'Made by hand', 'Four', 'Five')])).toEqual([
+        { title: 'Free delivery', text: 'On orders over $50' },
+        { title: 'Returns', text: '30 days' },
+        { title: 'Made by hand', text: null },
+        { title: 'Four', text: null },
+      ]);
+      expect(toPromises(null)).toEqual([]);
+    });
+
+    it('wires the shop parts: product box, buy fallback, sold out, front page sections', () => {
+      const lib = read('components', 'lib.ts');
+      for (const part of ["getPost('page', 'order'", "getPost('page', 'contact'", "getPost('page', 'promises'", "getPost('page', 'about'", "getPluginData('mayo-faq', 'testimonials'", 'SHOP_CATEGORIES']) expect(lib).toContain(part);
+      const index = read('templates', 'index.astro');
+      for (const part of ['Shop now', '<Promises', '<Reviews />', 'id="new-in"', 'id="journal"']) expect(index).toContain(part);
+      const box = read('components', 'ProductBox.astro');
+      for (const part of ['sanitizeHref', 'orderHref', 'Sold out', 'aria-disabled', '<s', 'Was']) expect(box).toContain(part);
+      expect(read('components', 'Article.astro')).toContain('withoutProductParts');
+      expect(read('components', 'Tile.astro')).toContain('product-price');
     });
   });
 });

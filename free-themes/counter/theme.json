@@ -1,0 +1,11 @@
+{
+  "slug": "counter",
+  "name": "Counter",
+  "version": "1.0.0",
+  "description": "Free shop starter theme for a small store: products written as normal posts with a price line and a buy button (a payment link or an order page), sale and sold-out labels, \"New in\" on the front page, promises, customer quotes, a journal, search and automatic dark mode. No external fonts, no tracking.",
+  "author": "Mayo",
+  "type": "astro",
+  "mayo": ">=0.1.0",
+  "license": "MIT",
+  "tags": ["shop", "store", "ecommerce", "products", "small-business", "dark-mode", "accessible", "free"]
+}

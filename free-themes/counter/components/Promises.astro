@@ -1,0 +1,25 @@
+---
+// "Why shop with us" on the front page: the `promises` page list ("Free delivery — On orders over $50")
+// as a row of short promises, up to four. Nothing without the page or a list on it.
+import type { ThemePost } from 'mayocms/theme';
+import type { Promise_ } from './lib';
+
+interface Props {
+  data: { page: ThemePost; promises: Promise_[] } | null;
+}
+const { data } = Astro.props;
+---
+
+{data && data.promises.length > 0 && (
+  <section class="promises" aria-labelledby="promises-title">
+    <h2 id="promises-title" class="visually-hidden">{data.page.title || 'Why shop with us'}</h2>
+    <ul class="promise-list" role="list">
+      {data.promises.map((item) => (
+        <li>
+          <strong>{item.title}</strong>
+          {item.text && <span>{item.text}</span>}
+        </li>
+      ))}
+    </ul>
+  </section>
+)}

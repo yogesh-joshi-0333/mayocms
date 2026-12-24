@@ -1,0 +1,77 @@
+---
+// Front page. Page 1: the introduction (site title, the tagline as the big headline, the `home` page
+// excerpt as the line under it, "Shop now" to the shop category and "Our story" to the `about` page),
+// the rest of a published `home` page, "Why shop with us" (the `promises` page list), "New in" (the
+// newest eight products), "What customers say" (FAQ and Testimonials plugin), then the newest journal
+// posts (posts that are not products). Page 2 and on: the journal posts only. Settings → Reading "posts
+// per page" sets how many posts a page reads.
+import Base from '../layouts/Base.astro';
+import Blocks from '../components/shared/Blocks.astro';
+import Pager from '../components/shared/Pager.astro';
+import Promises from '../components/Promises.astro';
+import Reviews from '../components/Reviews.astro';
+import Tile from '../components/Tile.astro';
+import { fromRoute, getAboutPage, getProducts, getPromisesPage, getShopCategory, isProduct, viewerOf, type RoutePost } from '../components/lib';
+import { getPost, getSite, getTerms } from 'mayocms/theme';
+
+const { posts = [], page = 1, hasNextPage = false } = Astro.props as { posts?: RoutePost[]; page?: number; hasNextPage?: boolean };
+const first = page === 1;
+const viewer = viewerOf(Astro.request);
+const none = Promise.resolve(null);
+const [site, shop, home, about, promises, products] = await Promise.all([
+  getSite(),
+  getShopCategory(),
+  first ? getPost('page', 'home', viewer) : none,
+  first ? getAboutPage(viewer) : none,
+  first ? getPromisesPage(viewer) : none,
+  first ? getProducts(8, viewer) : Promise.resolve([]),
+]);
+const all = posts.map(fromRoute);
+const kinds = await Promise.all(all.map(async (p) => (p.type === 'page' ? false : isProduct((await getTerms('category', { postId: p.id })).map((c) => c.slug)))));
+const journal = all.filter((_, i) => !kinds[i]);
+const name = site.title || site.brandName;
+const shopHref = shop ? `/category/${shop.slug}` : null;
+---
+
+<Base description={site.tagline || undefined}>
+  {first ? (
+    <header class="hero">
+      <div class="wrap hero-inner">
+        {site.tagline && <p class="kicker hero-kicker">{name}</p>}
+        <h1>{site.tagline || name}</h1>
+        {home && !home.locked && home.excerpt && <p class="hero-lede">{home.excerpt}</p>}
+        {(shopHref || about) && (
+          <p class="hero-actions">
+            {shopHref && <a class="btn btn-solid btn-large" href={shopHref}>Shop now</a>}
+            {about && <a class={`btn btn-large ${shopHref ? 'btn-outline' : 'btn-solid'}`} href={about.url}>Our story</a>}
+          </p>
+        )}
+      </div>
+    </header>
+  ) : (
+    <div class="wrap">
+      <header class="intro">
+        <h1>Journal<span class="sub"> · page {page}</span></h1>
+      </header>
+    </div>
+  )}
+  <div class="wrap">
+    {first && <Promises data={promises} />}
+    {first && home && !home.locked && home.blocks.length > 0 && <div class="prose about"><Blocks blocks={home.blocks} /></div>}
+    {first && products.length > 0 && (
+      <section class="new-in" id="new-in" aria-labelledby="new-in-title">
+        <h2 id="new-in-title" class="section-head">New in</h2>
+        <div class="grid grid-products">{products.map((post) => <Tile post={post} site={site} level={3} />)}</div>
+        {shopHref && <p class="section-link"><a href={shopHref}>See everything in the shop →</a></p>}
+      </section>
+    )}
+    {first && <Reviews />}
+    {(journal.length > 0 || !first) && (
+      <section class="news" id="journal" aria-labelledby="journal-title">
+        <h2 id="journal-title" class={first ? 'section-head' : 'visually-hidden'}>From the journal</h2>
+        {journal.length > 0 ? <div class="grid">{journal.map((post) => <Tile post={post} site={site} level={3} />)}</div> : <p class="empty">No posts on this page.</p>}
+      </section>
+    )}
+    <Pager page={page} hasNextPage={hasNextPage} noun="posts" />
+  </div>
+</Base>
