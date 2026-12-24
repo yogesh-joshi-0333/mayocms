@@ -535,6 +535,8 @@ export interface MayoPluginContext {
     /** Needs `payments:refund`. All that is left, or `amount`. */
     refund(id: string, amount?: number): Promise<MayoOrder>;
     cancelSubscription(id: string): Promise<MayoOrder>;
+    /** Needs `payments:checkout`. Gateways of running plugins, as "<plugin-slug>/<id>" keys with name, currencies and handlers. */
+    listGateways(): Promise<Array<{ key: string; name: string; currencies: string[]; operations: string[] }>>;
     /**
      * Needs `payments:gateway`. Makes this plugin a payment gateway, addressed as "<plugin-slug>/<id>".
      * `checkout` is required; handlers run in the plugin's process with the usual timeout.
