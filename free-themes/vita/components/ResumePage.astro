@@ -1,0 +1,43 @@
+---
+// The experience (`experience` or `work`), education and skills pages: read as a timeline or skill
+// groups (components/resume.ts), every entry, with the excerpt as the lede. Otherwise (nothing to read,
+// a visual-editor layout, or members-only for this visitor) the page is shown like any other page.
+import Article from './Article.astro';
+import Base from '../layouts/Base.astro';
+import PrintButton from './PrintButton.astro';
+import Skills from './Skills.astro';
+import Timeline from './Timeline.astro';
+import { fromRoute, toEntries, toSkillGroups, type RoutePost } from './lib';
+import { getDesignLayout, getSlot } from 'mayocms/theme';
+
+interface Props {
+  post: RoutePost;
+  kind: 'timeline' | 'skills';
+}
+const { kind } = Astro.props;
+const route = Astro.props.post;
+const post = fromRoute(route);
+const designed = await getDesignLayout(route);
+const open = !designed && !post.locked;
+const entries = open && kind === 'timeline' ? toEntries(post.blocks, 60) : [];
+const groups = open && kind === 'skills' ? toSkillGroups(post.blocks, 30) : [];
+const shown = entries.length > 0 || groups.length > 0;
+const after = shown ? await getSlot('post:after-content', { path: Astro.url.pathname, post }) : '';
+---
+
+{shown ? (
+  <Base title={post.seoTitle || post.title} description={post.seoDescription || post.excerpt || undefined}>
+    <article class="wrap resume-page" aria-labelledby="post-title">
+      <header class="article-head">
+        <h1 id="post-title">{post.title}</h1>
+        {post.excerpt && <p class="lede">{post.excerpt}</p>}
+        <PrintButton />
+      </header>
+      {entries.length > 0 && <Timeline entries={entries} level={2} />}
+      {groups.length > 0 && <Skills groups={groups} level={2} />}
+      {after && <div class="slot-after-content" set:html={after} />}
+    </article>
+  </Base>
+) : (
+  <Article post={route} />
+)}

@@ -1,0 +1,11 @@
+{
+  "slug": "vita",
+  "name": "Vita",
+  "version": "1.0.0",
+  "description": "Free personal resume and CV theme: your name and role up front, contact links, an experience and education timeline, skill groups, selected work from your posts, and a clean printed CV. Automatic dark mode, no external fonts, no tracking.",
+  "author": "Mayo",
+  "type": "astro",
+  "mayo": ">=0.1.0",
+  "license": "MIT",
+  "tags": ["resume", "cv", "personal", "portfolio", "print", "dark-mode", "accessible", "free"]
+}

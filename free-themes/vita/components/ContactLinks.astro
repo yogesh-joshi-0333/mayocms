@@ -1,0 +1,19 @@
+---
+// Contact links from the `contact` page (components/resume.ts keeps only mailto:, tel: and http(s):
+// addresses). Web links open in the same tab; the printed CV shows each address after its label.
+import type { ContactLink } from './lib';
+
+interface Props {
+  links: ContactLink[];
+}
+const { links } = Astro.props;
+const KIND = { email: 'Email', phone: 'Phone', web: 'Link' } as const;
+---
+
+{links.length > 0 && (
+  <ul class="contact-links" role="list" aria-label="Contact">
+    {links.map((l) => (
+      <li><a class={`contact-${l.kind}`} href={l.href} data-print-href={l.kind === 'web' ? l.href.replace(/^https?:\/\//, '') : undefined}><span class="visually-hidden">{KIND[l.kind]}: </span>{l.label}</a></li>
+    ))}
+  </ul>
+)}

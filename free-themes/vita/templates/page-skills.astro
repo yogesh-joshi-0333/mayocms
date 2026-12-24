@@ -1,0 +1,6 @@
+---
+import ResumePage from '../components/ResumePage.astro';
+import type { RoutePost } from '../components/lib';
+---
+
+<ResumePage post={Astro.props.post as RoutePost} kind="skills" />

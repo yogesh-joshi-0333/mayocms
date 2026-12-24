@@ -1,0 +1,25 @@
+---
+// One entry in a listing: date and reading time, title (the link), excerpt, members badge.
+import { type ThemePost, type ThemeSite } from 'mayocms/theme';
+import { readingMinutes, siteDate } from './lib';
+
+interface Props {
+  post: ThemePost;
+  site: ThemeSite;
+  level?: 2 | 3;
+}
+const { post, site, level = 2 } = Astro.props;
+const Heading = `h${level}`;
+const date = siteDate(post.publishedAt, site);
+const minutes = post.locked || post.blocks.length === 0 ? 0 : readingMinutes(post.blocks);
+---
+
+<article class="entry">
+  <p class="entry-meta">
+    {date && <time datetime={post.publishedAt ?? undefined}>{date}</time>}
+    {minutes > 0 && <span>{minutes} min read</span>}
+    {post.visibility === 'members' && <span class="badge">Members</span>}
+  </p>
+  <Heading class="entry-title"><a href={post.url}>{post.title}</a></Heading>
+  {post.excerpt && <p class="entry-excerpt">{post.excerpt}</p>}
+</article>
