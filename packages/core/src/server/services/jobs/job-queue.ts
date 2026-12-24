@@ -8,7 +8,7 @@ import { fireHook } from '../plugins/core-hooks.js';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { and, desc, eq, inArray, lt, lte } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, lt, lte, sql } from 'drizzle-orm';
 import { getDatabase, type MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun, execTransaction, execUpdateReturning } from '../../db/async-adapter.js';
 import { backgroundJobs } from '../../db/schema.js';
@@ -139,10 +139,35 @@ export async function retryJob(db: MayoDB, id: string): Promise<JobDTO | null> {
   return toJobDTO(updated);
 }
 
+/**
+ * A job still 'running' this long after it was claimed was cut off (the server
+ * stopped or crashed mid-run). No built-in or plugin job runs anywhere near this
+ * long (outbound requests time out after seconds), so another live server is
+ * not still working on it.
+ */
+export const STALE_RUNNING_JOB_MS = 15 * 60 * 1000;
+const INTERRUPTED_ERROR = 'Interrupted: the server stopped while this job was running.';
+
+/**
+ * Hands interrupted jobs back to the queue: the cut-off run counts as an
+ * attempt, so a job that kills the server every time still ends up 'dead'.
+ */
+export async function recoverStaleJobs(db: MayoDB, nowIso: string = new Date().toISOString()): Promise<void> {
+  const cutoffIso = new Date(Date.parse(nowIso) - STALE_RUNNING_JOB_MS).toISOString();
+  const stale = and(eq(backgroundJobs.status, 'running'), lt(backgroundJobs.lockedAt, cutoffIso));
+  await execRun(db.update(backgroundJobs)
+    .set({ status: 'dead', attempts: sql`${backgroundJobs.attempts} + 1`, lockedAt: null, lastError: INTERRUPTED_ERROR, updatedAt: nowIso })
+    .where(and(stale, gte(sql`${backgroundJobs.attempts} + 1`, backgroundJobs.maxAttempts))));
+  await execRun(db.update(backgroundJobs)
+    .set({ status: 'failed', attempts: sql`${backgroundJobs.attempts} + 1`, runAt: nowIso, lockedAt: null, lastError: INTERRUPTED_ERROR, updatedAt: nowIso })
+    .where(stale));
+}
+
 export async function processNextJob(
   db: MayoDB,
   nowIso: string = new Date().toISOString()
 ): Promise<JobDTO | null> {
+  await recoverStaleJobs(db, nowIso);
   // Claim one due job atomically inside a transaction
   const claimed = await execTransaction(db, async (tx) => {
     const candidate = await execGet(tx
