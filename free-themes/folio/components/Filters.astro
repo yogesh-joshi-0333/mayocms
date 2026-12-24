@@ -1,6 +1,6 @@
 ---
 // Type filters above the work grid: "All" and the categories with the most posts, as plain links
-// (each opens that category's archive), the current one marked with aria-current.
+// (each opens that category's archive), the current one marked with aria-current and always listed.
 import { getTerms } from 'mayocms/theme';
 import { topTypes } from './lib';
 
@@ -8,7 +8,10 @@ interface Props {
   current?: string;
 }
 const { current } = Astro.props;
-const types = topTypes(await getTerms('category'), 8);
+const all = await getTerms('category');
+const types = topTypes(all, 8);
+const here = current ? all.find((t) => t.slug === current) : undefined;
+if (here && !types.includes(here)) types.push(here);
 ---
 
 {types.length > 0 && (
