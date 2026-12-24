@@ -5,10 +5,10 @@ import { dirname, extname, join, relative, resolve } from 'node:path';
 import { ThemeManifestSchema } from '../../src/server/services/themes/theme-service.js';
 import { scanPackageSecurity } from '../../src/server/services/shared/security-scanner.js';
 import { headingAnchors, slugifyHeading } from '../../../../free-themes/_shared/components/anchors.js';
-import { toQuotes } from '../../../../free-themes/_shared/components/quotes.js';
+import { toQuestions, toQuotes } from '../../../../free-themes/_shared/components/quotes.js';
 import { firstDishes, parseDish, toMenu } from '../../../../free-themes/ember/components/menu.js';
 import { MAX_PAGES, pathOf, placeOf, readingOrder, toSections } from '../../../../free-themes/quire/components/docs.js';
-import { phoneOf, toAreas, toPhone, toQuestions, toServices } from '../../../../free-themes/keystone/components/service.js';
+import { phoneOf, toAreas, toPhone, toServices } from '../../../../free-themes/keystone/components/service.js';
 
 // The free MIT theme collection in free-themes/: every theme must install from a source ZIP and build
 // on activation (rendering is checked in tests/e2e/theme-<slug>.e2e.ts). These checks need no build:
