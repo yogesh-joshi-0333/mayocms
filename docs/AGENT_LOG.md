@@ -2463,6 +2463,12 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Verified: B14 file passes on SQLite locally (2/2); the PostgreSQL and MySQL runs are proven by CI on the PR.
 - Open: body search on PostgreSQL and MySQL added to `docs/TASKS.md` R7.
 
+## 2026-12-24: scan C4, the update health check asks the bound address
+
+- Problem: after an update, `confirmUpdateHealthy` asked `http://127.0.0.1:<port>/api/v1/health`. A server started with `HOST=10.0.0.5` (bound to one address) does not answer on loopback, so the good new version never confirmed and the supervisor rolled it back at the deadline.
+- Fix (`services/system/updater/health.ts`, `server.ts`): new `healthProbeUrl(host, port)`: a wildcard or missing host (`0.0.0.0`, `::`) goes through loopback (`127.0.0.1` / `[::1]`), any other host is asked directly (IPv6 in brackets). `server.ts` passes `HOST`.
+- Verified: 2 new cases in `tests/unit/updater/health.test.ts` (both fail without the fix); all updater unit suites 71/71; eslint clean; typecheck left to CI.
+- Open: C1 (#200) and C3 (#203) wait for CI; next C5 (a rollback restores Mayo but not the other packages the update changed).
 ## 2026-12-24: scan C3, a job cut off by a server stop is retried
 
 - Problem: `processNextJob` marks a job `running` before calling its handler and only claims `pending`/`failed` jobs. If the server stopped or crashed mid-run, the row stayed `running` for ever: the webhook delivery, media variants or plugin job was silently lost (and the recurring publish job only came back because `scheduleNextPublishJob` re-seeds it).
