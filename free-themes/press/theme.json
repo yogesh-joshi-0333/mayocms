@@ -1,0 +1,11 @@
+{
+  "slug": "press",
+  "name": "Press",
+  "version": "1.0.0",
+  "description": "Free magazine theme: a masthead with a section bar, a lead story with a grid of the latest posts, a front-page section for each big category, \"More in\" stories under every post, search, comments, members posts and automatic dark mode. No external fonts, no tracking.",
+  "author": "Mayo",
+  "type": "astro",
+  "mayo": ">=0.1.0",
+  "license": "MIT",
+  "tags": ["magazine", "news", "editorial", "dark-mode", "accessible", "free"]
+}

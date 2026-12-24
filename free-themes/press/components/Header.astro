@@ -1,0 +1,42 @@
+---
+// Masthead: logo or site title with the tagline, then a section
+// bar with the site's header menu (items with children open as a disclosure, no JavaScript needed).
+// Without a header menu the bar lists the biggest categories, so a new magazine has sections at once.
+import { getMenu, getSite, getTerms } from 'mayocms/theme';
+import { topSections } from './lib';
+
+const [site, nav] = await Promise.all([getSite(), getMenu('header')]);
+const sections = nav.length === 0 ? topSections(await getTerms('category'), 6).map((t) => ({ label: t.name, href: `/category/${t.slug}`, children: [] })) : nav;
+const name = site.title || site.brandName;
+const here = Astro.url.pathname.replace(/\/+$/, '') || '/';
+const current = (href: string) => ((href.replace(/\/+$/, '') || '/') === here ? 'page' : undefined);
+---
+
+<header class="site-header">
+  <div class="wrap masthead">
+    <a class="brand" href="/" aria-current={here === '/' ? 'page' : undefined}>
+      {site.logoUrl ? <img class="brand-logo" src={site.logoUrl} alt={name} height="48" /> : <span class="brand-name">{name}</span>}
+    </a>
+    {site.tagline && <p class="masthead-tagline">{site.tagline}</p>}
+  </div>
+  <nav class="site-nav" aria-label="Sections">
+    <ul class="wrap" role="list">
+      {sections.map((item) =>
+        item.children && item.children.length > 0 ? (
+          <li class="has-sub">
+            <details>
+              <summary>{item.label}</summary>
+              <ul role="list">
+                {item.href && item.href !== '#' && <li><a href={item.href} aria-current={current(item.href)}>{item.label}</a></li>}
+                {item.children.map((child) => <li><a href={child.href} aria-current={current(child.href)}>{child.label}</a></li>)}
+              </ul>
+            </details>
+          </li>
+        ) : (
+          <li><a href={item.href} aria-current={current(item.href)}>{item.label}</a></li>
+        ),
+      )}
+      <li class="nav-end"><a class="nav-search" href="/search" aria-current={current('/search')}>Search</a></li>
+    </ul>
+  </nav>
+</header>

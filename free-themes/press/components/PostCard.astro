@@ -1,0 +1,33 @@
+---
+// One story in a grid or list: cover (featured image or first image), first category as kicker, title
+// (the link), excerpt, date and author. `size` picks the lead, a grid card or a compact list row.
+import { getTerms, type ThemePost, type ThemeSite } from 'mayocms/theme';
+import { coverOf, siteDate } from './lib';
+
+interface Props {
+  post: ThemePost;
+  site: ThemeSite;
+  level?: 2 | 3;
+  size?: 'lead' | 'card' | 'row';
+  kicker?: boolean;
+}
+const { post, site, level = 2, size = 'card', kicker = true } = Astro.props;
+const Heading = `h${level}`;
+const date = siteDate(post.publishedAt, site);
+const cover = size === 'row' || post.locked ? null : coverOf(post);
+const category = kicker ? (await getTerms('category', { postId: post.id }))[0] : undefined;
+---
+
+<article class={`story story-${size}${cover ? ' has-cover' : ''}`}>
+  {cover && <a class="story-cover" href={post.url} tabindex="-1" aria-hidden="true"><img src={cover.src} alt="" loading={size === 'lead' ? 'eager' : 'lazy'} decoding="async" /></a>}
+  <div class="story-body">
+    {category && <p class="kicker"><a href={`/category/${category.slug}`}>{category.name}</a></p>}
+    <Heading class="story-title"><a href={post.url}>{post.title}</a></Heading>
+    {post.excerpt && size !== 'row' && <p class="story-excerpt">{post.excerpt}</p>}
+    <p class="entry-meta">
+      {date && <time datetime={post.publishedAt ?? undefined}>{date}</time>}
+      {size !== 'row' && post.author && <span>{post.author}</span>}
+      {post.visibility === 'members' && <span class="badge">Members</span>}
+    </p>
+  </div>
+</article>

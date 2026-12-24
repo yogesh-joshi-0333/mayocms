@@ -1,0 +1,65 @@
+---
+// Front page. Page 1: the newest post as the lead story, the next posts in a grid, then a section for
+// each of the three biggest categories (its newest posts that are not already shown above) and a
+// topics list. Page 2 and on: the grid only. A published page with the slug `home` adds its text
+// below the lead. Settings → Reading "posts per page" sets how many posts the lead + grid show.
+import Base from '../layouts/Base.astro';
+import Blocks from '../components/Blocks.astro';
+import Pager from '../components/Pager.astro';
+import PostCard from '../components/PostCard.astro';
+import { fromRoute, topSections, viewerOf, type RoutePost } from '../components/lib';
+import { getPost, getPosts, getSite, getTerms } from 'mayocms/theme';
+
+const { posts = [], page = 1, hasNextPage = false } = Astro.props as { posts?: RoutePost[]; page?: number; hasNextPage?: boolean };
+const viewer = viewerOf(Astro.request);
+const first = page === 1;
+const [site, home, categories] = await Promise.all([
+  getSite(),
+  first ? getPost('page', 'home', viewer) : Promise.resolve(null),
+  first ? getTerms('category') : Promise.resolve([]),
+]);
+const list = posts.map(fromRoute);
+const lead = first ? list[0] : undefined;
+const grid = first ? list.slice(1) : list;
+const shown = new Set(list.map((p) => p.id));
+const sections = (
+  await Promise.all(
+    topSections(categories, 3).map(async (term) => ({
+      term,
+      posts: (await getPosts({ term: { taxonomy: 'category', slug: term.slug }, limit: 8, viewer })).filter((p) => !shown.has(p.id)).slice(0, 4),
+    })),
+  )
+).filter((s) => s.posts.length > 0);
+---
+
+<Base description={site.tagline || undefined}>
+  <div class="wrap">
+    <h1 class={first ? 'visually-hidden' : 'listing-title'}>{site.title || site.brandName}{!first && <span class="sub"> · page {page}</span>}</h1>
+    {list.length === 0 && <p class="empty">Nothing published yet. New stories will appear here.</p>}
+    {lead && (
+      <section class="front-lead" aria-label="Top story">
+        <PostCard post={lead} site={site} size="lead" />
+      </section>
+    )}
+    {home && !home.locked && home.blocks.length > 0 && <div class="prose home-text"><Blocks blocks={home.blocks} /></div>}
+    {grid.length > 0 && (
+      <section class="front-latest" aria-labelledby="latest-title">
+        <h2 id="latest-title" class="section-title">Latest</h2>
+        <div class="grid">{grid.map((post) => <PostCard post={post} site={site} level={3} />)}</div>
+      </section>
+    )}
+    <Pager page={page} hasNextPage={hasNextPage} />
+    {sections.map(({ term, posts: items }) => (
+      <section class="front-section" aria-labelledby={`sec-${term.slug}`}>
+        <h2 id={`sec-${term.slug}`} class="section-title"><a href={`/category/${term.slug}`}>{term.name}</a></h2>
+        <div class="grid grid-4">{items.map((post) => <PostCard post={post} site={site} level={3} kicker={false} />)}</div>
+      </section>
+    ))}
+    {first && categories.length > 0 && (
+      <nav class="topics" aria-labelledby="topics-title">
+        <h2 id="topics-title" class="section-title">Topics</h2>
+        <ul role="list">{categories.map((t) => <li><a href={`/category/${t.slug}`}>{t.name} <span class="count">{t.count}</span></a></li>)}</ul>
+      </nav>
+    )}
+  </div>
+</Base>
