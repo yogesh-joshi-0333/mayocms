@@ -250,7 +250,7 @@ export async function installThemeFromZip(
     /**
      * Astro themes run server code in the main process, and a theme's script files run in every
      * visitor's browser from the site's own origin (with a signed-in super-admin's session): only
-     * callers with plugins:manage (or super-admins) may install either. Checked before anything is
+     * super-admins may install either. Checked before anything is
      * written to disk, so a refused upload can never replace an existing (possibly active) theme's files.
      */
     allowServerCode?: boolean;
@@ -284,14 +284,14 @@ export async function installThemeFromZip(
     if ((parsed.data.type === 'astro' || parsed.data.type === 'astro-ssr') && options.allowServerCode === false) {
       throw new ThemeError(
         'AUTH_FORBIDDEN',
-        `Uploading server-executable (${parsed.data.type}) themes requires plugins:manage permission.`,
+        `Uploading server-executable (${parsed.data.type}) themes requires the super-admin role.`,
         403
       );
     }
     if (options.allowServerCode === false && new AdmZip(zipBuffer).getEntries().some((e) => SCRIPT_FILE.test(e.entryName))) {
       throw new ThemeError(
         'AUTH_FORBIDDEN',
-        'Uploading a theme with JavaScript files requires plugins:manage permission (theme scripts run with the powers of any signed-in visitor).',
+        'Uploading a theme with JavaScript files requires the super-admin role (theme scripts run with the powers of any signed-in visitor).',
         403
       );
     }

@@ -570,7 +570,7 @@ Start from a working starter: `npm run cli -- scaffold:theme my-theme` (HTML tem
 
 ### HTML template themes
 
-`index.html` (required), `post.html`, `archive.html`; placeholders `{{siteTitle}}`, `{{siteTagline}}`, `{{brandName}}`, `{{primaryColor}}`, `{{pageTitle}}`, `{{navigation}}`, `{{content}}` (full, escaped post body on single posts), `{{postDate}}` (single post or page: `<time>` in the site's time zone and date format, empty elsewhere); `assets/` is served at `/theme-assets/`. `/search?q=…` lists the results inside `archive.html` (or `index.html`) with a search form. A theme with JavaScript files (`.js`, `.mjs`, `.cjs`, `.ecma`) needs `plugins:manage` to upload: its scripts run from the site's own origin with the powers of any signed-in visitor.
+`index.html` (required), `post.html`, `archive.html`; placeholders `{{siteTitle}}`, `{{siteTagline}}`, `{{brandName}}`, `{{primaryColor}}`, `{{pageTitle}}`, `{{navigation}}`, `{{content}}` (full, escaped post body on single posts), `{{postDate}}` (single post or page: `<time>` in the site's time zone and date format, empty elsewhere); `assets/` is served at `/theme-assets/`. `/search?q=…` lists the results inside `archive.html` (or `index.html`) with a search form. A theme with JavaScript files (`.js`, `.mjs`, `.cjs`, `.ecma`) needs the `super-admin` role to upload: its scripts run from the site's own origin with the powers of any signed-in visitor.
 
 ### 2.1 `theme.json`
 
@@ -622,7 +622,7 @@ my-theme/
 - **Entry requirement:** At least one of `templates/index.astro` or `pages/index.astro` must exist.
 - **Routing & fallback:** If `pages/[...slug].astro` is absent, Mayo generates a router that calls `resolveRoute(Astro.url)`, matches `templates/<candidate>.astro`, and falls back to the built-in default theme's template when a route template is missing.
 - **Build limits & import guard:** One build runs at a time (`409 THEME_BUILD_BUSY`), with a 120 s timeout (`THEME_BUILD_TIMEOUT`), keeping the newest 2 builds per theme. A failed build leaves the previous active theme live. Bare imports are restricted to `astro`, `astro:*`, `mayocms/theme`, and `mayocms/theme/components/*` (`THEME_IMPORT_FORBIDDEN` otherwise).
-- **Trust:** Astro themes run server code in the main Mayo process without the plugin sandbox. Only install and activate Astro themes from authors you trust (`super-admin` or `plugins:manage` required).
+- **Trust:** Astro themes run server code in the main Mayo process without the plugin sandbox. Only install and activate Astro themes from authors you trust (`super-admin` required to upload, activate, rebuild or duplicate; `plugins:manage` is not enough).
 
 ### 2.4 Theme data API (`mayocms/theme`)
 
@@ -680,7 +680,7 @@ Admin → Themes → **Edit files** edits an uploaded theme's files in the brows
 - **Which files:** `.astro .html .htm .css .js .mjs .cjs .ts .json .md .txt .svg .xml`, at most 512 KB, theme-relative paths only (no absolute paths, drive letters, `..`, hidden files, `node_modules`, `dist`; real paths are checked so symlinks cannot escape). New files may be created.
 - **Saving:** the previous version is kept in `data/theme-edits/<slug>/`; the whole theme is security-scanned again (403 `SECURITY_VIOLATION` puts the old file back); `theme.json` must stay valid and keep its slug and type; HTML template themes are live at once. **Astro themes are not rebuilt on each save**: the theme is marked `needsBuild: true` (shown in `GET /api/v1/themes` and as "Edited: build to apply" in the admin); edit as many files as needed, then build once with the editor's **Build** button (`POST /api/v1/themes/:slug/rebuild`), which clears the flag. A failed build keeps the previous build live and returns the build `log`.
 - **API:** `GET /api/v1/themes/:slug/files` → `{ items: [{ path, size }] }`; `GET /api/v1/themes/:slug/files/content?path=` → `{ path, content }`; `PUT /api/v1/themes/:slug/files/content` `{ path, content }` → `{ path, size, backup, needsBuild, security }`. Older versions: `GET /api/v1/themes/:slug/files/backups?path=` → `{ items: [{ id, createdAt, wasNew }] }` (newest first); `POST /api/v1/themes/:slug/files/restore` `{ path, backup }` puts one back as a normal save (backed up and scanned again; only listed ids are accepted).
-- **Duplicate:** `POST /api/v1/themes/:slug/duplicate` `{ slug, name }` copies an uploaded `template`/`astro` theme's source to a new theme (409 if the slug is taken; not `default` or `astro-ssr`; Astro needs `plugins:manage`). **Download:** `GET /api/v1/themes/:slug/download` returns the theme folder as a ZIP (`settings:manage`; not `default`).
+- **Duplicate:** `POST /api/v1/themes/:slug/duplicate` `{ slug, name }` copies an uploaded `template`/`astro` theme's source to a new theme (409 if the slug is taken; not `default` or `astro-ssr`; Astro needs `super-admin`). **Download:** `GET /api/v1/themes/:slug/download` returns the theme folder as a ZIP (`settings:manage`; not `default`).
 - **Upload checks:** an HTML template theme without `index.html` is refused (400 `INVALID_THEME_PACKAGE`). The upload result has `warnings` when a theme was not made for Mayo: no `{{content}}` or `{{navigation}}` placeholder, no `post.html`, or (Astro) no `templates/single.astro` / `templates/page.astro` (the default theme's templates are used).
 
 ---

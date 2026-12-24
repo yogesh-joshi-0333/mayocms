@@ -25,6 +25,7 @@ describe('Astro theme install, activation, permissions, and rebuild', () => {
   let baseUrl: string;
   let adminCookie = '';
   let editorCookie = '';
+  let pluginMgrCookie = '';
   const prev = { site: process.env.MAYO_SITE_DIR, db: process.env.DATABASE_PATH };
 
   const send = (method: string, path: string, body?: unknown, cookie = adminCookie) =>
@@ -113,6 +114,20 @@ describe('Astro theme install, activation, permissions, and rebuild', () => {
       ''
     );
     editorCookie = (edLogin.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+
+    // settings:manage + plugins:manage but NOT super-admin: still must not run theme server code
+    const pmRole = await (
+      await send('POST', '/api/v1/users/roles', { name: 'Plugin Manager', permissions: ['settings:manage', 'plugins:manage'] })
+    ).json() as { data: { id: string } };
+    await send('POST', '/api/v1/users', {
+      username: 'pluginmgr',
+      email: 'pluginmgr@example.com',
+      displayName: 'Plugin Manager',
+      password: 'UserSecret123!',
+      roleId: pmRole.data.id,
+    });
+    const pmLogin = await send('POST', '/api/v1/auth/login', { email: 'pluginmgr', password: 'UserSecret123!' }, '');
+    pluginMgrCookie = (pmLogin.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
   });
 
   afterAll(() => {
@@ -139,6 +154,9 @@ const site = await getSite();
     // Without plugins:manage -> 403
     const forbidRes = await uploadZip(okZip, editorCookie);
     expect(forbidRes.status).toBe(403);
+
+    // plugins:manage alone is not enough (MAYO-05): only a super-admin may upload Astro themes
+    expect((await uploadZip(okZip, pluginMgrCookie)).status).toBe(403);
 
     // As admin -> 201
     const okUpload = await uploadZip(okZip, adminCookie);

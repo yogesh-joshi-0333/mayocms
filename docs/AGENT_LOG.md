@@ -2855,6 +2855,9 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-24 — security bucket: MAYO-09, no ZIP tracked in git
 - `git rm mayocms.zip` (a stray build artefact) and `*.zip` added to `.gitignore`. New test `tests/unit/repo-hygiene.test.ts` fails when a `.zip` is tracked or the ignore line is missing.
 - Checked: that test 2/2, eslint on it. Open: the other bucket items (MAYO-01, 03/07/08, 05, 12, R-03, R-08, 11), R5 axe scan and empty states.
+## 2026-12-24 — security bucket: MAYO-12, GitHub Actions pinned to commit SHAs
+- Every `uses:` in `.github/workflows/ci.yml` (checkout, setup-node, upload-artifact) now points at a 40-character commit SHA with the old `# v4` tag as a comment. New test `tests/unit/workflow-pins.test.ts` fails on any unpinned action in any workflow file.
+- Checked: the test fails with the old `@v4` lines and passes with the pins; eslint on it. Open: MAYO-01, 03/07/08, 05, R-03, R-08, 11, R5 axe scan and empty states.
 ## 2026-12-24 — security bucket: MAYO-07 (live reload) and MAYO-08 (create-mayo key)
 - `create-mayo` wrote `MAYO_SECRET` (a name Mayo never reads); it now writes `MAYO_SECRET_KEY` and creates `.env` with mode 0600 (not on Windows). Test updated and checks the mode.
 - `/__mayo/live` (dev only) now answers only loopback clients (404 otherwise), caps clients at 20 (503), and no longer broadcasts the theme build log (it has file paths); the log stays server side. New `tests/unit/live-reload-guard.test.ts`.
@@ -2862,9 +2865,17 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-24 — security bucket: R-08 (partial, no CLA)
 - Added `CODE_OF_CONDUCT.md` (linked from CONTRIBUTING), a Supported Versions table in `SECURITY.md`, and a note that the login lockout is temporary (15 minutes) and also hits the real owner (U-05).
 - Checked: `tests/unit/repo-hygiene.test.ts` 3/3 (new case fails without the files), eslint. Open: MAYO-01, 03/07/08, 05, R-03, 11, R5 axe scan.
+## 2026-12-24 — security bucket: MAYO-05 (Astro themes are super-admin only)
+- Uploading, activating, rebuilding and duplicating an `astro`/`astro-ssr` theme (and uploading a theme with script files) now needs the `super-admin` role; `plugins:manage` alone is no longer enough, because these run code in the main process without the sandbox. Docs in `docs/extension-api.md` updated.
+- Test: a user with `settings:manage` + `plugins:manage` gets 403 on upload in `astro-theme-activation.test.ts` (201 before). Locally the later home-page assertion of that file returns 500 on main too (stale dist), so CI is the judge. eslint clean.
+- Open: R-04 (Admin → Roles warning for `plugins:manage`, marketplace theme rules doc), R-03, MAYO-01, MAYO-11, axe scan, W13, Podcast theme.
 ## 2026-12-24 — security bucket: MAYO-03 (production default)
 - `mayo start` now sets `NODE_ENV=production` when neither the shell nor the site's `.env` sets it (`applyProductionDefault` in `cli.ts`); `mayo dev` still forces development. `.env.example` now says `NODE_ENV=production`. New `tests/unit/cli-production-default.test.ts` fails without the helper.
 - Checked: that test plus env-example and cli-docs tests, eslint. Open: the installers/`create-mayo` `.env` writers and a single `getEnvConfig().NODE_ENV` helper for `logger.ts`/`secure-cookie.ts` (follow-up), MAYO-01, 05, R-03, 11, R5 axe scan.
 ## 2026-12-24 — security bucket: R-03 (explicit auth on plugin write routes)
 - A sandboxed plugin whose `post`/`put`/`patch`/`delete` route has no `auth` option now stops at activation (`security-scanner.ts`, `mount_router`); `{ auth: 'public' }` is still allowed. Free plugins Booking and Newsletter now mark their visitor form routes `{ auth: 'public' }`. Docs (`extension-api.md` 1.4, README) updated. #264 had a conflict with main: merged main into it and pushed.
 - Checked: new case in `plugin-route-auth.test.ts` fails without the change; 12 plugin integration files plus booking/free-plugins tests pass. Open: MAYO-01, MAYO-11 foundation, R5 axe scan, W13, Podcast theme.
+
+## 2026-12-24 — security bucket: R-04 (roles warning, theme rules)
+- Admin → Roles now shows an amber note under `plugins:manage` (server-level power; Astro themes need a Super Admin). `docs/marketplace-review.md` got a "Theme rules for the marketplace" table (template vs astro, signed only, Super Admin to install).
+- Checked: new `tests/unit/admin-roles-warning.test.tsx` (fails without the change), eslint. Open: R-03, MAYO-01, MAYO-11, axe scan, W13, Podcast theme.

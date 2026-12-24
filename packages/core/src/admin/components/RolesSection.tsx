@@ -4,6 +4,22 @@ import { Loader2, Pencil, Plus, Shield, Trash2, X } from 'lucide-react';
 import { brandStyle } from '../ui';
 import type { AdminUser, RoleOption, SiteBrandingSettings } from '../types';
 
+/** Permissions that are effectively server-level; shown under the checkbox. */
+export const PERMISSION_WARNINGS: Record<string, string> = {
+  'plugins:manage':
+    'Powerful: can install plugins and activate themes. Grant it only to people you trust as much as a server administrator. Themes with server code (Astro) additionally need a Super Admin.',
+};
+
+export function PermissionWarning({ id }: { id: string }) {
+  const text = PERMISSION_WARNINGS[id];
+  if (!text) return null;
+  return (
+    <p role="note" className="ml-6 text-[11px] text-amber-400">
+      {text}
+    </p>
+  );
+}
+
 const PERMISSION_GROUPS: Array<{
   group: string;
   items: Array<{ id: string; label: string }>;
@@ -286,20 +302,22 @@ export function RolesSection({ roles, currentUser, settings, onChanged }: RolesS
                         const allowed = canGrant(item.id);
                         const checked = selectedPerms.includes(item.id);
                         return (
-                          <label
-                            key={item.id}
-                            className={`flex items-center gap-2 text-xs ${
-                              allowed ? 'text-slate-200 cursor-pointer' : 'text-slate-500 cursor-not-allowed'
-                            }`}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              disabled={!allowed}
-                              onChange={() => togglePerm(item.id)}
-                            />
-                            <span>{item.label}</span>
-                          </label>
+                          <div key={item.id} className="space-y-1">
+                            <label
+                              className={`flex items-center gap-2 text-xs ${
+                                allowed ? 'text-slate-200 cursor-pointer' : 'text-slate-500 cursor-not-allowed'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                disabled={!allowed}
+                                onChange={() => togglePerm(item.id)}
+                              />
+                              <span>{item.label}</span>
+                            </label>
+                            <PermissionWarning id={item.id} />
+                          </div>
                         );
                       })}
                     </div>
