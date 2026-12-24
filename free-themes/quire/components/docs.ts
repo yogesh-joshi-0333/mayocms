@@ -6,8 +6,9 @@
 //                    page; neighbouring top-level pages share one untitled section. Links to the home
 //                    page are left out (the site name in the header links there).
 //   no menu       -> every published page (except `home`) in one untitled section, by title. Mayo's own
-//                    stand-in for a missing header menu (Home plus post-type archives) has no page in it
-//                    after the home link is dropped, so it counts as no menu unless it lists archives.
+//                    stand-in for a missing header menu (Home plus post-type archives such as "Posts") has
+//                    no submenu and links to no page, so a menu like that counts as no menu when the site
+//                    has pages.
 // The reading order of the sidebar gives the breadcrumbs and the previous / next links.
 
 export interface NavItem {
@@ -50,7 +51,11 @@ function link(item: NavItem): DocLink | null {
 export function toSections(menu: readonly NavItem[], pages: ReadonlyArray<{ title: string; slug: string; url: string }> = []): Section[] {
   const sections: Section[] = [];
   let loose: Section | null = null;
-  for (const item of menu) {
+  const pagePaths = new Set(pages.map((p) => pathOf(p.url)).filter((p): p is string => p !== null && p !== '/'));
+  const hasChildren = (item: NavItem) => Array.isArray(item?.children) && item.children.length > 0;
+  const toPage = (item: NavItem) => typeof item?.href === 'string' && pagePaths.has(pathOf(item.href) ?? '');
+  const standIn = pagePaths.size > 0 && !menu.some((item) => hasChildren(item) || toPage(item));
+  for (const item of standIn ? [] : menu) {
     if (!item || typeof item !== 'object') continue;
     const children = Array.isArray(item.children) ? item.children : [];
     if (children.length > 0) {

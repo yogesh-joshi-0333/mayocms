@@ -21,9 +21,8 @@ export function accentTokens(color: string | null | undefined): string {
   return accentTokensFor(color, VIOLET, { light: '#f4f3fa', dark: '#1a1926' });
 }
 
-/** The sidebar: the header menu, or else every published page (Settings → Menus sets the order). */
+/** The sidebar: the header menu, or else (no menu, or Mayo's stand-in Home + Posts) every published page. */
 export async function getSections(viewer?: Viewer): Promise<Section[]> {
-  const fromMenu = toSections(await getMenu('header'));
-  if (fromMenu.length > 0) return fromMenu;
-  return toSections([], await getPosts({ type: 'page', limit: 100, viewer }));
+  const [menu, pages] = await Promise.all([getMenu('header'), getPosts({ type: 'page', limit: 100, viewer })]);
+  return toSections(menu, pages);
 }

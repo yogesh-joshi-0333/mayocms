@@ -26,8 +26,10 @@ Source: `free-themes/quire` in the Mayo repo.
    the section title (use `#` as its link, or a page to make that page the section's first entry), its
    children are the pages. Items without children are pages in an untitled section. The order of the menu
    is the reading order, so it also sets the breadcrumbs and the previous / next links. Links to another
-   site may sit in the menu; they are left out of previous / next. **Without a header menu** the sidebar
-   lists every published page by title (up to 100), which is fine for a small site.
+   site may sit in the menu; they are left out of previous / next. **Without a header menu** (or with a menu
+   that has no submenu and links to none of your pages, such as Mayo's stand-in "Home, Posts") the
+   sidebar lists every published page by title (up to 100), which is fine for a small site. A new site
+   comes with a sample header menu (Home, Blog, About, Contact): change it to your docs pages.
 
 Optional: a page `home` adds an introduction under the search box. **Posts are updates** (release notes,
 announcements): the front page lists the newest ones under "Latest updates", and the header links there

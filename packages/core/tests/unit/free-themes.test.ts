@@ -410,6 +410,18 @@ describe('free themes collection', () => {
       expect(toSections([], [])).toEqual([]);
     });
 
+    it("treats Mayo's stand-in menu with post-type archives (Home, Posts) as no menu when the site has pages", () => {
+      const standIn = [{ label: 'Home', href: '/' }, { label: 'Posts', href: '/post' }, { label: 'Products', href: '/product' }];
+      expect(toSections(standIn, [page('Usage', 'usage'), page('Install', 'install')])).toEqual([
+        { title: null, links: [{ label: 'Install', href: '/install' }, { label: 'Usage', href: '/usage' }] },
+      ]);
+      // Without pages it is still the only navigation there is.
+      expect(toSections(standIn, [])).toEqual([{ title: null, links: [{ label: 'Posts', href: '/post' }, { label: 'Products', href: '/product' }] }]);
+      // A menu that links to one page, or has a submenu, is the owner's own menu.
+      expect(toSections([...standIn, { label: 'About', href: '/usage/' }], [page('Usage', 'usage')])[0]!.links.map((l) => l.label)).toEqual(['Posts', 'Products', 'About']);
+      expect(toSections([{ label: 'Docs', href: '#', children: [{ label: 'Elsewhere', href: '/x' }] }], [page('Usage', 'usage')])).toEqual([{ title: 'Docs', links: [{ label: 'Elsewhere', href: '/x' }] }]);
+    });
+
     it('gives the section and previous / next pages in reading order', () => {
       const sections = toSections([
         { label: 'Introduction', href: '/intro' },

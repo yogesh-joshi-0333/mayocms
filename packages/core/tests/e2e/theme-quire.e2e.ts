@@ -7,8 +7,8 @@ import { expectAccessible } from './helpers';
 // upload, builds on activation, and renders home (search hero, "Browse the docs" cards, "Latest
 // updates"), a docs page (breadcrumbs, "On this page" linked to heading anchors, sidebar with the current
 // page marked, previous / next), an update (post), a category archive, search and 404 with one h1, its
-// own stylesheet, no inline scripts and no serious axe violations (light and dark). The e2e site has no
-// header menu, so the sidebar lists every published page by title.
+// own stylesheet, no inline scripts and no serious axe violations (light and dark). The suite sets its own
+// header menu (a "Guides" section with the two docs pages) and puts the site's menu back afterwards.
 
 let api: APIRequestContext;
 
@@ -21,6 +21,8 @@ const text = (t: string) => ({ type: 'paragraph', content: [{ type: 'text', text
 const heading = (t: string, level = 2) => ({ type: 'heading', attrs: { level }, content: [{ type: 'text', text: t }] });
 
 const created: string[] = [];
+let menuId = '';
+let previousHeader: { id: string; name: string; items: unknown[] } | undefined;
 
 test.describe.configure({ mode: 'serial' });
 
@@ -51,6 +53,22 @@ test.beforeAll(async () => {
     if (res.data?.post?.id) created.push(res.data.post.id);
   }
 
+  // The sidebar is the header menu: one section with both docs pages (the site's own menu is put back afterwards).
+  const menus = (await ok(await api.get('/api/v1/menus'), 'list menus')) as { data: { items: Array<{ id: string; name: string; location: string; items: unknown[] }> } };
+  previousHeader = menus.data.items.find((m) => m.location === 'header');
+  const menu = (await ok(await api.post('/api/v1/menus', {
+    data: {
+      name: 'Quire docs',
+      location: 'header',
+      items: [
+        { id: 'guides', label: 'Guides', type: 'custom', url: '#' },
+        { id: 'install', label: 'Quire install', type: 'custom', url: '/quire-install', parentId: 'guides' },
+        { id: 'usage', label: 'Quire usage', type: 'custom', url: '/quire-usage', parentId: 'guides' },
+      ],
+    },
+  }), 'header menu')) as { data: { id: string } };
+  menuId = menu.data.id;
+
   cpSync(resolve(import.meta.dirname, '..', '..', '..', '..', 'free-themes', 'quire'), join(dirname(process.env.MAYO_E2E_STATE!), 'themes', 'quire'), { recursive: true });
   const themes = (await ok(await api.get('/api/v1/themes'), 'list themes')) as { data: Array<{ slug: string; type?: string }> | { items: Array<{ slug: string; type?: string }> } };
   const items = Array.isArray(themes.data) ? themes.data : themes.data.items;
@@ -60,6 +78,8 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   for (const id of created) await api?.delete(`/api/v1/content/page/${id}`);
+  if (menuId) await api?.delete(`/api/v1/menus/${menuId}`);
+  if (previousHeader) await api?.put(`/api/v1/menus/${previousHeader.id}`, { data: { name: previousHeader.name, location: 'header', items: previousHeader.items } });
   await api?.post('/api/v1/themes/default/activate', { data: {} });
   await api?.dispose();
 });
@@ -89,7 +109,7 @@ test('Quire front page shows the search hero, the docs cards and the updates', a
   await page.goto('/');
   await expect(page.locator('.hero form[role="search"] input[name="q"]')).toHaveCount(1);
   await expect(page.locator('.browse h2')).toHaveText('Browse the docs');
-  await expect(page.locator('.browse .section-card-title').first()).toHaveText('Start here');
+  await expect(page.locator('.browse .section-card-title').first()).toHaveText('Guides');
   await expect(page.locator('#updates .row-title').first()).toHaveText('Quire release two');
   await expect(page.locator('.site-header a.bar-link')).toHaveAttribute('href', '/#updates');
 });
