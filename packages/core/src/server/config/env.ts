@@ -30,6 +30,9 @@ export const EnvSchema = z.object({
   S3_ACCESS_KEY_ID: z.string().trim().default(''),
   S3_SECRET_ACCESS_KEY: z.string().trim().default(''),
   S3_PUBLIC_URL: z.string().trim().default(''),
+  // Off-site copy of each scheduled backup: a private bucket reached with the S3_* endpoint and keys.
+  BACKUP_S3_BUCKET: z.string().trim().default(''),
+  BACKUP_S3_PREFIX: z.string().trim().default('mayo-backups/'),
   MARKETPLACE_URL: z.string().trim().default(OFFICIAL_MARKETPLACE_URL),
   // Trusted marketplace publisher keys: "keyId:base64,..." (Ed25519, raw 32 bytes or SPKI).
   // When set, marketplace installs must carry a valid signature from one of these keys.

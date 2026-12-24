@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import { createApp } from '../../src/server/app.js';
+import { loadEnvConfig } from '../../src/server/config/env.js';
 import { closeDatabase } from '../../src/server/db/client.js';
 import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
 import { publicRouteCache } from '../../src/server/services/cache/route-cache.js';
@@ -94,5 +95,37 @@ describe('scheduled backups survive restarts (scan C1)', () => {
     stop = startBackupScheduler(24 * HOUR, 10, 50);
     await new Promise((r) => setTimeout(r, 500));
     expect(readdirSync(dir)).toEqual(['mayo-backup-recent.db']);
+  });
+
+  it('copies the scheduled backup to BACKUP_S3_BUCKET when one is set', async () => {
+    const puts: Array<{ url: string; bytes: number }> = [];
+    const s3 = createServer((req, res) => {
+      let bytes = 0;
+      req.on('data', (c: Buffer) => (bytes += c.length));
+      req.on('end', () => {
+        puts.push({ url: `${req.method} ${req.url}`, bytes });
+        res.end();
+      });
+    });
+    await new Promise<void>((resolve) => s3.listen(0, '127.0.0.1', () => resolve()));
+    const port = (s3.address() as { port: number }).port;
+    const keys = ['S3_ENDPOINT', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY', 'BACKUP_S3_BUCKET'] as const;
+    const prev = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+    Object.assign(process.env, { S3_ENDPOINT: `http://127.0.0.1:${port}`, S3_ACCESS_KEY_ID: 'id', S3_SECRET_ACCESS_KEY: 'secret', BACKUP_S3_BUCKET: 'offsite' });
+    loadEnvConfig(true);
+    try {
+      stop = startBackupScheduler(24 * HOUR, 10, 50);
+      await vi.waitFor(() => expect(puts).toHaveLength(1), { timeout: 5000, interval: 50 });
+      const [backup] = listDatabaseBackups(getBackupsDir(tempBaseDir));
+      expect(puts[0]!.url).toBe(`PUT /offsite/mayo-backups/${backup!.fileName}`);
+      expect(puts[0]!.bytes).toBe(backup!.sizeBytes);
+    } finally {
+      for (const k of keys) {
+        if (prev[k] === undefined) delete process.env[k];
+        else process.env[k] = prev[k];
+      }
+      loadEnvConfig(true);
+      await new Promise<void>((resolve) => s3.close(() => resolve()));
+    }
   });
 });
