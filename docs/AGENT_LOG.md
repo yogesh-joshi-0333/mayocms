@@ -2452,3 +2452,10 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Fix (branch `fix/ci-db-suites`): the model-builder case expects `LONGTEXT`; the B14 case checks title words on every engine and body words on SQLite only.
 - Verified: B14 file passes on SQLite locally (2/2); the PostgreSQL and MySQL runs are proven by CI on the PR.
 - Open: body search on PostgreSQL and MySQL added to `docs/TASKS.md` R7.
+
+## 2026-12-24: scan C3, a job cut off by a server stop is retried
+
+- Problem: `processNextJob` marks a job `running` before calling its handler and only claims `pending`/`failed` jobs. If the server stopped or crashed mid-run, the row stayed `running` for ever: the webhook delivery, media variants or plugin job was silently lost (and the recurring publish job only came back because `scheduleNextPublishJob` re-seeds it).
+- Fix (`services/jobs/job-queue.ts`): `recoverStaleJobs` (called at the start of `processNextJob`) hands back every job still `running` 15 minutes (`STALE_RUNNING_JOB_MS`) after it was claimed. The cut-off run counts as an attempt: the job becomes `failed` (due now, retried at once) or `dead` when that was its last attempt, with `lastError` "Interrupted: the server stopped while this job was running." A job claimed less than 15 minutes ago is left alone (another server may still be running it; no job type runs that long).
+- Verified: new case in `tests/integration/background-jobs.test.ts` (stale job retried and completed with attempts 2, exhausted one dead with attempts 3, recent one untouched); fails without the fix. `background-jobs`, `plugin-jobs`, `scheduler-job-chain` 13/13; eslint clean; typecheck and the PG/MySQL suites left to CI.
+- Open: C1 (#200) and C2 (#202) wait for green CI after main was merged in. **Next: C4** (updates rolled back on a server bound to one address).
