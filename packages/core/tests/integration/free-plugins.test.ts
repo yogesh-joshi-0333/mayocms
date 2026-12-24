@@ -10,8 +10,12 @@ import { createApp } from '../../src/server/app.js';
 import { closeDatabase } from '../../src/server/db/client.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 import { publicRouteCache } from '../../src/server/services/cache/route-cache.js';
+import { setMailTransport, type MailMessage } from '../../src/server/services/email/mailer.js';
+import { resolvePluginPage } from '../../src/server/services/plugins/plugin-pages.js';
+import { renderPluginForm } from '../../src/server/services/plugins/plugin-forms.js';
+import { renderSlot } from '../../src/server/services/plugins/site-slots.js';
 
-// The free plugins in free-plugins/ (Mayo SEO, Social Share, Related Posts), installed from a ZIP of their
+// The free plugins in free-plugins/ (Mayo SEO, Social Share, Related Posts, Newsletter), installed from a ZIP of their
 // folder exactly as a site owner would, approved, activated and checked on the public site.
 const PLUGINS_DIR = resolve(import.meta.dirname, '..', '..', '..', '..', 'free-plugins');
 
@@ -21,6 +25,7 @@ describe('free plugins', () => {
   let baseUrl: string;
   let cookie = '';
   const prev = { site: process.env.MAYO_SITE_DIR, db: process.env.DATABASE_PATH };
+  const mails: MailMessage[] = [];
 
   const send = (method: string, path: string, body?: unknown) =>
     fetch(`${baseUrl}${path}`, {
@@ -48,6 +53,10 @@ describe('free plugins', () => {
     process.env.MAYO_SITE_DIR = tempBaseDir;
     process.env.DATABASE_PATH = join(tempBaseDir, 'data', 'mayo.db');
     resetRateLimiters();
+    setMailTransport(async (m) => {
+      mails.push(m);
+      return { sent: true };
+    });
     const app = await createApp({ logger: pino({ level: 'silent' }) });
     server = app.listen(0);
     await new Promise<void>((r) => server.once('listening', () => r()));
@@ -63,10 +72,11 @@ describe('free plugins', () => {
     ]) {
       expect((await send('POST', '/api/v1/content/post', { title, slug, status: 'published', contentBlocks: text(title!) })).status).toBe(201);
     }
-    for (const slug of ['mayo-seo', 'mayo-social-share', 'mayo-related-posts']) await install(slug);
+    for (const slug of ['mayo-seo', 'mayo-social-share', 'mayo-related-posts', 'mayo-newsletter']) await install(slug);
   });
 
   afterAll(async () => {
+    setMailTransport(null);
     closeDatabase();
     await new Promise<void>((r) => server.close(() => r()));
     if (prev.site === undefined) delete process.env.MAYO_SITE_DIR;
@@ -102,5 +112,78 @@ describe('free plugins', () => {
     expect(section).toContain('More speed tips for websites');
     expect(section.indexOf('More speed tips')).toBeLessThan(section.indexOf('apple pie') === -1 ? Infinity : section.indexOf('apple pie'));
     expect(section.split('</ul>')[0]).not.toContain('href="/post/speed-tips"');
+  });
+
+  it('Newsletter: double opt-in by form, unsubscribe, and an admin-only list without link keys', async () => {
+    /** What a browser sends when a rendered form is submitted. */
+    const submit = async (route: string, fields: Record<string, string>) => {
+      const res = await fetch(`${baseUrl}/api/v1/mayo-newsletter/${route}`, {
+        method: 'POST',
+        redirect: 'manual',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: baseUrl },
+        body: new URLSearchParams(fields).toString(),
+      });
+      return res.headers.get('location') ?? `status ${res.status}`;
+    };
+    const anonymous = (path: string) => fetch(`${baseUrl}/api/v1/mayo-newsletter${path}`);
+    // The plugin page's content as the theme shows it (sanitised HTML, then the forms Mayo renders).
+    const pluginPage = async (path: string) => {
+      const found = await resolvePluginPage(new URL(path, baseUrl), null);
+      if (found?.kind !== 'page') return '';
+      return found.post.contentBlocks
+        .map((b) => (b.type === 'pluginForm' ? renderPluginForm(b.attrs) : String((b.attrs as { html?: unknown }).html ?? '')))
+        .join('');
+    };
+    const underPost = () => renderSlot('post:after-content', { path: '/post/speed-tips', post: { id: '1', slug: 'speed-tips', title: 'Speed tips', type: 'post' } });
+
+    // Closed until the site address is set: no form, and the route sends no mail.
+    expect(await pluginPage('/newsletter')).toContain('Sign-up opens soon.');
+    expect(await underPost()).not.toContain('/newsletter');
+    expect(await submit('subscribe', { email: 'reader@news.test' })).toBe('/newsletter');
+    expect(mails).toHaveLength(0);
+
+    const put = await send('PUT', '/api/v1/plugins/mayo-newsletter/settings', { site_address: 'https://news.example.com/' });
+    expect(put.status, await put.clone().text()).toBe(200);
+    const signup = await pluginPage('/newsletter');
+    expect(signup).toContain('/api/v1/mayo-newsletter/subscribe');
+    expect(signup).toContain('type="email"');
+    expect(await underPost()).toContain('<a href="/newsletter"');
+
+    expect(await submit('subscribe', { email: 'not an email' })).toBe('/newsletter?error=1');
+    expect(await submit('subscribe', { email: ' Reader@News.test ' })).toBe('/newsletter?sent=1');
+    expect(mails).toHaveLength(1);
+    expect(mails[0]!.to).toBe('reader@news.test');
+    const token = /https:\/\/news\.example\.com\/newsletter\/confirm\?token=([a-f0-9]{64})/.exec(mails[0]!.text ?? '')?.[1];
+    expect(token).toBeTruthy();
+
+    // Opening the link alone does not subscribe (mail scanners open links); the page asks for a button press.
+    const confirmPage = await pluginPage(`/newsletter/confirm?token=${token}`);
+    expect(confirmPage).toContain('/api/v1/mayo-newsletter/confirm');
+    expect(confirmPage).toContain(token!);
+    const pending = (await (await send('GET', '/api/v1/mayo-newsletter/subscribers')).json()) as { items: Array<Record<string, unknown>>; total: number };
+    expect(pending.items).toEqual([expect.objectContaining({ email: 'reader@news.test', status: 'pending' })]);
+    expect(JSON.stringify(pending)).not.toContain('token');
+
+    expect(await submit('confirm', { token: 'f'.repeat(64) })).toBe('/newsletter/confirm?bad=1');
+    expect(await submit('confirm', { token: token! })).toBe('/newsletter/confirm?done=1');
+    expect(mails).toHaveLength(2);
+    expect(mails[1]!.text).toContain(`https://news.example.com/newsletter/unsubscribe?token=${token}`);
+
+    // Signing up again with a confirmed address answers the same and sends nothing.
+    expect(await submit('subscribe', { email: 'reader@news.test' })).toBe('/newsletter?sent=1');
+    expect(mails).toHaveLength(2);
+    const stats = (await (await send('GET', '/api/v1/mayo-newsletter/stats')).json()) as Array<{ label: string; value: number }>;
+    expect(stats.find((s) => s.label === 'Confirmed')?.value).toBe(1);
+
+    expect(await submit('unsubscribe', { token: token! })).toBe('/newsletter/unsubscribe?done=1');
+    const after = (await (await send('GET', '/api/v1/mayo-newsletter/subscribers?status=unsubscribed')).json()) as { items: Array<{ id: string; status: string }> };
+    expect(after.items.map((s) => s.status)).toEqual(['unsubscribed']);
+
+    // The list and its actions are for admins only.
+    expect((await anonymous('/subscribers')).status).toBe(401);
+    expect((await anonymous('/stats')).status).toBe(401);
+    expect((await fetch(`${baseUrl}/api/v1/mayo-newsletter/subscribers/${after.items[0]!.id}`, { method: 'DELETE', headers: { Origin: baseUrl } })).status).toBe(401);
+    expect((await send('DELETE', `/api/v1/mayo-newsletter/subscribers/${after.items[0]!.id}`)).status).toBe(200);
+    expect(((await (await send('GET', '/api/v1/mayo-newsletter/subscribers')).json()) as { total: number }).total).toBe(0);
   });
 });

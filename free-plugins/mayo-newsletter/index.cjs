@@ -11,6 +11,7 @@
  * - Admins see the list and counts under Newsletter in the admin (routes need `settings:manage`).
  */
 const crypto = require('crypto');
+const { URL } = require('url');
 
 const MODEL = 'signup';
 const EMAIL_RE = /^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]+$/;

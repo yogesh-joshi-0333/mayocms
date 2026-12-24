@@ -29,6 +29,7 @@ No scripts, no cookies, no third-party service. Only a SHA-256 hash of each link
 | `site:render` | the link under posts |
 | `mail:send` | confirmation and welcome emails (Mayo allows 50 per hour per plugin) |
 | `options:own` | its settings |
+| `admin:page` | the settings form under Plugins → Newsletter |
 
 ## Limits
 

@@ -5,7 +5,7 @@
   "description": "A newsletter sign-up page with double opt-in (confirm by email), one-click unsubscribe pages and a subscriber list in the admin. No scripts, no third-party service.",
   "author": "Mayo",
   "entry": "index.cjs",
-  "permissions": ["rest:register", "models:own", "site:pages", "site:render", "mail:send", "options:own"],
+  "permissions": ["rest:register", "models:own", "site:pages", "site:render", "mail:send", "options:own", "admin:page"],
   "settings": [
     { "key": "site_address", "label": "Site address used in the emails (e.g. https://example.com). Sign-up stays closed until it is set.", "type": "text" },
     { "key": "title", "label": "Page title", "type": "text", "default": "Newsletter" },
