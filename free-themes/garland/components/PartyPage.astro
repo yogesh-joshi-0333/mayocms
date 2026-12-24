@@ -1,0 +1,33 @@
+---
+// The wedding party page (`wedding-party` or `party`): read as cards (components/wedding.ts), every one of
+// them (up to 40), with the excerpt as the lede; otherwise (nobody on it, a visual-editor layout, or
+// members-only for this visitor) it is shown like any other page.
+import Article from './Article.astro';
+import Base from '../layouts/Base.astro';
+import Party from './Party.astro';
+import { fromRoute, toParty, type RoutePost } from './lib';
+import { getDesignLayout, getSlot } from 'mayocms/theme';
+
+const route = Astro.props.post as RoutePost;
+const post = fromRoute(route);
+const designed = await getDesignLayout(route);
+const members = designed || post.locked ? [] : toParty(post.blocks, 40);
+const after = members.length > 0 ? await getSlot('post:after-content', { path: Astro.url.pathname, post }) : '';
+---
+
+{members.length > 0 ? (
+  <Base title={post.seoTitle || post.title} description={post.seoDescription || post.excerpt || undefined}>
+    <article class="party-page" aria-labelledby="post-title">
+      <header class="wrap article-head">
+        <h1 id="post-title">{post.title}</h1>
+        {post.excerpt && <p class="lede">{post.excerpt}</p>}
+      </header>
+      <div class="wrap">
+        <Party members={members} level={2} />
+        {after && <div class="slot-after-content" set:html={after} />}
+      </div>
+    </article>
+  </Base>
+) : (
+  <Article post={route} />
+)}

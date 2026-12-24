@@ -1,0 +1,37 @@
+---
+// The day's page (`the-day`, `schedule`, `timeline`, `programme`): read as a timeline
+// (components/wedding.ts) when at least one line starts with a time, with the excerpt as the lede and an
+// "RSVP" button; otherwise (or with a visual-editor layout, or members-only for this visitor) it is
+// shown like any other page.
+import Article from './Article.astro';
+import Base from '../layouts/Base.astro';
+import Schedule from './Schedule.astro';
+import { fromRoute, getRsvpPage, toSchedule, viewerOf, type RoutePost } from './lib';
+import { getDesignLayout, getSlot } from 'mayocms/theme';
+
+const route = Astro.props.post as RoutePost;
+const post = fromRoute(route);
+const designed = await getDesignLayout(route);
+const days = designed || post.locked ? [] : toSchedule(post.blocks);
+const [rsvp, after] = days.length > 0
+  ? await Promise.all([getRsvpPage(viewerOf(Astro.request)), getSlot('post:after-content', { path: Astro.url.pathname, post })])
+  : [null, ''];
+---
+
+{days.length > 0 ? (
+  <Base title={post.seoTitle || post.title} description={post.seoDescription || post.excerpt || undefined}>
+    <article class="day-page" aria-labelledby="post-title">
+      <header class="wrap article-head">
+        <h1 id="post-title">{post.title}</h1>
+        {post.excerpt && <p class="lede">{post.excerpt}</p>}
+        {rsvp && <p><a class="btn btn-solid" href={rsvp.url}>RSVP</a></p>}
+      </header>
+      <div class="wrap narrow">
+        <Schedule days={days} level={2} />
+        {after && <div class="slot-after-content" set:html={after} />}
+      </div>
+    </article>
+  </Base>
+) : (
+  <Article post={route} />
+)}

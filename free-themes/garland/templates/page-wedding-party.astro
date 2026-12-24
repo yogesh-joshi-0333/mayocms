@@ -1,0 +1,6 @@
+---
+import PartyPage from '../components/PartyPage.astro';
+import type { RoutePost } from '../components/lib';
+---
+
+<PartyPage post={Astro.props.post as RoutePost} />
