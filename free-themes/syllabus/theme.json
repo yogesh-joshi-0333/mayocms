@@ -1,0 +1,11 @@
+{
+  "slug": "syllabus",
+  "name": "Syllabus",
+  "version": "1.0.0",
+  "description": "Free course site theme for a teacher or small school: courses written as normal posts with facts (level, duration, price), a course outline from the headings, an enrol button (a payment link or an enrol page), course cards on the front page, students' quotes, common questions, a blog, search and automatic dark mode. No external fonts, no tracking.",
+  "author": "Mayo",
+  "type": "astro",
+  "mayo": ">=0.1.0",
+  "license": "MIT",
+  "tags": ["course", "education", "school", "teacher", "online-course", "dark-mode", "accessible", "free"]
+}
