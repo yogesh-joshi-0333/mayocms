@@ -1,21 +1,22 @@
 ---
-// One piece of work in the grid: the picture (featured image or first image; a lettered panel when the
-// post has none), the title (the link) and its type (first category). `size="row"` is a compact list
-// row with the date, for search results.
+// One photo (or photo story) on the wall: the picture uncropped at its own shape (featured image or
+// first image; a lettered panel when the post has none), the title (the link), the collection (first
+// category) and "12 photos" for a story. `size="row"` is a compact list row with the date, for search.
 import { getTerms, type ThemePost, type ThemeSite } from 'mayocms/theme';
-import { coverOf, initials, siteDate } from './lib';
+import { coverOf, initials, photoCount, photosOf, siteDate } from './lib';
 
 interface Props {
   post: ThemePost;
   site: ThemeSite;
   level?: 2 | 3;
   size?: 'tile' | 'row';
-  type?: boolean;
+  collection?: boolean;
 }
-const { post, site, level = 2, size = 'tile', type = true } = Astro.props;
+const { post, site, level = 2, size = 'tile', collection = true } = Astro.props;
 const Heading = `h${level}`;
 const cover = size === 'row' || post.locked ? null : coverOf(post);
-const category = type ? (await getTerms('category', { postId: post.id }))[0] : undefined;
+const count = post.locked ? '' : photoCount(photosOf(post.featuredImageUrl, post.blocks));
+const category = collection ? (await getTerms('category', { postId: post.id }))[0] : undefined;
 const date = size === 'row' ? siteDate(post.publishedAt, site) : '';
 ---
 
@@ -29,6 +30,7 @@ const date = size === 'row' ? siteDate(post.publishedAt, site) : '';
     <Heading class="tile-title"><a href={post.url}>{post.title}</a></Heading>
     <p class="tile-meta">
       {category && <span>{category.name}</span>}
+      {count && <span class="tile-count">{count}</span>}
       {date && <time datetime={post.publishedAt ?? undefined}>{date}</time>}
       {post.visibility === 'members' && <span class="badge">Members</span>}
     </p>

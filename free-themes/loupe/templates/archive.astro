@@ -1,8 +1,8 @@
 ---
-// Category, tag and post-type archives: heading, description, the type filters (categories), the work
-// grid, newer / older links.
+// Category, tag and post-type archives: heading, description, the collections (categories), the photo
+// wall, newer / older links.
 import Base from '../layouts/Base.astro';
-import Filters from '../components/Filters.astro';
+import Collections from '../components/Collections.astro';
 import Pager from '../components/shared/Pager.astro';
 import Tile from '../components/Tile.astro';
 import { fromRoute, type RoutePost } from '../components/lib';
@@ -17,8 +17,8 @@ const { posts = [], archive, term, page = 1, hasNextPage = false } = Astro.props
 };
 const site = await getSite();
 const isCategory = term?.taxonomy === 'category';
-const kicker = term ? (isCategory ? 'Type' : 'Tag') : 'Archive';
-const title = term ? term.name : (archive?.pluralName ?? 'Work');
+const kicker = term ? (isCategory ? 'Collection' : 'Tag') : 'Archive';
+const title = term ? term.name : (archive?.pluralName ?? 'Photos');
 const description = isCategory ? ((await getTerms('category')).find((t) => t.slug === term!.slug)?.description ?? null) : term ? null : (archive?.description ?? null);
 const list = posts.map(fromRoute);
 ---
@@ -30,14 +30,14 @@ const list = posts.map(fromRoute);
       <h1>{title}{page > 1 && <span class="sub"> · page {page}</span>}</h1>
       {description && <p class="lede">{description}</p>}
     </header>
-    {isCategory && <Filters current={term!.slug} />}
+    {isCategory && <Collections current={term!.slug} />}
     {list.length > 0 ? (
       <section aria-label={title}>
-        <div class="grid">{list.map((post) => <Tile post={post} site={site} type={!isCategory} />)}</div>
+        <div class="wall">{list.map((post) => <Tile post={post} site={site} collection={!isCategory} />)}</div>
       </section>
     ) : (
-      <p class="empty">No work here yet.</p>
+      <p class="empty">No photos here yet.</p>
     )}
-    <Pager page={page} hasNextPage={hasNextPage} noun="work" />
+    <Pager page={page} hasNextPage={hasNextPage} noun="photos" />
   </div>
 </Base>
