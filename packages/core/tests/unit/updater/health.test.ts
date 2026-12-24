@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getMayoVersion } from '../../../src/server/config/version.js';
-import { confirmUpdateHealthy } from '../../../src/server/services/system/updater/health.js';
+import { confirmUpdateHealthy, healthProbeUrl } from '../../../src/server/services/system/updater/health.js';
 import { readUpdateState } from '../../../src/server/services/system/updater/updater.js';
 
 let site: string;
@@ -50,5 +50,32 @@ describe('confirmUpdateHealthy', () => {
     confirmUpdateHealthy(site, 5000, logger, fetchFn);
     await vi.advanceTimersByTimeAsync(5000);
     expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it('asks the address the server is bound to (HOST=10.0.0.5), so a good update is not rolled back (scan C4)', async () => {
+    setState({ status: 'pending-health', from: '0.0.1', to: getMayoVersion() });
+    const urls: string[] = [];
+    const fetchFn = vi.fn(async (url: string) => {
+      urls.push(url);
+      return url.startsWith('http://10.0.0.5:5000/') ? new Response('{}', { status: 200 }) : Promise.reject(new Error('ECONNREFUSED'));
+    }) as unknown as typeof fetch;
+    confirmUpdateHealthy(site, 5000, logger, fetchFn, '10.0.0.5');
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(urls[0]).toBe('http://10.0.0.5:5000/api/v1/health');
+    expect(readUpdateState(site).status).toBe('healthy');
+  });
+});
+
+describe('healthProbeUrl', () => {
+  it('uses loopback for a wildcard or missing host and the bound address otherwise', () => {
+    expect(healthProbeUrl(undefined, 4321)).toBe('http://127.0.0.1:4321/api/v1/health');
+    expect(healthProbeUrl('', 4321)).toBe('http://127.0.0.1:4321/api/v1/health');
+    expect(healthProbeUrl('0.0.0.0', 4321)).toBe('http://127.0.0.1:4321/api/v1/health');
+    expect(healthProbeUrl('::', 4321)).toBe('http://[::1]:4321/api/v1/health');
+    expect(healthProbeUrl('[::]', 4321)).toBe('http://[::1]:4321/api/v1/health');
+    expect(healthProbeUrl('localhost', 4321)).toBe('http://localhost:4321/api/v1/health');
+    expect(healthProbeUrl('10.0.0.5', 4321)).toBe('http://10.0.0.5:4321/api/v1/health');
+    expect(healthProbeUrl('fd00::5', 4321)).toBe('http://[fd00::5]:4321/api/v1/health');
+    expect(healthProbeUrl('[fd00::5]', 4321)).toBe('http://[fd00::5]:4321/api/v1/health');
   });
 });

@@ -212,6 +212,25 @@ function restoreSnapshotFiles(siteDir: string, id: string): void {
   if (existsSync(join(dir, 'package-lock.json'))) copyFileSync(join(dir, 'package-lock.json'), join(siteDir, 'package-lock.json'));
 }
 
+/** What npm is asked to do after a rollback: make `node_modules` match the restored lock file again. */
+const RESTORE_PACKAGES_ARGS = ['install', '--prefer-offline', '--no-audit', '--no-fund'];
+
+/**
+ * `npm install mayocms@x` can also upgrade, add or remove the other packages of the site; the snapshot only holds
+ * Mayo's own folder and the lock file. After those are back, npm puts the rest back from the lock (from its cache
+ * when it can). Returns a message for the owner when that did not work, or null (scan C5).
+ */
+async function restoreOtherPackages(siteDir: string, runNpm: NpmRunner | undefined): Promise<string | null> {
+  if (!runNpm) return null;
+  const hint = 'Mayo was put back, but the other packages the update changed may still be the new versions: run npm install in the site folder.';
+  try {
+    const result = await runNpm(RESTORE_PACKAGES_ARGS, siteDir);
+    return result.code === 0 ? null : hint;
+  } catch {
+    return hint;
+  }
+}
+
 // ---- preflight -------------------------------------------------------------------------------------------------------
 
 /** Only an npm package install can be updated here: not a git clone, not a workspace link. */
@@ -300,16 +319,19 @@ export async function applyUpdate(options: ApplyOptions): Promise<{ restartRequi
       migrations: manifest.migrations, message: undefined, event: 'install-started', detail: manifest.version,
     }, now);
 
-    const fail = (detail: string): never => {
+    /** `npmRan` is false when npm never started, so it changed no package and none needs putting back. */
+    const fail = async (detail: string, npmRan = true): Promise<never> => {
       let restored = true;
       try {
         restoreSnapshotFiles(siteDir, snapshot.id);
       } catch {
         restored = false;
       }
+      const packagesHint = restored && npmRan ? await restoreOtherPackages(siteDir, runNpm) : null;
       writeUpdateState(siteDir, { status: restored ? 'rolled-back' : 'failed', message: detail, event: restored ? 'install-rolled-back' : 'rollback-failed', detail }, now);
+      if (packagesHint) writeUpdateState(siteDir, { message: `${detail}. ${packagesHint}`, event: 'packages-not-restored' }, now);
       throw new UpdateError(restored ? 'ROLLED_BACK' : 'ROLLBACK_FAILED', restored
-        ? `The update failed (${detail}). The previous version was put back.`
+        ? `The update failed (${detail}). The previous version was put back.${packagesHint ? ` ${packagesHint}` : ''}`
         : `The update failed (${detail}) and the previous version could not be restored automatically. Restore snapshot ${snapshot.id} from data/updates.`);
     };
 
@@ -317,17 +339,17 @@ export async function applyUpdate(options: ApplyOptions): Promise<{ restartRequi
     try {
       result = await runNpm(['install', `mayocms@${manifest.version}`, '--save-exact', '--no-audit', '--no-fund'], siteDir);
     } catch {
-      return fail('npm could not be started');
+      return await fail('npm could not be started', false);
     }
-    if (result.code !== 0) return fail('npm install failed');
+    if (result.code !== 0) return await fail('npm install failed');
     let installed: { version: string; integrity: string | null };
     try {
       installed = installedPackage(siteDir);
     } catch {
-      return fail('the installed package could not be read');
+      return await fail('the installed package could not be read');
     }
-    if (installed.version !== manifest.version) return fail(`npm installed ${installed.version || 'nothing'} instead of ${manifest.version}`);
-    if (installed.integrity !== manifest.integrity) return fail('the installed package does not match the signed release');
+    if (installed.version !== manifest.version) return await fail(`npm installed ${installed.version || 'nothing'} instead of ${manifest.version}`);
+    if (installed.integrity !== manifest.integrity) return await fail('the installed package does not match the signed release');
 
     writeUpdateState(siteDir, {
       status: 'pending-health', deadline: now() + HEALTH_DEADLINE_MS, event: 'installed', detail: manifest.version, requested: undefined,
@@ -354,6 +376,8 @@ export interface RollbackOptions {
   snapshotId: string;
   /** Restores the database backup taken before the update. Null keeps the current database (files only). */
   restoreDatabase: ((fileName: string) => Promise<void>) | null;
+  /** Puts back the other packages the update changed (scan C5). Without it only Mayo's own folder is restored. */
+  runNpm?: NpmRunner;
   now?: () => number;
 }
 
@@ -373,7 +397,9 @@ export async function rollbackTo(options: RollbackOptions): Promise<void> {
       writeUpdateState(siteDir, { status: 'failed', message: 'rollback failed', event: 'rollback-failed', detail: snapshot.id }, now);
       throw new UpdateError('ROLLBACK_FAILED', `The rollback did not finish. Snapshot ${snapshot.id} is kept in data/updates.`);
     }
+    const packagesHint = await restoreOtherPackages(siteDir, options.runNpm);
     writeUpdateState(siteDir, { status: 'rolled-back', to: snapshot.from, deadline: undefined, message: undefined, event: 'rolled-back', detail: snapshot.id }, now);
+    if (packagesHint) writeUpdateState(siteDir, { message: packagesHint, event: 'packages-not-restored' }, now);
   } finally {
     release();
   }

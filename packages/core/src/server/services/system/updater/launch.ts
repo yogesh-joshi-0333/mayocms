@@ -40,7 +40,7 @@ function databaseRestorer(siteDir: string): (fileName: string) => Promise<void> 
 /** Restores the files of the failed update, and the database when that update migrated it. */
 async function rollbackFailedUpdate(siteDir: string, state: UpdateState): Promise<void> {
   if (!state.snapshotId) throw new Error('no snapshot was recorded for this update');
-  await rollbackTo({ siteDir, snapshotId: state.snapshotId, restoreDatabase: state.migrations ? databaseRestorer(siteDir) : null });
+  await rollbackTo({ siteDir, snapshotId: state.snapshotId, restoreDatabase: state.migrations ? databaseRestorer(siteDir) : null, runNpm: defaultNpmRunner });
 }
 
 /** An update asked for in the admin: checked again against the signed release, then installed with the server stopped. */
@@ -72,6 +72,7 @@ async function performRequestedRollback(siteDir: string, state: UpdateState): Pr
     siteDir,
     snapshotId: state.requested.snapshotId,
     restoreDatabase: state.requested.restoreDatabase ? databaseRestorer(siteDir) : null,
+    runNpm: defaultNpmRunner,
   });
 }
 

@@ -2469,6 +2469,18 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Verified: `tests/integration/plugin-gateway-hook-retry.test.ts` (2 cases: the 30 s timer delivers a waiting hook with no keys and one gateway; no keys and no gateway does nothing). The first fails without the fix. `payments`, `plugin-gateway-checkout/webhook/refund`, `plugin-payment-gateways`, `admin-payments-gateway-name` pass (53 tests). Eslint clean; tsc -> CI.
 - Open: #203 (C3), #204 (C4), #205 (C5) wait for CI; TASKS/scan lines will need main merged in after each merge. **Next: C7** (failed Postgres/MySQL setup, then SQLite still uses the failed server).
 
+## 2026-12-24: scan C5, a rollback puts back every package the update changed
+
+- Problem: the update snapshot holds `package.json`, `package-lock.json` and `node_modules/mayocms` only. `npm install mayocms@x` can also upgrade, add or remove other packages of the site, so after a rollback (failed install, failed health check, or one asked for in the admin or with `mayo update:rollback`) the old Mayo ran on the new versions of its dependencies.
+- Fix (`services/system/updater/updater.ts`): after the snapshot files are back, `restoreOtherPackages` runs `npm install --prefer-offline --no-audit --no-fund`, which makes `node_modules` match the restored lock file (from npm's cache when it can). `RollbackOptions` has a new optional `runNpm`; the supervisor's rollbacks (`launch.ts`) and the CLI pass the real npm runner, and `applyUpdate`'s own fail path uses its runner (skipped when npm never started). If npm fails, the rollback still ends `rolled-back`, with a `packages-not-restored` history event and a message telling the owner to run `npm install` (the CLI prints it). Design doc updated.
+- Verified: the fake npm in `tests/unit/updater/updater.test.ts` now also upgrades a second package; 2 new cases plus a check in "npm fails half way" (all 3 fail without the fix); all updater unit suites 71/71; `tests/integration/update-cli.test.ts` 5/5; tsc for `packages/core` clean; eslint clean.
+- Open: `recoverInterruptedUpdate` (sync, runs before every start) still puts back only Mayo's own files after a power cut; it would need to become async in the supervisor. Next: C6 (C1, C3, C4 are in PRs #200, #203, #204).
+## 2026-12-24: scan C4, the update health check asks the bound address
+
+- Problem: after an update, `confirmUpdateHealthy` asked `http://127.0.0.1:<port>/api/v1/health`. A server started with `HOST=10.0.0.5` (bound to one address) does not answer on loopback, so the good new version never confirmed and the supervisor rolled it back at the deadline.
+- Fix (`services/system/updater/health.ts`, `server.ts`): new `healthProbeUrl(host, port)`: a wildcard or missing host (`0.0.0.0`, `::`) goes through loopback (`127.0.0.1` / `[::1]`), any other host is asked directly (IPv6 in brackets). `server.ts` passes `HOST`.
+- Verified: 2 new cases in `tests/unit/updater/health.test.ts` (both fail without the fix); all updater unit suites 71/71; eslint clean; typecheck left to CI.
+- Open: C1 (#200) and C3 (#203) wait for CI; next C5 (a rollback restores Mayo but not the other packages the update changed).
 ## 2026-12-24: scan C3, a job cut off by a server stop is retried
 
 - Problem: `processNextJob` marks a job `running` before calling its handler and only claims `pending`/`failed` jobs. If the server stopped or crashed mid-run, the row stayed `running` for ever: the webhook delivery, media variants or plugin job was silently lost (and the recurring publish job only came back because `scheduleNextPublishJob` re-seeds it).
