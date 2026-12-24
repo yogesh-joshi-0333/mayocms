@@ -2462,6 +2462,12 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Fix (branch `fix/ci-db-suites`): the model-builder case expects `LONGTEXT`; the B14 case checks title words on every engine and body words on SQLite only.
 - Verified: B14 file passes on SQLite locally (2/2); the PostgreSQL and MySQL runs are proven by CI on the PR.
 - Open: body search on PostgreSQL and MySQL added to `docs/TASKS.md` R7.
+## 2026-12-24: scan C6, payment hooks retried on gateway-only sites
+
+- Problem: the 30-second payment retry timer (`startPaymentDelivery`) returned early unless the site's own Stripe or Razorpay keys were set. A site that takes payments only through a plugin gateway never retried a failed `payment_succeeded` hook, so a paid order whose shop plugin was busy or off was never delivered.
+- Fix (`services/payments/payment-service.ts`): new `paymentDeliveryTick(conn)` runs when the site's keys are set **or** at least one plugin gateway is active; it matches early refunds and delivers waiting hooks. The timer calls it. A site with no keys and no gateway does nothing, as before.
+- Verified: `tests/integration/plugin-gateway-hook-retry.test.ts` (2 cases: the 30 s timer delivers a waiting hook with no keys and one gateway; no keys and no gateway does nothing). The first fails without the fix. `payments`, `plugin-gateway-checkout/webhook/refund`, `plugin-payment-gateways`, `admin-payments-gateway-name` pass (53 tests). Eslint clean; tsc -> CI.
+- Open: #203 (C3), #204 (C4), #205 (C5) wait for CI; TASKS/scan lines will need main merged in after each merge. **Next: C7** (failed Postgres/MySQL setup, then SQLite still uses the failed server).
 
 ## 2026-12-24: scan C5, a rollback puts back every package the update changed
 
