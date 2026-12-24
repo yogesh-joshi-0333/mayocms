@@ -1,0 +1,86 @@
+---
+// Front page. Page 1: the introduction (site title, the tagline as the big headline, the `home` page
+// excerpt as the line under it, "See properties" to the listing category and "Book a valuation" to the
+// `valuation` (or `sell`, `contact`) page), a search form, the rest of a published `home` page, "Latest
+// properties" (the newest six listings), "Areas we cover" (the `areas` page), "What clients say" and
+// "Common questions" (FAQ and Testimonials plugin), then the newest blog posts (posts that are not
+// listings). Page 2 and on: the blog posts only. Settings → Reading "posts per page" sets how many posts a
+// page reads.
+import Base from '../layouts/Base.astro';
+import Areas from '../components/Areas.astro';
+import Blocks from '../components/shared/Blocks.astro';
+import Pager from '../components/shared/Pager.astro';
+import Questions from '../components/Questions.astro';
+import Reviews from '../components/Reviews.astro';
+import Tile from '../components/Tile.astro';
+import { fromRoute, getListingCategory, getListings, getValuationPage, isListing, viewerOf, type RoutePost } from '../components/lib';
+import { getPost, getSite, getTerms } from 'mayocms/theme';
+
+const { posts = [], page = 1, hasNextPage = false } = Astro.props as { posts?: RoutePost[]; page?: number; hasNextPage?: boolean };
+const first = page === 1;
+const viewer = viewerOf(Astro.request);
+const none = Promise.resolve(null);
+const [site, category, home, valuation, listings] = await Promise.all([
+  getSite(),
+  getListingCategory(),
+  first ? getPost('page', 'home', viewer) : none,
+  first ? getValuationPage(viewer) : none,
+  first ? getListings(6, viewer) : Promise.resolve([]),
+]);
+const all = posts.map(fromRoute);
+const kinds = await Promise.all(all.map(async (p) => (p.type === 'page' ? false : isListing((await getTerms('category', { postId: p.id })).map((c) => c.slug)))));
+const blog = all.filter((_, i) => !kinds[i]);
+const name = site.title || site.brandName;
+const listingsHref = category ? `/category/${category.slug}` : null;
+---
+
+<Base description={site.tagline || undefined}>
+  {first ? (
+    <header class="hero">
+      <div class="wrap hero-inner">
+        {site.tagline && <p class="kicker hero-kicker">{name}</p>}
+        <h1>{site.tagline || name}</h1>
+        {home && !home.locked && home.excerpt && <p class="hero-lede">{home.excerpt}</p>}
+        {(listingsHref || valuation) && (
+          <p class="hero-actions">
+            {listingsHref && <a class="btn btn-solid btn-large" href={listingsHref}>See properties</a>}
+            {valuation && <a class={`btn btn-large ${listingsHref ? 'btn-outline' : 'btn-solid'}`} href={valuation.url}>Book a valuation</a>}
+          </p>
+        )}
+        <form class="find-form search-form" action="/search" method="get" role="search">
+          <label for="find-q">Find a home</label>
+          <div class="signup-row">
+            <input id="find-q" type="search" name="q" placeholder="Area, street or type" required />
+            <button class="btn btn-solid" type="submit">Search</button>
+          </div>
+        </form>
+      </div>
+    </header>
+  ) : (
+    <div class="wrap">
+      <header class="intro">
+        <h1>Blog<span class="sub"> · page {page}</span></h1>
+      </header>
+    </div>
+  )}
+  <div class="wrap">
+    {first && home && !home.locked && home.blocks.length > 0 && <div class="prose about"><Blocks blocks={home.blocks} /></div>}
+    {first && listings.length > 0 && (
+      <section class="listings" id="listings" aria-labelledby="listings-title">
+        <h2 id="listings-title" class="section-head">Latest properties</h2>
+        <div class="grid grid-listings">{listings.map((post) => <Tile post={post} site={site} level={3} />)}</div>
+        {listingsHref && <p class="section-link"><a href={listingsHref}>See every property →</a></p>}
+      </section>
+    )}
+    {first && <Areas />}
+    {first && <Reviews />}
+    {first && <Questions />}
+    {(blog.length > 0 || !first) && (
+      <section class="news" id="blog" aria-labelledby="blog-title">
+        <h2 id="blog-title" class={first ? 'section-head' : 'visually-hidden'}>From the blog</h2>
+        {blog.length > 0 ? <div class="grid">{blog.map((post) => <Tile post={post} site={site} level={3} />)}</div> : <p class="empty">No posts on this page.</p>}
+      </section>
+    )}
+    <Pager page={page} hasNextPage={hasNextPage} noun="posts" />
+  </div>
+</Base>

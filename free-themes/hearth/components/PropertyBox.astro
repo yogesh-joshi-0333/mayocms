@@ -1,0 +1,42 @@
+---
+// The box of a listing page: the price (a reduced price shows the old one struck through, with "Was" for
+// screen readers), the status, the facts (type, beds, baths, area, plot, location, built, parking,
+// available) and the viewing button: the listing's own first button block (a booking link, a form), else
+// "Book a viewing" to the `viewing` page (or "Ask about it" to `contact`) with the listing named in the
+// address. A sold or let listing says so instead of the button.
+import { sanitizeHref, type ThemePost } from 'mayocms/theme';
+import { getViewingPage, viewerOf, viewingHref, type ListingInfo } from './lib';
+
+interface Props {
+  post: ThemePost;
+  info: ListingInfo;
+}
+const { post, info } = Astro.props;
+const { listing, gone } = info;
+const page = gone || listing.viewing ? null : await getViewingPage(viewerOf(Astro.request));
+const href = listing.viewing ? sanitizeHref(listing.viewing.href) : '';
+const viewing = gone
+  ? null
+  : href
+    ? { href, label: listing.viewing!.label }
+    : page
+      ? { href: viewingHref(page.url, post.slug), label: page.slug === 'contact' ? 'Ask about it' : 'Book a viewing' }
+      : null;
+---
+
+<section class="listing-box" aria-label="About this property">
+  {(listing.price || listing.status) && (
+    <p class="listing-price listing-price-large">
+      {listing.price && <><span class="visually-hidden">Price: </span><strong>{listing.price.price}</strong></>}
+      {listing.price?.was && <s><span class="visually-hidden">Was </span>{listing.price.was}</s>}
+      {listing.status && <span class={`status${gone ? ' status-gone' : ''}`}>{listing.status}</span>}
+    </p>
+  )}
+  {listing.facts.length > 0 && (
+    <dl class="listing-facts">
+      {listing.facts.map((f) => <div><dt>{f.label}</dt><dd>{f.value}</dd></div>)}
+    </dl>
+  )}
+  {viewing && <p class="listing-actions"><a class="btn btn-solid btn-large" href={viewing.href}>{viewing.label}<span class="visually-hidden">: {post.title}</span></a></p>}
+  {gone && <p class="listing-gone-note">This property is no longer available.</p>}
+</section>

@@ -1,0 +1,62 @@
+---
+// One card: the picture (featured image or first image; a lettered panel when there is none), then for a
+// listing (a post in the `listings`, `properties` or `homes` category) its status on the picture, the
+// price (a reduced one with the old price struck through), the location and "3 beds · 2 baths · area";
+// for a blog post its category. The title is the link, then the excerpt. `size="row"` is a compact list
+// row with the date, for search results.
+import type { ThemePost, ThemeSite } from 'mayocms/theme';
+import { getTerms } from 'mayocms/theme';
+import { coverOf, initials, keyFacts, listingOf, siteDate } from './lib';
+
+interface Props {
+  post: ThemePost;
+  site: ThemeSite;
+  level?: 2 | 3;
+  size?: 'tile' | 'row';
+  type?: boolean;
+}
+const { post, site, level = 2, size = 'tile', type = true } = Astro.props;
+const Heading = `h${level}`;
+const cover = size === 'row' || post.locked ? null : coverOf(post);
+const info = await listingOf(post);
+const category = !info && type ? (await getTerms('category', { postId: post.id }))[0] : undefined;
+const date = size === 'row' && !info ? siteDate(post.publishedAt, site) : '';
+const facts = info ? keyFacts(info.listing) : [];
+const location = info?.listing.facts.find((f) => f.label === 'Location')?.value;
+const price = info?.listing.price;
+const status = info?.listing.status ?? (info?.gone ? 'Sold' : null);
+---
+
+<article class={`tile tile-${size}${info ? ' tile-listing' : ''}${info?.gone ? ' tile-gone' : ''}`}>
+  {size === 'tile' && (
+    <a class="tile-media" href={post.url} tabindex="-1" aria-hidden="true">
+      {cover ? <img src={cover.src} alt="" loading="lazy" decoding="async" /> : <span class="tile-mark">{initials(post.title)}</span>}
+      {status && <span class={`status${info?.gone ? ' status-gone' : ''}`}>{status}</span>}
+    </a>
+  )}
+  <div class="tile-body">
+    {price && (
+      <p class="listing-price">
+        <span class="visually-hidden">Price: </span>{price.price}
+        {price.was && <s><span class="visually-hidden">Was </span>{price.was}</s>}
+      </p>
+    )}
+    <Heading class="tile-title"><a href={post.url}>{post.title}</a>{status && <span class="visually-hidden"> ({status})</span>}</Heading>
+    {location && <p class="listing-location">{location}</p>}
+    {info ? (
+      facts.length > 0 || post.visibility === 'members' ? (
+        <p class="tile-meta">
+          {facts.map((f) => <span>{f}</span>)}
+          {post.visibility === 'members' && <span class="badge">Members</span>}
+        </p>
+      ) : null
+    ) : (
+      <p class="tile-meta">
+        {category && <span>{category.name}</span>}
+        {date && <time datetime={post.publishedAt ?? undefined}>{date}</time>}
+        {post.visibility === 'members' && <span class="badge">Members</span>}
+      </p>
+    )}
+    {post.excerpt && <p class="tile-excerpt">{post.excerpt}</p>}
+  </div>
+</article>

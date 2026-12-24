@@ -13,6 +13,7 @@ import { parsePrice, toFeatures, toPlans } from '../../../../free-themes/beacon/
 import { isProduct, orderHref, parsePrice as parseShopPrice, toProduct, toPromises, withoutProductParts } from '../../../../free-themes/counter/components/shop.js';
 import { joinHref, parsePrice as parseMembershipPrice, planSlug, toPerks, toPlans as toMembershipPlans } from '../../../../free-themes/commons/components/membership.js';
 import { amountValue, firstButton, giveHref, parseFigure, toAmounts, toImpact, toProgrammes, withoutAmounts } from '../../../../free-themes/kindred/components/cause.js';
+import { isGone, isListing, keyFacts, parseFact as parseListingFact, parseListingPrice, toAreas as toListingAreas, toListing, viewingHref, withoutListingParts } from '../../../../free-themes/hearth/components/property.js';
 import { enrolHref, isCourse, lessonCount, parseCoursePrice, parseFact, toCourse, toOutline, withoutCourseParts } from '../../../../free-themes/syllabus/components/course.js';
 
 // The free MIT theme collection in free-themes/: every theme must install from a source ZIP and build
@@ -22,7 +23,7 @@ import { enrolHref, isCourse, lessonCount, parseCoursePrice, parseFact, toCourse
 // clean security scan.
 const freeThemes = resolve(import.meta.dirname, '../../../../free-themes');
 // Themes written for the collection (MAC is an older port with its own licence file and a Tailwind build).
-const COLLECTION = ['margin', 'press', 'folio', 'signal', 'ember', 'keystone', 'quire', 'beacon', 'counter', 'syllabus', 'commons', 'kindred'];
+const COLLECTION = ['margin', 'press', 'folio', 'signal', 'ember', 'keystone', 'quire', 'beacon', 'counter', 'syllabus', 'commons', 'kindred', 'hearth'];
 // Files every collection theme shares: edited once in free-themes/_shared and copied into each theme by
 // scripts/free-themes-sync.mjs (an uploaded theme must stay self-contained, so the copies are committed).
 const SHARED = join(freeThemes, '_shared');
@@ -810,6 +811,101 @@ describe('free themes collection', () => {
       expect(read('components', 'Header.astro')).toContain('>Donate</a>');
       expect(read('components', 'DonateBand.astro')).toContain("'/login', '/register', '/account'");
       expect(read('layouts', 'Base.astro')).toMatch(/<\/main>\s*<DonateBand \/>\s*<Footer \/>/);
+    });
+  });
+
+  describe('hearth (real estate)', () => {
+    const dir = join(freeThemes, 'hearth');
+    const read = (...p: string[]) => readFileSync(join(dir, ...p), 'utf8');
+    const t = (text: string) => ({ type: 'text', text });
+    const p = (...lines: string[]) => ({ type: 'paragraph', content: lines.flatMap((l, i) => (i > 0 ? [{ type: 'hardBreak' }, t(l)] : [t(l)])) });
+    const ul = (...items: string[]) => ({ type: 'bulletList', content: items.map((i) => ({ type: 'listItem', content: [p(i)] })) });
+    const button = (url: string, label = '') => ({ type: 'button', attrs: { url, label } });
+
+    it('reads prices: amounts with a period, reduced prices, on request; refuses other text', () => {
+      expect(parseListingPrice('$450,000')).toEqual({ price: '$450,000', was: null });
+      expect(parseListingPrice('$420,000 (was $450,000)')).toEqual({ price: '$420,000', was: '$450,000' });
+      expect(parseListingPrice('$1,800 / month')).toEqual({ price: '$1,800 / month', was: null });
+      expect(parseListingPrice('£1,200 pcm')).toEqual({ price: '£1,200 pcm', was: null });
+      expect(parseListingPrice('₹85,00,000')).toEqual({ price: '₹85,00,000', was: null });
+      expect(parseListingPrice('85 lakh')).toEqual({ price: '85 lakh', was: null });
+      expect(parseListingPrice('from £350,000')).toEqual({ price: 'From £350,000', was: null });
+      expect(parseListingPrice('POA')).toEqual({ price: 'Price on request', was: null });
+      expect(parseListingPrice('on request')).toEqual({ price: 'Price on request', was: null });
+      expect(parseListingPrice('call us')).toBeNull();
+      expect(parseListingPrice('Free')).toBeNull();
+    });
+
+    it('reads fact lines with known labels and leaves other lines out', () => {
+      expect(parseListingFact('Bedrooms: 3')).toEqual({ label: 'Beds', value: '3' });
+      expect(parseListingFact('Rent: $1,800 / month')).toEqual({ label: 'Price', value: '$1,800 / month' });
+      expect(parseListingFact('Address: 4 Mill Lane, Riverside')).toEqual({ label: 'Location', value: '4 Mill Lane, Riverside' });
+      expect(parseListingFact('Year built: 1998')).toEqual({ label: 'Built', value: '1998' });
+      expect(parseListingFact('Price: ask us')).toBeNull();
+      expect(parseListingFact('Note: lovely garden')).toBeNull();
+      expect(parseListingFact('We loved this home.')).toBeNull();
+    });
+
+    it('reads a listing: price, status, facts in order, the first real button; first value of a label wins', () => {
+      const blocks = [
+        p('A bright family home.'),
+        p('Price: $420,000 (was $450,000)', 'Status: Under offer', 'Type: House', 'Beds: 3', 'Baths: 2', 'Area: 1,450 sq ft', 'Location: Riverside'),
+        p('Beds: 9'),
+        p('Note: this line stays', 'Beds: 4'),
+        button('#'),
+        button('/book?id=1', 'Book now'),
+        button('/other'),
+      ];
+      const listing = toListing(blocks);
+      expect(listing).toEqual({
+        price: { price: '$420,000', was: '$450,000' },
+        status: 'Under offer',
+        facts: [
+          { label: 'Type', value: 'House' },
+          { label: 'Beds', value: '3' },
+          { label: 'Baths', value: '2' },
+          { label: 'Area', value: '1,450 sq ft' },
+          { label: 'Location', value: 'Riverside' },
+        ],
+        viewing: { href: '/book?id=1', label: 'Book now' },
+      });
+      expect(toListing([button('/v')]).viewing).toEqual({ href: '/v', label: 'Book a viewing' });
+      expect(toListing(null)).toEqual({ facts: [], price: null, status: null, viewing: null });
+      // The body loses the fact paragraphs and the viewing button the box shows; mixed paragraphs stay.
+      expect(withoutListingParts(blocks, listing)).toEqual([blocks[0], blocks[3], blocks[4], blocks[6]]);
+      expect(keyFacts(listing)).toEqual(['3 beds', '2 baths', '1,450 sq ft']);
+      expect(keyFacts({ facts: [{ label: 'Beds', value: '1' }, { label: 'Baths', value: 'Shared' }] })).toEqual(['1 bed', 'Shared']);
+    });
+
+    it('knows listing categories, sold and let listings, viewing links and areas', () => {
+      expect(isListing(['news', 'listings'])).toBe(true);
+      expect(isListing(['homes'])).toBe(true);
+      expect(isListing(['news'])).toBe(false);
+      expect(isGone({ status: 'Sold' })).toBe(true);
+      expect(isGone({ status: ' let ' })).toBe(true);
+      expect(isGone({ status: 'For sale' })).toBe(false);
+      expect(isGone({ status: null }, ['garden', 'sold'])).toBe(true);
+      expect(viewingHref('/viewing', 'mill-lane')).toBe('/viewing?property=mill-lane');
+      expect(viewingHref('/viewing?x=1#form', 'a b')).toBe('/viewing?x=1&property=a%20b#form');
+      expect(toListingAreas([p('We cover:'), ul('Riverside', 'Old Town', ''), ul('Not this')])).toEqual(['Riverside', 'Old Town']);
+      expect(toListingAreas([p('Intro'), p('Riverside, Old Town ,  Hillside')])).toEqual(['Riverside', 'Old Town', 'Hillside']);
+      expect(toListingAreas(null)).toEqual([]);
+    });
+
+    it('wires the real estate parts: listings, safe viewing link, valuation band, areas, quotes', () => {
+      const lib = read('components', 'lib.ts');
+      for (const part of ["VIEWING_PAGES = ['viewing', 'book-a-viewing']", "VALUATION_PAGES = ['valuation', 'sell']", "getPost('page', 'contact'", "getPost('page', 'areas'", "getTerms('post_tag', { postId: post.id })", "getPluginData('mayo-faq', 'faq'", "getPluginData('mayo-faq', 'testimonials'"]) expect(lib).toContain(part);
+      expect(read('components', 'property.ts')).toContain("LISTING_CATEGORIES = ['listings', 'properties', 'homes']");
+      const index = read('templates', 'index.astro');
+      for (const part of ['Latest properties', '<Areas />', '<Reviews />', '<Questions />', 'Book a valuation', 'See properties', 'action="/search"', 'id="blog"']) expect(index).toContain(part);
+      const box = read('components', 'PropertyBox.astro');
+      for (const part of ['sanitizeHref(listing.viewing.href)', 'viewingHref(page.url, post.slug)', 'gone', 'no longer available']) expect(box).toContain(part);
+      const article = read('components', 'Article.astro');
+      for (const part of ['withoutListingParts(plain, info.listing)', 'post.locked ? <MembersLock />', "'More properties'"]) expect(article).toContain(part);
+      expect(read('components', 'Tile.astro')).toContain('keyFacts(info.listing)');
+      expect(read('templates', 'archive.astro')).toContain('LISTING_CATEGORIES.includes(term!.slug)');
+      expect(read('components', 'ValuationBand.astro')).toContain("'/login', '/register', '/account'");
+      expect(read('layouts', 'Base.astro')).toMatch(/<\/main>\s*<ValuationBand \/>\s*<Footer \/>/);
     });
   });
 });
