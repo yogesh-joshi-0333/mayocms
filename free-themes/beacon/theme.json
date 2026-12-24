@@ -1,0 +1,11 @@
+{
+  "slug": "beacon",
+  "name": "Beacon",
+  "version": "1.0.0",
+  "description": "Free landing page theme for a product, app, SaaS or launch: a big headline with \"Get started\", features as cards and pricing plans written on normal pages, quotes from customers, common questions, a blog, search and automatic dark mode. No external fonts, no tracking.",
+  "author": "Mayo",
+  "type": "astro",
+  "mayo": ">=0.1.0",
+  "license": "MIT",
+  "tags": ["landing-page", "product", "saas", "startup", "app", "pricing", "dark-mode", "accessible", "free"]
+}

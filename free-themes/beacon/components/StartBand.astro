@@ -1,0 +1,20 @@
+---
+// "Ready to start?" band above the footer on every page: the excerpt of the start page as the line and
+// a "Get started" button. Hidden on the start page itself and when the site has neither a `signup` nor a
+// `contact` page.
+import { getStartPage, viewerOf } from './lib';
+
+const start = await getStartPage(viewerOf(Astro.request));
+const here = Astro.url.pathname.replace(/\/+$/, '') || '/';
+const show = !!start && here !== start.url;
+---
+
+{show && start && (
+  <section class="start-band" aria-labelledby="start-title">
+    <div class="wrap start-inner">
+      <h2 id="start-title">Ready to start?</h2>
+      <p>{start.excerpt || 'It takes a minute to get going. We are here if you have questions.'}</p>
+      <p class="start-actions"><a class="btn btn-solid btn-large" href={start.url}>Get started</a></p>
+    </div>
+  </section>
+)}
