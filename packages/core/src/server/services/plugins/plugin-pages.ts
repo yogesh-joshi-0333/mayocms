@@ -110,7 +110,7 @@ export async function resolvePluginPage(url: URL, user: PluginPageViewer | null,
   const failed = typeof o.html !== 'string';
   const status = o.status === 404 || failed ? 404 : 200;
   const title = stripAllTags(typeof o.title === 'string' ? o.title : failed ? 'Not available' : '').slice(0, 200) || 'Page';
-  const html = failed ? '<p>This page is not available right now.</p>' : sanitizePluginHtml(o.html as string);
+  const html = failed ? '<p>This page is not available right now.</p>' : sanitizePluginHtml(o.html as string, { images: true });
   const post: PublicPostDTO = {
     id: `plugin-page:${found.entry.plugin}:${pathname}`,
     postTypeSlug: 'page',
@@ -143,7 +143,7 @@ function sectionBlocks(value: unknown): Array<Record<string, unknown>> {
     const src = typeof image?.src === 'string' && /^\/uploads\/[A-Za-z0-9_\-./]{1,300}$/.test(image.src) && !image.src.includes('..') ? image.src : null;
     return [
       ...(src ? [{ type: 'image', attrs: { src, alt: stripAllTags(typeof image?.alt === 'string' ? image.alt : '').slice(0, 200) } }] : []),
-      ...(typeof html === 'string' ? [{ type: 'rawHtml', attrs: { html: sanitizePluginHtml(html) } }] : []),
+      ...(typeof html === 'string' ? [{ type: 'rawHtml', attrs: { html: sanitizePluginHtml(html, { images: true }) } }] : []),
     ];
   });
 }

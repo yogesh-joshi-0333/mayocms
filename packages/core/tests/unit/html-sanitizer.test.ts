@@ -86,3 +86,44 @@ describe('sanitizer: removing a tag must never rebuild another one', () => {
     expect(sanitizePluginHtml('<p>a<!-- wp:note -->b</p><!-- open')).toBe('<p>ab</p>');
   });
 });
+
+describe('sanitizer: local images in plugin output ({ images: true })', () => {
+  const img = (src: string) => sanitizePluginHtml(`<img src="${src}" alt="x">`, { images: true });
+
+  it('keeps figure, figcaption and an /uploads/ image, rebuilt with only safe attributes', () => {
+    const out = sanitizePluginHtml(
+      '<figure class="x" onclick="evil()"><a href="/uploads/2026/12/full.webp"><img src="/uploads/2026/12/a-1.webp" alt="A &quot;red&quot; &lt;door&gt;" width="600" height="abc" onerror="alert(1)" style="x" srcset="https://evil.test/a.png 2x"></a><figcaption>Door</figcaption></figure>',
+      { images: true }
+    );
+    expect(out).toBe(
+      '<figure class="x"><a href="/uploads/2026/12/full.webp" rel="noopener noreferrer"><img src="/uploads/2026/12/a-1.webp" alt="A &quot;red&quot; &lt;door&gt;" width="600" loading="lazy" decoding="async" /></a><figcaption>Door</figcaption></figure>'
+    );
+  });
+
+  it.each([
+    'https://evil.test/pixel.png',
+    '//evil.test/pixel.png',
+    '/api/v1/users',
+    '/uploads/../api/v1/users',
+    '/uploads/%2e%2e/api/v1/users',
+    '/uploads/.%2E/x.png',
+    '/uploads/a%2fb.png',
+    '/uploads/a.png?x=1',
+    '/uploads/',
+    'javascript:alert(1)',
+    'data:image/svg+xml;base64,PHN2Zz4=',
+    '/uploads/a b.png',
+  ])('drops an image from anywhere else: %s', (src) => {
+    expect(img(src)).toBe('');
+  });
+
+  it('is off by default: images and figures are stripped like before', () => {
+    expect(sanitizePluginHtml('<figure><img src="/uploads/a.webp" alt="A"><figcaption>C</figcaption></figure>')).toBe('C');
+  });
+
+  it('never lets a dropped image rebuild another tag', () => {
+    const out = sanitizePluginHtml('<<x>img src=/uploads/a.webp onerror=alert(1)><img src="/uploads/a.webp"<script>', { images: true });
+    // Every "<" left is escaped text: no tag at all survives.
+    expect(out).not.toMatch(/<[a-zA-Z/!]/);
+  });
+});

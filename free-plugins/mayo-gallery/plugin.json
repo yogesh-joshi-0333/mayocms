@@ -1,0 +1,75 @@
+{
+  "slug": "mayo-gallery",
+  "name": "Image Gallery",
+  "version": "1.0.0",
+  "description": "Photo albums kept in the admin with Mayo's media picker, shown with the [gallery] block, on /gallery and a page per album, and in themes. No scripts.",
+  "author": "Mayo",
+  "entry": "index.cjs",
+  "permissions": ["models:own", "shortcodes", "site:pages", "site:data", "options:own", "admin:page"],
+  "settings": [
+    { "key": "gallery_page", "label": "Show the albums on the /gallery page", "type": "boolean", "default": true },
+    { "key": "gallery_title", "label": "Title of the /gallery page", "type": "text", "default": "Gallery" }
+  ],
+  "models": [
+    {
+      "slug": "album",
+      "label": "Albums",
+      "fields": [
+        { "name": "title", "label": "Title", "type": "text", "required": true, "max": 200 },
+        { "name": "slug", "label": "Address name (optional, e.g. summer-fair: /gallery/summer-fair)", "type": "slug" },
+        { "name": "description", "label": "Description (optional)", "type": "text", "max": 2000 },
+        { "name": "cover", "label": "Cover picture (optional, else the first photo)", "type": "media" },
+        { "name": "position", "label": "Order (lower first)", "type": "number" }
+      ]
+    },
+    {
+      "slug": "photo",
+      "label": "Photos",
+      "fields": [
+        { "name": "image", "label": "Picture", "type": "media", "required": true },
+        { "name": "alt", "label": "What the picture shows (read out to blind visitors)", "type": "text", "required": true, "max": 300 },
+        { "name": "caption", "label": "Caption (optional)", "type": "text", "max": 300 },
+        { "name": "album", "label": "Album (optional)", "type": "belongsTo", "target": "album" },
+        { "name": "position", "label": "Order (lower first)", "type": "number" }
+      ]
+    }
+  ],
+  "blocks": [
+    {
+      "name": "gallery",
+      "label": "Gallery",
+      "description": "Photos from Admin → Gallery, all or one album.",
+      "shortcode": "gallery",
+      "fields": [
+        { "key": "album", "label": "Album address name or title (empty = all photos)" },
+        { "key": "limit", "label": "How many", "type": "number", "default": "12" }
+      ]
+    }
+  ],
+  "admin": {
+    "menu": [
+      {
+        "id": "gallery",
+        "label": "Gallery",
+        "icon": "image",
+        "position": 46,
+        "children": [
+          { "id": "photos", "label": "Photos", "model": "photo" },
+          { "id": "albums", "label": "Albums", "model": "album" },
+          { "id": "help", "label": "How to show them", "page": "help" }
+        ]
+      }
+    ],
+    "pages": {
+      "help": {
+        "title": "Image gallery",
+        "components": [
+          {
+            "type": "markdown",
+            "text": "Upload pictures in **Media**, then add them under **Gallery → Photos** with **Choose**. Describe each picture in a few words: blind visitors hear that text. Group photos in **Gallery → Albums**; lower **Order** numbers come first.\n\n- In a post or page: add **Plugin block → Gallery**, or write `[gallery]`, `[gallery album=\"summer-fair\"]` or `[gallery limit=\"6\"]` as its own paragraph.\n- Every album is on **/gallery**, each album on **/gallery/<address name>** (turn it off in Plugins → Image Gallery → Settings).\n- Only pictures from this site's own Media library are shown (not from S3 or other sites).\n- Theme authors: `getPluginPart('mayo-gallery', 'gallery', { album, limit })` or the plain data with `getPluginData('mayo-gallery', 'photos', { album, limit })` and `getPluginData('mayo-gallery', 'albums')`."
+          }
+        ]
+      }
+    }
+  }
+}
