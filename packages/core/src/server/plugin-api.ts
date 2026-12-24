@@ -29,10 +29,49 @@ export interface MayoActionPayloads {
   pre_get_posts: { path: string; isSearch: boolean };
   /** A person saw a public HTML page (cache hits too; bots skipped). No IP, cookie or query string. */
   page_view: { path: string; referrerHost: string | null };
+  plugins_loaded: Record<string, never>;
+  /** Awaited: the post still exists while your handler runs. */
+  before_delete_post: { postId: string; postTypeSlug: string };
+  created_term: { termId: string; taxonomy: string; slug: string; name?: string; parentId?: string | null };
+  delete_term: { termId: string; taxonomy: string; slug: string; name?: string; parentId?: string | null };
+  /** Never the commenter's email. */
+  comment_post: { commentId: string; postId: string; status: string; authorName: string; userId: string | null; parentId: string | null; content: string };
+  transition_comment_status: { commentId: string; postId: string; oldStatus: string; newStatus: string };
+  delete_comment: { commentId: string; postId: string };
+  profile_update: { userId: string; username: string; displayName: string; roleId: string; status: string };
+  set_user_role: { userId: string; oldRole: string; newRole: string };
+  delete_user: { userId: string; roleId: string };
+  password_reset: { userId: string };
+  /** Never the password. */
+  wp_login_failed: { reason: string; ip: string };
+  delete_attachment: { mediaId: string };
+  /** What visitors typed into a form (personal data). */
+  form_submitted: { form: string; submissionId: string; fields: Record<string, unknown> };
+  /** Setting keys only, never values. */
+  updated_option: { keys: string[] };
+  job_failed: { jobId: string; type: string; attempts: number; dead: boolean; error: string };
+  wp_mail_failed: { subject: string; error: string };
+  activated_plugin: { slug: string; isBuiltin: boolean };
+  deactivated_plugin: { slug: string; isBuiltin: boolean };
+  /** Payment hooks reach only the plugin that created the order, at least once (§1.18). */
+  payment_succeeded: { orderId: string; reference: string | null; kind: string; currency: string; amountTotal: number; userId: string | null; metadata: Record<string, unknown> };
+  payment_failed: { orderId: string; reference: string | null; reason: 'failed' | 'expired'; userId: string | null };
+  payment_refunded: { orderId: string; reference: string | null; refundedAmount: number; amountTotal: number; currency: string };
+  subscription_renewed: { orderId: string; reference: string | null; userId: string | null; amount: number; currency: string };
+  subscription_updated: { orderId: string; reference: string | null; userId: string | null; status: string; cancelAtPeriodEnd: boolean };
+  subscription_canceled: { orderId: string; reference: string | null; userId: string | null; status: string; cancelAtPeriodEnd: boolean };
+  subscription_payment_failed: { orderId: string; reference: string | null; userId: string | null };
+}
+
+/** One link of a navigation menu (filter `wp_nav_menu_items`). */
+export interface MayoMenuItem {
+  label: string;
+  href: string;
+  children?: MayoMenuItem[];
 }
 
 /** Filters Mayo applies; each receives and returns a string (see docs/extension-api.md §1.6). */
-export type MayoFilterName = 'the_title' | 'the_content' | 'the_excerpt' | 'wp_head' | 'wp_footer' | 'email_html' | 'pre_comment_approved';
+export type MayoFilterName = 'the_title' | 'the_content' | 'the_excerpt' | 'wp_head' | 'wp_footer' | 'email_html' | 'pre_comment_approved' | 'comment_text';
 
 /** Permissions a plugin can declare in plugin.json (the admin approves them on activation). */
 export type MayoPermission =
@@ -67,6 +106,7 @@ export type MayoPermission =
   | 'payments:refund'
   | 'payments:gateway'
   | 'files:private'
+  | 'content:types'
   | 'routes:action';
 
 export interface MayoPageContext {
@@ -385,6 +425,8 @@ export interface MayoPluginContext {
      * `/api/v1/content`, and an HTML string in `/wp-json`. Return the same kind you received.
      */
     on(name: 'the_content', handler: (value: string | unknown[], context?: unknown) => string | unknown[] | Promise<string | unknown[]>, opts?: MayoHookOptions): void;
+    /** Needs `hooks:wp_nav_menu_items`. The menu links (context `{ location }`); the result is checked (safe hrefs, one submenu level, max 50). */
+    on(name: 'wp_nav_menu_items', handler: (value: MayoMenuItem[], context?: unknown) => MayoMenuItem[] | Promise<MayoMenuItem[]>, opts?: MayoHookOptions): void;
     /** Another plugin's filter (`<plugin-slug>/<name>`); needs `hooks:<plugin-slug>/<name>`. */
     on(name: `${string}/${string}`, handler: (value: unknown, context?: unknown) => unknown, opts?: MayoHookOptions): void;
     /** Remove one of your own handlers. */
