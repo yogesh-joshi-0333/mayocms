@@ -9,6 +9,7 @@ import { sanitizeHeadHtml, sanitizePluginHtml } from '../content/html-sanitizer.
 import { pluginEngine } from './plugin-engine.js';
 import { pluginStyleLinks } from './plugin-assets.js';
 import { getEnvConfig } from '../../config/env.js';
+import { consentBannerHtml, consentBannerSpecOf, currentConsent, type ConsentChoice } from './consent.js';
 
 export const SITE_SLOTS = ['head', 'body:start', 'body:end', 'post:after-content'] as const;
 export type SiteSlot = (typeof SITE_SLOTS)[number];
@@ -26,6 +27,8 @@ export interface SlotContext {
   path: string;
   /** Absolute public URL of the page (SITE_URL + path), e.g. for share links. */
   url: string;
+  /** The visitor's cookie choice (`POST /api/v1/consent`), null until they choose. */
+  consent: ConsentChoice | null;
   post?: SlotPost;
 }
 
@@ -48,7 +51,18 @@ export function slotFilterName(slot: SiteSlot): string {
   return `site_slot:${slot}`;
 }
 
-export function sanitizeSlotHtml(slot: SiteSlot, html: unknown): string {
+/** Slots where a handler may answer `{ consentBanner: {...} }` and Mayo builds the banner form. */
+const BANNER_SLOTS: readonly SiteSlot[] = ['body:start', 'body:end'];
+
+export function sanitizeSlotHtml(slot: SiteSlot, html: unknown, context?: unknown): string {
+  const banner = consentBannerSpecOf(html);
+  if (banner) {
+    const c = (context ?? {}) as { path?: unknown; consent?: unknown };
+    const consent = c.consent === 'accepted' || c.consent === 'declined' ? c.consent : null;
+    const rest = sanitizeSlotHtml(slot, (html as { html?: unknown }).html);
+    if (!BANNER_SLOTS.includes(slot)) return rest;
+    return rest + consentBannerHtml(banner, typeof c.path === 'string' ? c.path : '/', consent);
+  }
   if (typeof html !== 'string' || !html) return '';
   return slot === 'head' ? sanitizeHeadHtml(html) : sanitizePluginHtml(html);
 }
@@ -66,6 +80,7 @@ export async function renderSlot(
     slot,
     path: context.path ?? '/',
     url: `${getEnvConfig().SITE_URL.replace(/\/+$/, '')}${context.path ?? '/'}`,
+    consent: currentConsent(),
     ...(post
       ? { post: { id: post.id, type: post.type ?? post.postTypeSlug ?? 'post', slug: post.slug, title: post.title } }
       : {}),

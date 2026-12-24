@@ -169,7 +169,25 @@ export interface MayoSlotContext {
   path: string;
   /** Absolute public URL of the page (SITE_URL + path). */
   url: string;
+  /** The visitor's cookie choice from Mayo's consent form (`POST /api/v1/consent`); null until they choose. */
+  consent: 'accepted' | 'declined' | null;
   post?: { id: string; type: string; slug: string; title: string };
+}
+
+/**
+ * Answer of a `body:start` / `body:end` slot handler that asks Mayo for a cookie banner: Mayo builds the
+ * form itself (escaped text, posts to `/api/v1/consent`) and shows it only while `consent` is null.
+ */
+export interface MayoConsentBanner {
+  consentBanner: {
+    text?: string;
+    acceptLabel?: string;
+    declineLabel?: string;
+    policyUrl?: string;
+    policyLabel?: string;
+    /** After a choice: a small "change my choice" button with this label (leave out for none). */
+    settingsLabel?: string;
+  };
 }
 
 export interface PluginSettingField {
@@ -379,7 +397,10 @@ export interface MayoPluginContext {
      * Needs `site:render`. Return HTML for a public-site slot. It is sanitised: `head` keeps only
      * `<meta name|property content>`, other slots keep the `the_content` allowlist (no scripts).
      */
-    render(slot: MayoSiteSlot, handler: (context: MayoSlotContext) => string | Promise<string>): void;
+    render(
+      slot: MayoSiteSlot,
+      handler: (context: MayoSlotContext) => string | MayoConsentBanner | Promise<string | MayoConsentBanner>
+    ): void;
     /**
      * Needs `site:data`. Read-only data for themes: a theme calls `getPluginData('<your-slug>', name, query)`
      * and gets a plain JSON copy (max 256 KB), or null when your plugin is off. `name`: [a-z][a-z0-9_-]{0,31}.

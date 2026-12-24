@@ -111,9 +111,13 @@ const ctx = Object.freeze({
       if (!byPriority) filterHandlers.set(name, (byPriority = new Map()));
       let list = byPriority.get(10);
       if (!list) byPriority.set(10, (list = []));
+      // A handler may answer { consentBanner: {...} } (body:start / body:end): Mayo builds that banner itself.
       list.push(async (val, context) => {
         const out = await handler(context);
-        return String(val || '') + (typeof out === 'string' ? out : '');
+        const prev = val && typeof val === 'object' ? val : { html: String(val || '') };
+        const banner = prev.consentBanner || (out && typeof out === 'object' && out.consentBanner && typeof out.consentBanner === 'object' ? out.consentBanner : null);
+        const html = prev.html + (typeof out === 'string' ? out : '');
+        return banner ? { html, consentBanner: banner } : html;
       });
       if (list.length === 1) process.send({ type: 'register_slot', slot: String(slot) });
     },
