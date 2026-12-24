@@ -2895,3 +2895,11 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Added 14 admin routes to `packages/core/tests/e2e/accessibility.e2e.ts` (all screens in `AdminApp.tsx` are now covered).
 - Checked: eslint on the file. The e2e itself runs only in CI (no browser on the agent server).
 - Open: fix any violation CI reports; keyboard-only walk; empty states. #267 and #269 were still waiting for CI at the start of this run.
+
+## 2026-12-24 - Node 24 and 26, server settings in the admin, AWS Amplify (branch `deploy/amplify`)
+- **Node:** both LTS lines work (`^24.11.0 || ^26.13.0`). Node 24's `--permission` does not block network access, so `plugin-runner.cjs` closes it itself (`lockNetwork()`). After changing Node version in the same folder, run `npm rebuild better-sqlite3`.
+- **Settings:** a Super Admin sets site address, email, file storage, upload limits and security in Admin → Settings, without a restart. An environment value wins and is shown as locked. Code: `services/system/server-settings.ts`, `ServerSettingsPanel.tsx`. Payment keys stay in the environment (owner's decision).
+- **Amplify:** `amplify.jsonc`, `deploy/amplify/`, docs page `deploy/amplify`. Several copies of the server learn from the shared database that setup is done.
+- **Fresh installs:** the site bundle now contains its own packages; before, some were missing after a clean install.
+- Checked: full suite on Node 26 (1,555 passed); on Node 24 all passed after one rerun with npm available; `scripts/e2e-install.mjs` on Node 24 (fresh install works); the live Amplify preview answers on `/`, `/admin`, 404 and setup health.
+- Open: scheduled jobs do not run on hosts without a lasting process; uploads there need S3 storage; the new Settings screens were not clicked through on the live site.
