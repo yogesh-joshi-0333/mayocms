@@ -1,0 +1,11 @@
+{
+  "slug": "cadence",
+  "name": "Cadence",
+  "version": "1.0.0",
+  "description": "Free podcast theme with a built-in audio player: the latest episode on the front page, an episode list with players, episode pages with show notes, number, season and length. Plays MP3 and M4A files uploaded to Mayo's media library. Automatic dark mode, no external fonts, no tracking.",
+  "author": "Mayo",
+  "type": "astro",
+  "mayo": ">=0.1.0",
+  "license": "MIT",
+  "tags": ["podcast", "audio", "episodes", "player", "dark-mode", "accessible", "free"]
+}
