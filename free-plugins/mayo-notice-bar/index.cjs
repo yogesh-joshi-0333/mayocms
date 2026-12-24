@@ -23,12 +23,8 @@ function safeLink(raw) {
   const url = raw.trim();
   if (!url) return '';
   if (url.startsWith('/')) return /^\/(?![/\\])[^\s\\"<>]*$/.test(url) ? url : '';
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : '';
-  } catch {
-    return '';
-  }
+  // A regular expression, not `new URL()`: the plugin sandbox has no URL global.
+  return /^https?:\/\/[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d{1,5})?([/?#][^\s\\"<>]*)?$/i.test(url) ? url : '';
 }
 
 /**
