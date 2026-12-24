@@ -1,0 +1,89 @@
+---
+// Home: the show (site title, tagline, the `home` page text) with the latest episode and its player in
+// the hero, "Listen on" links from the `subscribe` page, then the earlier episodes. Page 2 and later
+// show only the episodes. Parts without their page are left out.
+import Base from '../layouts/Base.astro';
+import Blocks from '../components/shared/Blocks.astro';
+import EpisodeCard from '../components/EpisodeCard.astro';
+import Pager from '../components/shared/Pager.astro';
+import Player from '../components/Player.astro';
+import { audioOf, fromRoute, getListenLinks, siteDate, toFacts, viewerOf, withoutCover, type RoutePost } from '../components/lib';
+import { getPost, getSite, sanitizeHref } from 'mayocms/theme';
+
+const { posts = [], page = 1, hasNextPage = false } = Astro.props as { posts?: RoutePost[]; page?: number; hasNextPage?: boolean };
+const viewer = viewerOf(Astro.request);
+const first = page === 1;
+const [site, home, links] = await Promise.all([
+  getSite(),
+  first ? getPost('page', 'home', viewer) : Promise.resolve(null),
+  first ? getListenLinks(viewer) : Promise.resolve([]),
+]);
+const open = home && !home.locked ? home : null;
+const rawCover = open?.featuredImageUrl ?? '';
+const safeCover = rawCover ? sanitizeHref(rawCover) : '#';
+const cover = safeCover !== '#' ? safeCover : '';
+const intro = open ? withoutCover(open.blocks, cover ? { src: rawCover } : null) : [];
+const list = posts.map(fromRoute);
+const latest = first ? (list.find((p) => !p.locked && audioOf(p.blocks, p.fields?.audio)) ?? null) : null;
+const latestAudio = latest ? audioOf(latest.blocks, latest.fields?.audio) : null;
+const latestFacts = latest ? toFacts(latest.blocks) : null;
+const rest = list.filter((p) => p !== latest);
+const name = site.title || site.brandName;
+---
+
+<Base description={site.tagline || undefined} image={cover || undefined}>
+  {first ? (
+    <header class="hero">
+      <div class="wrap hero-row">
+        {cover && <img class="show-art" src={cover} alt={`Cover art of ${name}`} width="180" height="180" fetchpriority="high" />}
+        <div class="hero-text">
+          <h1>{name}</h1>
+          {site.tagline && <p class="role">{site.tagline}</p>}
+          {links.length > 0 && (
+            <ul class="listen" role="list" aria-label="Listen on">
+              {links.map((l) => <li><a class="btn btn-outline" href={sanitizeHref(l.href)} rel="noopener noreferrer">{l.label}</a></li>)}
+            </ul>
+          )}
+        </div>
+      </div>
+    </header>
+  ) : (
+    <div class="wrap">
+      <header class="intro">
+        <h1>{name}<span class="sub"> · page {page}</span></h1>
+      </header>
+    </div>
+  )}
+  <div class="wrap">
+    {latest && latestAudio && (
+      <section class="latest" aria-labelledby="latest-title">
+        <p class="kicker" id="latest-title">Latest episode</p>
+        <p class="entry-meta">
+          {latestFacts?.episode && <span>Episode {latestFacts.episode}</span>}
+          {latestFacts?.season && <span>Season {latestFacts.season}</span>}
+          {latest.publishedAt && <time datetime={latest.publishedAt}>{siteDate(latest.publishedAt, site)}</time>}
+          {latestFacts?.duration && <span>{latestFacts.duration}</span>}
+        </p>
+        <h2 class="latest-title"><a href={latest.url}>{latest.title}</a></h2>
+        {latest.excerpt && <p class="entry-excerpt">{latest.excerpt}</p>}
+        <Player audio={latestAudio} title={latest.title} />
+      </section>
+    )}
+    {intro.length > 0 && (
+      <section class="about prose" aria-label="About the show">
+        <Blocks blocks={intro} />
+      </section>
+    )}
+    {rest.length > 0 ? (
+      <section class="episodes" aria-labelledby="episodes-title">
+        <h2 id="episodes-title" class="section-title">{latest || !first ? 'Episodes' : 'Latest'}</h2>
+        <div class="entries">{rest.map((post) => <EpisodeCard post={post} site={site} level={3} />)}</div>
+      </section>
+    ) : (
+      !latest && intro.length === 0 && (
+        <p class="empty">No episodes yet. Upload an MP3 or M4A to the media library, then write a post with a link to it (the first link to an audio file is the player). The pages “home” and “subscribe” add the show text and the listen links.</p>
+      )
+    )}
+    <Pager page={page} hasNextPage={hasNextPage} />
+  </div>
+</Base>

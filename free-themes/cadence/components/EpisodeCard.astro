@@ -1,0 +1,33 @@
+---
+// One episode in a list: number and date, title (the link), excerpt, the player when the episode has
+// audio. Posts without audio are listed as normal entries.
+import { type ThemePost, type ThemeSite } from 'mayocms/theme';
+import Player from './Player.astro';
+import { audioOf, toFacts } from './episode';
+import { siteDate } from './lib';
+
+interface Props {
+  post: ThemePost;
+  site: ThemeSite;
+  level?: 2 | 3;
+  player?: boolean;
+}
+const { post, site, level = 2, player = true } = Astro.props;
+const Heading = `h${level}`;
+const date = siteDate(post.publishedAt, site);
+const audio = post.locked ? null : audioOf(post.blocks, post.fields?.audio);
+const facts = post.locked ? null : toFacts(post.blocks);
+---
+
+<article class="entry episode">
+  <p class="entry-meta">
+    {facts?.episode && <span>Episode {facts.episode}</span>}
+    {facts?.season && <span>Season {facts.season}</span>}
+    {date && <time datetime={post.publishedAt ?? undefined}>{date}</time>}
+    {facts?.duration && <span>{facts.duration}</span>}
+    {post.visibility === 'members' && <span class="badge">Members</span>}
+  </p>
+  <Heading class="entry-title"><a href={post.url}>{post.title}</a></Heading>
+  {post.excerpt && <p class="entry-excerpt">{post.excerpt}</p>}
+  {player && audio && <Player audio={audio} title={post.title} />}
+</article>
