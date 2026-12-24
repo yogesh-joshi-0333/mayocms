@@ -15,6 +15,8 @@ import type { MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import { mediaAssets } from '../../db/schema.js';
 import { getStorageProvider, mediaPublicUrl, type StorageProvider } from './storage-provider.js';
+import { scanBuffer } from './av-scan.js';
+import { checkAudioFileName, checkDeclaredAudioType, sniffAudio, validateAudio } from './audio-validator.js';
 
 export type AllowedMimeType =
   | 'image/jpeg'
@@ -163,15 +165,24 @@ export async function processAndStoreMedia(
     uploadedBy: string;
     uploadsDir: string;
     storage?: StorageProvider;
+    /** The type the client declared (multipart part type or Content-Type); audio must match its content. */
+    declaredMime?: string;
   }
 ): Promise<MediaAssetDTO> {
   const detectedMime = detectMimeFromMagicBytes(params.buffer);
+  if (!detectedMime && sniffAudio(params.buffer)) {
+    return storeAudio(db, params);
+  }
   if (!detectedMime) {
     throw new MediaError(
       'INVALID_FILE_TYPE',
-      'Unsupported or invalid file format. Allowed types: JPEG, PNG, WebP, GIF, PDF.',
+      'Unsupported or invalid file format. Allowed types: JPEG, PNG, WebP, GIF, PDF, MP3, M4A.',
       400
     );
+  }
+  const imageLimit = getEnvConfig().MAX_UPLOAD_SIZE_MB * 1024 * 1024;
+  if (params.buffer.length > imageLimit) {
+    throw new MediaError('FILE_TOO_LARGE', `The file is larger than ${getEnvConfig().MAX_UPLOAD_SIZE_MB} MB.`, 413);
   }
 
   const now = new Date();
@@ -298,6 +309,52 @@ export async function processAndStoreMedia(
     await cleanupUploaded();
     throw err;
   }
+}
+
+/**
+ * W13: an MP3 or MP4/M4A audio file, stored as is (no transcoding) under a random server-made name after a full content
+ * check (see audio-validator.ts). The upload name and the declared type must fit the content.
+ */
+async function storeAudio(
+  db: MayoDB,
+  params: { buffer: Buffer; originalName: string; altText?: string; uploadedBy: string; uploadsDir: string; storage?: StorageProvider; declaredMime?: string }
+): Promise<MediaAssetDTO> {
+  const limitMb = getEnvConfig().MAX_AUDIO_UPLOAD_SIZE_MB;
+  if (params.buffer.length > limitMb * 1024 * 1024) {
+    throw new MediaError('FILE_TOO_LARGE', `The audio file is larger than ${limitMb} MB.`, 413);
+  }
+  const check = validateAudio(params.buffer);
+  if (!check.ok) throw new MediaError('INVALID_AUDIO', `Not a valid MP3 or M4A audio file: ${check.reason}.`, 400);
+  const nameProblem = checkAudioFileName(params.originalName, check.mime) ?? checkDeclaredAudioType(params.declaredMime, check.mime);
+  if (nameProblem) throw new MediaError('INVALID_AUDIO', `Audio upload refused: ${nameProblem}.`, 400);
+  if ((await scanBuffer(params.buffer)) === 'infected') throw new MediaError('INFECTED_FILE', 'The antivirus scanner on this server flagged the file.', 400);
+
+  const now = new Date();
+  const relDir = `${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+  const storage = params.storage ?? getStorageProvider(params.uploadsDir);
+  const id = randomUUID();
+  const fileName = `${relDir}/${id}.${check.ext}`;
+  await storage.putObject(fileName, params.buffer, check.mime);
+  try {
+    await execRun(db.insert(mediaAssets).values({
+      id,
+      fileName,
+      originalName: params.originalName,
+      mimeType: check.mime,
+      fileSize: params.buffer.length,
+      width: null,
+      height: null,
+      altText: params.altText ?? null,
+      variantsJson: JSON.stringify({}),
+      uploadedBy: params.uploadedBy,
+      createdAt: now.toISOString(),
+    }));
+  } catch (err) {
+    await storage.deleteObject(fileName).catch(() => undefined);
+    throw err;
+  }
+  const row = (await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, id))))!;
+  return toMediaDTO(row);
 }
 
 export async function listMediaAssets(

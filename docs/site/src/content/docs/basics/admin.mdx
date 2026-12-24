@@ -15,7 +15,7 @@ Sign in at **`/admin`**. What you see depends on your [role](/docs/basics/users-
   - Designs work with every theme. They are cleaned before they are shown (no scripts) and their styles only affect the design.
 - **Custom post types and fields.** Add your own content types (for example "Products") with fields such as number, select and media. You can also create them from the CLI with `make:model`.
 - **Categories and tags.** Group content with taxonomies.
-- **Media.** Upload images; Mayo resizes them and converts them to WebP.
+- **Media.** Upload images (Mayo resizes them and converts them to WebP), PDFs, and MP3 or M4A audio. Audio is stored as is after a strict check of its content (an MP3 must be real MPEG audio frames, an M4A/MP4 must have a sound track and no video); a renamed HTML, script or program file is refused. The size cap for audio is `MAX_AUDIO_UPLOAD_SIZE_MB`.
 - **Comments.** Moderate comments left on your posts.
 - **Menus.** Header and footer menus for your theme.
 

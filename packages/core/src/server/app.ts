@@ -116,6 +116,8 @@ export async function createApp(config: AppConfig): Promise<Express> {
           scriptSrc: ["'self'"], // Admin React SPA needs inline for dev
           styleSrc: ["'self'", "'unsafe-inline'"],
           imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+          // W13: <audio> plays uploaded MP3/M4A files from this site only.
+          mediaSrc: ["'self'"],
           connectSrc: ["'self'"],
           fontSrc: ["'self'"],
           objectSrc: ["'none'"],
