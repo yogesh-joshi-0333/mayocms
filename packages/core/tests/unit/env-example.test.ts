@@ -8,11 +8,10 @@ const src = join(core, 'src');
 const example = readFileSync(join(core, '.env.example'), 'utf8');
 
 // MAYO_SUPERVISED is set by the supervisor for its child; MAYO_SITE_DIR must be set in the shell, not in .env;
-// Razorpay (and PAYMENTS_PROVIDER, which only matters once it exists) is not released yet.
+// Razorpay is not released yet.
 const notListed = new Set([
   'MAYO_SUPERVISED',
   'MAYO_SITE_DIR',
-  'PAYMENTS_PROVIDER',
   'RAZORPAY_KEY_ID',
   'RAZORPAY_KEY_SECRET',
   'RAZORPAY_WEBHOOK_SECRET',
