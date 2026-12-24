@@ -1,0 +1,115 @@
+import { describe, it, expect } from 'vitest';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname, extname, join, resolve } from 'node:path';
+import { ThemeManifestSchema } from '../../src/server/services/themes/theme-service.js';
+import { scanPackageSecurity } from '../../src/server/services/shared/security-scanner.js';
+
+// The free MIT theme collection in free-themes/: every theme must install from a source ZIP and build
+// on activation (rendering is checked in tests/e2e/theme-<slug>.e2e.ts). These checks need no build:
+// valid manifest, own licence, the imports a theme may use, files that exist, no inline scripts (CSP
+// script-src 'self'), nothing loaded from another host (no web fonts, no trackers), dark mode, and a
+// clean security scan.
+const freeThemes = resolve(import.meta.dirname, '../../../../free-themes');
+// Themes written for the collection (MAC is an older port with its own licence file and a Tailwind build).
+const COLLECTION = ['margin'];
+const TEMPLATES = ['index', 'single', 'page', 'archive', 'search', '404'];
+
+function walk(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const p = join(dir, name);
+    return statSync(p).isDirectory() ? walk(p) : [p];
+  });
+}
+
+describe('free themes collection', () => {
+  it('lists every theme folder of the collection', () => {
+    const folders = readdirSync(freeThemes).filter((n) => statSync(join(freeThemes, n)).isDirectory() && existsSync(join(freeThemes, n, 'theme.json')));
+    for (const slug of COLLECTION) expect(folders).toContain(slug);
+  });
+
+  for (const slug of COLLECTION) {
+    describe(slug, () => {
+      const dir = join(freeThemes, slug);
+      const files = walk(dir);
+      const source = files.filter((f) => ['.astro', '.ts'].includes(extname(f)));
+
+      it('has a valid manifest, README and MIT licence', () => {
+        const raw = JSON.parse(readFileSync(join(dir, 'theme.json'), 'utf8')) as Record<string, unknown>;
+        const manifest = ThemeManifestSchema.parse(raw);
+        expect(manifest.slug).toBe(slug);
+        expect(manifest.type).toBe('astro');
+        expect(manifest.mayo).toBeTruthy();
+        expect(raw.license).toBe('MIT');
+        expect(raw.tags).toContain('free');
+        expect(readFileSync(join(dir, 'LICENSE'), 'utf8')).toMatch(/^MIT License/);
+        const readme = readFileSync(join(dir, 'README.md'), 'utf8');
+        expect(readme).toContain(`free-themes/${slug}`);
+      });
+
+      it('has its own router and every template of the hierarchy', () => {
+        expect(existsSync(join(dir, 'pages', '[...slug].astro'))).toBe(true);
+        for (const t of TEMPLATES) expect(existsSync(join(dir, 'templates', `${t}.astro`)), `templates/${t}.astro`).toBe(true);
+      });
+
+      it('imports only mayocms/theme, astro and its own files', () => {
+        for (const file of source) {
+          const text = readFileSync(file, 'utf8');
+          for (const m of text.matchAll(/^\s*import\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?['"]([^'"]+)['"]/gm)) {
+            const spec = m[1]!;
+            if (spec.startsWith('.')) {
+              const target = resolve(dirname(file), spec);
+              const found = [target, `${target}.ts`, `${target}.astro`].some((p) => existsSync(p) && statSync(p).isFile());
+              expect(found, `${file}: ${spec}`).toBe(true);
+              expect(target.startsWith(dir), `${file}: ${spec} leaves the theme`).toBe(true);
+            } else {
+              expect(spec === 'mayocms/theme' || spec.startsWith('mayocms/theme/components/') || spec === 'astro', `${file}: ${spec}`).toBe(true);
+            }
+          }
+        }
+      });
+
+      it('has no inline scripts and loads nothing from another host', () => {
+        for (const file of files.filter((f) => ['.astro', '.css', '.js', '.ts'].includes(extname(f)))) {
+          const text = readFileSync(file, 'utf8');
+          for (const tag of text.match(/<script\b[^>]*>/g) ?? []) {
+            expect(tag, `${file}: inline script`).toMatch(/\ssrc="\/[^"]+"/);
+          }
+          expect(text, `${file}: external URL`).not.toMatch(/https?:\/\//);
+          expect(text, `${file}: protocol-relative URL`).not.toMatch(/["'(]\/\/[a-z0-9]/i);
+          expect(text, `${file}: @import`).not.toMatch(/@import/);
+          expect(text, `${file}: @font-face`).not.toMatch(/@font-face/);
+        }
+        // Static files referenced from the layout exist under public/.
+        for (const file of source) {
+          for (const m of readFileSync(file, 'utf8').matchAll(/(?:href|src)="(\/[a-z0-9-]+\/[^"]+\.(?:css|js|svg|png|jpg|webp))"/g)) {
+            expect(existsSync(join(dir, 'public', ...m[1]!.split('/').filter(Boolean))), `${file}: ${m[1]}`).toBe(true);
+          }
+        }
+      });
+
+      it('supports dark mode, reduced motion and visible focus', () => {
+        const css = files.filter((f) => extname(f) === '.css').map((f) => readFileSync(f, 'utf8')).join('\n');
+        expect(css).toMatch(/@media \(prefers-color-scheme: dark\)/);
+        expect(css).toMatch(/prefers-reduced-motion/);
+        expect(css).toMatch(/:focus-visible/);
+        const layout = source.map((f) => readFileSync(f, 'utf8')).join('\n');
+        expect(layout).toContain('class="skip-link" href="#main"');
+        expect(layout).toContain('<main id="main"');
+        expect(layout).toContain('name="color-scheme" content="light dark"');
+      });
+
+      it('passes the security scanner (only browser fetch to Mayo\'s own API is flagged)', () => {
+        const report = scanPackageSecurity(dir, 'theme');
+        expect(report.status).not.toBe('blocked');
+        for (const f of report.findings) {
+          expect(f.severity, `${f.file}: ${f.rule}`).toBe('warning');
+          expect(`${f.file} ${f.rule}`).toMatch(/^public[\\/][a-z0-9-]+[\\/][a-z0-9-]+\.js NETWORK_FETCH$/);
+          // Same-origin calls only: every fetch() goes to a path on this site.
+          const js = readFileSync(join(dir, f.file), 'utf8');
+          for (const call of js.match(/fetch\(\s*[^,)]+/g) ?? []) expect(call).toMatch(/^fetch\(\s*url$/);
+          for (const m of js.matchAll(/(?<!function )submit\([^,]+,\s*([^,]+),/g)) expect(m[1]).toMatch(/^'\/api\/v1\//);
+        }
+      });
+    });
+  }
+});

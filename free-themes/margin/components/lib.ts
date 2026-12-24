@@ -50,7 +50,7 @@ export function fromRoute(dto: RoutePost): ThemePost {
     fields: locked ? {} : (dto.customFields ?? {}),
     visibility: dto.visibility ?? 'public',
     featuredImageUrl: dto.featuredImageUrl ?? dto.ogImage ?? null,
-    blocks: locked ? [] : (dto.contentBlocks as TipTapNode[]),
+    blocks: locked ? [] : ((dto.contentBlocks ?? []) as TipTapNode[]),
     locked,
   };
 }
@@ -112,9 +112,9 @@ export function accentTokens(color: string | null | undefined): string {
 
 /** Link for page N of a listing, keeping the other query parameters (e.g. ?q= on search). */
 export function pageHref(url: URL, n: number): string {
-  const next = new URL(url.pathname + url.search, 'http://x');
-  if (n <= 1) next.searchParams.delete('page');
-  else next.searchParams.set('page', String(n));
-  const qs = next.searchParams.toString();
-  return next.pathname + (qs ? `?${qs}` : '');
+  const params = new URLSearchParams(url.search);
+  if (n <= 1) params.delete('page');
+  else params.set('page', String(n));
+  const qs = params.toString();
+  return url.pathname + (qs ? `?${qs}` : '');
 }
