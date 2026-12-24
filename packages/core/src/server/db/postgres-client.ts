@@ -63,17 +63,19 @@ export function createPostgresDatabase(
       const clean = queryText.trim();
       if (!clean) return [];
       const safeLimit = Math.min(100, Math.max(1, limit));
+      // Title, excerpt and body text (mayo_blocks_text, pg migration 0005), the title weighted highest.
       const res = await pool.query(
         `SELECT id, title, slug
-         FROM posts
-         WHERE status = 'published'
-           AND visibility = 'public'
-           AND to_tsvector('english', coalesce(title, '') || ' ' || coalesce(excerpt, ''))
-               @@ plainto_tsquery('english', $1)
-         ORDER BY ts_rank(
-           to_tsvector('english', coalesce(title, '') || ' ' || coalesce(excerpt, '')),
-           plainto_tsquery('english', $1)
-         ) DESC
+         FROM (
+           SELECT id, title, slug,
+             setweight(to_tsvector('english', coalesce(title, '')), 'A')
+               || setweight(to_tsvector('english', coalesce(excerpt, '')), 'B')
+               || setweight(to_tsvector('english', mayo_blocks_text(content_blocks)), 'C') AS doc
+           FROM posts
+           WHERE status = 'published' AND visibility = 'public'
+         ) p, plainto_tsquery('english', $1) q
+         WHERE p.doc @@ q
+         ORDER BY ts_rank(p.doc, q) DESC
          LIMIT $2`,
         [clean, safeLimit]
       );

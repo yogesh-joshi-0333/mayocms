@@ -86,14 +86,15 @@ export function createMysqlDatabase(databaseUrl: string): MysqlDatabaseConnectio
       const clean = queryText.trim();
       if (!clean) return [];
       const safeLimit = Math.min(100, Math.max(1, Math.trunc(limit)));
-      // Same rules as the other engines: published + public only (members-only posts never match).
+      // Same rules as the other engines: published + public only (members-only posts never match). content_text is
+      // the body text (generated column, mysql migration 0003).
       const [rows] = await pool.query(
         `SELECT id, title, slug
          FROM posts
          WHERE status = 'published'
            AND visibility = 'public'
-           AND MATCH(title, excerpt) AGAINST (? IN NATURAL LANGUAGE MODE)
-         ORDER BY MATCH(title, excerpt) AGAINST (? IN NATURAL LANGUAGE MODE) DESC
+           AND MATCH(title, excerpt, content_text) AGAINST (? IN NATURAL LANGUAGE MODE)
+         ORDER BY MATCH(title, excerpt, content_text) AGAINST (? IN NATURAL LANGUAGE MODE) DESC
          LIMIT ${safeLimit}`,
         [clean, clean]
       );
