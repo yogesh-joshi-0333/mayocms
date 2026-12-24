@@ -245,6 +245,9 @@ function slugFor(args: z.output<typeof createPostInput>): string {
 
 const createPost = defineTool({
   name: 'create_post',
+  risk: 'low',
+  reversible: true,
+  idempotent: false,
   description: 'Create a new post or page (requires posts:create).',
   kind: 'write',
   permission: 'posts:create',
@@ -355,6 +358,9 @@ async function writePost(
 
 const updatePost = defineTool({
   name: 'update_post',
+  risk: 'low',
+  reversible: true,
+  idempotent: true,
   description: 'Update an existing post or page by ID (requires posts:update).',
   kind: 'write',
   permission: 'posts:update',
@@ -453,6 +459,9 @@ async function writeSettings(ctx: ToolContext, values: Partial<Record<SettingNam
 
 const updateSettings = defineTool({
   name: 'update_site_settings',
+  risk: 'medium',
+  reversible: true,
+  idempotent: true,
   description: 'Change the site title, tagline or footer text (requires settings:manage).',
   kind: 'write',
   permission: 'settings:manage',
@@ -489,6 +498,9 @@ const toToolError = (err: unknown): never => {
 
 const createModelTool = defineTool({
   name: 'create_model',
+  risk: 'high',
+  reversible: true,
+  idempotent: false,
   description:
     'Create a Model Builder model (its own database table) with fields and relations (requires schema:manage). Same input as POST /api/v1/models.',
   kind: 'write',

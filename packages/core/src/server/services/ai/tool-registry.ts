@@ -62,6 +62,14 @@ export interface AiTool<I extends z.ZodType = z.ZodType, O = unknown> {
    * decides per call, so that the same tool can write a draft at once and ask before touching the live site.
    */
   lowRisk?: boolean | ((ctx: ToolContext, input: never) => boolean | Promise<boolean>);
+  /** Human title for MCP clients. */
+  title?: string;
+  /** Write tools: blast radius. Required for write tools; reads are always `low`. */
+  risk?: 'low' | 'medium' | 'high';
+  /** Write tools: true when `restore` fully undoes the change. Required for write tools. */
+  reversible?: boolean;
+  /** Write tools: running the same input twice leaves the same state (MCP `idempotentHint`). */
+  idempotent?: boolean;
   /** Write tools: a full database backup before a proposal is applied (schema changes); otherwise a record snapshot. */
   backup?: 'snapshot' | 'full';
   /** Write tools: false when the write cannot share one transaction (schema DDL on MySQL). */
@@ -85,6 +93,10 @@ export function defineTool<I extends z.ZodType, O>(tool: AiTool<I, O>): AiTool<I
 
 export function registerTool(tool: AiTool<z.ZodType, unknown>): void {
   if (registry.has(tool.name)) throw new Error(`AI tool '${tool.name}' is already registered.`);
+  if (tool.kind === 'write') {
+    if (!tool.risk || typeof tool.reversible !== 'boolean') throw new Error(`AI write tool '${tool.name}' must declare risk and reversible.`);
+    if (!tool.snapshot || !tool.restore) throw new Error(`AI write tool '${tool.name}' must ship a snapshot and a restore (undo).`);
+  }
   registry.set(tool.name, tool);
 }
 
@@ -109,6 +121,22 @@ export function toolInputSchema(tool: AiTool): Record<string, unknown> {
   return tool.inputSchema ?? jsonSchema(tool.input);
 }
 
+export function toolRisk(tool: AiTool): 'low' | 'medium' | 'high' {
+  return tool.kind === 'read' ? 'low' : (tool.risk ?? 'high');
+}
+
+/** MCP tool annotations (spec 2025-03-26): hints for clients, never a security boundary. */
+export function toolAnnotations(tool: AiTool) {
+  const read = tool.kind === 'read';
+  return {
+    title: tool.title ?? tool.name,
+    readOnlyHint: read,
+    destructiveHint: !read && (toolRisk(tool) === 'high' || tool.reversible === false),
+    idempotentHint: read || Boolean(tool.idempotent),
+    openWorldHint: false,
+  };
+}
+
 /** Public description of a tool (REST listing, CLI, admin, site context). */
 export function describeTool(tool: AiTool) {
   return {
@@ -116,6 +144,9 @@ export function describeTool(tool: AiTool) {
     description: tool.description,
     kind: tool.kind,
     permission: tool.permission,
+    risk: toolRisk(tool),
+    reversible: tool.kind === 'read' ? true : Boolean(tool.reversible),
+    annotations: toolAnnotations(tool),
     ...(tool.kind === 'write' ? { lowRisk: Boolean(tool.lowRisk), backup: tool.backup ?? 'snapshot' } : {}),
     inputSchema: toolInputSchema(tool),
     outputSchema: jsonSchema(tool.output),
