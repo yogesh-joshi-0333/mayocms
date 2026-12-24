@@ -445,6 +445,8 @@ export function pluginsRouter(): Router {
           .onConflictDoUpdate({ target: siteSettings.key, set: { value: item.raw, updatedAt: nowIso } })
       );
     }
+    // Settings change what a plugin shows on public pages (slots, shortcodes), so cached pages are stale.
+    if (validated.length > 0) publicRouteCache.invalidateAll();
 
     res.status(200).json({
       success: true,
