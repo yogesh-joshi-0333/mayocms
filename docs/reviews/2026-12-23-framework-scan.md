@@ -65,7 +65,7 @@ Paths are under `packages/core/src/`.
 | B20 | **Done (PR `fix/content-list-pages`).** The content list shows only the newest 50 posts, with no next page. | `admin/views/ContentListView.tsx` | Read |
 | B21 | **Done (PR `fix/own-account-security`).** Editors and authors have no screen for their own 2FA, passkeys and app passwords. | `admin/components/AdminLayout.tsx` | Reported |
 | B22 | **Done (PR `fix/entity-double-decode`).** Articles that show HTML code are changed on import (`&amp;lt;` is decoded twice). | `content/design-sanitizer.ts`, `gutenberg-parser.ts` | Read |
-| B23 | On MySQL, long text in Model Builder records cannot be saved. | `schema/model-ddl.ts` | Read |
+| B23 | **Done (PR `fix/mysql-long-text`).** On MySQL, long text in Model Builder records cannot be saved. | `schema/model-ddl.ts` | Read |
 
 ### Group C: reliability on a real server
 
