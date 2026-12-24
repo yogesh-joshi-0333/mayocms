@@ -13,7 +13,7 @@ Keep your events in the admin and show them on your Mayo site: classes, meetups,
   - `getPluginPart('mayo-events', 'upcoming', { limit })` returns ready, sanitised HTML (`''` when the plugin is off or nothing is coming).
   - `getPluginData('mayo-events', 'upcoming', { limit })` returns `[{ title, starts, ends, allDay, when, location, path }]` (`starts`/`ends` are ISO dates in UTC, `when` is the formatted time, `path` the event page). Print the strings escaped.
 
-Dates and times are shown in the site's time zone from **Settings → General** and the site language. The HTML is plain: `<div class="mayo-events">` with an `<h3>` link per event and a line with its time and place. Style that class in your theme. No scripts, no cookies, no outside service.
+Dates and times are shown in the site's time zone from **Settings → General** and the site language. The HTML is plain: an `<h3>` link per event and a paragraph with its time and place (Mayo's sanitiser keeps no wrapper or class). No scripts, no cookies, no outside service.
 
 ## Set up
 

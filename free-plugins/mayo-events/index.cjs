@@ -144,7 +144,7 @@ module.exports = {
       const items = await upcoming(count(args.limit, 5));
       if (!items.length) return '';
       const { when } = await formatters();
-      return `<div class="mayo-events">${listHtml(items, when)}</div>`;
+      return listHtml(items, when);
     };
 
     const pageTitle = async () => String((await ctx.options.get('events_title')) ?? '').trim().slice(0, 80) || 'Events';
