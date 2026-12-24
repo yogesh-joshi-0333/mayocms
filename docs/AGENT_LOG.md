@@ -2551,6 +2551,13 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Verified: new `tests/integration/free-plugin-events.test.ts` (empty state; order running -> coming, finished one only on /events/past; 04:30 UTC shown as 10:00 in Asia/Kolkata; all-day without time; escaping; page by address name and by id, unknown 404; theme part/data; past page off). 2/2 pass; fails without the plugin (ENOENT). eslint clean on the test; `node --check` on the plugin.
 - Open: catalogue entry needs the signed ZIP (owner's PC). No `.ics` download (plugin routes answer JSON only). **Next R4 item: image gallery.**
 
+## 2026-12-24: R4 "backup to S3", off-site copy of scheduled backups (branch `feat/backup-s3-copy`)
+
+- PR #216 (gallery) still had `test (ubuntu-latest)` and `e2e` running, so not merged yet.
+- A plugin cannot do this (the sandbox gives no file access to `data/backups`), so it is a small opt-in core feature: new env `BACKUP_S3_BUCKET` and `BACKUP_S3_PREFIX` (default `mayo-backups/`). `copyBackupOffsite()` in `services/db/backup-service.ts` uploads a backup with a SigV4 PUT through the existing `S3StorageProvider`, using `S3_ENDPOINT`/`S3_REGION`/keys. It refuses `BACKUP_S3_BUCKET == S3_BUCKET` (the media bucket must be public; backups hold password hashes). The scheduler calls it after each scheduled backup; a failed upload is logged and the local backup stays. Off by default, so nothing changes for existing sites.
+- Docs: `guides/backups.mdx` (new "Off-site copy (S3)" section, lifecycle rule for old copies), `configuration.mdx`, `.env.example`.
+- Verified: new `tests/unit/backup-offsite.test.ts` (5: off without bucket, signed PUT URL/body/credential scope, empty prefix, media bucket refused, unsafe name + 403 reported) and a new case in `tests/integration/backup-scheduler.test.ts` (scheduler uploads the backup to a local fake S3 server, same size); all 6 fail without the change. `env-docs`, `env-example`, `object-storage`, `db-backup-restore`, `backup-restore-migrate` pass; `tsc --noEmit` for core clean; eslint clean.
+- Open: manual backups (admin/CLI) are not copied, only scheduled ones; old copies in the bucket are not pruned (bucket lifecycle rule). Not tested against real AWS/R2 (no account). #216 merged. **Next: the free themes (first: blog).**
 ## 2026-12-24: R4 free plugin "Image Gallery" (branch `feat/free-plugin-gallery`)
 
 - Merged #215 (Events Calendar; all CI green, Vercel = rate limit only).

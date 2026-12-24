@@ -13,6 +13,8 @@ import Database from 'better-sqlite3';
 import { closeDatabase, getDatabase, requireSqlite } from '../../db/client.js';
 import { latestMigrationTime, runMigrations } from '../../db/migrate.js';
 import { getSiteDir } from '../../config/paths.js';
+import { getEnvConfig, type EnvConfig } from '../../config/env.js';
+import { S3StorageProvider } from '../media/storage-provider.js';
 import { createLogger } from '../../logger.js';
 import { publicRouteCache } from '../cache/route-cache.js';
 import { invalidateRedirectCache } from '../content/redirect-service.js';
@@ -271,6 +273,40 @@ export function deleteDatabaseBackup(fileName: string, backupsDir: string = getB
   rmSync(fullPath, { force: true });
 }
 
+/**
+ * Copies a finished backup to the off-site bucket `BACKUP_S3_BUCKET` (under `BACKUP_S3_PREFIX`), signed with the
+ * `S3_ENDPOINT` / `S3_REGION` / `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` settings. Returns the object key, or null
+ * when no backup bucket is set. A backup holds password hashes and secrets, so it never goes to the media bucket
+ * (`S3_BUCKET`), which must allow public reads.
+ */
+export async function copyBackupOffsite(
+  fileName: string,
+  options: { backupsDir?: string; env?: EnvConfig; fetchFn?: typeof fetch } = {}
+): Promise<string | null> {
+  const env = options.env ?? getEnvConfig();
+  const bucket = env.BACKUP_S3_BUCKET;
+  if (!bucket) return null;
+  if (env.S3_BUCKET && bucket === env.S3_BUCKET) {
+    throw new BackupError('BACKUP_BUCKET_PUBLIC', 'BACKUP_S3_BUCKET must be a private bucket, not the media bucket S3_BUCKET.', 400);
+  }
+  const fullPath = resolveBackupFilePath(fileName, options.backupsDir ?? getBackupsDir());
+  if (!existsSync(fullPath)) throw new BackupError('BACKUP_NOT_FOUND', 'Backup file not found.', 404);
+  const store = new S3StorageProvider(
+    {
+      endpoint: env.S3_ENDPOINT,
+      region: env.S3_REGION,
+      bucket,
+      accessKeyId: env.S3_ACCESS_KEY_ID,
+      secretAccessKey: env.S3_SECRET_ACCESS_KEY,
+    },
+    options.fetchFn
+  );
+  const prefix = env.BACKUP_S3_PREFIX.replace(/^\/+/, '').replace(/\/*$/, '/').replace(/^\/$/, '');
+  const key = `${prefix}${fileName}`;
+  await store.putObject(key, readFileSync(fullPath), fileName.endsWith('.db') ? 'application/vnd.sqlite3' : 'application/gzip');
+  return key;
+}
+
 /** True when the newest backup in the folder (scheduled, manual or pre-update) is younger than `intervalMs`. */
 function hasRecentBackup(backupsDir: string, intervalMs: number, now: number): boolean {
   const newest = listDatabaseBackups(backupsDir)[0];
@@ -304,7 +340,11 @@ export function startBackupScheduler(
         .then(async (leader) => {
           if (!leader) return;
           const { createSiteBackup } = await import('./logical-backup.js');
-          await createSiteBackup(conn, { backupsDir, maxRetained });
+          const info = await createSiteBackup(conn, { backupsDir, maxRetained });
+          // The local copy is made; a failed upload is logged and tried again with the next backup.
+          await copyBackupOffsite(info.fileName, { backupsDir }).catch((err: unknown) => {
+            backupLogger.error({ err }, 'Copying the backup to BACKUP_S3_BUCKET failed');
+          });
         })
         .catch((err: unknown) => {
           backupLogger.error({ err }, 'Automated database backup failed');
