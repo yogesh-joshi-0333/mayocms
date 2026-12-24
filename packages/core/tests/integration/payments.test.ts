@@ -292,6 +292,15 @@ describe('payments (Stripe)', () => {
     expect((await send('admin', 'POST', `/api/v1/payments/orders/${id}/refund`, {})).status).toBe(409);
   });
 
+  it('GET /payments/status: payments:manage only, says the gateway and mode, never a key', async () => {
+    expect((await send('nobody', 'GET', '/api/v1/payments/status')).status).toBe(401);
+    expect((await send('author', 'GET', '/api/v1/payments/status')).status).toBe(403);
+    const res = await send('admin', 'GET', '/api/v1/payments/status');
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { data: Record<string, unknown> };
+    expect(body.data).toEqual({ configured: true, provider: 'fake', mode: 'test', webhookConfigured: true });
+  });
+
   it('plugins see only their own orders, without email or Stripe ids', async () => {
     const r = await buy({ items, currency: 'usd', customerEmail: 'buyer@example.test', ...paths });
     const id = r.json.orderId!;

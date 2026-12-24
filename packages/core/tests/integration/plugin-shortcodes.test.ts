@@ -31,10 +31,10 @@ describe('plugin shortcodes', () => {
       headers: { 'Content-Type': 'application/json', Origin: baseUrl, Cookie: cookie },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-  const install = (slug: string, permissions: string[]) => {
+  const install = (slug: string, permissions: string[], extra: Record<string, unknown> = {}, code = CODE) => {
     const zip = new AdmZip();
-    zip.addFile(`${slug}/plugin.json`, Buffer.from(JSON.stringify({ slug, name: slug, version: '1.0.0', entry: 'index.cjs', permissions })));
-    zip.addFile(`${slug}/index.cjs`, Buffer.from(CODE));
+    zip.addFile(`${slug}/plugin.json`, Buffer.from(JSON.stringify({ slug, name: slug, version: '1.0.0', entry: 'index.cjs', permissions, ...extra })));
+    zip.addFile(`${slug}/index.cjs`, Buffer.from(code));
     const form = new FormData();
     form.append('file', new Blob([new Uint8Array(zip.toBuffer())], { type: 'application/zip' }), `${slug}.zip`);
     return fetch(`${baseUrl}/api/v1/plugins/upload`, { method: 'POST', headers: { Origin: baseUrl, Cookie: cookie }, body: form });
@@ -102,5 +102,23 @@ describe('plugin shortcodes', () => {
     const page = await (await fetch(`${baseUrl}/designed`)).text();
     expect(page).toContain('Plan team for Designed');
     expect(page).not.toContain('<script>alert(1)');
+  });
+
+  it('GET /plugins/blocks: signed-in only, lists a block only while its own plugin is active and owns the shortcode', async () => {
+    const blocks = [
+      { name: 'box', label: 'Box', shortcode: 'box', fields: [{ key: 'title', label: 'Title' }] },
+      { name: 'ghost', label: 'Ghost', shortcode: 'pricing' }, // owned by "prices", not by this plugin
+    ];
+    const code = "module.exports = { register(ctx) { ctx.shortcodes.add('box', ({ attrs }) => '<p>' + attrs.title + '</p>'); } };";
+    expect((await install('boxes', ['shortcodes'], { blocks }, code)).status).toBe(201);
+    const list = async () => ((await (await send('GET', '/api/v1/plugins/blocks')).json()) as { data: { items: Array<{ name: string; plugin: string }> } }).data.items;
+    expect(await list()).toEqual([]);
+
+    expect((await activate('boxes', ['shortcodes'])).status).toBe(200);
+    expect((await fetch(`${baseUrl}/api/v1/plugins/blocks`)).status).toBe(401);
+    expect((await list()).map((b) => `${b.plugin}/${b.name}`)).toEqual(['boxes/box']);
+
+    expect((await activate('boxes', [])).status).toBe(200); // toggles it off again
+    expect(await list()).toEqual([]);
   });
 });
