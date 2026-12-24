@@ -2739,10 +2739,10 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 
 ## 2026-12-24: free themes style the cookie consent banner (branch `feat/free-themes-consent-style`)
 
-- PR #242 (free Cookie Consent plugin) still had `e2e` and `test (ubuntu-latest)` running at the start of this run (all finished checks green), so it is not merged yet.
+- PR #242 (free Cookie Consent plugin) still had `e2e` and `test (ubuntu-latest)` running at the start of this run; it turned green during the run and was merged (#242), and `origin/main` is merged into this branch.
 - New shared kit file `free-themes/_shared/public/plugins.css`, copied by `scripts/free-themes-sync.mjs` to `<theme>/public/<slug>/plugins.css` and linked after the theme stylesheet in all 16 collection `Base.astro` files: styles for the banner Mayo builds for a consent plugin (`.mayo-consent`, text, actions, Accept filled with the accent, Decline outlined; `.mayo-consent-settings` as a small muted link button), sticky at the bottom when it comes from `body:end`, a plain bar from `body:start`. Only theme tokens (`--surface`, `--text`, `--line`, `--accent`, `--on-accent`, `--muted`, `--font-ui`), so light and dark mode follow each theme.
 - Verified: `tests/unit/free-themes.test.ts` 193/193 (new per-theme case: layout links `/<slug>/plugins.css`, the file styles every banner class, every token it uses is defined in `<slug>.css`; the shared-copy case covers the new file). With the theme files reverted 32 cases fail. `free-themes-sync.mjs --check` clean, eslint clean. Not looked at in a browser (no build on this server); e2e of the themes runs on CI.
-- Open: MAC (older port with its own files) has no banner style yet; merge #242 when green (this PR will need `origin/main` merged in for the log).
+- Open: MAC (older port with its own files) has no banner style yet.
 ## 2026-12-24: free plugin Cookie Consent (branch `feat/free-plugin-cookie-consent`, stacked on #241)
 
 - PR #241 (R4a core) had one CI job (`test (ubuntu-latest)`) still running at the start of this run, so it is not merged; this branch is based on it.
