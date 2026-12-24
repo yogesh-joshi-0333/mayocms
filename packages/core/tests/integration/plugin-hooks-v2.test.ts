@@ -21,11 +21,11 @@ module.exports = {
       await ctx.hooks.emit('shop/order_paid', { orderId: 'o-1', total: 40 });
       const price = await ctx.filters.apply('shop/price', 100, { productId: 'p-1' });
       res.json({ price });
-    });
+    }, { auth: 'public' });
     router.post('/undeclared', async (req, res) => {
       try { await ctx.hooks.emit('shop/secret_hook', {}); res.json({ ok: true }); }
       catch (e) { res.status(400).json({ error: String(e.message) }); }
-    });
+    }, { auth: 'public' });
     ctx.mountApiRouter('/', router);
   },
 };`;
@@ -46,7 +46,7 @@ module.exports = {
     router.post('/spoof', async (req, res) => {
       try { await ctx.hooks.emit('shop/order_paid', { orderId: 'fake' }); res.json({ ok: true }); }
       catch (e) { res.status(400).json({ error: String(e.message) }); }
-    });
+    }, { auth: 'public' });
     ctx.mountApiRouter('/', router);
   },
 };`;

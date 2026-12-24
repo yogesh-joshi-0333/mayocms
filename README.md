@@ -120,7 +120,7 @@ module.exports = {
 };
 ```
 
-Plugin routes are public unless you protect them with `{ auth }`. The full contract is in [docs/extension-api.md](docs/extension-api.md).
+`GET` plugin routes are public unless you protect them with `{ auth }`; write routes (`post`, `put`, `patch`, `delete`) must always pass `{ auth }` (`'public'`, `'user'` or a permission). The full contract is in [docs/extension-api.md](docs/extension-api.md).
 
 ### Working on Mayo
 

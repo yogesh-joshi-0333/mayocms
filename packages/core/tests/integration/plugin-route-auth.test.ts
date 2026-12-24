@@ -107,4 +107,13 @@ describe('plugin route auth and req.user', () => {
     expect((await install('badauth', bad)).status).toBe(201);
     expect((await activate('badauth')).status).toBeGreaterThanOrEqual(400);
   });
+
+  it('a write route without an explicit auth option stops activation (R-03)', async () => {
+    const noAuth = `module.exports = { register(ctx) { const r = ctx.createRouter(); r.post('/x', (q, s) => s.json({}));  ctx.mountApiRouter('/', r); } };`;
+    expect((await install('noauthwrite', noAuth)).status).toBe(201);
+    expect((await activate('noauthwrite')).status).toBeGreaterThanOrEqual(400);
+    const ok = `module.exports = { register(ctx) { const r = ctx.createRouter(); r.get('/g', (q, s) => s.json({})); r.post('/x', (q, s) => s.json({}), { auth: 'public' }); ctx.mountApiRouter('/', r); } };`;
+    expect((await install('explicitwrite', ok)).status).toBe(201);
+    expect((await activate('explicitwrite')).status).toBe(200);
+  });
 });

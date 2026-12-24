@@ -213,6 +213,7 @@ module.exports = {
 
     // ---- Form routes (public) -----------------------------------------------------------------------
     const r = ctx.createRouter();
+    const PUBLIC = { auth: 'public' };
 
     /** Back to step 2 of the same service and day with a note. */
     const backTo = (/** @type {string} */ service, /** @type {string} */ day, /** @type {string} */ note) =>
@@ -224,7 +225,7 @@ module.exports = {
       const picked = await pickFrom({ service: req.body?.service, date: String(req.body?.date ?? '').slice(0, 10) });
       if (!picked) return res.redirect('/book?error=1');
       res.redirect(`/book?service=${encodeURIComponent(picked.service)}&date=${picked.day}`);
-    });
+    }, PUBLIC);
 
     r.post('/request', async (req, res) => {
       const base = await siteAddress();
@@ -259,7 +260,7 @@ module.exports = {
         text: `${name} <${email}> asked for ${summary(booking)}.\n\nMessage:\n${message || '(none)'}\n\nConfirm or decline it in the admin under Bookings.`,
       });
       res.redirect('/book?sent=1');
-    });
+    }, PUBLIC);
 
     r.post('/cancel', async (req, res) => {
       const token = cleanToken(req.body?.token);
@@ -269,7 +270,7 @@ module.exports = {
       await ctx.models.update(MODEL, String(row.id), { status: 'cancelled', slot: `free:${row.id}` });
       await notifyOwner({ subject: `Booking cancelled: ${summary(row)}`, text: `${String(row.name)} <${String(row.email)}> cancelled ${summary(row)}. The time is free again.` });
       res.redirect('/book/cancel?done=1');
-    });
+    }, PUBLIC);
 
     // ---- Admin routes -------------------------------------------------------------------------------
     const ADMIN = { auth: 'settings:manage' };

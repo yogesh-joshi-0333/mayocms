@@ -2872,6 +2872,9 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-24 — security bucket: MAYO-03 (production default)
 - `mayo start` now sets `NODE_ENV=production` when neither the shell nor the site's `.env` sets it (`applyProductionDefault` in `cli.ts`); `mayo dev` still forces development. `.env.example` now says `NODE_ENV=production`. New `tests/unit/cli-production-default.test.ts` fails without the helper.
 - Checked: that test plus env-example and cli-docs tests, eslint. Open: the installers/`create-mayo` `.env` writers and a single `getEnvConfig().NODE_ENV` helper for `logger.ts`/`secure-cookie.ts` (follow-up), MAYO-01, 05, R-03, 11, R5 axe scan.
+## 2026-12-24 — security bucket: R-03 (explicit auth on plugin write routes)
+- A sandboxed plugin whose `post`/`put`/`patch`/`delete` route has no `auth` option now stops at activation (`security-scanner.ts`, `mount_router`); `{ auth: 'public' }` is still allowed. Free plugins Booking and Newsletter now mark their visitor form routes `{ auth: 'public' }`. Docs (`extension-api.md` 1.4, README) updated. #264 had a conflict with main: merged main into it and pushed.
+- Checked: new case in `plugin-route-auth.test.ts` fails without the change; 12 plugin integration files plus booking/free-plugins tests pass. Open: MAYO-01, MAYO-11 foundation, R5 axe scan, W13, Podcast theme.
 
 ## 2026-12-24 — security bucket: R-04 (roles warning, theme rules)
 - Admin → Roles now shows an amber note under `plugins:manage` (server-level power; Astro themes need a Super Admin). `docs/marketplace-review.md` got a "Theme rules for the marketplace" table (template vs astro, signed only, Super Admin to install).
