@@ -1,0 +1,128 @@
+{
+  "slug": "mayo-page-counts",
+  "name": "Page Counts",
+  "version": "1.0.0",
+  "description": "Privacy-friendly visitor counts: how many times each page was opened per day and which sites linked to you. No cookies, no IP addresses, no scripts, no outside service.",
+  "author": "Mayo",
+  "entry": "index.cjs",
+  "permissions": [
+    "hooks:page_view",
+    "models:own",
+    "rest:register",
+    "options:own",
+    "schedules",
+    "admin:page"
+  ],
+  "settings": [
+    {
+      "key": "keep_days",
+      "label": "Keep the counts for this many days (7 to 730)",
+      "type": "number",
+      "default": 90
+    },
+    {
+      "key": "ignore_hosts",
+      "label": "Do not count links from these sites, e.g. your own address (one host per line, like example.com)",
+      "type": "textarea",
+      "default": ""
+    }
+  ],
+  "models": [
+    {
+      "slug": "count",
+      "label": "Page counts",
+      "fields": [
+        {
+          "name": "day",
+          "label": "Day (UTC)",
+          "type": "text",
+          "required": true,
+          "max": 10
+        },
+        {
+          "name": "kind",
+          "label": "Kind",
+          "type": "select",
+          "options": [
+            "total",
+            "page",
+            "referrer"
+          ],
+          "required": true
+        },
+        {
+          "name": "item",
+          "label": "Page or site",
+          "type": "text",
+          "max": 300
+        },
+        {
+          "name": "views",
+          "label": "Views",
+          "type": "number",
+          "required": true
+        }
+      ]
+    }
+  ],
+  "admin": {
+    "menu": [
+      {
+        "id": "page-counts",
+        "label": "Page Counts",
+        "icon": "star",
+        "position": 45,
+        "page": "overview"
+      }
+    ],
+    "pages": {
+      "overview": {
+        "title": "Page counts",
+        "components": [
+          {
+            "type": "markdown",
+            "text": "Counts of public pages opened by people (search engines and other bots are left out). Mayo gives this plugin only the page address and the site that linked to it: no IP address, cookie or browser details. Days are in UTC."
+          },
+          {
+            "type": "stats",
+            "source": "rest:/stats"
+          },
+          {
+            "type": "chart",
+            "title": "Views per day (last 30 days)",
+            "source": "rest:/days",
+            "kind": "bar",
+            "labelKey": "day",
+            "valueKey": "views"
+          },
+          {
+            "type": "table",
+            "title": "Top pages (last 30 days)",
+            "source": "rest:/top-pages",
+            "columns": [
+              {
+                "key": "item",
+                "label": "Page"
+              },
+              "views"
+            ],
+            "emptyText": "No visits counted yet."
+          },
+          {
+            "type": "table",
+            "title": "Linked from (last 30 days)",
+            "source": "rest:/top-referrers",
+            "columns": [
+              {
+                "key": "item",
+                "label": "Site"
+              },
+              "views"
+            ],
+            "emptyText": "No links from other sites counted yet."
+          }
+        ]
+      }
+    }
+  }
+}
