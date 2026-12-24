@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -66,6 +66,20 @@ describe('audio uploads (W13)', () => {
     expect(res.headers.get('content-type')).toBe('audio/mpeg');
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');
     expect(Buffer.from(await res.arrayBuffer()).equals(mp3)).toBe(true);
+  });
+
+  it.skipIf(process.platform === 'win32')('refuses a file the host antivirus flags, when a scanner exists', async () => {
+    const scanner = join(site, 'fake-av.sh');
+    writeFileSync(scanner, '#!/bin/sh\nexit 1\n');
+    chmodSync(scanner, 0o755);
+    process.env.AV_SCANNER_PATH = scanner;
+    try {
+      const { status, body } = await upload(tinyMp3(), 'flagged.mp3', 'audio/mpeg');
+      expect(status).toBe(400);
+      expect(body.error?.code).toBe('INFECTED_FILE');
+    } finally {
+      delete process.env.AV_SCANNER_PATH;
+    }
   });
 
   it('stores audio-only M4A and MP4 files as .m4a audio/mp4', async () => {

@@ -15,6 +15,7 @@ import type { MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import { mediaAssets } from '../../db/schema.js';
 import { getStorageProvider, mediaPublicUrl, type StorageProvider } from './storage-provider.js';
+import { scanBuffer } from './av-scan.js';
 import { checkAudioFileName, checkDeclaredAudioType, sniffAudio, validateAudio } from './audio-validator.js';
 
 export type AllowedMimeType =
@@ -326,6 +327,7 @@ async function storeAudio(
   if (!check.ok) throw new MediaError('INVALID_AUDIO', `Not a valid MP3 or M4A audio file: ${check.reason}.`, 400);
   const nameProblem = checkAudioFileName(params.originalName, check.mime) ?? checkDeclaredAudioType(params.declaredMime, check.mime);
   if (nameProblem) throw new MediaError('INVALID_AUDIO', `Audio upload refused: ${nameProblem}.`, 400);
+  if ((await scanBuffer(params.buffer)) === 'infected') throw new MediaError('INFECTED_FILE', 'The antivirus scanner on this server flagged the file.', 400);
 
   const now = new Date();
   const relDir = `${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, '0')}`;

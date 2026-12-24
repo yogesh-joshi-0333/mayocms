@@ -2817,3 +2817,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Media library tile shows "Audio" (not "PDF") for MP3/M4A; details panel has an `<audio controls preload="none">` player with a download fallback (`AudioPreview`, `isAudioMime`, `assetKindLabel` exported from `MediaLibraryModal.tsx`).
 - Checked: `tests/unit/admin-media-audio.test.tsx` (3) and the existing alt-label a11y test pass; eslint on changed files.
 - Open: 2b optional clamscan/clamdscan hook, then 3 Podcast theme. Added to PR #251.
+
+## 2026-12-24 — W13 slice 2b: optional antivirus scan for audio uploads
+- Added `services/media/av-scan.ts` (clamdscan/clamscan from PATH or `AV_SCANNER_PATH`, no shell, 30 s timeout, temp file mode 0600; absent or failing scanner = skipped, "infected" = `INFECTED_FILE` 400). Wired into `storeAudio`. No new npm dependency. Documented in configuration.mdx and `.env.example`.
+- Checked: `tests/unit/av-scan.test.ts`, `tests/integration/media-audio.test.ts` (5/5), env-docs/env-example tests, eslint on changed files. POSIX-only cases skip on Windows.
+- Open: W13 slice 3 (free Podcast theme) after PR #251 merges.
