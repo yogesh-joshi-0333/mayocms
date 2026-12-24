@@ -49,3 +49,6 @@ Method: read every admin list view's load, delete and restore handlers for a fai
 
 Load errors and empty states were already readable in the views checked. Not yet walked: Media, Users, Plugins, Themes, Webhooks, Comments, Menus (next slice).
 
+
+## 4. Media library silent failures (R5 error states, slice 3)
+Saving alt text, saving the focal point and deleting a file ignored a failed response (nothing on screen). Fixed with `patchMediaAsset` / `deleteMediaAsset`. Users, Plugins, Themes and Webhooks already show errors.
