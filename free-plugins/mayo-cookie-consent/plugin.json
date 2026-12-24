@@ -1,0 +1,39 @@
+{
+  "slug": "mayo-cookie-consent",
+  "name": "Cookie Consent",
+  "version": "1.0.0",
+  "description": "A cookie notice with Accept and Decline buttons that remembers the visitor's choice. No scripts, no outside service; other plugins can load tracking only after the visitor accepted.",
+  "author": "Mayo",
+  "entry": "index.cjs",
+  "permissions": ["site:render", "options:own", "admin:page"],
+  "settings": [
+    {
+      "key": "text",
+      "label": "Notice text",
+      "type": "textarea",
+      "default": "We use cookies to see how the site is used. You can accept or decline them."
+    },
+    { "key": "accept_label", "label": "Accept button", "type": "text", "default": "Accept" },
+    { "key": "decline_label", "label": "Decline button", "type": "text", "default": "Decline" },
+    {
+      "key": "policy_url",
+      "label": "Privacy policy link (a page of this site like /privacy, or a full https:// address; empty for none)",
+      "type": "text",
+      "default": "/privacy"
+    },
+    { "key": "policy_label", "label": "Privacy policy link text", "type": "text", "default": "Privacy policy" },
+    {
+      "key": "settings_label",
+      "label": "Button that lets visitors change their choice later (empty for none)",
+      "type": "text",
+      "default": "Cookie settings"
+    },
+    {
+      "key": "position",
+      "label": "Where the notice goes in the page",
+      "type": "select",
+      "options": ["bottom", "top"],
+      "default": "bottom"
+    }
+  ]
+}
