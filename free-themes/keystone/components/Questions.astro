@@ -4,7 +4,8 @@
 // without the plugin or questions.
 import { getQuestions } from './lib';
 
-const questions = await getQuestions(4);
+const PARAGRAPHS = /\n{2,}/;
+const questions = (await getQuestions(4)).map((q) => ({ ...q, paragraphs: q.answer.split(PARAGRAPHS) }));
 ---
 
 {questions.length > 0 && (
@@ -14,7 +15,7 @@ const questions = await getQuestions(4);
       {questions.map((q) => (
         <details class="faq">
           <summary>{q.question}</summary>
-          <div class="faq-answer">{q.answer.split(/\n{2,}/).map((para) => <p>{para}</p>)}</div>
+          <div class="faq-answer">{q.paragraphs.map((para) => <p>{para}</p>)}</div>
         </details>
       ))}
     </div>
