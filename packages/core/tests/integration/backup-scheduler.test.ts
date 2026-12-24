@@ -78,7 +78,9 @@ describe('scheduled backups survive restarts (scan C1)', () => {
     utimesSync(old, yesterday, yesterday);
 
     stop = startBackupScheduler(24 * HOUR, 10, 50);
-    await vi.waitFor(() => expect(readdirSync(dir).length).toBe(2), { timeout: 5000, interval: 50 });
+    await vi.waitFor(() => expect(listDatabaseBackups(dir).map((b) => b.fileName)).toHaveLength(2), { timeout: 5000, interval: 50 });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(listDatabaseBackups(dir)).toHaveLength(2);
   });
 
   it('does not back up while the newest backup is younger than the interval', async () => {

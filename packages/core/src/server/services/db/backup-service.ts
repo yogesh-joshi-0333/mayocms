@@ -271,31 +271,58 @@ export function deleteDatabaseBackup(fileName: string, backupsDir: string = getB
   rmSync(fullPath, { force: true });
 }
 
+/** True when the newest backup in the folder (scheduled, manual or pre-update) is younger than `intervalMs`. */
+function hasRecentBackup(backupsDir: string, intervalMs: number, now: number): boolean {
+  const newest = listDatabaseBackups(backupsDir)[0];
+  if (!newest) return false;
+  return now - Date.parse(newest.createdAt) < intervalMs;
+}
+
+/**
+ * Keeps one backup per `intervalMs`. It checks every `checkEveryMs` (at most hourly) and backs up when the newest backup
+ * is older than the interval, so a server restarted every night still gets its daily backup (scan C1). The first check
+ * runs `checkEveryMs` after start, capped at 5 minutes, to keep startup light.
+ */
 export function startBackupScheduler(
   intervalMs: number = 24 * 60 * 60 * 1000,
-  maxRetained: number = 10
+  maxRetained: number = 10,
+  checkEveryMs: number = Math.min(intervalMs, 60 * 60 * 1000)
 ): () => void {
-  const timer = setInterval(() => {
+  let running = false;
+  const check = (): void => {
+    if (running) return;
     try {
       const baseDir = getSiteDir();
       if (!existsSync(join(baseDir, 'data', 'installed.lock'))) return;
+      const backupsDir = getBackupsDir(baseDir);
+      if (hasRecentBackup(backupsDir, intervalMs, Date.now())) return;
       const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
       const conn = getDatabase(dbPath);
+      running = true;
       // With several servers only the lease holder backs up.
       void holdsSingletonLease()
         .then(async (leader) => {
           if (!leader) return;
           const { createSiteBackup } = await import('./logical-backup.js');
-          await createSiteBackup(conn, { backupsDir: getBackupsDir(baseDir), maxRetained });
+          await createSiteBackup(conn, { backupsDir, maxRetained });
         })
         .catch((err: unknown) => {
           backupLogger.error({ err }, 'Automated database backup failed');
+        })
+        .finally(() => {
+          running = false;
         });
     } catch {
       // Ignore if DB is not yet initialized
     }
-  }, intervalMs);
+  };
 
+  const first = setTimeout(check, Math.min(checkEveryMs, 5 * 60 * 1000));
+  const timer = setInterval(check, checkEveryMs);
+  first.unref();
   timer.unref();
-  return () => clearInterval(timer);
+  return () => {
+    clearTimeout(first);
+    clearInterval(timer);
+  };
 }
