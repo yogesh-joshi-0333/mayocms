@@ -64,6 +64,7 @@ function isNodeVersionSupported(versionString: string): boolean {
   const minor = Number.parseInt(minorStr, 10);
 
   if (major > 26) return true;
+  if (major === 24 && process.env.AMPLIFY_APP_NAME) return true; // AWS Amplify runs Node 24 only
   if (major === 26 && minor >= 13) return true; // keep in sync with package.json "engines"
   return false;
 }

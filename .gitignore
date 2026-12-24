@@ -42,3 +42,5 @@ playwright-report/
 
 # Build artefacts (test fixtures are generated at test time)
 *.zip
+/.amplify/
+/.secrets/
