@@ -1,0 +1,24 @@
+{
+  "slug": "mayo-notice-bar",
+  "name": "Notice Bar",
+  "version": "1.0.0",
+  "description": "A short notice across the top of every page (a sale, an event, opening hours) with an optional link and optional start and end dates. No scripts, no outside service.",
+  "author": "Mayo",
+  "entry": "index.cjs",
+  "permissions": ["site:render", "options:own", "admin:page"],
+  "assets": { "styles": ["assets/notice-bar.css"] },
+  "settings": [
+    { "key": "message", "label": "Notice text (empty hides the bar)", "type": "textarea", "default": "" },
+    {
+      "key": "link_url",
+      "label": "Link (a page of this site like /sale, or a full https:// address; empty for none)",
+      "type": "text",
+      "default": ""
+    },
+    { "key": "link_label", "label": "Link text", "type": "text", "default": "Learn more" },
+    { "key": "style", "label": "Colour", "type": "select", "options": ["info", "success", "warning"], "default": "info" },
+    { "key": "starts", "label": "Show from (YYYY-MM-DD, UTC; empty for now)", "type": "text", "default": "" },
+    { "key": "ends", "label": "Show until, including that day (YYYY-MM-DD, UTC; empty for no end)", "type": "text", "default": "" },
+    { "key": "home_only", "label": "Only on the home page", "type": "boolean", "default": false }
+  ]
+}
