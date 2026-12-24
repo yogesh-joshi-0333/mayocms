@@ -1,0 +1,41 @@
+---
+// Pricing plans as cards (components/landing.ts): name, price and period, description, the features as
+// a list and a "Get started" button to the start page. The plan marked "(popular)" on the pricing page is
+// pointed out with a "Most popular" label. Nothing when no plan has a price.
+import type { ThemePost } from 'mayocms/theme';
+import type { Plan } from './lib';
+
+interface Props {
+  plans: Plan[];
+  start: ThemePost | null;
+  level?: 2 | 3;
+}
+const { plans, start, level = 3 } = Astro.props;
+const Heading = `h${level}`;
+---
+
+{plans.length > 0 && (
+  <ul class="plan-grid" role="list">
+    {plans.map((plan) => (
+      <li class={`plan${plan.featured ? ' plan-featured' : ''}`}>
+        {plan.featured && <p class="plan-badge">Most popular</p>}
+        <Heading class="plan-name">{plan.name}</Heading>
+        <p class="plan-price">
+          <span class="plan-amount">{plan.price}</span>
+          {plan.period && <span class="plan-period"> / {plan.period}</span>}
+        </p>
+        {plan.description && <p class="plan-text">{plan.description}</p>}
+        {plan.features.length > 0 && (
+          <ul class="plan-features" role="list">
+            {plan.features.map((f) => <li>{f}</li>)}
+          </ul>
+        )}
+        {start && (
+          <p class="plan-action">
+            <a class={`btn ${plan.featured ? 'btn-solid' : 'btn-outline'}`} href={start.url}>Get started<span class="visually-hidden"> with {plan.name}</span></a>
+          </p>
+        )}
+      </li>
+    ))}
+  </ul>
+)}

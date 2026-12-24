@@ -5,10 +5,11 @@ import { dirname, extname, join, relative, resolve } from 'node:path';
 import { ThemeManifestSchema } from '../../src/server/services/themes/theme-service.js';
 import { scanPackageSecurity } from '../../src/server/services/shared/security-scanner.js';
 import { headingAnchors, slugifyHeading } from '../../../../free-themes/_shared/components/anchors.js';
-import { toQuotes } from '../../../../free-themes/_shared/components/quotes.js';
+import { toQuestions, toQuotes } from '../../../../free-themes/_shared/components/quotes.js';
 import { firstDishes, parseDish, toMenu } from '../../../../free-themes/ember/components/menu.js';
 import { MAX_PAGES, pathOf, placeOf, readingOrder, toSections } from '../../../../free-themes/quire/components/docs.js';
-import { phoneOf, toAreas, toPhone, toQuestions, toServices } from '../../../../free-themes/keystone/components/service.js';
+import { phoneOf, toAreas, toPhone, toServices } from '../../../../free-themes/keystone/components/service.js';
+import { parsePrice, toFeatures, toPlans } from '../../../../free-themes/beacon/components/landing.js';
 
 // The free MIT theme collection in free-themes/: every theme must install from a source ZIP and build
 // on activation (rendering is checked in tests/e2e/theme-<slug>.e2e.ts). These checks need no build:
@@ -17,7 +18,7 @@ import { phoneOf, toAreas, toPhone, toQuestions, toServices } from '../../../../
 // clean security scan.
 const freeThemes = resolve(import.meta.dirname, '../../../../free-themes');
 // Themes written for the collection (MAC is an older port with its own licence file and a Tailwind build).
-const COLLECTION = ['margin', 'press', 'folio', 'signal', 'ember', 'keystone', 'quire'];
+const COLLECTION = ['margin', 'press', 'folio', 'signal', 'ember', 'keystone', 'quire', 'beacon'];
 // Files every collection theme shares: edited once in free-themes/_shared and copied into each theme by
 // scripts/free-themes-sync.mjs (an uploaded theme must stay self-contained, so the copies are committed).
 const SHARED = join(freeThemes, '_shared');
@@ -343,7 +344,7 @@ describe('free themes collection', () => {
       expect(toAreas(undefined)).toEqual([]);
     });
 
-    it('reads questions from the mayo-faq plugin and ignores anything else', () => {
+    it('reads questions from the mayo-faq plugin (shared kit) and ignores anything else', () => {
       expect(toQuestions([
         { question: ' Do you charge for a visit? ', answer: ' No. ', topic: null },
         { question: 'No answer' },
@@ -441,6 +442,85 @@ describe('free themes collection', () => {
       const index = read('templates', 'index.astro');
       for (const part of ['<Sections sections={sections} />', 'id="updates"', 'role="search"']) expect(index).toContain(part);
       expect(read('components', 'Header.astro')).toContain('action="/search"');
+    });
+  });
+
+  describe('beacon (landing page)', () => {
+    const dir = join(freeThemes, 'beacon');
+    const read = (...p: string[]) => readFileSync(join(dir, ...p), 'utf8');
+    const t = (text: string) => ({ type: 'text', text });
+    const p = (...lines: string[]) => ({ type: 'paragraph', content: lines.flatMap((l, i) => (i > 0 ? [{ type: 'hardBreak' }, t(l)] : [t(l)])) });
+    const h = (text: string) => ({ type: 'heading', attrs: { level: 2 }, content: [t(text)] });
+    const ul = (...items: string[]) => ({ type: 'bulletList', content: items.map((i) => ({ type: 'listItem', content: [p(i)] })) });
+
+    it('reads a price line with its period, and nothing else', () => {
+      expect(parsePrice('$19 / month')).toEqual({ price: '$19', period: 'month' });
+      expect(parsePrice('19 € per user per month')).toEqual({ price: '19 €', period: 'user / month' });
+      expect(parsePrice('from £9 a year.')).toEqual({ price: 'From £9', period: 'year' });
+      expect(parsePrice('FREE')).toEqual({ price: 'Free', period: null });
+      expect(parsePrice('₹499')).toEqual({ price: '₹499', period: null });
+      expect(parsePrice('19.99 USD/mo')).toEqual({ price: '19.99 USD', period: 'mo' });
+      for (const no of ['Call us', '$19 and up for teams of any size forever', 'Free for ever and ever, no strings attached at all', '2024 roadmap', '']) expect(parsePrice(no), no).toBeNull();
+    });
+
+    it('reads the pricing page as plans: price, description, features, the popular one', () => {
+      expect(toPlans([
+        p('Simple prices for everyone.'),
+        h('Starter'),
+        p('Free'),
+        p('For one person trying it out.'),
+        ul('3 projects', 'Email support'),
+        h('Pro (popular)'),
+        p('$19 / month', 'For small teams.'),
+        ul('Unlimited projects'),
+        h('Questions'),
+        p('Write to us any time.'),
+        h('Team ★'),
+        ul('Before the price is fine'),
+        p('From $49 per month'),
+      ])).toEqual([
+        { name: 'Starter', price: 'Free', period: null, description: 'For one person trying it out.', features: ['3 projects', 'Email support'], featured: false },
+        { name: 'Pro', price: '$19', period: 'month', description: 'For small teams.', features: ['Unlimited projects'], featured: true },
+        { name: 'Team', price: 'From $49', period: 'month', description: null, features: ['Before the price is fine'], featured: true },
+      ]);
+      expect(toPlans([h('A'), p('$1'), h('B'), p('$2'), h('C'), p('$3')], 2).map((x) => x.name)).toEqual(['A', 'B']);
+      expect(toPlans([h('Big'), p('$9'), ul(...Array.from({ length: 14 }, (_, i) => `Item ${i}`))])[0]!.features).toHaveLength(10);
+      expect(toPlans([h('About us'), p('We are a small team.')])).toEqual([]);
+      expect(toPlans([p('$9 / month'), ul('No heading, no plan')])).toEqual([]);
+      expect(toPlans('junk')).toEqual([]);
+    });
+
+    it('reads the features page as cards: headings with their text, or list items', () => {
+      expect(toFeatures([
+        p('Everything you need.'),
+        h('Sends itself'),
+        p('Set the date once.'),
+        p('Not on the card.'),
+        h('Reports'),
+        h(''),
+      ])).toEqual([
+        { title: 'Sends itself', text: 'Set the date once.' },
+        { title: 'Reports', text: null },
+      ]);
+      expect(toFeatures([ul('Fast setup — Ready in a minute', 'Exports: CSV and PDF', 'Dark mode')])).toEqual([
+        { title: 'Fast setup', text: 'Ready in a minute' },
+        { title: 'Exports', text: 'CSV and PDF' },
+        { title: 'Dark mode', text: null },
+      ]);
+      expect(toFeatures([h('Long'), p('x'.repeat(400))])[0]!.text).toHaveLength(280);
+      expect(toFeatures([p('Only text')])).toEqual([]);
+      expect(toFeatures(null)).toEqual([]);
+    });
+
+    it('wires the landing parts: start, features and pricing pages, plans template, FAQ, quotes, the start band', () => {
+      const lib = read('components', 'lib.ts');
+      for (const part of ["getPost('page', 'signup'", "getPost('page', 'contact'", "getPost('page', 'features'", "getPost('page', 'pricing'", "getPluginData('mayo-faq', 'faq'", "getPluginData('mayo-faq', 'testimonials'"]) expect(lib).toContain(part);
+      const index = read('templates', 'index.astro');
+      for (const part of ['<Features', '<Plans', '<Questions />', '<Reviews />', 'Get started', 'id="blog"']) expect(index).toContain(part);
+      const pricing = read('templates', 'page-pricing.astro');
+      for (const part of ['toPlans(post.blocks)', 'getDesignLayout', 'post.locked', '<Article post={route} />']) expect(pricing).toContain(part);
+      expect(read('components', 'Plans.astro')).toContain('with {plan.name}');
+      expect(read('layouts', 'Base.astro')).toMatch(/<\/main>\s*<StartBand \/>\s*<Footer \/>/);
     });
   });
 });

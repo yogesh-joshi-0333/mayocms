@@ -3,8 +3,8 @@
 // Themes may import only `mayocms/theme`, `astro` and relative files.
 import { getPluginData, getPost, type ThemePost } from 'mayocms/theme';
 import { accentTokensFor, type Viewer } from './shared/kit';
-import { toQuotes, type Quote } from './shared/quotes';
-import { phoneOf, toAreas, toQuestions, toServices, type Phone, type Question, type Service } from './service';
+import { toQuestions, toQuotes, type Question, type Quote } from './shared/quotes';
+import { phoneOf, toAreas, toServices, type Phone, type Service } from './service';
 
 export * from './shared/kit';
 export { phoneOf, toAreas, toQuestions, toQuotes, toServices, type Phone, type Question, type Quote, type Service };

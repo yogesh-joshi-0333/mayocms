@@ -1,0 +1,29 @@
+---
+// Features on the front page: the `features` page read as cards (components/landing.ts: every heading
+// with the text under it, or the items of a list) and a link to the page. Nothing when there is no
+// features page or it has no headings or list items. The section has id="features" for "Learn more".
+import type { ThemePost } from 'mayocms/theme';
+import type { Feature } from './lib';
+
+interface Props {
+  data: { page: ThemePost; features: Feature[] } | null;
+}
+const { data } = Astro.props;
+---
+
+{data && data.features.length > 0 && (
+  <section class="features" id="features" aria-labelledby="features-title">
+    <h2 id="features-title" class="section-head">{data.page.title || 'Features'}</h2>
+    {data.page.excerpt && <p class="section-lede">{data.page.excerpt}</p>}
+    <ul class="feature-grid" role="list">
+      {data.features.map((f, i) => (
+        <li class="feature">
+          <span class="feature-mark" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
+          <h3 class="feature-title">{f.title}</h3>
+          {f.text && <p class="feature-text">{f.text}</p>}
+        </li>
+      ))}
+    </ul>
+    <p class="section-link"><a href={data.page.url}>All features →</a></p>
+  </section>
+)}

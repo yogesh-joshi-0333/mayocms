@@ -6,7 +6,6 @@
 //   services page  -> service cards: every heading starts a service, the text under it is its line.
 //                     A page without headings: every list item "Boiler repair — Same-day visits" is one.
 //   areas page     -> the "Areas we cover" list: the items of its lists, or a line split at commas.
-//   mayo-faq data  -> "Common questions" (question and answer strings).
 
 export interface Phone {
   /** As the owner wrote it, for the button text. */
@@ -18,11 +17,6 @@ export interface Phone {
 export interface Service {
   title: string;
   text: string | null;
-}
-
-export interface Question {
-  question: string;
-  answer: string;
 }
 
 interface Node {
@@ -158,20 +152,6 @@ export function toAreas(blocks: unknown, limit = 30): string[] {
     if (!name || name.length > MAX_AREA || seen.has(key)) continue;
     seen.add(key);
     out.push(name);
-    if (out.length >= limit) break;
-  }
-  return out;
-}
-
-/** Questions from the free FAQ and Testimonials plugin (`mayo-faq`); anything else is ignored. */
-export function toQuestions(data: unknown, limit = 4): Question[] {
-  if (!Array.isArray(data)) return [];
-  const out: Question[] = [];
-  for (const item of data) {
-    if (!isNode(item)) continue;
-    const { question, answer } = item as Record<string, unknown>;
-    if (typeof question !== 'string' || !question.trim() || typeof answer !== 'string' || !answer.trim()) continue;
-    out.push({ question: question.trim(), answer: answer.trim() });
     if (out.length >= limit) break;
   }
   return out;

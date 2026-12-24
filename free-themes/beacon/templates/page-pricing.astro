@@ -1,0 +1,38 @@
+---
+// The page with the address name `pricing`: read as plan cards (components/landing.ts) when at least one
+// heading has a price under it, with the excerpt as the lede;
+// otherwise (or with a visual-editor layout, or members-only for this visitor) it is shown like any other
+// page. The FAQ plugin's questions follow the plans when it is active.
+import Article from '../components/Article.astro';
+import Base from '../layouts/Base.astro';
+import Plans from '../components/Plans.astro';
+import Questions from '../components/Questions.astro';
+import { fromRoute, getStartPage, toPlans, viewerOf, type RoutePost } from '../components/lib';
+import { getDesignLayout, getSlot } from 'mayocms/theme';
+
+const route = Astro.props.post as RoutePost;
+const post = fromRoute(route);
+const designed = await getDesignLayout(route);
+const plans = designed || post.locked ? [] : toPlans(post.blocks);
+const [start, after] = plans.length > 0
+  ? await Promise.all([getStartPage(viewerOf(Astro.request)), getSlot('post:after-content', { path: Astro.url.pathname, post })])
+  : [null, ''];
+---
+
+{plans.length > 0 ? (
+  <Base title={post.seoTitle || post.title} description={post.seoDescription || post.excerpt || undefined}>
+    <article class="pricing-page" aria-labelledby="post-title">
+      <header class="wrap article-head centered">
+        <h1 id="post-title">{post.title}</h1>
+        {post.excerpt && <p class="lede">{post.excerpt}</p>}
+      </header>
+      <div class="wrap">
+        <Plans plans={plans} start={start} level={2} />
+        {after && <div class="slot-after-content" set:html={after} />}
+        <Questions />
+      </div>
+    </article>
+  </Base>
+) : (
+  <Article post={route} />
+)}
