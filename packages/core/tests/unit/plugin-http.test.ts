@@ -110,4 +110,29 @@ describe('plugin-http methods, headers, body', () => {
     await expect(safePluginFetch('https://example.com/', allow, o, { body: 'x' })).rejects.toThrow('GET');
     await expect(safePluginFetch('https://example.com/', allow, o, { method: 'POST', body: 'x'.repeat(1024 * 1024 + 1) })).rejects.toThrow('larger');
   });
+
+  it('injects {{secret:name}} into headers and body without exposing the value, and fails closed', async () => {
+    const seen: Array<{ headers: unknown; body: unknown }> = [];
+    const opts = {
+      lookup: async () => [{ address: '93.184.216.34' }],
+      fetchFn: (async (_u: string, init: { headers: unknown; body: unknown }) => {
+        seen.push({ headers: init.headers, body: init.body });
+        return new Response('ok', { status: 200 });
+      }) as unknown as typeof fetch,
+      resolveSecret: async (n: string) => (n === 'api-key' ? 'sk_live_123' : null),
+    };
+    const res = await safePluginFetch('https://example.com/pay', allow, opts, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer {{secret:api-key}}' },
+      body: '{"k":"{{secret:api-key}}"}',
+    });
+    expect(res).toEqual({ status: 200, body: 'ok' });
+    expect(seen[0]).toEqual({ headers: { Authorization: 'Bearer sk_live_123' }, body: '{"k":"sk_live_123"}' });
+    await expect(
+      safePluginFetch('https://example.com/pay', allow, opts, { method: 'POST', headers: { A: '{{secret:missing}}' } })
+    ).rejects.toThrow('not set');
+    await expect(
+      safePluginFetch('https://example.com/pay', allow, { ...opts, resolveSecret: undefined }, { method: 'POST', body: '{{secret:x}}' })
+    ).rejects.toThrow('not available');
+  });
 });
