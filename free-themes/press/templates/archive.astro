@@ -2,7 +2,7 @@
 // Category, tag and post-type archives: heading, description, the stories in a grid (the newest one
 // large on the first page), newer / older links.
 import Base from '../layouts/Base.astro';
-import Pager from '../components/Pager.astro';
+import Pager from '../components/shared/Pager.astro';
 import PostCard from '../components/PostCard.astro';
 import { fromRoute, type RoutePost } from '../components/lib';
 import { getSite, getTerms } from 'mayocms/theme';
@@ -39,6 +39,6 @@ const rest = lead ? list.slice(1) : list;
     ) : (
       <p class="empty">No stories here yet.</p>
     )}
-    <Pager page={page} hasNextPage={hasNextPage} />
+    <Pager page={page} hasNextPage={hasNextPage} noun="stories" />
   </div>
 </Base>

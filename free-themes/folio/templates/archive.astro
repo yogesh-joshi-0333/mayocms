@@ -3,7 +3,7 @@
 // grid, newer / older links.
 import Base from '../layouts/Base.astro';
 import Filters from '../components/Filters.astro';
-import Pager from '../components/Pager.astro';
+import Pager from '../components/shared/Pager.astro';
 import Tile from '../components/Tile.astro';
 import { fromRoute, type RoutePost } from '../components/lib';
 import { getSite, getTerms } from 'mayocms/theme';
@@ -38,6 +38,6 @@ const list = posts.map(fromRoute);
     ) : (
       <p class="empty">No work here yet.</p>
     )}
-    <Pager page={page} hasNextPage={hasNextPage} />
+    <Pager page={page} hasNextPage={hasNextPage} noun="work" />
   </div>
 </Base>

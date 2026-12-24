@@ -43,6 +43,11 @@ Skip link, one `h1` per page, visible focus outlines, menus that work with the k
 JavaScript, 4.5:1 contrast for text and links in both colour schemes, and no motion. The only script
 (`public/margin/margin.js`) sends forms and comments to Mayo's API; everything else works without it.
 
+## Shared files
+
+`components/shared/`, `pages/[...slug].astro` and `public/margin/margin.js` are copies of the free themes kit in
+`free-themes/_shared`: change them there and run `node scripts/free-themes-sync.mjs` (see its README).
+
 ## Licence
 
 MIT, see `LICENSE`. Own design and code, written for Mayo.
