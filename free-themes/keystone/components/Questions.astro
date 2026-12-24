@@ -1,0 +1,23 @@
+---
+// "Common questions" on the front page, from the free FAQ and Testimonials plugin (mayo-faq) when it is
+// active: up to four, each as a disclosure (works without JavaScript), and a link to /faq. Nothing
+// without the plugin or questions.
+import { getQuestions } from './lib';
+
+const questions = await getQuestions(4);
+---
+
+{questions.length > 0 && (
+  <section class="questions" aria-labelledby="questions-title">
+    <h2 id="questions-title" class="section-title">Common questions</h2>
+    <div class="faq-list">
+      {questions.map((q) => (
+        <details class="faq">
+          <summary>{q.question}</summary>
+          <div class="faq-answer">{q.answer.split(/\n{2,}/).map((para) => <p>{para}</p>)}</div>
+        </details>
+      ))}
+    </div>
+    <p class="section-link"><a href="/faq">All questions →</a></p>
+  </section>
+)}

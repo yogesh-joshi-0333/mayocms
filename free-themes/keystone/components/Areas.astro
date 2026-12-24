@@ -1,0 +1,20 @@
+---
+// "Areas we cover" on the front page: the place names of the `areas` page (its list items, or a line
+// split at commas) and a link to the page. Nothing when there is no areas page or no names in it.
+import type { ThemePost } from 'mayocms/theme';
+
+interface Props {
+  data: { page: ThemePost; areas: string[] } | null;
+}
+const { data } = Astro.props;
+---
+
+{data && data.areas.length > 0 && (
+  <section class="areas" aria-labelledby="areas-title">
+    <h2 id="areas-title" class="section-title">Areas we cover</h2>
+    <ul class="area-list" role="list">
+      {data.areas.map((a) => <li>{a}</li>)}
+    </ul>
+    <p class="section-link"><a href={data.page.url}>Not sure we cover you? See the map and details →</a></p>
+  </section>
+)}

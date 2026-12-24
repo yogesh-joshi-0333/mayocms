@@ -1,0 +1,76 @@
+---
+// Tip, news post or page: title, excerpt as lede, a facts row (category, date, tags; posts only), the cover
+// full width, blocks or the members lock, the plugin slot after the content, comments, then "More tips and news":
+// up to three other posts of the same category (or the newest ones). A visual-editor layout (Theme
+// Builder, or the post's own design) replaces the article body.
+import Base from '../layouts/Base.astro';
+import Blocks from './shared/Blocks.astro';
+import Comments from './shared/Comments.astro';
+import MembersLock from './shared/MembersLock.astro';
+import Tile from './Tile.astro';
+import { coverOf, fromRoute, siteDate, viewerOf, withoutCover, type RoutePost } from './lib';
+import { getDesignLayout, getPosts, getSite, getSlot, getTerms } from 'mayocms/theme';
+
+interface Props {
+  post: RoutePost;
+}
+const site = await getSite();
+const post = fromRoute(Astro.props.post);
+const cover = coverOf(post);
+const isPost = post.type !== 'page';
+const viewer = viewerOf(Astro.request);
+const [after, designed, categories, tags] = await Promise.all([
+  getSlot('post:after-content', { path: Astro.url.pathname, post }),
+  getDesignLayout(Astro.props.post),
+  isPost ? getTerms('category', { postId: post.id }) : Promise.resolve([]),
+  isPost ? getTerms('post_tag', { postId: post.id }) : Promise.resolve([]),
+]);
+const date = siteDate(post.publishedAt, site);
+const type = categories[0];
+const more = isPost
+  ? (await getPosts(type ? { term: { taxonomy: 'category', slug: type.slug }, limit: 4, viewer } : { type: post.type, limit: 4, viewer })).filter((p) => p.id !== post.id).slice(0, 3)
+  : [];
+---
+
+<Base title={post.seoTitle || post.title} description={post.seoDescription || post.excerpt || undefined} type={isPost ? 'article' : 'website'} publishedAt={post.publishedAt} authorName={post.author} image={post.featuredImageUrl}>
+  {designed ? (
+    <article class="designed">
+      <Fragment set:html={designed} />
+      {after && <div class="wrap slot-after-content" set:html={after} />}
+      {isPost && <div class="wrap"><Comments postId={post.id} /></div>}
+    </article>
+  ) : (
+    <article class="article" aria-labelledby="post-title">
+      <header class="wrap article-head">
+        <h1 id="post-title">{post.title}</h1>
+        {post.excerpt && <p class="lede">{post.excerpt}</p>}
+        {isPost && (
+          <dl class="facts">
+            {categories.length > 0 && (
+              <div><dt>Category</dt><dd>{categories.map((c, i) => <>{i > 0 && ', '}<a href={`/category/${c.slug}`}>{c.name}</a></>)}</dd></div>
+            )}
+            {date && <div><dt>Date</dt><dd><time datetime={post.publishedAt ?? undefined}>{date}</time></dd></div>}
+            {tags.length > 0 && (
+              <div><dt>Tags</dt><dd>{tags.map((t, i) => <>{i > 0 && ', '}<a href={`/tag/${t.slug}`}>{t.name}</a></>)}</dd></div>
+            )}
+            {post.visibility === 'members' && <div><dt>Access</dt><dd><span class="badge">Members</span></dd></div>}
+          </dl>
+        )}
+      </header>
+      {cover && !post.locked && <div class="wrap wide"><img class="cover" src={cover.src} alt={cover.alt} fetchpriority="high" /></div>}
+      <div class="wrap narrow">
+        <div class="prose">
+          {post.locked ? <MembersLock /> : <Blocks blocks={withoutCover(post.blocks, cover)} />}
+        </div>
+        {after && <div class="slot-after-content" set:html={after} />}
+        {isPost && <Comments postId={post.id} />}
+      </div>
+    </article>
+  )}
+  {more.length > 0 && (
+    <aside class="wrap more" aria-labelledby="more-title">
+      <h2 id="more-title" class="section-title">More tips and news</h2>
+      <div class="grid">{more.map((p) => <Tile post={p} site={site} level={3} />)}</div>
+    </aside>
+  )}
+</Base>

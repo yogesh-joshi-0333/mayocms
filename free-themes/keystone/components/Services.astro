@@ -1,0 +1,27 @@
+---
+// "Our services" on the front page: the `services` page read as cards (components/service.ts: every heading
+// with the text under it, or the items of a list) and a link to the page. Nothing when there is no services
+// page or it has no headings or list items.
+import type { ThemePost } from 'mayocms/theme';
+import type { Service } from './lib';
+
+interface Props {
+  data: { page: ThemePost; services: Service[] } | null;
+}
+const { data } = Astro.props;
+---
+
+{data && data.services.length > 0 && (
+  <section class="services" aria-labelledby="services-title">
+    <h2 id="services-title" class="section-title">Our services</h2>
+    <ul class="service-grid" role="list">
+      {data.services.map((s) => (
+        <li class="service">
+          <h3 class="service-title">{s.title}</h3>
+          {s.text && <p class="service-text">{s.text}</p>}
+        </li>
+      ))}
+    </ul>
+    <p class="section-link"><a href={data.page.url}>All services →</a></p>
+  </section>
+)}
