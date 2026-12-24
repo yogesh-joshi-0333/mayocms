@@ -1,6 +1,6 @@
-// Folio: the only script. Sends form blocks, the footer sign-up and the comment form to Mayo's API as
-// JSON and shows the answer in the form's status line. Loaded with defer from /folio/folio.js
-// (CSP script-src 'self'); pages read and navigate fine without it.
+// The theme's only script (free-themes/_shared/public/forms.js). Sends form blocks, the footer sign-up
+// and the comment form to Mayo's API as JSON and shows the answer in the form's status line. Loaded
+// with defer from /<theme>/<theme>.js (CSP script-src 'self'); pages read and navigate fine without it.
 (function () {
   'use strict';
   function submit(form, url, extra, okText) {

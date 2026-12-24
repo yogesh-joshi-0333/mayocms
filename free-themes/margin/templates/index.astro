@@ -2,8 +2,8 @@
 // Home: site title and tagline, then the latest posts (Settings → Reading "posts per page"), newer /
 // older links. A page with the slug `home`, when published, adds its text above the list.
 import Base from '../layouts/Base.astro';
-import Blocks from '../components/Blocks.astro';
-import Pager from '../components/Pager.astro';
+import Blocks from '../components/shared/Blocks.astro';
+import Pager from '../components/shared/Pager.astro';
 import PostCard from '../components/PostCard.astro';
 import { fromRoute, viewerOf, type RoutePost } from '../components/lib';
 import { getPost, getSite } from 'mayocms/theme';

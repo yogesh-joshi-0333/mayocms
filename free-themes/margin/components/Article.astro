@@ -3,9 +3,9 @@
 // tags, the plugin slot after the content, comments (posts only). A visual-editor layout (Theme
 // Builder, or the post's own design) replaces the article body.
 import Base from '../layouts/Base.astro';
-import Blocks from './Blocks.astro';
-import Comments from './Comments.astro';
-import MembersLock from './MembersLock.astro';
+import Blocks from './shared/Blocks.astro';
+import Comments from './shared/Comments.astro';
+import MembersLock from './shared/MembersLock.astro';
 import { coverOf, fromRoute, readingMinutes, siteDate, withoutCover, type RoutePost } from './lib';
 import { getDesignLayout, getSite, getSlot, getTerms } from 'mayocms/theme';
 
