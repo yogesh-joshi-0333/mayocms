@@ -6,6 +6,7 @@ import { ThemeManifestSchema } from '../../src/server/services/themes/theme-serv
 import { scanPackageSecurity } from '../../src/server/services/shared/security-scanner.js';
 import { toQuotes } from '../../../../free-themes/_shared/components/quotes.js';
 import { firstDishes, parseDish, toMenu } from '../../../../free-themes/ember/components/menu.js';
+import { phoneOf, toAreas, toPhone, toQuestions, toServices } from '../../../../free-themes/keystone/components/service.js';
 
 // The free MIT theme collection in free-themes/: every theme must install from a source ZIP and build
 // on activation (rendering is checked in tests/e2e/theme-<slug>.e2e.ts). These checks need no build:
@@ -14,7 +15,7 @@ import { firstDishes, parseDish, toMenu } from '../../../../free-themes/ember/co
 // clean security scan.
 const freeThemes = resolve(import.meta.dirname, '../../../../free-themes');
 // Themes written for the collection (MAC is an older port with its own licence file and a Tailwind build).
-const COLLECTION = ['margin', 'press', 'folio', 'signal', 'ember'];
+const COLLECTION = ['margin', 'press', 'folio', 'signal', 'ember', 'keystone'];
 // Files every collection theme shares: edited once in free-themes/_shared and copied into each theme by
 // scripts/free-themes-sync.mjs (an uploaded theme must stay self-contained, so the copies are committed).
 const SHARED = join(freeThemes, '_shared');
@@ -237,6 +238,94 @@ describe('free themes collection', () => {
       const index = read('templates', 'index.astro');
       for (const part of ['<Highlights', '<Visit />', '<Events />', '<Guests />', 'Book a table', 'See the menu']) expect(index).toContain(part);
       expect(read('layouts', 'Base.astro')).toMatch(/<\/main>\s*<BookBand \/>\s*<Footer \/>/);
+    });
+  });
+
+  describe('keystone (local service)', () => {
+    const dir = join(freeThemes, 'keystone');
+    const read = (...p: string[]) => readFileSync(join(dir, ...p), 'utf8');
+    const t = (text: string, marks?: unknown[]) => ({ type: 'text', text, ...(marks ? { marks } : {}) });
+    const p = (...content: unknown[]) => ({ type: 'paragraph', content: content.map((c) => (typeof c === 'string' ? t(c) : c)) });
+    const h = (text: string) => ({ type: 'heading', attrs: { level: 2 }, content: [t(text)] });
+    const ul = (...items: string[]) => ({ type: 'bulletList', content: items.map((i) => ({ type: 'listItem', content: [p(i)] })) });
+
+    it('makes a safe tel: link from a phone number', () => {
+      expect(toPhone('+44 20 7946 0958')).toEqual({ label: '+44 20 7946 0958', href: 'tel:+442079460958' });
+      expect(toPhone('(555) 010-4477')).toEqual({ label: '(555) 010-4477', href: 'tel:5550104477' });
+      expect(toPhone('tel:+91-98765-43210')).toEqual({ label: '+91-98765-43210', href: 'tel:+919876543210' });
+      for (const bad of ['12345', '1234567890123456', 'call us', '']) expect(toPhone(bad)).toBeNull();
+      expect(toPhone('javascript:alert(1) 0123456')?.href).toBe('tel:10123456');
+    });
+
+    it('finds the phone number on the contact page: a tel: link first, then phone-like text', () => {
+      const link = (href: string) => [{ type: 'link', attrs: { href } }];
+      expect(phoneOf([p('Open since 1998, call us on 020 7946 0958 any day.')])).toEqual({ label: '020 7946 0958', href: 'tel:02079460958' });
+      expect(phoneOf([
+        p('Office: 020 7946 0000'),
+        { type: 'columns', content: [{ type: 'column', content: [p(t('Ring us', link('tel:+44 20 7946 0958')))] }] },
+      ])).toEqual({ label: '+44 20 7946 0958', href: 'tel:+442079460958' });
+      expect(phoneOf([p(t('07700 900123', link('tel:+447700900123')))])).toEqual({ label: '07700 900123', href: 'tel:+447700900123' });
+      expect(phoneOf([p('Mon to Fri 8:00-18:00, Sat 9-13'), p(t('Mail us', link('mailto:a@b.co')))])).toBeNull();
+      expect(phoneOf(null)).toBeNull();
+    });
+
+    it('reads the services page as cards: headings with their text, or list items', () => {
+      expect(toServices([
+        p('Everything for your home.'),
+        h('Boiler repair'),
+        p('Same-day visits for most breakdowns.'),
+        p('Second paragraph is not on the card.'),
+        h('Bathrooms'),
+        { type: 'image', attrs: { src: '/uploads/a.webp' } },
+        h(''),
+        h('Leaks'),
+        ul('Found fast', 'Fixed for good'),
+      ])).toEqual([
+        { title: 'Boiler repair', text: 'Same-day visits for most breakdowns.' },
+        { title: 'Bathrooms', text: null },
+        { title: 'Leaks', text: 'Found fast Fixed for good' },
+      ]);
+      expect(toServices([p('Intro'), ul('Boiler repair — Same-day visits', 'Gas safety: Yearly checks', 'Drains')])).toEqual([
+        { title: 'Boiler repair', text: 'Same-day visits' },
+        { title: 'Gas safety', text: 'Yearly checks' },
+        { title: 'Drains', text: null },
+      ]);
+      expect(toServices([h('A'), h('B'), h('C')], 2)).toHaveLength(2);
+      expect(toServices([h('Long'), p('x'.repeat(400))])[0]!.text).toHaveLength(280);
+      expect(toServices([p('Just text')])).toEqual([]);
+      expect(toServices('junk')).toEqual([]);
+    });
+
+    it('reads the areas page as place names: list items, or a line split at commas', () => {
+      expect(toAreas([p('We cover:'), ul('Camden', 'Islington.', 'camden', ''), p('Ask for others, too')])).toEqual(['Camden', 'Islington']);
+      expect(toAreas([p('Camden, Islington, Hackney;'), p('No commas here')])).toEqual(['Camden', 'Islington', 'Hackney']);
+      expect(toAreas([ul('A', 'B', 'C')], 2)).toEqual(['A', 'B']);
+      expect(toAreas([ul('x'.repeat(61))])).toEqual([]);
+      expect(toAreas(undefined)).toEqual([]);
+    });
+
+    it('reads questions from the mayo-faq plugin and ignores anything else', () => {
+      expect(toQuestions([
+        { question: ' Do you charge for a visit? ', answer: ' No. ', topic: null },
+        { question: 'No answer' },
+        { question: '', answer: 'x' },
+        null,
+        { question: 'Weekends?', answer: 'Yes.' },
+        { question: 'Over limit', answer: 'x' },
+      ], 2)).toEqual([
+        { question: 'Do you charge for a visit?', answer: 'No.' },
+        { question: 'Weekends?', answer: 'Yes.' },
+      ]);
+      expect(toQuestions({ question: 'a', answer: 'b' })).toEqual([]);
+    });
+
+    it('wires the local service parts: contact, quote, services and areas pages, FAQ, quotes, the call band', () => {
+      const lib = read('components', 'lib.ts');
+      for (const part of ["getPost('page', 'contact'", "getPost('page', 'quote'", "getPost('page', 'services'", "getPost('page', 'areas'", "getPluginData('mayo-faq', 'faq'", "getPluginData('mayo-faq', 'testimonials'"]) expect(lib).toContain(part);
+      expect(read('components', 'Header.astro')).toContain('phone.href');
+      const index = read('templates', 'index.astro');
+      for (const part of ['<Services', '<Areas', '<Questions />', '<Reviews />', 'Get a quote']) expect(index).toContain(part);
+      expect(read('layouts', 'Base.astro')).toMatch(/<\/main>\s*<CallBand \/>\s*<Footer \/>/);
     });
   });
 });
