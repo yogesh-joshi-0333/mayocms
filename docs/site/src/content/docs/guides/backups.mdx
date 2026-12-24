@@ -10,7 +10,7 @@ Mayo makes full database backups into `data/backups` in your site folder.
 - **Admin:** Tools → Backups → **Create backup**.
 - **CLI:** `npm run cli -- backup`
 - **API:** `POST /api/v1/tools/backups`
-- **Scheduler:** Mayo also makes a backup every day.
+- **Scheduler:** Mayo also makes a backup every day. It checks every hour and backs up when the newest backup (scheduled, manual or before an update) is more than a day old, so a server that restarts every night still gets its daily backup.
 
 What you get depends on the database:
 
