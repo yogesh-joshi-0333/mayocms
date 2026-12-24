@@ -2855,6 +2855,9 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-24 — security bucket: MAYO-09, no ZIP tracked in git
 - `git rm mayocms.zip` (a stray build artefact) and `*.zip` added to `.gitignore`. New test `tests/unit/repo-hygiene.test.ts` fails when a `.zip` is tracked or the ignore line is missing.
 - Checked: that test 2/2, eslint on it. Open: the other bucket items (MAYO-01, 03/07/08, 05, 12, R-03, R-08, 11), R5 axe scan and empty states.
+## 2026-12-24 — security bucket: MAYO-12, GitHub Actions pinned to commit SHAs
+- Every `uses:` in `.github/workflows/ci.yml` (checkout, setup-node, upload-artifact) now points at a 40-character commit SHA with the old `# v4` tag as a comment. New test `tests/unit/workflow-pins.test.ts` fails on any unpinned action in any workflow file.
+- Checked: the test fails with the old `@v4` lines and passes with the pins; eslint on it. Open: MAYO-01, 03/07/08, 05, R-03, R-08, 11, R5 axe scan and empty states.
 ## 2026-12-24 — security bucket: MAYO-07 (live reload) and MAYO-08 (create-mayo key)
 - `create-mayo` wrote `MAYO_SECRET` (a name Mayo never reads); it now writes `MAYO_SECRET_KEY` and creates `.env` with mode 0600 (not on Windows). Test updated and checks the mode.
 - `/__mayo/live` (dev only) now answers only loopback clients (404 otherwise), caps clients at 20 (503), and no longer broadcasts the theme build log (it has file paths); the log stays server side. New `tests/unit/live-reload-guard.test.ts`.

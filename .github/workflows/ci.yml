@@ -97,9 +97,9 @@ jobs:
       LINT: ${{ (matrix.os == 'ubuntu-latest' && (needs.changes.outputs.code != 'false' || needs.changes.outputs.full != 'false')) && 'true' || 'false' }}
     steps:
       - if: env.RUN == 'true' || env.LINT == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - if: env.RUN == 'true' || env.LINT == 'true'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "26"
           cache: "npm"
@@ -125,9 +125,9 @@ jobs:
       RUN: ${{ needs.changes.outputs.full != 'false' && 'true' || 'false' }}
     steps:
       - if: env.RUN == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - if: env.RUN == 'true'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "26"
           cache: "npm"
@@ -157,9 +157,9 @@ jobs:
       RUN: ${{ needs.changes.outputs.allos != 'false' && 'true' || 'false' }}
     steps:
       - if: env.RUN == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - if: env.RUN == 'true'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "26"
           cache: "npm"
@@ -187,7 +187,7 @@ jobs:
       MAYO_PRIVATE_NODE: "1"
     steps:
       - if: env.RUN == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Install and start (macOS, Linux)
         if: env.RUN == 'true' && runner.os != 'Windows'
@@ -220,9 +220,9 @@ jobs:
       RUN: ${{ (needs.changes.outputs.web != 'false' || needs.changes.outputs.full != 'false') && 'true' || 'false' }}
     steps:
       - if: env.RUN == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - if: env.RUN == 'true'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "26"
           cache: "npm"
@@ -235,7 +235,7 @@ jobs:
       - if: env.RUN == 'true'
         run: npm run test:e2e
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: playwright-traces
           path: packages/core/test-results/
@@ -251,9 +251,9 @@ jobs:
       RUN: ${{ (needs.changes.outputs.deps != 'false' || needs.changes.outputs.full != 'false') && 'true' || 'false' }}
     steps:
       - if: env.RUN == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - if: env.RUN == 'true'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "26"
           cache: "npm"
@@ -288,9 +288,9 @@ jobs:
           --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - if: env.RUN == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - if: env.RUN == 'true'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "26"
           cache: "npm"
@@ -328,9 +328,9 @@ jobs:
           --health-cmd "mysqladmin ping -h 127.0.0.1 -pmayo_root_password" --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
       - if: env.RUN == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - if: env.RUN == 'true'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "26"
           cache: "npm"
@@ -368,9 +368,9 @@ jobs:
           --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
       - if: env.RUN == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - if: env.RUN == 'true'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "26"
           cache: "npm"
