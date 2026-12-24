@@ -27,6 +27,8 @@ export interface MayoActionPayloads {
   add_attachment: { mediaId: string; fileName: string; mimeType: string; uploadedBy: string };
   switch_theme: { slug: string; name: string };
   pre_get_posts: { path: string; isSearch: boolean };
+  /** A person saw a public HTML page (cache hits too; bots skipped). No IP, cookie or query string. */
+  page_view: { path: string; referrerHost: string | null };
 }
 
 /** Filters Mayo applies; each receives and returns a string (see docs/extension-api.md §1.6). */
