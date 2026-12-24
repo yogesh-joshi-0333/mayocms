@@ -142,3 +142,17 @@ describe('plugin and theme reference docs', () => {
     expect(members.filter((m) => !table.includes(m))).toEqual([]);
   });
 });
+
+describe('REST API reference', () => {
+  it('lists every group mounted under /api/v1', () => {
+    const api = read(src, 'server', 'routes', 'api.ts');
+    const groups = new Set<string>();
+    for (const m of api.matchAll(/router\.use\(\s*(\[[^\]]*\]|'[^']*')\s*,\s*[A-Za-z]+Router\(/g)) {
+      for (const g of m[1]!.matchAll(/'(\/[a-z-]+)'/g)) groups.add(g[1]!);
+    }
+    expect(groups.size).toBeGreaterThan(15);
+    const text = doc('reference', 'rest-api.mdx');
+    const missing = [...groups].filter((g) => !text.includes('`/api/v1' + g + '`'));
+    expect(missing).toEqual([]);
+  });
+});

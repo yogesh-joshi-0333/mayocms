@@ -2884,6 +2884,9 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - New CI job `suite` in `.github/workflows/ci.yml`: the unit and integration suite on Linux in 4 shards (`npm test -- --shard=N/4`) on every pull request that changes code; docs-only changes skip it. Header comment and `AGENTS.md` updated. The job is new, so no required check was renamed.
 - Test: `tests/unit/ci-workflow.test.ts` (new case fails without the job). eslint clean. Not run in CI yet: whether each shard fits in the 8-minute limit; check the first run and raise the shard count if not.
 - Open: MAYO-11, axe scan, W13 follow-ups, Podcast theme; #266 waits for CI.
+## 2026-12-24 - R5 docs vs code slice 2b (REST route groups)
+- `docs/site/.../reference/rest-api.mdx`: new "Core endpoints" table, all 26 groups mounted in `routes/api.ts` with permissions. `reference-docs.test.ts` reads the mounts and fails if one is missing (verified failing without the doc change).
+- Checked: targeted vitest only. Open: per-endpoint docs, R5 admin axe scan, empty states on remaining screens. #267 and #268 waiting for CI.
 ## 2026-12-24 — security bucket: MAYO-11 foundation (respond helpers, getDbPath)
 - New `src/server/http/respond.ts` (`sendOk`, `sendError`: same envelope as the hand-written ones) and `getDbPath()` in `config/paths.ts`. `routes/redirects.ts` migrated as the pattern; output is byte-for-byte the same. The other routes move over gradually, one file per PR.
 - Checked: new `tests/unit/http-respond.test.ts` (fails without the files), `redirects.test.ts` 7/7, tsc of core, eslint. Merged #266 (R-03). Open: #267 (MAYO-01) waiting for CI, R5 axe scan, W13, Podcast theme.
