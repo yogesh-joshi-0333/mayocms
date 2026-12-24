@@ -17,6 +17,7 @@ import { isGone, isListing, keyFacts, parseFact as parseListingFact, parseListin
 import { enrolHref, isCourse, lessonCount, parseCoursePrice, parseFact, toCourse, toOutline, withoutCourseParts } from '../../../../free-themes/syllabus/components/course.js';
 import { parseShotFact, photoCount, photosOf, toShot, withoutShotParts } from '../../../../free-themes/loupe/components/shot.js';
 import { firstButton as firstTicketButton, parseEventFact, parseSession, parseTicketPrice, sessionCount, ticketHref, toEventFacts, toSchedule, toSpeakers, toSponsors, toTickets, withoutEventFacts } from '../../../../free-themes/podium/components/event.js';
+import { parseEventFact as parseWeddingFact, parseSession as parseMoment, sessionCount as momentCount, toEventFacts as toWeddingFacts, toParty, toSchedule as toTheDay, withoutEventFacts as withoutWeddingFacts } from '../../../../free-themes/garland/components/wedding.js';
 
 // The free MIT theme collection in free-themes/: every theme must install from a source ZIP and build
 // on activation (rendering is checked in tests/e2e/theme-<slug>.e2e.ts). These checks need no build:
@@ -25,7 +26,7 @@ import { firstButton as firstTicketButton, parseEventFact, parseSession, parseTi
 // clean security scan.
 const freeThemes = resolve(import.meta.dirname, '../../../../free-themes');
 // Themes written for the collection (MAC is an older port with its own licence file and a Tailwind build).
-const COLLECTION = ['margin', 'press', 'folio', 'signal', 'ember', 'keystone', 'quire', 'beacon', 'counter', 'syllabus', 'commons', 'kindred', 'hearth', 'loupe', 'podium'];
+const COLLECTION = ['margin', 'press', 'folio', 'signal', 'ember', 'keystone', 'quire', 'beacon', 'counter', 'syllabus', 'commons', 'kindred', 'hearth', 'loupe', 'podium', 'garland'];
 // Files every collection theme shares: edited once in free-themes/_shared and copied into each theme by
 // scripts/free-themes-sync.mjs (an uploaded theme must stay self-contained, so the copies are committed).
 const SHARED = join(freeThemes, '_shared');
@@ -1105,6 +1106,78 @@ describe('free themes collection', () => {
       expect(read('components', 'Header.astro')).toContain('Get tickets');
       expect(read('components', 'TicketBand.astro')).toContain("'/login', '/register', '/account'");
       expect(read('layouts', 'Base.astro')).toMatch(/<\/main>\s*<TicketBand \/>\s*<Footer \/>/);
+    });
+  });
+
+  describe('garland (wedding)', () => {
+    const dir = join(freeThemes, 'garland');
+    const read = (...p: string[]) => readFileSync(join(dir, ...p), 'utf8');
+    const t = (text: string) => ({ type: 'text', text });
+    const p = (...lines: string[]) => ({ type: 'paragraph', content: lines.flatMap((l, i) => (i > 0 ? [{ type: 'hardBreak' }, t(l)] : [t(l)])) });
+    const h = (text: string, level = 2) => ({ type: 'heading', attrs: { level }, content: [t(text)] });
+    const ul = (...items: string[]) => ({ type: 'bulletList', content: items.map((i) => ({ type: 'listItem', content: [p(i)] })) });
+    const img = (src: string, alt = '') => ({ type: 'image', attrs: { src, alt } });
+
+    it('reads wedding facts (date, time, venue, city, dress code) on the home page and leaves them out of its text', () => {
+      expect(parseWeddingFact('When: Saturday 12 June 2027')).toEqual({ label: 'Date', value: 'Saturday 12 June 2027' });
+      expect(parseWeddingFact('Ceremony: 4 pm')).toEqual({ label: 'Time', value: '4 pm' });
+      expect(parseWeddingFact('Dress code: Garden formal')).toEqual({ label: 'Dress code', value: 'Garden formal' });
+      expect(parseWeddingFact('Attire: Festive')).toEqual({ label: 'Dress code', value: 'Festive' });
+      expect(parseWeddingFact('Format: Hybrid')).toBeNull();
+      expect(parseWeddingFact('Note: no gifts please')).toBeNull();
+      const blocks = [p('We are getting married!'), p('Date: 12 June 2027', 'Venue: The Old Orchard', 'Dress code: Garden formal'), p('Date: 1 July'), p('City: Udaipur'), p('Note: stays', 'City: Goa')];
+      expect(toWeddingFacts(blocks)).toEqual([
+        { label: 'Date', value: '12 June 2027' },
+        { label: 'Venue', value: 'The Old Orchard' },
+        { label: 'Dress code', value: 'Garden formal' },
+        { label: 'City', value: 'Udaipur' },
+      ]);
+      expect(withoutWeddingFacts(blocks)).toEqual([blocks[0], blocks[4]]);
+      expect(toWeddingFacts(null)).toEqual([]);
+    });
+
+    it('reads the day: headings are days, lines with a time are moments with their place', () => {
+      expect(parseMoment('3:30 pm Ceremony — Rose garden')).toEqual({ time: '3:30 pm', title: 'Ceremony', detail: 'Rose garden' });
+      expect(parseMoment('17:00-19:00 Drinks · Terrace')).toEqual({ time: '17:00–19:00', title: 'Drinks', detail: 'Terrace' });
+      expect(parseMoment('Dancing until late')).toBeNull();
+      expect(parseMoment('2 guests per invitation')).toBeNull();
+      const days = toTheDay([p('All times are local.'), h('Friday · Welcome dinner'), p('7 pm Dinner — Lake view'), h('Saturday'), ul('3:30 pm Ceremony', '5 pm Photos', 'Dancing until late')]);
+      expect(days).toEqual([
+        { title: 'Friday · Welcome dinner', sessions: [{ time: '7 pm', title: 'Dinner', detail: 'Lake view' }] },
+        { title: 'Saturday', sessions: [{ time: '3:30 pm', title: 'Ceremony', detail: null }, { time: '5 pm', title: 'Photos', detail: null }] },
+      ]);
+      expect(momentCount(days)).toBe(3);
+      expect(toTheDay([p('No times here')])).toEqual([]);
+      expect(toTheDay(null)).toEqual([]);
+    });
+
+    it('reads the wedding party from headings (role and photo under them) or from a list', () => {
+      expect(toParty([p('The people beside us.'), h('Meera Shah'), p('Maid of honour, sister of the bride'), img('/uploads/meera.webp', 'Meera laughing'), h('Dev Patel'), p('Best man')])).toEqual([
+        { name: 'Meera Shah', role: 'Maid of honour, sister of the bride', photo: { src: '/uploads/meera.webp', alt: 'Meera laughing' } },
+        { name: 'Dev Patel', role: 'Best man', photo: null },
+      ]);
+      expect(toParty([ul('Meera Shah — Maid of honour', 'Dev Patel, Best man', 'Kiran')])).toEqual([
+        { name: 'Meera Shah', role: 'Maid of honour', photo: null },
+        { name: 'Dev Patel', role: 'Best man', photo: null },
+        { name: 'Kiran', role: null, photo: null },
+      ]);
+      expect(toParty([h('A'), h('B'), h('C')], 2).map((m) => m.name)).toEqual(['A', 'B']);
+      expect(toParty(null)).toEqual([]);
+    });
+
+    it('wires the wedding parts: pages by address name, safe photos, page views, RSVP button and band', () => {
+      const lib = read('components', 'lib.ts');
+      for (const part of ["DAY_PAGES = ['the-day', 'schedule', 'timeline', 'programme']", "PARTY_PAGES = ['wedding-party', 'party']", "RSVP_PAGES = ['rsvp']", "STORY_PAGES = ['our-story', 'story']", "['registry', 'gifts']", "getPost('page', 'contact'", "getPluginData('mayo-faq', 'faq'"]) expect(lib).toContain(part);
+      const index = read('templates', 'index.astro');
+      for (const part of ['toEventFacts(open.blocks)', 'withoutEventFacts(open.blocks)', '<Schedule', '<Party', 'Plan your visit', 'Read our story', '<Questions />', '>RSVP<', 'id="updates"']) expect(index).toContain(part);
+      for (const slug of ['the-day', 'schedule', 'timeline', 'programme']) expect(read('templates', `page-${slug}.astro`)).toContain('<SchedulePage');
+      for (const slug of ['wedding-party', 'party']) expect(read('templates', `page-${slug}.astro`)).toContain('<PartyPage');
+      for (const page of ['SchedulePage', 'PartyPage']) expect(read('components', `${page}.astro`)).toMatch(/designed \|\| post\.locked \? \[\]/);
+      expect(read('components', 'Party.astro')).toContain('sanitizeHref(s.photo.src)');
+      expect(read('components', 'Header.astro')).toContain('>RSVP<');
+      expect(read('components', 'RsvpBand.astro')).toContain("'/login', '/register', '/account'");
+      expect(read('layouts', 'Base.astro')).toMatch(/<\/main>\s*<RsvpBand \/>\s*<Footer \/>/);
+      for (const dropped of ['Tickets.astro', 'Sponsors.astro', 'event.ts']) expect(existsSync(join(dir, 'components', dropped))).toBe(false);
     });
   });
 });
