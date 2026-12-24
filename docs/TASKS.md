@@ -102,6 +102,7 @@ You cannot test a live deploy; say so in the docs and the log ("written, not tes
 
 ### R8. SEO step 3 (optional polish)
 Default SEO step 1 and 2 are done (structured data, robots.txt, noindex, image sitemap, `og:locale`, the "allow search engines" setting). Remaining: a `BreadcrumbList` in the JSON-LD of posts and pages in a category, `rel="prev"` / `rel="next"` links on paged archives and the paged home page, and an `x-default` hreflang. Put the helpers in `packages/core/src/shared/seo.ts` with unit tests like the existing ones.
+**Status 2026-12-24:** done (PR `feat/seo-step3`): `buildBreadcrumbJsonLd`, `pagedLinks`, `withXDefault` in `shared/seo.ts` (`og:locale:alternate` skips `x-default`); theme API `getRouteSeo(route, url)` fills `Astro.locals.mayoBreadcrumbs` / `mayoPrev` / `mayoNext`, set by the default theme, the generated router, the free themes' shared router (synced) and MAC; `<MayoHead />` and the default `SEO.astro` print them; `getAlternates` and the default theme add `x-default` (also in the `Link` header). Tests `tests/unit/seo.test.ts`, `tests/integration/seo-step3.test.ts`.
 *Done when:* merged with tests.
 
 ## Waiting on the owner (do not start; ask once, then move on)

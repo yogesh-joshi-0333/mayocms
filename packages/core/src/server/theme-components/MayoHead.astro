@@ -1,6 +1,6 @@
 ---
 import { applyThemeFilter, getCanonicalUrl, getDefaultSettings, getSlot } from 'mayocms/theme';
-import { buildJsonLd, jsonLdScript, ogLocales } from '../../shared/seo';
+import { buildBreadcrumbJsonLd, buildJsonLd, jsonLdScript, ogLocales } from '../../shared/seo';
 
 interface Props {
   title?: string;
@@ -59,6 +59,10 @@ const jsonLd = buildJsonLd({
   image: absoluteImage,
   logoUrl: settings.logoUrl ? new URL(settings.logoUrl, canonical).href : null,
 });
+// Set by the theme's router from getRouteSeo() (theme API).
+const breadcrumbLd = buildBreadcrumbJsonLd(Astro.locals.mayoBreadcrumbs ?? []);
+const prevUrl = Astro.locals.mayoPrev;
+const nextUrl = Astro.locals.mayoNext;
 ---
 
 {settings.faviconUrl ? (
@@ -69,6 +73,8 @@ const jsonLd = buildJsonLd({
 <title>{fullTitle}</title>
 <link rel="canonical" href={canonical} />
 {alternates.map((a) => <link rel="alternate" hreflang={a.locale} href={a.href} />)}
+{prevUrl && <link rel="prev" href={prevUrl} />}
+{nextUrl && <link rel="next" href={nextUrl} />}
 <link rel="alternate" type="application/rss+xml" title="RSS feed" href="/feed.xml" />
 {description && <meta name="description" content={description} />}
 <meta property="og:type" content={type} />
@@ -88,5 +94,6 @@ const jsonLd = buildJsonLd({
 {absoluteImage && <meta name="twitter:image" content={absoluteImage} />}
 
 <script type="application/ld+json" set:html={jsonLdScript(jsonLd)} />
+{breadcrumbLd && <script type="application/ld+json" set:html={jsonLdScript(breadcrumbLd)} />}
 {wpHeadHtml && <Fragment set:html={wpHeadHtml} />}
 {slotHeadHtml && <Fragment set:html={slotHeadHtml} />}
