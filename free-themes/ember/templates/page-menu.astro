@@ -1,0 +1,33 @@
+---
+// The page with the address name `menu`: read as a food menu (components/menu.ts) when at least one line
+// ends in a price, shown as sections of dishes with prices; otherwise (or with a visual-editor layout, or
+// members-only for this visitor) it is shown like any other page.
+import Article from '../components/Article.astro';
+import Base from '../layouts/Base.astro';
+import MenuSections from '../components/MenuSections.astro';
+import { fromRoute, toMenu, type RoutePost } from '../components/lib';
+import { getDesignLayout, getSlot } from 'mayocms/theme';
+
+const route = Astro.props.post as RoutePost;
+const post = fromRoute(route);
+const designed = await getDesignLayout(route);
+const sections = designed || post.locked ? [] : toMenu(post.blocks);
+const after = sections.length > 0 ? await getSlot('post:after-content', { path: Astro.url.pathname, post }) : '';
+---
+
+{sections.length > 0 ? (
+  <Base title={post.seoTitle || post.title} description={post.seoDescription || post.excerpt || undefined}>
+    <article class="article menu-page" aria-labelledby="post-title">
+      <header class="wrap article-head">
+        <h1 id="post-title">{post.title}</h1>
+        {post.excerpt && <p class="lede">{post.excerpt}</p>}
+      </header>
+      <div class="wrap narrow">
+        <MenuSections sections={sections} />
+        {after && <div class="slot-after-content" set:html={after} />}
+      </div>
+    </article>
+  </Base>
+) : (
+  <Article post={route} />
+)}

@@ -3,7 +3,7 @@
 // `mayocms/theme`, `astro` and relative files.
 import { getPluginData, getPost } from 'mayocms/theme';
 import { accentTokensFor, topTerms, type Viewer } from './shared/kit';
-import { toQuotes, type Quote } from './quotes';
+import { toQuotes, type Quote } from './shared/quotes';
 
 export * from './shared/kit';
 export { toQuotes, type Quote };

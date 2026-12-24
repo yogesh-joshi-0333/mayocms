@@ -1,0 +1,22 @@
+---
+// "Come and eat with us" band above the footer on every page, pointing to the published `reservations`
+// page (its excerpt is the line under the heading). Hidden on the reservations page itself and when the
+// site has no reservations page.
+import { getReservations, viewerOf } from './lib';
+
+const book = await getReservations(viewerOf(Astro.request));
+const here = Astro.url.pathname.replace(/\/+$/, '') || '/';
+const show = book && here !== book.url;
+---
+
+{show && (
+  <section class="book-band" aria-labelledby="book-title">
+    <div class="wrap book-inner">
+      <div>
+        <h2 id="book-title">Come and eat with us</h2>
+        <p>{book.excerpt || 'Reserve a table and we will keep it ready for you.'}</p>
+      </div>
+      <a class="btn btn-solid btn-large" href={book.url}>Book a table</a>
+    </div>
+  </section>
+)}

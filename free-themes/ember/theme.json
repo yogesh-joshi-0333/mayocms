@@ -1,0 +1,11 @@
+{
+  "slug": "ember",
+  "name": "Ember",
+  "version": "1.0.0",
+  "description": "Free restaurant and café theme: a warm introduction with \"Book a table\" and \"See the menu\", a menu page with dishes and prices from a normal page, opening hours and address, coming events, guest quotes, news, search and automatic dark mode. No external fonts, no tracking.",
+  "author": "Mayo",
+  "type": "astro",
+  "mayo": ">=0.1.0",
+  "license": "MIT",
+  "tags": ["restaurant", "cafe", "food", "bar", "menu", "dark-mode", "accessible", "free"]
+}

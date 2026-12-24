@@ -1,0 +1,19 @@
+---
+// "Visit us" on the front page: the blocks of the published page with the address name `visit` (opening
+// hours, address, how to get there; a table or a columns block works well) and a link to that page.
+// Nothing when the page is missing, empty or members-only for this visitor.
+import Blocks from './shared/Blocks.astro';
+import { getPost } from 'mayocms/theme';
+import { viewerOf } from './lib';
+
+const page = await getPost('page', 'visit', viewerOf(Astro.request));
+const show = page && !page.locked && page.blocks.length > 0;
+---
+
+{show && (
+  <section class="visit" aria-labelledby="visit-title">
+    <h2 id="visit-title" class="section-title">Visit us</h2>
+    <div class="prose visit-body"><Blocks blocks={page.blocks} /></div>
+    <p class="section-link"><a href={page.url}>Hours and directions →</a></p>
+  </section>
+)}

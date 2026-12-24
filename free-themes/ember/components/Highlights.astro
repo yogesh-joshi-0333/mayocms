@@ -1,0 +1,28 @@
+---
+// "From the menu" on the front page: the first dishes of the `menu` page (components/menu.ts) and a link
+// to the full menu. Nothing when there is no menu page or it has no priced lines.
+import type { ThemePost } from 'mayocms/theme';
+import { firstDishes, toMenu } from './lib';
+
+interface Props {
+  menu: ThemePost | null;
+  count?: number;
+}
+const { menu, count = 6 } = Astro.props;
+const dishes = menu ? firstDishes(toMenu(menu.blocks), count) : [];
+---
+
+{menu && dishes.length > 0 && (
+  <section class="highlights" aria-labelledby="highlights-title">
+    <h2 id="highlights-title" class="section-title">From the menu</h2>
+    <ul class="dish-list dish-grid" role="list">
+      {dishes.map((d) => (
+        <li class="dish">
+          <div class="dish-line"><h3 class="dish-name">{d.name}</h3><span class="dish-dots" aria-hidden="true"></span><span class="dish-price">{d.price}</span></div>
+          {d.description && <p class="dish-desc">{d.description}</p>}
+        </li>
+      ))}
+    </ul>
+    <p class="section-link"><a href={menu.url}>See the full menu →</a></p>
+  </section>
+)}
