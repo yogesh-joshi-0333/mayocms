@@ -53,6 +53,20 @@ On failure, traces are saved in `packages/core/test-results/` (open with `npx pl
 
 It runs the same steps as `.github/workflows/ci.yml` (lint, build, typecheck, tests, coverage, the `create-mayo` install test, `npm audit`, and optionally PostgreSQL and MySQL) on your own OS. Use it when GitHub Actions is unavailable; it cannot cover the other operating systems.
 
+## Plugin and theme authors
+
+You do not need to change Mayo's core to extend it. A plugin or theme lives in its own folder and is installed from a ZIP.
+
+1. **Start from a scaffold:** `npm run cli -- scaffold:plugin <slug>` or `npm run cli -- scaffold:theme <slug> [--astro]` (in an installed site: `npx mayo scaffold:plugin <slug>`). The starter installs, activates and passes the security scanner as it is.
+2. **Follow the guides:** [Your first plugin in 30 minutes](docs/site/src/content/docs/plugins/first-plugin.mdx), [Build a theme in 30 minutes](docs/site/src/content/docs/themes/build-a-theme.mdx), and the contract in [docs/extension-api.md](docs/extension-api.md) (manifest fields, permissions, `ctx`, hooks, filters, template hierarchy). Every hook, permission and theme function is listed in the [plugin API reference](docs/site/src/content/docs/reference/plugin-api.mdx).
+3. **Test it:** `mayocms/testing` starts a throw-away site in a temp folder and installs your plugin, so you can call its hooks and routes from Vitest ([Test your plugin](docs/site/src/content/docs/plugins/testing.mdx)).
+4. **Pack it:** `npm run cli -- plugin:pack <dir>`, `npm run cli -- theme:pack <dir>` (HTML themes) or `npm run cli -- theme:build <dir>` (Astro themes) makes the ZIP a site owner uploads. Signing (`marketplace:sign`) and the listing rules are in [Package and publish](docs/site/src/content/docs/plugins/package-and-publish.mdx).
+5. **Pass review:** the automatic scan and the human checklist are in [Review guidelines](docs/site/src/content/docs/plugins/review-guidelines.mdx). Ask only for the permissions you use; never ask a site owner to turn off the sandbox or the CSP (no inline scripts).
+
+**Contributing to the free collection** (`free-plugins/`, `free-themes/`, MIT): one plugin or theme per pull request, with a `README.md`, a `plugin.json` or `theme.json`, a licence file and tests (free plugins are installed from a ZIP and checked in `packages/core/tests/integration/free-plugins.test.ts`). Use your own names and write your own code and designs: never copy code, names or branding from other CMS plugins or themes.
+
+**Ideas and missing APIs:** open a [plugin request](.github/ISSUE_TEMPLATE/plugin_request.md) or a [theme request](.github/ISSUE_TEMPLATE/theme_request.md) issue. If something cannot be built because the plugin or theme API lacks a hook, permission or data function, say so there.
+
 ## Commit Style
 
 Use Conventional Commits:
