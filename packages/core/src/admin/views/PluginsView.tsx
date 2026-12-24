@@ -45,6 +45,8 @@ interface PluginsViewProps {
   settings: SiteBrandingSettings;
 }
 
+const NETWORK_ERROR = 'Could not reach the server. Check your connection and try again.';
+
 export function PluginsView({ settings }: PluginsViewProps) {
   const [items, setItems] = useState<PluginItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -95,7 +97,11 @@ export function PluginsView({ settings }: PluginsViewProps) {
         grantedPermissions: approvedPermissions ?? plugin.permissions ?? [],
         ...(confirmDataChanges ? { confirmDataChanges: true } : {}),
       }),
-    });
+    }).catch(() => null);
+    if (!res) {
+      setError(NETWORK_ERROR);
+      return;
+    }
     if (!res.ok) {
       const json = (await res.json().catch(() => ({}))) as { error?: { code?: string; message?: string; details?: { pending?: string[] } } };
       // The new version changes its own tables in ways that can delete records: ask, then retry.
@@ -167,7 +173,11 @@ export function PluginsView({ settings }: PluginsViewProps) {
         danger: true,
       }));
     setError(null);
-    const res = await fetch(`/api/v1/plugins/${plugin.slug}${deleteData ? '?deleteData=true' : ''}`, { method: 'DELETE' });
+    const res = await fetch(`/api/v1/plugins/${plugin.slug}${deleteData ? '?deleteData=true' : ''}`, { method: 'DELETE' }).catch(() => null);
+    if (!res) {
+      setError(NETWORK_ERROR);
+      return;
+    }
     if (!res.ok) {
       const json = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
       setError(json.error?.message ?? 'Failed to delete plugin.');
@@ -179,8 +189,12 @@ export function PluginsView({ settings }: PluginsViewProps) {
 
   const openSettings = async (plugin: PluginItem) => {
     setError(null);
-    const res = await fetch(`/api/v1/plugins/${plugin.slug}/settings`);
-    const json = (await res.json()) as {
+    const res = await fetch(`/api/v1/plugins/${plugin.slug}/settings`).catch(() => null);
+    if (!res) {
+      setError(NETWORK_ERROR);
+      return;
+    }
+    const json = (await res.json().catch(() => ({}))) as {
       success: boolean;
       data?: { fields: PluginSettingField[]; values: Record<string, string | number | boolean> };
       error?: { message: string };

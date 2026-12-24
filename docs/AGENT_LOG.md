@@ -2845,6 +2845,11 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Walked Media, Users, Plugins, Themes, Webhooks for silent failures. Only the media library had them: alt-text save, focal-point save and delete ignored a failed response. Now `patchMediaAsset` / `deleteMediaAsset` (exported from `MediaLibraryModal.tsx`) return a message that the existing error banner shows.
 - Checked: `tests/unit/admin-media-failures.test.ts` (4) plus the two other admin-media tests pass; `tsc -p tsconfig.admin.json` clean; eslint on changed files.
 - Stacked on #255 (and #254). Open: admin axe scan on every screen, then the security bucket items from STATUS.md.
+
+## 2026-12-24 — R5 error states slice 4 (Plugins, Webhooks)
+- Walked Users, Plugins, Themes, Webhooks: Users and Themes already report every failure. Fixed: Plugins toggle/delete/settings threw an unhandled rejection on a network error (now a readable message); the Webhooks delivery log showed "Nothing sent yet" when the load failed (now an alert).
+- Checked: `tests/unit/admin-silent-failures-3.test.ts` (fails without the change), eslint on changed files. Full tsc/suite left to CI.
+- Open: admin axe scan across every screen; security bucket items; W13; Podcast theme. Stacked on #256.
 ## 2026-12-24 — main CI fix: plugin-types test
 - `tests/integration/plugin-types.test.ts` failed on main (all DB suites and coverage): since `the_content` got its own overload, TypeScript reports the last overload and the message no longer contains "number". The test now asserts the error on the bad filter line (7). Not run locally (needs the built `mayocms/plugin` types); CI will show it.
 ## 2026-12-24 — security bucket: MAYO-09, no ZIP tracked in git
@@ -2853,6 +2858,13 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-24 — security bucket: MAYO-12, GitHub Actions pinned to commit SHAs
 - Every `uses:` in `.github/workflows/ci.yml` (checkout, setup-node, upload-artifact) now points at a 40-character commit SHA with the old `# v4` tag as a comment. New test `tests/unit/workflow-pins.test.ts` fails on any unpinned action in any workflow file.
 - Checked: the test fails with the old `@v4` lines and passes with the pins; eslint on it. Open: MAYO-01, 03/07/08, 05, R-03, R-08, 11, R5 axe scan and empty states.
+## 2026-12-24 — security bucket: MAYO-07 (live reload) and MAYO-08 (create-mayo key)
+- `create-mayo` wrote `MAYO_SECRET` (a name Mayo never reads); it now writes `MAYO_SECRET_KEY` and creates `.env` with mode 0600 (not on Windows). Test updated and checks the mode.
+- `/__mayo/live` (dev only) now answers only loopback clients (404 otherwise), caps clients at 20 (503), and no longer broadcasts the theme build log (it has file paths); the log stays server side. New `tests/unit/live-reload-guard.test.ts`.
+- Checked: both test files pass, eslint clean. Open: MAYO-03 (`NODE_ENV=production` default) and the other bucket items.
 ## 2026-12-24 — security bucket: R-08 (partial, no CLA)
 - Added `CODE_OF_CONDUCT.md` (linked from CONTRIBUTING), a Supported Versions table in `SECURITY.md`, and a note that the login lockout is temporary (15 minutes) and also hits the real owner (U-05).
 - Checked: `tests/unit/repo-hygiene.test.ts` 3/3 (new case fails without the files), eslint. Open: MAYO-01, 03/07/08, 05, R-03, 11, R5 axe scan.
+## 2026-12-24 — security bucket: MAYO-03 (production default)
+- `mayo start` now sets `NODE_ENV=production` when neither the shell nor the site's `.env` sets it (`applyProductionDefault` in `cli.ts`); `mayo dev` still forces development. `.env.example` now says `NODE_ENV=production`. New `tests/unit/cli-production-default.test.ts` fails without the helper.
+- Checked: that test plus env-example and cli-docs tests, eslint. Open: the installers/`create-mayo` `.env` writers and a single `getEnvConfig().NODE_ENV` helper for `logger.ts`/`secure-cookie.ts` (follow-up), MAYO-01, 05, R-03, 11, R5 axe scan.

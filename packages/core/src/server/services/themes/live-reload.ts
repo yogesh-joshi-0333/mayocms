@@ -14,11 +14,19 @@ import {
 const LIVE_SCRIPT = `(() => {
   const es = new EventSource('/__mayo/live');
   es.addEventListener('reload', () => { window.location.reload(); });
-  es.addEventListener('build-error', (e) => { console.error('[mayo-live] Theme build error:', e.data); });
+  es.addEventListener('build-error', (e) => { console.error('[mayo-live] Theme build failed, see the Mayo server log.'); });
 })();
 `;
 
 const LIVE_SNIPPET = '<script src="/__mayo/live.js" defer></script>';
+
+/** Live reload is a developer tool: only a browser on the same machine may subscribe. */
+export const MAX_LIVE_CLIENTS = 20;
+
+export function isLoopbackAddress(addr: string | undefined): boolean {
+  if (!addr) return false;
+  return addr === '::1' || addr === '127.0.0.1' || addr.startsWith('127.') || addr === '::ffff:127.0.0.1';
+}
 
 export function startThemeLiveReload(app: Express, db: MayoDB, logger: Logger): () => void {
   const siteDir = getSiteDir();
@@ -46,6 +54,14 @@ export function startThemeLiveReload(app: Express, db: MayoDB, logger: Logger): 
   };
 
   app.get('/__mayo/live', (req: Request, res: Response) => {
+    if (!isLoopbackAddress(req.socket.remoteAddress)) {
+      res.status(404).end();
+      return;
+    }
+    if (clients.size >= MAX_LIVE_CLIENTS) {
+      res.status(503).end();
+      return;
+    }
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
@@ -180,7 +196,8 @@ export function startThemeLiveReload(app: Express, db: MayoDB, logger: Logger): 
             ? err.message
             : String(err);
       logger.warn({ slug: active.slug, err: message }, 'Astro theme live rebuild failed');
-      broadcast('build-error', { slug: active.slug, error: message });
+      // The build log has file paths: it stays in the server log, never in the broadcast.
+      broadcast('build-error', { slug: active.slug });
     } finally {
       building = false;
       if (pendingRebuild && !stopped) {

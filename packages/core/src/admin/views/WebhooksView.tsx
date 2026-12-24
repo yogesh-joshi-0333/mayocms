@@ -57,6 +57,7 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
   const [secret, setSecret] = useState<string | null>(null);
   const [logFor, setLogFor] = useState<WebhookRecord | null>(null);
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
+  const [logError, setLogError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -106,10 +107,12 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
 
   const showLog = async (hook: WebhookRecord) => {
     setLogFor(hook);
+    setLogError(null);
     try {
       setDeliveries((await api<{ items: Delivery[] }>(`/api/v1/webhooks/${hook.id}/deliveries`)).items);
     } catch {
       setDeliveries([]);
+      setLogError('Could not load the delivery log.');
     }
   };
 
@@ -199,7 +202,9 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
               <X className="w-5 h-5" aria-hidden="true" />
             </button>
           </div>
-          {deliveries.length === 0 ? (
+          {logError ? (
+            <p role="alert" className="text-sm text-red-400">{logError}</p>
+          ) : deliveries.length === 0 ? (
             <p className="text-sm text-slate-400">Nothing sent yet.</p>
           ) : (
             <table className="w-full text-sm">
