@@ -1,0 +1,6 @@
+---
+import SpeakersPage from '../components/SpeakersPage.astro';
+import type { RoutePost } from '../components/lib';
+---
+
+<SpeakersPage post={Astro.props.post as RoutePost} />

@@ -1,37 +1,40 @@
 ---
-// Front page. Page 1: the introduction (site title, the tagline as the big headline, the `home` page
-// excerpt as the line under it, "See properties" to the listing category and "Book a valuation" to the
-// `valuation` (or `sell`, `contact`) page), a search form, the rest of a published `home` page, "Latest
-// properties" (the newest six listings), "Areas we cover" (the `areas` page), "What clients say" and
-// "Common questions" (FAQ and Testimonials plugin), then the newest blog posts (posts that are not
-// listings). Page 2 and on: the blog posts only. Settings → Reading "posts per page" sets how many posts a
-// page reads.
+// Front page. Page 1: the event (site title as the kicker, the tagline as the big headline, the `home`
+// page excerpt under it, the home page's fact lines (Date, Time, Venue, City, Format) as a row, "Get
+// tickets" to the tickets page and "See the schedule"), the rest of a published `home` page, "Schedule at a
+// glance" (the first four sessions of the first two days), "Speakers" (the first eight), "Tickets" (the
+// ticket cards), sponsors, "More events" (Events Calendar plugin), "Common questions" (FAQ plugin), then
+// the newest posts as "News". Page 2 and on: the posts only. Settings → Reading "posts per page" sets how
+// many posts a page reads.
 import Base from '../layouts/Base.astro';
-import Areas from '../components/Areas.astro';
 import Blocks from '../components/shared/Blocks.astro';
+import Events from '../components/Events.astro';
 import Pager from '../components/shared/Pager.astro';
 import Questions from '../components/Questions.astro';
-import Reviews from '../components/Reviews.astro';
+import Schedule from '../components/Schedule.astro';
+import Speakers from '../components/Speakers.astro';
+import Sponsors from '../components/Sponsors.astro';
+import Tickets from '../components/Tickets.astro';
 import Tile from '../components/Tile.astro';
-import { fromRoute, getListingCategory, getListings, getValuationPage, isListing, viewerOf, type RoutePost } from '../components/lib';
-import { getPost, getSite, getTerms } from 'mayocms/theme';
+import { fromRoute, getSchedule, getSpeakers, getTickets, toEventFacts, viewerOf, withoutEventFacts, type RoutePost } from '../components/lib';
+import { getPost, getSite, type TipTapNode } from 'mayocms/theme';
 
 const { posts = [], page = 1, hasNextPage = false } = Astro.props as { posts?: RoutePost[]; page?: number; hasNextPage?: boolean };
 const first = page === 1;
 const viewer = viewerOf(Astro.request);
 const none = Promise.resolve(null);
-const [site, category, home, valuation, listings] = await Promise.all([
+const [site, home, tickets, schedule, speakers] = await Promise.all([
   getSite(),
-  getListingCategory(),
   first ? getPost('page', 'home', viewer) : none,
-  first ? getValuationPage(viewer) : none,
-  first ? getListings(6, viewer) : Promise.resolve([]),
+  first ? getTickets(viewer) : none,
+  first ? getSchedule(viewer) : none,
+  first ? getSpeakers(viewer, 8) : none,
 ]);
-const all = posts.map(fromRoute);
-const kinds = await Promise.all(all.map(async (p) => (p.type === 'page' ? false : isListing((await getTerms('category', { postId: p.id })).map((c) => c.slug)))));
-const blog = all.filter((_, i) => !kinds[i]);
+const news = posts.map(fromRoute);
 const name = site.title || site.brandName;
-const listingsHref = category ? `/category/${category.slug}` : null;
+const open = home && !home.locked ? home : null;
+const facts = open ? toEventFacts(open.blocks) : [];
+const body = open ? (withoutEventFacts(open.blocks) as TipTapNode[]) : [];
 ---
 
 <Base description={site.tagline || undefined}>
@@ -40,45 +43,56 @@ const listingsHref = category ? `/category/${category.slug}` : null;
       <div class="wrap hero-inner">
         {site.tagline && <p class="kicker hero-kicker">{name}</p>}
         <h1>{site.tagline || name}</h1>
-        {home && !home.locked && home.excerpt && <p class="hero-lede">{home.excerpt}</p>}
-        {(listingsHref || valuation) && (
+        {open?.excerpt && <p class="hero-lede">{open.excerpt}</p>}
+        {facts.length > 0 && (
+          <dl class="event-facts">
+            {facts.map((f) => <div><dt>{f.label}</dt><dd>{f.value}</dd></div>)}
+          </dl>
+        )}
+        {(tickets || schedule) && (
           <p class="hero-actions">
-            {listingsHref && <a class="btn btn-solid btn-large" href={listingsHref}>See properties</a>}
-            {valuation && <a class={`btn btn-large ${listingsHref ? 'btn-outline' : 'btn-solid'}`} href={valuation.url}>Book a valuation</a>}
+            {tickets && <a class="btn btn-solid btn-large" href={tickets.page.url}>Get tickets</a>}
+            {schedule && <a class={`btn btn-large ${tickets ? 'btn-outline' : 'btn-solid'}`} href={schedule.page.url}>See the schedule</a>}
           </p>
         )}
-        <form class="find-form search-form" action="/search" method="get" role="search">
-          <label for="find-q">Find a home</label>
-          <div class="signup-row">
-            <input id="find-q" type="search" name="q" placeholder="Area, street or type" required />
-            <button class="btn btn-solid" type="submit">Search</button>
-          </div>
-        </form>
       </div>
     </header>
   ) : (
     <div class="wrap">
       <header class="intro">
-        <h1>Blog<span class="sub"> · page {page}</span></h1>
+        <h1>News<span class="sub"> · page {page}</span></h1>
       </header>
     </div>
   )}
   <div class="wrap">
-    {first && home && !home.locked && home.blocks.length > 0 && <div class="prose about"><Blocks blocks={home.blocks} /></div>}
-    {first && listings.length > 0 && (
-      <section class="listings" id="listings" aria-labelledby="listings-title">
-        <h2 id="listings-title" class="section-head">Latest properties</h2>
-        <div class="grid grid-listings">{listings.map((post) => <Tile post={post} site={site} level={3} />)}</div>
-        {listingsHref && <p class="section-link"><a href={listingsHref}>See every property →</a></p>}
+    {first && body.length > 0 && <div class="prose about"><Blocks blocks={body} /></div>}
+    {first && schedule && (
+      <section class="glance" id="schedule" aria-labelledby="schedule-title">
+        <h2 id="schedule-title" class="section-head">Schedule at a glance</h2>
+        <Schedule days={schedule.days.slice(0, 2)} limit={4} />
+        <p class="section-link"><a href={schedule.page.url}>Full schedule →</a></p>
       </section>
     )}
-    {first && <Areas />}
-    {first && <Reviews />}
+    {first && speakers && (
+      <section class="speakers" id="speakers" aria-labelledby="speakers-title">
+        <h2 id="speakers-title" class="section-head">Speakers</h2>
+        <Speakers speakers={speakers.speakers} />
+        <p class="section-link"><a href={speakers.page.url}>All speakers →</a></p>
+      </section>
+    )}
+    {first && tickets && tickets.tickets.length > 0 && (
+      <section class="tickets" id="tickets" aria-labelledby="tickets-title">
+        <h2 id="tickets-title" class="section-head">Tickets</h2>
+        <Tickets tickets={tickets.tickets} buyUrl={tickets.buyUrl} />
+      </section>
+    )}
+    {first && <Sponsors />}
+    {first && <Events />}
     {first && <Questions />}
-    {(blog.length > 0 || !first) && (
-      <section class="news" id="blog" aria-labelledby="blog-title">
-        <h2 id="blog-title" class={first ? 'section-head' : 'visually-hidden'}>From the blog</h2>
-        {blog.length > 0 ? <div class="grid">{blog.map((post) => <Tile post={post} site={site} level={3} />)}</div> : <p class="empty">No posts on this page.</p>}
+    {(news.length > 0 || !first) && (
+      <section class="news" id="news" aria-labelledby="news-title">
+        <h2 id="news-title" class={first ? 'section-head' : 'visually-hidden'}>News</h2>
+        {news.length > 0 ? <div class="grid">{news.map((post) => <Tile post={post} site={site} level={3} />)}</div> : <p class="empty">No posts on this page.</p>}
       </section>
     )}
     <Pager page={page} hasNextPage={hasNextPage} noun="posts" />

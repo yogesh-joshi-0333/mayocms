@@ -1,0 +1,40 @@
+---
+// Ticket cards (components/event.ts): name, price and period, description, what it includes and a button
+// to the ticket shop (the tickets page's first button through sanitizeHref, else the tickets page) with
+// `?ticket=<name>`. "(popular)" adds a "Most popular" label; "(sold out)" says so and leaves the button out.
+import { sanitizeHref } from 'mayocms/theme';
+import { ticketHref, type Ticket } from './lib';
+
+interface Props {
+  tickets: Ticket[];
+  buyUrl: string;
+  level?: 2 | 3;
+}
+const { tickets, buyUrl, level = 3 } = Astro.props;
+const Heading = `h${level}`;
+const safe = sanitizeHref(buyUrl);
+---
+
+<ul class="plan-grid" role="list">
+  {tickets.map((t) => (
+    <li class={`plan${t.featured && !t.soldOut ? ' plan-featured' : ''}${t.soldOut ? ' plan-sold' : ''}`}>
+      {t.soldOut ? <p class="plan-badge plan-badge-sold">Sold out</p> : t.featured && <p class="plan-badge">Most popular</p>}
+      <Heading class="plan-name">{t.name}</Heading>
+      <p class="plan-price">
+        <span class="plan-amount">{t.price}</span>
+        {t.period && <span class="plan-period"> / {t.period}</span>}
+      </p>
+      {t.description && <p class="plan-text">{t.description}</p>}
+      {t.features.length > 0 && (
+        <ul class="plan-features" role="list">
+          {t.features.map((f) => <li>{f}</li>)}
+        </ul>
+      )}
+      {!t.soldOut && safe !== '#' && (
+        <p class="plan-action">
+          <a class={`btn ${t.featured ? 'btn-solid' : 'btn-outline'}`} href={ticketHref(safe, t.name)}>Get this ticket<span class="visually-hidden">: {t.name}</span></a>
+        </p>
+      )}
+    </li>
+  ))}
+</ul>

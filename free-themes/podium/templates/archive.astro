@@ -1,11 +1,9 @@
 ---
-// Category, tag and post-type archives: heading, description, the cards, newer / older links. The listing
-// category (`listings`, `properties` or `homes`) is the property list: "Properties" as the kicker and the
-// listing cards (price, status, location, beds, baths, area).
+// Category, tag and post-type archives: heading, description, the cards, newer / older links.
 import Base from '../layouts/Base.astro';
 import Pager from '../components/shared/Pager.astro';
 import Tile from '../components/Tile.astro';
-import { fromRoute, LISTING_CATEGORIES, type RoutePost } from '../components/lib';
+import { fromRoute, type RoutePost } from '../components/lib';
 import { getSite, getTerms } from 'mayocms/theme';
 
 const { posts = [], archive, term, page = 1, hasNextPage = false } = Astro.props as {
@@ -17,8 +15,7 @@ const { posts = [], archive, term, page = 1, hasNextPage = false } = Astro.props
 };
 const site = await getSite();
 const isCategory = term?.taxonomy === 'category';
-const isListings = isCategory && LISTING_CATEGORIES.includes(term!.slug);
-const kicker = isListings ? 'Properties' : term ? (isCategory ? 'Category' : 'Tag') : 'Archive';
+const kicker = term ? (isCategory ? 'Category' : 'Tag') : 'Archive';
 const title = term ? term.name : (archive?.pluralName ?? 'Blog');
 const description = isCategory ? ((await getTerms('category')).find((t) => t.slug === term!.slug)?.description ?? null) : term ? null : (archive?.description ?? null);
 const list = posts.map(fromRoute);
@@ -33,11 +30,11 @@ const list = posts.map(fromRoute);
     </header>
     {list.length > 0 ? (
       <section aria-label={title}>
-        <div class={isListings ? 'grid grid-listings' : 'grid'}>{list.map((post) => <Tile post={post} site={site} type={!isCategory} />)}</div>
+        <div class="grid">{list.map((post) => <Tile post={post} site={site} type={!isCategory} />)}</div>
       </section>
     ) : (
-      <p class="empty">{isListings ? 'No properties listed yet.' : 'Nothing here yet.'}</p>
+      <p class="empty">Nothing here yet.</p>
     )}
-    <Pager page={page} hasNextPage={hasNextPage} noun={isListings ? 'properties' : 'posts'} />
+    <Pager page={page} hasNextPage={hasNextPage} noun="posts" />
   </div>
 </Base>

@@ -1,9 +1,11 @@
 ---
 // Header: logo or name on the left, the header menu (items with children open as a disclosure, no
-// JavaScript needed) and a search link. Without a header menu Mayo gives its own short one (Home, Posts).
+// JavaScript needed), a search link and a "Get tickets" button (the tickets page, else contact). Without a
+// header menu Mayo gives its own short one (Home, Posts).
 import { getMenu, getSite } from 'mayocms/theme';
+import { getTicketPage, viewerOf } from './lib';
 
-const [site, nav] = await Promise.all([getSite(), getMenu('header')]);
+const [site, nav, tickets] = await Promise.all([getSite(), getMenu('header'), getTicketPage(viewerOf(Astro.request))]);
 const name = site.title || site.brandName;
 const here = Astro.url.pathname.replace(/\/+$/, '') || '/';
 const current = (href: string) => ((href.replace(/\/+$/, '') || '/') === here ? 'page' : undefined);
@@ -32,6 +34,7 @@ const current = (href: string) => ((href.replace(/\/+$/, '') || '/') === here ? 
           ),
         )}
         <li><a href="/search" aria-current={current('/search')}>Search</a></li>
+        {tickets && <li><a class="btn btn-solid nav-cta" href={tickets.url} aria-current={current(tickets.url)}>Get tickets</a></li>}
       </ul>
     </nav>
   </div>

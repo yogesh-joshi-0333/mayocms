@@ -1,0 +1,38 @@
+---
+// The tickets page (`tickets`, `registration`): read as ticket cards (components/event.ts) when at least
+// one heading has a price under it, with the excerpt as the lede; the buttons go to the page's first
+// button block (a ticket shop) with `?ticket=<name>`. The FAQ plugin's questions follow the cards when it
+// is active. Otherwise (or with a visual-editor layout, or members-only for this visitor) it is shown like
+// any other page.
+import Article from './Article.astro';
+import Base from '../layouts/Base.astro';
+import Questions from './Questions.astro';
+import Tickets from './Tickets.astro';
+import { firstButton, fromRoute, toTickets, type RoutePost } from './lib';
+import { getDesignLayout, getSlot } from 'mayocms/theme';
+
+const route = Astro.props.post as RoutePost;
+const post = fromRoute(route);
+const designed = await getDesignLayout(route);
+const tickets = designed || post.locked ? [] : toTickets(post.blocks);
+const after = tickets.length > 0 ? await getSlot('post:after-content', { path: Astro.url.pathname, post }) : '';
+const buyUrl = firstButton(post.blocks)?.href || post.url;
+---
+
+{tickets.length > 0 ? (
+  <Base title={post.seoTitle || post.title} description={post.seoDescription || post.excerpt || undefined}>
+    <article class="tickets-page" aria-labelledby="post-title">
+      <header class="wrap article-head centered">
+        <h1 id="post-title">{post.title}</h1>
+        {post.excerpt && <p class="lede">{post.excerpt}</p>}
+      </header>
+      <div class="wrap">
+        <Tickets tickets={tickets} buyUrl={buyUrl} level={2} />
+        {after && <div class="slot-after-content" set:html={after} />}
+        <Questions />
+      </div>
+    </article>
+  </Base>
+) : (
+  <Article post={route} />
+)}
