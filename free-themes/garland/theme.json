@@ -1,0 +1,11 @@
+{
+  "slug": "garland",
+  "name": "Garland",
+  "version": "1.0.0",
+  "description": "Free wedding theme: the couple's names, date and venue in a calm front page, the day written as a normal page (times in front of the moments) shown as a timeline, the wedding party, your story, travel, stay and registry cards, common questions, an RSVP band on every page, search and automatic dark mode. No external fonts, no tracking.",
+  "author": "Mayo",
+  "type": "astro",
+  "mayo": ">=0.1.0",
+  "license": "MIT",
+  "tags": ["wedding", "event", "rsvp", "timeline", "invitation", "dark-mode", "accessible", "free"]
+}

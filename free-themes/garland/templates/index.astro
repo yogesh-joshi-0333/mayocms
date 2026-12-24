@@ -1,0 +1,115 @@
+---
+// Front page. Page 1: the wedding (site title as the kicker, the tagline (the couple's names) as the big
+// headline, the `home` page excerpt under it, the home page's fact lines (Date, Time, Venue, City, Dress
+// code) as a row, "RSVP" to the RSVP page and "The day"), the rest of a published `home` page, "Our story"
+// (the story page's excerpt and picture), "The day" (the first six moments of the first two days),
+// "Wedding party" (the first eight), "Plan your visit" (the travel, stay and registry pages), "Common
+// questions" (FAQ plugin), then the newest posts as "Updates". Page 2 and on: the posts only. Settings →
+// Reading "posts per page" sets how many posts a page reads.
+import Base from '../layouts/Base.astro';
+import Blocks from '../components/shared/Blocks.astro';
+import Pager from '../components/shared/Pager.astro';
+import Party from '../components/Party.astro';
+import Questions from '../components/Questions.astro';
+import Schedule from '../components/Schedule.astro';
+import Tile from '../components/Tile.astro';
+import { coverOf, fromRoute, getParty, getRsvpPage, getStory, getTheDay, getVisitPages, toEventFacts, viewerOf, withoutEventFacts, type RoutePost } from '../components/lib';
+import { getPost, getSite, type TipTapNode } from 'mayocms/theme';
+
+const { posts = [], page = 1, hasNextPage = false } = Astro.props as { posts?: RoutePost[]; page?: number; hasNextPage?: boolean };
+const first = page === 1;
+const viewer = viewerOf(Astro.request);
+const none = Promise.resolve(null);
+const [site, home, rsvp, day, party, story, visit] = await Promise.all([
+  getSite(),
+  first ? getPost('page', 'home', viewer) : none,
+  first ? getRsvpPage(viewer) : none,
+  first ? getTheDay(viewer) : none,
+  first ? getParty(viewer, 8) : none,
+  first ? getStory(viewer) : none,
+  first ? getVisitPages(viewer) : Promise.resolve([]),
+]);
+const updates = posts.map(fromRoute);
+const name = site.title || site.brandName;
+const open = home && !home.locked ? home : null;
+const facts = open ? toEventFacts(open.blocks) : [];
+const body = open ? (withoutEventFacts(open.blocks) as TipTapNode[]) : [];
+const storyCover = story && !story.locked ? coverOf(story) : null;
+---
+
+<Base description={site.tagline || undefined}>
+  {first ? (
+    <header class="hero">
+      <div class="wrap hero-inner">
+        {site.tagline && <p class="kicker hero-kicker">{name}</p>}
+        <h1>{site.tagline || name}</h1>
+        {open?.excerpt && <p class="hero-lede">{open.excerpt}</p>}
+        {facts.length > 0 && (
+          <dl class="event-facts">
+            {facts.map((f) => <div><dt>{f.label}</dt><dd>{f.value}</dd></div>)}
+          </dl>
+        )}
+        {(rsvp || day) && (
+          <p class="hero-actions">
+            {rsvp && <a class="btn btn-solid btn-large" href={rsvp.url}>RSVP</a>}
+            {day && <a class={`btn btn-large ${rsvp ? 'btn-outline' : 'btn-solid'}`} href={day.page.url}>The day</a>}
+          </p>
+        )}
+      </div>
+    </header>
+  ) : (
+    <div class="wrap">
+      <header class="intro">
+        <h1>Updates<span class="sub"> · page {page}</span></h1>
+      </header>
+    </div>
+  )}
+  <div class="wrap">
+    {first && body.length > 0 && <div class="prose about"><Blocks blocks={body} /></div>}
+    {first && story && (
+      <section class="story" id="story" aria-labelledby="story-title">
+        {storyCover && <img class="story-photo" src={storyCover.src} alt={storyCover.alt} loading="lazy" decoding="async" />}
+        <div class="story-body">
+          <h2 id="story-title" class="section-head">{story.title || 'Our story'}</h2>
+          {story.excerpt && <p class="lede">{story.excerpt}</p>}
+          <p class="section-link"><a href={story.url}>Read our story →</a></p>
+        </div>
+      </section>
+    )}
+    {first && day && (
+      <section class="glance" id="the-day" aria-labelledby="day-title">
+        <h2 id="day-title" class="section-head">{day.page.title || 'The day'}</h2>
+        <Schedule days={day.days.slice(0, 2)} limit={6} />
+        <p class="section-link"><a href={day.page.url}>The whole day →</a></p>
+      </section>
+    )}
+    {first && party && (
+      <section class="party" id="party" aria-labelledby="party-title">
+        <h2 id="party-title" class="section-head">{party.page.title || 'Wedding party'}</h2>
+        <Party members={party.members} />
+        <p class="section-link"><a href={party.page.url}>Meet everyone →</a></p>
+      </section>
+    )}
+    {first && visit.length > 0 && (
+      <section class="visit" id="visit" aria-labelledby="visit-title">
+        <h2 id="visit-title" class="section-head">Plan your visit</h2>
+        <ul class="visit-grid" role="list">
+          {visit.map((p) => (
+            <li class="visit-card">
+              <h3><a href={p.url}>{p.title}</a></h3>
+              {p.excerpt && <p>{p.excerpt}</p>}
+            </li>
+          ))}
+        </ul>
+      </section>
+    )}
+    {first && <Questions />}
+    {(updates.length > 0 || !first) && (
+      <section class="news" id="updates" aria-labelledby="updates-title">
+        <h2 id="updates-title" class={first ? 'section-head' : 'visually-hidden'}>Updates</h2>
+        {updates.length > 0 ? <div class="grid">{updates.map((post) => <Tile post={post} site={site} level={3} />)}</div> : <p class="empty">No posts on this page.</p>}
+      </section>
+    )}
+    <Pager page={page} hasNextPage={hasNextPage} noun="posts" />
+  </div>
+</Base>

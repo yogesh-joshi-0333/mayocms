@@ -1,0 +1,33 @@
+---
+// The timeline (components/wedding.ts): one section per day with its heading, then the moments as a list
+// of rows on a line: the time, the title and the detail (place, note). `limit` keeps the first moments of
+// every day (the front page shows a glance, the day's page all of them).
+import type { Day } from './lib';
+
+interface Props {
+  days: Day[];
+  level?: 2 | 3;
+  limit?: number;
+}
+const { days, level = 3, limit } = Astro.props;
+const Heading = `h${level}`;
+---
+
+<div class="schedule">
+  {days.map((day) => (
+    <section class="day" aria-label={day.title ?? 'The day'}>
+      {day.title && <Heading class="day-title">{day.title}</Heading>}
+      <ol class="sessions" role="list">
+        {(limit ? day.sessions.slice(0, limit) : day.sessions).map((s) => (
+          <li class="session">
+            <span class="session-time">{s.time}</span>
+            <span class="session-body">
+              <span class="session-title">{s.title}</span>
+              {s.detail && <span class="session-detail">{s.detail}</span>}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  ))}
+</div>
