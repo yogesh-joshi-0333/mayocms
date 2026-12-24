@@ -201,4 +201,22 @@ describe('Feature 3: Webhooks and Event-Driven Integrations', () => {
     };
     expect(dlListBody.data.items.find((d) => d.id === failId)?.status).toBe('failed');
   });
+
+  it('POST /webhooks/:id/test queues one test delivery for that webhook and 404s for an unknown id', async () => {
+    const { db } = getDatabase(dbPath);
+    const { webhook } = await createWebhook(db, { name: 'Ping', url: 'https://example.com/ping', events: ['save_post'] });
+
+    expect((await fetch(`${baseUrl}/api/v1/webhooks/${webhook.id}/test`, { method: 'POST' })).status).toBe(401);
+
+    const res = await fetch(`${baseUrl}/api/v1/webhooks/${webhook.id}/test`, { method: 'POST', headers: { Cookie: adminCookie } });
+    expect(res.status).toBe(202);
+    const body = (await res.json()) as { data: { queuedDeliveries: string[] } };
+    expect(body.data.queuedDeliveries).toHaveLength(1);
+    const deliveries = await listWebhookDeliveries(db, webhook.id);
+    expect(deliveries.find((d) => d.id === body.data.queuedDeliveries[0])?.event).toBe('webhook:test');
+
+    const missing = await fetch(`${baseUrl}/api/v1/webhooks/no-such-webhook/test`, { method: 'POST', headers: { Cookie: adminCookie } });
+    expect(missing.status).toBe(404);
+    expect(((await missing.json()) as { error: { code: string } }).error.code).toBe('WEBHOOK_NOT_FOUND');
+  });
 });

@@ -2790,3 +2790,11 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - `free-themes/mac/public/mac/theme.css`: rules for the `.mayo-consent` banner and `.mayo-consent-settings` button Mayo builds for a consent plugin, with MAC's own tokens (`--background-color-subtle`, `--text-color-default`, `--border-color-muted`, `--color-primary`, `--mac-on-primary`, `--text-color-subtle`): sticky at the bottom after `main` (body:end), plain bar at the top; Accept filled with the accent (lime by default, so the text is `--mac-on-primary`), Decline outlined in ink; 44px pill buttons. MAC README mentions it.
 - Verified: new case in `tests/unit/free-themes.test.ts` (classes present, every `var()` it uses is defined by MAC) fails without the CSS and passes with it; the whole file 194/194; eslint clean. No TypeScript changed, so no tsc run.
 - Open: not looked at in a browser (no e2e change; the MAC e2e runs on CI). Next: more free themes/plugins (backup UI, image optimizer, multilingual helper) or R5 quality review.
+
+## 2026-12-24: R5 slice 1, routes without tests (branch `fix/r5-untested-routes`)
+
+- PR #248 (Notice Bar plugin) had `test (ubuntu-latest)` still running at the start of this run; it merges cleanly with `main` (checked locally); merge when green.
+- Scanned every route in `src/server/routes/*.ts` (with its mount from `api.ts`) against `tests/**`: only `POST /webhooks/:id/test`, `GET /payments/status` and `GET /plugins/blocks` had no test. Findings in `docs/reviews/2026-12-24-gap-review.md`.
+- Bug: `POST /webhooks/:id/test` with an unknown id answered `202 { queuedDeliveries: [] }`; now `404 WEBHOOK_NOT_FOUND` (`routes/webhooks.ts`).
+- Verified: `tests/integration/webhooks.test.ts` 4/4 (the new case fails on the 404 without the fix); `payments.test.ts` + `plugin-shortcodes.test.ts` 24/24 with the new status and blocks cases; eslint clean on the changed files.
+- Open in R5: docs vs code, empty/error states, admin axe scan on every screen.

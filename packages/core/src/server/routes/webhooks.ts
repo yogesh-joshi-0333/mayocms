@@ -170,6 +170,13 @@ export function webhooksRouter(): Router {
   router.post('/:id/test', requirePermission('settings:manage'), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const webhookId = String(req.params.id ?? '');
+    if (!(await listWebhooks(db)).some((w) => w.id === webhookId)) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'WEBHOOK_NOT_FOUND', message: 'Webhook not found.', httpStatus: 404 },
+      });
+      return;
+    }
     const deliveryIds = await dispatchWebhookEvent(
       db,
       'webhook:test',
