@@ -28,6 +28,7 @@ const SHOP = `module.exports = { register(ctx) {
   r.get('/order/:id', async (q, s) => s.json({ order: await ctx.payments.getOrder(q.params.id) }), A);
   r.post('/refund/:id', async (q, s) => { try { s.json(await ctx.payments.refund(q.params.id, q.body.amount)); } catch (e) { s.status(400).json({ error: e.message }); } }, A);
   r.get('/log', (q, s) => s.json(log), A);
+  r.get('/gateways', async (q, s) => s.json({ gateways: await ctx.payments.listGateways() }), A);
   ctx.mountApiRouter('/', r);
 } };`;
 const OTHER = `module.exports = { register(ctx) {
@@ -299,6 +300,12 @@ describe('payments (Stripe)', () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { data: Record<string, unknown> };
     expect(body.data).toEqual({ configured: true, provider: 'fake', mode: 'test', webhookConfigured: true });
+  });
+
+  it('listGateways returns an array of plain gateway summaries', async () => {
+    const res = await send('admin', 'GET', '/api/v1/shop/gateways');
+    expect(res.status).toBe(200);
+    expect(Array.isArray(((await res.json()) as { gateways: unknown }).gateways)).toBe(true);
   });
 
   it('plugins see only their own orders, without email or Stripe ids', async () => {

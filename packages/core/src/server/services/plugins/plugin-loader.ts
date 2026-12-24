@@ -42,7 +42,7 @@ import { plugins, posts, siteSettings } from '../../db/schema.js';
 import { validateManifestPermissions } from './plugin-permissions.js';
 import { safePluginFetch } from './plugin-http.js';
 import { removeRouteActionsForPlugin } from './route-actions.js';
-import { removePaymentGatewaysForPlugin } from '../payments/gateway-registry.js';
+import { listPaymentGateways, removePaymentGatewaysForPlugin } from '../payments/gateway-registry.js';
 import { extractPackageZip } from '../shared/zip-utils.js';
 import {
   activatePluginInWorkerSandbox,
@@ -700,6 +700,10 @@ export async function activatePluginRuntime(
                 const { users } = schemaFor(db);
                 return (await execGet(db.select({ email: users.email }).from(users).where(eq(users.id, userId))))?.email ?? null;
               });
+            }
+            if (method === 'payments.listGateways') {
+              requirePerm('payments:checkout');
+              return listPaymentGateways().map((g) => ({ key: g.key, name: g.name, currencies: g.currencies, operations: g.operations }));
             }
             if (method === 'payments.getOrder') {
               requirePerm('payments:checkout');
