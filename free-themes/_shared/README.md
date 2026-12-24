@@ -14,6 +14,7 @@ The parts every theme of the free collection (Margin, Press, Folio, Signal, Embe
 | `components/anchors.ts` | `components/shared/anchors.ts` | `headingAnchors`: heading ids for an on-page contents list (`<Blocks anchors />` renders the same ids). |
 | `pages/[...slug].astro` | `pages/[...slug].astro` | The theme router (template hierarchy, members, previews, hreflang). |
 | `public/forms.js` | `public/<slug>/<slug>.js` | The only script: forms, footer sign-up and comments to Mayo's API. |
+| `public/plugins.css` | `public/<slug>/plugins.css` | Styles for the parts Mayo builds for plugins (the cookie consent banner), with the theme tokens only. Each `layouts/Base.astro` links it. |
 
 An uploaded theme must be self-contained (it installs from its own folder or ZIP and may import only
 `mayocms/theme`, `astro` and its own files), so **the copies are committed in each theme**. Each theme's
