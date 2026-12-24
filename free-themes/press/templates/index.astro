@@ -4,8 +4,8 @@
 // topics list. Page 2 and on: the grid only. A published page with the slug `home` adds its text
 // below the lead. Settings → Reading "posts per page" sets how many posts the lead + grid show.
 import Base from '../layouts/Base.astro';
-import Blocks from '../components/Blocks.astro';
-import Pager from '../components/Pager.astro';
+import Blocks from '../components/shared/Blocks.astro';
+import Pager from '../components/shared/Pager.astro';
 import PostCard from '../components/PostCard.astro';
 import { fromRoute, topSections, viewerOf, type RoutePost } from '../components/lib';
 import { getPost, getPosts, getSite, getTerms } from 'mayocms/theme';
@@ -48,7 +48,7 @@ const sections = (
         <div class="grid">{grid.map((post) => <PostCard post={post} site={site} level={3} />)}</div>
       </section>
     )}
-    <Pager page={page} hasNextPage={hasNextPage} />
+    <Pager page={page} hasNextPage={hasNextPage} noun="stories" />
     {sections.map(({ term, posts: items }) => (
       <section class="front-section" aria-labelledby={`sec-${term.slug}`}>
         <h2 id={`sec-${term.slug}`} class="section-title"><a href={`/category/${term.slug}`}>{term.name}</a></h2>
