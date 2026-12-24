@@ -12,12 +12,15 @@
  * handler)` + `ctx.schedules.at(name, when, data)` / `cancel(id)`. Jobs are stored in site_settings
  * (`plugin_job:<slug>/<id>`), survive restarts, wait while the plugin is off, run once when due
  * (checked every minute) and are retried with a growing delay when the handler throws.
+ *
+ * Several servers on one database (scan C8): a server claims a job or a timer run with a
+ * compare-and-swap on the stored row before running it, so each runs on one server only.
  */
 
 import { randomUUID } from 'node:crypto';
-import { eq, like } from 'drizzle-orm';
+import { and, eq, like } from 'drizzle-orm';
 import { getDatabase, schemaFor } from '../../db/client.js';
-import { execAll, execGet, execRun } from '../../db/async-adapter.js';
+import { execAll, execGet, execRun, execUpdateReturning } from '../../db/async-adapter.js';
 import { pluginEngine } from './plugin-engine.js';
 
 export const SCHEDULE_INTERVALS: Record<string, number> = {
@@ -59,6 +62,36 @@ export function checkSchedule(plugin: string, name: unknown, every: unknown): st
   return null;
 }
 
+/**
+ * Compare-and-swap on one site_settings row: writes `next` only if the row still holds `prev`
+ * (`null` = the row must not exist yet). True when this call won.
+ */
+async function swapSetting(key: string, prev: string | null, next: string): Promise<boolean> {
+  const { db } = getDatabase();
+  const { siteSettings } = schemaFor(db);
+  const updatedAt = new Date().toISOString();
+  if (prev === null) {
+    await execRun(db.insert(siteSettings).values({ key, value: next, isPublic: false, updatedAt }).onConflictDoNothing());
+    const row = await execGet(db.select({ value: siteSettings.value }).from(siteSettings).where(eq(siteSettings.key, key)));
+    return row?.value === next;
+  }
+  const won = await execUpdateReturning(
+    db.update(siteSettings).set({ value: next, updatedAt }).where(and(eq(siteSettings.key, key), eq(siteSettings.value, prev))),
+    () => db.select({ key: siteSettings.key }).from(siteSettings).where(and(eq(siteSettings.key, key), eq(siteSettings.value, next)))
+  );
+  return won !== undefined;
+}
+
+/** A timer run: false when another server ran this schedule in the last half interval or won the claim. */
+async function claimScheduleRun(plugin: string, name: string, everyMs: number, at: Date): Promise<boolean> {
+  const { db } = getDatabase();
+  const { siteSettings } = schemaFor(db);
+  const row = await execGet(db.select({ value: siteSettings.value }).from(siteSettings).where(eq(siteSettings.key, settingKey(plugin, name))));
+  const last = Date.parse(row?.value ?? '');
+  if (Number.isFinite(last) && at.getTime() - last < everyMs / 2) return false;
+  return swapSetting(settingKey(plugin, name), row?.value ?? null, at.toISOString());
+}
+
 async function lastRun(plugin: string, name: string): Promise<number> {
   try {
     const { db } = getDatabase();
@@ -81,14 +114,21 @@ async function saveRun(plugin: string, name: string, at: Date): Promise<void> {
   );
 }
 
-/** Runs one schedule now (also used by tests). Skips if the previous run is still going. */
-export async function runSchedule(plugin: string, name: string): Promise<boolean> {
+/**
+ * Runs one schedule now (also used by tests). Skips if the previous run is still going. With
+ * `claim` (the timer), it also skips when another server already ran it (scan C8).
+ */
+export async function runSchedule(plugin: string, name: string, opts: { claim?: boolean } = {}): Promise<boolean> {
   const s = schedules.get(`${plugin}/${name}`);
   if (!s || s.busy) return false;
   s.busy = true;
   const at = new Date();
   try {
-    await saveRun(plugin, name, at).catch(() => undefined);
+    if (opts.claim) {
+      if (!(await claimScheduleRun(plugin, name, s.everyMs, at).catch(() => false))) return false;
+    } else {
+      await saveRun(plugin, name, at).catch(() => undefined);
+    }
     await pluginEngine.filters.apply(scheduleFilterName(plugin, name), null, { name, scheduledAt: at.toISOString() });
     return true;
   } catch {
@@ -101,7 +141,7 @@ export async function runSchedule(plugin: string, name: string): Promise<boolean
 function arm(s: Running, delayMs: number): void {
   if (s.timer) clearTimeout(s.timer);
   s.timer = setTimeout(() => {
-    void runSchedule(s.plugin, s.name).finally(() => {
+    void runSchedule(s.plugin, s.name, { claim: true }).finally(() => {
       if (schedules.get(`${s.plugin}/${s.name}`) === s) arm(s, s.everyMs);
     });
   }, Math.max(1_000, delayMs));
@@ -141,6 +181,8 @@ export const MAX_JOB_DATA = 8 * 1024;
 export const MAX_JOB_DELAY_MS = 366 * 24 * 60 * 60_000;
 export const MAX_JOB_ATTEMPTS = 5;
 const JOB_POLL_MS = 60_000;
+/** A claimed job is due again after this long if its server stopped while running it. */
+export const JOB_LEASE_MS = 15 * 60_000;
 const JOB_PREFIX = 'plugin_job:';
 
 interface StoredJob {
@@ -237,6 +279,8 @@ export async function deletePluginJobs(plugin: string): Promise<void> {
 /**
  * Runs every due job whose plugin is running and handles its name. A job that throws is kept and
  * tried again after 5, 10, 20, 40 minutes; after MAX_JOB_ATTEMPTS failures it is dropped.
+ * Before running, a job is claimed in the database (its time moved JOB_LEASE_MS ahead and the
+ * attempt counted), so another server skips it and a server that dies mid-run counts as a failure.
  * Returns how many jobs finished.
  */
 export async function runDueJobs(now: number = Date.now()): Promise<number> {
@@ -255,6 +299,8 @@ export async function runDueJobs(now: number = Date.now()): Promise<number> {
     if (Date.parse(job.runAt) > now || !jobHandlers.has(`${slug}/${job.name}`) || jobState.busy.has(row.key)) continue;
     jobState.busy.add(row.key);
     try {
+      const claimed: StoredJob = { ...job, attempts: job.attempts + 1, runAt: new Date(now + JOB_LEASE_MS).toISOString() };
+      if (!(await swapSetting(row.key, row.value, JSON.stringify(claimed)))) continue;
       const id = row.key.slice(JOB_PREFIX.length + slug.length + 1);
       const error = await pluginEngine.runLifecycle(jobFilterName(slug, job.name), { id, name: job.name, data: job.data, attempt: job.attempts + 1, runAt: job.runAt });
       if (error === null || job.attempts + 1 >= MAX_JOB_ATTEMPTS) {
