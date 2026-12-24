@@ -1,0 +1,11 @@
+{
+  "slug": "margin",
+  "name": "Margin",
+  "version": "1.0.0",
+  "description": "Free reading-first blog theme: one calm column, large type, reading time, category and tag archives, search, comments, members posts, and automatic dark mode. No external fonts, no tracking.",
+  "author": "Mayo",
+  "type": "astro",
+  "mayo": ">=0.1.0",
+  "license": "MIT",
+  "tags": ["blog", "writing", "minimal", "dark-mode", "accessible", "free"]
+}

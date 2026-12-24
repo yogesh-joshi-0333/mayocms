@@ -1,0 +1,37 @@
+---
+// Category, tag and post-type archives (and search, see search.astro): heading, description, posts,
+// newer / older links.
+import Base from '../layouts/Base.astro';
+import Pager from '../components/Pager.astro';
+import PostCard from '../components/PostCard.astro';
+import { fromRoute, type RoutePost } from '../components/lib';
+import { getSite } from 'mayocms/theme';
+
+const { posts = [], archive, term, page = 1, hasNextPage = false } = Astro.props as {
+  posts?: RoutePost[];
+  archive?: { slug: string; pluralName: string; description: string | null };
+  term?: { taxonomy: string; slug: string; name: string };
+  page?: number;
+  hasNextPage?: boolean;
+};
+const site = await getSite();
+const kicker = term ? (term.taxonomy === 'category' ? 'Category' : 'Tag') : 'Archive';
+const title = term ? term.name : (archive?.pluralName ?? 'Posts');
+const list = posts.map(fromRoute);
+---
+
+<Base title={title} description={archive?.description ?? undefined}>
+  <div class="wrap">
+    <header class="intro">
+      <p class="kicker">{kicker}</p>
+      <h1>{title}{page > 1 && <span class="sub"> · page {page}</span>}</h1>
+      {archive?.description && !term && <p class="lede">{archive.description}</p>}
+    </header>
+    {list.length > 0 ? (
+      <section aria-label={title} class="entries">{list.map((post) => <PostCard post={post} site={site} />)}</section>
+    ) : (
+      <p class="empty">No posts here yet.</p>
+    )}
+    <Pager page={page} hasNextPage={hasNextPage} />
+  </div>
+</Base>
