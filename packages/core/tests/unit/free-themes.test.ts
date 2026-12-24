@@ -1291,5 +1291,21 @@ describe('free themes collection', () => {
       expect(contactLinksOf([p(link('a', 'https://a.dev'), link('b', 'https://b.dev'))], 1)).toHaveLength(1);
       expect(contactLinksOf(undefined)).toEqual([]);
     });
+
+    it('wires the resume parts: pages by address name, safe portrait, print button, page views', () => {
+      const lib = read('components', 'lib.ts');
+      for (const part of ["openPage('experience'", "openPage('work'", "openPage('education'", "openPage('skills'", "openPage('contact'"]) expect(lib).toContain(part);
+      const index = read('templates', 'index.astro');
+      for (const part of ['getExperience(viewer)', 'getEducation(viewer)', 'getSkills(viewer)', 'getContactLinks(viewer)', 'sanitizeHref(rawPortrait)', '<Timeline', '<Skills', '<ContactLinks', '<PrintButton />', '<PostCard']) expect(index).toContain(part);
+      for (const slug of ['experience', 'work', 'education']) expect(read('templates', `page-${slug}.astro`)).toContain('kind="timeline"');
+      expect(read('templates', 'page-skills.astro')).toContain('kind="skills"');
+      expect(read('components', 'ResumePage.astro')).toContain('const open = !designed && !post.locked;');
+      expect(read('components', 'PrintButton.astro')).toMatch(/data-vita-print hidden/);
+      expect(read('public', 'vita', 'print.js')).toContain('window.print()');
+      expect(read('layouts', 'Base.astro')).toContain('src="/vita/print.js" defer');
+      const css = read('public', 'vita', 'vita.css');
+      expect(css).toMatch(/@media print \{[\s\S]*\.site-header[\s\S]*display: none/);
+      expect(css).toContain('attr(data-print-href)');
+    });
   });
 });

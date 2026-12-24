@@ -1,0 +1,20 @@
+---
+// Skill groups (components/resume.ts): the group name, then its skills as a list of chips.
+import type { SkillGroup } from './lib';
+
+interface Props {
+  groups: SkillGroup[];
+  level?: 2 | 3;
+}
+const { groups, level = 3 } = Astro.props;
+const Heading = `h${level}`;
+---
+
+<div class="skills">
+  {groups.map((g) => (
+    <section class="skill-group" aria-label={g.name ?? 'Skills'}>
+      {g.name && <Heading class="skill-name">{g.name}</Heading>}
+      <ul class="chips" role="list">{g.skills.map((s) => <li>{s}</li>)}</ul>
+    </section>
+  ))}
+</div>
