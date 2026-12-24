@@ -1,6 +1,6 @@
 # Free themes shared kit (`free-themes/_shared`)
 
-The parts every theme of the free collection (Margin, Press, Folio) has in common, written once:
+The parts every theme of the free collection (Margin, Press, Folio, Signal) has in common, written once:
 
 | File here | Copied to (in each theme) | What it is |
 |---|---|---|
