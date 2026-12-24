@@ -1,4 +1,4 @@
-import { brandStyle } from '../ui';
+import { brandStyle, failureMessage } from '../ui';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { FolderTree, Loader2, Plus, Tag, Trash2 } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
@@ -88,7 +88,10 @@ export function TaxonomiesView({ taxonomySlug, label, settings }: TaxonomiesView
 
   const handleDelete = async (id: string) => {
     const res = await fetch(`/api/v1/taxonomies/terms/${id}`, { method: 'DELETE' });
-    if (res.ok) await loadTerms();
+    if (res.ok) {
+      setError(null);
+      await loadTerms();
+    } else setError(await failureMessage(res, 'Failed to delete the term.'));
   };
 
   return (

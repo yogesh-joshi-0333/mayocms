@@ -37,3 +37,15 @@ Docs vs code still to do: REST routes and admin settings in `docs/site` (guides,
 - Admin accessibility (axe on every admin screen, keyboard walk).
 - Empty and error states of every admin list and form.
 - Docs vs code, slice 2: REST routes and settings in `docs/site`, the `ctx` members table vs `plugin-runner.cjs`.
+
+## 3. Empty and error states, slice 1: silent failures (done 2026-12-24, branch `fix/r5-admin-silent-failures`)
+
+Method: read every admin list view's load, delete and restore handlers for a failed API call (non-2xx, non-JSON body).
+
+| Where | Wrong | Now |
+|---|---|---|
+| Taxonomies (delete term), Forms (delete form), Redirects (delete redirect), content list (restore from trash) | a failed call did nothing: no message, the row just stayed | the API's message (or a plain fallback) shows in the page error banner |
+| content list (move to trash, delete) | `res.json()` on a non-JSON error body (proxy page) showed a JSON parse error | same shared helper `failureMessage()` in `admin/ui.ts`; never shows a parse error |
+
+Load errors and empty states were already readable in the views checked. Not yet walked: Media, Users, Plugins, Themes, Webhooks, Comments, Menus (next slice).
+
