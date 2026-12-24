@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { dirname, extname, join, relative, resolve } from 'node:path';
 import { ThemeManifestSchema } from '../../src/server/services/themes/theme-service.js';
 import { scanPackageSecurity } from '../../src/server/services/shared/security-scanner.js';
+import { toQuotes } from '../../../../free-themes/signal/components/quotes.js';
 
 // The free MIT theme collection in free-themes/: every theme must install from a source ZIP and build
 // on activation (rendering is checked in tests/e2e/theme-<slug>.e2e.ts). These checks need no build:
@@ -12,7 +13,7 @@ import { scanPackageSecurity } from '../../src/server/services/shared/security-s
 // clean security scan.
 const freeThemes = resolve(import.meta.dirname, '../../../../free-themes');
 // Themes written for the collection (MAC is an older port with its own licence file and a Tailwind build).
-const COLLECTION = ['margin', 'press', 'folio'];
+const COLLECTION = ['margin', 'press', 'folio', 'signal'];
 // Files every collection theme shares: edited once in free-themes/_shared and copied into each theme by
 // scripts/free-themes-sync.mjs (an uploaded theme must stay self-contained, so the copies are committed).
 const SHARED = join(freeThemes, '_shared');
@@ -137,4 +138,39 @@ describe('free themes collection', () => {
       });
     });
   }
+
+  describe('signal (agency)', () => {
+    const dir = join(freeThemes, 'signal');
+    const read = (...p: string[]) => readFileSync(join(dir, ...p), 'utf8');
+
+    it('reads client quotes from the mayo-faq plugin and ignores anything else', () => {
+      expect(toQuotes(null)).toEqual([]);
+      expect(toQuotes({ quote: 'x', name: 'y' })).toEqual([]);
+      expect(toQuotes([
+        { quote: '  Great work.  ', name: ' Asha ', role: 'CEO, North' },
+        { quote: 'No name' },
+        { quote: '', name: 'Empty' },
+        { quote: 42, name: 'Number' },
+        null,
+        'text',
+        { quote: 'Fast.', name: 'Ravi', role: '   ' },
+        { quote: 'Third.', name: 'Mira', role: 7 },
+        { quote: 'Fourth.', name: 'Over limit' },
+      ])).toEqual([
+        { quote: 'Great work.', name: 'Asha', role: 'CEO, North' },
+        { quote: 'Fast.', name: 'Ravi', role: null },
+        { quote: 'Third.', name: 'Mira', role: null },
+      ]);
+      expect(toQuotes([{ quote: 'a', name: 'b' }, { quote: 'c', name: 'd' }], 1)).toHaveLength(1);
+    });
+
+    it('wires the agency parts: contact page, services page, quotes and the contact band', () => {
+      expect(read('components', 'lib.ts')).toContain("getPost('page', 'contact'");
+      expect(read('components', 'lib.ts')).toContain("getPluginData('mayo-faq', 'testimonials'");
+      expect(read('components', 'Services.astro')).toContain("getPost('page', 'services'");
+      const index = read('templates', 'index.astro');
+      for (const part of ['<Services />', '<Testimonials />', 'Start a project', 'See our work']) expect(index).toContain(part);
+      expect(read('layouts', 'Base.astro')).toMatch(/<\/main>\s*<CtaBand \/>\s*<Footer \/>/);
+    });
+  });
 });

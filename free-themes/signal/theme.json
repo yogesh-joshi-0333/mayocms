@@ -1,0 +1,11 @@
+{
+  "slug": "signal",
+  "name": "Signal",
+  "version": "1.0.0",
+  "description": "Free agency and studio theme: a bold introduction with \"Start a project\", your services, case studies as cards, client quotes, a contact band on every page, search, members posts and automatic dark mode. No external fonts, no tracking.",
+  "author": "Mayo",
+  "type": "astro",
+  "mayo": ">=0.1.0",
+  "license": "MIT",
+  "tags": ["agency", "studio", "business", "services", "dark-mode", "accessible", "free"]
+}
