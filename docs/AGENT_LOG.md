@@ -2883,3 +2883,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-24 — security bucket: MAYO-11 foundation (respond helpers, getDbPath)
 - New `src/server/http/respond.ts` (`sendOk`, `sendError`: same envelope as the hand-written ones) and `getDbPath()` in `config/paths.ts`. `routes/redirects.ts` migrated as the pattern; output is byte-for-byte the same. The other routes move over gradually, one file per PR.
 - Checked: new `tests/unit/http-respond.test.ts` (fails without the files), `redirects.test.ts` 7/7, tsc of core, eslint. Merged #266 (R-03). Open: #267 (MAYO-01) waiting for CI, R5 axe scan, W13, Podcast theme.
+
+## 2026-12-24 - R5 axe scan on every admin screen
+- Added 14 admin routes to `packages/core/tests/e2e/accessibility.e2e.ts` (all screens in `AdminApp.tsx` are now covered).
+- Checked: eslint on the file. The e2e itself runs only in CI (no browser on the agent server).
+- Open: fix any violation CI reports; keyboard-only walk; empty states. #267 and #269 were still waiting for CI at the start of this run.
