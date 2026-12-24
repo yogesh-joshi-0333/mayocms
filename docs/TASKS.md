@@ -57,10 +57,11 @@ Write what you find into `docs/planning/implementation/ecosystem-platform.md` (s
 *Done when:* the docs pages and tests are merged and a fresh author can follow them without help.
 
 ### R4. Free plugin and theme collection in this repo (MIT)
-Free, public, own-name equivalents of the popular WordPress kinds, built as Mayo plugins in `free-plugins/` (existing: `mayo-seo`, `mayo-social-share`, `mayo-related-posts`) and Astro themes in `free-themes/` (new folder, shared kit like the premium themes). **Never copy code, names or branding of WordPress plugins or themes** (write our own; use our own names). Order, one PR per plugin or theme, each with a README, `plugin.json`/`theme.json`, tests, and a ZIP built by the existing packing scripts:
+Free, public, own-name equivalents of the popular WordPress kinds, built as Mayo plugins in `free-plugins/` (existing: `mayo-seo`, `mayo-social-share`, `mayo-related-posts`, `mayo-newsletter`) and Astro themes in `free-themes/` (new folder, shared kit like the premium themes). **Never copy code, names or branding of WordPress plugins or themes** (write our own; use our own names). Order, one PR per plugin or theme, each with a README, `plugin.json`/`theme.json`, tests, and a ZIP built by the existing packing scripts:
 - Plugins: newsletter signup and mailing list, redirects manager UI, cookie consent, contact and booking forms on top of the built-in form builder, comments spam filter, backup to S3, analytics (privacy-friendly page counts), FAQ and testimonial blocks, events calendar, image gallery.
 - Themes (aim for 12 to 20, by niche, all accessible, dark mode, no external fonts, using the premium `_shared` approach): blog, magazine, portfolio, agency, restaurant, local service, documentation, landing page, shop, course site, membership site, nonprofit, real estate, photography.
 Pick the first free item you can finish in one PR; keep going down the list.
+**Status 2026-12-24:** newsletter signup is done: `free-plugins/mayo-newsletter` (double opt-in sign-up page `/newsletter`, confirm and unsubscribe by button, admin list and counts; PR `feat/free-plugin-newsletter`, test in `tests/integration/free-plugins.test.ts`). Not in `catalog.json` yet: the signed ZIP is made on the owner's PC. **Next: redirects manager UI.**
 *Done when:* each plugin/theme is merged and listed in `docs/site/marketplace/catalog.json` (free, signed ZIPs are made on the owner's PC).
 
 ### R5. Deeper gap and quality review (core)
