@@ -22,7 +22,6 @@ Status: 2026-12-05. Owner: Joshi. Branch base: `feat/hooks-v2` (until merged to 
 - Payment provider (step 7).
 - Plugin JavaScript: keep off, or design an isolated option.
 - Publish docs now (step 6).
-- Rotate the Hostinger SSH password (it was shared in chat).
 
 ## Rules that stay the same
 - One agent per branch at a time. Antigravity and Claude never edit the same files in parallel.

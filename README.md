@@ -88,7 +88,7 @@ Open `http://localhost:4444/setup` and follow the setup wizard. It asks for the 
 
 - **Free themes** in the marketplace: MAC, Business, Landing, Magazine, Portfolio.
 - **Free plugins** in the marketplace: Mayo SEO, Social Share, Related Posts.
-- **Premium themes** (Studio, Journal, Launch, Practice, Bistro) are listed but cannot be bought yet.
+- **Premium themes** are sold on the website: https://mayo.devyogesh.com/themes/
 
 Packages in the official catalogue are signed and verified before install.
 
@@ -177,7 +177,7 @@ Limits to know: the plugin sandbox is defence in depth, not a hard boundary agai
 
 - **Beta software:** expect bugs and breaking changes until v1.0. Back up your site folder before every update (the built-in backups cover the database only).
 - **Themes and plugins:** Themes and plugins made for PHP-based systems do not run. Themes must be built for Mayo.
-- **Marketplace:** free items install; paid items cannot be bought yet.
+- **Marketplace:** free items install; paid items need a licence key from the website.
 - **Databases:** SQLite is recommended. PostgreSQL and MySQL 8.0+ / MariaDB 10.6+ are **experimental**: tested in CI, not yet on real sites. Enable them with `MAYO_EXPERIMENTAL_POSTGRES=1` or `MAYO_EXPERIMENTAL_MYSQL=1`. Some raw database tools need SQLite ([details](docs/developer-guide.md#databases)).
 - **Payments:** Stripe only, and new. Test with Stripe test keys before taking real money.
 - **Several servers:** one process per site by default. To run several against one database, set `MAYO_SHARED_STATE=db` ([details](SECURITY.md)).

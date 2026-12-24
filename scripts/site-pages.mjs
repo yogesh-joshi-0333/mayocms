@@ -248,12 +248,24 @@ module.exports = {
     </div>
   </section>`;
 
+// [slug, name, price, text, version of the demo, on sale]
 const premium = [
-  ['studio', 'Studio', '$5', 'Agency and portfolio: editorial hero, services, case studies, testimonials and a contact form.'],
-  ['journal', 'Journal', '$5', 'Magazine and blog: featured story, category sections, reading time, author boxes and related stories.'],
-  ['launch', 'Launch', '$5', 'Product and SaaS landing page: features, pricing tables, FAQ, changelog and calls to action.'],
-  ['practice', 'Practice', '$5', 'Professional services: team, FAQ, insights and an appointment section.'],
-  ['bistro', 'Bistro', '$5', 'Restaurant and café: menu with prices, opening hours, reservations, reviews and a journal.'],
+  ['studio', 'Studio', '$5', 'Agency and portfolio: editorial hero, services, case studies, testimonials and a contact form.', '1.0.0', true],
+  ['journal', 'Journal', '$5', 'Magazine and blog: featured story, category sections, reading time, author boxes and related stories.', '1.0.0', true],
+  ['launch', 'Launch', '$5', 'Product and SaaS landing page: features, pricing tables, FAQ, changelog and calls to action.', '1.0.0', true],
+  ['practice', 'Practice', '$5', 'Professional services: team, FAQ, insights and an appointment section.', '1.0.0', true],
+  ['bistro', 'Bistro', '$5', 'Restaurant and café: menu with prices, opening hours, reservations, reviews and a journal.', '1.0.0', true],
+  // Shop themes: made for the Mayo Shop plugin.
+  ['atelier', 'Atelier', '$5', 'Luxury store: warm stone, muted gold and serif headlines.', '1.0.0', false],
+  ['loom', 'Loom', '$5', 'Fashion store with an editorial home page.', '1.0.0', false],
+  ['volt', 'Volt', '$5', 'Electronics store with a clear, technical look.', '1.0.0', false],
+  ['botanica', 'Botanica', '$5', 'Beauty and skincare store in cream and sage.', '1.0.0', false],
+  ['carved', 'Carved', '$5', 'Furniture and home store in natural tones.', '1.0.0', false],
+  ['gilt', 'Gilt', '$5', 'Jewelry and watch store in pearl and midnight navy.', '1.0.0', false],
+  ['pantry', 'Pantry', '$5', 'Food and grocery store.', '1.0.0', false],
+  ['foundry', 'Foundry', '$5', 'Digital goods store for templates, tools and downloads.', '1.0.0', false],
+  ['stride', 'Stride', '$5', 'Activewear and streetwear store built for product drops.', '1.0.0', false],
+  ['kindling', 'Kindling', '$5', 'Kids, gifts and stationery store.', '1.0.0', false],
 ];
 const free = [
   ['MAC', 'Agency landing page with case-study slider, testimonials, FAQ and dark panels. Based on the MIT-licensed MAC template by Hummingbird UI.'],
@@ -275,7 +287,12 @@ const themes = `
       <h2>Premium themes</h2>
       <p class="sub">Pay once. One key for one website, with a year of updates. <a href="/refunds/">No refunds, one hour of support included</a>.</p>
       <div class="grid">${premium
-        .map(([slug, name, price, text]) => `<article class="card theme">${img(`theme-${slug}`, `${name} theme home page`, { width: 960, height: 720 })}<div class="theme-body"><h3>${name} <span class="tag">${price}</span></h3><p>${text}</p><form method="post" action="/store/checkout.php"><button class="btn primary" type="submit" name="theme" value="${slug}">Buy ${name}</button></form></div></article>`)
+        .map(([slug, name, price, text, version, onSale]) => {
+          const buy = onSale
+            ? `<form method="post" action="/store/checkout.php"><button class="btn primary" type="submit" name="theme" value="${slug}">Buy ${name}</button></form>`
+            : '<p><strong>Coming soon</strong></p>';
+          return `<article class="card theme" id="${slug}">${img(`theme-${slug}`, `${name} theme home page`, { width: 960, height: 720 })}<div class="theme-body"><h3>${name} <span class="tag">${price}</span></h3><p>${text}</p><p><a class="btn" href="/theme/${slug}-${version}/">View ${name} demo</a></p>${buy}</div></article>`;
+        })
         .join('')}</div>
     </div>
   </section>
