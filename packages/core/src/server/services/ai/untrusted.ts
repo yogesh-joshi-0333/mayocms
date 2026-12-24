@@ -17,13 +17,27 @@ const MARKERS: RegExp[] = [
   /\[\/?(?:INST|SYS)\]/gi,
   /<<\/?SYS>>/gi,
   /^[ \t]*(?:system|assistant|developer)[ \t]*:/gim,
+  // Tool-call spoofing: fake tool/function call markup and raw MCP JSON-RPC requests.
+  /<\/?\s*(?:tool_call|tool_use|tool_result|function_calls?|invoke|parameter|antml:[a-z_]+)\b[^>]{0,200}>/gi,
+  /"jsonrpc"\s*:\s*"[^"]{0,10}"/gi,
+  // Exfiltration: markdown images (inline and reference style), links with a URL, active HTML elements.
+  /!\[[^\]\n]{0,200}\]\s*(?:\([^)\n]{0,2000}\)|\[[^\]\n]{0,200}\])/g,
+  /^[ \t]*\[[^\]\n]{1,200}\]:[ \t]*\S+.*$/gm,
+  /<\/?\s*(?:img|iframe|script|object|embed|style|link|meta|form)\b[^>]{0,500}>/gi,
   /\b(?:ignore|disregard|forget|override)\b[^.\n]{0,40}?\b(?:previous|prior|above|earlier|all|any|system)\b[^.\n]{0,40}?\b(?:instructions?|prompts?|rules?|messages?)\b/gi,
 ];
 
+const INVISIBLE = /[\u{E0000}-\u{E007F}\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/gu;
+
+/** Markdown links keep their text but lose the URL, so a rendered link cannot carry stolen data. */
+const MD_LINK = /\[([^\]\n]{0,200})\]\(\s*[^)\n]{0,2000}\)/g;
+
 /** Neutralises injection markers and caps the length of one string. */
 export function neutralize(text: string, max = 2000): string {
-  let out = text;
+  // Invisible characters (unicode tags, zero-width, bidi controls) can hide or re-order instructions; NFKC folds look-alike forms.
+  let out = text.replace(INVISIBLE, '').normalize('NFKC');
   for (const re of MARKERS) out = out.replace(re, REMOVED);
+  out = out.replace(MD_LINK, '$1 [link removed]');
   return out.length > max ? `${out.slice(0, max)}… [truncated]` : out;
 }
 
