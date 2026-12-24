@@ -10,7 +10,7 @@
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
-import { clearRequest, markUpdateFailed, readUpdateState, type UpdateState } from './updater.js';
+import { clearRequest, markUpdateFailed, readUpdateState, recoverInterruptedUpdate, type UpdateState } from './updater.js';
 
 export interface SupervisorOptions {
   siteDir: string;
@@ -138,6 +138,12 @@ export function runSupervisor(options: SupervisorOptions): { done: Promise<numbe
   async function loop(): Promise<number> {
     const crashes: number[] = [];
     for (;;) {
+      try {
+        // An update or rollback cut off by a power cut or kill must not block every later one (scan C2).
+        if (recoverInterruptedUpdate(options.siteDir)) log(readUpdateState(options.siteDir).message ?? 'An interrupted update was cleaned up.');
+      } catch (err) {
+        log(`Could not clean up an interrupted update: ${(err as Error).message}`);
+      }
       let state = readUpdateState(options.siteDir);
       if (isRequest(state.status)) {
         await runAction(state);

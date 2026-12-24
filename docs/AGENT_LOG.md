@@ -2446,6 +2446,12 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Test: new case in `tests/unit/model-ddl.test.ts` (MySQL DDL uses LONGTEXT for richtext/JSON, VARCHAR(255) for a unique url; 80 KB rich text accepted, 300-char unique url refused on MySQL only). Fails without the change. The old MySQL DDL case now expects `ADD COLUMN sku LONGTEXT`. `model-expression`, `model-files`, `make-model`, `model-builder`, `model-owner-only`, `plugin-models` pass; `model-computed-publish` has 1 case that fails the same without the change on this server. Eslint clean; tsc -> CI. Not run on a real MySQL server.
 - Open: MySQL model tables created before this keep their `TEXT` columns; change them by hand if needed (`ALTER TABLE m_<model> MODIFY COLUMN <field> LONGTEXT`). Stacked on #198 (B22 docs). **Next: C1** (daily backups never run if the server restarts every day).
 
+## 2026-12-24: scan C2, an interrupted update no longer blocks later ones
+
+- Problem: a power cut or kill during `applyUpdate` or `rollbackTo` left `data/updates/state.json` at `installing` or `rolling-back`. `assertIdle` treats those as busy, so every later update or rollback from the admin was refused for ever, and the package folder could be half written (or missing, between the two renames of a swap).
+- Fix (`services/system/updater/updater.ts`): `recoverInterruptedUpdate` runs when the state is `installing`/`rolling-back` and it can take the lock (no live holder). It removes swap leftovers, puts the snapshot files back and ends the state: an interrupted install becomes `rolled-back`; an interrupted files-only rollback is finished (`rolled-back`); a rollback that was also restoring the database becomes `failed` with a message to ask for the rollback again; a missing snapshot becomes `failed` with a reinstall hint. `assertIdle` and the supervisor (before every server start) call it. A run whose process is still alive is left alone.
+- Verified: 4 new cases in `tests/unit/updater/updater.test.ts` (all fail without the fix); all updater unit suites 69/69; eslint clean; typecheck left to CI.
+- Open: C1 is in PR #200 (waits for #201, the DB-suite fix on `main`); next C3.
 ## 2026-12-24: DB suites red on main (B23 + B14 tests)
 
 - After #199 merged, the postgres and mariadb jobs failed on `main`: `model-builder.test.ts` still expected the new MySQL column as `TEXT` (B23 made it `LONGTEXT`), and `revision-restore-cache.test.ts` searched for body words, which PostgreSQL and MySQL search does not cover (title and excerpt only).

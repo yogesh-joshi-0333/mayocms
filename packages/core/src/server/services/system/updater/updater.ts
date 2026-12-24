@@ -426,11 +426,94 @@ export function markUpdateFailed(siteDir: string, message: string, now: () => nu
   writeUpdateState(siteDir, { status: 'failed', message, deadline: undefined, event: 'failed', detail: message }, now);
 }
 
+// ---- recovery after a crash or power cut (scan C2) ---------------------------------------------------------------
+
+const INTERRUPTED_STATES: UpdateStatus[] = ['installing', 'rolling-back'];
+
+/** Removes the temporary folders a file swap leaves when the process dies in the middle of it. */
+function removeSwapLeftovers(siteDir: string): void {
+  const parent = join(siteDir, PKG_DIR[0]);
+  const prefix = `${PKG_DIR[1]}.`;
+  let names: string[] = [];
+  try {
+    names = readdirSync(parent);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    if (name.startsWith(prefix) && /^(restore|replaced)-\d+-\d+$/.test(name.slice(prefix.length))) {
+      rmSync(join(parent, name), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
+  }
+}
+
+/** The snapshot a rollback was putting back: the detail of its last `rollback-started` event. */
+function rollbackSnapshotId(state: UpdateState): string | undefined {
+  for (let i = state.history.length - 1; i >= 0; i--) {
+    if (state.history[i]!.event === 'rollback-started') return state.history[i]!.detail;
+  }
+  return undefined;
+}
+
+/**
+ * An update or rollback whose process died (power cut, kill, crash) leaves the state at `installing` or `rolling-back`
+ * and the package folder possibly half written. Nobody else holds the lock then, so this puts the snapshot files back
+ * and ends the state, which lets the next update start. Returns true when it found and ended such a run.
+ */
+export function recoverInterruptedUpdate(siteDir: string, now: () => number = Date.now): boolean {
+  if (!INTERRUPTED_STATES.includes(readUpdateState(siteDir).status)) return false;
+  let release: () => void;
+  try {
+    release = acquireLock(siteDir, now);
+  } catch (err) {
+    if (err instanceof UpdateError && err.code === 'BUSY') return false; // it is still running
+    throw err;
+  }
+  try {
+    const state = readUpdateState(siteDir);
+    if (!INTERRUPTED_STATES.includes(state.status)) return false;
+    const installing = state.status === 'installing';
+    const what = installing ? `The update to ${state.to ?? 'a new version'}` : 'The rollback';
+    const snapshotId = installing ? state.snapshotId : rollbackSnapshotId(state);
+    const snapshot = snapshotId && SNAPSHOT_ID.test(snapshotId) ? listSnapshots(siteDir).find((s) => s.id === snapshotId) : undefined;
+    removeSwapLeftovers(siteDir);
+    const failed = (message: string) => {
+      writeUpdateState(siteDir, { status: 'failed', deadline: undefined, requested: undefined, message, event: 'interrupted', detail: message }, now);
+      return true;
+    };
+    if (!snapshot) return failed(`${what} was interrupted and its saved copy is missing. Reinstall Mayo with npm install.`);
+    try {
+      restoreSnapshotFiles(siteDir, snapshot.id);
+    } catch {
+      return failed(`${what} was interrupted and the previous version could not be restored automatically. Restore snapshot ${snapshot.id} from data/updates.`);
+    }
+    if (installing) {
+      const message = `${what} was interrupted (Mayo stopped during it). The previous version was put back.`;
+      writeUpdateState(siteDir, { status: 'rolled-back', deadline: undefined, requested: undefined, message, event: 'install-interrupted', detail: snapshot.id }, now);
+      return true;
+    }
+    // A rollback may also have been replacing the database; only a new rollback can say whether that finished.
+    const withDatabase = state.requested?.kind === 'rollback' ? state.requested.restoreDatabase : state.migrations === true;
+    if (withDatabase && snapshot.databaseBackup) {
+      return failed(`The rollback was interrupted. The files of ${snapshot.from} were put back, but the database may not have been restored: ask for the rollback again.`);
+    }
+    writeUpdateState(siteDir, {
+      status: 'rolled-back', to: snapshot.from, deadline: undefined, requested: undefined,
+      message: `The rollback was interrupted (Mayo stopped during it). It was finished: ${snapshot.from} is back.`,
+      event: 'rollback-interrupted', detail: snapshot.id,
+    }, now);
+    return true;
+  } finally {
+    release();
+  }
+}
+
 // ---- requests from the admin screen ----------------------------------------------------------------------------------
 
 const BUSY_STATES: UpdateStatus[] = ['update-requested', 'rollback-requested', 'installing', 'pending-health', 'rolling-back'];
 
 function assertIdle(siteDir: string): void {
+  recoverInterruptedUpdate(siteDir);
   if (BUSY_STATES.includes(readUpdateState(siteDir).status)) {
     throw new UpdateError('BUSY', 'An update or rollback is already in progress.');
   }
