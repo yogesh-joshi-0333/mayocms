@@ -236,4 +236,31 @@ describe('Feature 2: Background Job Infrastructure', () => {
     const pendingJobs = await listJobs(db, { type: 'post:publish-due', status: 'pending' });
     expect(pendingJobs.length).toBe(1);
   });
+  it('C3: a job left running when the server stopped is retried after the stale timeout', async () => {
+    const { db } = getDatabase(dbPath);
+    const { backgroundJobs } = schemaFor(db);
+    const ran: string[] = [];
+    registerJobHandler('test:stuck', (payload) => {
+      ran.push((payload as { name: string }).name);
+    });
+    const longAgo = new Date(Date.now() - 20 * 60_000).toISOString();
+    const justNow = new Date(Date.now() - 30_000).toISOString();
+    const stale = await enqueueJob(db, { type: 'test:stuck', payload: { name: 'stale' } });
+    const exhausted = await enqueueJob(db, { type: 'test:stuck', payload: { name: 'exhausted' } });
+    const busy = await enqueueJob(db, { type: 'test:stuck', payload: { name: 'busy' } });
+    await execRun(db.update(backgroundJobs).set({ status: 'running', lockedAt: longAgo }).where(eq(backgroundJobs.id, stale.id)));
+    await execRun(db.update(backgroundJobs).set({ status: 'running', lockedAt: longAgo, attempts: 2 }).where(eq(backgroundJobs.id, exhausted.id)));
+    await execRun(db.update(backgroundJobs).set({ status: 'running', lockedAt: justNow }).where(eq(backgroundJobs.id, busy.id)));
+
+    await drainJobQueue(db);
+
+    expect(ran).toEqual(['stale']);
+    const byId = new Map((await listJobs(db, { type: 'test:stuck' })).map((j) => [j.id, j]));
+    expect(byId.get(stale.id)?.status).toBe('completed');
+    expect(byId.get(stale.id)?.attempts).toBe(2); // the interrupted run counts
+    expect(byId.get(exhausted.id)?.status).toBe('dead');
+    expect(byId.get(exhausted.id)?.attempts).toBe(3);
+    expect(byId.get(exhausted.id)?.lastError).toMatch(/stopped/i);
+    expect(byId.get(busy.id)?.status).toBe('running');
+  });
 });
