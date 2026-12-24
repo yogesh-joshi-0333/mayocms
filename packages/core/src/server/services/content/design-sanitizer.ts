@@ -51,18 +51,30 @@ function escapeAttr(val: string): string {
 }
 
 /** Decodes the entities browsers decode in attribute values, so `&#106;avascript:` cannot sneak past. */
+const ATTR_ENTITIES: Record<string, string> = {
+  colon: ':',
+  tab: '\t',
+  newline: '\n',
+  amp: '&',
+  quot: '"',
+  apos: "'",
+  lt: '<',
+  gt: '>',
+};
+
+/**
+ * Decodes the entities browsers decode in attribute values, so `&#106;avascript:` cannot sneak past.
+ * One pass, like a browser: `&amp;lt;` becomes `&lt;`, never `<`.
+ */
 export function decodeEntities(v: string): string {
-  return v
-    .replace(/&#x([0-9a-f]+);?/gi, (_, h: string) => String.fromCodePoint(Math.min(parseInt(h, 16), 0x10ffff)))
-    .replace(/&#(\d+);?/g, (_, d: string) => String.fromCodePoint(Math.min(parseInt(d, 10), 0x10ffff)))
-    .replace(/&colon;/gi, ':')
-    .replace(/&tab;/gi, '\t')
-    .replace(/&newline;/gi, '\n')
-    .replace(/&amp;/gi, '&')
-    .replace(/&quot;/gi, '"')
-    .replace(/&apos;/gi, "'")
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>');
+  return v.replace(
+    /&(?:#x([0-9a-f]+);?|#(\d+);?|(colon|tab|newline|amp|quot|apos|lt|gt);)/gi,
+    (_, hex: string | undefined, dec: string | undefined, name: string | undefined) => {
+      if (hex !== undefined) return String.fromCodePoint(Math.min(parseInt(hex, 16), 0x10ffff));
+      if (dec !== undefined) return String.fromCodePoint(Math.min(parseInt(dec, 10), 0x10ffff));
+      return ATTR_ENTITIES[(name ?? '').toLowerCase()] ?? '';
+    },
+  );
 }
 
 export function safeDesignUrl(raw: string, allowDataImage = false): string | null {
