@@ -42,8 +42,10 @@ test.beforeAll(async () => {
   const baseURL = process.env.MAYO_E2E_URL!;
   api = await request.newContext({ baseURL, storageState: process.env.MAYO_E2E_STATE, extraHTTPHeaders: { Origin: baseURL } });
   const cat = (await ok(await api.post('/api/v1/taxonomies/category/terms', { data: { name: 'Kindred field notes', slug: 'kindred-field-notes' } }), 'category')) as { data: { term: { id: string } } };
+  // Published now (no back-dated time): earlier suites leave many newer posts, and the home page lists only
+  // the newest page of posts.
   await ok(await api.post('/api/v1/content/post', {
-    data: { title: 'Kindred well opening', slug: 'kindred-well-opening', excerpt: 'A new well.', status: 'published', publishedAt: new Date(Date.now() - 60_000).toISOString(), contentBlocks: [text('KINDRED-POST-BODY')], termIds: [cat.data.term.id] },
+    data: { title: 'Kindred well opening', slug: 'kindred-well-opening', excerpt: 'A new well.', status: 'published', contentBlocks: [text('KINDRED-POST-BODY')], termIds: [cat.data.term.id] },
   }), 'post');
   await ok(await api.post('/api/v1/content/page', { data: { title: 'Kindred test page', slug: 'kindred-test-page', status: 'published', contentBlocks: [text('KINDRED-PAGE-BODY')] } }), 'page');
 
