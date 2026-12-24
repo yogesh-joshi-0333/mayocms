@@ -2,7 +2,7 @@
 
 **This is the single list of "what to do next".** `docs/AGENT_LOG.md` is the history (what was done and how it was checked); this file is the future. Keep it current: every PR that finishes or changes a task edits its row here.
 
-Last updated: 2026-12-24 (C10 done: a plugin that dies during a restart is counted as a crash).
+Last updated: 2026-12-24 (R4: Booking plugin; FAQ and Testimonials plugin; redirects UI is already in core).
 
 ## How to pick work (read this first)
 
@@ -57,11 +57,13 @@ Write what you find into `docs/planning/implementation/ecosystem-platform.md` (s
 *Done when:* the docs pages and tests are merged and a fresh author can follow them without help.
 
 ### R4. Free plugin and theme collection in this repo (MIT)
-Free, public, own-name equivalents of the popular WordPress kinds, built as Mayo plugins in `free-plugins/` (existing: `mayo-seo`, `mayo-social-share`, `mayo-related-posts`, `mayo-newsletter`) and Astro themes in `free-themes/` (new folder, shared kit like the premium themes). **Never copy code, names or branding of WordPress plugins or themes** (write our own; use our own names). Order, one PR per plugin or theme, each with a README, `plugin.json`/`theme.json`, tests, and a ZIP built by the existing packing scripts:
+Free, public, own-name equivalents of the popular WordPress kinds, built as Mayo plugins in `free-plugins/` (existing: `mayo-seo`, `mayo-social-share`, `mayo-related-posts`, `mayo-newsletter`, `mayo-faq`, `mayo-booking`) and Astro themes in `free-themes/` (new folder, shared kit like the premium themes). **Never copy code, names or branding of WordPress plugins or themes** (write our own; use our own names). Order, one PR per plugin or theme, each with a README, `plugin.json`/`theme.json`, tests, and a ZIP built by the existing packing scripts:
 - Plugins: newsletter signup and mailing list, redirects manager UI, cookie consent, contact and booking forms on top of the built-in form builder, comments spam filter, backup to S3, analytics (privacy-friendly page counts), FAQ and testimonial blocks, events calendar, image gallery.
 - Themes (aim for 12 to 20, by niche, all accessible, dark mode, no external fonts, using the premium `_shared` approach): blog, magazine, portfolio, agency, restaurant, local service, documentation, landing page, shop, course site, membership site, nonprofit, real estate, photography.
 Pick the first free item you can finish in one PR; keep going down the list.
-**Status 2026-12-24:** newsletter signup is done: `free-plugins/mayo-newsletter` (double opt-in sign-up page `/newsletter`, confirm and unsubscribe by button, admin list and counts; PR `feat/free-plugin-newsletter`, test in `tests/integration/free-plugins.test.ts`). Not in `catalog.json` yet: the signed ZIP is made on the owner's PC. **Next: redirects manager UI.**
+**Status 2026-12-24:** newsletter signup is done: `free-plugins/mayo-newsletter` (double opt-in sign-up page `/newsletter`, confirm and unsubscribe by button, admin list and counts; PR `feat/free-plugin-newsletter`, test in `tests/integration/free-plugins.test.ts`). Not in `catalog.json` yet: the signed ZIP is made on the owner's PC. FAQ and testimonial blocks are done: `free-plugins/mayo-faq` (own question and testimonial models edited on Mayo's model screens, `[faq]` / `[testimonials]` shortcodes and editor blocks, `/faq` grouped by topic, theme parts and data; PR `feat/free-plugin-faq`). Checked and skipped: **redirects manager UI** is already in core (Admin → Tools → Redirects, `RedirectsView.tsx`, `/api/v1/redirects`), so no plugin is needed. **Cookie consent** and **comments spam filter** need core support first (R4a, R4b below). Contact forms: the built-in form builder already covers them (no plugin needed). **Booking** is done: `free-plugins/mayo-booking` (appointment requests at `/book`: service and day, then only the free times; one booking per time through a unique slot key; cancel by button; Admin → Bookings with Confirm / Decline emailing the visitor; PR `feat/free-plugin-booking`, test `tests/integration/free-plugin-booking.test.ts`). **Next: analytics (needs a page-view hook, check first), events calendar, image gallery.**
+- **R4a (core, for cookie consent):** plugins cannot run scripts and slot handlers never see cookies, so a banner cannot remember "accepted". Needs a small core feature: a consent cookie Mayo sets from a plugin form POST and a `consent` flag in the slot context (or a built-in banner setting).
+- **R4b (core, for a spam filter):** plugins only get `comment_post` after the comment is saved and cannot change its status. Needs a `pre_comment_approved`-style filter (value: `pending`/`approved`/`spam`, context without the email) or `ctx.comments.setStatus` behind a new permission.
 *Done when:* each plugin/theme is merged and listed in `docs/site/marketplace/catalog.json` (free, signed ZIPs are made on the owner's PC).
 
 ### R5. Deeper gap and quality review (core)
