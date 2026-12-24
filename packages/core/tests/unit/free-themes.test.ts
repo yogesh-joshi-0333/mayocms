@@ -11,6 +11,7 @@ import { MAX_PAGES, pathOf, placeOf, readingOrder, toSections } from '../../../.
 import { phoneOf, toAreas, toPhone, toServices } from '../../../../free-themes/keystone/components/service.js';
 import { parsePrice, toFeatures, toPlans } from '../../../../free-themes/beacon/components/landing.js';
 import { isProduct, orderHref, parsePrice as parseShopPrice, toProduct, toPromises, withoutProductParts } from '../../../../free-themes/counter/components/shop.js';
+import { joinHref, parsePrice as parseMembershipPrice, planSlug, toPerks, toPlans as toMembershipPlans } from '../../../../free-themes/commons/components/membership.js';
 import { enrolHref, isCourse, lessonCount, parseCoursePrice, parseFact, toCourse, toOutline, withoutCourseParts } from '../../../../free-themes/syllabus/components/course.js';
 
 // The free MIT theme collection in free-themes/: every theme must install from a source ZIP and build
@@ -20,7 +21,7 @@ import { enrolHref, isCourse, lessonCount, parseCoursePrice, parseFact, toCourse
 // clean security scan.
 const freeThemes = resolve(import.meta.dirname, '../../../../free-themes');
 // Themes written for the collection (MAC is an older port with its own licence file and a Tailwind build).
-const COLLECTION = ['margin', 'press', 'folio', 'signal', 'ember', 'keystone', 'quire', 'beacon', 'counter', 'syllabus'];
+const COLLECTION = ['margin', 'press', 'folio', 'signal', 'ember', 'keystone', 'quire', 'beacon', 'counter', 'syllabus', 'commons'];
 // Files every collection theme shares: edited once in free-themes/_shared and copied into each theme by
 // scripts/free-themes-sync.mjs (an uploaded theme must stay self-contained, so the copies are committed).
 const SHARED = join(freeThemes, '_shared');
@@ -682,6 +683,57 @@ describe('free themes collection', () => {
       const article = read('components', 'Article.astro');
       for (const part of ['withoutCourseParts', '<Outline', '<Blocks blocks={body} anchors />']) expect(article).toContain(part);
       expect(read('components', 'Outline.astro')).toContain('sanitizeHref(l.href)');
+    });
+  });
+
+  describe('commons (membership site)', () => {
+    const dir = join(freeThemes, 'commons');
+    const read = (...p: string[]) => readFileSync(join(dir, ...p), 'utf8');
+    const t = (text: string) => ({ type: 'text', text });
+    const p = (...lines: string[]) => ({ type: 'paragraph', content: lines.flatMap((l, i) => (i > 0 ? [{ type: 'hardBreak' }, t(l)] : [t(l)])) });
+    const h = (text: string) => ({ type: 'heading', attrs: { level: 2 }, content: [t(text)] });
+    const ul = (...items: string[]) => ({ type: 'bulletList', content: items.map((i) => ({ type: 'listItem', content: [p(i)] })) });
+
+    it('reads the membership page as plans and the perks page as cards', () => {
+      expect(parseMembershipPrice('€50 a year')).toEqual({ price: '€50', period: 'year' });
+      expect(toMembershipPlans([p('Pick one.'), h('Reader'), p('Free'), p('The free posts.'), h('Member (popular)'), p('$5 / month'), ul('Every post', 'Monthly calls'), h('Questions'), p('Ask us.')])).toEqual([
+        { name: 'Reader', price: 'Free', period: null, description: 'The free posts.', features: [], featured: false },
+        { name: 'Member', price: '$5', period: 'month', description: null, features: ['Every post', 'Monthly calls'], featured: true },
+      ]);
+      expect(toPerks([h('Monthly calls'), p('Live with the team.')])).toEqual([{ title: 'Monthly calls', text: 'Live with the team.' }]);
+      expect(toPerks([ul('Archive — Every past issue', 'Discord')])).toEqual([
+        { title: 'Archive', text: 'Every past issue' },
+        { title: 'Discord', text: null },
+      ]);
+    });
+
+    it('builds the join link for a plan: ?plan=<address name>, safe characters only', () => {
+      expect(planSlug('Supporter Plus')).toBe('supporter-plus');
+      expect(planSlug('  Café & Friends ★ ')).toBe('cafe-friends');
+      expect(planSlug('"><script>')).toBe('script');
+      expect(planSlug('★')).toBe('');
+      expect(joinHref('/join', 'Member')).toBe('/join?plan=member');
+      expect(joinHref('/register?x=1', 'Gold tier')).toBe('/register?x=1&plan=gold-tier');
+      expect(joinHref('/join', '★')).toBe('/join');
+      expect(joinHref('/join')).toBe('/join');
+    });
+
+    it('wires the membership parts: join target, perks, plans, members-only posts, the gate, the band, sign in', () => {
+      const lib = read('components', 'lib.ts');
+      for (const part of ["JOIN_PAGES = ['join', 'signup']", "MEMBERSHIP_PAGES = ['membership', 'plans', 'pricing']", 'registrationOpen', "url: '/register'", "getPost('page', 'contact'", "getPost('page', 'perks'", "visibility === 'members'", "getPluginData('mayo-faq', 'faq'", "getPluginData('mayo-faq', 'testimonials'"]) expect(lib).toContain(part);
+      const index = read('templates', 'index.astro');
+      for (const part of ['<Perks', '<Plans', '<Questions />', '<Reviews />', 'New for members', 'Free to read', '>Join</a>']) expect(index).toContain(part);
+      for (const slug of ['membership', 'plans', 'pricing']) expect(read('templates', `page-${slug}.astro`)).toContain('<MembershipPage');
+      const page = read('components', 'MembershipPage.astro');
+      for (const part of ['toPlans(post.blocks)', 'getDesignLayout', 'post.locked', '<Article post={route} />']) expect(page).toContain(part);
+      expect(read('components', 'Plans.astro')).toContain('joinHref(join.url, plan.name)');
+      expect(read('components', 'Article.astro')).toContain('post.locked ? <MembersGate />');
+      const gate = read('components', 'MembersGate.astro');
+      for (const part of ['<MembersLock />', '<Plans', 'getMembershipPage']) expect(gate).toContain(part);
+      const header = read('components', 'Header.astro');
+      for (const part of ['signInHref(Astro.url.pathname)', 'Sign in', '>Join</a>']) expect(header).toContain(part);
+      expect(read('components', 'JoinBand.astro')).toContain("'/login', '/register', '/account'");
+      expect(read('layouts', 'Base.astro')).toMatch(/<\/main>\s*<JoinBand \/>\s*<Footer \/>/);
     });
   });
 });

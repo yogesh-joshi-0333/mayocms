@@ -1,0 +1,11 @@
+---
+// The membership page (address name `membership`): read as plan cards (components/membership.ts) when at
+// least one heading has a price under it, with the excerpt as the lede and a "Join" button per plan;
+// otherwise (or with a visual-editor layout, or members-only for this visitor) it is shown like any other
+// page. The FAQ plugin's questions follow the plans when it is active. `page-plans.astro` and
+// `page-pricing.astro` use this file for the other two address names.
+import MembershipPage from '../components/MembershipPage.astro';
+import type { RoutePost } from '../components/lib';
+---
+
+<MembershipPage post={Astro.props.post as RoutePost} />

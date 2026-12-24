@@ -1,0 +1,24 @@
+---
+// Shown instead of the body of a members-only post when the visitor is not signed in: the kit's members
+// lock (sign in, or create an account when registration is open), then, when the site has a membership
+// page with plans, "Become a member" with the plan cards and their "Join" buttons.
+import MembersLock from './shared/MembersLock.astro';
+import Plans from './Plans.astro';
+import { getJoinTarget, getMembershipPage, viewerOf } from './lib';
+
+const viewer = viewerOf(Astro.request);
+const [join, membership] = await Promise.all([getJoinTarget(viewer), getMembershipPage(viewer)]);
+const plans = membership?.plans ?? [];
+---
+
+<div class="members-gate">
+  <MembersLock />
+  {plans.length > 0 && membership && (
+    <section class="gate-plans" aria-labelledby="gate-plans-title">
+      <h2 id="gate-plans-title">Become a member</h2>
+      {membership.page.excerpt && <p class="section-lede">{membership.page.excerpt}</p>}
+      <Plans plans={plans} join={join} />
+      <p class="section-link"><a href={membership.page.url}>Compare plans →</a></p>
+    </section>
+  )}
+</div>
