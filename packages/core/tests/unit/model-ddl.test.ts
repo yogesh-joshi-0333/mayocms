@@ -187,6 +187,33 @@ describe('F12 model DDL', () => {
     expect(dialectDdl('mysql').quote('m_item')).toBe('`m_item`');
   });
 
+  it('stores MySQL long text in LONGTEXT and caps unique MySQL text at the key length (scan B23)', () => {
+    // TEXT holds 65,535 bytes on MySQL; a rich-text field allows 200,000 characters.
+    const article: ModelDefinition = {
+      slug: 'article',
+      label: 'Article',
+      publicRead: false,
+      fields: [
+        { id: 'a1', name: 'body', label: 'Body', type: 'richtext' },
+        { id: 'a2', name: 'data', label: 'Data', type: 'json' },
+        { id: 'a3', name: 'code', label: 'Code', type: 'url', unique: true },
+      ],
+    };
+    const [create] = planModelChange(null, article, 'mysql').statements;
+    expect(create).toContain('`body` LONGTEXT');
+    expect(create).toContain('`data` LONGTEXT');
+    expect(create).toContain('`code` VARCHAR(255)');
+    expect(planModelChange(null, article, 'sqlite').statements[0]).toContain('"body" TEXT');
+
+    const long = 'é'.repeat(40_000); // 80,000 bytes in utf8mb4
+    expect(recordSchema(article, false, 'mysql').safeParse({ body: long }).success).toBe(true);
+    // A unique column is VARCHAR(255) on MySQL: refuse a longer value with a field error, not a database error.
+    const url = `https://example.com/${'a'.repeat(300)}`;
+    expect(recordSchema(article, false, 'mysql').safeParse({ code: url }).success).toBe(false);
+    expect(recordSchema(article, false, 'sqlite').safeParse({ code: url }).success).toBe(true);
+    expect(recordSchema(article).safeParse({ code: url }).success).toBe(true);
+  });
+
   it('builds record validation and TypeScript types from the fields', () => {
     const schema = recordSchema({
       ...product,
