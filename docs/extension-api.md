@@ -223,11 +223,25 @@ ctx.site.render('head', () => '<meta name="example-verification" content="abc123
 | `body:end` | last thing in `<body>` | same allowlist |
 | `post:after-content` | after the body of a single post or page | same allowlist |
 
-- **Handler:** `(context: { slot, path, post? }) => string | Promise<string>`. `post` is `{ id, type, slug, title }` on single posts/pages; plugins never receive the body. For a members-only post the visitor cannot read, `post:after-content` is not called.
+- **Handler:** `(context: { slot, path, url, consent, post? }) => string | Promise<string>`. `consent` is the visitor's cookie choice: `'accepted'`, `'declined'` or `null` (not chosen yet; see **Cookie consent** below). `post` is `{ id, type, slug, title }` on single posts/pages; plugins never receive the body. For a members-only post the visitor cannot read, `post:after-content` is not called.
 - **Sanitising:** each plugin's output is sanitised on its own on the server, then joined in activation order. Scripts, event handlers, `style`, `iframe`, `img`, `form` etc. are removed (CSP stays `script-src 'self'`).
 - **Failures:** the same rules as other hooks: 1 s per call (the process is killed and the failure counted), a thrown error is logged and skipped, crash backoff and auto-deactivation after 3 crashes in 60 s. The page always renders.
 - **Where it renders:** the default theme, HTML-template themes (injected before `</head>`, after `<body…>`, before `</body>`, and after the post article) and Astro themes through `getSlot()` (2.4); `<MayoHead />` renders `head` and `<MayoFooter />` renders `body:end` for you.
 - Activating or deactivating a plugin clears the page cache.
+
+**Cookie consent.** Plugins cannot run scripts or render forms, so Mayo keeps the choice itself:
+
+```js
+ctx.site.render('body:end', () => ({
+  consentBanner: { text: 'We use cookies for visitor statistics.', acceptLabel: 'Accept', declineLabel: 'Decline', policyUrl: '/privacy', settingsLabel: 'Cookie settings' },
+}));
+ctx.site.render('head', (c) => (c.consent === 'accepted' ? '<meta name="stats" content="on">' : ''));
+```
+
+- A `body:start` or `body:end` handler may answer `{ consentBanner: {...} }` (optionally with `html` next to it). Mayo builds the banner: `<section class="mayo-consent">` with a plain form (no JavaScript) that posts to `POST /api/v1/consent`. Every text is escaped and shortened; `policyUrl` goes through the normal link check. The banner shows only while the visitor has not chosen; afterwards, when `settingsLabel` is set, a small `<form class="mayo-consent-settings">` button lets them reset their choice. Themes style both classes. In other slots a banner answer renders nothing.
+- `POST /api/v1/consent` (form fields `choice` = `accepted` | `declined` | `reset`, `back` = the page path) stores the choice in the `mayo_consent` cookie (http-only, `SameSite=Lax`, `Secure` on https, about six months) and answers `303` back to `back`. Only a local path is accepted for `back` (anything else goes to `/`), and a form sent from another site (Origin or Referer not this site) is refused with `403`.
+- Every slot handler sees the choice as `context.consent`. Load anything that needs consent only when it is `'accepted'`.
+- The page cache keeps one copy per choice. A CDN in front of Mayo must also bypass or vary its cache on the `mayo_consent` cookie, or visitors may see the other copy.
 
 ### 1.8 Route actions (`routes:action`)
 

@@ -85,7 +85,26 @@ ctx.site.render('head', () => '<meta name="example-verification" content="abc123
 
 The default theme shows all four slots. HTML template themes do too. An Astro theme shows a slot only if it calls `getSlot()`; `<MayoHead />` covers `head` and `<MayoFooter />` covers `body:end`.
 
-The handler gets `{ slot, path, url, post? }`. `post:after-content` is not called for a members-only post the visitor cannot read. If a plugin fails or is too slow, the page renders without its output.
+The handler gets `{ slot, path, url, consent, post? }`. `post:after-content` is not called for a members-only post the visitor cannot read. If a plugin fails or is too slow, the page renders without its output.
+
+### Cookie consent
+
+`consent` is the visitor's cookie choice: `'accepted'`, `'declined'` or `null` before they choose. A `body:start` or `body:end` handler can ask Mayo for the banner instead of writing HTML:
+
+```js
+ctx.site.render('body:end', () => ({
+  consentBanner: {
+    text: 'We use cookies for visitor statistics.',
+    acceptLabel: 'Accept',
+    declineLabel: 'Decline',
+    policyUrl: '/privacy',
+    settingsLabel: 'Cookie settings', // optional "change my choice" button after a choice
+  },
+}));
+ctx.site.render('head', (c) => (c.consent === 'accepted' ? '<meta name="stats" content="on">' : ''));
+```
+
+Mayo builds a plain form (no JavaScript, class `mayo-consent`) that posts to `/api/v1/consent`, stores the choice in the http-only `mayo_consent` cookie for about six months and sends the visitor back to the page. The banner shows only until the visitor chooses. Load anything that needs consent only when `consent` is `'accepted'`. If a CDN caches your pages, make it bypass or vary on the `mayo_consent` cookie.
 
 ## Route actions
 
