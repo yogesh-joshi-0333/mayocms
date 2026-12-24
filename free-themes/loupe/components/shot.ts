@@ -110,11 +110,11 @@ export function withoutShotParts<T>(blocks: T[]): T[] {
   return blocks.filter((b) => !isNode(b) || !isFactParagraph(b));
 }
 
-/** Only addresses on this site or plain https images are photos; anything else (javascript:, data:) is not. */
+/** Only addresses on this site or http(s) images (S3 and CDN media) are photos; anything else (javascript:, data:) is not. */
 function safeSrc(v: unknown): string | null {
   if (typeof v !== 'string') return null;
   const s = v.trim();
-  return /^\/(?!\/)/.test(s) || /^https:\/\//i.test(s) ? s : null;
+  return /^\/(?!\/)/.test(s) || /^https?:\/\//i.test(s) ? s : null;
 }
 
 /** The photos of a post: the featured image, then every image and gallery picture in order, no repeats. */
