@@ -1,0 +1,87 @@
+---
+// Photo (post) or page. A post: the lead photo on a full-width stage (uncropped), title, excerpt as lede,
+// "Shot details" (camera, lens, settings, place, date taken from the post's "Label: value" lines, see
+// shot.ts) with the collection and date, then the story (the rest of the blocks, or the members lock),
+// the plugin slot, comments, "More from <collection>" and the prints band. Every photo of the story
+// opens in the full-screen viewer (public/loupe/lightbox.js); without JavaScript nothing changes. A
+// visual-editor layout (Theme Builder, or the post's own design) replaces the article body.
+import Base from '../layouts/Base.astro';
+import Band from './Band.astro';
+import Blocks from './shared/Blocks.astro';
+import Comments from './shared/Comments.astro';
+import MembersLock from './shared/MembersLock.astro';
+import Tile from './Tile.astro';
+import { coverOf, fromRoute, siteDate, toShot, viewerOf, withoutCover, withoutShotParts, type RoutePost } from './lib';
+import { getDesignLayout, getPosts, getSite, getSlot, getTerms } from 'mayocms/theme';
+
+interface Props {
+  post: RoutePost;
+}
+const site = await getSite();
+const post = fromRoute(Astro.props.post);
+const cover = coverOf(post);
+const isPost = post.type !== 'page';
+const viewer = viewerOf(Astro.request);
+const [after, designed, categories, tags] = await Promise.all([
+  getSlot('post:after-content', { path: Astro.url.pathname, post }),
+  getDesignLayout(Astro.props.post),
+  isPost ? getTerms('category', { postId: post.id }) : Promise.resolve([]),
+  isPost ? getTerms('post_tag', { postId: post.id }) : Promise.resolve([]),
+]);
+const shot = isPost && !post.locked ? toShot(post.blocks) : [];
+const body = withoutShotParts(withoutCover(post.blocks, cover));
+const date = siteDate(post.publishedAt, site);
+const collection = categories[0];
+const more = isPost
+  ? (await getPosts(collection ? { term: { taxonomy: 'category', slug: collection.slug }, limit: 5, viewer } : { type: post.type, limit: 5, viewer })).filter((p) => p.id !== post.id).slice(0, 4)
+  : [];
+---
+
+<Base title={post.seoTitle || post.title} description={post.seoDescription || post.excerpt || undefined} type={isPost ? 'article' : 'website'} publishedAt={post.publishedAt} authorName={post.author} image={post.featuredImageUrl}>
+  {designed ? (
+    <article class="designed">
+      <Fragment set:html={designed} />
+      {after && <div class="wrap slot-after-content" set:html={after} />}
+      {isPost && <div class="wrap"><Comments postId={post.id} /></div>}
+    </article>
+  ) : (
+    <article class="article" aria-labelledby="post-title" data-lightbox>
+      {cover && !post.locked && (
+        <div class="stage">
+          <img class="stage-photo" src={cover.src} alt={cover.alt} fetchpriority="high" />
+        </div>
+      )}
+      <header class="wrap article-head">
+        <div class="head-text">
+          {isPost && collection && <p class="kicker"><a href={`/category/${collection.slug}`}>{collection.name}</a></p>}
+          <h1 id="post-title">{post.title}</h1>
+          {post.excerpt && <p class="lede">{post.excerpt}</p>}
+        </div>
+        {isPost && (
+          <dl class="shot" aria-label="Shot details">
+            {shot.map((f) => <div><dt>{f.label}</dt><dd>{f.value}</dd></div>)}
+            {date && <div><dt>Published</dt><dd><time datetime={post.publishedAt ?? undefined}>{date}</time></dd></div>}
+            {tags.length > 0 && (
+              <div><dt>Tags</dt><dd>{tags.map((t, i) => <>{i > 0 && ', '}<a href={`/tag/${t.slug}`}>{t.name}</a></>)}</dd></div>
+            )}
+            {post.visibility === 'members' && <div><dt>Access</dt><dd><span class="badge">Members</span></dd></div>}
+          </dl>
+        )}
+      </header>
+      <div class="wrap story">
+        <div class="prose">
+          {post.locked ? <MembersLock /> : <Blocks blocks={body} />}
+        </div>
+        {after && <div class="slot-after-content" set:html={after} />}
+        {isPost && <Comments postId={post.id} />}
+      </div>
+    </article>
+  )}
+  {more.length > 0 && (
+    <aside class="wrap more" aria-labelledby="more-title">
+      <h2 id="more-title" class="section-title">{collection ? `More from ${collection.name}` : 'More photos'}</h2>
+      <div class="wall">{more.map((p) => <Tile post={p} site={site} level={3} collection={false} />)}</div>
+    </aside>
+  )}
+  {isPost && <Band />}
+</Base>

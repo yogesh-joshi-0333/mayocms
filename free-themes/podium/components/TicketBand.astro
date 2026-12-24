@@ -1,0 +1,20 @@
+---
+// "Join us" band above the footer on every page: the excerpt of the tickets page as the line and a "Get
+// tickets" button. Hidden on the tickets page itself, on the sign-in and account pages, and when the site
+// has no `tickets`, `registration` or `contact` page.
+import { getTicketPage, viewerOf } from './lib';
+
+const page = await getTicketPage(viewerOf(Astro.request));
+const here = Astro.url.pathname.replace(/\/+$/, '') || '/';
+const show = !!page && here !== page.url.split('?')[0] && !['/login', '/register', '/account'].includes(here);
+---
+
+{show && page && (
+  <section class="ticket-band" aria-labelledby="ticket-band-title">
+    <div class="wrap band-inner">
+      <h2 id="ticket-band-title">Join us</h2>
+      <p>{(page.slug !== 'contact' && page.excerpt) || 'Save your seat before the tickets are gone.'}</p>
+      <p class="band-actions"><a class="btn btn-solid btn-large" href={page.url}>Get tickets</a></p>
+    </div>
+  </section>
+)}

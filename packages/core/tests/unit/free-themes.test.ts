@@ -15,6 +15,9 @@ import { joinHref, parsePrice as parseMembershipPrice, planSlug, toPerks, toPlan
 import { amountValue, firstButton, giveHref, parseFigure, toAmounts, toImpact, toProgrammes, withoutAmounts } from '../../../../free-themes/kindred/components/cause.js';
 import { isGone, isListing, keyFacts, parseFact as parseListingFact, parseListingPrice, toAreas as toListingAreas, toListing, viewingHref, withoutListingParts } from '../../../../free-themes/hearth/components/property.js';
 import { enrolHref, isCourse, lessonCount, parseCoursePrice, parseFact, toCourse, toOutline, withoutCourseParts } from '../../../../free-themes/syllabus/components/course.js';
+import { parseShotFact, photoCount, photosOf, toShot, withoutShotParts } from '../../../../free-themes/loupe/components/shot.js';
+import { firstButton as firstTicketButton, parseEventFact, parseSession, parseTicketPrice, sessionCount, ticketHref, toEventFacts, toSchedule, toSpeakers, toSponsors, toTickets, withoutEventFacts } from '../../../../free-themes/podium/components/event.js';
+import { parseEventFact as parseWeddingFact, parseSession as parseMoment, sessionCount as momentCount, toEventFacts as toWeddingFacts, toParty, toSchedule as toTheDay, withoutEventFacts as withoutWeddingFacts } from '../../../../free-themes/garland/components/wedding.js';
 
 // The free MIT theme collection in free-themes/: every theme must install from a source ZIP and build
 // on activation (rendering is checked in tests/e2e/theme-<slug>.e2e.ts). These checks need no build:
@@ -23,7 +26,7 @@ import { enrolHref, isCourse, lessonCount, parseCoursePrice, parseFact, toCourse
 // clean security scan.
 const freeThemes = resolve(import.meta.dirname, '../../../../free-themes');
 // Themes written for the collection (MAC is an older port with its own licence file and a Tailwind build).
-const COLLECTION = ['margin', 'press', 'folio', 'signal', 'ember', 'keystone', 'quire', 'beacon', 'counter', 'syllabus', 'commons', 'kindred', 'hearth'];
+const COLLECTION = ['margin', 'press', 'folio', 'signal', 'ember', 'keystone', 'quire', 'beacon', 'counter', 'syllabus', 'commons', 'kindred', 'hearth', 'loupe', 'podium', 'garland'];
 // Files every collection theme shares: edited once in free-themes/_shared and copied into each theme by
 // scripts/free-themes-sync.mjs (an uploaded theme must stay self-contained, so the copies are committed).
 const SHARED = join(freeThemes, '_shared');
@@ -906,6 +909,275 @@ describe('free themes collection', () => {
       expect(read('templates', 'archive.astro')).toContain('LISTING_CATEGORIES.includes(term!.slug)');
       expect(read('components', 'ValuationBand.astro')).toContain("'/login', '/register', '/account'");
       expect(read('layouts', 'Base.astro')).toMatch(/<\/main>\s*<ValuationBand \/>\s*<Footer \/>/);
+    });
+  });
+
+  describe('loupe (photography)', () => {
+    const dir = join(freeThemes, 'loupe');
+    const read = (...p: string[]) => readFileSync(join(dir, ...p), 'utf8');
+    const t = (text: string) => ({ type: 'text', text });
+    const p = (...lines: string[]) => ({ type: 'paragraph', content: lines.flatMap((l, i) => (i > 0 ? [{ type: 'hardBreak' }, t(l)] : [t(l)])) });
+    const img = (src: string, alt = '') => ({ type: 'image', attrs: { src, alt } });
+    const gallery = (...urls: string[]) => ({ type: 'gallery', attrs: { images: urls.map((url, i) => ({ url, alt: `G${i}` })) } });
+
+    it('reads known shot labels and their other names, and nothing else', () => {
+      expect(parseShotFact('Camera: Fujifilm X-T5')).toEqual({ label: 'Camera', value: 'Fujifilm X-T5' });
+      expect(parseShotFact('body : Leica M6')).toEqual({ label: 'Camera', value: 'Leica M6' });
+      expect(parseShotFact('Shutter speed: 1/250')).toEqual({ label: 'Shutter', value: '1/250' });
+      expect(parseShotFact('F-stop: f/2.8')).toEqual({ label: 'Aperture', value: 'f/2.8' });
+      expect(parseShotFact('Location:   Lisbon,  Portugal ')).toEqual({ label: 'Place', value: 'Lisbon, Portugal' });
+      expect(parseShotFact('ISO: 400')).toEqual({ label: 'ISO', value: '400' });
+      expect(parseShotFact('Mood: calm')).toBeNull();
+      expect(parseShotFact('Camera:')).toBeNull();
+      expect(parseShotFact('A camera I love')).toBeNull();
+      expect(parseShotFact(`Lens: ${'x'.repeat(100)}`)!.value).toHaveLength(60);
+    });
+
+    it('reads shot details from fact paragraphs only, first one wins, in the theme order; the body loses them', () => {
+      const blocks = [
+        p('We walked down to the river at dawn.'),
+        p('ISO: 400', 'Camera: Fujifilm X-T5', 'Lens: 35mm'),
+        p('Place: Lisbon'),
+        p('Camera: Not this one'),
+        p('Camera: Leica', 'and a lovely morning'),
+        img('/uploads/a.webp'),
+      ];
+      expect(toShot(blocks)).toEqual([
+        { label: 'Camera', value: 'Fujifilm X-T5' },
+        { label: 'Lens', value: '35mm' },
+        { label: 'ISO', value: '400' },
+        { label: 'Place', value: 'Lisbon' },
+      ]);
+      expect(withoutShotParts(blocks)).toEqual([blocks[0], blocks[4], blocks[5]]);
+      expect(toShot(null)).toEqual([]);
+      expect(toShot([p('No details here.')])).toEqual([]);
+    });
+
+    it('lists the photos of a post: featured first, image and gallery blocks, no repeats, only safe addresses', () => {
+      const blocks = [img('/uploads/a.webp', 'Dawn'), p('text'), gallery('/uploads/b.webp', '/uploads/a.webp', 'javascript:alert(1)'), img('data:image/png;base64,xx'), img('//evil.example/x.png'), img('https://cdn.example/c.jpg')];
+      const photos = photosOf('/uploads/cover.webp', blocks);
+      expect(photos).toEqual([
+        { src: '/uploads/cover.webp', alt: '' },
+        { src: '/uploads/a.webp', alt: 'Dawn' },
+        { src: '/uploads/b.webp', alt: 'G0' },
+        { src: 'https://cdn.example/c.jpg', alt: '' },
+      ]);
+      expect(photoCount(photos)).toBe('4 photos');
+      expect(photoCount(photosOf(null, [img('/uploads/a.webp')]))).toBe('');
+      expect(photosOf(null, null)).toEqual([]);
+    });
+
+    it('wires the photography parts: lead photo, wall, shot details, viewer, prints band', () => {
+      expect(read('components', 'lib.ts')).toContain("BAND_PAGES = ['prints', 'booking', 'book', 'contact']");
+      const index = read('templates', 'index.astro');
+      for (const part of ['class="lead"', 'class="wall"', '<Collections />', '<Band />', '!p.locked && coverOf(p)']) expect(index).toContain(part);
+      const article = read('components', 'Article.astro');
+      for (const part of ['data-lightbox', 'class="stage-photo"', 'aria-label="Shot details"', 'withoutShotParts(withoutCover(post.blocks, cover))', "isPost && !post.locked ? toShot(post.blocks) : []", 'post.locked ? <MembersLock />', '`More from ${collection.name}`']) expect(article).toContain(part);
+      expect(read('components', 'Tile.astro')).toContain('photoCount(photosOf(post.featuredImageUrl, post.blocks))');
+      expect(read('layouts', 'Base.astro')).toContain('<script is:inline src="/loupe/lightbox.js" defer></script>');
+      // The viewer builds elements (no HTML strings, no network), is a modal dialog, keyboard driven, and gives focus back.
+      const js = read('public', 'loupe', 'lightbox.js');
+      for (const part of ["document.querySelector('[data-lightbox]')", 'showModal()', "'ArrowLeft'", "'ArrowRight'", 'opener.focus()', "setAttribute('aria-live', 'polite')"]) expect(js).toContain(part);
+      expect(js).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|fetch\(|XMLHttpRequest|eval\(/);
+    });
+  });
+
+  describe('podium (events and conference)', () => {
+    const dir = join(freeThemes, 'podium');
+    const read = (...p: string[]) => readFileSync(join(dir, ...p), 'utf8');
+    const t = (text: string) => ({ type: 'text', text });
+    const p = (...lines: string[]) => ({ type: 'paragraph', content: lines.flatMap((l, i) => (i > 0 ? [{ type: 'hardBreak' }, t(l)] : [t(l)])) });
+    const h = (text: string, level = 2) => ({ type: 'heading', attrs: { level }, content: [t(text)] });
+    const ul = (...items: string[]) => ({ type: 'bulletList', content: items.map((i) => ({ type: 'listItem', content: [p(i)] })) });
+    const img = (src: string, alt = '') => ({ type: 'image', attrs: { src, alt } });
+    const button = (url: string, label = '') => ({ type: 'button', attrs: { url, label } });
+
+    it('reads event facts on the home page and leaves them out of its text', () => {
+      expect(parseEventFact('Dates: 13–14 May 2027')).toEqual({ label: 'Date', value: '13–14 May 2027' });
+      expect(parseEventFact('Where: Riverside Hall')).toEqual({ label: 'Venue', value: 'Riverside Hall' });
+      expect(parseEventFact('Doors: 9 am')).toEqual({ label: 'Time', value: '9 am' });
+      expect(parseEventFact('Note: bring a laptop')).toBeNull();
+      const blocks = [p('Two days of talks.'), p('Date: 13 May 2027', 'City: Pune', 'Venue: Riverside Hall'), p('Date: 1 June'), p('Format: Hybrid'), p('Note: stays', 'City: Goa')];
+      expect(toEventFacts(blocks)).toEqual([
+        { label: 'Date', value: '13 May 2027' },
+        { label: 'City', value: 'Pune' },
+        { label: 'Venue', value: 'Riverside Hall' },
+        { label: 'Format', value: 'Hybrid' },
+      ]);
+      expect(withoutEventFacts(blocks)).toEqual([blocks[0], blocks[4]]);
+      expect(toEventFacts(null)).toEqual([]);
+    });
+
+    it('reads session lines: times with minutes or am/pm, ranges, details; refuses other lines', () => {
+      expect(parseSession('09:00 Doors open')).toEqual({ time: '09:00', title: 'Doors open', detail: null });
+      expect(parseSession('9:30 am — Opening keynote — Asha Rao · Main hall')).toEqual({ time: '9:30 am', title: 'Opening keynote', detail: 'Asha Rao · Main hall' });
+      expect(parseSession('11:00-11:45 Building for everyone')).toEqual({ time: '11:00–11:45', title: 'Building for everyone', detail: null });
+      expect(parseSession('10:00 - Coffee')).toEqual({ time: '10:00', title: 'Coffee', detail: null });
+      expect(parseSession('14.30: Panel')).toEqual({ time: '14.30', title: 'Panel', detail: null });
+      expect(parseSession('2pm Workshops')).toEqual({ time: '2pm', title: 'Workshops', detail: null });
+      expect(parseSession('Lunch')).toBeNull();
+      expect(parseSession('2026 was our best year')).toBeNull();
+      expect(parseSession('12 people came')).toBeNull();
+    });
+
+    it('reads the schedule: headings are days, time lines are sessions, empty days are left out', () => {
+      const days = toSchedule([
+        p('Everything is in the main hall unless noted.'),
+        h('Schedule'),
+        h('Day 1 · Thursday'),
+        p('09:00 Doors open', 'Coffee and badges'),
+        ul('09:30 Keynote — Asha Rao', '10:30 Break'),
+        h('Day 2 · Friday'),
+        p('10:00 Workshops · Room B'),
+      ]);
+      expect(days).toEqual([
+        { title: 'Day 1 · Thursday', sessions: [{ time: '09:00', title: 'Doors open', detail: null }, { time: '09:30', title: 'Keynote', detail: 'Asha Rao' }, { time: '10:30', title: 'Break', detail: null }] },
+        { title: 'Day 2 · Friday', sessions: [{ time: '10:00', title: 'Workshops', detail: 'Room B' }] },
+      ]);
+      expect(sessionCount(days)).toBe(4);
+      expect(toSchedule([p('08:00 Run')])).toEqual([{ title: null, sessions: [{ time: '08:00', title: 'Run', detail: null }] }]);
+      expect(toSchedule([p('No times here')])).toEqual([]);
+      expect(toSchedule(null)).toEqual([]);
+    });
+
+    it('reads speakers from headings (role and photo under them) or from a list', () => {
+      expect(toSpeakers([p('Meet them.'), h('Asha Rao'), p('Head of Design, Northwind', 'second line'), img('/uploads/asha.webp', 'Asha smiling'), img('/uploads/other.webp'), h('Ben Ito'), p('Engineer')])).toEqual([
+        { name: 'Asha Rao', role: 'Head of Design, Northwind', photo: { src: '/uploads/asha.webp', alt: 'Asha smiling' } },
+        { name: 'Ben Ito', role: 'Engineer', photo: null },
+      ]);
+      expect(toSpeakers([ul('Asha Rao — Designer', 'Ben Ito, Engineer', 'Cara')])).toEqual([
+        { name: 'Asha Rao', role: 'Designer', photo: null },
+        { name: 'Ben Ito', role: 'Engineer', photo: null },
+        { name: 'Cara', role: null, photo: null },
+      ]);
+      expect(toSpeakers([h('A'), h('B'), h('C')], 2).map((s) => s.name)).toEqual(['A', 'B']);
+      expect(toSpeakers(null)).toEqual([]);
+    });
+
+    it('reads tickets: price, period, popular and sold-out marks; headings without a price are not tickets', () => {
+      expect(parseTicketPrice('$149 per person')).toEqual({ price: '$149', period: 'person' });
+      expect(parseTicketPrice('free')).toEqual({ price: 'Free', period: null });
+      expect(parseTicketPrice('Bring a friend')).toBeNull();
+      const tickets = toTickets([
+        h('Tickets on sale now'),
+        p('Pick one below.'),
+        h('Early bird (sold out)'),
+        p('$99'),
+        h('Standard (popular)'),
+        p('$149 / person', 'Both days'),
+        ul('All talks', 'Lunch'),
+        h('Online'),
+        p('Free'),
+      ]);
+      expect(tickets).toEqual([
+        { name: 'Early bird', price: '$99', period: null, description: null, features: [], featured: false, soldOut: true },
+        { name: 'Standard', price: '$149', period: 'person', description: 'Both days', features: ['All talks', 'Lunch'], featured: true, soldOut: false },
+        { name: 'Online', price: 'Free', period: null, description: null, features: [], featured: false, soldOut: false },
+      ]);
+      expect(toTickets(null)).toEqual([]);
+    });
+
+    it('builds ticket links, finds the ticket shop button and reads sponsors by tier', () => {
+      expect(ticketHref('/tickets', 'Early bird')).toBe('/tickets?ticket=early-bird');
+      expect(ticketHref('/shop?e=1#buy', 'Día Uno')).toBe('/shop?e=1&ticket=dia-uno#buy');
+      expect(ticketHref('/tickets', '')).toBe('/tickets');
+      expect(firstTicketButton([button('#'), button('/shop', 'Buy'), button('/other')])).toEqual({ href: '/shop', label: 'Buy' });
+      expect(firstTicketButton([p('x')])).toBeNull();
+      expect(toSponsors([ul('Acme'), h('Gold'), ul('Northwind', 'Globex'), h('Empty'), p('text'), h('Partners'), ul('Initech')])).toEqual([
+        { tier: null, names: ['Acme'] },
+        { tier: 'Gold', names: ['Northwind', 'Globex'] },
+        { tier: 'Partners', names: ['Initech'] },
+      ]);
+      expect(toSponsors(null)).toEqual([]);
+    });
+
+    it('wires the event parts: pages by address name, safe links, page views, ticket band', () => {
+      const lib = read('components', 'lib.ts');
+      for (const part of ["SCHEDULE_PAGES = ['schedule', 'agenda', 'programme', 'program']", "TICKET_PAGES = ['tickets', 'registration']", "SPEAKER_PAGES = ['speakers']", "SPONSOR_PAGES = ['sponsors', 'partners']", "getPost('page', 'contact'", "getPluginData('mayo-faq', 'faq'", "getPluginPart('mayo-events', 'upcoming'"]) expect(lib).toContain(part);
+      const index = read('templates', 'index.astro');
+      for (const part of ['toEventFacts(open.blocks)', 'withoutEventFacts(open.blocks)', 'Schedule at a glance', '<Speakers', '<Tickets', '<Sponsors />', '<Events />', '<Questions />', 'Get tickets', 'See the schedule', 'id="news"']) expect(index).toContain(part);
+      for (const slug of ['schedule', 'agenda', 'programme', 'program']) expect(read('templates', `page-${slug}.astro`)).toContain('<SchedulePage');
+      expect(read('templates', 'page-speakers.astro')).toContain('<SpeakersPage');
+      for (const slug of ['tickets', 'registration']) expect(read('templates', `page-${slug}.astro`)).toContain('<TicketsPage');
+      for (const page of ['SchedulePage', 'SpeakersPage', 'TicketsPage']) expect(read('components', `${page}.astro`)).toMatch(/designed \|\| post\.locked \? \[\]/);
+      expect(read('components', 'Speakers.astro')).toContain('sanitizeHref(s.photo.src)');
+      const tickets = read('components', 'Tickets.astro');
+      for (const part of ['sanitizeHref(buyUrl)', 'ticketHref(safe, t.name)', '!t.soldOut']) expect(tickets).toContain(part);
+      expect(read('components', 'Header.astro')).toContain('Get tickets');
+      expect(read('components', 'TicketBand.astro')).toContain("'/login', '/register', '/account'");
+      expect(read('layouts', 'Base.astro')).toMatch(/<\/main>\s*<TicketBand \/>\s*<Footer \/>/);
+    });
+  });
+
+  describe('garland (wedding)', () => {
+    const dir = join(freeThemes, 'garland');
+    const read = (...p: string[]) => readFileSync(join(dir, ...p), 'utf8');
+    const t = (text: string) => ({ type: 'text', text });
+    const p = (...lines: string[]) => ({ type: 'paragraph', content: lines.flatMap((l, i) => (i > 0 ? [{ type: 'hardBreak' }, t(l)] : [t(l)])) });
+    const h = (text: string, level = 2) => ({ type: 'heading', attrs: { level }, content: [t(text)] });
+    const ul = (...items: string[]) => ({ type: 'bulletList', content: items.map((i) => ({ type: 'listItem', content: [p(i)] })) });
+    const img = (src: string, alt = '') => ({ type: 'image', attrs: { src, alt } });
+
+    it('reads wedding facts (date, time, venue, city, dress code) on the home page and leaves them out of its text', () => {
+      expect(parseWeddingFact('When: Saturday 12 June 2027')).toEqual({ label: 'Date', value: 'Saturday 12 June 2027' });
+      expect(parseWeddingFact('Ceremony: 4 pm')).toEqual({ label: 'Time', value: '4 pm' });
+      expect(parseWeddingFact('Dress code: Garden formal')).toEqual({ label: 'Dress code', value: 'Garden formal' });
+      expect(parseWeddingFact('Attire: Festive')).toEqual({ label: 'Dress code', value: 'Festive' });
+      expect(parseWeddingFact('Format: Hybrid')).toBeNull();
+      expect(parseWeddingFact('Note: no gifts please')).toBeNull();
+      const blocks = [p('We are getting married!'), p('Date: 12 June 2027', 'Venue: The Old Orchard', 'Dress code: Garden formal'), p('Date: 1 July'), p('City: Udaipur'), p('Note: stays', 'City: Goa')];
+      expect(toWeddingFacts(blocks)).toEqual([
+        { label: 'Date', value: '12 June 2027' },
+        { label: 'Venue', value: 'The Old Orchard' },
+        { label: 'Dress code', value: 'Garden formal' },
+        { label: 'City', value: 'Udaipur' },
+      ]);
+      expect(withoutWeddingFacts(blocks)).toEqual([blocks[0], blocks[4]]);
+      expect(toWeddingFacts(null)).toEqual([]);
+    });
+
+    it('reads the day: headings are days, lines with a time are moments with their place', () => {
+      expect(parseMoment('3:30 pm Ceremony — Rose garden')).toEqual({ time: '3:30 pm', title: 'Ceremony', detail: 'Rose garden' });
+      expect(parseMoment('17:00-19:00 Drinks · Terrace')).toEqual({ time: '17:00–19:00', title: 'Drinks', detail: 'Terrace' });
+      expect(parseMoment('Dancing until late')).toBeNull();
+      expect(parseMoment('2 guests per invitation')).toBeNull();
+      const days = toTheDay([p('All times are local.'), h('Friday · Welcome dinner'), p('7 pm Dinner — Lake view'), h('Saturday'), ul('3:30 pm Ceremony', '5 pm Photos', 'Dancing until late')]);
+      expect(days).toEqual([
+        { title: 'Friday · Welcome dinner', sessions: [{ time: '7 pm', title: 'Dinner', detail: 'Lake view' }] },
+        { title: 'Saturday', sessions: [{ time: '3:30 pm', title: 'Ceremony', detail: null }, { time: '5 pm', title: 'Photos', detail: null }] },
+      ]);
+      expect(momentCount(days)).toBe(3);
+      expect(toTheDay([p('No times here')])).toEqual([]);
+      expect(toTheDay(null)).toEqual([]);
+    });
+
+    it('reads the wedding party from headings (role and photo under them) or from a list', () => {
+      expect(toParty([p('The people beside us.'), h('Meera Shah'), p('Maid of honour, sister of the bride'), img('/uploads/meera.webp', 'Meera laughing'), h('Dev Patel'), p('Best man')])).toEqual([
+        { name: 'Meera Shah', role: 'Maid of honour, sister of the bride', photo: { src: '/uploads/meera.webp', alt: 'Meera laughing' } },
+        { name: 'Dev Patel', role: 'Best man', photo: null },
+      ]);
+      expect(toParty([ul('Meera Shah — Maid of honour', 'Dev Patel, Best man', 'Kiran')])).toEqual([
+        { name: 'Meera Shah', role: 'Maid of honour', photo: null },
+        { name: 'Dev Patel', role: 'Best man', photo: null },
+        { name: 'Kiran', role: null, photo: null },
+      ]);
+      expect(toParty([h('A'), h('B'), h('C')], 2).map((m) => m.name)).toEqual(['A', 'B']);
+      expect(toParty(null)).toEqual([]);
+    });
+
+    it('wires the wedding parts: pages by address name, safe photos, page views, RSVP button and band', () => {
+      const lib = read('components', 'lib.ts');
+      for (const part of ["DAY_PAGES = ['the-day', 'schedule', 'timeline', 'programme']", "PARTY_PAGES = ['wedding-party', 'party']", "RSVP_PAGES = ['rsvp']", "STORY_PAGES = ['our-story', 'story']", "['registry', 'gifts']", "getPost('page', 'contact'", "getPluginData('mayo-faq', 'faq'"]) expect(lib).toContain(part);
+      const index = read('templates', 'index.astro');
+      for (const part of ['toEventFacts(open.blocks)', 'withoutEventFacts(open.blocks)', '<Schedule', '<Party', 'Plan your visit', 'Read our story', '<Questions />', '>RSVP<', 'id="updates"']) expect(index).toContain(part);
+      for (const slug of ['the-day', 'schedule', 'timeline', 'programme']) expect(read('templates', `page-${slug}.astro`)).toContain('<SchedulePage');
+      for (const slug of ['wedding-party', 'party']) expect(read('templates', `page-${slug}.astro`)).toContain('<PartyPage');
+      for (const page of ['SchedulePage', 'PartyPage']) expect(read('components', `${page}.astro`)).toMatch(/designed \|\| post\.locked \? \[\]/);
+      expect(read('components', 'Party.astro')).toContain('sanitizeHref(s.photo.src)');
+      expect(read('components', 'Header.astro')).toContain('>RSVP<');
+      expect(read('components', 'RsvpBand.astro')).toContain("'/login', '/register', '/account'");
+      expect(read('layouts', 'Base.astro')).toMatch(/<\/main>\s*<RsvpBand \/>\s*<Footer \/>/);
+      for (const dropped of ['Tickets.astro', 'Sponsors.astro', 'event.ts']) expect(existsSync(join(dir, 'components', dropped))).toBe(false);
     });
   });
 });

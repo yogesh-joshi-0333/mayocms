@@ -1,0 +1,19 @@
+---
+// "Prints and sessions" band at the foot of the home page and photo pages: the page `prints` (or
+// `booking`, `book`, then `contact`) with its excerpt and a link to it. Nothing when none is published.
+import { bandPage, viewerOf } from './lib';
+
+const page = await bandPage(viewerOf(Astro.request));
+---
+
+{page && (
+  <aside class="band" aria-labelledby="band-title">
+    <div class="wrap band-inner">
+      <div>
+        <h2 id="band-title" class="band-title">{page.title}</h2>
+        {page.excerpt && <p class="band-text">{page.excerpt}</p>}
+      </div>
+      <a class="btn btn-solid" href={page.url}>{page.title}</a>
+    </div>
+  </aside>
+)}

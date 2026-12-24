@@ -1,0 +1,6 @@
+---
+import TicketsPage from '../components/TicketsPage.astro';
+import type { RoutePost } from '../components/lib';
+---
+
+<TicketsPage post={Astro.props.post as RoutePost} />

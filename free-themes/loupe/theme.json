@@ -1,0 +1,11 @@
+{
+  "slug": "loupe",
+  "name": "Loupe",
+  "version": "1.0.0",
+  "description": "Free photography theme: a full-width lead photo, your pictures as an uncropped photo wall by collection, photo pages with shot details (camera, lens, settings, place) and a keyboard-friendly full-screen viewer, a prints and sessions band, search, members posts and automatic dark mode. No external fonts, no tracking.",
+  "author": "Mayo",
+  "type": "astro",
+  "mayo": ">=0.1.0",
+  "license": "MIT",
+  "tags": ["photography", "gallery", "portfolio", "dark-mode", "accessible", "free"]
+}

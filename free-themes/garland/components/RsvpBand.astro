@@ -1,0 +1,20 @@
+---
+// "Will you join us?" band above the footer on every page: the excerpt of the RSVP page as the line and
+// an "RSVP" button. Hidden on the RSVP page itself, on the sign-in and account pages, and when the site
+// has no `rsvp` or `contact` page.
+import { getRsvpPage, viewerOf } from './lib';
+
+const page = await getRsvpPage(viewerOf(Astro.request));
+const here = Astro.url.pathname.replace(/\/+$/, '') || '/';
+const show = !!page && here !== page.url.split('?')[0] && !['/login', '/register', '/account'].includes(here);
+---
+
+{show && page && (
+  <section class="rsvp-band" aria-labelledby="rsvp-band-title">
+    <div class="wrap band-inner">
+      <h2 id="rsvp-band-title">Will you join us?</h2>
+      <p>{(page.slug !== 'contact' && page.excerpt) || 'Let us know if you can come, so we can save you a seat.'}</p>
+      <p class="band-actions"><a class="btn btn-solid btn-large" href={page.url}>RSVP</a></p>
+    </div>
+  </section>
+)}

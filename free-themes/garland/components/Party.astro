@@ -1,0 +1,27 @@
+---
+// Wedding party cards (components/wedding.ts): the photo (through sanitizeHref; initials when there is none or it
+// is not a safe address), the name and the role.
+import { sanitizeHref } from 'mayocms/theme';
+import { initials, type Member } from './lib';
+
+interface Props {
+  members: Member[];
+  level?: 2 | 3;
+}
+const { members, level = 3 } = Astro.props;
+const Heading = `h${level}`;
+const cards = members.map((s) => {
+  const src = s.photo ? sanitizeHref(s.photo.src) : '#';
+  return { ...s, src: src === '#' ? null : src };
+});
+---
+
+<ul class="party-grid" role="list">
+  {cards.map((s) => (
+    <li class="member">
+      {s.src ? <img class="member-photo" src={s.src} alt={s.photo?.alt || ''} loading="lazy" decoding="async" /> : <span class="member-photo member-mark" aria-hidden="true">{initials(s.name)}</span>}
+      <Heading class="member-name">{s.name}</Heading>
+      {s.role && <p class="member-role">{s.role}</p>}
+    </li>
+  ))}
+</ul>
