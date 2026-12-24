@@ -91,6 +91,7 @@ You cannot test a live deploy; say so in the docs and the log ("written, not tes
 - Add `PAYMENTS_PROVIDER` to `packages/core/.env.example` and the configuration docs page (the Razorpay variables stay out: Razorpay is skipped).
 - Setup wizard last step: show the address the owner used in the browser and the exact line `SITE_URL=<that address>` to put in `.env` (the wizard does not write `.env`). Test it.
 - Search on PostgreSQL and MySQL looks at title and excerpt only (`searchPostsTsvector` in `db/postgres-client.ts`, `searchPostsFulltext` in `db/mysql-client.ts`); SQLite FTS also searches the post body. Make body text searchable there too (a new migration with a plain-text column or index, filled on save, import and revision restore), with a DB-suite test. Found 2026-12-24 when the B14 test failed on those engines.
+**Status 2026-12-24:** items 1 and 2 done (PR `feat/r7-small-gaps`): `PAYMENTS_PROVIDER` is in `.env.example` (the configuration page already listed it; `tests/unit/env-example.test.ts` no longer skips it) and the wizard's last screen (`src/admin/setup/InstallComplete.tsx`) shows the address used and `SITE_URL=<origin>` (test `tests/unit/setup-site-url.test.tsx`). Body search on PostgreSQL/MySQL is still open.
 *Done when:* all merged with tests.
 
 ### R8. SEO step 3 (optional polish)
