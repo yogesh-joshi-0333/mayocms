@@ -1,0 +1,20 @@
+---
+// "Thinking of selling?" band above the footer on every page: the excerpt of the valuation page as the line
+// and a "Book a valuation" button. Hidden on the valuation page itself, on the sign-in and account pages,
+// and when the site has no `valuation`, `sell` or `contact` page.
+import { getValuationPage, viewerOf } from './lib';
+
+const page = await getValuationPage(viewerOf(Astro.request));
+const here = Astro.url.pathname.replace(/\/+$/, '') || '/';
+const show = !!page && here !== page.url.split('?')[0] && !['/login', '/register', '/account'].includes(here);
+---
+
+{show && page && (
+  <section class="valuation-band" aria-labelledby="valuation-title">
+    <div class="wrap band-inner">
+      <h2 id="valuation-title">Thinking of selling?</h2>
+      <p>{(page.slug !== 'contact' && page.excerpt) || 'Find out what your home is worth, with no obligation.'}</p>
+      <p class="band-actions"><a class="btn btn-solid btn-large" href={page.url}>Book a valuation</a></p>
+    </div>
+  </section>
+)}

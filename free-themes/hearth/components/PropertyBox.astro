@@ -1,38 +1,42 @@
 ---
-// The enrol box of a course page: the facts (level, duration, lessons, starts, format ...), the price (a
-// sale shows the old price struck through, with "Was" for screen readers) and the enrol button: the
-// course's own first button block (a payment link, a sign-up form), else "Enrol" to the `enrol` page (or
-// "Ask about it" to `contact`) with the course named in the address.
+// The box of a listing page: the price (a reduced price shows the old one struck through, with "Was" for
+// screen readers), the status, the facts (type, beds, baths, area, plot, location, built, parking,
+// available) and the viewing button: the listing's own first button block (a booking link, a form), else
+// "Book a viewing" to the `viewing` page (or "Ask about it" to `contact`) with the listing named in the
+// address. A sold or let listing says so instead of the button.
 import { sanitizeHref, type ThemePost } from 'mayocms/theme';
-import { enrolHref, getEnrolPage, viewerOf, type CourseInfo } from './lib';
+import { getViewingPage, viewerOf, viewingHref, type ListingInfo } from './lib';
 
 interface Props {
   post: ThemePost;
-  info: CourseInfo;
+  info: ListingInfo;
 }
 const { post, info } = Astro.props;
-const { course, lessons } = info;
-const page = course.enrol ? null : await getEnrolPage(viewerOf(Astro.request));
-const enrol = course.enrol
-  ? { href: sanitizeHref(course.enrol.href), label: course.enrol.label }
-  : page
-    ? { href: enrolHref(page.url, post.slug), label: page.slug === 'enrol' ? 'Enrol' : 'Ask about it' }
-    : null;
-const facts = [...course.facts];
-if (lessons) facts.splice(Math.min(2, facts.length), 0, { label: 'Lessons', value: String(lessons) });
+const { listing, gone } = info;
+const page = gone || listing.viewing ? null : await getViewingPage(viewerOf(Astro.request));
+const href = listing.viewing ? sanitizeHref(listing.viewing.href) : '';
+const viewing = gone
+  ? null
+  : href
+    ? { href, label: listing.viewing!.label }
+    : page
+      ? { href: viewingHref(page.url, post.slug), label: page.slug === 'contact' ? 'Ask about it' : 'Book a viewing' }
+      : null;
 ---
 
-<section class="course-box" aria-label="About this course">
-  {facts.length > 0 && (
-    <dl class="course-facts">
-      {facts.map((f) => <div><dt>{f.label}</dt><dd>{f.value}</dd></div>)}
-    </dl>
-  )}
-  {course.price && (
-    <p class="course-price course-price-large">
-      <span class="visually-hidden">Price: </span><strong>{course.price.price}</strong>
-      {course.price.was && <s><span class="visually-hidden">Was </span>{course.price.was}</s>}
+<section class="listing-box" aria-label="About this property">
+  {(listing.price || listing.status) && (
+    <p class="listing-price listing-price-large">
+      {listing.price && <><span class="visually-hidden">Price: </span><strong>{listing.price.price}</strong></>}
+      {listing.price?.was && <s><span class="visually-hidden">Was </span>{listing.price.was}</s>}
+      {listing.status && <span class={`status${gone ? ' status-gone' : ''}`}>{listing.status}</span>}
     </p>
   )}
-  {enrol && <p class="course-actions"><a class="btn btn-solid btn-large" href={enrol.href}>{enrol.label}<span class="visually-hidden">: {post.title}</span></a></p>}
+  {listing.facts.length > 0 && (
+    <dl class="listing-facts">
+      {listing.facts.map((f) => <div><dt>{f.label}</dt><dd>{f.value}</dd></div>)}
+    </dl>
+  )}
+  {viewing && <p class="listing-actions"><a class="btn btn-solid btn-large" href={viewing.href}>{viewing.label}<span class="visually-hidden">: {post.title}</span></a></p>}
+  {gone && <p class="listing-gone-note">This property is no longer available.</p>}
 </section>

@@ -1,0 +1,17 @@
+---
+// "Areas we cover" on the front page: the title and excerpt of the published `areas` page and its area
+// names (list items, or a line with commas) as a row of labels, with a link to the page. Nothing without
+// the page or names.
+import { getAreasPage, viewerOf } from './lib';
+
+const data = await getAreasPage(viewerOf(Astro.request));
+---
+
+{data && data.areas.length > 0 && (
+  <section class="areas" id="areas" aria-labelledby="areas-title">
+    <h2 id="areas-title" class="section-head">{data.page.title || 'Areas we cover'}</h2>
+    {data.page.excerpt && <p class="section-lede">{data.page.excerpt}</p>}
+    <ul class="areas-list" role="list">{data.areas.map((a) => <li>{a}</li>)}</ul>
+    <p class="section-link"><a href={data.page.url}>More about our areas →</a></p>
+  </section>
+)}

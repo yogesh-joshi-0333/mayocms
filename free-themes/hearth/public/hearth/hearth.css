@@ -1,11 +1,11 @@
-/* Syllabus: course site theme for a teacher or small school on Mayo. System fonts only, light and dark from the visitor's setting. */
+/* Hearth: real estate theme for an estate agent, a broker or a letting agency on Mayo. System fonts only, light and dark from the visitor's setting. */
 :root {
   --bg: #ffffff;
-  --surface: #f1f5fe;
-  --text: #0f172a;
-  --muted: #475569;
-  --line: #dbe3f3;
-  --accent: var(--accent-light, #1d4ed8);
+  --surface: #eff6f8;
+  --text: #0f1d22;
+  --muted: #45575e;
+  --line: #d5e4e9;
+  --accent: var(--accent-light, #155e75);
   --on-accent: #ffffff;
   --font-body: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-head: var(--font-body);
@@ -17,13 +17,13 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0b1120;
-    --surface: #141c2e;
-    --text: #e8edf7;
-    --muted: #a5b1c7;
-    --line: #2a3550;
-    --accent: var(--accent-dark, #93b4fd);
-    --on-accent: #0b1120;
+    --bg: #0a1418;
+    --surface: #13232a;
+    --text: #e6eff2;
+    --muted: #a3b6bd;
+    --line: #284049;
+    --accent: var(--accent-dark, #7dd3e8);
+    --on-accent: #0a1418;
   }
 }
 *, *::before, *::after { box-sizing: border-box; }
@@ -209,12 +209,12 @@ h1, h2, h3 { font-weight: 700; }
 .section-head { font-size: clamp(1.6rem, 1.25rem + 1.4vw, 2.4rem); line-height: 1.15; letter-spacing: -0.02em; margin: 4.5rem 0 0; }
 .section-head + .grid, .section-head + .quote-list, .section-head + .faq-list { margin-top: 1.75rem; }
 .section-link { margin-top: 1.75rem; }
-.grid-courses { grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 2.25rem 1.75rem; }
-.grid-courses .tile-media { aspect-ratio: 16 / 9; }
-.tile-course .tile-meta { order: 0; }
-.tile-course .tile-meta > span + span::before { content: "·"; margin-right: 1rem; margin-left: -0.5rem; color: var(--muted); }
-.course-price { margin: 0.5rem 0 0; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
-.course-price s { margin-left: 0.4rem; font-weight: 400; color: var(--muted); }
+.grid-listings { grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 2.25rem 1.75rem; }
+.grid-listings .tile-media { aspect-ratio: 16 / 9; }
+.tile-listing .tile-meta { order: 0; }
+.tile-listing .tile-meta > span + span::before { content: "·"; margin-right: 1rem; margin-left: -0.5rem; color: var(--muted); }
+.listing-price { margin: 0.5rem 0 0; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+.listing-price s { margin-left: 0.4rem; font-weight: 400; color: var(--muted); }
 .faq-list { max-width: var(--measure); border-top: 1px solid var(--line); }
 .faq { border-bottom: 1px solid var(--line); }
 .faq summary { cursor: pointer; padding: 1rem 0; font-weight: 650; font-size: 1.075rem; list-style-position: outside; margin-left: 1.1rem; }
@@ -222,25 +222,23 @@ h1, h2, h3 { font-weight: 700; }
 .faq-answer { padding: 0 0 1rem 1.1rem; color: var(--muted); }
 .faq-answer p { margin: 0 0 0.6rem; }
 .faq-answer p:last-child { margin-bottom: 0; }
-.course-top { background: var(--surface); border-bottom: 1px solid var(--line); margin-bottom: 2.5rem; }
-.course-top-inner { display: grid; gap: 2rem; padding-top: 3rem; padding-bottom: 3rem; }
-@media (min-width: 860px) { .course-top-inner { grid-template-columns: 1.2fr 1fr; gap: 3.5rem; align-items: start; } }
-.course-head h1 { font-size: clamp(1.9rem, 1.4rem + 2vw, 3rem); line-height: 1.1; letter-spacing: -0.02em; margin: 0.25rem 0 0.75rem; }
-.course-head .kicker a { color: inherit; }
-.course-media { overflow: hidden; border-radius: 0.75rem; aspect-ratio: 16 / 10; }
-.course-media .cover { width: 100%; height: 100%; object-fit: cover; border-radius: 0; }
-.course-box { margin-top: 1.5rem; padding: 1.5rem; border-radius: 0.75rem; background: var(--bg); border: 1px solid var(--line); }
-.course-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); gap: 1rem 1.5rem; margin: 0; }
-.course-facts dt { font-size: 0.75rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
-.course-facts dd { margin: 0.2rem 0 0; font-weight: 600; }
-.course-facts + .course-price-large { margin-top: 1.25rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
-.course-price-large { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.6rem; margin: 0; font-size: 1.1rem; }
-.course-price-large strong { font-size: 2rem; line-height: 1.1; letter-spacing: -0.02em; }
-.course-price-large s { margin-left: 0; }
-.course-actions { margin: 1.25rem 0 0; }
-.course-actions .btn { width: 100%; }
-.outline { margin: 0 0 3rem; padding: 1.5rem 1.5rem 1.25rem; border-radius: 0.75rem; background: var(--surface); border: 1px solid var(--line); }
-.outline h2 { font-size: 1.35rem; margin: 0 0 1rem; }
+.listing-top { background: var(--surface); border-bottom: 1px solid var(--line); margin-bottom: 2.5rem; }
+.listing-top-inner { display: grid; gap: 2rem; padding-top: 3rem; padding-bottom: 3rem; }
+@media (min-width: 860px) { .listing-top-inner { grid-template-columns: 1.2fr 1fr; gap: 3.5rem; align-items: start; } }
+.listing-head h1 { font-size: clamp(1.9rem, 1.4rem + 2vw, 3rem); line-height: 1.1; letter-spacing: -0.02em; margin: 0.25rem 0 0.75rem; }
+.listing-head .kicker a { color: inherit; }
+.listing-media { overflow: hidden; border-radius: 0.75rem; aspect-ratio: 16 / 10; }
+.listing-media .cover { width: 100%; height: 100%; object-fit: cover; border-radius: 0; }
+.listing-box { margin-top: 1.5rem; padding: 1.5rem; border-radius: 0.75rem; background: var(--bg); border: 1px solid var(--line); }
+.listing-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); gap: 1rem 1.5rem; margin: 0; }
+.listing-facts dt { font-size: 0.75rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.listing-facts dd { margin: 0.2rem 0 0; font-weight: 600; }
+.listing-facts + .listing-price-large { margin-top: 1.25rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
+.listing-price-large { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.6rem; margin: 0; font-size: 1.1rem; }
+.listing-price-large strong { font-size: 2rem; line-height: 1.1; letter-spacing: -0.02em; }
+.listing-price-large s { margin-left: 0; }
+.listing-actions { margin: 1.25rem 0 0; }
+.listing-actions .btn { width: 100%; }
 .modules { margin: 0; padding: 0; list-style: none; counter-reset: none; }
 .modules > li { padding: 0.75rem 0; border-top: 1px solid var(--line); }
 .module-title { display: flex; align-items: baseline; gap: 0.75rem; color: var(--text); font-weight: 650; text-decoration: none; }
@@ -249,4 +247,24 @@ h1, h2, h3 { font-weight: 700; }
 .lessons { margin: 0.5rem 0 0 2.5rem; padding-left: 1.1rem; color: var(--muted); font-size: 0.975rem; }
 .lessons li { margin: 0.2rem 0; }
 .prose h2[id], .prose h3[id] { scroll-margin-top: 1.5rem; }
-.course-tags { margin: 2rem 0 0; font-size: 0.925rem; color: var(--muted); }
+
+/* Real estate parts */
+.tile-media { position: relative; }
+.status { display: inline-block; padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; background: var(--accent); color: var(--on-accent); }
+.tile-media .status { position: absolute; top: 0.75rem; left: 0.75rem; }
+.status-gone { background: var(--text); color: var(--bg); }
+.tile-gone .tile-media img { filter: grayscale(0.7); }
+.listing-location { margin: 0.15rem 0 0; color: var(--muted); font-size: 0.95rem; }
+.listing-gone-note { margin: 1.25rem 0 0; font-weight: 600; }
+.areas-list { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 0; padding: 0; list-style: none; }
+.areas-list li { padding: 0.45rem 0.95rem; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); }
+.find-form { margin-top: 2rem; max-width: 34rem; }
+.find-form label { display: block; font-weight: 600; margin-bottom: 0.4rem; }
+.valuation-band { margin-top: 6rem; padding: 4.5rem 0; background: var(--surface); border-top: 1px solid var(--line); text-align: center; }
+.band-inner { display: flex; flex-direction: column; align-items: center; }
+.valuation-band h2 { font-size: clamp(1.8rem, 1.3rem + 2vw, 3rem); line-height: 1.1; letter-spacing: -0.03em; margin: 0 0 0.75rem; }
+.valuation-band p { margin: 0; color: var(--muted); max-width: 40ch; font-size: 1.1rem; }
+.valuation-band p.band-actions { margin-top: 1.75rem; }
+.valuation-band + .site-footer { margin-top: 0; }
+@media print { .valuation-band, .listing-actions { display: none; } }
+.section-lede { margin: -0.5rem 0 1.5rem; color: var(--muted); max-width: var(--measure); }

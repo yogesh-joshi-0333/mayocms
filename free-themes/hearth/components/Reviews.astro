@@ -1,7 +1,7 @@
 ---
-// What students say on the front page, from the free FAQ and Testimonials plugin (mayo-faq) when it is
-// active: up to three, as figures with the name and role (for example the course they took). Nothing without the
-// plugin or reviews.
+// What clients say on the front page, from the free FAQ and Testimonials plugin (mayo-faq) when it is
+// active: up to three, as figures with the name and role (for example "Sold in Riverside"). Nothing
+// without the plugin or quotes.
 import { getReviews } from './lib';
 
 const reviews = await getReviews(3);
@@ -9,7 +9,7 @@ const reviews = await getReviews(3);
 
 {reviews.length > 0 && (
   <section class="quotes" aria-labelledby="reviews-title">
-    <h2 id="reviews-title" class="section-head">What students say</h2>
+    <h2 id="reviews-title" class="section-head">What clients say</h2>
     <ul class="quote-list" role="list">
       {reviews.map((q) => (
         <li>
