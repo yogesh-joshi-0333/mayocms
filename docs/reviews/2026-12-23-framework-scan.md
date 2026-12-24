@@ -80,7 +80,7 @@ Paths are under `packages/core/src/`.
 | C7 | **Done (PR `fix/setup-sqlite-after-failed-db`).** After a failed Postgres or MySQL setup, choosing SQLite still uses the failed server. | `server/routes/setup.ts` | Read |
 | C8 | With two servers, plugin jobs run twice (two emails, possibly two charges). | `plugins/plugin-schedules.ts` | Read |
 | C9 | With a custom theme, every page view lists all themes; this is reported to rescan their files each time. | `theme-service.ts` | Reported |
-| C10 | A plugin that dies while restarting stays off but shows as active. | `shared/security-scanner.ts` | Read |
+| C10 | **Done (PR `fix/plugin-restart-crash`).** A plugin that dies while restarting stays off but shows as active. | `shared/security-scanner.ts` | Read |
 
 ## Part 2. What is missing
 

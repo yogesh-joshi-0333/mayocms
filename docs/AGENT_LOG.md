@@ -2494,3 +2494,10 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Fix (`server/routes/setup.ts`): `persistDatabaseEnv` now remembers the previous env values and `.env` text and returns an undo; the install `catch` calls it, so a failed server install leaves the site exactly as before.
 - Verified: new `tests/integration/setup-failed-server-db.test.ts` (PostgreSQL on port 1 fails, then SQLite installs, env and `.env` clean, dialect sqlite); fails without the fix. `setup-api`, `setup-token` pass; `branding-and-setup` G15 public-HTML case fails the same on main (no dist build). eslint clean; typecheck left to CI.
 - Open: #205 (C5) and #206 (C6) wait for CI / a main merge. Next: C8 (plugin jobs run twice with two servers).
+
+## 2026-12-24: scan C10, a plugin that dies during a restart is counted as a crash
+
+- Problem: the crash supervisor in `activatePluginInWorkerSandbox` restarts a crashed plugin with backoff and deactivates it after 3 crashes in 60 s. But when the *restarted* process died before it said "ready" (out of memory while loading, killed, spawn error), its `exit` handler only rejected the start promise, which the supervisor swallowed: no crash counted, no new restart, no deactivation. The plugin stayed off while the database and admin showed it as active.
+- Fix (`services/shared/security-scanner.ts`): crash handling moved into `handleCrash()`; a restart that fails before ready (`exit` or `error`) now goes through it (once per child), so it is restarted again or deactivated with the usual notice. The first start is unchanged (its failure still reaches the caller).
+- Verified: new `tests/unit/plugin-restart-crash.test.ts` (plugin crashes, every restart runs out of its 64 MB heap while loading, expects auto-deactivation and 3 crashes); fails without the fix (`expected null to be 'restart-crash'`). `plugin-runner-escape`, `plugin-payment-gateways` pass; `plugin-site-slots` 4 SSR cases fail the same on main (no dist build). eslint 0 errors; typecheck left to CI.
+- Open: #208 (C8) and #209 (C9) wait for CI. After C8 to C10 merge, R1 (2026-12-23 scan, groups A to C) is complete; next is R2.
