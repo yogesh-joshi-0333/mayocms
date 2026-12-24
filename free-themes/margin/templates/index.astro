@@ -1,0 +1,32 @@
+---
+// Home: site title and tagline, then the latest posts (Settings → Reading "posts per page"), newer /
+// older links. A page with the slug `home`, when published, adds its text above the list.
+import Base from '../layouts/Base.astro';
+import Blocks from '../components/Blocks.astro';
+import Pager from '../components/Pager.astro';
+import PostCard from '../components/PostCard.astro';
+import { fromRoute, viewerOf, type RoutePost } from '../components/lib';
+import { getPost, getSite } from 'mayocms/theme';
+
+const { posts = [], page = 1, hasNextPage = false } = Astro.props as { posts?: RoutePost[]; page?: number; hasNextPage?: boolean };
+const [site, home] = await Promise.all([getSite(), page === 1 ? getPost('page', 'home', viewerOf(Astro.request)) : Promise.resolve(null)]);
+const list = posts.map(fromRoute);
+---
+
+<Base description={site.tagline || undefined}>
+  <div class="wrap">
+    <header class="intro">
+      <h1>{site.title || site.brandName}{page > 1 && <span class="sub"> · page {page}</span>}</h1>
+      {site.tagline && <p class="lede">{site.tagline}</p>}
+    </header>
+    {home && !home.locked && home.blocks.length > 0 && <div class="prose home-text"><Blocks blocks={home.blocks} /></div>}
+    {list.length > 0 ? (
+      <section aria-label="Latest posts" class="entries">
+        {list.map((post) => <PostCard post={post} site={site} />)}
+      </section>
+    ) : (
+      <p class="empty">Nothing published yet. New posts will appear here.</p>
+    )}
+    <Pager page={page} hasNextPage={hasNextPage} />
+  </div>
+</Base>
