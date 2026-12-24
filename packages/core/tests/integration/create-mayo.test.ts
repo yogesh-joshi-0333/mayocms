@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -61,13 +61,16 @@ describe('create-mayo CLI', () => {
     expect(pkg.dependencies.mayocms).toBe('^0.1.0');
 
     const envA = readFileSync(join(siteA, '.env'), 'utf8');
-    const matchA = envA.match(/^MAYO_SECRET=([0-9a-f]{64})$/m);
+    const matchA = envA.match(/^MAYO_SECRET_KEY=([0-9a-f]{64})$/m);
     expect(matchA).not.toBeNull();
+    if (process.platform !== 'win32') {
+      expect(statSync(join(siteA, '.env')).mode & 0o077).toBe(0);
+    }
 
     const res2 = runInstaller(parent, ['site-b', '--yes', '--no-install', '--no-git']);
     expect(res2.status).toBe(0);
     const envB = readFileSync(join(parent, 'site-b', '.env'), 'utf8');
-    const matchB = envB.match(/^MAYO_SECRET=([0-9a-f]{64})$/m);
+    const matchB = envB.match(/^MAYO_SECRET_KEY=([0-9a-f]{64})$/m);
     expect(matchB).not.toBeNull();
     expect(matchB![1]).not.toBe(matchA![1]);
   });
