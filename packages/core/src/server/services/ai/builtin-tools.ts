@@ -6,15 +6,15 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, inArray, or } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { execAll, execGet, execRun, execTransaction } from '../../db/async-adapter.js';
-import { mediaAssets, posts, siteSettings } from '../../db/schema.js';
+import { mediaAssets, posts, siteSettings, taxonomies, terms } from '../../db/schema.js';
 import { publicRouteCache } from '../cache/route-cache.js';
 import { canMutatePost, canPublish, canSavePostStatus, PUBLISH_STATUSES } from '../content/content-rules.js';
 import { lockedPostIds } from '../content/post-access.js';
 import { archivePostRevision } from '../content/revision-service.js';
-import { deletePostFromFts, syncPostToFts } from '../content/search-service.js';
+import { deletePostFromFts, searchPublished, syncPostToFts } from '../content/search-service.js';
 import { pluginEngine } from '../plugins/plugin-engine.js';
 import { countRows, createModel, deleteModel, getModel, ModelInputSchema, type ModelDefinition } from '../schema/model-service.js';
 import { SchemaError } from '../schema/schema-service.js';
@@ -534,6 +534,122 @@ const createModelTool = defineTool({
   },
 });
 
+const listTerms = defineTool({
+  name: 'list_terms',
+  description: 'List the terms (categories, tags, ...) of a taxonomy.',
+  kind: 'read',
+  permission: null,
+  siteContent: true,
+  input: z.object({ taxonomy: z.string().default('category'), limit: z.coerce.number().default(100) }),
+  inputSchema: {
+    type: 'object',
+    properties: { taxonomy: { type: 'string', default: 'category' }, limit: { type: 'number', default: 100 } },
+  },
+  output: z.array(z.object({ id: z.string(), name: z.string(), slug: z.string() }).passthrough()),
+  async run(ctx, args) {
+    const limit = Math.min(Math.max(args.limit, 1), 500);
+    return execAll(ctx.db.select().from(terms).where(eq(terms.taxonomySlug, args.taxonomy)).orderBy(asc(terms.name)).limit(limit));
+  },
+});
+
+const searchContent = defineTool({
+  name: 'search_content',
+  description: 'Full-text search of published, public content. Never returns drafts or members-only posts.',
+  kind: 'read',
+  permission: null,
+  siteContent: true,
+  input: z.object({ query: z.coerce.string().default(''), limit: z.coerce.number().default(10) }),
+  inputSchema: {
+    type: 'object',
+    required: ['query'],
+    properties: { query: { type: 'string' }, limit: { type: 'number', default: 10 } },
+  },
+  output: z.array(z.object({ id: z.string(), title: z.string(), slug: z.string() })),
+  async run(ctx, args) {
+    const q = args.query.trim();
+    if (!q) throw new ToolError('VALIDATION_ERROR', 'query is required', 400);
+    return searchPublished(ctx.conn, q.slice(0, 200), Math.min(Math.max(args.limit, 1), 50));
+  },
+});
+
+// ---------------------------------------------------------------------------------------------
+// Write tools: terms
+
+const termSlug = (name: string) =>
+  name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || `term-${Date.now()}`;
+
+const createTermInput = z.object({
+  taxonomy: z.string().default('category'),
+  name: z.string().trim().min(1).max(200),
+  slug: z.string().trim().max(200).optional(),
+  description: z.string().max(1000).optional(),
+  parentId: z.string().optional(),
+});
+
+const createTerm = defineTool({
+  name: 'create_term',
+  risk: 'low',
+  reversible: true,
+  idempotent: false,
+  description: 'Create a category, tag or other taxonomy term (requires posts:create).',
+  kind: 'write',
+  permission: 'posts:create',
+  // A new term is invisible until content uses it, so it may be written at once.
+  lowRisk: true,
+  input: createTermInput,
+  inputSchema: {
+    type: 'object',
+    required: ['name'],
+    properties: {
+      taxonomy: { type: 'string', default: 'category' },
+      name: { type: 'string' },
+      slug: { type: 'string' },
+      description: { type: 'string' },
+      parentId: { type: 'string' },
+    },
+  },
+  output: z.object({ id: z.string(), taxonomy: z.string(), name: z.string(), slug: z.string() }),
+  async check(ctx, args) {
+    if (!userHas(ctx.user, 'posts:create')) throw new ToolError('FORBIDDEN', 'Forbidden: missing posts:create permission', 403);
+    const tax = await execGet(ctx.db.select().from(taxonomies).where(eq(taxonomies.slug, args.taxonomy)));
+    if (!tax) throw new ToolError('TAXONOMY_NOT_FOUND', `Taxonomy '${args.taxonomy}' not found.`, 404);
+    const slug = args.slug || termSlug(args.name);
+    const dup = await execGet(ctx.db.select({ id: terms.id }).from(terms).where(and(eq(terms.taxonomySlug, args.taxonomy), eq(terms.slug, slug))));
+    if (dup) throw new ToolError('TERM_EXISTS', `Term '${slug}' already exists.`, 409);
+  },
+  async snapshot(ctx, _args, output) {
+    if (!output) return { target: 'term:new', state: null };
+    const row = await execGet(ctx.db.select().from(terms).where(eq(terms.id, output.id)));
+    return { target: `term:${output.id}`, state: row ? { ...row } : null };
+  },
+  async preview(_ctx, args) {
+    return { taxonomy: args.taxonomy, name: args.name, slug: args.slug || termSlug(args.name), description: args.description ?? null };
+  },
+  async restore(ctx, _before, output) {
+    await execRun(ctx.db.delete(terms).where(eq(terms.id, output.id)));
+    publicRouteCache.invalidateAll();
+  },
+  async run(ctx, args) {
+    await createTerm.check!(ctx, args);
+    const tax = (await execGet(ctx.db.select().from(taxonomies).where(eq(taxonomies.slug, args.taxonomy))))!;
+    const slug = args.slug || termSlug(args.name);
+    const id = randomUUID();
+    await execRun(
+      ctx.db.insert(terms).values({
+        id,
+        taxonomySlug: args.taxonomy,
+        name: args.name,
+        slug,
+        description: args.description ?? null,
+        parentId: tax.hierarchical ? (args.parentId ?? null) : null,
+        createdAt: new Date().toISOString(),
+      })
+    );
+    publicRouteCache.invalidateAll();
+    return { id, taxonomy: args.taxonomy, name: args.name, slug };
+  },
+});
+
 const BUILTIN_TOOLS = [
   listPosts,
   getPost,
@@ -548,6 +664,9 @@ const BUILTIN_TOOLS = [
   accessibilityAudit,
   updateSettings,
   createModelTool,
+  listTerms,
+  searchContent,
+  createTerm,
 ] as unknown as AiTool[];
 
 for (const tool of BUILTIN_TOOLS) registerTool(tool);

@@ -33,3 +33,16 @@ describe('AI tool risk classes and MCP annotations', () => {
     expect(() => registerTool(defineTool({ ...base, name: 'bad_b', risk: 'low', reversible: true }) as never)).toThrow(/snapshot/);
   });
 });
+
+describe('term and search tools', () => {
+  it('registers list_terms, search_content and create_term with the right kinds', async () => {
+    const { getTool } = await import('../../src/server/services/ai/tool-registry.js');
+    expect(getTool('list_terms')?.kind).toBe('read');
+    expect(getTool('search_content')?.kind).toBe('read');
+    const ct = getTool('create_term')!;
+    expect(ct.kind).toBe('write');
+    expect(ct.risk).toBe('low');
+    expect(ct.reversible).toBe(true);
+    expect(ct.snapshot && ct.restore).toBeTruthy();
+  });
+});
