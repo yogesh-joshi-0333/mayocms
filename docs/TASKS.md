@@ -84,7 +84,8 @@ You cannot test a live deploy; say so in the docs and the log ("written, not tes
 ### R7. Small gaps
 - Add `PAYMENTS_PROVIDER` to `packages/core/.env.example` and the configuration docs page (the Razorpay variables stay out: Razorpay is skipped).
 - Setup wizard last step: show the address the owner used in the browser and the exact line `SITE_URL=<that address>` to put in `.env` (the wizard does not write `.env`). Test it.
-*Done when:* both merged with tests.
+- Search on PostgreSQL and MySQL looks at title and excerpt only (`searchPostsTsvector` in `db/postgres-client.ts`, `searchPostsFulltext` in `db/mysql-client.ts`); SQLite FTS also searches the post body. Make body text searchable there too (a new migration with a plain-text column or index, filled on save, import and revision restore), with a DB-suite test. Found 2026-12-24 when the B14 test failed on those engines.
+*Done when:* all merged with tests.
 
 ### R8. SEO step 3 (optional polish)
 Default SEO step 1 and 2 are done (structured data, robots.txt, noindex, image sitemap, `og:locale`, the "allow search engines" setting). Remaining: a `BreadcrumbList` in the JSON-LD of posts and pages in a category, `rel="prev"` / `rel="next"` links on paged archives and the paged home page, and an `x-default` hreflang. Put the helpers in `packages/core/src/shared/seo.ts` with unit tests like the existing ones.

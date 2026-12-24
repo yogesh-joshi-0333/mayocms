@@ -2452,3 +2452,9 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Fix (`services/system/updater/updater.ts`): `recoverInterruptedUpdate` runs when the state is `installing`/`rolling-back` and it can take the lock (no live holder). It removes swap leftovers, puts the snapshot files back and ends the state: an interrupted install becomes `rolled-back`; an interrupted files-only rollback is finished (`rolled-back`); a rollback that was also restoring the database becomes `failed` with a message to ask for the rollback again; a missing snapshot becomes `failed` with a reinstall hint. `assertIdle` and the supervisor (before every server start) call it. A run whose process is still alive is left alone.
 - Verified: 4 new cases in `tests/unit/updater/updater.test.ts` (all fail without the fix); all updater unit suites 69/69; eslint clean; typecheck left to CI.
 - Open: C1 is in PR #200 (waits for #201, the DB-suite fix on `main`); next C3.
+## 2026-12-24: DB suites red on main (B23 + B14 tests)
+
+- After #199 merged, the postgres and mariadb jobs failed on `main`: `model-builder.test.ts` still expected the new MySQL column as `TEXT` (B23 made it `LONGTEXT`), and `revision-restore-cache.test.ts` searched for body words, which PostgreSQL and MySQL search does not cover (title and excerpt only).
+- Fix (branch `fix/ci-db-suites`): the model-builder case expects `LONGTEXT`; the B14 case checks title words on every engine and body words on SQLite only.
+- Verified: B14 file passes on SQLite locally (2/2); the PostgreSQL and MySQL runs are proven by CI on the PR.
+- Open: body search on PostgreSQL and MySQL added to `docs/TASKS.md` R7.
