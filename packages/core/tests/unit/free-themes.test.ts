@@ -4,7 +4,8 @@ import { spawnSync } from 'node:child_process';
 import { dirname, extname, join, relative, resolve } from 'node:path';
 import { ThemeManifestSchema } from '../../src/server/services/themes/theme-service.js';
 import { scanPackageSecurity } from '../../src/server/services/shared/security-scanner.js';
-import { toQuotes } from '../../../../free-themes/signal/components/quotes.js';
+import { toQuotes } from '../../../../free-themes/_shared/components/quotes.js';
+import { firstDishes, parseDish, toMenu } from '../../../../free-themes/ember/components/menu.js';
 
 // The free MIT theme collection in free-themes/: every theme must install from a source ZIP and build
 // on activation (rendering is checked in tests/e2e/theme-<slug>.e2e.ts). These checks need no build:
@@ -13,7 +14,7 @@ import { toQuotes } from '../../../../free-themes/signal/components/quotes.js';
 // clean security scan.
 const freeThemes = resolve(import.meta.dirname, '../../../../free-themes');
 // Themes written for the collection (MAC is an older port with its own licence file and a Tailwind build).
-const COLLECTION = ['margin', 'press', 'folio', 'signal'];
+const COLLECTION = ['margin', 'press', 'folio', 'signal', 'ember'];
 // Files every collection theme shares: edited once in free-themes/_shared and copied into each theme by
 // scripts/free-themes-sync.mjs (an uploaded theme must stay self-contained, so the copies are committed).
 const SHARED = join(freeThemes, '_shared');
@@ -171,6 +172,71 @@ describe('free themes collection', () => {
       const index = read('templates', 'index.astro');
       for (const part of ['<Services />', '<Testimonials />', 'Start a project', 'See our work']) expect(index).toContain(part);
       expect(read('layouts', 'Base.astro')).toMatch(/<\/main>\s*<CtaBand \/>\s*<Footer \/>/);
+    });
+  });
+  describe('ember (restaurant)', () => {
+    const dir = join(freeThemes, 'ember');
+    const read = (...p: string[]) => readFileSync(join(dir, ...p), 'utf8');
+    const p = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+    const h = (text: string) => ({ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text }] });
+
+    it('reads a priced line as a dish with every common separator and currency', () => {
+      expect(parseDish('Lentil soup — 6.50')).toEqual({ name: 'Lentil soup', price: '6.50' });
+      expect(parseDish('Flatbread ...... 4')).toEqual({ name: 'Flatbread', price: '4' });
+      expect(parseDish('Masala dosa – ₹350')).toEqual({ name: 'Masala dosa', price: '₹350' });
+      expect(parseDish('Pad thai - $12')).toEqual({ name: 'Pad thai', price: '$12' });
+      expect(parseDish('Tarte tatin | 9 €')).toEqual({ name: 'Tarte tatin', price: '9 €' });
+      expect(parseDish('Goulash\t1,200 Ft')).toEqual({ name: 'Goulash', price: '1,200 Ft' });
+      for (const line of ['Red lentils, cumin, lemon.', 'Half-baked pie 6', 'Price on request', '— 5', '']) expect(parseDish(line)).toBeNull();
+    });
+
+    it('turns the menu page into sections with notes, dishes and descriptions', () => {
+      const menu = toMenu([
+        p('Our kitchen cooks with what the market brings.'),
+        h('Starters'),
+        p('Served until 3 pm.'),
+        p('Lentil soup — 6.50'),
+        p('Red lentils, cumin, lemon.'),
+        { type: 'paragraph', content: [{ type: 'text', text: 'Flatbread ... 4' }, { type: 'hardBreak' }, { type: 'text', text: 'From the wood oven.' }] },
+        { type: 'image', attrs: { src: '/uploads/a.webp' } },
+        h('Drinks'),
+        { type: 'bulletList', content: [
+          { type: 'listItem', content: [p('Mint tea — 3')] },
+          { type: 'listItem', content: [p('Lassi — 4')] },
+        ] },
+        h('Empty'),
+        'junk',
+        null,
+      ]);
+      expect(menu).toEqual([
+        { title: null, note: 'Our kitchen cooks with what the market brings.', dishes: [] },
+        { title: 'Starters', note: 'Served until 3 pm.', dishes: [
+          { name: 'Lentil soup', price: '6.50', description: 'Red lentils, cumin, lemon.' },
+          { name: 'Flatbread', price: '4', description: 'From the wood oven.' },
+        ] },
+        { title: 'Drinks', note: null, dishes: [
+          { name: 'Mint tea', price: '3', description: null },
+          { name: 'Lassi', price: '4', description: null },
+        ] },
+        { title: 'Empty', note: null, dishes: [] },
+      ]);
+      expect(firstDishes(menu, 3).map((d) => d.name)).toEqual(['Lentil soup', 'Flatbread', 'Mint tea']);
+    });
+
+    it('leaves a page without prices alone (shown as written)', () => {
+      expect(toMenu([h('About'), p('We are a family kitchen.')])).toEqual([]);
+      expect(toMenu(null)).toEqual([]);
+      expect(toMenu({ type: 'doc' })).toEqual([]);
+    });
+
+    it('wires the restaurant parts: menu and visit pages, reservations, events, guest quotes', () => {
+      const lib = read('components', 'lib.ts');
+      for (const part of ["getPost('page', 'menu'", "getPost('page', 'reservations'", "getPluginPart('mayo-events', 'upcoming'", "getPluginData('mayo-faq', 'testimonials'"]) expect(lib).toContain(part);
+      expect(read('components', 'Visit.astro')).toContain("getPost('page', 'visit'");
+      expect(read('templates', 'page-menu.astro')).toContain('toMenu');
+      const index = read('templates', 'index.astro');
+      for (const part of ['<Highlights', '<Visit />', '<Events />', '<Guests />', 'Book a table', 'See the menu']) expect(index).toContain(part);
+      expect(read('layouts', 'Base.astro')).toMatch(/<\/main>\s*<BookBand \/>\s*<Footer \/>/);
     });
   });
 });

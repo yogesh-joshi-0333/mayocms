@@ -1,6 +1,6 @@
 # Free themes shared kit (`free-themes/_shared`)
 
-The parts every theme of the free collection (Margin, Press, Folio, Signal) has in common, written once:
+The parts every theme of the free collection (Margin, Press, Folio, Signal, Ember) has in common, written once:
 
 | File here | Copied to (in each theme) | What it is |
 |---|---|---|
@@ -10,7 +10,9 @@ The parts every theme of the free collection (Margin, Press, Folio, Signal) has 
 | `components/Pager.astro` | `components/shared/Pager.astro` | Newer / older links; `noun` prop ("posts", "stories", "work"). |
 | `components/Footer.astro` | `components/shared/Footer.astro` | Footer menu, footer text, newsletter sign-up, copyright. |
 | `components/kit.ts` | `components/shared/kit.ts` | Helpers: route post, dates, reading time, cover, page links, `accentTokensFor`, `topTerms`. |
-| `pages/[...slug].astro` | `pages/[...slug].astro` | The theme router (template hierarchy, members, previews, hreflang). |
+| `components/quotes.ts` | `components/shared/quotes.ts` | `toQuotes`: client or guest quotes from the free FAQ and Testimonials plugin (`mayo-faq`). |
+| `pages/[...slug].astro` | `components/quotes.ts` | `components/shared/quotes.ts` | `toQuotes`: client or guest quotes from the free FAQ and Testimonials plugin (`mayo-faq`). |
+| `pages/[...slug].astro` | The theme router (template hierarchy, members, previews, hreflang). |
 | `public/forms.js` | `public/<slug>/<slug>.js` | The only script: forms, footer sign-up and comments to Mayo's API. |
 
 An uploaded theme must be self-contained (it installs from its own folder or ZIP and may import only

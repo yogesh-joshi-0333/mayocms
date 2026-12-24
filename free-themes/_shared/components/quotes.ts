@@ -1,5 +1,5 @@
-// Client quotes for the front page, read from the free FAQ and Testimonials plugin (mayo-faq). No imports,
-// so tests/unit/free-themes.test.ts can check it without a build.
+// Client quotes from the free FAQ and Testimonials plugin (mayo-faq), for the themes that show them (shared kit:
+// free-themes/_shared/components/quotes.ts). No imports, so tests/unit/free-themes.test.ts can check it without a build.
 
 export interface Quote {
   quote: string;

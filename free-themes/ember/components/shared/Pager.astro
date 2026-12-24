@@ -1,0 +1,19 @@
+---
+// Newer / older links for listings (?page=N). Rendered only when there is another page.
+// `noun` names what is listed: "posts" (default), "stories", "work", ...
+import { pageHref } from './kit';
+
+interface Props {
+  page: number;
+  hasNextPage: boolean;
+  noun?: string;
+}
+const { page, hasNextPage, noun = 'posts' } = Astro.props;
+---
+
+{(page > 1 || hasNextPage) && (
+  <nav class="pager" aria-label="Pages">
+    {page > 1 ? <a href={pageHref(Astro.url, page - 1)} rel="prev">← Newer {noun}</a> : <span></span>}
+    {hasNextPage && <a href={pageHref(Astro.url, page + 1)} rel="next">Older {noun} →</a>}
+  </nav>
+)}
