@@ -537,9 +537,13 @@ const SEARCHABLE = new Set(['text', 'richtext', 'slug', 'email', 'url', 'select'
 /** Query-string keys of the list endpoint that are not filters. */
 export const RESERVED_QUERY = new Set(['page', 'limit', 'search', 'sort', 'include']);
 
-function fieldSchema(f: ModelField): z.ZodType {
+/** Unique text columns are VARCHAR(255) on MySQL (it cannot index TEXT): see `dialectDdl`. */
+const MYSQL_KEY_LENGTH = 255;
+
+function fieldSchema(f: ModelField, dialect?: DatabaseConnection['dialect']): z.ZodType {
   const len = (s: z.ZodString) => {
-    let out = s;
+    // A longer value would be a database error on MySQL; make it a field error instead.
+    let out = f.unique && dialect === 'mysql' ? s.max(MYSQL_KEY_LENGTH) : s;
     if (f.min !== undefined) out = out.min(f.min);
     if (f.max !== undefined) out = out.max(f.max);
     if (f.pattern !== undefined) {
@@ -595,13 +599,13 @@ function fieldSchema(f: ModelField): z.ZodType {
 
 export const STATUSES = ['draft', 'published'] as const;
 
-/** Zod schema for a record body. Empty strings count as "no value". `partial` for updates. */
-export function recordSchema(model: ModelDefinition, partial = false) {
+/** Zod schema for a record body. Empty strings count as "no value". `partial` for updates; `dialect` adds engine limits. */
+export function recordSchema(model: ModelDefinition, partial = false, dialect?: DatabaseConnection['dialect']) {
   const shape: Record<string, z.ZodType> = {};
   if (model.publishable) shape.status = z.enum(STATUSES).optional();
   for (const f of model.fields) {
     if (f.type === 'computed') continue;
-    const base = fieldSchema(f);
+    const base = fieldSchema(f, dialect);
     const value = f.required ? base : base.nullable();
     const withEmpty = z.preprocess((v) => (v === '' ? null : v), f.required && !partial ? value : value.optional());
     shape[f.name] = withEmpty;
@@ -855,7 +859,7 @@ async function validateRecord(conn: DatabaseConnection, model: ModelDefinition, 
       computed.map((f) => ({ path: f.name, message: `"${f.name}" is a computed field and cannot be set.` }))
     );
   }
-  const parsed = recordSchema(model, partial).safeParse(input ?? {});
+  const parsed = recordSchema(model, partial, conn.dialect).safeParse(input ?? {});
   if (!parsed.success) {
     throw new SchemaError(
       'VALIDATION_ERROR',
