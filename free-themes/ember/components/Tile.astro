@@ -1,0 +1,37 @@
+---
+// One news card: the picture (featured image or first image; a lettered panel when the post has
+// none), its category (first one), the title (the link) and the excerpt. `size="row"` is a compact list
+// row with the date, for search results.
+import { getTerms, type ThemePost, type ThemeSite } from 'mayocms/theme';
+import { coverOf, initials, siteDate } from './lib';
+
+interface Props {
+  post: ThemePost;
+  site: ThemeSite;
+  level?: 2 | 3;
+  size?: 'tile' | 'row';
+  type?: boolean;
+}
+const { post, site, level = 2, size = 'tile', type = true } = Astro.props;
+const Heading = `h${level}`;
+const cover = size === 'row' || post.locked ? null : coverOf(post);
+const category = type ? (await getTerms('category', { postId: post.id }))[0] : undefined;
+const date = size === 'row' ? siteDate(post.publishedAt, site) : '';
+---
+
+<article class={`tile tile-${size}`}>
+  {size === 'tile' && (
+    <a class="tile-media" href={post.url} tabindex="-1" aria-hidden="true">
+      {cover ? <img src={cover.src} alt="" loading="lazy" decoding="async" /> : <span class="tile-mark">{initials(post.title)}</span>}
+    </a>
+  )}
+  <div class="tile-body">
+    <Heading class="tile-title"><a href={post.url}>{post.title}</a></Heading>
+    <p class="tile-meta">
+      {category && <span>{category.name}</span>}
+      {date && <time datetime={post.publishedAt ?? undefined}>{date}</time>}
+      {post.visibility === 'members' && <span class="badge">Members</span>}
+    </p>
+    {post.excerpt && <p class="tile-excerpt">{post.excerpt}</p>}
+  </div>
+</article>

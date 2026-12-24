@@ -1,0 +1,40 @@
+---
+// Category, tag and post-type archives: heading, description, the news cards, newer / older links.
+import Base from '../layouts/Base.astro';
+import Pager from '../components/shared/Pager.astro';
+import Tile from '../components/Tile.astro';
+import { fromRoute, type RoutePost } from '../components/lib';
+import { getSite, getTerms } from 'mayocms/theme';
+
+const { posts = [], archive, term, page = 1, hasNextPage = false } = Astro.props as {
+  posts?: RoutePost[];
+  archive?: { slug: string; pluralName: string; description: string | null };
+  term?: { taxonomy: string; slug: string; name: string };
+  page?: number;
+  hasNextPage?: boolean;
+};
+const site = await getSite();
+const isCategory = term?.taxonomy === 'category';
+const kicker = term ? (isCategory ? 'Category' : 'Tag') : 'Archive';
+const title = term ? term.name : (archive?.pluralName ?? 'News');
+const description = isCategory ? ((await getTerms('category')).find((t) => t.slug === term!.slug)?.description ?? null) : term ? null : (archive?.description ?? null);
+const list = posts.map(fromRoute);
+---
+
+<Base title={title} description={description ?? undefined}>
+  <div class="wrap">
+    <header class="intro">
+      <p class="kicker">{kicker}</p>
+      <h1>{title}{page > 1 && <span class="sub"> · page {page}</span>}</h1>
+      {description && <p class="lede">{description}</p>}
+    </header>
+    {list.length > 0 ? (
+      <section aria-label={title}>
+        <div class="grid">{list.map((post) => <Tile post={post} site={site} type={!isCategory} />)}</div>
+      </section>
+    ) : (
+      <p class="empty">Nothing here yet.</p>
+    )}
+    <Pager page={page} hasNextPage={hasNextPage} noun="posts" />
+  </div>
+</Base>

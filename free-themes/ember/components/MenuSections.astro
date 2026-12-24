@@ -1,0 +1,33 @@
+---
+// A parsed menu (components/menu.ts): each section as a heading, its note and a list of dishes, the name
+// and the price on one line (joined by a dotted leader) and the description under it. `level` is the
+// heading level of the section titles.
+import type { MenuSection } from './lib';
+
+interface Props {
+  sections: MenuSection[];
+  level?: 2 | 3;
+}
+const { sections, level = 2 } = Astro.props;
+const Heading = `h${level}`;
+const Dish = `h${level + 1}`;
+---
+
+<div class="menu">
+  {sections.map((s) => (
+    <section class="menu-section" aria-label={s.title ?? undefined}>
+      {s.title && <Heading class="menu-title">{s.title}</Heading>}
+      {s.note && <p class="menu-note">{s.note}</p>}
+      {s.dishes.length > 0 && (
+        <ul class="dish-list" role="list">
+          {s.dishes.map((d) => (
+            <li class="dish">
+              <div class="dish-line"><Dish class="dish-name">{d.name}</Dish><span class="dish-dots" aria-hidden="true"></span><span class="dish-price">{d.price}</span></div>
+              {d.description && <p class="dish-desc">{d.description}</p>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  ))}
+</div>

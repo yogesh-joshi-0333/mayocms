@@ -1,0 +1,66 @@
+---
+// Front page. Page 1: the introduction (the tagline as the headline under the site title, "Book a table"
+// to the `reservations` page and "See the menu" to the `menu` page), the text of a published `home` page,
+// "From the menu" (the first dishes of the menu page), "Visit us" (the `visit` page), "Coming up" (Events
+// Calendar plugin), "What guests say" (FAQ and Testimonials plugin) and the newest news posts. Page 2 and
+// on: the news only. Settings → Reading "posts per page" sets how many a page shows.
+import Base from '../layouts/Base.astro';
+import Blocks from '../components/shared/Blocks.astro';
+import Events from '../components/Events.astro';
+import Guests from '../components/Guests.astro';
+import Highlights from '../components/Highlights.astro';
+import Pager from '../components/shared/Pager.astro';
+import Tile from '../components/Tile.astro';
+import Visit from '../components/Visit.astro';
+import { fromRoute, getMenuPage, reservationsHref, viewerOf, type RoutePost } from '../components/lib';
+import { getPost, getSite } from 'mayocms/theme';
+
+const { posts = [], page = 1, hasNextPage = false } = Astro.props as { posts?: RoutePost[]; page?: number; hasNextPage?: boolean };
+const first = page === 1;
+const viewer = viewerOf(Astro.request);
+const [site, home, menu, book] = await Promise.all([
+  getSite(),
+  first ? getPost('page', 'home', viewer) : Promise.resolve(null),
+  first ? getMenuPage(viewer) : Promise.resolve(null),
+  first ? reservationsHref(viewer) : Promise.resolve(null),
+]);
+const list = posts.map(fromRoute);
+const name = site.title || site.brandName;
+---
+
+<Base description={site.tagline || undefined}>
+  {first ? (
+    <header class="hero">
+      <div class="wrap">
+        {site.tagline && <p class="kicker hero-kicker">{name}</p>}
+        <h1>{site.tagline || name}</h1>
+        {(book || menu) && (
+          <p class="hero-actions">
+            {book && <a class="btn btn-solid btn-large" href={book}>Book a table</a>}
+            {menu && <a class={`btn btn-large ${book ? 'btn-outline' : 'btn-solid'}`} href={menu.url}>See the menu</a>}
+          </p>
+        )}
+      </div>
+    </header>
+  ) : (
+    <div class="wrap">
+      <header class="intro">
+        <h1>News<span class="sub"> · page {page}</span></h1>
+      </header>
+    </div>
+  )}
+  <div class="wrap">
+    {first && home && !home.locked && home.blocks.length > 0 && <div class="prose about"><Blocks blocks={home.blocks} /></div>}
+    {first && <Highlights menu={menu} />}
+    {first && <Visit />}
+    {first && <Events />}
+    {first && <Guests />}
+    {(list.length > 0 || !first) && (
+      <section class="news" aria-labelledby="news-title">
+        <h2 id="news-title" class={first ? 'section-title' : 'visually-hidden'}>News</h2>
+        {list.length > 0 ? <div class="grid">{list.map((post) => <Tile post={post} site={site} level={3} />)}</div> : <p class="empty">No news on this page.</p>}
+      </section>
+    )}
+    <Pager page={page} hasNextPage={hasNextPage} noun="posts" />
+  </div>
+</Base>
