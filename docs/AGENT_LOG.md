@@ -2812,3 +2812,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - **Verified:** `tests/unit/reference-docs.test.ts` extended (permission table, hooks in the contract file, types accept every permission/action/filter; hook scan now also catches `announce(...)`, ternary `hooks.emit` and multi-line `filters\n.apply<T>(`): 4 of 7 failed before the fix, 7/7 pass after. `tsc --strict` on `plugin-api.ts`, eslint on changed files clean. Full suite left to CI.
 - **Open:** docs vs code slice 2 (REST routes and settings in `docs/site`, `ctx` members table vs `plugin-runner.cjs`); empty/error states; admin axe scan.
 
+
+## 2026-12-24 — W13 slice 2a: audio player in the admin media library
+- Media library tile shows "Audio" (not "PDF") for MP3/M4A; details panel has an `<audio controls preload="none">` player with a download fallback (`AudioPreview`, `isAudioMime`, `assetKindLabel` exported from `MediaLibraryModal.tsx`).
+- Checked: `tests/unit/admin-media-audio.test.tsx` (3) and the existing alt-label a11y test pass; eslint on changed files.
+- Open: 2b optional clamscan/clamdscan hook, then 3 Podcast theme. Added to PR #251.

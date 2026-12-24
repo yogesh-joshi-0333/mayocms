@@ -328,7 +328,7 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
                         />
                       ) : (
                         <div className="w-full h-full flex flex-col items-center justify-center p-2 text-xs text-slate-400">
-                          <span>PDF</span>
+                          <span>{assetKindLabel(asset.mimeType)}</span>
                           <span className="truncate w-full text-center mt-1">{asset.originalName}</span>
                         </div>
                       )}
@@ -443,6 +443,8 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
                 </div>
               )}
 
+              {isAudioMime(selected.mimeType) && <AudioPreview url={selected.url} name={selected.originalName} />}
+
               <div className="text-xs text-slate-400 space-y-1">
                 <p>Type: {selected.mimeType}</p>
                 {selected.width && selected.height && (
@@ -553,5 +555,23 @@ export function MediaLibraryModal({ open, settings, onClose, onSelect }: MediaLi
         />
       </div>
     </div>
+  );
+}
+
+export function isAudioMime(mimeType: string): boolean {
+  return mimeType === 'audio/mpeg' || mimeType === 'audio/mp4';
+}
+
+/** Short label for the tile of a file that has no image preview. */
+export function assetKindLabel(mimeType: string): string {
+  return isAudioMime(mimeType) ? 'Audio' : 'PDF';
+}
+
+/** Plays an uploaded MP3 or M4A file in the details panel (served from this site, CSP media-src 'self'). */
+export function AudioPreview({ url, name }: { url: string; name: string }) {
+  return (
+    <audio controls preload="none" src={url} aria-label={`Play ${name}`} className="w-full">
+      <a href={url}>Download {name}</a>
+    </audio>
   );
 }
