@@ -34,7 +34,7 @@ Source: `free-themes/counter` in the Mayo repo.
    - anything else (sizes, care, a gallery) is shown under "Details". The price line and the button are
      not repeated there.
    Tag a product `sold-out` to show "Sold out" on its card and its page; its buy button is then disabled.
-4. Optional pages: `about` ("Our story" button and menu link), `home` (its excerpt under the headline
+4. Optional pages: `about` (the "Our story" button), `home` (its excerpt under the headline
    and its text on the front page), and `promises`: a list, one promise per item, with a dash or colon
    before its line ("Free delivery — On orders over $50", "Returns: 30 days"). Up to four are shown as a
    row under the headline.
@@ -73,9 +73,9 @@ the place where they pay. A shop plugin with a cart can come later; the products
 - **Settings → General:** site title, tagline, logo (shown instead of the title in the header), primary
   colour (buttons, links, sale labels; adjusted for 4.5:1 contrast in light and dark mode; Mayo's default
   blue keeps Counter's own rose), font (Settings → Appearance; the default is the device's system font).
-- **Menus:** the `header` menu (items with children open as a small submenu). Without one, the header
-  shows "Shop" (when the shop category exists), "Our story" (when the `about` page exists), "Journal"
-  (when there are posts) and "Search". The `footer` menu goes in the footer.
+- **Menus:** the `header` menu (items with children open as a small submenu), for example "Shop"
+  (`/category/shop`), "Our story" (`/about`) and "Journal" (`/#journal`); a search link is always there.
+  The `footer` menu goes in the footer.
 - **Footer text:** Settings → footer text replaces the copyright line.
 - **Forms:** a form with the address name `newsletter` and an email field shows a sign-up box in the
   footer.
