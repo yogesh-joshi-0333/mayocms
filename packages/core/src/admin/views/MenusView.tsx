@@ -62,7 +62,11 @@ export function MenusView({ settings }: MenusViewProps) {
       if (res.ok && json.success && json.data) {
         setMenus(json.data.items.map((m) => ({ ...m, items: treeOrder(m.items) })));
         setSelectedId((cur) => cur || json.data!.items[0]?.id || '');
+      } else {
+        setNotice({ ok: false, text: 'Could not load the menus.' });
       }
+    } catch {
+      setNotice({ ok: false, text: 'Could not load the menus. Check your connection and try again.' });
     } finally {
       setLoading(false);
     }
@@ -123,6 +127,8 @@ export function MenusView({ settings }: MenusViewProps) {
     if (res.ok && json?.data) {
       setSelectedId(json.data.id);
       await loadMenus();
+    } else {
+      setNotice({ ok: false, text: 'Could not create the menu.' });
     }
   };
 
