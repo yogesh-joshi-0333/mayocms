@@ -15,6 +15,7 @@ import { joinHref, parsePrice as parseMembershipPrice, planSlug, toPerks, toPlan
 import { amountValue, firstButton, giveHref, parseFigure, toAmounts, toImpact, toProgrammes, withoutAmounts } from '../../../../free-themes/kindred/components/cause.js';
 import { isGone, isListing, keyFacts, parseFact as parseListingFact, parseListingPrice, toAreas as toListingAreas, toListing, viewingHref, withoutListingParts } from '../../../../free-themes/hearth/components/property.js';
 import { enrolHref, isCourse, lessonCount, parseCoursePrice, parseFact, toCourse, toOutline, withoutCourseParts } from '../../../../free-themes/syllabus/components/course.js';
+import { parseShotFact, photoCount, photosOf, toShot, withoutShotParts } from '../../../../free-themes/loupe/components/shot.js';
 
 // The free MIT theme collection in free-themes/: every theme must install from a source ZIP and build
 // on activation (rendering is checked in tests/e2e/theme-<slug>.e2e.ts). These checks need no build:
@@ -906,6 +907,76 @@ describe('free themes collection', () => {
       expect(read('templates', 'archive.astro')).toContain('LISTING_CATEGORIES.includes(term!.slug)');
       expect(read('components', 'ValuationBand.astro')).toContain("'/login', '/register', '/account'");
       expect(read('layouts', 'Base.astro')).toMatch(/<\/main>\s*<ValuationBand \/>\s*<Footer \/>/);
+    });
+  });
+
+  describe('loupe (photography)', () => {
+    const dir = join(freeThemes, 'loupe');
+    const read = (...p: string[]) => readFileSync(join(dir, ...p), 'utf8');
+    const t = (text: string) => ({ type: 'text', text });
+    const p = (...lines: string[]) => ({ type: 'paragraph', content: lines.flatMap((l, i) => (i > 0 ? [{ type: 'hardBreak' }, t(l)] : [t(l)])) });
+    const img = (src: string, alt = '') => ({ type: 'image', attrs: { src, alt } });
+    const gallery = (...urls: string[]) => ({ type: 'gallery', attrs: { images: urls.map((url, i) => ({ url, alt: `G${i}` })) } });
+
+    it('reads known shot labels and their other names, and nothing else', () => {
+      expect(parseShotFact('Camera: Fujifilm X-T5')).toEqual({ label: 'Camera', value: 'Fujifilm X-T5' });
+      expect(parseShotFact('body : Leica M6')).toEqual({ label: 'Camera', value: 'Leica M6' });
+      expect(parseShotFact('Shutter speed: 1/250')).toEqual({ label: 'Shutter', value: '1/250' });
+      expect(parseShotFact('F-stop: f/2.8')).toEqual({ label: 'Aperture', value: 'f/2.8' });
+      expect(parseShotFact('Location:   Lisbon,  Portugal ')).toEqual({ label: 'Place', value: 'Lisbon, Portugal' });
+      expect(parseShotFact('ISO: 400')).toEqual({ label: 'ISO', value: '400' });
+      expect(parseShotFact('Mood: calm')).toBeNull();
+      expect(parseShotFact('Camera:')).toBeNull();
+      expect(parseShotFact('A camera I love')).toBeNull();
+      expect(parseShotFact(`Lens: ${'x'.repeat(100)}`)!.value).toHaveLength(60);
+    });
+
+    it('reads shot details from fact paragraphs only, first one wins, in the theme order; the body loses them', () => {
+      const blocks = [
+        p('We walked down to the river at dawn.'),
+        p('ISO: 400', 'Camera: Fujifilm X-T5', 'Lens: 35mm'),
+        p('Place: Lisbon'),
+        p('Camera: Not this one'),
+        p('Camera: Leica', 'and a lovely morning'),
+        img('/uploads/a.webp'),
+      ];
+      expect(toShot(blocks)).toEqual([
+        { label: 'Camera', value: 'Fujifilm X-T5' },
+        { label: 'Lens', value: '35mm' },
+        { label: 'ISO', value: '400' },
+        { label: 'Place', value: 'Lisbon' },
+      ]);
+      expect(withoutShotParts(blocks)).toEqual([blocks[0], blocks[4], blocks[5]]);
+      expect(toShot(null)).toEqual([]);
+      expect(toShot([p('No details here.')])).toEqual([]);
+    });
+
+    it('lists the photos of a post: featured first, image and gallery blocks, no repeats, only safe addresses', () => {
+      const blocks = [img('/uploads/a.webp', 'Dawn'), p('text'), gallery('/uploads/b.webp', '/uploads/a.webp', 'javascript:alert(1)'), img('data:image/png;base64,xx'), img('//evil.example/x.png'), img('https://cdn.example/c.jpg')];
+      const photos = photosOf('/uploads/cover.webp', blocks);
+      expect(photos).toEqual([
+        { src: '/uploads/cover.webp', alt: '' },
+        { src: '/uploads/a.webp', alt: 'Dawn' },
+        { src: '/uploads/b.webp', alt: 'G0' },
+        { src: 'https://cdn.example/c.jpg', alt: '' },
+      ]);
+      expect(photoCount(photos)).toBe('4 photos');
+      expect(photoCount(photosOf(null, [img('/uploads/a.webp')]))).toBe('');
+      expect(photosOf(null, null)).toEqual([]);
+    });
+
+    it('wires the photography parts: lead photo, wall, shot details, viewer, prints band', () => {
+      expect(read('components', 'lib.ts')).toContain("BAND_PAGES = ['prints', 'booking', 'book', 'contact']");
+      const index = read('templates', 'index.astro');
+      for (const part of ['class="lead"', 'class="wall"', '<Collections />', '<Band />', '!p.locked && coverOf(p)']) expect(index).toContain(part);
+      const article = read('components', 'Article.astro');
+      for (const part of ['data-lightbox', 'class="stage-photo"', 'aria-label="Shot details"', 'withoutShotParts(withoutCover(post.blocks, cover))', "isPost && !post.locked ? toShot(post.blocks) : []", 'post.locked ? <MembersLock />', '`More from ${collection.name}`']) expect(article).toContain(part);
+      expect(read('components', 'Tile.astro')).toContain('photoCount(photosOf(post.featuredImageUrl, post.blocks))');
+      expect(read('layouts', 'Base.astro')).toContain('<script is:inline src="/loupe/lightbox.js" defer></script>');
+      // The viewer builds elements (no HTML strings, no network), is a modal dialog, keyboard driven, and gives focus back.
+      const js = read('public', 'loupe', 'lightbox.js');
+      for (const part of ["document.querySelector('[data-lightbox]')", 'showModal()', "'ArrowLeft'", "'ArrowRight'", 'opener.focus()', "setAttribute('aria-live', 'polite')"]) expect(js).toContain(part);
+      expect(js).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|fetch\(|XMLHttpRequest|eval\(/);
     });
   });
 });
