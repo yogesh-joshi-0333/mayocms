@@ -123,6 +123,7 @@ module.exports = {
 
     // ---- Form routes (public) -----------------------------------------------------------------------
     const r = ctx.createRouter();
+    const PUBLIC = { auth: 'public' };
 
     r.post('/subscribe', async (req, res) => {
       const base = await siteAddress();
@@ -144,7 +145,7 @@ module.exports = {
         text: `Someone (we hope you) asked to get "${name}" by email.\n\nConfirm here: ${link}\n\nIf it was not you, ignore this email and nothing happens.`,
       });
       res.redirect('/newsletter?sent=1');
-    });
+    }, PUBLIC);
 
     r.post('/confirm', async (req, res) => {
       const token = cleanToken(req.body?.token);
@@ -163,7 +164,7 @@ module.exports = {
         }
       }
       res.redirect('/newsletter/confirm?done=1');
-    });
+    }, PUBLIC);
 
     r.post('/unsubscribe', async (req, res) => {
       const token = cleanToken(req.body?.token);
@@ -171,7 +172,7 @@ module.exports = {
       if (!row) return res.redirect('/newsletter/unsubscribe?bad=1');
       if (row.status !== 'unsubscribed') await ctx.models.update(MODEL, row.id, { status: 'unsubscribed' });
       res.redirect('/newsletter/unsubscribe?done=1');
-    });
+    }, PUBLIC);
 
     // ---- Admin routes -------------------------------------------------------------------------------
     const ADMIN = { auth: 'settings:manage' };

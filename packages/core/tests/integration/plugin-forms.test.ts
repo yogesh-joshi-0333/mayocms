@@ -31,7 +31,7 @@ const SHOP = `module.exports = { register(ctx) {
     if (to === 'evil') return s.redirect('https://evil.test/');
     if (to === 'slashes') return s.redirect('//evil.test/');
     s.redirect('/thanks?q=' + q.body.quantity);
-  });
+  }, { auth: 'public' });
   ctx.mountApiRouter('/', r);
 } };`;
 
