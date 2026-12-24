@@ -91,6 +91,21 @@ function flagValue(args: string[], name: string): string | undefined {
 }
 
 /** make:controller / make:middleware / make:view / make:migration. Names are checked so nothing lands outside the site folder. */
+/**
+ * `mayo start` runs in production unless the shell or the site's .env says otherwise (`mayo dev` sets development).
+ * Returns true when it set the default.
+ */
+export function applyProductionDefault(baseDir: string): boolean {
+  if (process.env.NODE_ENV) return false;
+  try {
+    if (/^\s*NODE_ENV\s*=/m.test(readFileSync(join(baseDir, '.env'), 'utf8'))) return false;
+  } catch {
+    /* no .env file */
+  }
+  process.env.NODE_ENV = 'production';
+  return true;
+}
+
 export function makeSiteFile(baseDir: string, command: string, name: string, force: boolean): string {
   const rules: Record<string, { re: RegExp; hint: string }> = {
     'make:controller': { re: /^[A-Z][A-Za-z0-9]*$/, hint: 'PascalCase, e.g. ProductController' },
@@ -210,6 +225,7 @@ export async function runCli(
       process.env.PORT = String(port);
     }
     if (options.baseDir) process.env.MAYO_SITE_DIR = options.baseDir;
+    applyProductionDefault(baseDir);
     if (options.dbPath) process.env.DATABASE_PATH = options.dbPath;
     // An installed site runs under the supervisor so it can update and recover on its own (see services/system/updater).
     const launch = await import('./services/system/updater/launch.js');
