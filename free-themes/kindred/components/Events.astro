@@ -1,0 +1,16 @@
+---
+// "Coming up" on the front page: the next three events of the free Events Calendar plugin (mayo-events), as
+// its theme part (HTML already escaped by the plugin and sanitised by Mayo), with a link to /events. Nothing
+// without the plugin or coming events.
+import { getEventsHtml } from './lib';
+
+const html = await getEventsHtml(3);
+---
+
+{html && (
+  <section class="events" aria-labelledby="events-title">
+    <h2 id="events-title" class="section-head">Coming up</h2>
+    <div class="event-list" set:html={html} />
+    <p class="section-link"><a href="/events">All events →</a></p>
+  </section>
+)}

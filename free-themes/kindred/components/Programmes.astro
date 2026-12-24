@@ -1,0 +1,29 @@
+---
+// "Our work" on the front page: the `programs` (or `programmes`, `our-work`) page read as cards
+// (components/cause.ts: every heading with the text under it, or the items of a list) and a link to the page.
+// Nothing without the page or programmes.
+import type { ThemePost } from 'mayocms/theme';
+import type { Programme } from './lib';
+
+interface Props {
+  data: { page: ThemePost; programmes: Programme[] } | null;
+}
+const { data } = Astro.props;
+---
+
+{data && data.programmes.length > 0 && (
+  <section class="programmes" id="work" aria-labelledby="work-title">
+    <h2 id="work-title" class="section-head">{data.page.title || 'Our work'}</h2>
+    {data.page.excerpt && <p class="section-lede">{data.page.excerpt}</p>}
+    <ul class="card-grid" role="list">
+      {data.programmes.map((f, i) => (
+        <li class="card">
+          <span class="card-mark" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
+          <h3 class="card-title">{f.title}</h3>
+          {f.text && <p class="card-text">{f.text}</p>}
+        </li>
+      ))}
+    </ul>
+    <p class="section-link"><a href={data.page.url}>All of our work →</a></p>
+  </section>
+)}

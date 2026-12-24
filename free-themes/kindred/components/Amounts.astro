@@ -1,0 +1,29 @@
+---
+// Gift amounts as cards: each links to the give link (the donate page's first button, else the page) with
+// ?amount=<digits>, so a payment page or form can preset it. Then "Give another amount". `level` is the
+// heading level of each amount (3 on the front page under "Ways to give", 2 on the donate page).
+import { giveHref, type Amount, type GiveLink } from './lib';
+
+interface Props {
+  amounts: Amount[];
+  give: GiveLink;
+  level?: 2 | 3;
+}
+const { amounts, give, level = 3 } = Astro.props;
+const Heading = `h${level}`;
+---
+
+{amounts.length > 0 && (
+  <div class="amounts">
+    <ul class="amount-grid" role="list">
+      {amounts.map((a) => (
+        <li class="amount">
+          <Heading class="amount-value">{a.amount}</Heading>
+          {a.text && <p class="amount-text">{a.text}</p>}
+          <p class="amount-action"><a class="btn btn-solid" href={giveHref(give.href, a.amount)}>Give {a.amount}</a></p>
+        </li>
+      ))}
+    </ul>
+    <p class="amount-other"><a class="btn btn-outline" href={give.href}>Give another amount</a></p>
+  </div>
+)}

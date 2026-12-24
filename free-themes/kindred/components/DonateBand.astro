@@ -1,0 +1,20 @@
+---
+// "Support our work" band above the footer on every page: the excerpt of the donate page as the line and a
+// "Donate" button. Hidden on the donate page itself, on the sign-in and account pages, and when the site has
+// no donate or contact page.
+import { getDonate, viewerOf } from './lib';
+
+const donate = await getDonate(viewerOf(Astro.request));
+const here = Astro.url.pathname.replace(/\/+$/, '') || '/';
+const show = !!donate && here !== donate.url.split('?')[0] && !['/login', '/register', '/account'].includes(here);
+---
+
+{show && donate && (
+  <section class="donate-band" aria-labelledby="donate-title">
+    <div class="wrap band-inner">
+      <h2 id="donate-title">Support our work</h2>
+      <p>{donate.page.excerpt || 'Every gift, large or small, keeps the work going.'}</p>
+      <p class="band-actions"><a class="btn btn-solid btn-large" href={donate.url}>Donate</a></p>
+    </div>
+  </section>
+)}

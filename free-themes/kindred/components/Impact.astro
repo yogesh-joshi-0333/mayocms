@@ -1,0 +1,27 @@
+---
+// "Our impact" on the front page: the figures of the `impact` page (components/cause.ts: lines that start or
+// end with a number), large, with a link to the page. Nothing without the page or figures.
+import type { ThemePost } from 'mayocms/theme';
+import type { Figure } from './lib';
+
+interface Props {
+  data: { page: ThemePost; figures: Figure[] } | null;
+}
+const { data } = Astro.props;
+---
+
+{data && data.figures.length > 0 && (
+  <section class="impact" id="impact" aria-labelledby="impact-title">
+    <h2 id="impact-title" class="section-head">{data.page.title || 'Our impact'}</h2>
+    {data.page.excerpt && <p class="section-lede">{data.page.excerpt}</p>}
+    <dl class="figure-grid">
+      {data.figures.map((f) => (
+        <div class="figure">
+          <dt class="figure-label">{f.label}</dt>
+          <dd class="figure-value">{f.value}</dd>
+        </div>
+      ))}
+    </dl>
+    <p class="section-link"><a href={data.page.url}>How we measure it →</a></p>
+  </section>
+)}

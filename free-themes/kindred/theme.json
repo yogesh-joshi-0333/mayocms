@@ -1,0 +1,11 @@
+{
+  "slug": "kindred",
+  "name": "Kindred",
+  "version": "1.0.0",
+  "description": "Free nonprofit theme for a charity, foundation, community group or cause: a \"Donate\" button in the header, impact figures, programmes and gift amounts written on normal pages, coming events, stories, common questions, news, a donate band on every page, search and automatic dark mode. No external fonts, no tracking.",
+  "author": "Mayo",
+  "type": "astro",
+  "mayo": ">=0.1.0",
+  "license": "MIT",
+  "tags": ["nonprofit", "charity", "foundation", "donations", "community", "dark-mode", "accessible", "free"]
+}
