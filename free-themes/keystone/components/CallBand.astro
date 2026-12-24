@@ -1,0 +1,27 @@
+---
+// "Need a hand?" band above the footer on every page: the excerpt of the quote page as the line, a
+// "Get a quote" button and the tap-to-call number. Hidden on the quote page itself and when the site has
+// neither a quote (or contact) page nor a phone number.
+import { getPhone, getQuotePage, viewerOf } from './lib';
+
+const viewer = viewerOf(Astro.request);
+const [quote, phone] = await Promise.all([getQuotePage(viewer), getPhone(viewer)]);
+const here = Astro.url.pathname.replace(/\/+$/, '') || '/';
+const onQuote = !!quote && here === quote.url;
+const show = !onQuote && (quote || phone);
+---
+
+{show && (
+  <section class="call-band" aria-labelledby="call-title">
+    <div class="wrap call-inner">
+      <div>
+        <h2 id="call-title">Need a hand?</h2>
+        <p>{quote?.excerpt || 'Tell us what needs doing and we will get back to you with a fair price.'}</p>
+      </div>
+      <p class="call-actions">
+        {quote && <a class="btn btn-solid btn-large" href={quote.url}>Get a quote</a>}
+        {phone && <a class={`btn btn-large ${quote ? 'btn-outline' : 'btn-solid'}`} href={phone.href}>Call {phone.label}</a>}
+      </p>
+    </div>
+  </section>
+)}

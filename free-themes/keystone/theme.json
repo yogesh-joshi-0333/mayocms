@@ -1,0 +1,11 @@
+{
+  "slug": "keystone",
+  "name": "Keystone",
+  "version": "1.0.0",
+  "description": "Free theme for local service businesses (plumbers, electricians, cleaners, repairs, gardeners): a clear introduction with \"Get a quote\" and a tap-to-call button, services as cards from a normal page, the areas you cover, customer reviews, common questions, tips and news, search and automatic dark mode. No external fonts, no tracking.",
+  "author": "Mayo",
+  "type": "astro",
+  "mayo": ">=0.1.0",
+  "license": "MIT",
+  "tags": ["local-business", "services", "trades", "plumber", "cleaning", "repair", "dark-mode", "accessible", "free"]
+}
