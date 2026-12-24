@@ -20,7 +20,7 @@ Agency landing page with hero, about + video link, case-study slider, testimonia
 | "Get started" / CTA buttons | page `contact` if it exists | hidden (hero button scrolls to the CTA) |
 | Newsletter | form with slug `newsletter` (form builder) | not shown |
 
-Templates: `index` (landing), `single`, `page`, `404`. Search, archives and category/tag URLs fall back to the landing template (no dedicated templates yet). Posts and pages render every core block, the members-only lock (viewer cookie), the `post:after-content` slot and comments. `MayoHead`/`MayoFooter`, `body:start` and hreflang come through `layouts/Base.astro` and `pages/[...slug].astro`.
+Templates: `index` (landing), `single`, `page`, `404`. Search, archives and category/tag URLs fall back to the landing template (no dedicated templates yet). Posts and pages render every core block, the members-only lock (viewer cookie), the `post:after-content` slot and comments. `MayoHead`/`MayoFooter`, `body:start` and hreflang come through `layouts/Base.astro` and `pages/[...slug].astro`. The cookie banner a consent plugin adds (for example `free-plugins/mayo-cookie-consent`) is styled in `public/mac/theme.css`.
 
 JavaScript: `public/mac/mac.js` only (no inline scripts, CSP `script-src 'self'`), progressive enhancement: mega menus (also open on hover/focus without JS), mobile menu (`#menu` target without JS), testimonial slider (all quotes listed without JS), FAQ on `<details>`, form/comment submission. The video button links out to YouTube: Mayo's CSP has no third-party `frame-src`, so nothing is embedded.
 

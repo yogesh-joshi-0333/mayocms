@@ -167,6 +167,20 @@ describe('free themes collection', () => {
     });
   }
 
+  it('mac styles the cookie banner Mayo builds for a consent plugin, with tokens it defines', () => {
+    // MAC is not on the shared kit (other tokens), so it carries its own banner rules in theme.css.
+    const macDir = join(freeThemes, 'mac');
+    const layout = readFileSync(join(macDir, 'layouts', 'Base.astro'), 'utf8');
+    expect(layout).toContain('<link rel="stylesheet" href="/mac/theme.css" />');
+    const themeCss = readFileSync(join(macDir, 'public', 'mac', 'theme.css'), 'utf8');
+    for (const cls of ['.mayo-consent ', 'main ~ .mayo-consent', '.mayo-consent-text', '.mayo-consent-actions', '.mayo-consent button[value="accepted"]', '.mayo-consent-settings']) {
+      expect(themeCss, cls).toContain(cls);
+    }
+    const banner = themeCss.slice(themeCss.indexOf('.mayo-consent'));
+    const defined = themeCss + readFileSync(join(macDir, 'public', 'mac', 'template.css'), 'utf8') + readFileSync(join(macDir, 'components', 'lib.ts'), 'utf8');
+    for (const m of banner.matchAll(/var\((--[a-z-]+)\)/g)) expect(defined, `MAC defines ${m[1]}`).toContain(`${m[1]}:`);
+  });
+
   describe('shared heading anchors', () => {
     const h = (text: string, level = 2) => ({ type: 'heading', attrs: { level }, content: [{ type: 'text', text }] });
 

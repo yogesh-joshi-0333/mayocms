@@ -2783,3 +2783,10 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Found: the plugin sandbox (`shared/plugin-runner.cjs`) has no `URL` global; the first version used `new URL()` and silently dropped every https link. The plugin now checks with a regular expression. Worth a line in `docs/extension-api.md` later (globals a plugin has).
 - Verified: `tests/integration/free-plugin-notice-bar.test.ts` 5/5 (install from a ZIP with the `assets/` folder, stylesheet linked and served, escaping, local + https links, five bad links dropped, date window incl. bad dates, home only, empty text); with the bar output removed 4 of 5 fail. eslint clean on the test.
 - Open: catalogue entry needs the signed ZIP (owner's PC). Ideas next: image optimiser settings, multilingual helper, backup UI (check core first).
+
+## 2026-12-24: MAC cookie banner style (branch `feat/mac-consent-style`)
+
+- PR #246 (free theme Vita) still had `test (ubuntu-latest)`, `e2e` and the DB suites running at the start of this run (Vercel status = ignore); left open, merge when green.
+- `free-themes/mac/public/mac/theme.css`: rules for the `.mayo-consent` banner and `.mayo-consent-settings` button Mayo builds for a consent plugin, with MAC's own tokens (`--background-color-subtle`, `--text-color-default`, `--border-color-muted`, `--color-primary`, `--mac-on-primary`, `--text-color-subtle`): sticky at the bottom after `main` (body:end), plain bar at the top; Accept filled with the accent (lime by default, so the text is `--mac-on-primary`), Decline outlined in ink; 44px pill buttons. MAC README mentions it.
+- Verified: new case in `tests/unit/free-themes.test.ts` (classes present, every `var()` it uses is defined by MAC) fails without the CSS and passes with it; the whole file 194/194; eslint clean. No TypeScript changed, so no tsc run.
+- Open: not looked at in a browser (no e2e change; the MAC e2e runs on CI). Next: more free themes/plugins (backup UI, image optimizer, multilingual helper) or R5 quality review.
