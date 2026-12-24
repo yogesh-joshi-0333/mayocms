@@ -81,8 +81,6 @@ main:focus { outline: none; }
 .about { font-size: 1.25rem; line-height: 1.55; max-width: var(--measure); margin-top: 3rem; }
 .services-body .blk-columns { gap: 1rem; }
 .services-body .blk-column { padding: 1.5rem; border: 1px solid var(--line); border-top: 3px solid var(--accent); border-radius: 0.6rem; background: var(--bg); }
-.services-body .blk-column h3, .services-body .blk-column h4 { margin-top: 0; }
-.services-body .blk-column p + p { margin-top: 0.6rem; }
 .section-link { margin: 1rem 0 0; font-weight: 600; }
 #work-title:focus { outline: none; }
 .quote-list { display: grid; gap: 1.25rem; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); margin: 0; padding: 0; list-style: none; }

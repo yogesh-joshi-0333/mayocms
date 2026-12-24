@@ -22,9 +22,10 @@ Source: `free-themes/signal` in the Mayo repo.
    its excerpt ("Tell us about your project, we answer within two days"). With this page the header
    gets a "Contact" button, the front page a "Start a project" button and every other page a contact
    band above the footer that shows the excerpt.
-3. **A page with the address name `services`:** what you offer. A **columns** block with a heading and a
-   short paragraph in each column becomes a row of service cards on the front page, under
-   "What we do", with a link to the full page.
+3. **A page with the address name `services`:** what you offer. Its blocks appear on the front page
+   under "What we do", with a link to the full page; a **columns** block (two or three short texts,
+   "Brand identity: logos, colours and voice") becomes a row of service cards. Keep the page short:
+   the whole page is shown.
 4. **Case studies are posts:** a featured image (the card picture and the cover), a title, an excerpt
    (the line on the card) and a **category** as the type of work ("Branding", "Web", "Campaigns").
 
