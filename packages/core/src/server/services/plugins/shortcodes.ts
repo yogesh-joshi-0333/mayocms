@@ -68,7 +68,7 @@ async function callShortcode(sc: { name: string; attrs: Record<string, string> }
   };
   try {
     const result = await pluginEngine.filters.apply(shortcodeFilterName(sc.name), '', context);
-    return typeof result === 'string' ? sanitizePluginHtml(result) : '';
+    return typeof result === 'string' ? sanitizePluginHtml(result, { images: true }) : '';
   } catch {
     return '';
   }

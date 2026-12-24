@@ -4,6 +4,8 @@
  * `the_title`, and `the_excerpt` outputs.
  * Allowed tags: p, a[href http/https/mailto], strong, em, code, ul, ol, li, br, span[class],
  * table parts (th/td keep only scope, colspan, rowspan).
+ * With `{ images: true }` (plugin shortcodes, theme parts and plugin pages): also figure, figcaption and
+ * img from the site's own /uploads/ only (src, alt, width, height; always lazy).
  */
 
 import { decodeEntities } from './design-sanitizer.js';
@@ -56,10 +58,42 @@ function escapeAttr(val: string): string {
   return val.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+/** `/uploads/...` on this site: no other host, no `..`, no query, no characters that need escaping. */
+const LOCAL_UPLOAD = /^\/uploads\/(?:[A-Za-z0-9_~%-][A-Za-z0-9._~%-]*\/)*[A-Za-z0-9_~%-][A-Za-z0-9._~%-]*$/;
+const IMAGE_TAGS = new Set(['img', 'figure', 'figcaption']);
+
+/** Value of one attribute (`name="v"`, `name='v'` or `name=v`), entities decoded; null when absent. */
+function attrValue(attrs: string, name: string): string | null {
+  const hit = attrs.match(new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'=<>\`]+))`, 'i'));
+  return hit ? decodeEntities(hit[1] ?? hit[2] ?? hit[3] ?? '') : null;
+}
+
+/** A local upload image rebuilt from scratch, or '' when its src is anything else. */
+function safeImage(attrs: string): string {
+  const src = attrValue(attrs, 'src') ?? '';
+  if (!LOCAL_UPLOAD.test(src)) return '';
+  // Browsers read `%2e%2e` as `..` and `%2f` as a separator: every segment must stay a plain name once decoded.
+  for (const seg of src.split('/').slice(2)) {
+    let plain: string;
+    try {
+      plain = decodeURIComponent(seg);
+    } catch {
+      return '';
+    }
+    if (/^\.+$/.test(plain) || /[\\/]/.test(plain)) return '';
+  }
+  let out = `<img src="${escapeAttr(src)}" alt="${escapeAttr((attrValue(attrs, 'alt') ?? '').slice(0, 500))}"`;
+  for (const name of ['width', 'height']) {
+    const n = Number(attrValue(attrs, name));
+    if (Number.isInteger(n) && n >= 1 && n <= 10000) out += ` ${name}="${n}"`;
+  }
+  return `${out} loading="lazy" decoding="async" />`;
+}
+
 /**
  * Strips disallowed tags and attributes from plugin-filtered HTML strings.
  */
-export function sanitizePluginHtml(html: string): string {
+export function sanitizePluginHtml(html: string, options: { images?: boolean } = {}): string {
   // Comments first (an unfinished one runs to the end), then dangerous tags with their contents.
   let cleaned = html
     .replace(/<!--[\s\S]*?(?:-->|$)/g, '')
@@ -74,10 +108,12 @@ export function sanitizePluginHtml(html: string): string {
   cleaned = cleaned.replace(/<\/?([a-zA-Z0-9-]+)([^<>]*)>|</g, (full, rawTag: string | undefined, attrs: string) => {
     if (rawTag === undefined) return '&lt;';
     const tag = rawTag.toLowerCase();
-    if (!ALLOWED_TAGS.has(tag)) {
+    const image = options.images === true && IMAGE_TAGS.has(tag);
+    if (!ALLOWED_TAGS.has(tag) && !image) {
       return '';
     }
     const isClosing = full.startsWith('</');
+    if (tag === 'img') return isClosing ? '' : safeImage(attrs);
     if (isClosing) {
       return `</${tag}>`;
     }
