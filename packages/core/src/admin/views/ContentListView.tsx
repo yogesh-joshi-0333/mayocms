@@ -1,4 +1,4 @@
-import { brandStyle } from '../ui';
+import { brandStyle, failureMessage } from '../ui';
 import { useCallback, useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Edit3, Eye, FileText, Loader2, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
 import type { ContentPostItem, CustomPostType, SiteBrandingSettings } from '../types';
@@ -106,8 +106,7 @@ export function ContentListView({
         body: JSON.stringify({ status: 'trash' }),
       });
       if (!res.ok) {
-        const json = (await res.json()) as { error?: { message: string } };
-        setError(json.error?.message ?? 'Failed to move to trash.');
+        setError(await failureMessage(res, 'Failed to move to trash.'));
         return;
       }
       await loadPosts();
@@ -116,8 +115,7 @@ export function ContentListView({
 
     const res = await fetch(`/api/v1/content/${postType.slug}/${item.id}`, { method: 'DELETE' });
     if (!res.ok) {
-      const json = (await res.json()) as { error?: { message: string } };
-      setError(json.error?.message ?? 'Delete failed.');
+      setError(await failureMessage(res, 'Delete failed.'));
       return;
     }
     await loadPosts();
@@ -130,8 +128,9 @@ export function ContentListView({
       body: JSON.stringify({ status: 'draft' }),
     });
     if (res.ok) {
+      setError(null);
       await loadPosts();
-    }
+    } else setError(await failureMessage(res, 'Failed to restore the item.'));
   };
 
   return (

@@ -1,4 +1,4 @@
-import { brandStyle } from '../ui';
+import { brandStyle, failureMessage } from '../ui';
 import { confirmDialog } from '../components/Dialog';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ArrowDown, ArrowUp, ClipboardList, Download, GripVertical, Inbox, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
@@ -169,7 +169,7 @@ export function FormsView({ settings }: FormsViewProps) {
     if (res.ok) {
       if (activeForm?.id === form.id) setActiveForm(null);
       await loadForms();
-    }
+    } else setError(await failureMessage(res, 'Failed to delete the form.'));
   };
 
   return (

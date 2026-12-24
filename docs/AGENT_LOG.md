@@ -2823,6 +2823,10 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Checked: `tests/unit/av-scan.test.ts`, `tests/integration/media-audio.test.ts` (5/5), env-docs/env-example tests, eslint on changed files. POSIX-only cases skip on Windows.
 - Open: W13 slice 3 (free Podcast theme) after PR #251 merges.
 
+## 2026-12-24 — R5 empty and error states, slice 1: silent failures
+- Failed delete (term, form, redirect) and restore (content list) did nothing visible; now the page error banner shows the API message. New `failureMessage()` in `admin/ui.ts` (also used for trash/delete in the content list, which could show a JSON parse error on a non-JSON body).
+- Checked: `tests/unit/admin-failure-message.test.ts` (3/3), eslint on changed files, `tsc -p tsconfig.admin.json` clean. Findings in section 3 of the gap review.
+- Open: walk Media, Users, Plugins, Themes, Webhooks, Comments, Menus for the same; then the admin axe scan. PRs #252 and #253 were waiting on CI when this run started.
 ## 2026-12-24 — R5 docs vs code slice 2: ctx table
 - `docs/extension-api.md` ctx table was missing `filters.off`, `hooks.emit/off`, `filters.apply`, one-off `schedules.on/at/cancel`, `payments.checkout/getOrder/refund/cancelSubscription/gateway` and `members.*`. Added them.
 - New guard in `tests/unit/reference-docs.test.ts` reads every `ctx` member from `plugin-runner.cjs` and requires it in the table (fails without the doc fix, checked).

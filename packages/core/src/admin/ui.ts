@@ -33,3 +33,18 @@ export const SITE_PRESETS: Array<{ label: string; value: string }> = [
   { label: 'Gold', value: '#b45309' },
   { label: 'Slate', value: '#475569' },
 ];
+
+/**
+ * A readable message for a failed API call: the API's own message when the body is JSON with
+ * `error.message`, otherwise the fallback (never a raw body or a JSON parse error).
+ */
+export async function failureMessage(res: Response, fallback: string): Promise<string> {
+  try {
+    const json = (await res.json()) as { error?: { message?: unknown } } | null;
+    const message = json?.error?.message;
+    if (typeof message === 'string' && message.trim()) return message;
+  } catch {
+    // Not JSON (a proxy error page, an empty body): use the fallback.
+  }
+  return fallback;
+}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { confirmDialog } from '../components/Dialog';
 import { ArrowRightLeft, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
-import { brandStyle } from '../ui';
+import { brandStyle, failureMessage } from '../ui';
 import type { SiteBrandingSettings } from '../types';
 
 interface RedirectItem {
@@ -112,7 +112,7 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
     const res = await fetch(`/api/v1/redirects/${item.id}`, { method: 'DELETE' });
     if (res.ok) {
       await loadRedirects();
-    }
+    } else setError(await failureMessage(res, 'Failed to delete the redirect.'));
   };
 
   return (
