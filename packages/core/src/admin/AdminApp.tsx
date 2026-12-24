@@ -253,7 +253,7 @@ export function AdminApp() {
         }
       >
       {currentPath === '/admin/settings' ? (
-        <SettingsView settings={settings} onSettingsUpdated={handleSettingsUpdated} />
+        <SettingsView settings={settings} onSettingsUpdated={handleSettingsUpdated} isSuperAdmin={user.role === 'super-admin'} />
       ) : currentPath === '/admin/users' ? (
         <UsersView currentUser={user} settings={settings} />
       ) : currentPath === '/admin/account' ? (

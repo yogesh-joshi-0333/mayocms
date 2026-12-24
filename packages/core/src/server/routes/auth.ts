@@ -272,7 +272,7 @@ export function authRouter(): Router {
   // ---------------------------------------------------------------------------
   // Two-factor authentication (TOTP)
   // ---------------------------------------------------------------------------
-  const totpLimiter = createRateLimiter({ name: 'totp', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 });
+  const totpLimiter = createRateLimiter({ name: 'totp', max: () => getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 });
   const fail = (res: Response, err: unknown, next: NextFunction) => {
     if (err instanceof AuthError) {
       res.status(err.httpStatus).json({
@@ -374,7 +374,7 @@ export function authRouter(): Router {
   // ---------------------------------------------------------------------------
   // Password reset (email link). Responses never reveal whether an account exists.
   // ---------------------------------------------------------------------------
-  const resetLimiter = createRateLimiter({ name: 'password-reset', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 });
+  const resetLimiter = createRateLimiter({ name: 'password-reset', max: () => getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 });
 
   router.post('/password-reset/request', resetLimiter, async (req: Request, res: Response, next: NextFunction) => {
     const parsed = z.object({ identifier: z.string().trim().min(1).max(254) }).safeParse(req.body);
@@ -619,7 +619,7 @@ export function authRouter(): Router {
     });
   });
 
-  const passkeyLimiter = createRateLimiter({ name: 'passkeys', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 });
+  const passkeyLimiter = createRateLimiter({ name: 'passkeys', max: () => getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 });
   router.post('/passkeys/login/options', passkeyLimiter, async (req: Request, res: Response) => {
     const challenge = await createPasskeyChallenge();
     res.status(200).json({
@@ -724,7 +724,7 @@ export function authRouter(): Router {
    */
   router.post(
     '/register',
-    createRateLimiter({ name: 'register', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }),
+    createRateLimiter({ name: 'register', max: () => getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }),
     async (req: Request, res: Response) => {
       const { db } = getDatabase(getDbPath());
       const { siteSettings, users } = schemaFor(db);

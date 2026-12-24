@@ -83,11 +83,11 @@ function handleMediaError(err: unknown, res: Response, next: NextFunction): void
 export function mediaRouter(): Router {
   const router = Router();
   // The biggest of the two caps; the media service then applies the right one for images/PDF or audio.
-  const maxBytes = Math.max(getEnvConfig().MAX_UPLOAD_SIZE_MB, getEnvConfig().MAX_AUDIO_UPLOAD_SIZE_MB) * 1024 * 1024;
-  const upload = multer({
-    storage: multer.memoryStorage(),
-    limits: { fileSize: maxBytes },
-  });
+  // Read for each upload: Settings → Upload limits can change them while Mayo runs.
+  const uploadFile = (req: Request, res: Response, next: NextFunction): void => {
+    const maxBytes = Math.max(getEnvConfig().MAX_UPLOAD_SIZE_MB, getEnvConfig().MAX_AUDIO_UPLOAD_SIZE_MB) * 1024 * 1024;
+    void multer({ storage: multer.memoryStorage(), limits: { fileSize: maxBytes } }).single('file')(req, res, next);
+  };
 
   /**
    * GET /api/v1/media
@@ -113,7 +113,7 @@ export function mediaRouter(): Router {
   router.post(
     '/upload',
     requirePermission('media:upload'),
-    upload.single('file'),
+    uploadFile,
     async (req: Request, res: Response, next: NextFunction) => {
       if (!req.file) {
         res.status(400).json({

@@ -25,7 +25,7 @@ describe('agent start-up docs', () => {
   });
 
   it('the task queue keeps the sections an agent relies on', () => {
-    for (const heading of ['## How to pick work', '## Rules for every task', '## Ready now', '## Waiting on the owner', "## Needs the owner's PC"]) {
+    for (const heading of ['## How to pick work', '## Rules for every task', '## Ready now', '## Waiting on the owner', '## Private work']) {
       expect(tasks).toContain(heading);
     }
     expect(tasks).toMatch(/Last updated: \d{4}-\d{2}-\d{2}/);

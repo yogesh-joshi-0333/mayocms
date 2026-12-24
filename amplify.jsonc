@@ -1,0 +1,9 @@
+{
+  "name": "mayo",
+  "deploy": {
+    "install": "npm ci --no-audit --no-fund",
+    "build": "npm --workspace=packages/core run build && node deploy/amplify/build.mjs",
+    "output_directory": ".amplify"
+  },
+  "backend": {}
+}

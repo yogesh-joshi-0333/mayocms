@@ -35,6 +35,7 @@ import { activateInstalledPlugins, startPluginDevWatcher } from './routes/plugin
 import { wpJsonRouter } from './routes/wp-v2.js';
 import { pluginEngine } from './services/plugins/plugin-engine.js';
 import { getEnvConfig } from './config/env.js';
+import { refreshServerSettings } from './services/system/server-settings.js';
 import { getSessionCookieName, resolveSession } from './services/auth/auth-service.js';
 import { draftKeyFor, readDraft, runWithPreviewDraft } from './services/themes/customizer-preview.js';
 import { getSiteDir, getUploadsDir, PACKAGE_DIR } from './config/paths.js';
@@ -97,7 +98,19 @@ export async function createApp(config: AppConfig): Promise<Express> {
   // Not installed yet: create the one-time setup code now, so it can be printed and read from data/setup-token.
   if (!isSystemInstalled(getSiteDir())) ensureSetupToken(getSiteDir());
   const app = express();
-  app.set('trust proxy', parseTrustProxy(getEnvConfig().TRUST_PROXY));
+  // Settings saved in the admin apply while Mayo runs, also when another copy of it saved them.
+  await refreshServerSettings(true);
+  let trustProxy: string | null = null;
+  const applyTrustProxy = (): void => {
+    const next = getEnvConfig().TRUST_PROXY;
+    if (next !== trustProxy) app.set('trust proxy', parseTrustProxy((trustProxy = next)));
+  };
+  applyTrustProxy();
+  app.use(async (_req: Request, _res: Response, next: NextFunction) => {
+    await refreshServerSettings().catch((err: unknown) => config.logger.error({ err }, 'Saved settings could not be read; keeping the last ones.'));
+    applyTrustProxy();
+    next();
+  });
   const env = getEnvConfig();
 
   // ---------------------------------------------------------------------------
@@ -130,9 +143,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
   );
 
   // CORS — explicit localhost allowlist in development, configurable via CORS_ORIGIN in production
-  const corsOrigins = env.CORS_ORIGIN
-    ? env.CORS_ORIGIN.split(',').map((s) => s.trim()).filter(Boolean)
-    : [];
+  const corsOrigins = (): string[] => getEnvConfig().CORS_ORIGIN.split(',').map((s) => s.trim()).filter(Boolean);
   const devOrigins = [
     'http://localhost:4444',
     'http://127.0.0.1:4444',
@@ -140,9 +151,9 @@ export async function createApp(config: AppConfig): Promise<Express> {
     'http://localhost:5173',
   ];
   app.use(
-    cors({
-      origin: env.NODE_ENV === 'production' ? (corsOrigins.length > 0 ? corsOrigins : false) : devOrigins,
-      credentials: true,
+    cors((_req, done) => {
+      const allowed = corsOrigins();
+      done(null, { origin: env.NODE_ENV === 'production' ? (allowed.length > 0 ? allowed : false) : devOrigins, credentials: true });
     })
   );
 
@@ -162,7 +173,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
       return null;
     }
   };
-  const allowedCorsOrigins = new Set(corsOrigins.map(normalizeOrigin).filter((o): o is string => o !== null));
+  const allowedCorsOrigins = () => new Set(corsOrigins().map(normalizeOrigin).filter((o): o is string => o !== null));
 
   // CSRF Origin/Referer guard for cookie-authenticated state-changing API requests
   // Also guards developer routes from routes.ts (see site-app.ts).
@@ -191,7 +202,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
       secFetchSite &&
       secFetchSite !== 'same-origin' &&
       secFetchSite !== 'none' &&
-      !(origin !== undefined && allowedCorsOrigins.has(normalizeOrigin(origin) ?? ''))
+      !(origin !== undefined && allowedCorsOrigins().has(normalizeOrigin(origin) ?? ''))
     ) {
       res.status(403).json({
         success: false,
@@ -222,7 +233,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
         }
         const allowedHosts = new Set<string>();
         if (host) allowedHosts.add(host);
-        for (const allowed of corsOrigins) {
+        for (const allowed of corsOrigins()) {
           try {
             allowedHosts.add(new URL(allowed).host);
           } catch {
@@ -262,7 +273,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
     const plugin = /^\/api\/v1\/([a-z0-9-]+)(?:\/|$)/.exec(req.path)?.[1] ?? pluginPageOwner(req.path);
     if (plugin && usesVisitor(plugin) && !visitorCookie(req.headers.cookie)) {
       const value = newVisitorValue();
-      res.cookie(VISITOR_COOKIE, value, { httpOnly: true, sameSite: 'lax', secure: env.SITE_URL.startsWith('https://'), maxAge: 30 * 86_400_000, path: '/' });
+      res.cookie(VISITOR_COOKIE, value, { httpOnly: true, sameSite: 'lax', secure: getEnvConfig().SITE_URL.startsWith('https://'), maxAge: 30 * 86_400_000, path: '/' });
       // Visible to this very request too, so the first page already has an id.
       req.headers.cookie = `${req.headers.cookie ? `${req.headers.cookie}; ` : ''}${VISITOR_COOKIE}=${value}`;
     }
@@ -373,14 +384,14 @@ export async function createApp(config: AppConfig): Promise<Express> {
   app.get('/feed.xml', async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const site = await getPublicSiteSettings();
-      res.type('application/rss+xml').send(await rssFeed(env.SITE_URL.replace(/\/+$/, ''), site.siteTitle, site.siteTagline));
+      res.type('application/rss+xml').send(await rssFeed(getEnvConfig().SITE_URL.replace(/\/+$/, ''), site.siteTitle, site.siteTagline));
     } catch (err) {
       next(err);
     }
   });
 
   // The search page runs the same query as the search API, so it shares the API's limit (also under a language prefix).
-  app.get(/^(?:\/[a-z]{2,3}(?:-[a-z0-9]{2,8})?)?\/search\/?$/i, createRateLimiter({ name: 'search', max: env.SEARCH_RATE_LIMIT_MAX, windowMs: 60_000 }));
+  app.get(/^(?:\/[a-z]{2,3}(?:-[a-z0-9]{2,8})?)?\/search\/?$/i, createRateLimiter({ name: 'search', max: () => getEnvConfig().SEARCH_RATE_LIMIT_MAX, windowMs: 60_000 }));
 
   // Indexing switched off in Settings: public pages say so too (robots.txt alone is only a request).
   app.use((req: Request, res: Response, next: NextFunction) => {
@@ -396,7 +407,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
 
   app.get('/robots.txt', async (_req: Request, res: Response, next: NextFunction) => {
     try {
-      res.type('text/plain').send(robotsTxt(env.SITE_URL, await isIndexingAllowed()));
+      res.type('text/plain').send(robotsTxt(getEnvConfig().SITE_URL, await isIndexingAllowed()));
     } catch (err) {
       next(err);
     }
@@ -405,7 +416,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
   app.get(['/sitemap.xml', '/sitemap-:page.xml'], async (req: Request, res: Response, next: NextFunction) => {
     try {
       const page = req.params.page === undefined ? undefined : Number(req.params.page);
-      const xml = page === undefined || Number.isInteger(page) ? await sitemapXml(env.SITE_URL.replace(/\/+$/, ''), page) : null;
+      const xml = page === undefined || Number.isInteger(page) ? await sitemapXml(getEnvConfig().SITE_URL.replace(/\/+$/, ''), page) : null;
       if (xml === null) {
         res.status(404).type('text/plain').send('Not found');
         return;

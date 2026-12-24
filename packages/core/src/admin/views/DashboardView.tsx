@@ -189,7 +189,7 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
         <div role="note" className="rounded-3xl glass p-4 border border-amber-500/40 text-sm text-slate-100">
           <span className="font-semibold">This site cannot send email yet.</span>{' '}
           <span className="text-slate-400">
-            Password reset links, user invitations and form notifications are not sent. Set SMTP_HOST, SMTP_USER and SMTP_PASS in the site's .env file, then restart Mayo.
+            Password reset links, user invitations and form notifications are not sent. A Super Admin can set it up under Settings → Email.
           </span>
         </div>
       )}

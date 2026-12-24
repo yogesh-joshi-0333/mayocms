@@ -1,7 +1,7 @@
 # Mayo installer for Windows (PowerShell 5.1 or newer):
 #   irm https://mayo.devyogesh.com/install.ps1 | iex
 # It installs into %USERPROFILE%\mayo, needs no administrator rights and changes nothing outside that folder.
-# If Node.js 26 is not installed, the official build is downloaded into the folder and checksum-verified.
+# If neither Node.js 24 nor 26 is installed, the official build is downloaded into the folder and checksum-verified.
 # Settings (environment variables): MAYO_DIR, MAYO_REF (branch or tag), PORT, MAYO_NO_START=1.
 # Everything runs from one function called on the last line, so a half-downloaded script does nothing,
 # and it never calls "exit", which would close your window when piped to iex.
@@ -32,7 +32,7 @@ function Install-Mayo {
   function Test-Node {
     if (-not ((Test-Command 'node') -and (Test-Command 'npm.cmd'))) { return $false }
     $version = (Invoke-Tool { & node -p 'process.versions.node' }).Split('.')
-    return ([int]$version[0] -eq 26 -and [int]$version[1] -ge 13)
+    return (([int]$version[0] -eq 24 -and [int]$version[1] -ge 11) -or ([int]$version[0] -eq 26 -and [int]$version[1] -ge 13))
   }
   function Test-Mayo {
     $package = Join-Path $dir 'packages\core\package.json'

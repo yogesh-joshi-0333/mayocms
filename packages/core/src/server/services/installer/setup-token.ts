@@ -71,3 +71,8 @@ export function acquireInstallLock(baseDir: string): (() => void) | null {
   }
   return null;
 }
+
+/** True while acquireInstallLock() is held on this disk. */
+export function isInstallRunning(baseDir: string): boolean {
+  return existsSync(join(baseDir, 'data', 'install.lock.tmp'));
+}

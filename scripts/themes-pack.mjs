@@ -23,7 +23,7 @@ const args = process.argv.slice(2);
 const keyIdx = args.indexOf('--key');
 const keyFile = keyIdx >= 0 ? args[keyIdx + 1] : undefined;
 if (keyIdx >= 0 && !keyFile) fail('--key needs a private key file');
-const wanted = args.filter((a, i) => !a.startsWith('--') && i !== keyIdx + 1);
+const wanted = args.filter((a, i) => !a.startsWith('--') && (keyIdx < 0 || i !== keyIdx + 1));
 
 function fail(message) {
   console.error(`themes:pack: ${message}`);

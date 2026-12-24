@@ -1,0 +1,42 @@
+---
+title: Deploy on AWS Amplify
+description: Run Mayo on AWS Amplify with its managed Postgres database.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+AWS Amplify can run Mayo from this repository, together with a managed Postgres database. The files are ready: `amplify.jsonc` and `deploy/amplify/`. This was tested on a live preview site on 2026-12-24.
+
+<Steps>
+
+1. **Install the AWS CLI** and sign in to your AWS account. Check it with `aws amplifygen3 app list`.
+
+2. **Clone Mayo** and open the folder. The app name is in `amplify.jsonc`.
+
+3. **Set the values the site needs.** Save the first two as secrets:
+
+   | Name | Value |
+   |---|---|
+   | `MAYO_SECRET_KEY` | A long random value. Keep a copy: saved passwords cannot be read without it |
+   | `MAYO_SETUP_TOKEN` | A setup code you choose. The `/setup` page asks for it |
+   | `SITE_URL` | The https address Amplify gives you |
+   | `TRUST_PROXY` | `4` |
+
+   ```sh
+   aws amplifygen3 var set MAYO_SECRET_KEY --secret
+   ```
+
+4. **Deploy a preview:** `aws amplifygen3 deploy -e preview`.
+
+5. **Open `/setup`** on the address it prints. The database is already connected, so you only enter the setup code, the site name and your admin account.
+
+</Steps>
+
+## What to know
+
+- **Uploads:** the disk is not kept. Set up S3-compatible storage under *Settings → File storage* before you add media.
+- **Uploaded themes and plugins** are not kept either. Put them in the repository.
+- **Scheduled posts and plugin jobs** do not run, because no process stays alive between visits.
+- **Upload size:** one request can carry up to 6 MB.
+- **Locked settings:** a value set in Amplify, such as `SITE_URL`, is shown as locked in the admin. Change it in Amplify.
+- **Cost:** check the limits of your Amplify plan. On the free plan the database pauses when it is not used for a week.

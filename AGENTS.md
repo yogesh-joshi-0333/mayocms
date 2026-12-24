@@ -9,7 +9,7 @@ The familiar workflow (install with a wizard, write posts and pages, switch them
 2. Read **[docs/TASKS.md](docs/TASKS.md)**: the one list of what to do next, with the rules for picking, doing and finishing a task.
 3. Skim the last entries at the bottom of [docs/AGENT_LOG.md](docs/AGENT_LOG.md) (what was done, how it was checked, what is open). It is the history; `TASKS.md` is the future.
 4. `gh pr list --state open`: finish or merge an earlier session's open PR before starting new work.
-5. **Take the first free task under "Ready now" in `TASKS.md` and work through the queue without waiting to be asked.** If "Ready now" is empty, say so and stop; never start items under "Waiting on the owner" or "Needs the owner's PC".
+5. **Take the first free task under "Ready now" in `TASKS.md` and work through the queue without waiting to be asked.** If "Ready now" is empty, say so and stop; never start items under "Waiting on the owner". With access to the private repository `mayo-premium`, continue with its `docs/TASKS.md`.
 6. Before you stop: update `TASKS.md` (mark what you finished, add what you found) and append a dated entry to `docs/AGENT_LOG.md`.
 
 The slash command `/next-task` does steps 1–5 for you.
@@ -18,7 +18,7 @@ The slash command `/next-task` does steps 1–5 for you.
 
 1. **Site owners and agencies**: install, run the 5-step `/setup` wizard, and manage content in a white-label admin (their own brand name, colour and logo).
 2. **Developers**: build themes (Astro or simple HTML templates) and plugins (hooks and filters), use the REST API, and import content from export files.
-3. **The business:** Mayo itself is free and MIT-licensed. **Revenue will come from a theme and plugin marketplace on the Mayo website** (mayo.devyogesh.com), where users pick and buy themes and plugins. The marketplace is not built yet. Keep theme and plugin packaging clean and installable from a ZIP, because the marketplace depends on it.
+3. **The business:** Mayo itself is free and MIT-licensed. Themes and plugins are also offered through the marketplace on the Mayo website (mayo.devyogesh.com). Keep theme and plugin packaging clean and installable from a ZIP, because the marketplace depends on it. Business plans, prices and private tasks are in the private repository `mayo-premium`, never here.
 
 ## Current stage and the owner's priorities
 
@@ -54,7 +54,7 @@ Site data (database, uploads, uploaded themes and plugins, `.env`) lives in the 
 
 ## Working rules
 
-- Node **26.13+** (`engines`). Commands from the repo root: `npm install`, `npm run build`, `npm test`, `npm run typecheck`.
+- Node **24.11+ or 26.13+** (the two LTS lines, `engines`); code must run on both. Commands from the repo root: `npm install`, `npm run build`, `npm test`, `npm run typecheck`.
 - **Build before testing.** Integration tests use the built `dist` (Astro SSR). If you see weird SSR errors, run `rm -rf packages/core/dist` and rebuild.
 - Every bug fix or feature gets a test, and the test must fail without the fix.
 - Keep changes small and follow existing patterns. **Ask the owner before adding npm dependencies.**
@@ -71,5 +71,5 @@ Site data (database, uploads, uploaded themes and plugins, `.env`) lives in the 
 - [docs/extension-api.md](docs/extension-api.md): the plugin/theme/REST **contract** (manifest fields, permissions, `ctx`, hooks, filters, template hierarchy). Update it in the same PR when you change any of these.
 - [docs/reviews/2026-11-30-framework-review.md](docs/reviews/2026-11-30-framework-review.md): full code, security, user and business review that the master plan is based on.
 - [docs/planning/implementation/ai-native-framework-plan.md](docs/planning/implementation/ai-native-framework-plan.md): **product direction**: AI-native CMS/framework (MVC conventions, multi-DB, admin model/route builder, AI tools + master prompt). Read before starting any new feature.
-- [docs/planning/](docs/planning/README.md): original vision, requirements, architecture, rules and the historical build log (`docs/planning/AGENT-LOG.md`). Written before the code, so partly outdated. Example: RULES.md says Node 20.18; the real minimum is 26.13. **Where the docs and the code disagree, the code and this file win.**
+- [docs/planning/](docs/planning/README.md): original vision, requirements, architecture, rules and the historical build log (`docs/planning/AGENT-LOG.md`). Written before the code, so partly outdated. Example: RULES.md says Node 20.18; the real minimum is 24.11. **Where the docs and the code disagree, the code and this file win.**
 - [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).

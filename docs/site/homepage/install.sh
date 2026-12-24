@@ -2,7 +2,7 @@
 # Mayo installer for macOS and Linux:
 #   curl -fsSL https://mayo.devyogesh.com/install.sh | sh
 # It installs into ~/mayo, needs no root and changes nothing outside that folder.
-# If Node.js 26 is not installed, the official build is downloaded into the folder and checksum-verified.
+# If neither Node.js 24 nor 26 is installed, the official build is downloaded into the folder and checksum-verified.
 # Settings (environment variables): MAYO_DIR, MAYO_REF (branch or tag), PORT, MAYO_NO_START=1.
 # Everything runs from main(), so a half-downloaded script does nothing.
 set -eu
@@ -28,7 +28,7 @@ have_git() {
 }
 
 node_ok() {
-  have node && have npm && node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a === 26 && b >= 13 ? 0 : 1)'
+  have node && have npm && node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit((a === 24 && b >= 11) || (a === 26 && b >= 13) ? 0 : 1)'
 }
 
 is_mayo() { [ -f "$1/packages/core/package.json" ] && grep -q '"name": *"mayocms"' "$1/packages/core/package.json"; }

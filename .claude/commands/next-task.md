@@ -10,4 +10,4 @@ Work on Mayo's task queue, following the repository's own rules.
 4. Update `docs/TASKS.md` and append a dated entry to `docs/AGENT_LOG.md` in the same PR.
 5. Take the next free Ready task. Stop when the queue is empty or you are blocked.
 
-Never start anything under "Waiting on the owner" or "Needs the owner's PC". If "Ready now" is empty, say so and stop. $ARGUMENTS
+Never start anything under "Waiting on the owner". If "Ready now" is empty, say so and stop. $ARGUMENTS

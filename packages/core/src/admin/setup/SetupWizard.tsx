@@ -313,6 +313,7 @@ export function SetupWizard() {
               errors={errors}
               experimentalPostgres={Boolean(health?.experimentalPostgres)}
               experimentalMysql={Boolean(health?.experimentalMysql)}
+              configuredDatabase={health?.configuredDatabase ?? null}
             />
           )}
           {step === 3 && (

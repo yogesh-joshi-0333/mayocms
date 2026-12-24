@@ -1,6 +1,7 @@
 import { ADMIN_PRESETS, brandStyle, SITE_PRESETS } from '../ui';
 import { ColorPalette } from '../components/ColorPalette';
 import { LanguagesPanel } from '../components/LanguagesPanel';
+import { ServerSettingsPanel } from '../components/ServerSettingsPanel';
 import { TelemetryPanel } from '../components/TelemetryPanel';
 import { MediaLibraryModal } from '../components/MediaLibraryModal';
 import { FONT_FAMILY_KEYS, FONT_FAMILY_LABELS, type FontFamilyKey } from '../../shared/fonts';
@@ -11,13 +12,25 @@ import type { SiteBrandingSettings } from '../types';
 interface SettingsViewProps {
   settings: SiteBrandingSettings;
   onSettingsUpdated: (next: SiteBrandingSettings) => void;
+  /** Shows the server settings tabs (the server checks this too). */
+  isSuperAdmin?: boolean;
   /** Tab shown first (tests and deep links); defaults to General. */
   initialTab?: SettingsTab;
 }
 
-export type SettingsTab = 'general' | 'reading' | 'discussion' | 'datetime' | 'languages' | 'privacy';
+export type SettingsTab = 'general' | 'reading' | 'discussion' | 'datetime' | 'languages' | 'privacy' | ServerTab;
 
-export function SettingsView({ settings, onSettingsUpdated, initialTab = 'general' }: SettingsViewProps) {
+/** Server settings, one tab per group of services/system/server-settings.ts; only a Super Admin sees them. */
+type ServerTab = 'address' | 'email' | 'storage' | 'uploads' | 'security';
+const SERVER_TABS: ReadonlyArray<readonly [ServerTab, string]> = [
+  ['address', 'Site address'],
+  ['email', 'Email'],
+  ['storage', 'File storage'],
+  ['uploads', 'Upload limits'],
+  ['security', 'Security'],
+];
+
+export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false, initialTab = 'general' }: SettingsViewProps) {
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [form, setForm] = useState<SiteBrandingSettings>({
     postsPerPage: 10,
@@ -89,6 +102,7 @@ export function SettingsView({ settings, onSettingsUpdated, initialTab = 'genera
             ['datetime', 'Date & Time'],
             ['languages', 'Languages'],
             ['privacy', 'Privacy'],
+            ...(isSuperAdmin ? SERVER_TABS : []),
           ] as const
         ).map(([id, label]) => (
           <button
@@ -122,6 +136,8 @@ export function SettingsView({ settings, onSettingsUpdated, initialTab = 'genera
 
       {tab === 'languages' ? (
         <LanguagesPanel adminColor={form.adminColor} />
+      ) : SERVER_TABS.some(([id]) => id === tab) ? (
+        <ServerSettingsPanel key={tab} groupId={tab} adminColor={form.adminColor} />
       ) : tab === 'privacy' ? (
         <TelemetryPanel adminColor={form.adminColor} />
       ) : (

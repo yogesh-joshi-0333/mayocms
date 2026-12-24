@@ -1,0 +1,318 @@
+/**
+ * @module services/system/server-settings.ts
+ * @description Server settings a Super Admin can change under Admin → Settings, on top of the environment. Saved values
+ * reach the rest of Mayo through `getEnvConfig()`, so they work at once and without a restart. A value the server's
+ * environment sets wins and is shown as locked. Passwords and keys are encrypted (`secret-box.ts`) and never returned.
+ *
+ * Left out on purpose: the database, host and port, MAYO_SECRET_KEY, marketplace keys, MAYO_DISABLE_FILE_EDIT (a mistake
+ * or a stolen login there costs the whole server) and payment keys (environment only, docs/payments.md).
+ */
+
+import { randomUUID } from 'node:crypto';
+import { isIP } from 'node:net';
+import { z } from 'zod';
+import { EnvSchema, getEnvConfig, setSavedSettings, type EnvConfig } from '../../config/env.js';
+import { getSiteDir, getUploadsDir } from '../../config/paths.js';
+import { getDatabase } from '../../db/client.js';
+import { createLogger } from '../../logger.js';
+import { aiTables } from '../ai/proposals.js';
+import { decryptSecret, encryptSecret } from '../ai/secret-box.js';
+import { ToolError } from '../ai/tool-registry.js';
+import { publicRouteCache } from '../cache/route-cache.js';
+import { sendMail } from '../email/mailer.js';
+import { isSystemInstalled } from '../installer/health-check.js';
+import { getStorageProvider } from '../media/storage-provider.js';
+
+type Key = keyof EnvConfig;
+
+interface Field {
+  key: Key;
+  label: string;
+  help: string;
+  type: 'text' | 'number' | 'secret' | 'select';
+  placeholder?: string;
+  options?: Array<{ value: string; label: string }>;
+  /** Extra check on a value that is not empty; returns what is wrong. */
+  check?: (value: string) => string | null;
+}
+
+interface Group {
+  id: string;
+  title: string;
+  description: string;
+  fields: Field[];
+  /** An account at another service: the environment sets all of it or none, so its password never goes to a saved address. */
+  account?: boolean;
+  /** Label of the test button. */
+  test?: string;
+  /** Check of the whole group, on the values that will be in use. */
+  check?: (values: Record<string, string>, hasSecret: (key: Key) => boolean) => string | null;
+}
+
+const url = (value: string): URL | null => {
+  try {
+    const parsed = new URL(value);
+    return ['http:', 'https:'].includes(parsed.protocol) && !parsed.username && !parsed.password ? parsed : null;
+  } catch {
+    return null;
+  }
+};
+const isOrigin = (value: string) => url(value)?.origin === value.replace(/\/$/, '').toLowerCase();
+const webAddress = (value: string) => (url(value) ? null : 'Enter a full address that starts with https:// (or http://).');
+const isEmail = (value: string) => z.string().email().safeParse(value).success;
+const isProxy = (value: string) => {
+  const [address = '', bits, more] = value.split('/');
+  const version = isIP(address);
+  return version > 0 && more === undefined && (bits === undefined || (/^\d{1,3}$/.test(bits) && Number(bits) <= (version === 4 ? 32 : 128)));
+};
+
+const GROUPS: Group[] = [
+  {
+    id: 'address',
+    title: 'Site address',
+    description: 'The public address of this site. Mayo puts it in links, emails, the sitemap and feeds.',
+    fields: [
+      {
+        key: 'SITE_URL',
+        label: 'Site address',
+        type: 'text',
+        placeholder: 'https://example.com',
+        help: 'The address visitors type, without a page at the end. Changing it does not move your site: the domain must already point here. Passkeys only work on the address they were made for, so people need their password after a change.',
+        check: (v) => (isOrigin(v) ? null : 'Enter only the address, like https://example.com, without a path.'),
+      },
+    ],
+  },
+  {
+    id: 'email',
+    title: 'Email',
+    description: "Mayo sends password reset links, invitations and form notifications through your mail provider. Copy these details from the provider's SMTP settings.",
+    account: true,
+    test: 'Send test email to me',
+    fields: [
+      { key: 'SMTP_HOST', label: 'SMTP server', type: 'text', placeholder: 'smtp.example.com', help: 'Leave empty to turn email off.', check: (v) => (/^[a-zA-Z0-9.:_-]+$/.test(v) ? null : 'Enter a server name like smtp.example.com, without https://.') },
+      { key: 'SMTP_PORT', label: 'Port', type: 'number', help: '587 for most providers, or 465. Both are encrypted.' },
+      { key: 'SMTP_USER', label: 'Username', type: 'text', help: 'Often your full email address.' },
+      { key: 'SMTP_PASS', label: 'Password', type: 'secret', help: 'Some providers, such as Gmail, need an "app password" made for this, not your normal password.' },
+      { key: 'SMTP_FROM', label: 'Send from', type: 'text', placeholder: 'hello@example.com', help: 'The sender people see. Your provider must allow this address.', check: (v) => (isEmail(v) ? null : 'Enter an email address.') },
+    ],
+    check: (v) => (v.SMTP_HOST && v.SMTP_FROM === EnvSchema.shape.SMTP_FROM.parse(undefined) ? 'Send from: enter your own sender address.' : null),
+  },
+  {
+    id: 'storage',
+    title: 'File storage',
+    description: 'Where uploaded images and files are kept. Use cloud storage when the server does not keep its files, for example on serverless hosting. Any S3-compatible service works, and it may charge for storage and traffic.',
+    account: true,
+    test: 'Test cloud storage',
+    fields: [
+      { key: 'STORAGE_PROVIDER', label: 'Keep uploads', type: 'select', options: [{ value: 'local', label: 'On this server' }, { value: 's3', label: 'In S3-compatible cloud storage' }], help: 'Files you already uploaded are NOT moved. Copy them to the new place first, or their pictures will be missing.' },
+      { key: 'S3_ENDPOINT', label: 'Endpoint', type: 'text', placeholder: 'https://s3.eu-central-1.amazonaws.com', help: 'The address of the storage service, without the bucket name.', check: webAddress },
+      { key: 'S3_REGION', label: 'Region', type: 'text', help: 'For example eu-central-1. Some services use "auto".' },
+      { key: 'S3_BUCKET', label: 'Media bucket', type: 'text', help: 'Visitors load pictures from this bucket, so its files must be publicly readable.' },
+      { key: 'S3_ACCESS_KEY_ID', label: 'Access key ID', type: 'text', help: 'Use a key that can only reach these buckets.' },
+      { key: 'S3_SECRET_ACCESS_KEY', label: 'Secret access key', type: 'secret', help: 'Shown once by the storage service when you create the key.' },
+      { key: 'S3_PUBLIC_URL', label: 'Public file address (optional)', type: 'text', placeholder: 'https://media.example.com', help: 'Only when files are served from another address, such as a CDN.', check: webAddress },
+      { key: 'BACKUP_S3_BUCKET', label: 'Backup bucket (optional)', type: 'text', help: 'Each scheduled backup is also copied here. It must be a different, PRIVATE bucket: backups hold account data.' },
+      { key: 'BACKUP_S3_PREFIX', label: 'Backup folder', type: 'text', help: 'Folder inside the backup bucket.' },
+    ],
+    check: (v, hasSecret) => {
+      if (v.BACKUP_S3_BUCKET && v.BACKUP_S3_BUCKET === v.S3_BUCKET) return 'Backup bucket: use a different, private bucket. The media bucket is public.';
+      if (v.STORAGE_PROVIDER !== 's3' && !v.BACKUP_S3_BUCKET) return null;
+      const missing = [['Endpoint', v.S3_ENDPOINT], ['Media bucket', v.STORAGE_PROVIDER !== 's3' || v.S3_BUCKET], ['Access key ID', v.S3_ACCESS_KEY_ID], ['Secret access key', hasSecret('S3_SECRET_ACCESS_KEY')]].filter(([, set]) => !set);
+      return missing.length ? `Cloud storage also needs: ${missing.map(([label]) => label).join(', ')}.` : null;
+    },
+  },
+  {
+    id: 'uploads',
+    title: 'Upload limits',
+    description: 'The largest files people may upload to the media library.',
+    fields: [
+      { key: 'MAX_UPLOAD_SIZE_MB', label: 'Images and PDFs (MB)', type: 'number', help: 'From 1 to 100. Your hosting may have its own, lower limit.' },
+      { key: 'MAX_AUDIO_UPLOAD_SIZE_MB', label: 'Audio, MP3 and M4A (MB)', type: 'number', help: 'From 1 to 100.' },
+    ],
+  },
+  {
+    id: 'security',
+    title: 'Security',
+    description: 'Sign-in time and limits against password guessing and spam. The defaults suit most sites.',
+    fields: [
+      { key: 'SESSION_TTL_DAYS', label: 'Stay signed in (days)', type: 'number', help: 'From 1 to 365. Applies to new sign-ins.' },
+      { key: 'LOGIN_RATE_LIMIT_MAX', label: 'Failed logins allowed', type: 'number', help: 'Per account and address, every 15 minutes. 0 turns the limit off, which lets anyone guess passwords without end.' },
+      { key: 'PUBLIC_RATE_LIMIT_MAX', label: 'Form and comment requests per minute', type: 'number', help: 'Per visitor, also for password resets. 0 turns the limit off.' },
+      { key: 'SEARCH_RATE_LIMIT_MAX', label: 'Searches per minute', type: 'number', help: 'Per visitor. 0 turns the limit off.' },
+      {
+        key: 'TRUST_PROXY',
+        label: 'Proxies in front of Mayo',
+        type: 'text',
+        placeholder: '1',
+        help: 'Only when Mayo runs behind nginx, Caddy, a load balancer or a CDN: how many there are, or their IP addresses separated by commas. Leave empty if there is none. Without it, all visitors share one limit; a number that is too high lets visitors fake their address.',
+        check: (v) => (/^\d$/.test(v) || v.split(',').every((part) => isProxy(part.trim())) ? null : 'Enter a number from 0 to 9, or IP addresses separated by commas.'),
+      },
+      {
+        key: 'CORS_ORIGIN',
+        label: 'Other websites that may use the API',
+        type: 'text',
+        placeholder: 'https://app.example.com',
+        help: 'Full addresses separated by commas, only for sites you control: they can act for people who are signed in here. Leave empty if you have no separate front end.',
+        check: (v) => (v.split(',').every((part) => isOrigin(part.trim())) ? null : 'Enter full addresses like https://app.example.com, separated by commas.'),
+      },
+    ],
+  },
+];
+
+interface Stored {
+  values: Record<string, string>;
+  secrets: Record<string, string>;
+}
+
+// The name/value table for settings that carry a secret: unlike site_settings, no settings list or export reads it.
+async function readStored(): Promise<Stored> {
+  const sql = await aiTables(getDatabase());
+  const [row] = await sql.all("SELECT value FROM mayo_ai_settings WHERE name = 'server'");
+  return row ? (JSON.parse(String(row.value)) as Stored) : { values: {}, secrets: {} };
+}
+
+const defaultOf = (key: Key): string => String(EnvSchema.shape[key].parse(undefined) ?? '');
+
+/** Set by the server: a value other than the default. A local SITE_URL is only what the installer filled in. */
+function setByServer(key: Key): boolean {
+  const value = (process.env[key] ?? '').trim();
+  if (!value || value === defaultOf(key)) return false;
+  return !(key === 'SITE_URL' && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(value));
+}
+const isLocked = (group: Group, key: Key): boolean => (group.account ? group.fields.some((f) => setByServer(f.key)) : setByServer(key));
+
+function openSecret(key: string, box: string): string {
+  try {
+    return decryptSecret(box, `setting:${key}`);
+  } catch (err) {
+    createLogger().error({ err, key }, 'A saved setting cannot be decrypted. Enter it again under Settings.');
+    return '';
+  }
+}
+
+const REFRESH_MS = 10_000;
+let refreshedAt = 0;
+let current = '{}';
+
+/** Loads the saved settings into `getEnvConfig()`; every few seconds, because another copy of Mayo may have changed them. */
+export async function refreshServerSettings(force = false): Promise<void> {
+  if (!force && Date.now() - refreshedAt < REFRESH_MS) return;
+  refreshedAt = Date.now();
+  const values: Record<string, string> = {};
+  if (isSystemInstalled(getSiteDir())) {
+    const stored = await readStored();
+    for (const group of GROUPS) {
+      for (const { key } of group.fields) {
+        if (isLocked(group, key)) continue;
+        if (stored.values[key] !== undefined) values[key] = stored.values[key];
+        else if (stored.secrets[key]) values[key] = openSecret(key, stored.secrets[key]);
+      }
+    }
+  }
+  const next = JSON.stringify(values);
+  if (next === current) return;
+  current = next;
+  setSavedSettings(values);
+  publicRouteCache.invalidateAll(); // pages hold the site address and media addresses
+}
+
+/** What the admin screen shows. Secrets are only "saved" or "not saved". */
+export async function listServerSettings() {
+  await refreshServerSettings(true);
+  const env = getEnvConfig();
+  return GROUPS.map(({ id, title, description, test, ...group }) => ({
+    id,
+    title,
+    description,
+    test: test ?? null,
+    fields: group.fields.map(({ check: _check, ...field }) => ({
+      ...field,
+      default: field.type === 'secret' ? '' : defaultOf(field.key),
+      locked: isLocked({ id, title, description, ...group }, field.key),
+      ...(field.type === 'secret' ? { value: '', hasValue: Boolean(env[field.key]) } : { value: String(env[field.key] ?? ''), hasValue: true }),
+    })),
+  }));
+}
+
+const Input = z.object({ values: z.record(z.string(), z.union([z.string().max(2000), z.number()])) });
+
+/** Saves one group. A secret that is left out stays; '' removes it. */
+export async function saveServerSettings(groupId: string, input: unknown): Promise<void> {
+  const group = GROUPS.find((g) => g.id === groupId);
+  if (!group) throw new ToolError('NOT_FOUND', 'There is no such group of settings.', 404);
+  const parsed = Input.safeParse(input);
+  if (!parsed.success) throw new ToolError('VALIDATION_ERROR', 'Invalid settings.', 400);
+  const stored = await readStored();
+  const env = getEnvConfig();
+  const values: Record<string, string> = {};
+  const newSecrets: Record<string, string> = {};
+  for (const field of group.fields) {
+    const sent = parsed.data.values[field.key];
+    if (field.type === 'secret') {
+      if (sent !== undefined && !isLocked(group, field.key)) newSecrets[field.key] = String(sent);
+      continue;
+    }
+    if (isLocked(group, field.key) || sent === undefined) {
+      values[field.key] = String(env[field.key] ?? '');
+      continue;
+    }
+    const value = String(sent).trim() || defaultOf(field.key);
+    const shape = EnvSchema.shape[field.key].safeParse(value);
+    const problem = /[\r\n\0]/.test(value) ? 'Enter one line.' : !shape.success ? (shape.error.issues[0]?.message ?? 'Invalid value.') : value ? (value === defaultOf(field.key) ? null : (field.check?.(value) ?? null)) : null;
+    if (problem) throw new ToolError('VALIDATION_ERROR', `${field.label}: ${problem}`, 400);
+    values[field.key] = field.key === 'SITE_URL' ? new URL(value).origin : value;
+  }
+  if (group.fields.every((f) => isLocked(group, f.key))) throw new ToolError('SET_BY_SERVER', "These settings are set in the server's environment, so they cannot be changed here.", 409);
+
+  const secrets = { ...stored.secrets };
+  if (group.account) {
+    // A saved password belongs to the service and account it was entered for; another one must not receive it.
+    const account: Key[] = ['SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'S3_ENDPOINT', 'S3_ACCESS_KEY_ID'];
+    if (group.fields.some((f) => account.includes(f.key) && (stored.values[f.key] ?? defaultOf(f.key)) !== values[f.key])) {
+      for (const f of group.fields) delete secrets[f.key];
+    }
+  }
+  for (const [key, value] of Object.entries(newSecrets)) {
+    if (value) secrets[key] = encryptSecret(value, `setting:${key}`); // a clear 503 when MAYO_SECRET_KEY is missing
+    else delete secrets[key];
+  }
+  const problem = group.check?.(values, (key) => Boolean(secrets[key]));
+  if (problem) throw new ToolError('VALIDATION_ERROR', problem, 400);
+
+  const next: Stored = { values: { ...stored.values }, secrets };
+  for (const { key, type } of group.fields) {
+    if (type === 'secret' || isLocked(group, key)) continue;
+    // The default is not stored, so the site follows a later Mayo with a better one.
+    if (values[key] === defaultOf(key)) delete next.values[key];
+    else next.values[key] = values[key]!;
+  }
+  const sql = await aiTables(getDatabase());
+  await sql.run("DELETE FROM mayo_ai_settings WHERE name = 'server'");
+  await sql.run("INSERT INTO mayo_ai_settings (name, value) VALUES ('server', ?)", [JSON.stringify(next)]);
+  await refreshServerSettings(true);
+}
+
+/** Tries the saved settings for real; returns what to tell the person. */
+export async function testServerSettings(groupId: string, userEmail: string): Promise<string> {
+  await refreshServerSettings(true);
+  if (groupId === 'email') {
+    const result = await sendMail({ to: userEmail, subject: 'Test email from your Mayo site', text: 'It works: this site can send email.' });
+    if (result.sent) return `Test email sent to ${userEmail}. Check the inbox and the spam folder.`;
+    throw new ToolError('TEST_FAILED', result.reason === 'not_configured' ? 'Save the email settings first.' : `The email was not sent: ${result.error ?? 'unknown error'}`, 502);
+  }
+  if (groupId === 'storage') {
+    if (getEnvConfig().STORAGE_PROVIDER !== 's3') throw new ToolError('TEST_FAILED', 'Uploads are kept on this server. Choose cloud storage and save first.', 400);
+    const key = `mayo-test-${randomUUID()}.txt`;
+    try {
+      const store = getStorageProvider(getUploadsDir(getSiteDir()));
+      await store.putObject(key, Buffer.from('mayo'), 'text/plain');
+      const seen = await fetch(store.getPublicUrl(key), { signal: AbortSignal.timeout(10_000) }).then((r) => r.ok, () => false);
+      await store.deleteObject(key);
+      if (seen) return 'It works: a test file was saved, read from its public address and deleted.';
+    } catch (err) {
+      throw new ToolError('TEST_FAILED', `Cloud storage did not accept the test file: ${err instanceof Error ? err.message : String(err)}`, 502);
+    }
+    throw new ToolError('TEST_FAILED', 'Files can be saved, but visitors cannot see them. Allow public reading of the media bucket, or correct the public file address.', 502);
+  }
+  throw new ToolError('NOT_FOUND', 'There is nothing to test here.', 404);
+}

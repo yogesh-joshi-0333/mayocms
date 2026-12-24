@@ -18,6 +18,8 @@ export interface SystemHealthReport {
   isNodeSupported: boolean;
   experimentalPostgres: boolean;
   experimentalMysql: boolean;
+  /** The database server the environment already names; the wizard then has nothing to ask. */
+  configuredDatabase: 'postgres' | 'mysql' | null;
   permissions: {
     dataDirectoryWritable: boolean;
     uploadsDirectoryWritable: boolean;
@@ -63,9 +65,8 @@ function isNodeVersionSupported(versionString: string): boolean {
   const major = Number.parseInt(majorStr, 10);
   const minor = Number.parseInt(minorStr, 10);
 
-  if (major > 26) return true;
-  if (major === 26 && minor >= 13) return true; // keep in sync with package.json "engines"
-  return false;
+  // The two LTS lines; keep in sync with package.json "engines".
+  return (major === 24 && minor >= 11) || (major === 26 && minor >= 13);
 }
 
 function isDirectoryWritable(dirPath: string): boolean {
@@ -81,6 +82,7 @@ function isDirectoryWritable(dirPath: string): boolean {
 }
 
 export function checkSystemHealth(baseDir: string = getSiteDir()): SystemHealthReport {
+  const dialect = detectDatabaseDialect();
   const dataDir = join(baseDir, 'data');
   const uploadsDir = getUploadsDir(baseDir);
 
@@ -90,6 +92,7 @@ export function checkSystemHealth(baseDir: string = getSiteDir()): SystemHealthR
     isNodeSupported: isNodeVersionSupported(process.version),
     experimentalPostgres: process.env.MAYO_EXPERIMENTAL_POSTGRES === '1',
     experimentalMysql: process.env.MAYO_EXPERIMENTAL_MYSQL === '1',
+    configuredDatabase: dialect === 'sqlite' ? null : dialect,
     permissions: {
       dataDirectoryWritable: isDirectoryWritable(dataDir),
       uploadsDirectoryWritable: isDirectoryWritable(uploadsDir),

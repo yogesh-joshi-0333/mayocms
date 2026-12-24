@@ -8,6 +8,7 @@ interface StepDatabaseProps {
   errors?: Record<string, string>;
   experimentalPostgres?: boolean;
   experimentalMysql?: boolean;
+  configuredDatabase?: 'postgres' | 'mysql' | null;
 }
 
 /** Database servers offered next to SQLite (each only when its experimental flag is on). */
@@ -32,6 +33,7 @@ export function StepDatabase({
   errors = {},
   experimentalPostgres = false,
   experimentalMysql = false,
+  configuredDatabase = null,
 }: StepDatabaseProps) {
   const enabled = { postgres: experimentalPostgres, mysql: experimentalMysql };
   const [testing, setTesting] = useState(false);
@@ -68,6 +70,20 @@ export function StepDatabase({
       setTesting(false);
     }
   };
+
+  if (configuredDatabase) {
+    return (
+      <div className="space-y-4">
+        <div className="flex items-center gap-2 text-slate-200">
+          <Database className="w-5 h-5 text-blue-400" />
+          <h2 className="text-lg font-semibold">Database Engine</h2>
+        </div>
+        <p className="text-sm text-slate-400">
+          This server is already connected to a {configuredDatabase === 'postgres' ? 'PostgreSQL' : 'MySQL'} database, so there is nothing to choose here. Continue to the next step.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">

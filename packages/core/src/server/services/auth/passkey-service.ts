@@ -9,7 +9,7 @@ import type { MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import { passkeys, roles, rolePermissions, sessions, users } from '../../db/schema.js';
 import { AuthError, getSessionTtlMs, hashSessionToken, type UserSession } from './auth-service.js';
-import { getEnvConfig } from '../../config/env.js';
+import { getEnvConfig, getSavedSetting } from '../../config/env.js';
 import { getSharedState, MAX_ENTRIES_PER_SPACE, memorySharedState, SharedStateFullError } from '../shared/shared-state.js';
 import { CborError, decodeCbor, decodeCborItem, type CborValue } from './cbor.js';
 
@@ -38,7 +38,7 @@ export function isPasskeyUserVerificationRequired(): boolean {
  * PASSKEY_RP_ID: relying-party id (default: hostname of the first allowed origin).
  */
 export function getPasskeyRelyingParty(): { origins: string[]; rpId: string } {
-  const raw = process.env.PASSKEY_ORIGINS?.trim() || process.env.SITE_URL?.trim() || getEnvConfig().SITE_URL;
+  const raw = process.env.PASSKEY_ORIGINS?.trim() || getSavedSetting('SITE_URL') || process.env.SITE_URL?.trim() || getEnvConfig().SITE_URL;
   const origins = raw
     .split(',')
     .map((s) => s.trim())

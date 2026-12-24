@@ -52,7 +52,7 @@ describe('create-mayo CLI', () => {
       dependencies: Record<string, string>;
       engines: Record<string, string>;
     };
-    expect(pkg.engines.node).toBe('>=26.13.0 <27');
+    expect(pkg.engines.node).toBe('^24.11.0 || ^26.13.0');
     expect(readFileSync(join(siteA, '.npmrc'), 'utf8')).toContain('engine-strict=true');
     expect(readFileSync(join(siteA, 'mayo.config.ts'), 'utf8')).toContain("import { defineConfig } from 'mayocms';");
     expect(pkg.private).toBe(true);

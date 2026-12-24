@@ -145,7 +145,7 @@ function builtinMiddleware(name: string, viewsDir: string): RequestHandler | nul
     });
   }
   if (name === 'rateLimit') {
-    return createRateLimiter({ name: 'site-routes', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 });
+    return createRateLimiter({ name: 'site-routes', max: () => getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 });
   }
   return null;
 }
