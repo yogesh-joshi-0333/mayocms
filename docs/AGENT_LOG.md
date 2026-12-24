@@ -2831,3 +2831,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - New `free-themes/cadence` (copy of the Vita base on the shared kit; added to `KIT_THEMES` and `COLLECTION`): latest episode with a player in the front-page hero, "Listen on" links from the `subscribe` page, episode list with players, episode page with player, facts and show notes. Audio only from this site's own `/uploads/` (`toAudio`), never autoplay or preload.
 - Checked: `tests/unit/free-themes.test.ts` 222/222 (new `cadence` block + the generic collection checks: manifest, licence, README, no inline script, kit copies in sync), eslint on the test files. The e2e `theme-cadence.e2e.ts` (uploads a real MP3, checks CSP `media-src`, axe) was not run here (Astro build needs more RAM): CI.
 - Stacked on PR #251. Open: R5 docs vs code slice 2, admin axe scan, empty/error states.
+
+## 2026-12-24 — R5 empty/error states, slice 2 (Comments, Menus)
+- Comments view: a failed load, moderate or delete now shows a red alert with the API message (before: blank list / nothing). Menus view: failed load and failed create show the existing notice.
+- Checked: Users, Themes, Plugins, Webhooks already report failures. Test `tests/unit/admin-silent-failures-2.test.ts` (fails without the fix). eslint clean.
+- Stacked on PR #254 (slice 1). Open: Media library walk, admin axe scan, then the security bucket (MAYO-01...).
