@@ -25,6 +25,7 @@ import { startSessionCleanup } from './services/auth/auth-service.js';
 import { isSystemInstalled } from './services/installer/health-check.js';
 import { ensureSetupToken } from './services/installer/setup-token.js';
 import { shutdownServer } from './shutdown.js';
+import { resolveProcessMode } from './process-mode.js';
 import { isOfficialMarketplace } from './services/marketplace/package-signing.js';
 import { confirmUpdateHealthy } from './services/system/updater/health.js';
 
@@ -61,13 +62,17 @@ export async function startServer(): Promise<Server> {
     const app = await createApp({ logger });
 
     const server = createServer(app);
-    const stopScheduler = startPostScheduler();
-    const stopBackupScheduler = startBackupScheduler();
-    const stopJobWorker = startJobWorker();
-    const stopSessionCleanup = startSessionCleanup();
+    const mode = resolveProcessMode();
+    const noop = () => undefined;
+    const stopScheduler = mode.background ? startPostScheduler() : noop;
+    const stopBackupScheduler = mode.background ? startBackupScheduler() : noop;
+    const stopJobWorker = mode.background ? startJobWorker() : noop;
+    const stopSessionCleanup = mode.background ? startSessionCleanup() : noop;
 
-    const actualPort = await listenWithPortPrompt(server, PORT, HOST);
-    logger.info(`🚀 mayo server running at http://${HOST}:${actualPort}`);
+    const actualPort = mode.http ? await listenWithPortPrompt(server, PORT, HOST) : PORT;
+    if (!mode.http) logger.info('WORKER_ONLY: running scheduled work and jobs, not listening for HTTP.');
+    if (!mode.background) logger.info('JOBS_DISABLED: this node serves HTTP only; scheduled work and jobs run elsewhere.');
+    if (mode.http) logger.info(`🚀 mayo server running at http://${HOST}:${actualPort}`);
     logger.info(`   Site URL: ${env.SITE_URL}`);
     logger.info(`   Environment: ${env.NODE_ENV}`);
     if (env.NODE_ENV === 'production' && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(env.SITE_URL)) {
@@ -80,7 +85,7 @@ export async function startServer(): Promise<Server> {
       logger.warn(`Using port ${actualPort} for this run. To keep it, set PORT=${actualPort} in ${join(siteDir, '.env')} (and update SITE_URL).`);
     }
 
-    confirmUpdateHealthy(siteDir, actualPort, logger, fetch, HOST);
+    if (mode.http) confirmUpdateHealthy(siteDir, actualPort, logger, fetch, HOST);
 
     // Graceful shutdown
     const shutdown = (signal: string) => {

@@ -2909,3 +2909,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - `premium-shop.test.ts` read the stock before the payment hook had finished; it now waits for it and checks that a repeated event does not take stock twice (3 of 3 runs pass).
 - Private work now has its own guide and task list in the private repository; see "Private work" in `TASKS.md`.
 - Checked: the demos by hand in Chrome.
+
+## 2026-12-24 - Worker-only and web-only process modes (branch `feat/jobs-process-modes`)
+- `WORKER_ONLY=1` runs the post scheduler, backups, job queue and session cleanup without opening an HTTP port; `JOBS_DISABLED=1` serves HTTP only. Both together fail at start. Code: `process-mode.ts`, `server.ts`.
+- Verified: `process-mode.test.ts`, typecheck. Not run: two real processes on one database (left to CI/owner).
