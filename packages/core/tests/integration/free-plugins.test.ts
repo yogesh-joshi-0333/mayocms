@@ -14,8 +14,10 @@ import { setMailTransport, type MailMessage } from '../../src/server/services/em
 import { resolvePluginPage } from '../../src/server/services/plugins/plugin-pages.js';
 import { renderPluginForm } from '../../src/server/services/plugins/plugin-forms.js';
 import { renderSlot } from '../../src/server/services/plugins/site-slots.js';
+import { renderShortcodeText } from '../../src/server/services/plugins/shortcodes.js';
+import { getPluginData, getPluginPart } from '../../src/server/services/plugins/theme-data.js';
 
-// The free plugins in free-plugins/ (Mayo SEO, Social Share, Related Posts, Newsletter), installed from a ZIP of their
+// The free plugins in free-plugins/ (Mayo SEO, Social Share, Related Posts, Newsletter, FAQ), installed from a ZIP of their
 // folder exactly as a site owner would, approved, activated and checked on the public site.
 const PLUGINS_DIR = resolve(import.meta.dirname, '..', '..', '..', '..', 'free-plugins');
 
@@ -72,7 +74,7 @@ describe('free plugins', () => {
     ]) {
       expect((await send('POST', '/api/v1/content/post', { title, slug, status: 'published', contentBlocks: text(title!) })).status).toBe(201);
     }
-    for (const slug of ['mayo-seo', 'mayo-social-share', 'mayo-related-posts', 'mayo-newsletter']) await install(slug);
+    for (const slug of ['mayo-seo', 'mayo-social-share', 'mayo-related-posts', 'mayo-newsletter', 'mayo-faq']) await install(slug);
   });
 
   afterAll(async () => {
@@ -185,5 +187,54 @@ describe('free plugins', () => {
     expect((await fetch(`${baseUrl}/api/v1/mayo-newsletter/subscribers/${after.items[0]!.id}`, { method: 'DELETE', headers: { Origin: baseUrl } })).status).toBe(401);
     expect((await send('DELETE', `/api/v1/mayo-newsletter/subscribers/${after.items[0]!.id}`)).status).toBe(200);
     expect(((await (await send('GET', '/api/v1/mayo-newsletter/subscribers')).json()) as { total: number }).total).toBe(0);
+  });
+  it('FAQ and Testimonials: records from the admin models in shortcodes, /faq grouped by topic, and theme parts', async () => {
+    const add = async (model: string, data: Record<string, unknown>) => {
+      const res = await send('POST', `/api/v1/models/${model}`, data);
+      expect(res.status, await res.clone().text()).toBe(201);
+    };
+    // Empty: blocks and parts render nothing, the page says so.
+    expect(await renderShortcodeText('[faq]')).toBe('');
+    expect(await getPluginPart('mayo-faq', 'testimonials')).toBe('');
+
+    await add('mayo_faq_question', { question: 'Do you ship abroad?', answer: 'Yes, to 30 countries.\n\nCustoms <fees> are extra.', topic: 'Shipping', position: 2 });
+    await add('mayo_faq_question', { question: 'How fast is delivery?', answer: 'Two days.', topic: 'Shipping', position: 1 });
+    await add('mayo_faq_question', { question: 'Can I pay by card?', answer: 'Yes.', topic: 'Payment' });
+    await add('mayo_faq_question', { question: 'Who are you?', answer: 'A small shop.' });
+    await add('mayo_faq_testimonial', { quote: 'Great <b>service</b>!', name: 'Asha', role: 'Owner, Cafe Rio', position: 1 });
+    await add('mayo_faq_testimonial', { quote: 'Fast and friendly.', name: 'Ben' });
+
+    const shipping = (await renderShortcodeText('[faq topic="shipping"]')) ?? '';
+    expect(shipping).toContain('<h3>How fast is delivery?</h3>');
+    expect(shipping.indexOf('How fast')).toBeLessThan(shipping.indexOf('Do you ship abroad?'));
+    expect(shipping).toContain('<p>Customs &lt;fees&gt; are extra.</p>');
+    expect(shipping).not.toContain('Can I pay by card?');
+    expect((await renderShortcodeText('[faq limit="1"]'))?.match(/<h3>/g)).toHaveLength(1);
+
+    const quotes = (await renderShortcodeText('[testimonials]')) ?? '';
+    expect(quotes).toContain('<blockquote><p>Great &lt;b&gt;service&lt;/b&gt;!</p><p><strong>Asha</strong>, Owner, Cafe Rio</p></blockquote>');
+    expect(quotes.indexOf('Asha')).toBeLessThan(quotes.indexOf('Ben'));
+    expect(quotes).not.toContain('<b>');
+
+    // /faq: questions without a topic first, then one heading per topic.
+    const found = await resolvePluginPage(new URL('/faq', baseUrl), null);
+    expect(found?.kind).toBe('page');
+    const faqPage = found?.kind === 'page' ? found.post.contentBlocks.map((b) => String((b.attrs as { html?: unknown }).html ?? '')).join('') : '';
+    expect(faqPage).toContain('<h2>Shipping</h2>');
+    expect(faqPage).toContain('<h2>Payment</h2>');
+    expect(faqPage.indexOf('Who are you?')).toBeLessThan(faqPage.indexOf('<h2>'));
+
+    // Themes: the same HTML as a part, and plain data without ids or internals.
+    expect(await getPluginPart('mayo-faq', 'testimonials', { limit: 1 })).not.toContain('Ben');
+    expect(await getPluginData('mayo-faq', 'faq', { topic: 'Payment' })).toEqual([{ question: 'Can I pay by card?', answer: 'Yes.', topic: 'Payment' }]);
+    expect(await getPluginData('mayo-faq', 'testimonials')).toEqual([
+      { quote: 'Great <b>service</b>!', name: 'Asha', role: 'Owner, Cafe Rio' },
+      { quote: 'Fast and friendly.', name: 'Ben', role: null },
+    ]);
+
+    // The page can be turned off.
+    expect((await send('PUT', '/api/v1/plugins/mayo-faq/settings', { faq_page: false })).status).toBe(200);
+    const off = await resolvePluginPage(new URL('/faq', baseUrl), null);
+    expect(off?.kind === 'page' ? off.status : 404).toBe(404);
   });
 });

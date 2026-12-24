@@ -1,0 +1,80 @@
+{
+  "slug": "mayo-faq",
+  "name": "FAQ and Testimonials",
+  "version": "1.0.0",
+  "description": "Questions and answers and customer testimonials, kept in the admin and shown with the [faq] and [testimonials] blocks, on a /faq page and in themes. No scripts.",
+  "author": "Mayo",
+  "entry": "index.cjs",
+  "permissions": ["models:own", "shortcodes", "site:pages", "site:data", "options:own", "admin:page"],
+  "settings": [
+    { "key": "faq_page", "label": "Show all questions on the /faq page", "type": "boolean", "default": true },
+    { "key": "faq_title", "label": "Title of the /faq page", "type": "text", "default": "Frequently asked questions" }
+  ],
+  "models": [
+    {
+      "slug": "question",
+      "label": "FAQ questions",
+      "fields": [
+        { "name": "question", "label": "Question", "type": "text", "required": true, "max": 300 },
+        { "name": "answer", "label": "Answer", "type": "text", "required": true, "max": 5000 },
+        { "name": "topic", "label": "Topic (optional, groups questions)", "type": "text", "max": 80 },
+        { "name": "position", "label": "Order (lower first)", "type": "number" }
+      ]
+    },
+    {
+      "slug": "testimonial",
+      "label": "Testimonials",
+      "fields": [
+        { "name": "quote", "label": "What they said", "type": "text", "required": true, "max": 2000 },
+        { "name": "name", "label": "Name", "type": "text", "required": true, "max": 100 },
+        { "name": "role", "label": "Role or company (optional)", "type": "text", "max": 100 },
+        { "name": "position", "label": "Order (lower first)", "type": "number" }
+      ]
+    }
+  ],
+  "blocks": [
+    {
+      "name": "faq-list",
+      "label": "FAQ",
+      "description": "Questions and answers from Admin → FAQ, all or one topic.",
+      "shortcode": "faq",
+      "fields": [
+        { "key": "topic", "label": "Only this topic (empty = all)" },
+        { "key": "limit", "label": "How many (empty = all)", "type": "number" }
+      ]
+    },
+    {
+      "name": "testimonials",
+      "label": "Testimonials",
+      "description": "Quotes from Admin → FAQ → Testimonials.",
+      "shortcode": "testimonials",
+      "fields": [{ "key": "limit", "label": "How many", "type": "number", "default": "3" }]
+    }
+  ],
+  "admin": {
+    "menu": [
+      {
+        "id": "faq",
+        "label": "FAQ",
+        "icon": "book-open",
+        "position": 45,
+        "children": [
+          { "id": "questions", "label": "Questions", "model": "question" },
+          { "id": "testimonials", "label": "Testimonials", "model": "testimonial" },
+          { "id": "help", "label": "How to show them", "page": "help" }
+        ]
+      }
+    ],
+    "pages": {
+      "help": {
+        "title": "FAQ and testimonials",
+        "components": [
+          {
+            "type": "markdown",
+            "text": "Add questions under **FAQ → Questions** and quotes under **FAQ → Testimonials**. Lower **Order** numbers come first.\n\n- In a post or page: add **Plugin block → FAQ** or **Testimonials**, or write `[faq]`, `[faq topic=\"Shipping\"]` or `[testimonials limit=\"3\"]` as its own paragraph.\n- All questions, grouped by topic, are on **/faq** (turn it off in Plugins → FAQ and Testimonials → Settings).\n- Theme authors: `getPluginPart('mayo-faq', 'faq', { topic })`, `getPluginPart('mayo-faq', 'testimonials', { limit })`, or the plain data with `getPluginData('mayo-faq', 'faq')` and `getPluginData('mayo-faq', 'testimonials')`."
+          }
+        ]
+      }
+    }
+  }
+}
