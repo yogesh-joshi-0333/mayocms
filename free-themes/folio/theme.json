@@ -1,0 +1,11 @@
+{
+  "slug": "folio",
+  "name": "Folio",
+  "version": "1.0.0",
+  "description": "Free portfolio theme: a big introduction, your work as a grid of picture tiles with type filters, project pages with a full-width cover and \"More work\", search, contact by form, members posts and automatic dark mode. No external fonts, no tracking.",
+  "author": "Mayo",
+  "type": "astro",
+  "mayo": ">=0.1.0",
+  "license": "MIT",
+  "tags": ["portfolio", "creative", "showcase", "dark-mode", "accessible", "free"]
+}

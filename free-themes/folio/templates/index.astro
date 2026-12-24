@@ -1,0 +1,40 @@
+---
+// Front page. Page 1: the introduction (site title, tagline, and the text of a published page with the
+// slug `home` when there is one), the type filters, then the work grid. Page 2 and on: the grid only.
+// Settings → Reading "posts per page" sets how many pieces of work a page shows.
+import Base from '../layouts/Base.astro';
+import Blocks from '../components/Blocks.astro';
+import Filters from '../components/Filters.astro';
+import Pager from '../components/Pager.astro';
+import Tile from '../components/Tile.astro';
+import { fromRoute, viewerOf, type RoutePost } from '../components/lib';
+import { getPost, getSite } from 'mayocms/theme';
+
+const { posts = [], page = 1, hasNextPage = false } = Astro.props as { posts?: RoutePost[]; page?: number; hasNextPage?: boolean };
+const first = page === 1;
+const [site, home] = await Promise.all([getSite(), first ? getPost('page', 'home', viewerOf(Astro.request)) : Promise.resolve(null)]);
+const list = posts.map(fromRoute);
+const name = site.title || site.brandName;
+---
+
+<Base description={site.tagline || undefined}>
+  <div class="wrap">
+    {first ? (
+      <header class="hero">
+        <h1>{name}</h1>
+        {site.tagline && <p class="hero-lede">{site.tagline}</p>}
+        {home && !home.locked && home.blocks.length > 0 && <div class="prose hero-text"><Blocks blocks={home.blocks} /></div>}
+      </header>
+    ) : (
+      <header class="intro">
+        <h1>Work<span class="sub"> · page {page}</span></h1>
+      </header>
+    )}
+    <section class="work" aria-labelledby="work-title">
+      <h2 id="work-title" class={first ? 'section-title' : 'visually-hidden'}>Selected work</h2>
+      <Filters />
+      {list.length > 0 ? <div class="grid">{list.map((post) => <Tile post={post} site={site} level={3} />)}</div> : <p class="empty">Nothing published yet. New work will appear here.</p>}
+    </section>
+    <Pager page={page} hasNextPage={hasNextPage} />
+  </div>
+</Base>
