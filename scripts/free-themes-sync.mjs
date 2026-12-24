@@ -4,7 +4,7 @@
 //   node scripts/free-themes-sync.mjs          write the copies
 //   node scripts/free-themes-sync.mjs --check  only report copies that differ (exit 1), e.g. in CI
 // Mapping: _shared/components/* -> <theme>/components/shared/*, _shared/pages/* -> <theme>/pages/*,
-// _shared/public/forms.js -> <theme>/public/<slug>/<slug>.js. Edit the _shared files, never the copies.
+// _shared/public/forms.js -> <theme>/public/<slug>/<slug>.js, _shared/public/plugins.css -> <theme>/public/<slug>/plugins.css. Edit the _shared files, never the copies.
 // The themes that use the kit are listed in KIT_THEMES (MAC is an older port with its own files).
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -28,6 +28,7 @@ export function kitCopies(slug, root = freeThemesDir) {
   for (const file of walk(join(shared, 'components'))) pairs.push([file, join(theme, 'components', 'shared', relative(join(shared, 'components'), file))]);
   for (const file of walk(join(shared, 'pages'))) pairs.push([file, join(theme, 'pages', relative(join(shared, 'pages'), file))]);
   pairs.push([join(shared, 'public', 'forms.js'), join(theme, 'public', slug, `${slug}.js`)]);
+  pairs.push([join(shared, 'public', 'plugins.css'), join(theme, 'public', slug, 'plugins.css')]);
   return pairs;
 }
 

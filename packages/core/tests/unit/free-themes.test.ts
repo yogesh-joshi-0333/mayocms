@@ -63,6 +63,7 @@ describe('free themes collection', () => {
           ...walk(join(SHARED, 'components')).map((f): [string, string] => [f, join(dir, 'components', 'shared', relative(join(SHARED, 'components'), f))]),
           ...walk(join(SHARED, 'pages')).map((f): [string, string] => [f, join(dir, 'pages', relative(join(SHARED, 'pages'), f))]),
           [join(SHARED, 'public', 'forms.js'), join(dir, 'public', slug, `${slug}.js`)],
+          [join(SHARED, 'public', 'plugins.css'), join(dir, 'public', slug, 'plugins.css')],
         ];
         for (const [from, to] of pairs) {
           expect(existsSync(to), `${relative(freeThemes, to)} missing`).toBe(true);
@@ -70,6 +71,19 @@ describe('free themes collection', () => {
         }
         // No leftover private copy of a shared component next to the kit.
         for (const f of readdirSync(join(SHARED, 'components'))) expect(existsSync(join(dir, 'components', f)), `components/${f}`).toBe(false);
+      });
+
+      it('styles the cookie banner Mayo builds for a consent plugin, with its own tokens', () => {
+        // The banner markup comes from core (services/plugins/consent.ts); the theme must load the
+        // shared plugins.css and define every token it uses, so the banner follows light and dark mode.
+        const layout = readFileSync(join(dir, 'layouts', 'Base.astro'), 'utf8');
+        expect(layout).toContain(`<link rel="stylesheet" href="/${slug}/plugins.css" />`);
+        const pluginsCss = readFileSync(join(dir, 'public', slug, 'plugins.css'), 'utf8');
+        for (const cls of ['.mayo-consent ', '.mayo-consent-text', '.mayo-consent-actions', '.mayo-consent button[value="accepted"]', '.mayo-consent-settings']) {
+          expect(pluginsCss, cls).toContain(cls);
+        }
+        const themeCss = readFileSync(join(dir, 'public', slug, `${slug}.css`), 'utf8');
+        for (const m of pluginsCss.matchAll(/var\((--[a-z-]+)\)/g)) expect(themeCss, `${slug}.css defines ${m[1]}`).toContain(`${m[1]}:`);
       });
 
       it('has a valid manifest, README and MIT licence', () => {
