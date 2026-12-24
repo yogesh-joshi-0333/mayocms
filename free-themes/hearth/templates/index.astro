@@ -1,0 +1,76 @@
+---
+// Front page. Page 1: the introduction (site title, the tagline as the big headline, the `home` page
+// excerpt as the line under it, "Browse courses" to the course category and "Meet your teacher" to the
+// `about` page), the rest of a published `home` page, "Courses" (the newest six), "What students say"
+// (FAQ and Testimonials plugin), "Common questions" (the same plugin), then the newest blog posts (posts
+// that are not courses). Page 2 and on: the blog posts only. Settings → Reading "posts per page" sets how
+// many posts a page reads.
+import Base from '../layouts/Base.astro';
+import Blocks from '../components/shared/Blocks.astro';
+import Pager from '../components/shared/Pager.astro';
+import Questions from '../components/Questions.astro';
+import Reviews from '../components/Reviews.astro';
+import Tile from '../components/Tile.astro';
+import { fromRoute, getAboutPage, getCourseCategory, getCourses, isCourse, viewerOf, type RoutePost } from '../components/lib';
+import { getPost, getSite, getTerms } from 'mayocms/theme';
+
+const { posts = [], page = 1, hasNextPage = false } = Astro.props as { posts?: RoutePost[]; page?: number; hasNextPage?: boolean };
+const first = page === 1;
+const viewer = viewerOf(Astro.request);
+const none = Promise.resolve(null);
+const [site, category, home, about, courses] = await Promise.all([
+  getSite(),
+  getCourseCategory(),
+  first ? getPost('page', 'home', viewer) : none,
+  first ? getAboutPage(viewer) : none,
+  first ? getCourses(6, viewer) : Promise.resolve([]),
+]);
+const all = posts.map(fromRoute);
+const kinds = await Promise.all(all.map(async (p) => (p.type === 'page' ? false : isCourse((await getTerms('category', { postId: p.id })).map((c) => c.slug)))));
+const blog = all.filter((_, i) => !kinds[i]);
+const name = site.title || site.brandName;
+const coursesHref = category ? `/category/${category.slug}` : null;
+---
+
+<Base description={site.tagline || undefined}>
+  {first ? (
+    <header class="hero">
+      <div class="wrap hero-inner">
+        {site.tagline && <p class="kicker hero-kicker">{name}</p>}
+        <h1>{site.tagline || name}</h1>
+        {home && !home.locked && home.excerpt && <p class="hero-lede">{home.excerpt}</p>}
+        {(coursesHref || about) && (
+          <p class="hero-actions">
+            {coursesHref && <a class="btn btn-solid btn-large" href={coursesHref}>Browse courses</a>}
+            {about && <a class={`btn btn-large ${coursesHref ? 'btn-outline' : 'btn-solid'}`} href={about.url}>Meet your teacher</a>}
+          </p>
+        )}
+      </div>
+    </header>
+  ) : (
+    <div class="wrap">
+      <header class="intro">
+        <h1>Blog<span class="sub"> · page {page}</span></h1>
+      </header>
+    </div>
+  )}
+  <div class="wrap">
+    {first && home && !home.locked && home.blocks.length > 0 && <div class="prose about"><Blocks blocks={home.blocks} /></div>}
+    {first && courses.length > 0 && (
+      <section class="courses" id="courses" aria-labelledby="courses-title">
+        <h2 id="courses-title" class="section-head">{category?.name || 'Courses'}</h2>
+        <div class="grid grid-courses">{courses.map((post) => <Tile post={post} site={site} level={3} />)}</div>
+        {coursesHref && <p class="section-link"><a href={coursesHref}>See every course →</a></p>}
+      </section>
+    )}
+    {first && <Reviews />}
+    {first && <Questions />}
+    {(blog.length > 0 || !first) && (
+      <section class="news" id="blog" aria-labelledby="blog-title">
+        <h2 id="blog-title" class={first ? 'section-head' : 'visually-hidden'}>From the blog</h2>
+        {blog.length > 0 ? <div class="grid">{blog.map((post) => <Tile post={post} site={site} level={3} />)}</div> : <p class="empty">No posts on this page.</p>}
+      </section>
+    )}
+    <Pager page={page} hasNextPage={hasNextPage} noun="posts" />
+  </div>
+</Base>

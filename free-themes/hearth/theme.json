@@ -1,0 +1,11 @@
+{
+  "slug": "hearth",
+  "name": "Hearth",
+  "version": "1.0.0",
+  "description": "Free real estate theme for an estate agent, a broker or a letting agency: listings written as normal posts with a few fact lines (price, beds, baths, area, location, status), listing cards with prices, a viewing button, areas you cover, clients' quotes, common questions, a valuation band on every page, search and automatic dark mode. No external fonts, no tracking.",
+  "author": "Mayo",
+  "type": "astro",
+  "mayo": ">=0.1.0",
+  "license": "MIT",
+  "tags": ["real-estate", "property", "listings", "estate-agent", "rentals", "dark-mode", "accessible", "free"]
+}
