@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, inArray, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { execAll, execGet, execRun, execTransaction } from '../../db/async-adapter.js';
-import { mediaAssets, posts, siteSettings, taxonomies, terms } from '../../db/schema.js';
+import { mediaAssets, posts, redirects, siteSettings, taxonomies, terms } from '../../db/schema.js';
 import { publicRouteCache } from '../cache/route-cache.js';
 import { canMutatePost, canPublish, canSavePostStatus, PUBLISH_STATUSES } from '../content/content-rules.js';
 import { lockedPostIds } from '../content/post-access.js';
@@ -20,6 +20,7 @@ import { countRows, createModel, deleteModel, getModel, ModelInputSchema, type M
 import { SchemaError } from '../schema/schema-service.js';
 import { runBrokenInternalLinks, runSeoAudit, runSiteSummary, runUnusedMedia } from './mcp-analysis.js';
 import { runAccessibilityAudit } from './a11y-audit.js';
+import { listAudit } from './ai-gateway.js';
 import {
   canViewWholeSiteUser,
   defineTool,
@@ -650,6 +651,109 @@ const createTerm = defineTool({
   },
 });
 
+const listRoutes = defineTool({
+  name: 'list_routes',
+  description: 'List URL redirects (from path, target, status code).',
+  kind: 'read',
+  permission: null,
+  deny: (ctx) => (userHas(ctx.user, 'settings:manage') ? null : 'Forbidden: settings:manage required.'),
+  input: z.object({ limit: z.coerce.number().default(100) }),
+  inputSchema: { type: 'object', properties: { limit: { type: 'number', default: 100 } } },
+  output: z.array(z.object({ id: z.string(), fromPath: z.string(), toUrl: z.string(), statusCode: z.number() })),
+  async run(ctx, args) {
+    const limit = Math.min(Math.max(args.limit, 1), 500);
+    return execAll(
+      ctx.db
+        .select({ id: redirects.id, fromPath: redirects.fromPath, toUrl: redirects.toUrl, statusCode: redirects.statusCode })
+        .from(redirects)
+        .orderBy(asc(redirects.fromPath))
+        .limit(limit)
+    );
+  },
+});
+
+const getAuditEvents = defineTool({
+  name: 'get_audit_events',
+  description: 'Read the AI action audit log (requires settings:manage).',
+  kind: 'read',
+  permission: null,
+  deny: (ctx) => (userHas(ctx.user, 'settings:manage') ? null : 'Forbidden: settings:manage required.'),
+  input: z.object({ tool: z.string().optional(), outcome: z.string().optional(), limit: z.coerce.number().default(50) }),
+  inputSchema: {
+    type: 'object',
+    properties: { tool: { type: 'string' }, outcome: { type: 'string' }, limit: { type: 'number', default: 50 } },
+  },
+  output: anyJson,
+  async run(ctx, args) {
+    const r = await listAudit(ctx.conn, { tool: args.tool, outcome: args.outcome, limit: Math.min(Math.max(args.limit, 1), 200) });
+    return r.items;
+  },
+});
+
+const SEO_STATE = { id: posts.id, seoTitle: posts.seoTitle, seoDescription: posts.seoDescription, authorId: posts.authorId };
+
+const updateSeoFields = defineTool({
+  name: 'update_seo_fields',
+  risk: 'low',
+  reversible: true,
+  idempotent: true,
+  description: 'Set the SEO title and meta description of a post (requires posts:update).',
+  kind: 'write',
+  permission: 'posts:update',
+  // Search-snippet text only; the page body and visibility are untouched.
+  lowRisk: true,
+  input: z.object({
+    id: z.coerce.string().default(''),
+    seoTitle: z.string().trim().max(70).optional(),
+    seoDescription: z.string().trim().max(160).optional(),
+  }),
+  inputSchema: {
+    type: 'object',
+    required: ['id'],
+    properties: { id: { type: 'string' }, seoTitle: { type: 'string', maxLength: 70 }, seoDescription: { type: 'string', maxLength: 160 } },
+  },
+  output: z.object({ updated: z.boolean(), id: z.string() }),
+  async check(ctx, args) {
+    if (!userHas(ctx.user, 'posts:update')) throw new ToolError('FORBIDDEN', 'Forbidden: missing posts:update permission', 403);
+    if (args.seoTitle === undefined && args.seoDescription === undefined) throw new ToolError('VALIDATION_ERROR', 'Give seoTitle or seoDescription.', 400);
+    const existing = await execGet(ctx.db.select(SEO_STATE).from(posts).where(eq(posts.id, args.id)));
+    if (!existing) throw new ToolError('NOT_FOUND', `Post '${args.id}' not found`, 404);
+    if (!canMutatePost(ctx.user, existing.authorId)) throw new ToolError('FORBIDDEN', 'Forbidden: you can only edit your own content.', 403);
+  },
+  async snapshot(ctx, args) {
+    const row = await execGet(ctx.db.select(SEO_STATE).from(posts).where(eq(posts.id, args.id)));
+    return { target: `post-seo:${args.id}`, state: row ? { ...row } : null };
+  },
+  async preview(_ctx, args, before) {
+    if (!before.state) return null;
+    return {
+      ...before.state,
+      ...(args.seoTitle !== undefined ? { seoTitle: args.seoTitle } : {}),
+      ...(args.seoDescription !== undefined ? { seoDescription: args.seoDescription } : {}),
+    };
+  },
+  async restore(ctx, before) {
+    const s = before.state as { id: string; seoTitle: string | null; seoDescription: string | null };
+    await execRun(ctx.db.update(posts).set({ seoTitle: s.seoTitle, seoDescription: s.seoDescription, updatedAt: new Date().toISOString() }).where(eq(posts.id, s.id)));
+    publicRouteCache.invalidateAll();
+  },
+  async run(ctx, args) {
+    await updateSeoFields.check!(ctx, args);
+    await execRun(
+      ctx.db
+        .update(posts)
+        .set({
+          ...(args.seoTitle !== undefined ? { seoTitle: args.seoTitle || null } : {}),
+          ...(args.seoDescription !== undefined ? { seoDescription: args.seoDescription || null } : {}),
+          updatedAt: new Date().toISOString(),
+        })
+        .where(eq(posts.id, args.id))
+    );
+    publicRouteCache.invalidateAll();
+    return { updated: true, id: args.id };
+  },
+});
+
 const BUILTIN_TOOLS = [
   listPosts,
   getPost,
@@ -667,6 +771,9 @@ const BUILTIN_TOOLS = [
   listTerms,
   searchContent,
   createTerm,
+  listRoutes,
+  getAuditEvents,
+  updateSeoFields,
 ] as unknown as AiTool[];
 
 for (const tool of BUILTIN_TOOLS) registerTool(tool);

@@ -46,3 +46,15 @@ describe('term and search tools', () => {
     expect(ct.snapshot && ct.restore).toBeTruthy();
   });
 });
+
+describe('routes, audit and SEO tools', () => {
+  it('registers list_routes, get_audit_events (read) and update_seo_fields (reversible write)', async () => {
+    const { getTool } = await import('../../src/server/services/ai/tool-registry.js');
+    expect(getTool('list_routes')?.kind).toBe('read');
+    expect(getTool('get_audit_events')?.kind).toBe('read');
+    const t = getTool('update_seo_fields')!;
+    expect(t.kind).toBe('write');
+    expect(t.reversible).toBe(true);
+    expect(t.snapshot && t.restore).toBeTruthy();
+  });
+});
