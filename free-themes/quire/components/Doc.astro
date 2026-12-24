@@ -1,0 +1,85 @@
+---
+// A docs page or an update (post): breadcrumbs (Home › section › page), title, excerpt as lede, "On this
+// page" (the headings, when there are two or more), the blocks with heading anchors or the members lock,
+// the plugin slot after the content, "Last updated", previous / next in sidebar order, and comments on
+// posts. The sidebar sits on the left on wide screens. A visual-editor layout (Theme Builder, or the
+// post's own design) replaces the article body.
+import Base from '../layouts/Base.astro';
+import Blocks from './shared/Blocks.astro';
+import Comments from './shared/Comments.astro';
+import MembersLock from './shared/MembersLock.astro';
+import Sidebar from './Sidebar.astro';
+import { fromRoute, getSections, headingAnchors, placeOf, siteDate, viewerOf, type RoutePost } from './lib';
+import { getDesignLayout, getSite, getSlot } from 'mayocms/theme';
+
+interface Props {
+  post: RoutePost;
+}
+const post = fromRoute(Astro.props.post);
+const isPost = post.type !== 'page';
+const viewer = viewerOf(Astro.request);
+const [site, sections, after, designed] = await Promise.all([
+  getSite(),
+  getSections(viewer),
+  getSlot('post:after-content', { path: Astro.url.pathname, post }),
+  getDesignLayout(Astro.props.post),
+]);
+const place = placeOf(sections, post.url);
+const toc = post.locked ? [] : headingAnchors(post.blocks).filter((a) => a.level <= 3);
+const updated = siteDate(post.updatedAt, site);
+const published = isPost ? siteDate(post.publishedAt, site) : '';
+---
+
+<Base title={post.seoTitle || post.title} description={post.seoDescription || post.excerpt || undefined} type={isPost ? 'article' : 'website'} publishedAt={post.publishedAt} authorName={post.author} image={post.featuredImageUrl}>
+  {designed ? (
+    <article class="designed">
+      <Fragment set:html={designed} />
+      {after && <div class="wrap slot-after-content" set:html={after} />}
+      {isPost && <div class="wrap"><Comments postId={post.id} /></div>}
+    </article>
+  ) : (
+    <div class="wrap docs">
+      <article class="doc" aria-labelledby="post-title">
+        <nav class="crumbs" aria-label="Breadcrumb">
+          <ol role="list">
+            <li><a href="/">Home</a></li>
+            {isPost && <li><a href="/#updates">Updates</a></li>}
+            {!isPost && place.section && <li>{place.section}</li>}
+            <li><span aria-current="page">{post.title}</span></li>
+          </ol>
+        </nav>
+        <header class="doc-head">
+          <h1 id="post-title">{post.title}</h1>
+          {post.excerpt && <p class="lede">{post.excerpt}</p>}
+          {(published || post.visibility === 'members') && (
+            <p class="doc-meta">
+              {published && <time datetime={post.publishedAt ?? undefined}>{published}</time>}
+              {post.visibility === 'members' && <span class="badge">Members</span>}
+            </p>
+          )}
+        </header>
+        {toc.length >= 2 && (
+          <nav class="toc" aria-labelledby="toc-title">
+            <p class="toc-title" id="toc-title">On this page</p>
+            <ul role="list">
+              {toc.map((a) => <li class={`toc-l${a.level}`}><a href={`#${a.id}`}>{a.text}</a></li>)}
+            </ul>
+          </nav>
+        )}
+        <div class="prose">
+          {post.locked ? <MembersLock /> : <Blocks blocks={post.blocks} anchors />}
+        </div>
+        {after && <div class="slot-after-content" set:html={after} />}
+        {updated && !isPost && <p class="doc-updated">Last updated <time datetime={post.updatedAt}>{updated}</time></p>}
+        {(place.prev || place.next) && (
+          <nav class="prev-next" aria-label="Previous and next page">
+            {place.prev ? <a class="pn pn-prev" href={place.prev.href} rel="prev"><span>Previous</span>{place.prev.label}</a> : <span />}
+            {place.next && <a class="pn pn-next" href={place.next.href} rel="next"><span>Next</span>{place.next.label}</a>}
+          </nav>
+        )}
+        {isPost && <Comments postId={post.id} />}
+      </article>
+      <Sidebar sections={sections} />
+    </div>
+  )}
+</Base>

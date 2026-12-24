@@ -1,0 +1,26 @@
+---
+// One entry of a list (updates, archives, search results): the title (the link), the date for posts,
+// a members badge and the excerpt.
+import type { ThemePost, ThemeSite } from 'mayocms/theme';
+import { siteDate } from './lib';
+
+interface Props {
+  post: ThemePost;
+  site: ThemeSite;
+  level?: 2 | 3;
+}
+const { post, site, level = 2 } = Astro.props;
+const Heading = `h${level}`;
+const date = post.type === 'page' ? '' : siteDate(post.publishedAt, site);
+---
+
+<article class="row">
+  <Heading class="row-title"><a href={post.url}>{post.title}</a></Heading>
+  {(date || post.visibility === 'members') && (
+    <p class="row-meta">
+      {date && <time datetime={post.publishedAt ?? undefined}>{date}</time>}
+      {post.visibility === 'members' && <span class="badge">Members</span>}
+    </p>
+  )}
+  {post.excerpt && <p class="row-excerpt">{post.excerpt}</p>}
+</article>

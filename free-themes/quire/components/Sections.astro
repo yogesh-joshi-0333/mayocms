@@ -1,0 +1,28 @@
+---
+// Front page "Browse the docs": one card per sidebar section (the untitled ones as "Start here"), each
+// with its first pages and a count of the rest.
+import type { Section } from './lib';
+
+interface Props {
+  sections: Section[];
+  limit?: number;
+}
+const { sections, limit = 5 } = Astro.props;
+---
+
+{sections.length > 0 && (
+  <section class="browse" aria-labelledby="browse-title">
+    <h2 id="browse-title" class="section-title">Browse the docs</h2>
+    <ul class="section-grid" role="list">
+      {sections.map((s, i) => (
+        <li class="section-card">
+          <h3 class="section-card-title">{s.title ?? (i === 0 ? 'Start here' : 'More pages')}</h3>
+          <ul role="list">
+            {s.links.slice(0, limit).map((l) => <li><a href={l.href}>{l.label}</a></li>)}
+          </ul>
+          {s.links.length > limit && <p class="section-more">and {s.links.length - limit} more in the sidebar</p>}
+        </li>
+      ))}
+    </ul>
+  </section>
+)}

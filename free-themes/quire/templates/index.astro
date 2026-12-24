@@ -1,0 +1,59 @@
+---
+// Front page. Page 1: the search hero (the tagline as the headline, a big search box), the text of a
+// published `home` page, "Browse the docs" (the sidebar sections as cards) and "Latest updates" (the
+// newest posts: release notes, announcements). Page 2 and on: the older updates only. Settings → Reading
+// "posts per page" sets how many a page shows.
+import Base from '../layouts/Base.astro';
+import Blocks from '../components/shared/Blocks.astro';
+import Pager from '../components/shared/Pager.astro';
+import Row from '../components/Row.astro';
+import Sections from '../components/Sections.astro';
+import { fromRoute, getSections, viewerOf, type RoutePost } from '../components/lib';
+import { getPost, getSite } from 'mayocms/theme';
+
+const { posts = [], page = 1, hasNextPage = false } = Astro.props as { posts?: RoutePost[]; page?: number; hasNextPage?: boolean };
+const first = page === 1;
+const viewer = viewerOf(Astro.request);
+const [site, home, sections] = await Promise.all([
+  getSite(),
+  first ? getPost('page', 'home', viewer) : Promise.resolve(null),
+  first ? getSections(viewer) : Promise.resolve([]),
+]);
+const list = posts.map(fromRoute);
+const name = site.title || site.brandName;
+---
+
+<Base description={site.tagline || undefined}>
+  {first ? (
+    <header class="hero">
+      <div class="wrap">
+        {site.tagline && <p class="kicker hero-kicker">{name}</p>}
+        <h1>{site.tagline || name}</h1>
+        <form class="hero-search" action="/search" method="get" role="search">
+          <label for="hero-q">Search the docs</label>
+          <div class="signup-row">
+            <input id="hero-q" type="search" name="q" required />
+            <button class="btn btn-solid btn-large" type="submit">Search</button>
+          </div>
+        </form>
+      </div>
+    </header>
+  ) : (
+    <div class="wrap">
+      <header class="intro">
+        <h1>Updates<span class="sub"> · page {page}</span></h1>
+      </header>
+    </div>
+  )}
+  <div class="wrap">
+    {first && home && !home.locked && home.blocks.length > 0 && <div class="prose about"><Blocks blocks={home.blocks} /></div>}
+    {first && <Sections sections={sections} />}
+    {(list.length > 0 || !first) && (
+      <section class="updates" id="updates" aria-labelledby="updates-title">
+        <h2 id="updates-title" class={first ? 'section-title' : 'visually-hidden'}>Latest updates</h2>
+        {list.length > 0 ? list.map((post) => <Row post={post} site={site} level={3} />) : <p class="empty">No updates on this page.</p>}
+      </section>
+    )}
+    <Pager page={page} hasNextPage={hasNextPage} noun="updates" />
+  </div>
+</Base>

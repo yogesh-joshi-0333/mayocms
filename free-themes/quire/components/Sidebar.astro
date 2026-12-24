@@ -1,0 +1,26 @@
+---
+// The docs sidebar (header menu, or every page): sections with their pages, the current page marked
+// with aria-current. On narrow screens it follows the article, under "All pages".
+import type { Section } from './lib';
+import { pathOf } from './docs';
+
+interface Props {
+  sections: Section[];
+}
+const { sections } = Astro.props;
+const here = pathOf(Astro.url.pathname) ?? '/';
+---
+
+{sections.length > 0 && (
+  <nav class="docs-nav" aria-label="Documentation">
+    <p class="docs-nav-title">All pages</p>
+    {sections.map((s) => (
+      <div class="docs-nav-section">
+        {s.title && <p class="docs-nav-head">{s.title}</p>}
+        <ul role="list">
+          {s.links.map((l) => <li><a href={l.href} aria-current={pathOf(l.href) === here ? 'page' : undefined}>{l.label}</a></li>)}
+        </ul>
+      </div>
+    ))}
+  </nav>
+)}
