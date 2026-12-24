@@ -1,0 +1,177 @@
+// @ts-check
+/**
+ * Page Counts: privacy-friendly visitor counts.
+ *
+ * Listens to Mayo's `page_view` action (a person opened a public HTML page; bots, prefetches, the admin and the
+ * API are already left out by Mayo). The payload is only `{ path, referrerHost }`: no IP address, cookie, user
+ * agent or query string ever reaches the plugin, and it stores nothing about the visitor.
+ *
+ * One record per day and thing counted, in its own model `count`:
+ * - `kind: total`    all views of the day,
+ * - `kind: page`     views of one page address,
+ * - `kind: referrer` views that came from a link on another site (its host, without `www.`).
+ * Days are UTC. At most MAX_PAGES pages and MAX_REFERRERS sites are kept per day; the rest is counted under
+ * "(other pages)" / "(other sites)", so a flood of made-up addresses cannot fill the database.
+ * Old days are removed every hour (setting `keep_days`, default 90).
+ */
+
+const { URL } = require('url');
+
+const MODEL = 'count';
+const MAX_PAGES = 500;
+const MAX_REFERRERS = 200;
+const MAX_ITEM = 300;
+const OTHER_PAGES = '(other pages)';
+const OTHER_SITES = '(other sites)';
+const REPORT_DAYS = 30;
+const TOP = 50;
+/** Host work per call stays well under the plugin's 1 s limit. */
+const TIME_BUDGET_MS = 600;
+const DELETE_PER_RUN = 100;
+
+/** "2026-12-24" in UTC, `offset` days from today. @param {number} [offset] */
+function dayKey(offset = 0) {
+  return new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** "/blog/" -> "/blog"; too long or not a path -> null. @param {unknown} v */
+function cleanPath(v) {
+  const path = String(v ?? '');
+  if (!path.startsWith('/') || /[\s<>"]/.test(path)) return null;
+  const trimmed = path.length > 1 ? path.replace(/\/+$/, '') || '/' : path;
+  return trimmed.length <= MAX_ITEM ? trimmed : null;
+}
+
+/** "WWW.Example.com" -> "example.com"; not a host -> null. @param {unknown} v */
+function cleanHost(v) {
+  const host = String(v ?? '').trim().toLowerCase().replace(/^www\./, '');
+  return /^[a-z0-9.-]+(?::\d{1,5})?$/.test(host) && host.length <= 253 ? host : null;
+}
+
+/** The owner's "do not count" list. @param {unknown} v */
+function hostList(v) {
+  const out = new Set();
+  for (const line of String(v ?? '').split(/[\n,]/)) {
+    let entry = line.trim();
+    // Accept a full address too ("https://example.com/").
+    try {
+      if (/^https?:\/\//i.test(entry)) entry = new URL(entry).host;
+    } catch {
+      /* keep as typed */
+    }
+    const host = cleanHost(entry);
+    if (host) out.add(host);
+    if (out.size >= 100) break;
+  }
+  return out;
+}
+
+/** Days to keep, 7 to 730, default 90. @param {unknown} v */
+function keepDays(v) {
+  const n = Math.floor(Number(v));
+  if (v === null || v === undefined || String(v).trim() === '' || !Number.isFinite(n)) return 90;
+  return Math.min(730, Math.max(7, n));
+}
+
+/** @type {import('mayocms/plugin').MayoPlugin} */
+module.exports = {
+  register(ctx) {
+    /** @param {string} day @param {string} kind @param {string} item */
+    const find = async (day, kind, item) => (await ctx.models.list(MODEL, { where: { day, kind, item }, limit: 1 })).items[0] ?? null;
+    /** @param {string} day @param {string} kind */
+    const countOf = async (day, kind) => (await ctx.models.list(MODEL, { where: { day, kind }, limit: 1 })).total;
+
+    /** Adds one view; a new page or site past the daily limit is counted under `other`. @param {string} day @param {string} kind @param {string} item @param {number} max @param {string} other */
+    const bump = async (day, kind, item, max, other) => {
+      let row = await find(day, kind, item);
+      if (!row && max > 0 && (await countOf(day, kind)) >= max) {
+        item = other;
+        row = await find(day, kind, item);
+      }
+      if (row) await ctx.models.update(MODEL, String(row.id), { views: Number(row.views ?? 0) + 1 });
+      else await ctx.models.create(MODEL, { day, kind, item, views: 1 });
+    };
+
+    // Views are written one after another, so two views at the same moment never overwrite each other's count.
+    /** @type {Promise<unknown>} */
+    let queue = Promise.resolve();
+
+    ctx.hooks.on('page_view', async (/** @type {{ path?: unknown, referrerHost?: unknown }} */ view) => {
+      const path = cleanPath(view?.path);
+      if (!path) return;
+      const referrer = cleanHost(view?.referrerHost);
+      const ignored = referrer ? hostList(await ctx.options.get('ignore_hosts')) : new Set();
+      const day = dayKey();
+      const work = queue.then(async () => {
+        await bump(day, 'total', 'all', 0, '');
+        await bump(day, 'page', path, MAX_PAGES, OTHER_PAGES);
+        if (referrer && !ignored.has(referrer)) await bump(day, 'referrer', referrer, MAX_REFERRERS, OTHER_SITES);
+      });
+      queue = work.catch(() => {});
+      await work;
+    });
+
+    // Remove days older than the owner's limit, a batch per hour.
+    ctx.schedules.every('cleanup', '1h', async () => {
+      const before = dayKey(-keepDays(await ctx.options.get('keep_days')) + 1);
+      const started = Date.now();
+      const old = await ctx.models.list(MODEL, { where: { 'day.lt': before }, limit: DELETE_PER_RUN });
+      for (const row of old.items) {
+        if (Date.now() - started > TIME_BUDGET_MS) break;
+        await ctx.models.delete(MODEL, String(row.id));
+      }
+    });
+
+    // ---- Admin routes (settings:manage) -------------------------------------------------------------
+    const r = ctx.createRouter();
+    const ADMIN = { auth: 'settings:manage' };
+
+    /** Day totals from `from` (inclusive), oldest first. @param {string} from */
+    const totals = async (from) => {
+      const found = await ctx.models.list(MODEL, { where: { kind: 'total', 'day.gte': from }, sort: 'day', limit: 100 });
+      return found.items.map((/** @type {Record<string, unknown>} */ row) => ({ day: String(row.day), views: Number(row.views ?? 0) }));
+    };
+
+    /** The most viewed pages or sites over the report days. @param {'page' | 'referrer'} kind */
+    const top = async (kind) => {
+      const from = dayKey(-(REPORT_DAYS - 1));
+      const started = Date.now();
+      /** @type {Map<string, number>} */
+      const sums = new Map();
+      for (let page = 1; page <= 10 && Date.now() - started < TIME_BUDGET_MS; page++) {
+        const found = await ctx.models.list(MODEL, { where: { kind, 'day.gte': from }, sort: '-views', limit: 100, page });
+        for (const row of found.items) sums.set(String(row.item ?? ''), (sums.get(String(row.item ?? '')) ?? 0) + Number(row.views ?? 0));
+        if (page * 100 >= found.total) break;
+      }
+      return [...sums]
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+        .slice(0, TOP)
+        .map(([item, views]) => ({ id: item, item, views }));
+    };
+
+    r.get('/stats', async (_req, res) => {
+      const days = await totals(dayKey(-(REPORT_DAYS - 1)));
+      /** @param {number} n */
+      const lastDays = (n) => days.filter((d) => d.day >= dayKey(-(n - 1))).reduce((sum, d) => sum + d.views, 0);
+      res.json([
+        { label: 'Today', value: lastDays(1) },
+        { label: 'Last 7 days', value: lastDays(7) },
+        { label: `Last ${REPORT_DAYS} days`, value: lastDays(REPORT_DAYS) },
+      ]);
+    }, ADMIN);
+
+    r.get('/days', async (_req, res) => {
+      res.json(await totals(dayKey(-(REPORT_DAYS - 1))));
+    }, ADMIN);
+
+    r.get('/top-pages', async (_req, res) => {
+      res.json(await top('page'));
+    }, ADMIN);
+
+    r.get('/top-referrers', async (_req, res) => {
+      res.json(await top('referrer'));
+    }, ADMIN);
+
+    ctx.mountApiRouter('/', r);
+  },
+};
