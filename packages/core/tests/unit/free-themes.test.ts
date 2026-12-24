@@ -12,6 +12,7 @@ import { phoneOf, toAreas, toPhone, toServices } from '../../../../free-themes/k
 import { parsePrice, toFeatures, toPlans } from '../../../../free-themes/beacon/components/landing.js';
 import { isProduct, orderHref, parsePrice as parseShopPrice, toProduct, toPromises, withoutProductParts } from '../../../../free-themes/counter/components/shop.js';
 import { joinHref, parsePrice as parseMembershipPrice, planSlug, toPerks, toPlans as toMembershipPlans } from '../../../../free-themes/commons/components/membership.js';
+import { amountValue, firstButton, giveHref, parseFigure, toAmounts, toImpact, toProgrammes, withoutAmounts } from '../../../../free-themes/kindred/components/cause.js';
 import { enrolHref, isCourse, lessonCount, parseCoursePrice, parseFact, toCourse, toOutline, withoutCourseParts } from '../../../../free-themes/syllabus/components/course.js';
 
 // The free MIT theme collection in free-themes/: every theme must install from a source ZIP and build
@@ -21,7 +22,7 @@ import { enrolHref, isCourse, lessonCount, parseCoursePrice, parseFact, toCourse
 // clean security scan.
 const freeThemes = resolve(import.meta.dirname, '../../../../free-themes');
 // Themes written for the collection (MAC is an older port with its own licence file and a Tailwind build).
-const COLLECTION = ['margin', 'press', 'folio', 'signal', 'ember', 'keystone', 'quire', 'beacon', 'counter', 'syllabus', 'commons'];
+const COLLECTION = ['margin', 'press', 'folio', 'signal', 'ember', 'keystone', 'quire', 'beacon', 'counter', 'syllabus', 'commons', 'kindred'];
 // Files every collection theme shares: edited once in free-themes/_shared and copied into each theme by
 // scripts/free-themes-sync.mjs (an uploaded theme must stay self-contained, so the copies are committed).
 const SHARED = join(freeThemes, '_shared');
@@ -734,6 +735,81 @@ describe('free themes collection', () => {
       for (const part of ['signInHref(Astro.url.pathname)', 'Sign in', '>Join</a>']) expect(header).toContain(part);
       expect(read('components', 'JoinBand.astro')).toContain("'/login', '/register', '/account'");
       expect(read('layouts', 'Base.astro')).toMatch(/<\/main>\s*<JoinBand \/>\s*<Footer \/>/);
+    });
+  });
+
+  describe('kindred (nonprofit)', () => {
+    const dir = join(freeThemes, 'kindred');
+    const read = (...p: string[]) => readFileSync(join(dir, ...p), 'utf8');
+    const t = (text: string) => ({ type: 'text', text });
+    const p = (...lines: string[]) => ({ type: 'paragraph', content: lines.flatMap((l, i) => (i > 0 ? [{ type: 'hardBreak' }, t(l)] : [t(l)])) });
+    const h = (text: string) => ({ type: 'heading', attrs: { level: 2 }, content: [t(text)] });
+    const ul = (...items: string[]) => ({ type: 'bulletList', content: items.map((i) => ({ type: 'listItem', content: [p(i)] })) });
+    const button = (url: string, label = 'Donate') => ({ type: 'button', attrs: { url, label } });
+
+    it('reads impact figures with the number first or last, and leaves other lines out', () => {
+      expect(parseFigure('12,400 meals served')).toEqual({ value: '12,400', label: 'meals served' });
+      expect(parseFigure('38 — villages reached')).toEqual({ value: '38', label: 'villages reached' });
+      expect(parseFigure('Volunteers: 1,200+')).toEqual({ value: '1,200+', label: 'Volunteers' });
+      expect(parseFigure('92% of every gift goes to the work')).toEqual({ value: '92%', label: 'of every gift goes to the work' });
+      expect(parseFigure('$1.2M raised in 2026')).toEqual({ value: '$1.2M', label: 'raised in 2026' });
+      expect(parseFigure('We started in a garage.')).toBeNull();
+      expect(parseFigure('2026')).toBeNull();
+      expect(toImpact([p('Since 2019:'), ul('12,400 meals served', 'Many smiles', '38 villages'), p('Volunteers: 1,200')])).toEqual([
+        { value: '12,400', label: 'meals served' },
+        { value: '38', label: 'villages' },
+        { value: '1,200', label: 'Volunteers' },
+      ]);
+      expect(toImpact(null)).toEqual([]);
+    });
+
+    it('reads the programs page as cards and the donate page as amounts and a give link', () => {
+      expect(toProgrammes([h('Clean water'), p('Wells in 12 villages.'), h('Schools'), ul('Books', 'Teachers')])).toEqual([
+        { title: 'Clean water', text: 'Wells in 12 villages.' },
+        { title: 'Schools', text: 'Books Teachers' },
+      ]);
+      expect(toProgrammes([ul('Food bank — Weekly parcels', 'Shelter')])).toEqual([
+        { title: 'Food bank', text: 'Weekly parcels' },
+        { title: 'Shelter', text: null },
+      ]);
+      const page = [p('Every gift helps.'), ul('$25 — School books for one child', '₹500: A water filter', '50 €', 'Or give monthly'), button('/pay'), button('/other')];
+      expect(toAmounts(page)).toEqual([
+        { amount: '$25', text: 'School books for one child' },
+        { amount: '₹500', text: 'A water filter' },
+        { amount: '50 €', text: null },
+      ]);
+      expect(firstButton(page)).toEqual({ href: '/pay', label: 'Donate' });
+      expect(firstButton([button('#'), button(' ')])).toBeNull();
+      // A list made only of amounts is left out of the page body (the cards show it); a mixed list stays.
+      const amountsOnly = ul('$25 — Books', '$50 — Filter');
+      expect(withoutAmounts([p('Hi'), amountsOnly, page[1]])).toEqual([p('Hi'), page[1]]);
+    });
+
+    it('builds give links with ?amount=<whole number> and keeps a #part last', () => {
+      expect(amountValue('$1,250.50')).toBe('1250');
+      expect(amountValue('₹500')).toBe('500');
+      expect(amountValue('50 €')).toBe('50');
+      expect(amountValue('Free')).toBe('');
+      expect(giveHref('/donate', '$25')).toBe('/donate?amount=25');
+      expect(giveHref('https://pay.example/x?ref=site', '$1,000')).toBe('https://pay.example/x?ref=site&amount=1000');
+      expect(giveHref('/donate#form', '€10')).toBe('/donate?amount=10#form');
+      expect(giveHref('/donate', '"><script>')).toBe('/donate');
+      expect(giveHref('/donate')).toBe('/donate');
+    });
+
+    it('wires the nonprofit parts: donate target and safe give link, impact, programmes, events, stories, the band', () => {
+      const lib = read('components', 'lib.ts');
+      for (const part of ["DONATE_PAGES = ['donate', 'give']", "INVOLVED_PAGES = ['get-involved', 'volunteer']", "PROGRAM_PAGES = ['programs', 'programmes', 'our-work']", 'sanitizeHref(button.href)', "getPost('page', 'contact'", "getPost('page', 'about'", "getPost('page', 'impact'", "getPluginPart('mayo-events', 'upcoming'", "getPluginData('mayo-faq', 'faq'", "getPluginData('mayo-faq', 'testimonials'"]) expect(lib).toContain(part);
+      const index = read('templates', 'index.astro');
+      for (const part of ['<Impact', '<Programmes', '<Amounts', '<Events />', '<Stories />', '<Questions />', 'Ways to give', '>Donate</a>', 'id="news"']) expect(index).toContain(part);
+      for (const slug of ['donate', 'give']) expect(read('templates', `page-${slug}.astro`)).toContain('<DonatePage');
+      const page = read('components', 'DonatePage.astro');
+      for (const part of ['getDesignLayout', 'post.locked', 'donate.page.id === post.id', 'withoutAmounts(post.blocks)', '<Article post={route} />']) expect(page).toContain(part);
+      expect(read('components', 'Amounts.astro')).toContain('giveHref(give.href, a.amount)');
+      expect(read('components', 'Article.astro')).toContain('post.locked ? <MembersLock />');
+      expect(read('components', 'Header.astro')).toContain('>Donate</a>');
+      expect(read('components', 'DonateBand.astro')).toContain("'/login', '/register', '/account'");
+      expect(read('layouts', 'Base.astro')).toMatch(/<\/main>\s*<DonateBand \/>\s*<Footer \/>/);
     });
   });
 });

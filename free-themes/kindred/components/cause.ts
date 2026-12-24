@@ -49,7 +49,7 @@ const FIGURE = String.raw`[$£€¥₹]?\s?\d[\d.,]*(?:\s?(?:%|\+|k\b|m\b|bn\b|m
 const FIGURE_FIRST = new RegExp(String.raw`^(${FIGURE})\s*(?:[—–-]\s*|:\s*)?(\D.*)$`, 'iu');
 const FIGURE_LAST = new RegExp(String.raw`^(.*\D)\s*(?::|[—–-])\s*(${FIGURE})$`, 'iu');
 // An amount at the start of a line: "$25", "₹500", "50 €", "25 USD".
-const AMOUNT = /^([$£€¥₹]\s?\d[\d.,]*|\d[\d.,]*\s?(?:[$£€¥₹]|usd|eur|gbp|inr|aud|cad)\b)\s*(?:(?:[—–-]|:)\s*)?(.*)$/iu;
+const AMOUNT = /^([$£€¥₹]\s?\d[\d.,]*|\d[\d.,]*\s?(?:[$£€¥₹]|(?:usd|eur|gbp|inr|aud|cad)\b))\s*(?:(?:[—–-]|:)\s*)?(.*)$/iu;
 
 function isNode(v: unknown): v is Node {
   return !!v && typeof v === 'object';

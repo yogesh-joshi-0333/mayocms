@@ -20,7 +20,7 @@ const Heading = `h${level}`;
         <li class="amount">
           <Heading class="amount-value">{a.amount}</Heading>
           {a.text && <p class="amount-text">{a.text}</p>}
-          <p class="amount-action"><a class="btn btn-solid" href={giveHref(give.href, a.amount)} aria-label={`Give ${a.amount}`}>Give {a.amount}</a></p>
+          <p class="amount-action"><a class="btn btn-solid" href={giveHref(give.href, a.amount)}>Give {a.amount}</a></p>
         </li>
       ))}
     </ul>

@@ -25,7 +25,7 @@ const none = Promise.resolve(null);
 const [site, home, donate, involved, impact, programs] = await Promise.all([
   getSite(),
   first ? getPost('page', 'home', viewer) : none,
-  getDonate(viewer),
+  first ? getDonate(viewer) : none,
   first ? getInvolved(viewer) : none,
   first ? getImpactPage(viewer) : none,
   first ? getProgramsPage(viewer) : none,

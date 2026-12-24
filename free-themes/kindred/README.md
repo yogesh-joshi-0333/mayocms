@@ -92,7 +92,7 @@ design) replaces the post body, and on the donate page it replaces the amount ca
 Skip link, one `h1` per page, labelled navigation, visible focus outlines, menus and questions that work
 with the keyboard and without JavaScript, 4.5:1 contrast for text, links and buttons in both colour
 schemes, impact figures as a description list (label and figure read together), programmes and amounts
-as lists, each amount's button announced as "Give <amount>", quotes as `figure` with `blockquote` and
+as lists, each amount's button reading "Give <amount>", quotes as `figure` with `blockquote` and
 `figcaption`, and the small zoom on card pictures only when the visitor allows motion. The only script
 (`public/kindred/kindred.js`) sends forms and comments to Mayo's API; everything else works without it.
 
