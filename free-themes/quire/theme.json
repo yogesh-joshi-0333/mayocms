@@ -1,0 +1,11 @@
+{
+  "slug": "quire",
+  "name": "Quire",
+  "version": "1.0.0",
+  "description": "Free theme for documentation, help centres and knowledge bases: a sidebar built from the header menu (or all pages), \"On this page\" contents from the headings, breadcrumbs, previous and next links, a search box up front, an updates list for release notes and automatic dark mode. No external fonts, no tracking.",
+  "author": "Mayo",
+  "type": "astro",
+  "mayo": ">=0.1.0",
+  "license": "MIT",
+  "tags": ["documentation", "docs", "knowledge-base", "help-center", "guides", "dark-mode", "accessible", "free"]
+}

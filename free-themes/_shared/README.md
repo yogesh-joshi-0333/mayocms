@@ -11,6 +11,7 @@ The parts every theme of the free collection (Margin, Press, Folio, Signal, Embe
 | `components/Footer.astro` | `components/shared/Footer.astro` | Footer menu, footer text, newsletter sign-up, copyright. |
 | `components/kit.ts` | `components/shared/kit.ts` | Helpers: route post, dates, reading time, cover, page links, `accentTokensFor`, `topTerms`. |
 | `components/quotes.ts` | `components/shared/quotes.ts` | `toQuotes`: client or guest quotes from the free FAQ and Testimonials plugin (`mayo-faq`). |
+| `components/anchors.ts` | `components/shared/anchors.ts` | `headingAnchors`: heading ids for an on-page contents list (`<Blocks anchors />` renders the same ids). |
 | `pages/[...slug].astro` | `components/quotes.ts` | `components/shared/quotes.ts` | `toQuotes`: client or guest quotes from the free FAQ and Testimonials plugin (`mayo-faq`). |
 | `pages/[...slug].astro` | The theme router (template hierarchy, members, previews, hreflang). |
 | `public/forms.js` | `public/<slug>/<slug>.js` | The only script: forms, footer sign-up and comments to Mayo's API. |

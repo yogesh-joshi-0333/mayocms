@@ -1,0 +1,21 @@
+---
+import Base from '../layouts/Base.astro';
+---
+
+<Base title="Page not found">
+  <div class="wrap narrow-page">
+    <header class="intro">
+      <p class="kicker">404</p>
+      <h1>This page is not here</h1>
+      <p class="lede">It may have moved, or the address has a typo. Try the home page or a search.</p>
+    </header>
+    <form class="search-form" action="/search" method="get" role="search">
+      <label for="nf-q">Search the docs</label>
+      <div class="signup-row">
+        <input id="nf-q" type="search" name="q" required />
+        <button class="btn btn-solid" type="submit">Search</button>
+      </div>
+    </form>
+    <p><a href="/">← Back to the home page</a></p>
+  </div>
+</Base>
