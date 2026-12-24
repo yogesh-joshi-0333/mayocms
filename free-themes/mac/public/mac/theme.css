@@ -86,3 +86,17 @@ html:not(.mac-js) .dropdown:is(:hover, :focus-within) > .mega-menu { display: bl
 .members-lock h2 { font-size: 1.75rem; margin: 0 0 .5rem; }
 .members-lock-actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.5rem; }
 .pagination { display: flex; justify-content: space-between; margin-top: 2rem; }
+/* Cookie banner Mayo builds for a consent plugin (free-plugins/mayo-cookie-consent). At the end of the page
+   (body:end, after <main>) it stays in view at the bottom until the visitor chooses; at the top it is a plain bar.
+   Accept is filled with the accent (lime by default, so the text uses --mac-on-primary); Decline is outlined in ink. */
+.mayo-consent { position: relative; z-index: 50; padding: 1rem 1.25rem; background: var(--background-color-subtle); color: var(--text-color-default); border-bottom: 1px solid var(--border-color-muted); font-size: .95rem; line-height: 1.5; }
+main ~ .mayo-consent { position: sticky; bottom: 0; border-bottom: 0; border-top: 1px solid var(--border-color-muted); box-shadow: 0 -6px 18px rgb(0 0 0 / .12); }
+.mayo-consent form { max-width: 80rem; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.25rem; }
+.mayo-consent-text { flex: 1 1 20rem; margin: 0; }
+.mayo-consent a { color: inherit; text-decoration: underline; text-underline-offset: .2em; }
+.mayo-consent-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.mayo-consent button { min-height: 44px; padding: .5rem 1.25rem; border: 1px solid var(--text-color-default); border-radius: 999px; background: transparent; color: var(--text-color-default); font-weight: 600; cursor: pointer; }
+.mayo-consent button[value="accepted"] { border-color: var(--color-primary); background: var(--color-primary); color: var(--mac-on-primary); }
+.mayo-consent button:hover { filter: brightness(1.08); }
+.mayo-consent-settings { margin: 0; padding: .5rem 1rem 1.25rem; text-align: center; }
+.mayo-consent-settings button { padding: .25rem; border: 0; background: none; color: var(--text-color-subtle); font-size: .85rem; text-decoration: underline; cursor: pointer; }
