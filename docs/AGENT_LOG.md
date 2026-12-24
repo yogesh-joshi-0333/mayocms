@@ -2845,6 +2845,11 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Walked Media, Users, Plugins, Themes, Webhooks for silent failures. Only the media library had them: alt-text save, focal-point save and delete ignored a failed response. Now `patchMediaAsset` / `deleteMediaAsset` (exported from `MediaLibraryModal.tsx`) return a message that the existing error banner shows.
 - Checked: `tests/unit/admin-media-failures.test.ts` (4) plus the two other admin-media tests pass; `tsc -p tsconfig.admin.json` clean; eslint on changed files.
 - Stacked on #255 (and #254). Open: admin axe scan on every screen, then the security bucket items from STATUS.md.
+
+## 2026-12-24 — R5 error states slice 4 (Plugins, Webhooks)
+- Walked Users, Plugins, Themes, Webhooks: Users and Themes already report every failure. Fixed: Plugins toggle/delete/settings threw an unhandled rejection on a network error (now a readable message); the Webhooks delivery log showed "Nothing sent yet" when the load failed (now an alert).
+- Checked: `tests/unit/admin-silent-failures-3.test.ts` (fails without the change), eslint on changed files. Full tsc/suite left to CI.
+- Open: admin axe scan across every screen; security bucket items; W13; Podcast theme. Stacked on #256.
 ## 2026-12-24 — main CI fix: plugin-types test
 - `tests/integration/plugin-types.test.ts` failed on main (all DB suites and coverage): since `the_content` got its own overload, TypeScript reports the last overload and the message no longer contains "number". The test now asserts the error on the bad filter line (7). Not run locally (needs the built `mayocms/plugin` types); CI will show it.
 ## 2026-12-24 — security bucket: MAYO-09, no ZIP tracked in git
