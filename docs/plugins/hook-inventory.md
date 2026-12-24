@@ -34,6 +34,7 @@ Which WordPress hooks Mayo has, under which name, and what is planned. Mayo keep
 | WordPress | Mayo | Status |
 |---|---|---|
 | `pre_get_posts` | `pre_get_posts` (notification only) | ✅ |
+| (none: page view counts) | `page_view` `{ path, referrerHost }` (no IP, cookie or query) | ✅ |
 | `posts_results`, `found_posts`, `the_posts` (filters) | — | 🔜 |
 | Raw SQL (`$wpdb`) | Plugin models + `ctx.models` (§1.10) | ↔ |
 

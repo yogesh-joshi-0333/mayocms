@@ -63,6 +63,7 @@ Core actions fire after the change succeeded, except `before_delete_post`.
 | `activated_plugin`, `deactivated_plugin` | `{ slug, isBuiltin }` |
 | `switch_theme` | `{ slug, name }` |
 | `pre_get_posts` | `{ path, isSearch }`. A notification from the default theme; you cannot change the query |
+| `page_view` | `{ path, referrerHost }`. A person opened a public HTML page (cached pages too). Fires after the page is sent; bots, link previews, prefetches, the admin and the API are skipped. No IP address, cookie, user agent or query string: built for privacy-friendly page counts |
 | `updated_option` | `{ keys }`, never values |
 | `job_failed` | `{ jobId, type, attempts, dead, error }` |
 | `wp_mail_failed` | `{ subject, error }` |
