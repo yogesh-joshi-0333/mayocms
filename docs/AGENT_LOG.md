@@ -2587,6 +2587,11 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Verified: `tests/unit/free-themes.test.ts` now checks `folio` too, 19/19 pass; fails without the theme folder. All `.astro`/`.ts` files compile with `@astrojs/compiler` + TypeScript transpile (0 errors). New `tests/e2e/theme-folio.e2e.ts` (build on activation; home, project, page, category, search, 404 with one h1, own CSS, no inline script, axe; tile with type and lettered mark, filters marked, facts and "More work"; dark background) runs on CI (no Astro build on this server). `no-legacy-branding` passes. eslint clean on both test files.
 - Open: catalogue entry needs the signed ZIP (owner's PC). Three themes now repeat the same parts: new TASKS row R4d (move them into `free-themes/_shared`). **Next: R4d, then the agency theme.**
 
+## 2026-12-24: R7 small gaps (PAYMENTS_PROVIDER, wizard SITE_URL line)
+- `packages/core/.env.example` now lists `PAYMENTS_PROVIDER` (commented, Stripe); `tests/unit/env-example.test.ts` drops it from the skip list (fails without the line). Razorpay variables stay out.
+- Setup wizard: the done screen moved to `src/admin/setup/InstallComplete.tsx`; it shows the browser address and the exact `SITE_URL=<origin>` line for `.env` (wizard does not write `.env`). Docs: `install/setup-wizard.mdx`. Test `tests/unit/setup-site-url.test.tsx` (3 tests, fail without the component).
+- Verified: both unit files pass; `tsc -p tsconfig.admin.json` clean; eslint clean on changed files. Full suite/typecheck -> CI.
+- Open: R7 body search on PostgreSQL/MySQL; #221 (free themes shared kit) waiting for CI, then the agency theme.
 ## 2026-12-24: R4d free themes shared kit (branch `feat/free-themes-shared`, based on main after #220 merged)
 
 - #220 (Folio) still had `test (ubuntu-latest)` and `e2e` running at the start of this run, so this branch is stacked on it.

@@ -6,6 +6,7 @@ import { StepDatabase } from './StepDatabase';
 import { StepSiteInfo } from './StepSiteInfo';
 import { StepAdminUser } from './StepAdminUser';
 import { StepBranding } from './StepBranding';
+import { InstallComplete } from './InstallComplete';
 import type { SetupFormData, SystemHealthReport } from './types';
 
 const STEPS = [
@@ -231,23 +232,7 @@ export function SetupWizard() {
   }
 
   if (installedRedirect) {
-    return (
-      <div className="min-h-screen flex items-center justify-center p-4">
-        <div className="max-w-md w-full rounded-3xl glass-strong border-emerald-500/30 p-8 text-center shadow-2xl">
-          <CheckCircle2 className="w-14 h-14 text-emerald-400 mx-auto mb-4" />
-          <h1 className="text-2xl font-bold text-slate-100">Installation Complete!</h1>
-          <p className="text-sm text-slate-400 mt-2 mb-6">
-            Your database is initialized, your Super Admin account is ready, and setup is locked.
-          </p>
-          <a
-            href={installedRedirect}
-            className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold transition"
-          >
-            Continue to Login <ArrowRight className="w-4 h-4" />
-          </a>
-        </div>
-      </div>
-    );
+    return <InstallComplete redirectUrl={installedRedirect} siteUrl={window.location.origin} />;
   }
 
   return (

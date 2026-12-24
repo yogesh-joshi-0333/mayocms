@@ -21,7 +21,7 @@ The first time you start Mayo, every page sends you to **`/setup`**. The wizard 
 
 </Steps>
 
-When the wizard is done, sign in at **`/admin`**.
+When the wizard is done, its last screen shows the address you used in the browser and the exact line to add to the `.env` file in your site folder, for example `SITE_URL=http://localhost:4321` (the wizard does not write `.env` itself). Add it, using your public address instead if visitors reach the site by another name, and restart Mayo so links, feeds and emails use it. Then sign in at **`/admin`**.
 
 :::tip[Forgot the admin password?]
 Without email (SMTP) configured, reset it from the command line:
