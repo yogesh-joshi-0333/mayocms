@@ -161,7 +161,8 @@ MySQL / MariaDB notes:
 
 - Create the database first, with `utf8mb4` (`CREATE DATABASE mayo CHARACTER SET utf8mb4`). Mayo's tables are created as InnoDB `utf8mb4` and need no other server settings.
 - Text comparisons use the server's default case-insensitive collation: usernames, emails and slugs that differ only in case (or accents) count as duplicates, and `db:switch` from SQLite fails on such rows. Slugs, keys and other indexed columns are limited to 255 characters (redirect paths 768).
-- Search uses a FULLTEXT index on post title and excerpt (natural language mode). InnoDB ignores words shorter than 3 characters and its stopwords by default (`innodb_ft_min_token_size`).
+- Search uses a FULLTEXT index on post title, excerpt and body text (natural language mode; the body text is the generated column `posts.content_text`, the text of the content blocks). InnoDB ignores words shorter than 3 characters and its stopwords by default (`innodb_ft_min_token_size`).
+- PostgreSQL search (`tsvector`) also covers title, excerpt and body text: the function `mayo_blocks_text()` (pg migration 0005) reads the text of the content blocks, title ranked highest.
 - MySQL commits schema changes immediately, so a failed migration (Mayo's or yours from `migrations/`) is not fully rolled back; restore from a database backup if that happens.
 - Write your own `migrations/*.sql` for the engine you use; a file may contain several statements.
 

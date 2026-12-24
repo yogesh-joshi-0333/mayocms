@@ -54,6 +54,7 @@ describe('Feature 9: PostgreSQL Adapter for Larger Installations', () => {
     const hits = await conn.searchPostsTsvector('postgres scaling', 10);
     expect(hits).toEqual([{ id: 'p-1', title: 'Postgres Scaling', slug: 'postgres-scaling' }]);
     expect(queries[1]?.text).toContain('plainto_tsquery');
+    expect(queries[1]?.text).toContain('mayo_blocks_text(content_blocks)'); // the body is searched too
     expect(queries[1]?.params).toEqual(['postgres scaling', 10]);
     expect(await conn.searchPostsTsvector('   ')).toEqual([]);
 

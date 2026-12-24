@@ -18,11 +18,6 @@ function extractCookie(setCookieHeader: string | null): string {
   return setCookieHeader.split(';')[0] ?? '';
 }
 
-// PostgreSQL and MySQL search title and excerpt only; SQLite FTS also searches the body.
-const searchesBody = !(
-  (process.env.DATABASE_CLIENT === 'postgres' || process.env.DATABASE_CLIENT === 'mysql') && process.env.DATABASE_URL
-);
-
 const CACHED = { html: '<p>old page</p>', statusCode: 200, contentType: 'text/html' };
 
 describe('scan B14: revision restore and form changes refresh cache and search', () => {
@@ -105,7 +100,7 @@ describe('scan B14: revision restore and form changes refresh cache and search',
       })).status
     ).toBe(200);
     expect((await search('aardvark')).map((i) => i.id)).not.toContain(postId);
-    if (searchesBody) expect((await search('zebracorn')).map((i) => i.id)).not.toContain(postId);
+    expect((await search('zebracorn')).map((i) => i.id)).not.toContain(postId);
 
     const revisions = (await (await send('GET', `/api/v1/content/post/${postId}/revisions`)).json()) as {
       data: { items: Array<{ id: string }> };
@@ -118,10 +113,9 @@ describe('scan B14: revision restore and form changes refresh cache and search',
     expect(publicRouteCache.get('/post/aardvark-original')).toBeNull();
     expect((await search('aardvark')).map((i) => i.id)).toContain(postId);
     expect((await search('bumblebee')).map((i) => i.id)).not.toContain(postId);
-    if (searchesBody) {
-      expect((await search('zebracorn')).map((i) => i.id)).toContain(postId);
-      expect((await search('quokkafish')).map((i) => i.id)).not.toContain(postId);
-    }
+    // The body is searched on every engine (SQLite FTS, PostgreSQL mayo_blocks_text, MySQL content_text).
+    expect((await search('zebracorn')).map((i) => i.id)).toContain(postId);
+    expect((await search('quokkafish')).map((i) => i.id)).not.toContain(postId);
   });
 
   it('creating, editing and deleting a form clears the page cache', async () => {
