@@ -1,0 +1,11 @@
+{
+  "slug": "podium",
+  "name": "Podium",
+  "version": "1.0.0",
+  "description": "Free event and conference theme: the date, venue and city in a bold front page, a schedule written as a normal page (times in front of the sessions) shown as a timetable, speaker cards, ticket cards with a ticket button, sponsors, common questions, a ticket band on every page, search and automatic dark mode. No external fonts, no tracking.",
+  "author": "Mayo",
+  "type": "astro",
+  "mayo": ">=0.1.0",
+  "license": "MIT",
+  "tags": ["events", "conference", "meetup", "festival", "schedule", "speakers", "tickets", "dark-mode", "accessible", "free"]
+}

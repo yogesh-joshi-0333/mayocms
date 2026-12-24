@@ -1,0 +1,27 @@
+---
+// Speaker cards (components/event.ts): the photo (through sanitizeHref; initials when there is none or it
+// is not a safe address), the name and the role.
+import { sanitizeHref } from 'mayocms/theme';
+import { initials, type Speaker } from './lib';
+
+interface Props {
+  speakers: Speaker[];
+  level?: 2 | 3;
+}
+const { speakers, level = 3 } = Astro.props;
+const Heading = `h${level}`;
+const cards = speakers.map((s) => {
+  const src = s.photo ? sanitizeHref(s.photo.src) : '#';
+  return { ...s, src: src === '#' ? null : src };
+});
+---
+
+<ul class="speaker-grid" role="list">
+  {cards.map((s) => (
+    <li class="speaker">
+      {s.src ? <img class="speaker-photo" src={s.src} alt={s.photo?.alt || ''} loading="lazy" decoding="async" /> : <span class="speaker-photo speaker-mark" aria-hidden="true">{initials(s.name)}</span>}
+      <Heading class="speaker-name">{s.name}</Heading>
+      {s.role && <p class="speaker-role">{s.role}</p>}
+    </li>
+  ))}
+</ul>
