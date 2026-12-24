@@ -2840,3 +2840,5 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Comments view: a failed load, moderate or delete now shows a red alert with the API message (before: blank list / nothing). Menus view: failed load and failed create show the existing notice.
 - Checked: Users, Themes, Plugins, Webhooks already report failures. Test `tests/unit/admin-silent-failures-2.test.ts` (fails without the fix). eslint clean.
 - Stacked on PR #254 (slice 1). Open: Media library walk, admin axe scan, then the security bucket (MAYO-01...).
+## 2026-12-24 — main CI fix: plugin-types test
+- `tests/integration/plugin-types.test.ts` failed on main (all DB suites and coverage): since `the_content` got its own overload, TypeScript reports the last overload and the message no longer contains "number". The test now asserts the error on the bad filter line (7). Not run locally (needs the built `mayocms/plugin` types); CI will show it.

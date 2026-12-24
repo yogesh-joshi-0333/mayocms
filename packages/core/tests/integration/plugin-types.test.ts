@@ -71,6 +71,7 @@ module.exports = {
     expect(res.ok).toBe(false);
     expect(res.output).toContain('save_psot');
     expect(res.output).toContain('postTitle');
-    expect(res.output).toMatch(/number/);
+    // TypeScript reports the last overload for the filter, so assert on the line (7), not the word 'number'.
+    expect(res.output).toMatch(/index\.cjs\(7,/);
   }, 60_000);
 });
