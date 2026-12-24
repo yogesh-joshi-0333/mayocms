@@ -1,0 +1,33 @@
+---
+// Search: a plain GET form (works without JavaScript) and the results for ?q=.
+import Base from '../layouts/Base.astro';
+import PostCard from '../components/PostCard.astro';
+import { fromRoute, type RoutePost } from '../components/lib';
+import { getSite } from 'mayocms/theme';
+
+const { posts = [], query = '' } = Astro.props as { posts?: RoutePost[]; query?: string };
+const site = await getSite();
+const q = query.trim();
+const list = posts.map(fromRoute);
+---
+
+<Base title={q ? `Search: ${q}` : 'Search'}>
+  <div class="wrap">
+    <header class="intro">
+      <h1>Search</h1>
+    </header>
+    <form class="search-form" action="/search" method="get" role="search">
+      <label for="search-q">Search the site</label>
+      <div class="signup-row">
+        <input id="search-q" type="search" name="q" value={q} required />
+        <button class="btn btn-solid" type="submit">Search</button>
+      </div>
+    </form>
+    {q && (
+      <section aria-labelledby="results-title" class="results">
+        <h2 id="results-title" class="results-title" role="status">{list.length === 0 ? `No results for “${q}”` : `${list.length} ${list.length === 1 ? 'result' : 'results'} for “${q}”`}</h2>
+        {list.map((post) => <PostCard post={post} site={site} level={3} size="row" />)}
+      </section>
+    )}
+  </div>
+</Base>

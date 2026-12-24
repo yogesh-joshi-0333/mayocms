@@ -11,7 +11,7 @@ import { scanPackageSecurity } from '../../src/server/services/shared/security-s
 // clean security scan.
 const freeThemes = resolve(import.meta.dirname, '../../../../free-themes');
 // Themes written for the collection (MAC is an older port with its own licence file and a Tailwind build).
-const COLLECTION = ['margin'];
+const COLLECTION = ['margin', 'press'];
 const TEMPLATES = ['index', 'single', 'page', 'archive', 'search', '404'];
 
 function walk(dir: string): string[] {
