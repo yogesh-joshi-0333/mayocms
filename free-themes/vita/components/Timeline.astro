@@ -1,0 +1,27 @@
+---
+// The experience or education timeline (components/resume.ts): one row per entry with the period on
+// the side, the role and organisation, the summary and the points. `limit` keeps the first entries
+// (the front page shows the latest few, the page itself all of them).
+import type { Entry } from './lib';
+
+interface Props {
+  entries: Entry[];
+  level?: 2 | 3;
+  limit?: number;
+}
+const { entries, level = 3, limit } = Astro.props;
+const Heading = `h${level}`;
+---
+
+<ol class="timeline" role="list">
+  {(limit ? entries.slice(0, limit) : entries).map((e) => (
+    <li class="timeline-item">
+      <p class="timeline-period">{e.period ?? ''}</p>
+      <div class="timeline-body">
+        <Heading class="timeline-title">{e.title}{e.org && <span class="timeline-org"><span class="visually-hidden"> at </span>{e.org}</span>}</Heading>
+        {e.text && <p class="timeline-text">{e.text}</p>}
+        {e.points.length > 0 && <ul class="timeline-points">{e.points.map((pt) => <li>{pt}</li>)}</ul>}
+      </div>
+    </li>
+  ))}
+</ol>

@@ -18,6 +18,7 @@ import { enrolHref, isCourse, lessonCount, parseCoursePrice, parseFact, toCourse
 import { parseShotFact, photoCount, photosOf, toShot, withoutShotParts } from '../../../../free-themes/loupe/components/shot.js';
 import { firstButton as firstTicketButton, parseEventFact, parseSession, parseTicketPrice, sessionCount, ticketHref, toEventFacts, toSchedule, toSpeakers, toSponsors, toTickets, withoutEventFacts } from '../../../../free-themes/podium/components/event.js';
 import { parseEventFact as parseWeddingFact, parseSession as parseMoment, sessionCount as momentCount, toEventFacts as toWeddingFacts, toParty, toSchedule as toTheDay, withoutEventFacts as withoutWeddingFacts } from '../../../../free-themes/garland/components/wedding.js';
+import { contactLinksOf, isPeriod, splitTitle, toContactLink, toEntries, toSkillGroups } from '../../../../free-themes/vita/components/resume.js';
 
 // The free MIT theme collection in free-themes/: every theme must install from a source ZIP and build
 // on activation (rendering is checked in tests/e2e/theme-<slug>.e2e.ts). These checks need no build:
@@ -26,7 +27,7 @@ import { parseEventFact as parseWeddingFact, parseSession as parseMoment, sessio
 // clean security scan.
 const freeThemes = resolve(import.meta.dirname, '../../../../free-themes');
 // Themes written for the collection (MAC is an older port with its own licence file and a Tailwind build).
-const COLLECTION = ['margin', 'press', 'folio', 'signal', 'ember', 'keystone', 'quire', 'beacon', 'counter', 'syllabus', 'commons', 'kindred', 'hearth', 'loupe', 'podium', 'garland'];
+const COLLECTION = ['margin', 'press', 'folio', 'signal', 'ember', 'keystone', 'quire', 'beacon', 'counter', 'syllabus', 'commons', 'kindred', 'hearth', 'loupe', 'podium', 'garland', 'vita'];
 // Files every collection theme shares: edited once in free-themes/_shared and copied into each theme by
 // scripts/free-themes-sync.mjs (an uploaded theme must stay self-contained, so the copies are committed).
 const SHARED = join(freeThemes, '_shared');
@@ -1206,6 +1207,119 @@ describe('free themes collection', () => {
       expect(read('components', 'RsvpBand.astro')).toContain("'/login', '/register', '/account'");
       expect(read('layouts', 'Base.astro')).toMatch(/<\/main>\s*<RsvpBand \/>\s*<Footer \/>/);
       for (const dropped of ['Tickets.astro', 'Sponsors.astro', 'event.ts']) expect(existsSync(join(dir, 'components', dropped))).toBe(false);
+    });
+  });
+
+  describe('vita (resume)', () => {
+    const dir = join(freeThemes, 'vita');
+    const read = (...p: string[]) => readFileSync(join(dir, ...p), 'utf8');
+    const t = (text: string, marks?: unknown[]) => ({ type: 'text', text, ...(marks ? { marks } : {}) });
+    const p = (...content: unknown[]) => ({ type: 'paragraph', content: content.map((c) => (typeof c === 'string' ? t(c) : c)) });
+    const h = (text: string, level = 2) => ({ type: 'heading', attrs: { level }, content: [t(text)] });
+    const ul = (...items: string[]) => ({ type: 'bulletList', content: items.map((i) => ({ type: 'listItem', content: [p(i)] })) });
+    const link = (text: string, href: string) => t(text, [{ type: 'link', attrs: { href } }]);
+
+    it('splits a heading into role and organisation at the first separator', () => {
+      expect(splitTitle('Lead Designer — Northwind')).toEqual({ title: 'Lead Designer', org: 'Northwind' });
+      expect(splitTitle('Engineer at  Acme Labs ')).toEqual({ title: 'Engineer', org: 'Acme Labs' });
+      expect(splitTitle('MSc Computer Science | TU Delft')).toEqual({ title: 'MSc Computer Science', org: 'TU Delft' });
+      expect(splitTitle('Developer - Platform - Acme')).toEqual({ title: 'Developer', org: 'Platform - Acme' });
+      expect(splitTitle('Freelance')).toEqual({ title: 'Freelance', org: null });
+      expect(splitTitle('Self-employed')).toEqual({ title: 'Self-employed', org: null });
+    });
+
+    it('knows a period line: a year or "now", short', () => {
+      for (const ok of ['2019 – 2023', 'Since March 2021 · Berlin', 'Now', 'present']) expect(isPeriod(ok)).toBe(true);
+      for (const bad of ['Built the design system', '', `In 2020 ${'x'.repeat(80)}`, 'A 3-person team']) expect(isPeriod(bad)).toBe(false);
+    });
+
+    it('reads the experience page as entries: heading, period, summary, points', () => {
+      expect(toEntries([
+        p('Where I have worked.'),
+        h('Lead Designer — Northwind'),
+        p('2021 – now · Remote'),
+        p('Lead the design of the booking app.'),
+        p('A second paragraph is not on the timeline.'),
+        ul('Built the design system', 'Hired 4 designers'),
+        h(''),
+        p('Not under any entry'),
+        h('Designer at Contoso', 3),
+        p('2018 – 2021'),
+        p('Redesigned checkout.'),
+        h('Intern'),
+        ul('Prototypes'),
+        p('2016'),
+      ])).toEqual([
+        { title: 'Lead Designer', org: 'Northwind', period: '2021 – now · Remote', text: 'Lead the design of the booking app.', points: ['Built the design system', 'Hired 4 designers'] },
+        { title: 'Designer', org: 'Contoso', period: '2018 – 2021', text: 'Redesigned checkout.', points: [] },
+        { title: 'Intern', org: null, period: null, text: '2016', points: ['Prototypes'] },
+      ]);
+      expect(toEntries([h('A'), ul(...Array.from({ length: 12 }, (_, i) => `p${i}`))])[0]!.points).toHaveLength(8);
+      expect(toEntries([h('A'), p('x'.repeat(500))])[0]!.text).toHaveLength(400);
+      expect(toEntries([h('A'), h('B'), h('C')], 2).map((e) => e.title)).toEqual(['A', 'B']);
+      expect(toEntries([p('No headings'), ul('a')])).toEqual([]);
+      expect(toEntries('junk')).toEqual([]);
+    });
+
+    it('reads the skills page as named groups, list items or comma lines, no repeats', () => {
+      expect(toSkillGroups([
+        ul('Writing', 'Speaking.'),
+        h('Design'),
+        ul('Figma', 'figma', 'Prototyping', 'x'.repeat(61), ''),
+        h('Code'),
+        p('TypeScript, React; CSS'),
+        p('A sentence without a list stays out.'),
+        h('Empty group'),
+        p('nothing here'),
+      ])).toEqual([
+        { name: null, skills: ['Writing', 'Speaking'] },
+        { name: 'Design', skills: ['Figma', 'Prototyping'] },
+        { name: 'Code', skills: ['TypeScript', 'React', 'CSS'] },
+      ]);
+      expect(toSkillGroups([h('A'), ul('x'), h('B'), ul('y')], 1)).toEqual([{ name: 'A', skills: ['x'] }]);
+      expect(toSkillGroups([ul(...Array.from({ length: 50 }, (_, i) => `s${i}`))])[0]!.skills).toHaveLength(40);
+      expect(toSkillGroups(null)).toEqual([]);
+    });
+
+    it('keeps only safe contact links: mailto, tel, http(s); refuses scripts and malformed addresses', () => {
+      expect(toContactLink('mailto:ana@example.com', '')).toEqual({ kind: 'email', label: 'ana@example.com', href: 'mailto:ana@example.com' });
+      expect(toContactLink('tel:+44-20-7946-0958', 'Call me')).toEqual({ kind: 'phone', label: 'Call me', href: 'tel:+44-20-7946-0958' });
+      expect(toContactLink('https://www.example.com/in/ana/', '')).toEqual({ kind: 'web', label: 'example.com/in/ana', href: 'https://www.example.com/in/ana/' });
+      expect(toContactLink('https://ana.dev', ' My  site ')?.label).toBe('My site');
+      for (const bad of ['javascript:alert(1)', 'data:text/html,x', 'mailto:nobody', 'tel:12', 'https://', 'https://a.dev/"onmouseover', '//evil.example', 'ftp://a.dev', ' ']) {
+        expect(toContactLink(bad, 'x'), bad).toBeNull();
+      }
+    });
+
+    it('collects the contact page links in order, without repeats, nested blocks included', () => {
+      expect(contactLinksOf([
+        p('Write to ', link('ana@example.com', 'mailto:ana@example.com'), ' or call ', link('+44 20 7946 0958', 'tel:+442079460958')),
+        { type: 'columns', content: [{ type: 'column', content: [p(link('GitHub', 'https://github.com/ana'), link('again', 'mailto:ana@example.com'))] }] },
+        p(link('bad', 'javascript:alert(1)')),
+        ul('Plain text, no link'),
+      ])).toEqual([
+        { kind: 'email', label: 'ana@example.com', href: 'mailto:ana@example.com' },
+        { kind: 'phone', label: '+44 20 7946 0958', href: 'tel:+442079460958' },
+        { kind: 'web', label: 'GitHub', href: 'https://github.com/ana' },
+      ]);
+      expect(contactLinksOf([p(link('a', 'https://a.dev'), link('b', 'https://b.dev'))], 1)).toHaveLength(1);
+      expect(contactLinksOf(undefined)).toEqual([]);
+    });
+
+    it('wires the resume parts: pages by address name, safe portrait, print button, page views', () => {
+      const lib = read('components', 'lib.ts');
+      for (const part of ["openPage('experience'", "openPage('work'", "openPage('education'", "openPage('skills'", "openPage('contact'"]) expect(lib).toContain(part);
+      const index = read('templates', 'index.astro');
+      for (const part of ['getExperience(viewer)', 'getEducation(viewer)', 'getSkills(viewer)', 'getContactLinks(viewer)', 'sanitizeHref(rawPortrait)', '<Timeline', '<Skills', '<ContactLinks', '<PrintButton />', '<PostCard']) expect(index).toContain(part);
+      for (const slug of ['experience', 'work', 'education']) expect(read('templates', `page-${slug}.astro`)).toContain('kind="timeline"');
+      expect(read('templates', 'page-skills.astro')).toContain('kind="skills"');
+      expect(read('components', 'ResumePage.astro')).toContain('const open = !designed && !post.locked;');
+      expect(read('components', 'PrintButton.astro')).toMatch(/data-vita-print hidden/);
+      expect(read('public', 'vita', 'print.js')).toContain('window.print()');
+      expect(read('layouts', 'Base.astro')).toContain('src="/vita/print.js" defer');
+      const css = read('public', 'vita', 'vita.css');
+      expect(css).toMatch(/@media print \{[\s\S]*\.site-header[\s\S]*display: none/);
+      expect(css).toContain('attr(data-print-href)');
     });
   });
 });

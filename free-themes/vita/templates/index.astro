@@ -1,0 +1,97 @@
+---
+// Home, the resume at a glance: name (site title) and role (tagline), the portrait (featured image of
+// the `home` page), its text as the introduction, contact links and the print button; then the latest
+// experience, education and skills (each from its page, with a link to the whole page) and the latest
+// posts as selected work. Page 2 and later show only the posts. Sections without their page are left out.
+import Base from '../layouts/Base.astro';
+import Blocks from '../components/shared/Blocks.astro';
+import ContactLinks from '../components/ContactLinks.astro';
+import Pager from '../components/shared/Pager.astro';
+import PostCard from '../components/PostCard.astro';
+import PrintButton from '../components/PrintButton.astro';
+import Skills from '../components/Skills.astro';
+import Timeline from '../components/Timeline.astro';
+import { fromRoute, getContactLinks, getEducation, getExperience, getSkills, viewerOf, withoutCover, type RoutePost } from '../components/lib';
+import { getPost, getSite, sanitizeHref } from 'mayocms/theme';
+
+const { posts = [], page = 1, hasNextPage = false } = Astro.props as { posts?: RoutePost[]; page?: number; hasNextPage?: boolean };
+const viewer = viewerOf(Astro.request);
+const first = page === 1;
+const none = Promise.resolve(null);
+const [site, home, experience, education, skills, contact] = await Promise.all([
+  getSite(),
+  first ? getPost('page', 'home', viewer) : none,
+  first ? getExperience(viewer) : none,
+  first ? getEducation(viewer) : none,
+  first ? getSkills(viewer) : none,
+  first ? getContactLinks(viewer) : Promise.resolve([]),
+]);
+const open = home && !home.locked ? home : null;
+const rawPortrait = open?.featuredImageUrl ?? '';
+const safePortrait = rawPortrait ? sanitizeHref(rawPortrait) : '#';
+const portrait = safePortrait !== '#' ? safePortrait : '';
+const intro = open ? withoutCover(open.blocks, portrait ? { src: rawPortrait } : null) : [];
+const list = posts.map(fromRoute);
+const name = site.title || site.brandName;
+const more = (n: number, shown: number) => n > shown;
+---
+
+<Base description={site.tagline || undefined} image={portrait || undefined}>
+  {first ? (
+    <header class="hero">
+      <div class="wrap hero-row">
+        {portrait && <img class="portrait" src={portrait} alt={`Portrait of ${name}`} width="160" height="160" fetchpriority="high" />}
+        <div class="hero-text">
+          <h1>{name}</h1>
+          {site.tagline && <p class="role">{site.tagline}</p>}
+          <ContactLinks links={contact} />
+          <PrintButton />
+        </div>
+      </div>
+    </header>
+  ) : (
+    <div class="wrap">
+      <header class="intro">
+        <h1>{name}<span class="sub"> · page {page}</span></h1>
+      </header>
+    </div>
+  )}
+  <div class="wrap">
+    {intro.length > 0 && (
+      <section class="resume-section prose about" aria-label="About">
+        <Blocks blocks={intro} />
+      </section>
+    )}
+    {experience && experience.entries.length > 0 && (
+      <section class="resume-section" aria-labelledby="experience-title">
+        <h2 id="experience-title" class="section-title">{experience.page.title}</h2>
+        <Timeline entries={experience.entries} limit={4} />
+        {more(experience.entries.length, 4) && <p class="more"><a href={experience.page.url}>All of {experience.page.title.toLowerCase()} →</a></p>}
+      </section>
+    )}
+    {education && education.entries.length > 0 && (
+      <section class="resume-section" aria-labelledby="education-title">
+        <h2 id="education-title" class="section-title">{education.page.title}</h2>
+        <Timeline entries={education.entries} limit={3} />
+        {more(education.entries.length, 3) && <p class="more"><a href={education.page.url}>All of {education.page.title.toLowerCase()} →</a></p>}
+      </section>
+    )}
+    {skills && skills.groups.length > 0 && (
+      <section class="resume-section" aria-labelledby="skills-title">
+        <h2 id="skills-title" class="section-title">{skills.page.title}</h2>
+        <Skills groups={skills.groups} />
+      </section>
+    )}
+    {list.length > 0 ? (
+      <section class="resume-section work" aria-labelledby="work-title">
+        <h2 id="work-title" class="section-title">{first ? 'Selected work and writing' : 'Posts'}</h2>
+        <div class="entries">{list.map((post) => <PostCard post={post} site={site} level={3} />)}</div>
+      </section>
+    ) : (
+      !experience && !education && !skills && intro.length === 0 && (
+        <p class="empty">Nothing published yet. Add the pages “home”, “experience”, “education”, “skills” and “contact” to build your resume.</p>
+      )
+    )}
+    <Pager page={page} hasNextPage={hasNextPage} />
+  </div>
+</Base>
