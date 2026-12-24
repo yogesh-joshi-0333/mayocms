@@ -255,7 +255,7 @@ export async function getPublishedPostsByTerm(
   options: { limit?: number; offset?: number; type?: string; locale?: string } = {}
 ): Promise<{ term: { name: string; slug: string; description: string | null } | null; items: PublicPostDTO[] }> {
   const { db } = getDatabase(getDbPath());
-  const { posts, postTerms, terms, users } = schemaFor(db);
+  const { mediaAssets, posts, postTerms, terms, users } = schemaFor(db);
   const termRow = await execGet(
     db
       .select()
@@ -281,10 +281,12 @@ export async function getPublishedPostsByTerm(
         ogImage: posts.ogImage,
         visibility: posts.visibility,
         authorName: users.displayName,
+        featuredImageFileName: mediaAssets.fileName,
       })
       .from(postTerms)
       .innerJoin(posts, eq(postTerms.postId, posts.id))
       .innerJoin(users, eq(posts.authorId, users.id))
+      .leftJoin(mediaAssets, eq(posts.featuredImageId, mediaAssets.id))
       .where(
         and(
           eq(postTerms.termId, termRow.id),
@@ -313,6 +315,7 @@ export async function getPublishedPostsByTerm(
       updatedAt: r.updatedAt,
       seoTitle: r.seoTitle,
       seoDescription: r.seoDescription,
+      featuredImageUrl: r.featuredImageFileName ? mediaPublicUrl(r.featuredImageFileName) : null,
       visibility: (r.visibility === 'members' ? 'members' : 'public') as 'public' | 'members',
       customFields: fields.get(r.id) ?? {},
     }))
@@ -357,7 +360,7 @@ export async function searchPublishedPosts(query: string, options: { locale?: st
   if (!q) return [];
   const connection = getDatabase(getDbPath());
   const { db } = connection;
-  const { posts, users } = schemaFor(db);
+  const { mediaAssets, posts, users } = schemaFor(db);
   const inLocale = await localeCondition(options.locale);
 
   const ftsHits = await searchPublished(connection, q, 30);
@@ -377,9 +380,11 @@ export async function searchPublishedPosts(query: string, options: { locale?: st
           seoTitle: posts.seoTitle,
           seoDescription: posts.seoDescription,
           authorName: users.displayName,
+        featuredImageFileName: mediaAssets.fileName,
         })
         .from(posts)
         .innerJoin(users, eq(posts.authorId, users.id))
+        .leftJoin(mediaAssets, eq(posts.featuredImageId, mediaAssets.id))
         .where(and(eq(posts.status, 'published'), eq(posts.visibility, 'public'), inArray(posts.id, hitIds), inLocale))
     );
 
@@ -399,6 +404,7 @@ export async function searchPublishedPosts(query: string, options: { locale?: st
         updatedAt: r.updatedAt,
         seoTitle: r.seoTitle,
         seoDescription: r.seoDescription,
+        featuredImageUrl: r.featuredImageFileName ? mediaPublicUrl(r.featuredImageFileName) : null,
         customFields: {},
       }));
   }
@@ -421,9 +427,11 @@ export async function searchPublishedPosts(query: string, options: { locale?: st
         ogImage: posts.ogImage,
         visibility: posts.visibility,
         authorName: users.displayName,
+        featuredImageFileName: mediaAssets.fileName,
       })
       .from(posts)
       .innerJoin(users, eq(posts.authorId, users.id))
+      .leftJoin(mediaAssets, eq(posts.featuredImageId, mediaAssets.id))
       .where(
         and(
           eq(posts.status, 'published'),
@@ -450,6 +458,7 @@ export async function searchPublishedPosts(query: string, options: { locale?: st
       updatedAt: r.updatedAt,
       seoTitle: r.seoTitle,
       seoDescription: r.seoDescription,
+      featuredImageUrl: r.featuredImageFileName ? mediaPublicUrl(r.featuredImageFileName) : null,
       visibility: (r.visibility === 'members' ? 'members' : 'public') as 'public' | 'members',
       customFields: fields.get(r.id) ?? {},
     }))
@@ -587,7 +596,7 @@ export async function getPublishedPosts(
   options: { locale?: string } = {}
 ): Promise<PublicPostDTO[]> {
   const { db } = getDatabase(getDbPath());
-  const { posts, users } = schemaFor(db);
+  const { mediaAssets, posts, users } = schemaFor(db);
   const condition = and(
     eq(posts.status, 'published'),
     postTypeSlug ? eq(posts.postTypeSlug, postTypeSlug) : undefined,
@@ -610,9 +619,11 @@ export async function getPublishedPosts(
         ogImage: posts.ogImage,
         visibility: posts.visibility,
         authorName: users.displayName,
+        featuredImageFileName: mediaAssets.fileName,
       })
       .from(posts)
       .innerJoin(users, eq(posts.authorId, users.id))
+      .leftJoin(mediaAssets, eq(posts.featuredImageId, mediaAssets.id))
       .where(condition)
       .orderBy(desc(posts.isSticky), desc(posts.publishedAt), desc(posts.createdAt))
       .limit(limit)
@@ -633,6 +644,7 @@ export async function getPublishedPosts(
       updatedAt: r.updatedAt,
       seoTitle: r.seoTitle,
       seoDescription: r.seoDescription,
+      featuredImageUrl: r.featuredImageFileName ? mediaPublicUrl(r.featuredImageFileName) : null,
       visibility: (r.visibility === 'members' ? 'members' : 'public') as 'public' | 'members',
       customFields: fields.get(r.id) ?? {},
     }))
