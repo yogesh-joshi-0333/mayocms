@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { dirname, extname, join, relative, resolve } from 'node:path';
 import { ThemeManifestSchema } from '../../src/server/services/themes/theme-service.js';
 import { scanPackageSecurity } from '../../src/server/services/shared/security-scanner.js';
+import { headingAnchors, slugifyHeading } from '../../../../free-themes/_shared/components/anchors.js';
 import { toQuotes } from '../../../../free-themes/_shared/components/quotes.js';
 import { firstDishes, parseDish, toMenu } from '../../../../free-themes/ember/components/menu.js';
 import { phoneOf, toAreas, toPhone, toQuestions, toServices } from '../../../../free-themes/keystone/components/service.js';
@@ -140,6 +141,43 @@ describe('free themes collection', () => {
       });
     });
   }
+
+  describe('shared heading anchors', () => {
+    const h = (text: string, level = 2) => ({ type: 'heading', attrs: { level }, content: [{ type: 'text', text }] });
+
+    it('slugs headings in any script and keeps repeats unique', () => {
+      expect(slugifyHeading('  Install on Windows, macOS & Linux! ')).toBe('install-on-windows-macos-linux');
+      expect(slugifyHeading('Über uns')).toBe('über-uns');
+      expect(slugifyHeading('शुरुआत करें')).not.toBe('');
+      expect(slugifyHeading('x'.repeat(80))).toHaveLength(60);
+      expect(headingAnchors([
+        h('Setup'),
+        { type: 'paragraph', content: [{ type: 'text', text: 'Setup' }] },
+        h('Setup', 3),
+        h('Setup-2'),
+        h('Setup'),
+        h('***', 1),
+        h('', 9),
+        { type: 'heading', content: [{ type: 'text', text: 'Bold ' }, { type: 'text', text: 'part', marks: [{ type: 'bold' }] }] },
+        null,
+        'text',
+      ])).toEqual([
+        { id: 'setup', text: 'Setup', level: 2 },
+        { id: 'setup-2', text: 'Setup', level: 3 },
+        { id: 'setup-2-2', text: 'Setup-2', level: 2 },
+        { id: 'setup-3', text: 'Setup', level: 2 },
+        { id: 'section', text: '***', level: 2 },
+        { id: 'section-2', text: '', level: 6 },
+        { id: 'bold-part', text: 'Bold part', level: 2 },
+      ]);
+    });
+
+    it('renders heading ids only when a theme asks for anchors', () => {
+      const blocks = readFileSync(join(SHARED, 'components', 'Blocks.astro'), 'utf8');
+      expect(blocks).toContain("anchors = false } = Astro.props");
+      expect(blocks).toContain('<Tag class="blk-heading" id={id}>');
+    });
+  });
 
   describe('signal (agency)', () => {
     const dir = join(freeThemes, 'signal');

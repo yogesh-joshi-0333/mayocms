@@ -15,13 +15,18 @@ import {
   type TipTapNode,
 } from 'mayocms/theme';
 import * as mayoTheme from 'mayocms/theme';
+import { headingAnchors } from './anchors';
 
 interface Props {
   blocks: TipTapNode[];
   class?: string;
+  /** Give headings ids from headingAnchors() (anchors.ts), for an on-page table of contents. */
+  anchors?: boolean;
 }
 
-const { blocks = [], class: className = '' } = Astro.props;
+const { blocks = [], class: className = '', anchors = false } = Astro.props;
+const headingIds = anchors ? headingAnchors(blocks).map((a) => a.id) : [];
+let headings = 0;
 type GalleryImage = { url: string; alt?: string };
 
 const urls: string[] = [];
@@ -55,7 +60,8 @@ const h = (level: unknown) => Math.min(6, Math.max(2, Number(level) || 2));
     switch (block.type) {
       case 'heading': {
         const Tag = `h${h(block.attrs?.level)}`;
-        return <Tag class="blk-heading">{extractPlainText(block)}</Tag>;
+        const id = headingIds[headings++];
+        return <Tag class="blk-heading" id={id}>{extractPlainText(block)}</Tag>;
       }
       case 'paragraph': {
         const html = renderInlineHtml(block.content);
