@@ -31,7 +31,8 @@ const posts = await getPosts({ limit: 6 });
 | `getPluginPart(plugin, name, args?)` | A plugin's sanitised HTML part (e.g. a product grid), or `''` when the plugin is off |
 | `getSlot(name, { path?, post? })` | Sanitised plugin output for `head`, `body:start`, `body:end` or `post:after-content` |
 | `getTerms(taxonomy, { postId? })` | Categories (`'category'`) or tags (`'post_tag'`) |
-| `getAlternates(postId, origin)` | hreflang links to a post's translations |
+| `getAlternates(postId, origin)` | hreflang links to a post's translations (plus `x-default`) |
+| `getRouteSeo(route, url)` | breadcrumbs and previous / next page links for `<MayoHead />` |
 | `getModelRecords(model, { page?, limit?, search?, sort?, filters?, viewer? })` | [Model Builder](/docs/develop/models/) records |
 | `getModelRecord(model, idOrSlug, viewer?)` | One record, or `null` |
 
@@ -98,7 +99,7 @@ The generated router passes the cookie for you and sends `Cache-Control: private
 
 ## Language
 
-The generated router sets `Astro.locals.mayoLang` (use it for `<html lang>`) and, for a post with translations, `Astro.locals.mayoAlternates`, which `<MayoHead />` prints.
+The generated router sets `Astro.locals.mayoLang` (use it for `<html lang>`) and, for a post with translations, `Astro.locals.mayoAlternates`, which `<MayoHead />` prints. It also copies `getRouteSeo(route, Astro.url)` into `Astro.locals`, so `<MayoHead />` prints a `BreadcrumbList` (Home › category › post) for posts in a category and `rel="prev"` / `rel="next"` links on paged lists. A custom router adds `Object.assign(Astro.locals, await getRouteSeo(route, Astro.url));` to get them.
 
 ## Customiser preview
 
