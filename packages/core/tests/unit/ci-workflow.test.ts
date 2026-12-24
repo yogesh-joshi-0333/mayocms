@@ -21,6 +21,15 @@ describe('CI workflow', () => {
     }
   });
 
+  it('runs the unit and integration suite in shards on every code pull request (MAYO-01)', () => {
+    const block = ci.slice(ci.indexOf('\n  suite:'));
+    const head = block.slice(0, block.indexOf('steps:'));
+    expect(head).toContain('runs-on: ubuntu-latest');
+    expect(head).toContain('shard: [1, 2, 3, 4]');
+    expect(block).toContain('npm test -- --shard=${{ matrix.shard }}/4');
+    expect(head).toContain("needs.changes.outputs.code != 'false'");
+  });
+
   it('runs the per-system test, install and installer jobs only on a full run (allos)', () => {
     expect(ci).toContain('allos: ${{ steps.scope.outputs.allos }}');
     expect(ci).toMatch(/if \[ "\$EVENT" = "schedule" \] \|\| \[ "\$EVENT" = "workflow_dispatch" \] \|\| \[ "\$FULL_LABEL" = "true" \]; then allos=true/);
