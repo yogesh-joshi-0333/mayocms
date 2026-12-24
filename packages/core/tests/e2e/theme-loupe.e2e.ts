@@ -38,7 +38,7 @@ async function term(taxonomy: 'category' | 'post_tag', name: string, slug: strin
 
 async function photo(name: string, background: string): Promise<{ id: string; url: string }> {
   const buffer = await sharp({ create: { width: 64, height: 40, channels: 3, background } }).png().toBuffer();
-  const res = (await ok(await api.post('/api/v1/media', { multipart: { file: { name, mimeType: 'image/png', buffer } } }), `upload ${name}`)) as { data: { id: string; url: string } };
+  const res = (await ok(await api.post('/api/v1/media/upload', { multipart: { file: { name, mimeType: 'image/png', buffer } } }), `upload ${name}`)) as { data: { id: string; url: string } };
   return res.data;
 }
 
