@@ -28,7 +28,7 @@
         { "name": "service", "label": "Service", "type": "text", "required": true },
         { "name": "date", "label": "Day (YYYY-MM-DD)", "type": "text", "required": true },
         { "name": "time", "label": "Time (HH:MM)", "type": "text", "required": true },
-        { "name": "message", "label": "Message", "type": "textarea" },
+        { "name": "message", "label": "Message", "type": "text" },
         { "name": "status", "label": "Status", "type": "select", "options": ["requested", "confirmed", "declined", "cancelled"], "required": true },
         { "name": "slot", "label": "Slot key (one booking per time)", "type": "text", "required": true, "unique": true },
         { "name": "token_hash", "label": "Cancel link key (hashed)", "type": "text" }
