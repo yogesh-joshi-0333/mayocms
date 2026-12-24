@@ -1,0 +1,30 @@
+---
+// "Course outline": the modules (level 2 headings) as a numbered list linking to their place on the page,
+// each with its lessons (level 3 headings, or the first list under the module). A lesson written as a link
+// goes to its own page. Nothing when the course has no level 2 heading.
+import { sanitizeHref } from 'mayocms/theme';
+import type { Module } from './lib';
+
+interface Props {
+  outline: Module[];
+}
+const { outline } = Astro.props;
+---
+
+{outline.length > 0 && (
+  <nav class="outline" aria-labelledby="outline-title">
+    <h2 id="outline-title">Course outline</h2>
+    <ol class="modules">
+      {outline.map((m, i) => (
+        <li>
+          <a class="module-title" href={`#${m.id}`}><span class="module-no" aria-hidden="true">{i + 1}</span>{m.title}</a>
+          {m.lessons.length > 0 && (
+            <ol class="lessons">
+              {m.lessons.map((l) => <li>{l.href ? <a href={sanitizeHref(l.href)}>{l.title}</a> : l.title}</li>)}
+            </ol>
+          )}
+        </li>
+      ))}
+    </ol>
+  </nav>
+)}

@@ -11,6 +11,7 @@ import { MAX_PAGES, pathOf, placeOf, readingOrder, toSections } from '../../../.
 import { phoneOf, toAreas, toPhone, toServices } from '../../../../free-themes/keystone/components/service.js';
 import { parsePrice, toFeatures, toPlans } from '../../../../free-themes/beacon/components/landing.js';
 import { isProduct, orderHref, parsePrice as parseShopPrice, toProduct, toPromises, withoutProductParts } from '../../../../free-themes/counter/components/shop.js';
+import { enrolHref, isCourse, lessonCount, parseCoursePrice, parseFact, toCourse, toOutline, withoutCourseParts } from '../../../../free-themes/syllabus/components/course.js';
 
 // The free MIT theme collection in free-themes/: every theme must install from a source ZIP and build
 // on activation (rendering is checked in tests/e2e/theme-<slug>.e2e.ts). These checks need no build:
@@ -19,7 +20,7 @@ import { isProduct, orderHref, parsePrice as parseShopPrice, toProduct, toPromis
 // clean security scan.
 const freeThemes = resolve(import.meta.dirname, '../../../../free-themes');
 // Themes written for the collection (MAC is an older port with its own licence file and a Tailwind build).
-const COLLECTION = ['margin', 'press', 'folio', 'signal', 'ember', 'keystone', 'quire', 'beacon', 'counter'];
+const COLLECTION = ['margin', 'press', 'folio', 'signal', 'ember', 'keystone', 'quire', 'beacon', 'counter', 'syllabus'];
 // Files every collection theme shares: edited once in free-themes/_shared and copied into each theme by
 // scripts/free-themes-sync.mjs (an uploaded theme must stay self-contained, so the copies are committed).
 const SHARED = join(freeThemes, '_shared');
@@ -588,6 +589,99 @@ describe('free themes collection', () => {
       for (const part of ['sanitizeHref', 'orderHref', 'Sold out', 'aria-disabled', '<s', 'Was']) expect(box).toContain(part);
       expect(read('components', 'Article.astro')).toContain('withoutProductParts');
       expect(read('components', 'Tile.astro')).toContain('product-price');
+    });
+  });
+
+  describe('syllabus (course site)', () => {
+    const dir = join(freeThemes, 'syllabus');
+    const read = (...p: string[]) => readFileSync(join(dir, ...p), 'utf8');
+    const t = (text: string, href?: string) => (href ? { type: 'text', text, marks: [{ type: 'link', attrs: { href } }] } : { type: 'text', text });
+    const p = (...lines: string[]) => ({ type: 'paragraph', content: lines.flatMap((l, i) => (i > 0 ? [{ type: 'hardBreak' }, t(l)] : [t(l)])) });
+    const h = (text: string, level = 2) => ({ type: 'heading', attrs: { level }, content: [t(text)] });
+    const hl = (text: string, href: string) => ({ type: 'heading', attrs: { level: 3 }, content: [t(text, href)] });
+    const li = (text: string, href?: string) => ({ type: 'listItem', content: [{ type: 'paragraph', content: [t(text, href)] }] });
+    const ul = (...items: ReturnType<typeof li>[]) => ({ type: 'bulletList', content: items });
+    const button = (url: string, label?: string) => ({ type: 'button', attrs: { url, label } });
+
+    it('reads known "Label: value" facts and a price with an optional sale, and nothing else', () => {
+      expect(parseFact('Level: Beginner')).toEqual({ label: 'Level', value: 'Beginner' });
+      expect(parseFact('length : 6 weeks')).toEqual({ label: 'Duration', value: '6 weeks' });
+      expect(parseFact('Start date: 3 March')).toEqual({ label: 'Starts', value: '3 March' });
+      expect(parseFact('Price: $49 (was $79)')).toEqual({ label: 'Price', value: '$49 (was $79)' });
+      for (const no of ['Price: ask us', 'Note: bring a laptop', 'Level Beginner', 'https://example.com', '']) expect(parseFact(no), no).toBeNull();
+      expect(parseCoursePrice('$49 (was $79)')).toEqual({ price: '$49', was: '$79' });
+      expect(parseCoursePrice('free')).toEqual({ price: 'Free', was: null });
+      expect(parseCoursePrice('₹2,999')).toEqual({ price: '₹2,999', was: null });
+      expect(parseCoursePrice('$49 for two')).toBeNull();
+    });
+
+    it('reads a post as a course: facts from fact paragraphs only, first price, first real button', () => {
+      expect(toCourse([
+        p('Learn to bake bread at home. Level: anyone'),
+        p('Level: Beginner', 'Duration: 6 weeks', 'Price: $49 (was $79)'),
+        p('Format: Online'),
+        p('Level: Advanced'),
+        button('#'),
+        button('/pay/bread', 'Join the class'),
+        button('/other'),
+      ])).toEqual({
+        facts: [{ label: 'Level', value: 'Beginner' }, { label: 'Duration', value: '6 weeks' }, { label: 'Format', value: 'Online' }],
+        price: { price: '$49', was: '$79' },
+        enrol: { href: '/pay/bread', label: 'Join the class' },
+      });
+      expect(toCourse([button('/pay')]).enrol).toEqual({ href: '/pay', label: 'Enrol now' });
+      expect(toCourse([p('Level: Beginner', 'Bring flour')])).toEqual({ facts: [], price: null, enrol: null });
+      expect(toCourse('junk')).toEqual({ facts: [], price: null, enrol: null });
+    });
+
+    it('builds the outline: level 2 headings are modules, level 3 headings or the first list are lessons', () => {
+      const outline = toOutline([
+        p('Intro'),
+        h('Getting started'),
+        ul(li('Tools you need'), li('Your first loaf', '/lesson/first-loaf')),
+        ul(li('Not a lesson')),
+        h('Shaping'),
+        p('Text'),
+        ul(li('Ignored, the module has headings')),
+        h('Folding', 3),
+        hl('Scoring', '/lesson/scoring'),
+        h('Getting started'),
+        h('', 2),
+      ]);
+      expect(outline).toEqual([
+        { title: 'Getting started', id: 'getting-started', lessons: [{ title: 'Tools you need', href: null }, { title: 'Your first loaf', href: '/lesson/first-loaf' }] },
+        { title: 'Shaping', id: 'shaping', lessons: [{ title: 'Folding', href: null }, { title: 'Scoring', href: '/lesson/scoring' }] },
+        { title: 'Getting started', id: 'getting-started-2', lessons: [] },
+      ]);
+      // The ids match the anchors Blocks.astro renders for the same blocks.
+      expect(outline.map((m) => m.id)).toEqual(headingAnchors([h('Getting started'), h('Shaping'), h('Folding', 3), hl('Scoring', '#'), h('Getting started'), h('', 2)]).filter((a) => a.level === 2).map((a) => a.id).slice(0, 3));
+      expect(lessonCount(outline)).toBe(4);
+      expect(toOutline([h('Only a sub', 3), ul(li('x'))])).toEqual([]);
+      expect(toOutline(null)).toEqual([]);
+    });
+
+    it('hides the fact paragraphs and the enrol button the course box shows, keeps the rest', () => {
+      const blocks = [p('Intro'), p('Level: Beginner'), p('Bring flour'), button('/pay', 'Enrol'), button('/more', 'More')];
+      expect(withoutCourseParts(blocks, toCourse(blocks))).toEqual([p('Intro'), p('Bring flour'), button('/more', 'More')]);
+    });
+
+    it('knows courses by category and builds the enrol address', () => {
+      expect(isCourse(['news', 'courses'])).toBe(true);
+      expect(isCourse(['course'])).toBe(true);
+      expect(isCourse(['news'])).toBe(false);
+      expect(enrolHref('/enrol', 'bread & butter')).toBe('/enrol?course=bread%20%26%20butter');
+    });
+
+    it('wires the course parts: course box, enrol fallback, outline with anchors, front page sections', () => {
+      const lib = read('components', 'lib.ts');
+      for (const part of ["getPost('page', 'enrol'", "getPost('page', 'contact'", "getPost('page', 'about'", "getPluginData('mayo-faq', 'testimonials'", "getPluginData('mayo-faq', 'faq'", 'COURSE_CATEGORIES']) expect(lib).toContain(part);
+      const index = read('templates', 'index.astro');
+      for (const part of ['Browse courses', 'Meet your teacher', '<Reviews />', '<Questions />', 'id="courses"', 'id="blog"']) expect(index).toContain(part);
+      const box = read('components', 'CourseBox.astro');
+      for (const part of ['sanitizeHref', 'enrolHref', '<s', 'Was', 'course-facts']) expect(box).toContain(part);
+      const article = read('components', 'Article.astro');
+      for (const part of ['withoutCourseParts', '<Outline', '<Blocks blocks={body} anchors />']) expect(article).toContain(part);
+      expect(read('components', 'Outline.astro')).toContain('sanitizeHref(l.href)');
     });
   });
 });
