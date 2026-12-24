@@ -5,10 +5,10 @@
  */
 
 import './builtin-tools.js';
-import { listTools, toolInputSchema } from './tool-registry.js';
+import { listTools, toolAnnotations, toolInputSchema, toolRisk } from './tool-registry.js';
 
 /** MCP view of the tool registry (`tools/list`). */
-export const MCP_TOOLS = listTools().map((t) => ({ name: t.name, description: t.description, inputSchema: toolInputSchema(t) }));
+export const MCP_TOOLS = listTools().map((t) => ({ name: t.name, description: t.description, inputSchema: toolInputSchema(t), annotations: toolAnnotations(t), _meta: { 'mayo/risk': toolRisk(t) } }));
 
 export const MCP_RESOURCES = [
   {

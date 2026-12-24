@@ -8,7 +8,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseConnection } from '../../db/client.js';
 import { aiTables, createProposal, type Proposal } from './proposals.js';
-import { prepareTool, ToolError, type ToolContext } from './tool-registry.js';
+import { prepareTool, ToolError, toolRisk, type ToolContext } from './tool-registry.js';
 
 export const POLICY_MODES = ['off', 'read', 'proposals', 'direct'] as const;
 export type PolicyMode = (typeof POLICY_MODES)[number];
@@ -143,7 +143,7 @@ export async function invokeTool(ctx: ToolContext, name: string, rawInput: unkno
     if (mode === 'off') throw new ToolError('AI_DISABLED', 'AI tools are turned off for this site or your role (Admin → AI Policy & Log).', 403, true);
     if (tool.kind === 'write' && mode === 'read') throw new ToolError('AI_READ_ONLY', 'The AI policy allows read tools only (Admin → AI Policy & Log).', 403, true);
     const lowRisk = typeof tool.lowRisk === 'function' ? await tool.lowRisk(ctx, input as never) : Boolean(tool.lowRisk);
-    if (tool.kind === 'read' || (mode === 'direct' && lowRisk)) {
+    if (tool.kind === 'read' || (mode === 'direct' && lowRisk && toolRisk(tool) === 'low' && tool.reversible === true)) {
       result = await tool.run(ctx, input);
     } else {
       const p = await createProposal(ctx, tool, input);
