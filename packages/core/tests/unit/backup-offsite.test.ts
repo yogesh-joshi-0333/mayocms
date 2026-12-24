@@ -1,0 +1,72 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { loadEnvConfig, type EnvConfig } from '../../src/server/config/env.js';
+import { copyBackupOffsite } from '../../src/server/services/db/backup-service.js';
+
+// R4 "backup to S3": plugins cannot read backup files, so core copies each scheduled backup to a private bucket.
+function envWith(overrides: Partial<EnvConfig>): EnvConfig {
+  return {
+    ...loadEnvConfig(true),
+    S3_ENDPOINT: 'https://s3.example.test',
+    S3_REGION: 'eu-west-1',
+    S3_ACCESS_KEY_ID: 'AKIDEXAMPLE',
+    S3_SECRET_ACCESS_KEY: 'secret',
+    S3_BUCKET: '',
+    BACKUP_S3_BUCKET: '',
+    BACKUP_S3_PREFIX: 'mayo-backups/',
+    ...overrides,
+  };
+}
+
+describe('copyBackupOffsite', () => {
+  let dir: string;
+  const calls: Array<{ url: string; init: RequestInit }> = [];
+  const fakeFetch = (async (url: string, init: RequestInit) => {
+    calls.push({ url, init });
+    return new Response('', { status: 200 });
+  }) as unknown as typeof fetch;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'mayo-offsite-'));
+    writeFileSync(join(dir, 'mayo-backup-1.db'), 'sqlite-bytes');
+    calls.length = 0;
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('does nothing when no backup bucket is set', async () => {
+    expect(await copyBackupOffsite('mayo-backup-1.db', { backupsDir: dir, env: envWith({}), fetchFn: fakeFetch })).toBeNull();
+    expect(calls).toHaveLength(0);
+  });
+
+  it('uploads the backup file with a signed PUT under the prefix', async () => {
+    const env = envWith({ BACKUP_S3_BUCKET: 'private-backups', BACKUP_S3_PREFIX: '/site-a' });
+    const key = await copyBackupOffsite('mayo-backup-1.db', { backupsDir: dir, env, fetchFn: fakeFetch });
+    expect(key).toBe('site-a/mayo-backup-1.db');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe('https://s3.example.test/private-backups/site-a/mayo-backup-1.db');
+    expect(calls[0]!.init.method).toBe('PUT');
+    const headers = calls[0]!.init.headers as Record<string, string>;
+    expect(headers.Authorization).toMatch(/^AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE\/\d{8}\/eu-west-1\/s3\/aws4_request/);
+    expect(Buffer.from(calls[0]!.init.body as Uint8Array).toString()).toBe('sqlite-bytes');
+  });
+
+  it('puts the file at the bucket root with an empty prefix', async () => {
+    const env = envWith({ BACKUP_S3_BUCKET: 'private-backups', BACKUP_S3_PREFIX: '' });
+    expect(await copyBackupOffsite('mayo-backup-1.db', { backupsDir: dir, env, fetchFn: fakeFetch })).toBe('mayo-backup-1.db');
+  });
+
+  it('refuses the public media bucket', async () => {
+    const env = envWith({ BACKUP_S3_BUCKET: 'media', S3_BUCKET: 'media' });
+    await expect(copyBackupOffsite('mayo-backup-1.db', { backupsDir: dir, env, fetchFn: fakeFetch })).rejects.toMatchObject({ code: 'BACKUP_BUCKET_PUBLIC' });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('refuses unsafe names and reports a failed upload', async () => {
+    const env = envWith({ BACKUP_S3_BUCKET: 'private-backups' });
+    await expect(copyBackupOffsite('../mayo.db', { backupsDir: dir, env, fetchFn: fakeFetch })).rejects.toMatchObject({ code: 'INVALID_BACKUP_NAME' });
+    const failing = (async () => new Response('denied', { status: 403 })) as unknown as typeof fetch;
+    await expect(copyBackupOffsite('mayo-backup-1.db', { backupsDir: dir, env, fetchFn: failing })).rejects.toThrow(/403/);
+  });
+});
