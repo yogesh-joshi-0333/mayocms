@@ -19,6 +19,25 @@ What you get depends on the database:
 | SQLite | A copy of the database file (`*.db`) |
 | PostgreSQL, MySQL | A logical backup (`*.json.gz`): every Mayo table, models and routes, with a checksum and row counts |
 
+## Off-site copy (S3)
+
+A backup on the same server is lost with the server. Set a private bucket in `.env` and Mayo uploads each **scheduled** backup to it right after making it (AWS S3, Cloudflare R2, MinIO, Backblaze B2 or any S3-compatible storage):
+
+```sh
+S3_ENDPOINT=https://<account>.r2.cloudflarestorage.com
+S3_REGION=auto
+S3_ACCESS_KEY_ID=...
+S3_SECRET_ACCESS_KEY=...
+BACKUP_S3_BUCKET=my-site-backups
+BACKUP_S3_PREFIX=mayo-backups/
+```
+
+- The files land at `<prefix><fileName>`, the same name as in `data/backups`.
+- A backup holds password hashes and secrets: the bucket must **not** allow public reads. Mayo refuses to use the media bucket (`S3_BUCKET`) for it.
+- A failed upload is logged and does not stop the local backup; the next scheduled backup is uploaded again.
+- Mayo does not delete old copies in the bucket: set a lifecycle rule there (for example, delete after 30 days).
+- To restore, download the file into `data/backups` and restore it as below.
+
 ## Restore
 
 ```sh
