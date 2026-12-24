@@ -8,8 +8,9 @@
  *
  * Security note:
  * Node's permission model restricts filesystem reads/writes, child_process,
- * worker_threads, native addons, and (on Node >= 25) outbound network sockets
- * (--allow-net is never passed). ctx.http.fetch is always routed through the
+ * worker_threads, native addons, and (on Node >= 25) network sockets
+ * (--allow-net is never passed). Node 24 has no network permission, so there
+ * lockNetwork() below takes the socket functions away instead. ctx.http.fetch is always routed through the
  * host process to enforce per-host http:fetch:<host> allowlists and SSRF guards.
  */
 
@@ -29,12 +30,61 @@
   lock(os, 'setPriority');
 }
 
+// Node 24's permission model does not cover the network. Every socket and DNS query goes through these few native
+// methods, so they are replaced on their shared prototypes; process.binding, the way to fresh ones, is locked above.
+// If one is missing this throws, and the plugin does not start.
+function lockNetwork() {
+  const net = require('node:net');
+  const dgram = require('node:dgram');
+  const dns = require('node:dns');
+  const denied = [...require('node:util').getSystemErrorMap()].find(([, [name]]) => name === 'EACCES')[0];
+  const lock = (target, names, value) => {
+    for (const name of names) {
+      if (typeof target[name] !== 'function') throw new Error(`Cannot lock the network for plugins on Node ${process.version} (${name}).`);
+      Object.defineProperty(target, name, { value, writable: false, configurable: false });
+    }
+  };
+  const refuse = () => denied;
+  const lockHandle = (handle, names) => {
+    if (!handle || typeof handle !== 'object') throw new Error(`Cannot lock the network for plugins on Node ${process.version}.`);
+    let proto = Object.getPrototypeOf(handle);
+    while (proto && !Object.hasOwn(proto, names[0])) proto = Object.getPrototypeOf(proto);
+    lock(proto ?? {}, names, refuse);
+    if (typeof handle.close === 'function') handle.close();
+  };
+  // "open" stays: it only wraps a descriptor this process already has (its own stdout).
+  lockHandle(net._createServerHandle('127.0.0.1', 0, 4), ['connect', 'connect6', 'bind', 'bind6', 'listen']);
+  const pipe = process.platform === 'win32' ? `\\\\.\\pipe\\mayo-plugin-${process.pid}` : `\0mayo-plugin-${process.pid}`;
+  lockHandle(net._createServerHandle(pipe, -1, -1), ['connect', 'bind', 'listen']);
+  lockHandle(dgram._createSocketHandle(null, null, 'udp4'), ['connect', 'connect6', 'bind', 'bind6', 'send', 'send6']);
+  const resolver = new dns.Resolver()._handle;
+  const queries = [];
+  for (let p = resolver; p && p !== Object.prototype; p = Object.getPrototypeOf(p)) {
+    queries.push(...Object.getOwnPropertyNames(p).filter((n) => /^query|^getHostByAddr$/.test(n)));
+  }
+  lockHandle(resolver, ['queryA', ...queries.filter((n) => n !== 'queryA')]);
+  const deny = () => {
+    throw new Error('Sandbox Security Violation: this is not available to plugins.');
+  };
+  lock(dns, ['lookup', 'lookupService'], deny);
+  lock(dns.promises, ['lookup', 'lookupService'], deny);
+}
+
 const entryPath = process.argv[2];
 // Site language (set by Mayo) for ctx.i18n.
 const siteLocale = /^[a-z]{2,3}(?:-[a-z0-9]{2,8})?$/i.test(process.argv[3] || '') ? process.argv[3] : 'en';
 if (!entryPath) {
   process.send({ type: 'init_error', error: 'Missing plugin entryPath argument.' });
   process.exit(1);
+}
+
+if (!process.allowedNodeEnvironmentFlags.has('--allow-net')) {
+  try {
+    lockNetwork();
+  } catch (err) {
+    process.send({ type: 'init_error', error: err.message });
+    process.exit(1);
+  }
 }
 
 const actionHandlers = new Map();

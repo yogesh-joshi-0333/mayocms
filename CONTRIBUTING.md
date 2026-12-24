@@ -4,7 +4,7 @@ Thank you for contributing to Mayo!
 
 ## Local Setup
 
-Requirements: **Node.js 26 LTS** (`>=26.13.0 <27`, see `.nvmrc`).
+Requirements: **Node.js 24 or 26 LTS** (`^24.11.0 || ^26.13.0`, see `.nvmrc`).
 
 ```bash
 npm install

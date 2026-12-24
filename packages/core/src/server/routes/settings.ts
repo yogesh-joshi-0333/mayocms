@@ -8,13 +8,17 @@
 import { resetIndexingCache } from '../services/content/search-visibility.js';
 import { fireHook } from '../services/plugins/core-hooks.js';
 import { join } from 'node:path';
-import { Router, type Request, type Response } from 'express';
+import { Router, type NextFunction, type Request, type Response } from 'express';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDatabase } from '../db/client.js';
 import { execAll, execRun, execTransaction } from '../db/async-adapter.js';
 import { siteSettings } from '../db/schema.js';
-import { optionalAuth, requirePermission } from '../middleware/auth.js';
+import { optionalAuth, requirePermission, requireSuperAdmin } from '../middleware/auth.js';
+import { createRateLimiter } from '../middleware/rate-limit.js';
+import { sendError, sendOk } from '../http/respond.js';
+import { ToolError } from '../services/ai/tool-registry.js';
+import { listServerSettings, saveServerSettings, testServerSettings } from '../services/system/server-settings.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import { getLocaleConfig, LOCALE_CODE_RE, setLocaleConfig } from '../services/content/i18n-service.js';
 import { getSiteDir } from '../config/paths.js';
@@ -272,6 +276,32 @@ export function settingsRouter(): Router {
       meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
     });
   });
+
+  // Super Admin only: whoever picks the mail server or the site address gets every password reset link.
+  const superAdminOnly = [requirePermission('settings:manage'), requireSuperAdmin('Only a Super Admin can see or change server settings.')];
+  const answer = (run: (req: Request) => Promise<unknown>) => async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      sendOk(res, await run(req));
+    } catch (err) {
+      if (err instanceof ToolError) sendError(res, err.httpStatus, err.code, err.message);
+      else next(err);
+    }
+  };
+
+  /** GET /api/v1/settings/server: site address, email, storage, limits; secrets only as "saved or not". */
+  router.get('/server', superAdminOnly, answer(() => listServerSettings()));
+
+  /** PUT /api/v1/settings/server/:group. Body: { values: { KEY: value } }; a secret left out is kept. */
+  router.put('/server/:group', superAdminOnly, answer(async (req) => {
+    await saveServerSettings(String(req.params.group), req.body);
+    fireHook('updated_option', { keys: [`server_${String(req.params.group)}`] });
+    return listServerSettings();
+  }));
+
+  /** POST /api/v1/settings/server/:group/test: a test email to the signed-in user, or a test file in the bucket. */
+  router.post('/server/:group/test', superAdminOnly, createRateLimiter({ name: 'settings-test', max: 5, windowMs: 60_000 }), answer(async (req) => ({
+    message: await testServerSettings(String(req.params.group), req.userSession!.user.email),
+  })));
 
   return router;
 }

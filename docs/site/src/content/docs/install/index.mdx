@@ -30,13 +30,13 @@ irm https://mayo.devyogesh.com/install.ps1 | iex
 
 Then open `http://localhost:4444/setup`. Later, start Mayo with `start.sh` (Windows: `start.cmd`) in that folder. To update, stop Mayo, back up the `site` folder and run the same line again. This needs a copy installed with Git; if yours was installed without it, install again into a new folder and copy your `site` folder across.
 
-It needs no administrator rights. If Node.js 26 is missing, it downloads the official build into the folder and verifies its checksum; Git is used when present. Settings: `MAYO_DIR` (folder), `PORT`, `MAYO_REF` (branch or tag), `MAYO_NO_START=1`.
+It needs no administrator rights. If neither Node.js 24 nor 26 is installed, it downloads the official build into the folder and verifies its checksum; Git is used when present. Settings: `MAYO_DIR` (folder), `PORT`, `MAYO_REF` (branch or tag), `MAYO_NO_START=1`.
 
 The rest of this page is the manual way.
 
 ## Requirements
 
-- **Node.js 26** (`>=26.13.0 <27`). Check with `node -v`.
+- **Node.js 24 or 26** (`^24.11.0 || ^26.13.0`). Check with `node -v`.
 - **Git**, to clone the repository.
 - A terminal: PowerShell or Windows Terminal on Windows, Terminal on macOS, any shell on Linux.
 
@@ -117,7 +117,7 @@ npm start
 
 | You see | Fix |
 |---|---|
-| `npm error engine Unsupported engine … Required: {"node":">=26.13.0 <27"}` | You are on an older Node.js. Install Node 26, then run `npm install` again. |
-| `A native module was built for a different Node.js version` | You switched Node versions after installing. Run `npm rebuild` with Node 26. |
+| `npm error engine Unsupported engine … Required: {"node":"^24.11.0 || ^26.13.0"}` | You are on an older Node.js. Install Node 24 or 26, then run `npm install` again. |
+| `A native module was built for a different Node.js version` | You switched Node versions after installing. Run `npm rebuild` with the version you use now. |
 | `port 4444 is already in use` | `npm start -- --port 5000`, or set `PORT` in `.env`. |
 | Strange errors from the public site after updating | Delete `packages/core/dist` and run `npm run build` again. |

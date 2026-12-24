@@ -14,8 +14,8 @@ import { getSharedState, memorySharedState } from '../services/shared/shared-sta
 export interface RateLimitOptions {
   /** Bucket name; separate endpoints get separate budgets. */
   name: string;
-  /** Maximum requests per window per client. 0 disables the limiter. */
-  max: number;
+  /** Maximum requests per window per client; a function when it can change while Mayo runs. 0 disables the limiter. */
+  max: number | (() => number);
   windowMs: number;
 }
 
@@ -26,7 +26,8 @@ export function resetRateLimiters(): void {
 
 export function createRateLimiter(options: RateLimitOptions): RequestHandler {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    if (options.max <= 0) {
+    const max = typeof options.max === 'function' ? options.max() : options.max;
+    if (max <= 0) {
       next();
       return;
     }
@@ -34,7 +35,7 @@ export function createRateLimiter(options: RateLimitOptions): RequestHandler {
     const key = req.ip ?? req.socket.remoteAddress ?? 'unknown';
     const { count, resetAt } = await getSharedState().hit(`rl:${options.name}`, key, options.windowMs, now);
 
-    if (count > options.max) {
+    if (count > max) {
       const retryAfter = Math.max(1, Math.ceil((resetAt - now) / 1000));
       res.setHeader('Retry-After', String(retryAfter));
       res.status(429).json({

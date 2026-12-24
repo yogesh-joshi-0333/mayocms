@@ -39,7 +39,7 @@ export function StepHealth({ health, loading, error, onRetry, setupCode, onSetup
   const checks = [
     {
       label: `Node.js Runtime (${health.nodeVersion})`,
-      description: 'Requires Node.js v26.13.0 LTS or higher',
+      description: 'Requires Node.js 24 LTS (24.11 or newer) or 26 LTS (26.13 or newer)',
       ok: health.isNodeSupported,
     },
     {

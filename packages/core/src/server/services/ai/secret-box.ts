@@ -51,6 +51,6 @@ export function decryptSecret(box: string, purpose = 'ai-provider-key'): string 
     return Buffer.concat([decipher.update(Buffer.from(data, 'base64url')), decipher.final()]).toString('utf8');
   } catch (err) {
     if (err instanceof ToolError) throw err;
-    throw new ToolError('SECRET_UNREADABLE', 'The stored AI key cannot be decrypted (MAYO_SECRET_KEY changed?). Enter the API key again.', 500);
+    throw new ToolError('SECRET_UNREADABLE', 'The stored secret cannot be decrypted (MAYO_SECRET_KEY changed?). Enter it again.', 500);
   }
 }

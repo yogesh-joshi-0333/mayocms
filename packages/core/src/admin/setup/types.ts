@@ -4,6 +4,8 @@ export interface SystemHealthReport {
   isNodeSupported: boolean;
   experimentalPostgres?: boolean;
   experimentalMysql?: boolean;
+  /** Set when the server's environment already names a database server. */
+  configuredDatabase?: 'postgres' | 'mysql' | null;
   /** False when MAYO_TELEMETRY=off; the opt-in checkbox is then hidden. */
   telemetryAvailable?: boolean;
   permissions: {

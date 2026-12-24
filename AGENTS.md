@@ -54,7 +54,7 @@ Site data (database, uploads, uploaded themes and plugins, `.env`) lives in the 
 
 ## Working rules
 
-- Node **26.13+** (`engines`). Commands from the repo root: `npm install`, `npm run build`, `npm test`, `npm run typecheck`.
+- Node **24.11+ or 26.13+** (the two LTS lines, `engines`); code must run on both. Commands from the repo root: `npm install`, `npm run build`, `npm test`, `npm run typecheck`.
 - **Build before testing.** Integration tests use the built `dist` (Astro SSR). If you see weird SSR errors, run `rm -rf packages/core/dist` and rebuild.
 - Every bug fix or feature gets a test, and the test must fail without the fix.
 - Keep changes small and follow existing patterns. **Ask the owner before adding npm dependencies.**
@@ -71,5 +71,5 @@ Site data (database, uploads, uploaded themes and plugins, `.env`) lives in the 
 - [docs/extension-api.md](docs/extension-api.md): the plugin/theme/REST **contract** (manifest fields, permissions, `ctx`, hooks, filters, template hierarchy). Update it in the same PR when you change any of these.
 - [docs/reviews/2026-11-30-framework-review.md](docs/reviews/2026-11-30-framework-review.md): full code, security, user and business review that the master plan is based on.
 - [docs/planning/implementation/ai-native-framework-plan.md](docs/planning/implementation/ai-native-framework-plan.md): **product direction**: AI-native CMS/framework (MVC conventions, multi-DB, admin model/route builder, AI tools + master prompt). Read before starting any new feature.
-- [docs/planning/](docs/planning/README.md): original vision, requirements, architecture, rules and the historical build log (`docs/planning/AGENT-LOG.md`). Written before the code, so partly outdated. Example: RULES.md says Node 20.18; the real minimum is 26.13. **Where the docs and the code disagree, the code and this file win.**
+- [docs/planning/](docs/planning/README.md): original vision, requirements, architecture, rules and the historical build log (`docs/planning/AGENT-LOG.md`). Written before the code, so partly outdated. Example: RULES.md says Node 20.18; the real minimum is 24.11. **Where the docs and the code disagree, the code and this file win.**
 - [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).

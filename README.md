@@ -5,7 +5,7 @@ Posts, pages, themes and plugins, in one Node.js process with no PHP and no data
 
 [![CI](https://github.com/yogesh-joshi-0333/mayocms/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yogesh-joshi-0333/mayocms/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![Node.js 26](https://img.shields.io/badge/node-26-339933.svg)
+![Node.js 24 or 26](https://img.shields.io/badge/node-24%20%7C%2026-339933.svg)
 ![Status: beta](https://img.shields.io/badge/status-beta-f5b700.svg)
 
 [Website](https://mayo.devyogesh.com) · [Documentation](https://mayo.devyogesh.com/docs/) · [Developer guide](docs/developer-guide.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md)
@@ -46,11 +46,11 @@ irm https://mayo.devyogesh.com/install.ps1 | iex
 
 Then open `http://localhost:4444/setup` and enter the **setup code** printed in the terminal (also saved as `data/setup-token` in the site folder). Start it again later with `~/mayo/start.sh` (Windows: `mayo\start.cmd`).
 
-The installer needs no administrator rights and changes nothing outside that folder. If Node.js 26 is missing, it downloads the official build into the folder and verifies its checksum. Set `MAYO_DIR` to install somewhere else, or `PORT` for another port. You can read the scripts first: [install.sh](docs/site/homepage/install.sh), [install.ps1](docs/site/homepage/install.ps1).
+The installer needs no administrator rights and changes nothing outside that folder. If neither Node.js 24 nor 26 is installed, it downloads the official build into the folder and verifies its checksum. Set `MAYO_DIR` to install somewhere else, or `PORT` for another port. You can read the scripts first: [install.sh](docs/site/homepage/install.sh), [install.ps1](docs/site/homepage/install.ps1).
 
 ### Manual install
 
-You need **Node.js 26** (`>=26.13.0 <27`; check with `node -v`) and Git. CI tests Windows, macOS and Linux.
+You need **Node.js 24 or 26** (`^24.11.0 || ^26.13.0`; check with `node -v`) and Git. CI tests Windows, macOS and Linux.
 
 ```bash
 git clone https://github.com/yogesh-joshi-0333/mayocms.git
@@ -189,8 +189,8 @@ Limits to know: the plugin sandbox is defence in depth, not a hard boundary agai
 
 | You see | Fix |
 |---|---|
-| `npm error engine Unsupported engine … Required: {"node":">=26.13.0 <27"}` | Install Node 26 (with nvm: `nvm install 26 && nvm use 26`), then `npm install` again. |
-| `A native module was built for a different Node.js version` | Run `npm rebuild` with Node 26, then `npm start`. |
+| `npm error engine Unsupported engine … Required: {"node":"^24.11.0 || ^26.13.0"}` | Install Node 24 or 26 (with nvm: `nvm install 26 && nvm use 26`), then `npm install` again. |
+| `A native module was built for a different Node.js version` | Run `npm rebuild` with the Node version you start Mayo with, then `npm start`. |
 | `port 4444 is already in use` | `npm start -- --port 5000`, or set `PORT` in `.env`. |
 
 ## Contributing

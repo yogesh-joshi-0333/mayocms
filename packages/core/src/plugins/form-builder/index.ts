@@ -241,7 +241,7 @@ export function createFormsRouter(): Router {
    * POST /api/v1/forms/:formId/submit
    * Public endpoint with Honeypot spam protection.
    */
-  router.post('/:formId/submit', createRateLimiter({ name: 'forms', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }), async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/:formId/submit', createRateLimiter({ name: 'forms', max: () => getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { db } = getDatabase(getDbPath());
       const payload = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<

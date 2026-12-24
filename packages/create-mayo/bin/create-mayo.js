@@ -116,7 +116,7 @@ async function main() {
     dependencies: {
       mayocms: `^${version}`,
     },
-    engines: { node: '>=26.13.0 <27' },
+    engines: { node: '^24.11.0 || ^26.13.0' },
   };
 
   writeFileSync(join(targetDir, 'package.json'), `${JSON.stringify(sitePkg, null, 2)}\n`, 'utf8');

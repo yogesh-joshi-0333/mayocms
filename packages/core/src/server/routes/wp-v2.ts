@@ -402,7 +402,7 @@ export function wpJsonRouter(): Router {
   });
 
   // Same rules as /api/v1/auth/app-passwords: a signed-in browser, the current password, and a notice to the owner.
-  const credentialLimiter = createRateLimiter({ name: 'wp-app-passwords', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 });
+  const credentialLimiter = createRateLimiter({ name: 'wp-app-passwords', max: () => getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 });
   v2.post('/users/me/application-passwords', requireAuth(), signedInOnly, credentialLimiter, async (req: Request, res: Response) => {
     try {
       await confirmCurrentPassword(req);
@@ -1158,7 +1158,7 @@ export function wpJsonRouter(): Router {
       fields,
     };
   };
-  const modelLimiter = createRateLimiter({ name: 'wp-models', max: getEnvConfig().SEARCH_RATE_LIMIT_MAX, windowMs: 60_000 });
+  const modelLimiter = createRateLimiter({ name: 'wp-models', max: () => getEnvConfig().SEARCH_RATE_LIMIT_MAX, windowMs: 60_000 });
   /** Loads a model the caller may read; otherwise answers (401/403) or passes on (unknown name). */
   const readableModel = async (req: Request, res: Response): Promise<ModelDefinition | null | 'next'> => {
     const slug = String(req.params.model);

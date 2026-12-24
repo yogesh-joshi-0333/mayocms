@@ -142,6 +142,23 @@ jobs:
       - if: env.RUN == 'true'
         run: npm test -- --shard=${{ matrix.shard }}/4
 
+  # Mayo supports two Node.js LTS lines. The other jobs use 26; this one builds, tests and installs on 24.
+  node24:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.allos != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+          cache: "npm"
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - run: npm run build
+      - run: npm test
+      - run: node scripts/e2e-install.mjs
+
   # Fails if test coverage of src/server drops below the thresholds in vitest.config.ts. It runs the whole suite
   # again, so it only runs on main, weekly and on request.
   coverage:

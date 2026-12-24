@@ -92,7 +92,7 @@ export function commentsRouter(): Router {
     });
   });
 
-  router.post('/', optionalAuth(), createRateLimiter({ name: 'comments', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }), async (req: Request, res: Response) => {
+  router.post('/', optionalAuth(), createRateLimiter({ name: 'comments', max: () => getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }), async (req: Request, res: Response) => {
     if (!(await getBoolSetting('comments_enabled', true))) {
       res.status(403).json({
         success: false,

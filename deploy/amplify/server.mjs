@@ -25,19 +25,14 @@ async function start() {
   env.MAYO_SITE_DIR ??= join(tmpdir(), 'mayo');
   env.NODE_ENV = 'production';
 
-  const [{ createApp }, { loadEnvConfig }, { loadSiteConfig }, { getDatabase }, { runDialectMigrations }, { createLogger }, { getSiteDir }, { restoreInstalledMarker }] =
+  const [{ createApp }, { loadEnvConfig }, { loadSiteConfig }, { getDatabase }, { runDialectMigrations }, { createLogger }, { getSiteDir }] =
     await Promise.all(
-      ['app', 'config/env', 'config/site-config', 'db/client', 'db/migrate', 'logger', 'config/paths', 'services/installer/health-check'].map((m) => import(`${core}/${m}.js`))
+      ['app', 'config/env', 'config/site-config', 'db/client', 'db/migrate', 'logger', 'config/paths'].map((m) => import(`${core}/${m}.js`))
     );
   await loadSiteConfig(getSiteDir());
   const config = loadEnvConfig(true);
   await runDialectMigrations(getDatabase(config.DATABASE_PATH));
-  const mayo = await createApp({ logger: createLogger() });
-  return async (req, res) => {
-    // Amplify runs several instances, and setup ran on only one: the others learn it from the database.
-    await restoreInstalledMarker(getSiteDir());
-    mayo(req, res);
-  };
+  return createApp({ logger: createLogger() });
 }
 
 // A failed start is tried again on the next request.
@@ -47,7 +42,7 @@ createServer(async (req, res) => {
   try {
     // Without a setup code from the owner, a fresh site could never be claimed safely.
     if (!process.env.MAYO_SETUP_TOKEN || !process.env.MAYO_SECRET_KEY) throw new Error('Set MAYO_SETUP_TOKEN and MAYO_SECRET_KEY');
-    await (await app())(req, res);
+    (await app())(req, res);
   } catch (err) {
     console.error('Mayo could not start:', err);
     res.writeHead(503, { 'content-type': 'text/plain; charset=utf-8' });

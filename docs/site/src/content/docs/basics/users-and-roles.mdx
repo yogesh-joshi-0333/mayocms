@@ -28,7 +28,7 @@ Change what a role may do in **Users → Roles**. Models add their own permissio
   npm run cli -- user:reset-2fa <username>
   ```
 
-- **Password reset by email** needs SMTP settings (`SMTP_*` in `.env`). Without email, use `npm run cli -- user:reset-password <username>` (prints a new generated password), or pipe your own with `--stdin` so it stays out of your shell history.
+- **Password reset by email** needs a mail server (**Settings → Email**). Without email, use `npm run cli -- user:reset-password <username>` (prints a new generated password), or pipe your own with `--stdin` so it stays out of your shell history.
 
 ## Application passwords
 

@@ -104,7 +104,7 @@ const cards = (items) => `<div class="grid">${items.map(([h, p]) => `<article cl
 const faq = [
   ['Is Mayo ready for production?', 'Not yet. It is in beta: features, package formats and the database schema can still change. Try it, build with it and keep backups.'],
   ['Can I move my existing site to Mayo?', 'You can import posts, pages, categories and tags from a standard export (WXR) file. Themes and plugins made for PHP-based systems do not run on Mayo.'],
-  ['What do I need to run it?', 'Node.js 26 on Windows, macOS or Linux. SQLite is built in, so there is no database server to install. PostgreSQL and MySQL or MariaDB are supported experimentally.'],
+  ['What do I need to run it?', 'Node.js 24 or 26 on Windows, macOS or Linux. SQLite is built in, so there is no database server to install. PostgreSQL and MySQL or MariaDB are supported experimentally.'],
   ['What does it cost?', 'Mayo is free and open source under the MIT licence. Some themes are planned as paid products; buying them is not available yet.'],
   ['Can I try it online?', 'There is no hosted demo yet. A local install takes a few minutes with one of the commands on this page.'],
 ];
@@ -119,7 +119,7 @@ const home = `
         <a class="btn primary" href="/docs/getting-started/">Get started</a>
         <a class="btn" href="${REPO}">View on GitHub</a>
       </div>
-      <p class="small">Runs on Windows, macOS and Linux · Needs Node.js 26</p>
+      <p class="small">Runs on Windows, macOS and Linux · Needs Node.js 24 or 26</p>
       ${frame('admin-dashboard', 'The Mayo admin dashboard of a demo site with posts, pages, comments and a quick draft', { lazy: false })}
     </div>
   </section>

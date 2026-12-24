@@ -6,7 +6,7 @@ An open-source CMS in modern JavaScript: install with a wizard, write posts and 
 
 ## Start
 
-Needs [Node.js](https://nodejs.org) 26.13 or newer.
+Needs [Node.js](https://nodejs.org) 24.11 or newer (24 LTS), or 26.13 or newer (26 LTS).
 
 ```bash
 npm create mayo@latest my-site

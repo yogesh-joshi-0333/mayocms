@@ -173,7 +173,7 @@ export function setupRouter(): Router {
    */
   router.post(
     '/check-code',
-    createRateLimiter({ name: 'setup-check-code', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }),
+    createRateLimiter({ name: 'setup-check-code', max: () => getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }),
     setupGuard,
     (_req: Request, res: Response) => {
       res.json({ success: true, data: { valid: true }, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
@@ -186,7 +186,7 @@ export function setupRouter(): Router {
    */
   router.post(
     '/test-db',
-    createRateLimiter({ name: 'setup-test-db', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }),
+    createRateLimiter({ name: 'setup-test-db', max: () => getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }),
     setupGuard,
     async (req: Request, res: Response) => {
       const baseDir = getBaseDir();
@@ -282,7 +282,7 @@ export function setupRouter(): Router {
    * POST /api/v1/setup/install
    * Runs migrations, seeds RBAC + Super Admin + settings, and writes data/installed.lock.
    */
-  router.post('/install', createRateLimiter({ name: 'setup-install', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }), setupGuard, async (req: Request, res: Response, next: NextFunction) => {
+  router.post('/install', createRateLimiter({ name: 'setup-install', max: () => getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }), setupGuard, async (req: Request, res: Response, next: NextFunction) => {
     const baseDir = getBaseDir();
 
     if (isSystemInstalled(baseDir)) {
@@ -454,7 +454,7 @@ export function setupRouter(): Router {
    */
   router.post(
     '/logo',
-    createRateLimiter({ name: 'setup-logo', max: getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }),
+    createRateLimiter({ name: 'setup-logo', max: () => getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }),
     setupGuard,
     upload.single('file'),
     async (req: Request, res: Response, next: NextFunction) => {

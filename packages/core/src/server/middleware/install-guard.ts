@@ -10,6 +10,9 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Request, Response, NextFunction, RequestHandler } from 'express';
 import { getSiteDir } from '../config/paths.js';
+import { detectDatabaseDialect } from '../db/client.js';
+import { isSystemInstalled, restoreInstalledMarker } from '../services/installer/health-check.js';
+import { isInstallRunning } from '../services/installer/setup-token.js';
 
 // Routes that bypass the installation guard
 const ALLOWED_PATHS = ['/setup', '/api/v1/setup'];
@@ -20,7 +23,14 @@ function getLockFilePath(): string {
 }
 
 export function installGuard(): RequestHandler {
-  return (req: Request, res: Response, next: NextFunction): void => {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    // Several copies of Mayo can share one database server without sharing a disk, and setup runs on only one of them:
+    // the others learn from the database that it is done. Not while this copy is installing: that writes its own marker.
+    const siteDir = getSiteDir();
+    if (!isSystemInstalled(siteDir) && detectDatabaseDialect() !== 'sqlite' && !isInstallRunning(siteDir)) {
+      await restoreInstalledMarker(siteDir);
+    }
+
     // Allow setup-related routes even when not installed
     const isAllowed = ALLOWED_PATHS.some((prefix) => req.path.startsWith(prefix));
     if (isAllowed) {

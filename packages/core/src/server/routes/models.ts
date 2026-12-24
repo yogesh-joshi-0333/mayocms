@@ -70,7 +70,7 @@ async function authorize(req: Request, res: Response, action: ModelAction): Prom
 
 export function modelsRouter(): Router {
   const router = Router();
-  const anonLimiter = createRateLimiter({ name: 'models-api', max: getEnvConfig().SEARCH_RATE_LIMIT_MAX, windowMs: 60_000 });
+  const anonLimiter = createRateLimiter({ name: 'models-api', max: () => getEnvConfig().SEARCH_RATE_LIMIT_MAX, windowMs: 60_000 });
   router.use(optionalAuth());
   router.use((req: Request, res: Response, next: NextFunction) => (req.userSession ? next() : anonLimiter(req, res, next)));
 

@@ -1,6 +1,6 @@
 # create-mayo
 
-Create a new [Mayo CMS](https://mayo.devyogesh.com) site. Needs Node.js 26.13 or newer.
+Create a new [Mayo CMS](https://mayo.devyogesh.com) site. Needs Node.js 24 LTS (24.11 or newer) or 26 LTS (26.13 or newer).
 
 ```bash
 npm create mayo@latest my-site

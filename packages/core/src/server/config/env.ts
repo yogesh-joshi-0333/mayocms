@@ -102,6 +102,15 @@ export class ConfigError extends Error {
 }
 
 let cachedConfig: EnvConfig | null = null;
+let savedSettings: Record<string, string> = {};
+
+/** Values saved in the admin (services/system/server-settings.ts), only for keys the environment leaves open. */
+export function setSavedSettings(values: Record<string, string>): void {
+  savedSettings = values;
+  cachedConfig = null;
+}
+
+export const getSavedSetting = (key: string): string | undefined => savedSettings[key];
 
 /**
  * Loads `.env` from the current working directory (if present) and parses configuration.
@@ -117,7 +126,9 @@ export function loadEnvConfig(forceReload: boolean = false): EnvConfig {
     dotenv.config({ path: envPath, override: false });
   }
 
-  const parsed = EnvSchema.safeParse(process.env);
+  // A saved value that no longer fits must never stop Mayo from starting.
+  const merged = EnvSchema.safeParse({ ...process.env, ...savedSettings });
+  const parsed = merged.success ? merged : EnvSchema.safeParse(process.env);
   if (!parsed.success) {
     throw new ConfigError(
       parsed.error.issues.map((i) => {
