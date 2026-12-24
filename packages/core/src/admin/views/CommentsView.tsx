@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { failureMessage } from '../ui';
 import { Check, Loader2, MessageSquare, ShieldAlert, Trash2 } from 'lucide-react';
 
 interface CommentRow {
@@ -19,19 +20,25 @@ export function CommentsView() {
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
+  const [error, setError] = useState('');
   const PER_PAGE = 50;
 
   const loadComments = useCallback(async () => {
     setLoading(true);
+    setError('');
     try {
       const res = await fetch(`/api/v1/comments?status=${filter}&page=${page}&perPage=${PER_PAGE}`);
-      const json = (await res.json()) as { success: boolean; data?: { items: CommentRow[]; total: number } };
+      const json = (await res.json()) as { success: boolean; data?: { items: CommentRow[]; total: number }; error?: { message?: string } };
       if (res.ok && json.success && json.data) {
         setItems(json.data.items);
         setTotal(json.data.total);
         // The last comment on a page was removed: step back to the new last page.
         if (json.data.items.length === 0 && page > 1) setPage(page - 1);
+      } else {
+        setError(json.error?.message ?? 'Could not load the comments.');
       }
+    } catch {
+      setError('Could not load the comments. Check your connection and try again.');
     } finally {
       setLoading(false);
     }
@@ -42,16 +49,24 @@ export function CommentsView() {
   }, [loadComments]);
 
   const handleModerate = async (id: string, status: CommentRow['status']) => {
-    await fetch(`/api/v1/comments/${id}`, {
+    const res = await fetch(`/api/v1/comments/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status }),
     });
+    if (!res.ok) {
+      setError(await failureMessage(res, 'Could not update the comment.'));
+      return;
+    }
     await loadComments();
   };
 
   const handleDelete = async (id: string) => {
-    await fetch(`/api/v1/comments/${id}`, { method: 'DELETE' });
+    const res = await fetch(`/api/v1/comments/${id}`, { method: 'DELETE' });
+    if (!res.ok) {
+      setError(await failureMessage(res, 'Could not delete the comment.'));
+      return;
+    }
     await loadComments();
   };
 
@@ -87,6 +102,8 @@ export function CommentsView() {
           </button>
         ))}
       </div>
+
+      {error && <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">{error}</div>}
 
       {loading ? (
         <div className="flex items-center justify-center py-12 text-slate-400">

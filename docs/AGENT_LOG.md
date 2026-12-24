@@ -2835,6 +2835,16 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - New `free-themes/cadence` (copy of the Vita base on the shared kit; added to `KIT_THEMES` and `COLLECTION`): latest episode with a player in the front-page hero, "Listen on" links from the `subscribe` page, episode list with players, episode page with player, facts and show notes. Audio only from this site's own `/uploads/` (`toAudio`), never autoplay or preload.
 - Checked: `tests/unit/free-themes.test.ts` 222/222 (new `cadence` block + the generic collection checks: manifest, licence, README, no inline script, kit copies in sync), eslint on the test files. The e2e `theme-cadence.e2e.ts` (uploads a real MP3, checks CSP `media-src`, axe) was not run here (Astro build needs more RAM): CI.
 - Stacked on PR #251. Open: R5 docs vs code slice 2, admin axe scan, empty/error states.
+
+## 2026-12-24 — R5 empty/error states, slice 2 (Comments, Menus)
+- Comments view: a failed load, moderate or delete now shows a red alert with the API message (before: blank list / nothing). Menus view: failed load and failed create show the existing notice.
+- Checked: Users, Themes, Plugins, Webhooks already report failures. Test `tests/unit/admin-silent-failures-2.test.ts` (fails without the fix). eslint clean.
+- Stacked on PR #254 (slice 1). Open: Media library walk, admin axe scan, then the security bucket (MAYO-01...).
+
+## 2026-12-24 — R5 empty/error states, slice 3: Media library
+- Walked Media, Users, Plugins, Themes, Webhooks for silent failures. Only the media library had them: alt-text save, focal-point save and delete ignored a failed response. Now `patchMediaAsset` / `deleteMediaAsset` (exported from `MediaLibraryModal.tsx`) return a message that the existing error banner shows.
+- Checked: `tests/unit/admin-media-failures.test.ts` (4) plus the two other admin-media tests pass; `tsc -p tsconfig.admin.json` clean; eslint on changed files.
+- Stacked on #255 (and #254). Open: admin axe scan on every screen, then the security bucket items from STATUS.md.
 ## 2026-12-24 — main CI fix: plugin-types test
 - `tests/integration/plugin-types.test.ts` failed on main (all DB suites and coverage): since `the_content` got its own overload, TypeScript reports the last overload and the message no longer contains "number". The test now asserts the error on the bad filter line (7). Not run locally (needs the built `mayocms/plugin` types); CI will show it.
 ## 2026-12-24 — security bucket: MAYO-09, no ZIP tracked in git
@@ -2843,3 +2853,6 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-24 — security bucket: MAYO-12, GitHub Actions pinned to commit SHAs
 - Every `uses:` in `.github/workflows/ci.yml` (checkout, setup-node, upload-artifact) now points at a 40-character commit SHA with the old `# v4` tag as a comment. New test `tests/unit/workflow-pins.test.ts` fails on any unpinned action in any workflow file.
 - Checked: the test fails with the old `@v4` lines and passes with the pins; eslint on it. Open: MAYO-01, 03/07/08, 05, R-03, R-08, 11, R5 axe scan and empty states.
+## 2026-12-24 — security bucket: R-08 (partial, no CLA)
+- Added `CODE_OF_CONDUCT.md` (linked from CONTRIBUTING), a Supported Versions table in `SECURITY.md`, and a note that the login lockout is temporary (15 minutes) and also hits the real owner (U-05).
+- Checked: `tests/unit/repo-hygiene.test.ts` 3/3 (new case fails without the files), eslint. Open: MAYO-01, 03/07/08, 05, R-03, 11, R5 axe scan.
