@@ -1,4 +1,4 @@
-import { brandStyle } from '../ui';
+import { brandStyle, failureMessage } from '../ui';
 import { confirmDialog } from './Dialog';
 import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { Check, Image as ImageIcon, Loader2, Search, Trash2, Upload, X } from 'lucide-react';
@@ -8,6 +8,38 @@ interface MediaManagerProps {
   settings: SiteBrandingSettings;
   selectable?: boolean;
   onSelect?: (asset: MediaAsset) => void;
+}
+
+/** Saves fields of one media asset. Returns the updated asset, or a message for the screen. */
+export async function patchMediaAsset(
+  id: string,
+  body: Record<string, unknown>,
+  fallback: string,
+): Promise<{ asset: MediaAsset } | { error: string }> {
+  try {
+    const res = await fetch(`/api/v1/media/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) return { error: await failureMessage(res, fallback) };
+    const json = (await res.json()) as { success?: boolean; data?: { asset?: MediaAsset } };
+    if (json.success && json.data?.asset) return { asset: json.data.asset };
+  } catch {
+    // Network error or a body that is not JSON: use the fallback message.
+  }
+  return { error: fallback };
+}
+
+/** Deletes one media asset. Returns null on success, otherwise a message for the screen. */
+export async function deleteMediaAsset(id: string): Promise<string | null> {
+  const fallback = 'Failed to delete the file.';
+  try {
+    const res = await fetch(`/api/v1/media/${id}`, { method: 'DELETE' });
+    return res.ok ? null : await failureMessage(res, fallback);
+  } catch {
+    return fallback;
+  }
 }
 
 export function MediaManager({ settings, selectable = false, onSelect }: MediaManagerProps) {
@@ -99,47 +131,43 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
   const handleSaveAlt = async () => {
     if (!selected) return;
     setSavingAlt(true);
+    setError(null);
     try {
-      const res = await fetch(`/api/v1/media/${selected.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ altText: altDraft }),
-      });
-      const json = (await res.json()) as {
-        success: boolean;
-        data?: { asset: MediaAsset };
-      };
-      if (res.ok && json.success && json.data) {
-        setSelected(json.data.asset);
-        await loadMedia();
+      const result = await patchMediaAsset(selected.id, { altText: altDraft }, 'Failed to save the alt text.');
+      if ('error' in result) {
+        setError(result.error);
+        return;
       }
+      setSelected(result.asset);
+      await loadMedia();
     } finally {
       setSavingAlt(false);
     }
   };
 
   const handleDelete = async (id: string) => {
-    const res = await fetch(`/api/v1/media/${id}`, { method: 'DELETE' });
-    if (res.ok) {
-      if (selected?.id === id) setSelected(null);
-      setBulkIds((prev) => prev.filter((x) => x !== id));
-      await loadMedia();
+    setError(null);
+    const failure = await deleteMediaAsset(id);
+    if (failure) {
+      setError(failure);
+      return;
     }
+    if (selected?.id === id) setSelected(null);
+    setBulkIds((prev) => prev.filter((x) => x !== id));
+    await loadMedia();
   };
 
   const handleSaveFocalPoint = async (fp: { x: number; y: number }) => {
     if (!selected) return;
     setFocalDraft(fp);
-    const res = await fetch(`/api/v1/media/${selected.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ focalPoint: fp }),
-    });
-    const json = (await res.json()) as { success: boolean; data?: { asset: MediaAsset } };
-    if (res.ok && json.success && json.data) {
-      setSelected(json.data.asset);
-      await loadMedia();
+    setError(null);
+    const result = await patchMediaAsset(selected.id, { focalPoint: fp }, 'Failed to save the focal point.');
+    if ('error' in result) {
+      setError(result.error);
+      return;
     }
+    setSelected(result.asset);
+    await loadMedia();
   };
 
   const handleCropCopy = async () => {

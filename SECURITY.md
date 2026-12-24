@@ -7,6 +7,15 @@ Please **do not** open public GitHub issues for security vulnerabilities.
 Report vulnerabilities privately via GitHub Security Advisories:
 https://github.com/yogesh-joshi-0333/mayocms/security/advisories/new
 
+## Supported Versions
+
+Mayo is pre-release. Only the newest code on `main` (v0.1.x) gets security fixes; there are no backports yet. This table will list each release line once Mayo is tagged and published.
+
+| Version | Supported |
+|---|---|
+| `main` / 0.1.x | Yes |
+| Older commits | No |
+
 ## Plugin Sandbox Architecture & Honest Limits
 
 Mayo runs third-party plugins in an isolated OS child process (`child_process.fork`) with:
@@ -37,7 +46,7 @@ Every plugin or theme ZIP is scanned for patterns that look unsafe (network call
 - Passkey (WebAuthn) login verifies the challenge, `origin` (from `PASSKEY_ORIGINS` or `SITE_URL`, never the request `Host`), the relying-party id hash, the user-present flag, the signature and a strictly increasing sign counter. Pending challenges are capped in memory.
 - Optional two-factor login (TOTP authenticator apps, RFC 6238): enabled only after a valid code, codes can't be replayed, the second step uses a 5-minute single-use ticket with at most 5 attempts, and turning it off needs the current password. Passkey and application-password sign-ins skip it. Lost phone: `npm run cli -- user:reset-2fa <username>`.
 - Cookie-authenticated writes are protected by an Origin/Referer/`Sec-Fetch-Site` CSRF guard. The account endpoints (`/api/v1/auth/*`: sign-in, second step, registration, password reset) are checked the same way **even without a session**, so another site cannot sign a visitor in to an account of its choosing.
-- Wrong password guesses are limited per account and per address. An address has a larger budget (4× the account limit) that signing in does not refill, so one real account cannot be used to keep guessing at others.
+- Wrong password guesses are limited per account and per address (`LOGIN_RATE_LIMIT_MAX` failures per 15 minutes). **A lockout is temporary and also applies to the real owner:** after the limit, sign-in for that account or address is refused until the 15-minute window passes (it clears by itself; restarting the server also clears it unless `MAYO_SHARED_STATE=db`). Someone who knows a username can therefore keep that account blocked from signing in by guessing; use passkeys or a reverse-proxy limit if that matters to you. An address has a larger budget (4× the account limit) that signing in does not refill, so one real account cannot be used to keep guessing at others.
 - Two-factor: wrong authenticator codes are counted per account across all login tickets; after 15 in an hour, two-factor sign-in for that account is paused for an hour (`MFA_LOCKED`).
 - Adding a way to sign in (starting two-factor setup, creating an application password, registering a passkey) asks for the current password again, so a stolen or left-open session cannot plant a lasting way back in.
 - The password-reset request answers at the same speed for real and unknown accounts (the email is sent after the answer).
