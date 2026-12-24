@@ -14,7 +14,7 @@ ctx.schedules.every('digest', '1h', async ({ name, scheduledAt }) => { /* … */
 - Intervals: `5m`, `15m`, `30m`, `1h`, `6h`, `12h`, `1d`, `1w`.
 - At most 10 per plugin. Names start with a letter and use lowercase letters, numbers, `-` and `_`.
 - Runs never overlap. A restart keeps the timing.
-- With [several servers](/docs/deploy/#run-more-than-one-process), every server runs the schedule, so make the task safe to repeat.
+- With [several servers](/docs/deploy/#run-more-than-one-process) on one database, each run happens on one server only: the server whose timer fires first claims it, the others skip it.
 - Each run has the usual [time limit](/docs/reference/plugin-api/#limits), so do work in small batches.
 
 ### One-off jobs
@@ -35,7 +35,7 @@ await ctx.schedules.cancel(id); // she checked out after all
 - Jobs are stored in the database and survive restarts. Mayo checks for due jobs every minute, so a job can start up to a minute late.
 - A job runs once. If the handler throws, it is tried again after 5, 10, 20 and 40 minutes; after 5 failed tries it is dropped. `attempt` tells the handler which try this is.
 - While the plugin is switched off its jobs wait; deleting the plugin deletes them.
-- With several servers, more than one server can pick up the same job, so make the handler safe to repeat.
+- With several servers on one database, a job runs on one server only: a server claims the job in the database before it runs it. If that server stops in the middle, the job is tried again 15 minutes later and that counts as a failed try, so a handler that sends money or email should still remember what it already did (for example by the job `id`).
 
 ## Email
 

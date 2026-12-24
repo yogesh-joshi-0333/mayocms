@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -36,6 +36,7 @@ describe('plugin one-off jobs', () => {
   let baseUrl: string;
   let cookie = '';
   const sent: MailMessage[] = [];
+  let slowStarted = false;
   const prev = { site: process.env.MAYO_SITE_DIR, db: process.env.DATABASE_PATH };
 
   const send = (method: string, path: string, body?: unknown) =>
@@ -55,6 +56,10 @@ describe('plugin one-off jobs', () => {
     process.env.DATABASE_PATH = join(siteDir, 'data', 'mayo.db');
     resetRateLimiters();
     setMailTransport(async (m) => {
+      if (m.to === 'slow@shop.test') {
+        slowStarted = true;
+        await new Promise((r) => setTimeout(r, 400));
+      }
       sent.push(m);
       return { sent: true };
     });
@@ -106,6 +111,18 @@ describe('plugin one-off jobs', () => {
     expect(Date.parse(job!.runAt)).toBeGreaterThan(Date.now() + 4 * 60_000);
     expect(await runDueJobs()).toBe(0);
     expect(await runDueJobs(Date.now() + 6 * 60_000)).toBe(1);
+    expect(await listJobs('carts')).toEqual([]);
+  });
+
+  it('a job another server is already running is not run again (scan C8)', async () => {
+    await queue({ name: 'remind', when: Date.now(), data: { to: 'slow@shop.test' } });
+    const first = runDueJobs();
+    await vi.waitFor(() => expect(slowStarted).toBe(true));
+    // A second server shares the database but not this process's memory.
+    (globalThis as unknown as Record<string, { busy: Set<string> }>).__mayo_plugin_jobs__!.busy.clear();
+    expect(await runDueJobs()).toBe(0);
+    expect(await first).toBe(1);
+    expect(sent.filter((m) => m.to === 'slow@shop.test')).toHaveLength(1);
     expect(await listJobs('carts')).toEqual([]);
   });
 

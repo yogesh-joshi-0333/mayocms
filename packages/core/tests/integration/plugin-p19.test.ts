@@ -90,6 +90,10 @@ describe('plugin schedules, mail, notices, lifecycle, i18n and CLI', () => {
     expect((await notices()).map((n) => n.text)).toEqual(['Version 1.0.0 active (was null)']);
     expect(await runSchedule('digest', 'digest')).toBe(true);
     expect(sent.at(-1)).toEqual({ to: 'owner@shop.test', subject: 'You have 3 new orders', text: 'Run digest' });
+    // Timer run (scan C8): with two servers, the one whose timer fires just after the other ran skips it.
+    const before = sent.length;
+    expect(await runSchedule('digest', 'digest', { claim: true })).toBe(false);
+    expect(sent.length).toBe(before);
   });
 
   it('mail takes one address and a one-line subject', async () => {
