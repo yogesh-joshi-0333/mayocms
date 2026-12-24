@@ -21,8 +21,8 @@ Change what a role may do in **Users → Roles**. Models add their own permissio
 ## Signing in
 
 - **Passwords** are hashed with Argon2id.
-- **Passkeys** (Face ID, Touch ID, Windows Hello, security keys) can be added in your profile.
-- **Two-factor login** with an authenticator app. If someone loses their phone, an admin can turn it off from the CLI:
+- **Passkeys** (Face ID, Touch ID, Windows Hello, security keys) can be added under **My account** in the admin menu (every role has it).
+- **Two-factor login** with an authenticator app, turned on under **My account**. If someone loses their phone, an admin can turn it off from the CLI:
 
   ```sh
   npm run cli -- user:reset-2fa <username>
@@ -32,7 +32,7 @@ Change what a role may do in **Users → Roles**. Models add their own permissio
 
 ## Application passwords
 
-For scripts, apps and other tools, create an **application password** in your profile and send it with HTTP Basic auth:
+For scripts, apps and other tools, create an **application password** under **My account** and send it with HTTP Basic auth:
 
 ```sh
 curl -u "admin:abcd efgh ijkl mnop" https://example.com/wp-json/wp/v2/posts?status=draft

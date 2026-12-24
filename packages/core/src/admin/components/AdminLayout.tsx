@@ -38,6 +38,7 @@ import {
   ScrollText,
   Bot,
   LayoutTemplate,
+  UserCog,
 } from 'lucide-react';
 import type { AdminUser, CustomPostType, SiteBrandingSettings } from '../types';
 import type { AccessibleModel } from '../views/model-types';
@@ -101,6 +102,8 @@ export const SYSTEM_NAV_ITEMS: NavItem[] = [
   { path: '/admin/webhooks', label: 'Webhooks', icon: WebhookIcon, requiredPermission: 'settings:manage' },
   { path: '/admin/payments', label: 'Payments', icon: CreditCard, requiredPermission: 'payments:manage' },
   { path: '/admin/users', label: 'Users', icon: Users, requiredPermission: 'users:manage' },
+  // Every signed-in user manages their own sign-in security here (scan B21).
+  { path: '/admin/account', label: 'My account', icon: UserCog },
   { path: '/admin/tools', label: 'Tools', icon: Wrench, requiredPermission: 'settings:manage' },
   // Only a super-admin holds this permission: updating installs software and can replace the database.
   { path: '/admin/updates', label: 'Updates', icon: ArrowUpCircle, requiredPermission: 'system:update' },
@@ -135,6 +138,7 @@ const BREADCRUMB_LABELS: Record<string, string> = {
   '/admin/webhooks': 'Webhooks',
   '/admin/payments': 'Payments',
   '/admin/users': 'Users & Roles',
+  '/admin/account': 'My account',
   '/admin/tools': 'Tools',
   '/admin/updates': 'Updates',
   '/admin/schema': 'Post Types & Fields',
