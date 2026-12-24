@@ -5,12 +5,13 @@ import {
   getHomeFeedPage,
   getDefaultLocale,
 } from '../../server/services/content/public-content-service';
+import { getRouteSeo } from 'mayocms/theme';
 
 const settings = await getPublicSiteSettings();
-const { posts: recentPosts, page, hasNextPage } = await getHomeFeedPage(
-  Astro.url.searchParams.get('page'),
-  await getDefaultLocale()
-);
+const locale = await getDefaultLocale();
+const { posts: recentPosts, page, hasNextPage } = await getHomeFeedPage(Astro.url.searchParams.get('page'), locale);
+// rel=prev/next for the paged home page (SEO.astro).
+Object.assign(Astro.locals, await getRouteSeo({ kind: 'index', status: 200, locale, page, hasNextPage }, Astro.url));
 ---
 
 <HomeTemplate settings={settings} recentPosts={recentPosts} page={page} hasNextPage={hasNextPage} />

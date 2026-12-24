@@ -22,6 +22,7 @@ import {
   type PublicSiteSettings,
 } from './services/content/public-content-service.js';
 import { canonicalUrl } from './services/content/canonical-url.js';
+import { pagedLinks, withXDefault, type Crumb } from '../shared/seo.js';
 import { getEnvConfig } from './config/env.js';
 import { getFocalPointsForUrls } from './services/media/media-service.js';
 import { getFormByIdOrSlug } from '../plugins/form-builder/form-service.js';
@@ -300,8 +301,45 @@ export async function getTerms(taxonomy: 'category' | 'post_tag', opts: { postId
 /** hreflang links for a post's published translations (empty when it has none). */
 export async function getAlternates(postId: string, origin: string): Promise<Array<{ locale: string; href: string }>> {
   const { db } = getDatabase(process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db'));
-  const links = buildHreflangLinks(await getPostTranslations(db, postId), origin, (await getLocaleConfig(db)).defaultLocale);
-  return links.length > 1 ? links : [];
+  const { defaultLocale } = await getLocaleConfig(db);
+  const links = buildHreflangLinks(await getPostTranslations(db, postId), origin, defaultLocale);
+  // x-default: the default-language translation, for visitors whose language has none.
+  return links.length > 1 ? withXDefault(links, defaultLocale) : [];
+}
+
+/**
+ * Head data for a route, for `<MayoHead />` (set it on `Astro.locals` in the theme's router):
+ * `mayoBreadcrumbs` (Home › first category › the post, for posts and pages in a category; printed as a
+ * schema.org BreadcrumbList) and `mayoPrev` / `mayoNext` (`rel="prev"` / `rel="next"` on paged home and
+ * archive lists). Addresses are built from SITE_URL like the canonical address.
+ */
+export async function getRouteSeo(
+  route: Pick<ThemeRoute, 'kind' | 'status' | 'locale' | 'post' | 'page' | 'hasNextPage'> & { preview?: boolean },
+  url: URL
+): Promise<{ mayoBreadcrumbs?: Crumb[]; mayoPrev?: string; mayoNext?: string }> {
+  const out: { mayoBreadcrumbs?: Crumb[]; mayoPrev?: string; mayoNext?: string } = {};
+  if (route.status !== 200 || route.preview) return out;
+  const siteUrl = getEnvConfig().SITE_URL;
+  if (route.post && (route.kind === 'single' || route.kind === 'page')) {
+    const [category] = await getPublicTerms('category', route.post.id);
+    if (category) {
+      const { db } = getDatabase(process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db'));
+      const { defaultLocale } = await getLocaleConfig(db);
+      const prefix = route.locale && route.locale !== defaultLocale ? `/${route.locale}` : '';
+      const settings = await getPublicSiteSettings();
+      out.mayoBreadcrumbs = [
+        { name: settings.siteTitle || 'Home', url: canonicalUrl(siteUrl, `${prefix}/`) },
+        { name: category.name, url: canonicalUrl(siteUrl, `${prefix}/category/${encodeURIComponent(category.slug)}`) },
+        { name: route.post.title, url: canonicalUrl(siteUrl, url.pathname) },
+      ];
+    }
+  }
+  if (route.kind === 'index' || route.kind === 'archive' || route.kind === 'category' || route.kind === 'tag') {
+    const links = pagedLinks(canonicalUrl(siteUrl, url.pathname, url.search), route.page, route.hasNextPage);
+    if (links.prev) out.mayoPrev = links.prev;
+    if (links.next) out.mayoNext = links.next;
+  }
+  return out;
 }
 
 export async function getComments(postId: string): Promise<ThemeComment[]> {
