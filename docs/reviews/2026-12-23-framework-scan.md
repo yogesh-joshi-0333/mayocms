@@ -78,7 +78,7 @@ Paths are under `packages/core/src/`.
 | C5 | **Done (PR `fix/rollback-all-packages`).** A rollback restores Mayo but not the other packages the update changed. | `updater/updater.ts` | Read |
 | C6 | Failed payment notices are not retried when only a plugin gateway is used: paid, but not delivered. | `payments/payment-service.ts` | Read |
 | C7 | After a failed Postgres or MySQL setup, choosing SQLite still uses the failed server. | `server/routes/setup.ts` | Read |
-| C8 | With two servers, plugin jobs run twice (two emails, possibly two charges). | `plugins/plugin-schedules.ts` | Read |
+| C8 | **Done (PR `fix/plugin-jobs-once`).** With two servers, plugin jobs run twice (two emails, possibly two charges). | `plugins/plugin-schedules.ts` | Read |
 | C9 | With a custom theme, every page view lists all themes; this is reported to rescan their files each time. | `theme-service.ts` | Reported |
 | C10 | A plugin that dies while restarting stays off but shows as active. | `shared/security-scanner.ts` | Read |
 
