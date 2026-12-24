@@ -60,6 +60,7 @@ const adminPages = [
   ['tools', '/admin/tools'],
   ['updates', '/admin/updates'],
   ['schema builder', '/admin/schema'],
+  ['pages list', '/admin/content/page'],
 ] as const;
 
 test.describe('admin', () => {

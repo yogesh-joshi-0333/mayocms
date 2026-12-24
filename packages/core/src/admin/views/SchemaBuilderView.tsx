@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, Check, Layers, Pencil, Plus, Trash2, X } from 'luci
 import { fieldOptions } from '../components/CustomFieldInput';
 import { IconPicker } from '../post-type-icons';
 import type { CustomFieldDefinition, CustomFieldType, CustomPostType, SiteBrandingSettings } from '../types';
+import { Modal } from '../components/Modal';
 
 interface SchemaBuilderViewProps {
   postTypes: CustomPostType[];
@@ -434,8 +435,8 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
       </div>
 
       {showNewTypeModal && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-          <div role="dialog" aria-modal="true" aria-labelledby="new-type-title" className="max-w-md w-full rounded-3xl glass-strong p-6 shadow-2xl">
+        <Modal onClose={() => setShowNewTypeModal(false)} labelledBy="new-type-title" className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <div className="max-w-md w-full rounded-3xl glass-strong p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-4">
               <h2 id="new-type-title" className="text-lg font-bold text-slate-100">New post type</h2>
               <button type="button" aria-label="Close" onClick={() => setShowNewTypeModal(false)} className="text-slate-400 hover:text-slate-50">
@@ -511,7 +512,7 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
               </div>
             </form>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

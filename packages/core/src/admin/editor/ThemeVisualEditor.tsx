@@ -5,6 +5,7 @@ import { confirmDialog } from '../components/Dialog';
 import { brandStyle } from '../ui';
 import { BLOCK_CSS, BLOCKS } from './DesignEditor';
 import { joinThemeHtml, linkedThemeCss, splitThemeHtml, VISUAL_CSS_FILE, type ThemeHtmlParts } from './theme-html';
+import { Modal } from '../components/Modal';
 
 interface ThemeVisualEditorProps {
   slug: string;
@@ -164,7 +165,7 @@ export function ThemeVisualEditor({ slug, name, adminColor, onClose }: ThemeVisu
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-slate-950" role="dialog" aria-modal="true" aria-label={`Visual edit: ${name}`}>
+    <Modal onClose={() => void close()} label={`Visual edit: ${name}`} closeOnEscape={false} className="fixed inset-0 z-50 flex flex-col bg-slate-950">
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2 border-b border-slate-800">
         <div className="flex items-center gap-3">
           <div>
@@ -203,6 +204,6 @@ export function ThemeVisualEditor({ slug, name, adminColor, onClose }: ThemeVisu
         </div>
       )}
       <div ref={holderRef} className="flex-1 min-h-0 bg-white" />
-    </div>
+    </Modal>
   );
 }

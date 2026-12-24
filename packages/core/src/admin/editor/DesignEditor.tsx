@@ -4,6 +4,7 @@ import type { Editor } from 'grapesjs';
 import { confirmDialog } from '../components/Dialog';
 import { brandStyle } from '../ui';
 import type { MediaAsset } from '../types';
+import { Modal } from '../components/Modal';
 
 export interface DesignValue {
   id: string;
@@ -314,7 +315,7 @@ export function DesignEditor({ value, adminColor, title = 'Visual design', toolb
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-slate-950" role="dialog" aria-modal="true" aria-label={title}>
+    <Modal onClose={() => void close()} label={title} closeOnEscape={false} className="fixed inset-0 z-50 flex flex-col bg-slate-950">
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2 border-b border-slate-800">
         <div className="min-w-0">
           <h2 className="text-sm font-bold text-slate-100 truncate">{title}</h2>
@@ -337,6 +338,6 @@ export function DesignEditor({ value, adminColor, title = 'Visual design', toolb
       )}
       {error && <p className="m-4 text-sm text-red-400" role="alert">The visual editor could not start: {error}</p>}
       <div ref={holderRef} className="flex-1 min-h-0 bg-white" />
-    </div>
+    </Modal>
   );
 }

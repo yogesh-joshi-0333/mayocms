@@ -94,7 +94,7 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
         </div>
 
         {error && (
-          <div className="mb-4 p-3 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-xs">
+          <div role="alert" className="mb-4 p-3 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-xs">
             {error}
           </div>
         )}
