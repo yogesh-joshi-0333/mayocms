@@ -198,6 +198,12 @@ Return the same kind of value you received. A string returned for blocks replace
 
 **More filters (wave 1):** `wp_nav_menu_items` (value: the menu links `[{ label, href, children? }]`, context `{ location }`; the result is checked: safe hrefs, labels max 100, one submenu level, max 50 links; every theme type) and `comment_text` (value: an approved comment's text, context `{ commentId, postId }`; plain text out, tags are removed).
 
+**`pre_comment_approved`** (for spam filters): runs when a comment is submitted, before it is saved. Value: the status Mayo chose (`pending` when moderation is on, `approved` for editors and up or when it is off). Context: `{ postId, authorName, content, parentId, userId }`, never the commenter's email or IP address. Return `pending`, `approved` or `spam`; anything else (or an error) keeps Mayo's choice. A `spam` comment sends no mail to the post's author, and the sender sees the usual "awaiting moderation" answer. `comment_post` then fires with the final status.
+
+```js
+ctx.filters.on('pre_comment_approved', (status, c) => (/casino|crypto bonus/i.test(c.content) ? 'spam' : status));
+```
+
 **Email layout:** `email_html` (needs `hooks:email_html`; value: the HTML part of an outgoing email, context `{ subject }`, never the recipient). Use it for a site-wide email look (header, footer, unsubscribe link) on every HTML email, core and plugin. The result is sanitised with the email allowlist (see **Email** in §1.15); a non-string or empty result keeps the original HTML. The plain-text twin is not changed, and plain-text-only emails never run this filter.
 
 ### 1.7 Public-site slots (`site:render`)
