@@ -41,6 +41,7 @@ import { getSiteDir, getUploadsDir, PACKAGE_DIR } from './config/paths.js';
 import { isSystemInstalled, restoreInstalledMarker } from './services/installer/health-check.js';
 import { ensureSetupToken } from './services/installer/setup-token.js';
 import { publicRouteCache } from './services/cache/route-cache.js';
+import { pageViewMiddleware } from './services/plugins/page-view.js';
 import { getDatabase } from './db/client.js';
 import { assistantKeyWithoutSecret } from './services/ai/assistant-config.js';
 import { SECRET_KEY_HELP } from './services/ai/secret-box.js';
@@ -468,6 +469,9 @@ export async function createApp(config: AppConfig): Promise<Express> {
     }
     next();
   });
+
+  // page_view action for plugins (R4c): public HTML pages, cache hits included; fires after the response.
+  app.use(pageViewMiddleware());
 
   // ---------------------------------------------------------------------------
   // Customiser preview (C17): `?mayo_preview=1` renders the caller's own unsaved draft.

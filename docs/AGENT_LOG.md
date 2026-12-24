@@ -2553,7 +2553,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 
 ## 2026-12-24: R4 "backup to S3", off-site copy of scheduled backups (branch `feat/backup-s3-copy`)
 
-- PR #216 (gallery) still had `test (ubuntu-latest)` and `e2e` running, so not merged yet.
+- PR #216 (gallery) still had `test (ubuntu-latest)` and `e2e` running, so not merged at first; it turned green while this PR was made and was merged (#238); this branch has `origin/main` merged in.
 - A plugin cannot do this (the sandbox gives no file access to `data/backups`), so it is a small opt-in core feature: new env `BACKUP_S3_BUCKET` and `BACKUP_S3_PREFIX` (default `mayo-backups/`). `copyBackupOffsite()` in `services/db/backup-service.ts` uploads a backup with a SigV4 PUT through the existing `S3StorageProvider`, using `S3_ENDPOINT`/`S3_REGION`/keys. It refuses `BACKUP_S3_BUCKET == S3_BUCKET` (the media bucket must be public; backups hold password hashes). The scheduler calls it after each scheduled backup; a failed upload is logged and the local backup stays. Off by default, so nothing changes for existing sites.
 - Docs: `guides/backups.mdx` (new "Off-site copy (S3)" section, lifecycle rule for old copies), `configuration.mdx`, `.env.example`.
 - Verified: new `tests/unit/backup-offsite.test.ts` (5: off without bucket, signed PUT URL/body/credential scope, empty prefix, media bucket refused, unsafe name + 403 reported) and a new case in `tests/integration/backup-scheduler.test.ts` (scheduler uploads the backup to a local fake S3 server, same size); all 6 fail without the change. `env-docs`, `env-example`, `object-storage`, `db-backup-restore`, `backup-restore-migrate` pass; `tsc --noEmit` for core clean; eslint clean.
@@ -2710,6 +2710,12 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Verified: `tests/integration/pre-comment-approved.test.ts` (sandboxed plugin marks spam / approves / returns an invalid value / leaves default; context has no email or IP; only the approved one is listed publicly) passes; fails without the route change (`expected 'pending' to be 'approved'`). eslint on changed files clean; core tsc on CI.
 - Open: the plugin itself (`free-plugins/mayo-spam-guard`: word list, link count, honeypot timing, admin settings) is the next R4 item. R4a (cookie consent) and R4c (page views) core parts are still open.
 
+## 2026-12-24: R4c core part, `page_view` action (branch `feat/page-view-action`)
+
+- PR #238 (Spam Guard) still had `mysql` and `test (ubuntu-latest)` running at the start of this run (all finished checks green), so not merged at first; it turned green while this PR was made and was merged (#238); this branch has `origin/main` merged in.
+- New `services/plugins/page-view.ts`, mounted in `app.ts` after the redirects and before the preview, developer routes, no-code routes and the public route cache: for a GET that is not a reserved path (`/admin`, `/api`, ...), not `/_astro`, not `?mayo_preview`, not a prefetch/prerender and not a bot user agent (or none), it waits for `finish` and, if the answer was 200 `text/html`, fires `page_view` `{ path, referrerHost }` through `fireHook` (fire-and-forget). Cache hits count. Never the IP, cookie, user agent or query string. `MayoHookPayloads.page_view` typed; plain-English consent text for `hooks:page_view`; docs in `extension-api.md` §1.5, `hooks-and-filters.mdx`, `hook-inventory.md`.
+- Verified: `tests/integration/page-view-hook.test.ts` (two views of `/` with referrer host lower-cased and query/cookie dropped; Googlebot, empty UA, prefetch, `/api`, `/admin` skipped; helper cases) passes and fails without the `app.use` line. `reference-docs.test.ts` and `plugin-permissions-hooks-v2.test.ts` pass; core `tsc --noEmit` clean; eslint 0 errors on changed files. No Astro `dist` here, so locally the pages were the placeholder; CI runs it on the built site (the 404 check there is real).
+- Open: the analytics plugin itself (`free-plugins/mayo-page-counts`) is the next R4 item; R4a (cookie consent core) still open.
 ## 2026-12-24: R4 free plugin "Spam Guard" (branch `feat/free-plugin-spam-guard`)
 
 - Merged #237 (R4b `pre_comment_approved` filter, all required checks green; only the optional Vercel status was red) this run.

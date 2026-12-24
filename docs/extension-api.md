@@ -155,6 +155,7 @@ ctx.hooks.on('mayo-shop/order_paid', fn);                 // listen to ANOTHER p
 | `add_attachment` | `{ mediaId, fileName, mimeType, uploadedBy }` |
 | `switch_theme` | `{ slug, name }` |
 | `pre_get_posts` | `{ path, isSearch }` |
+| `page_view` | `{ path, referrerHost }`: a person opened a public HTML page (200, cache hits too), sent after the response; bots, prefetches, previews, `/admin` and `/api` are skipped; never the IP, cookie, user agent or query string |
 | `plugins_loaded` | `{}` (after active plugins start at boot) |
 | `save_post_<type>` | same as `save_post`, for one post type (e.g. `save_post_course`) |
 | `before_delete_post` | `{ postId, postTypeSlug }` (awaited: the post still exists) |
