@@ -4,7 +4,7 @@
  * `the_title`, and `the_excerpt` outputs.
  * Allowed tags: p, a[href http/https/mailto], strong, em, code, ul, ol, li, br, span[class],
  * table parts (th/td keep only scope, colspan, rowspan).
- * With `{ images: true }` (plugin shortcodes, theme parts and plugin pages): also figure, figcaption and
+ * With `{ images: true }` (plugin shortcodes, theme parts and plugin pages): also figure[class], figcaption and
  * img from the site's own /uploads/ only (src, alt, width, height; always lazy).
  */
 
@@ -129,11 +129,11 @@ export function sanitizePluginHtml(html: string, options: { images?: boolean } =
       if (!safeHref) return '<a>';
       return `<a href="${escapeAttr(safeHref)}" rel="noopener noreferrer">`;
     }
-    if (tag === 'span') {
+    if (tag === 'span' || tag === 'figure') {
       const classMatch = attrs.match(/\bclass\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
       const rawClass = classMatch ? (classMatch[1] ?? classMatch[2] ?? '') : '';
       const safeClass = rawClass.replace(/[^a-zA-Z0-9 _-]/g, '').trim();
-      return safeClass ? `<span class="${escapeAttr(safeClass)}">` : '<span>';
+      return safeClass ? `<${tag} class="${escapeAttr(safeClass)}">` : `<${tag}>`;
     }
     if (tag === 'th' || tag === 'td') {
       let kept = '';

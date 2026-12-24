@@ -96,7 +96,7 @@ describe('sanitizer: local images in plugin output ({ images: true })', () => {
       { images: true }
     );
     expect(out).toBe(
-      '<figure><a href="/uploads/2026/12/full.webp" rel="noopener noreferrer"><img src="/uploads/2026/12/a-1.webp" alt="A &quot;red&quot; &lt;door&gt;" width="600" loading="lazy" decoding="async" /></a><figcaption>Door</figcaption></figure>'
+      '<figure class="x"><a href="/uploads/2026/12/full.webp" rel="noopener noreferrer"><img src="/uploads/2026/12/a-1.webp" alt="A &quot;red&quot; &lt;door&gt;" width="600" loading="lazy" decoding="async" /></a><figcaption>Door</figcaption></figure>'
     );
   });
 
