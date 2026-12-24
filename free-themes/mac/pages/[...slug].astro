@@ -2,7 +2,7 @@
 // MAC router (replaces Mayo's generated router, which also bundles the default theme's templates and
 // their global CSS). Template hierarchy from templates/, the visitor's cookie for members-only posts,
 // private caching for members pages, hreflang alternates for <MayoHead /> and the page language.
-import { getAlternates, getSite, resolveRoute } from 'mayocms/theme';
+import { getAlternates, getRouteSeo, getSite, resolveRoute } from 'mayocms/theme';
 
 function candidates(kind: string, s?: string): string[] {
   switch (kind) {
@@ -34,6 +34,8 @@ if (route.post) {
   }
   Astro.response.headers.set('Content-Language', route.locale);
 }
+// Breadcrumb JSON-LD and rel=prev/next, printed by <MayoHead />.
+Object.assign(Astro.locals, await getRouteSeo(route, Astro.url));
 
 const templates = import.meta.glob('../templates/*.astro');
 let name = 'index';

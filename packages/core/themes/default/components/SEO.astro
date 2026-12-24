@@ -2,7 +2,7 @@
 /**
  * SEO.astro — Automated OpenGraph, Twitter Cards & Schema.org JSON-LD (TASK-504)
  */
-import { buildJsonLd, jsonLdScript, ogLocales } from '../../../src/shared/seo';
+import { buildBreadcrumbJsonLd, buildJsonLd, jsonLdScript, ogLocales } from '../../../src/shared/seo';
 
 interface Props {
   title: string;
@@ -19,6 +19,11 @@ interface Props {
   alternates?: Array<{ locale: string; href: string }>;
   /** Language of this page (e.g. `pt-BR`), printed as `og:locale`. */
   locale?: string;
+  /** Home › category › post, printed as a schema.org BreadcrumbList. */
+  breadcrumbs?: Array<{ name: string; url: string }>;
+  /** Previous / next page of a paged list. */
+  prev?: string;
+  next?: string;
 }
 
 const {
@@ -34,7 +39,11 @@ const {
   image,
   alternates = [],
   locale,
+  breadcrumbs = [],
+  prev,
+  next,
 } = Astro.props;
+const breadcrumbLd = buildBreadcrumbJsonLd(breadcrumbs);
 
 const og = ogLocales(locale, alternates);
 
@@ -69,6 +78,8 @@ const jsonLd = buildJsonLd({
 <title>{fullTitle}</title>
 <link rel="canonical" href={url} />
 {alternates.map((a) => <link rel="alternate" hreflang={a.locale} href={a.href} />)}
+{prev && <link rel="prev" href={prev} />}
+{next && <link rel="next" href={next} />}
 <link rel="alternate" type="application/rss+xml" title="RSS feed" href="/feed.xml" />
 {description && <meta name="description" content={description} />}
 <meta property="og:type" content={type} />
@@ -88,3 +99,4 @@ const jsonLd = buildJsonLd({
 {absoluteImage && <meta name="twitter:image" content={absoluteImage} />}
 
 <script type="application/ld+json" set:html={jsonLdScript(jsonLd)} />
+{breadcrumbLd && <script type="application/ld+json" set:html={jsonLdScript(breadcrumbLd)} />}

@@ -2,7 +2,7 @@ export function routerPageSource(opts: { defaultTemplatesDir: string }): string 
   const defaultDir = opts.defaultTemplatesDir.replaceAll('\\', '/').replace(/\/+$/, '');
 
   return `---
-import { getAlternates, getSite, resolveRoute } from 'mayocms/theme';
+import { getAlternates, getRouteSeo, getSite, resolveRoute } from 'mayocms/theme';
 import HomeTemplate from '${defaultDir}/HomeTemplate.astro';
 import SinglePostTemplate from '${defaultDir}/SinglePostTemplate.astro';
 import PageTemplate from '${defaultDir}/PageTemplate.astro';
@@ -52,6 +52,8 @@ if (route.post) {
   }
   Astro.response.headers.set('Content-Language', route.locale);
 }
+// Breadcrumb JSON-LD and rel=prev/next, printed by <MayoHead />.
+Object.assign(Astro.locals, await getRouteSeo(route, Astro.url));
 
 const templateModules = import.meta.glob('../templates/*.astro');
 const candidates = [...getCandidates(route.kind, route.slugOrType), 'index'];
