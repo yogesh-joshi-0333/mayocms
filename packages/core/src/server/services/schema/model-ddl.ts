@@ -216,7 +216,8 @@ export function dialectDdl(dialect: DatabaseDialect) {
       return {
         quote,
         // `key`: ids, foreign keys and unique columns (MySQL cannot index TEXT).
-        types: { text: 'TEXT', key: 'TEXT', number: 'REAL', decimal: 'NUMERIC', boolean: 'INTEGER' },
+        // `long`: field values (rich text, JSON) that can be far longer than 64 KB.
+        types: { text: 'TEXT', long: 'TEXT', key: 'TEXT', number: 'REAL', decimal: 'NUMERIC', boolean: 'INTEGER' },
         tableOptions: '',
         bool: (v: boolean): unknown => (v ? 1 : 0),
         renameTable: (from: string, to: string) => [`ALTER TABLE ${quote(from)} RENAME TO ${quote(to)}`],
@@ -225,7 +226,7 @@ export function dialectDdl(dialect: DatabaseDialect) {
     case 'postgres':
       return {
         quote,
-        types: { text: 'TEXT', key: 'TEXT', number: 'DOUBLE PRECISION', decimal: 'NUMERIC', boolean: 'BOOLEAN' },
+        types: { text: 'TEXT', long: 'TEXT', key: 'TEXT', number: 'DOUBLE PRECISION', decimal: 'NUMERIC', boolean: 'BOOLEAN' },
         tableOptions: '',
         bool: (v: boolean): unknown => v,
         // The primary-key index keeps its name on rename and index names are schema-wide.
@@ -239,7 +240,8 @@ export function dialectDdl(dialect: DatabaseDialect) {
       return {
         quote,
         // DECIMAL needs a scale on MySQL (plain NUMERIC is DECIMAL(10,0) and drops the cents).
-        types: { text: 'TEXT', key: 'VARCHAR(255)', number: 'DOUBLE', decimal: 'DECIMAL(38,10)', boolean: 'BOOLEAN' },
+        // TEXT holds only 65,535 bytes on MySQL; field values use LONGTEXT (like the core tables).
+        types: { text: 'TEXT', long: 'LONGTEXT', key: 'VARCHAR(255)', number: 'DOUBLE', decimal: 'DECIMAL(38,10)', boolean: 'BOOLEAN' },
         tableOptions: ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4',
         bool: (v: boolean): unknown => v,
         // MySQL index names are per table, and it renames `<table>_ibfk_*` foreign keys itself.
@@ -276,7 +278,7 @@ function columnType(field: ModelField, dialect: DatabaseDialect): string {
     case 'belongsTo':
       return types.key;
     default:
-      return field.unique ? types.key : types.text;
+      return field.unique ? types.key : types.long;
   }
 }
 
@@ -473,8 +475,8 @@ export function planModelChange(prev: ModelDefinition | null, next: ModelDefinit
   for (const n of next.fields) {
     const f = prevById.get(n.id);
     if (n.unique && (!f || !f.unique || f.name !== n.name || renamedModel)) {
-      // An existing MySQL TEXT column becomes VARCHAR first (fails if a value is longer than 255).
-      if (f && !f.unique && dialect === 'mysql' && columnType(f, dialect) === d.types.text) {
+      // An existing MySQL TEXT/LONGTEXT column becomes VARCHAR first (fails if a value is longer than 255).
+      if (f && !f.unique && dialect === 'mysql' && columnType(f, dialect) === d.types.long) {
         statements.push(`ALTER TABLE ${table} MODIFY COLUMN ${d.quote(n.name)} ${d.types.key}`);
       }
       statements.push(createUnique(next.slug, n.name, dialect));

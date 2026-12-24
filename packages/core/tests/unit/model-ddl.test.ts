@@ -172,13 +172,13 @@ describe('F12 model DDL', () => {
       'ALTER TABLE `m_item` DROP FOREIGN KEY `m_item_ibfk_608cdb524384`, DROP COLUMN `category`',
       'DROP TABLE `m_product__tags`',
       'ALTER TABLE `m_item` RENAME COLUMN `name` TO `title`',
-      'ALTER TABLE `m_item` ADD COLUMN `sku` TEXT',
+      'ALTER TABLE `m_item` ADD COLUMN `sku` LONGTEXT',
       'ALTER TABLE `m_item` ADD COLUMN `brand` VARCHAR(255), ADD CONSTRAINT `m_item_ibfk_9327ca99aaea` FOREIGN KEY (`brand`) REFERENCES `m_brand`(`id`) ON DELETE SET NULL',
       'CREATE UNIQUE INDEX `ux_m_item_title` ON `m_item` (`title`)',
       'CREATE UNIQUE INDEX `ux_m_item_price` ON `m_item` (`price`)',
     ]);
 
-    // A TEXT column that becomes unique is turned into VARCHAR first.
+    // A LONGTEXT column that becomes unique is turned into VARCHAR first.
     const unique = planModelChange(next, { ...next, fields: next.fields.map((f) => (f.name === 'sku' ? { ...f, unique: true } : f)) }, 'mysql');
     expect(unique.statements).toEqual([
       'ALTER TABLE `m_item` MODIFY COLUMN `sku` VARCHAR(255)',
