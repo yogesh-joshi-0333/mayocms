@@ -585,8 +585,10 @@ export interface MayoPluginContext {
     signedUrl(name: string, options?: { ttlSeconds?: number; filename?: string }): Promise<{ url: string; expiresAt: string }>;
   };
   http: {
-    /** Needs `http:fetch:<host>`. HTTPS only; private/loopback addresses and cross-host redirects are blocked. */
-    fetch(url: string): Promise<{ status: number; body: string }>;
+    /** Needs `http:fetch:<host>`. HTTPS only; private/loopback addresses and cross-host redirects are blocked.
+     * `init` allows GET (default), POST, PUT, PATCH, DELETE with a string body (max 1 MB) and safe headers.
+     * Non-GET requests never follow redirects (a 3xx is returned as is). */
+    fetch(url: string, init?: { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; headers?: Record<string, string>; body?: string }): Promise<{ status: number; body: string }>;
   };
 }
 

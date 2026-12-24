@@ -81,3 +81,33 @@ describe('plugin-http SSRF & allowlist guards', () => {
     ).rejects.toThrow(/different host/i);
   });
 });
+
+describe('plugin-http methods, headers, body', () => {
+  const allow = () => undefined;
+  const lookup = async () => [{ address: '93.184.216.34' }];
+  it('sends POST with body and headers', async () => {
+    let seen: { method?: string; body?: unknown; headers?: unknown } = {};
+    const res = await safePluginFetch('https://example.com/pay', allow, {
+      lookup,
+      fetchFn: async (_u, init) => { seen = init as never; return new Response('done', { status: 201 }); },
+    }, { method: 'post', headers: { 'Content-Type': 'application/json' }, body: '{"a":1}' });
+    expect(res).toEqual({ status: 201, body: 'done' });
+    expect(seen.method).toBe('POST');
+    expect(seen.body).toBe('{"a":1}');
+  });
+  it('does not follow redirects for POST', async () => {
+    const res = await safePluginFetch('https://example.com/pay', allow, {
+      lookup,
+      fetchFn: async () => new Response('', { status: 302, headers: { location: 'https://example.com/x' } }),
+    }, { method: 'POST', body: 'x' });
+    expect(res.status).toBe(302);
+  });
+  it('rejects unsafe init', async () => {
+    const o = { lookup, fetchFn: async () => new Response('') };
+    await expect(safePluginFetch('https://example.com/', allow, o, { method: 'TRACE' })).rejects.toThrow('not allowed');
+    await expect(safePluginFetch('https://example.com/', allow, o, { method: 'POST', headers: { Host: 'evil' } })).rejects.toThrow('not allowed');
+    await expect(safePluginFetch('https://example.com/', allow, o, { method: 'POST', headers: { 'X-A': 'a\r\nB: c' } })).rejects.toThrow('Invalid value');
+    await expect(safePluginFetch('https://example.com/', allow, o, { body: 'x' })).rejects.toThrow('GET');
+    await expect(safePluginFetch('https://example.com/', allow, o, { method: 'POST', body: 'x'.repeat(1024 * 1024 + 1) })).rejects.toThrow('larger');
+  });
+});

@@ -778,7 +778,7 @@ export async function activatePluginRuntime(
           }
           if (method === 'http.fetch') {
             const urlStr = String(args.url ?? '');
-            return await safePluginFetch(urlStr, requirePerm);
+            return await safePluginFetch(urlStr, requirePerm, undefined, args.init);
           }
           if (method === 'hooks.emit' || method === 'filters.apply') {
             // Hooks v2: a plugin fires only hooks it declares in plugin.json "provides", in its own
