@@ -94,7 +94,7 @@ export async function startServer(): Promise<Server> {
       setTimeout(() => {
         logger.error('Forced shutdown after timeout.');
         process.exit(1);
-      }, 10_000);
+      }, 15_000);
     };
 
     process.on('SIGTERM', () => shutdown('SIGTERM'));
