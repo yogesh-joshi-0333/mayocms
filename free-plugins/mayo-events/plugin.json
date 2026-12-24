@@ -1,0 +1,63 @@
+{
+  "slug": "mayo-events",
+  "name": "Events Calendar",
+  "version": "1.0.0",
+  "description": "Events kept in the admin and shown on /events by month, on a page per event, with the [events] block and in themes. Dates in the site's time zone. No scripts.",
+  "author": "Mayo",
+  "entry": "index.cjs",
+  "permissions": ["models:own", "shortcodes", "site:pages", "site:data", "options:own", "options:read:timezone", "admin:page"],
+  "settings": [
+    { "key": "events_title", "label": "Title of the /events page", "type": "text", "default": "Events" },
+    { "key": "past_page", "label": "Show past events on /events/past", "type": "boolean", "default": true }
+  ],
+  "models": [
+    {
+      "slug": "event",
+      "label": "Events",
+      "fields": [
+        { "name": "title", "label": "Title", "type": "text", "required": true, "max": 200 },
+        { "name": "starts", "label": "Starts", "type": "datetime", "required": true },
+        { "name": "ends", "label": "Ends (optional)", "type": "datetime" },
+        { "name": "all_day", "label": "All day (no times shown)", "type": "boolean" },
+        { "name": "location", "label": "Location (optional)", "type": "text", "max": 200 },
+        { "name": "description", "label": "Description", "type": "text", "max": 10000 },
+        { "name": "link", "label": "Link for more information or tickets (optional)", "type": "url" },
+        { "name": "slug", "label": "Address name (optional, e.g. summer-fair: /event/summer-fair)", "type": "slug" }
+      ]
+    }
+  ],
+  "blocks": [
+    {
+      "name": "events-list",
+      "label": "Events",
+      "description": "The next events from Admin → Events.",
+      "shortcode": "events",
+      "fields": [{ "key": "limit", "label": "How many", "type": "number", "default": "5" }]
+    }
+  ],
+  "admin": {
+    "menu": [
+      {
+        "id": "events",
+        "label": "Events",
+        "icon": "calendar",
+        "position": 46,
+        "children": [
+          { "id": "list", "label": "All events", "model": "event" },
+          { "id": "help", "label": "How to show them", "page": "help" }
+        ]
+      }
+    ],
+    "pages": {
+      "help": {
+        "title": "Events calendar",
+        "components": [
+          {
+            "type": "markdown",
+            "text": "Add events under **Events → All events**. Times are shown in the site's time zone (Settings → General).\n\n- **/events** lists running and coming events by month; **/events/past** the latest finished ones (turn it off in Plugins → Events Calendar → Settings). Add `/events` to a menu.\n- Each event has its own page: `/event/<address name>` when you fill in **Address name**, otherwise `/event/<id>`.\n- In a post or page: add **Plugin block → Events**, or write `[events]` or `[events limit=\"3\"]` as its own paragraph.\n- Theme authors: `getPluginPart('mayo-events', 'upcoming', { limit })` or the plain data with `getPluginData('mayo-events', 'upcoming', { limit })`."
+          }
+        ]
+      }
+    }
+  }
+}
