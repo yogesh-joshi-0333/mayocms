@@ -7,6 +7,7 @@ import { scanPackageSecurity } from '../../src/server/services/shared/security-s
 import { headingAnchors, slugifyHeading } from '../../../../free-themes/_shared/components/anchors.js';
 import { toQuotes } from '../../../../free-themes/_shared/components/quotes.js';
 import { firstDishes, parseDish, toMenu } from '../../../../free-themes/ember/components/menu.js';
+import { MAX_PAGES, pathOf, placeOf, readingOrder, toSections } from '../../../../free-themes/quire/components/docs.js';
 import { phoneOf, toAreas, toPhone, toQuestions, toServices } from '../../../../free-themes/keystone/components/service.js';
 
 // The free MIT theme collection in free-themes/: every theme must install from a source ZIP and build
@@ -364,6 +365,70 @@ describe('free themes collection', () => {
       const index = read('templates', 'index.astro');
       for (const part of ['<Services', '<Areas', '<Questions />', '<Reviews />', 'Get a quote']) expect(index).toContain(part);
       expect(read('layouts', 'Base.astro')).toMatch(/<\/main>\s*<CallBand \/>\s*<Footer \/>/);
+    });
+  });
+
+  describe('quire (documentation)', () => {
+    const dir = join(freeThemes, 'quire');
+    const read = (...p: string[]) => readFileSync(join(dir, ...p), 'utf8');
+    const page = (title: string, slug: string) => ({ title, slug, url: `/${slug}` });
+
+    it('reads only plain paths on this site', () => {
+      expect(pathOf('/guide/')).toBe('/guide');
+      expect(pathOf('/guide?x=1#top')).toBe('/guide');
+      expect(pathOf('/')).toBe('/');
+      for (const h of ['https://example.org/x', '//evil.test/x', '/\\evil', '#', 'guide', 'mailto:a@b.c']) expect(pathOf(h)).toBeNull();
+    });
+
+    it('builds sections from the header menu and drops the home link', () => {
+      const sections = toSections([
+        { label: 'Home', href: '/' },
+        { label: 'Introduction', href: '/intro' },
+        { label: 'Quick start', href: '/start/' },
+        { label: 'Guides', href: '#', children: [{ label: 'Install', href: '/install' }, { label: '  ', href: '/blank' }, { label: 'Deploy', href: '/deploy' }] },
+        { label: 'Reference', href: '/reference', children: [{ label: 'CLI', href: '/cli' }] },
+        { label: 'Empty', href: '#', children: [{ label: 'Nothing', href: '#' }] },
+        { label: 'Changelog', href: '/changelog' },
+        { label: 'GitHub', href: 'https://example.org/repo' },
+      ], [page('Ignored', 'ignored')]);
+      expect(sections).toEqual([
+        { title: null, links: [{ label: 'Introduction', href: '/intro' }, { label: 'Quick start', href: '/start/' }] },
+        { title: 'Guides', links: [{ label: 'Install', href: '/install' }, { label: 'Deploy', href: '/deploy' }] },
+        { title: 'Reference', links: [{ label: 'Reference', href: '/reference' }, { label: 'CLI', href: '/cli' }] },
+        { title: null, links: [{ label: 'Changelog', href: '/changelog' }, { label: 'GitHub', href: 'https://example.org/repo' }] },
+      ]);
+    });
+
+    it("treats Mayo's stand-in menu (only Home) as no menu and lists the pages by title", () => {
+      expect(toSections([{ label: 'Home', href: '/' }])).toEqual([]);
+      expect(toSections([{ label: 'Home', href: '/' }], [page('Usage', 'usage'), page('Home', 'home'), page('Install', 'install'), page('  ', 'blank')])).toEqual([
+        { title: null, links: [{ label: 'Install', href: '/install' }, { label: 'Usage', href: '/usage' }] },
+      ]);
+      const many = Array.from({ length: MAX_PAGES + 5 }, (_, i) => page(`Page ${String(i).padStart(3, '0')}`, `p${i}`));
+      expect(toSections([], many)[0]!.links).toHaveLength(MAX_PAGES);
+      expect(toSections([], [])).toEqual([]);
+    });
+
+    it('gives the section and previous / next pages in reading order', () => {
+      const sections = toSections([
+        { label: 'Introduction', href: '/intro' },
+        { label: 'Guides', href: '#', children: [{ label: 'Install', href: '/install' }, { label: 'Intro again', href: '/intro/' }, { label: 'Site', href: 'https://example.org' }, { label: 'Deploy', href: '/deploy' }] },
+      ]);
+      expect(readingOrder(sections).map((l) => l.href)).toEqual(['/intro', '/install', '/deploy']);
+      expect(placeOf(sections, '/intro')).toEqual({ section: null, prev: null, next: { label: 'Install', href: '/install' }, found: true });
+      expect(placeOf(sections, '/install/')).toEqual({ section: 'Guides', prev: { label: 'Introduction', href: '/intro' }, next: { label: 'Deploy', href: '/deploy' }, found: true });
+      expect(placeOf(sections, '/deploy')).toMatchObject({ section: 'Guides', next: null });
+      expect(placeOf(sections, '/elsewhere')).toEqual({ section: null, prev: null, next: null, found: false });
+    });
+
+    it('wires the docs parts: sidebar, anchors, contents, breadcrumbs, previous / next and the search hero', () => {
+      expect(read('components', 'lib.ts')).toContain("getMenu('header')");
+      expect(read('components', 'lib.ts')).toContain("getPosts({ type: 'page', limit: 100, viewer })");
+      const doc = read('components', 'Doc.astro');
+      for (const part of ['<Blocks blocks={post.blocks} anchors />', 'headingAnchors(post.blocks)', 'aria-label="Breadcrumb"', 'rel="prev"', 'rel="next"', '<Sidebar sections={sections} />', 'Last updated']) expect(doc).toContain(part);
+      const index = read('templates', 'index.astro');
+      for (const part of ['<Sections sections={sections} />', 'id="updates"', 'role="search"']) expect(index).toContain(part);
+      expect(read('components', 'Header.astro')).toContain('action="/search"');
     });
   });
 });

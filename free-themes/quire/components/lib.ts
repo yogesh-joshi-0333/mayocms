@@ -23,7 +23,7 @@ export function accentTokens(color: string | null | undefined): string {
 
 /** The sidebar: the header menu, or else every published page (Settings → Menus sets the order). */
 export async function getSections(viewer?: Viewer): Promise<Section[]> {
-  const menu = await getMenu('header');
-  if (menu.length > 0) return toSections(menu);
+  const fromMenu = toSections(await getMenu('header'));
+  if (fromMenu.length > 0) return fromMenu;
   return toSections([], await getPosts({ type: 'page', limit: 100, viewer }));
 }

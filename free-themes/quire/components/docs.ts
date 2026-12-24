@@ -3,8 +3,11 @@
 //
 //   header menu   -> the sidebar: an item with children is a section (its label the section title, its
 //                    own link, when it has one, the section's first page), an item without children is a
-//                    page; neighbouring top-level pages share one untitled section.
-//   no menu       -> every published page (except `home`) in one untitled section, by title.
+//                    page; neighbouring top-level pages share one untitled section. Links to the home
+//                    page are left out (the site name in the header links there).
+//   no menu       -> every published page (except `home`) in one untitled section, by title. Mayo's own
+//                    stand-in for a missing header menu (Home plus post-type archives) has no page in it
+//                    after the home link is dropped, so it counts as no menu unless it lists archives.
 // The reading order of the sidebar gives the breadcrumbs and the previous / next links.
 
 export interface NavItem {
@@ -40,7 +43,7 @@ export function pathOf(href: string): string | null {
 function link(item: NavItem): DocLink | null {
   const label = typeof item?.label === 'string' ? item.label.trim() : '';
   const href = typeof item?.href === 'string' ? item.href.trim() : '';
-  return label && href && href !== '#' ? { label, href } : null;
+  return label && href && href !== '#' && pathOf(href) !== '/' ? { label, href } : null;
 }
 
 /** The sidebar sections from the header menu, or from the published pages when there is no menu. */
