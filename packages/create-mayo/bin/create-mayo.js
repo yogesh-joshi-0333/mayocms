@@ -124,8 +124,9 @@ async function main() {
   writeFileSync(join(targetDir, '.npmrc'), 'engine-strict=true\n', 'utf8');
   writeFileSync(
     join(targetDir, '.env'),
-    `MAYO_SITE_DIR=.\nPORT=${port}\nSITE_URL=${siteUrl}\nMAYO_SECRET=${secret}\n`,
-    'utf8'
+    `MAYO_SITE_DIR=.\nPORT=${port}\nSITE_URL=${siteUrl}\nMAYO_SECRET_KEY=${secret}\n`,
+    // Owner-only: the file holds the key that encrypts stored secrets.
+    { encoding: 'utf8', mode: 0o600 }
   );
   writeFileSync(
     join(targetDir, '.gitignore'),
