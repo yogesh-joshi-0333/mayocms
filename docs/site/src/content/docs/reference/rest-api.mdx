@@ -94,6 +94,39 @@ These need `payments:manage` (admins and super-admins). See [Payments](/docs/gui
 
 The body limit is 1 MB.
 
+## Core endpoints
+
+Every group under `/api/v1`, with the permission it asks for. Plugin routes are mounted last, under `/api/v1/<plugin-slug>/`.
+
+| Group | What it does | Permission |
+|---|---|---|
+| `/api/v1/setup` | First-run wizard (only before `data/installed.lock` exists) | None, install only |
+| `/api/v1/auth` | Login, TOTP, passkeys, app passwords, profile, password reset | Own account |
+| `/api/v1/settings` | Site settings | `settings:manage` to change |
+| `/api/v1/users` | Users, invitations and roles | `users:manage` |
+| `/api/v1/schema` | Post types and custom fields | `posts:read` to read, `schema:manage` to change |
+| `/api/v1/content` | Posts and pages of any post type, revisions, translations | Post permissions |
+| `/api/v1/models` | Data models (see above) | Per model |
+| `/api/v1/taxonomies` | Categories, tags and their terms | `posts:create` / `posts:delete` for terms |
+| `/api/v1/comments` | Comments: visitors can post, editors moderate | `posts:update` / `posts:delete` |
+| `/api/v1/menus` | Navigation menus | `posts:read` to read, `settings:manage` to change |
+| `/api/v1/customizer` | Draft and publish theme options | `settings:manage` |
+| `/api/v1/redirects` | Redirect rules | `settings:manage` |
+| `/api/v1/routes` | No-code routes | `settings:manage` |
+| `/api/v1/tools` | Export, backups, updates, jobs, dashboard stats, accessibility audit | `settings:manage` (stats and audit: post permissions) |
+| `/api/v1/webhooks` | Outgoing webhooks, deliveries, test | `settings:manage` |
+| `/api/v1/payments` | Orders, refunds, gateways | `payments:manage` |
+| `/api/v1/downloads` | Protected downloads by signed token | Token |
+| `/api/v1/search` | Full-text search | Public, rate limited |
+| `/api/v1/mcp` | MCP endpoint | Application password |
+| `/api/v1/ai` | AI context, tools, proposals, audit | See above |
+| `/api/v1/media` | Upload, list, crop, bulk alt text and delete | `posts:read` to list, media permissions to change |
+| `/api/v1/themes` | List, files, duplicate, download, upload, activate | `settings:manage` |
+| `/api/v1/design` | Page-design templates and previews | `settings:manage` |
+| `/api/v1/plugins` | List, upload, activate, settings, consent | `plugins:manage` |
+| `/api/v1/marketplace` | Catalogue, updates, install, licences | `plugins:manage` |
+| `/api/v1/forms` | Form builder definitions and public submit | Public submit, `settings:manage` to edit |
+
 ## Errors
 
 Mayo's API:
