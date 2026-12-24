@@ -59,7 +59,10 @@ test.beforeAll(async () => {
   const older = new Date(Date.now() - 1_000).toISOString();
   await ok(await api.post('/api/v1/content/post', {
     data: { title: 'Loupe market morning', slug: 'loupe-market-morning', excerpt: 'Stalls opening at six.', status: 'published', publishedAt: older, termIds: [street], featuredImageId: cover.id,
+      // The featured image is also the first picture: post lists do not carry the featured image yet
+      // (docs/TASKS.md), so the wall counts the pictures in the text; the photo page drops the repeat.
       contentBlocks: [
+        image(cover.url, ''),
         text('LOUPE-MARKET-BODY'),
         text('Camera: Fujifilm X-T5', 'Lens: 35mm', 'ISO: 400'),
         text('Place: Lisbon'),
@@ -69,7 +72,7 @@ test.beforeAll(async () => {
   }), 'market photo');
   // Newest post with a picture: the lead photo on the home page.
   await ok(await api.post('/api/v1/content/post', {
-    data: { title: 'Loupe harbour fog', slug: 'loupe-harbour-fog', excerpt: 'Boats in the mist.', status: 'published', termIds: [street], featuredImageId: second.id, contentBlocks: [text('LOUPE-HARBOUR-BODY')] },
+    data: { title: 'Loupe harbour fog', slug: 'loupe-harbour-fog', excerpt: 'Boats in the mist.', status: 'published', termIds: [street], featuredImageId: second.id, contentBlocks: [image(second.url, 'Boats'), text('LOUPE-HARBOUR-BODY')] },
   }), 'harbour photo');
   await ok(await api.post('/api/v1/content/page', { data: { title: 'Loupe test page', slug: 'loupe-test-page', status: 'published', contentBlocks: [text('LOUPE-PAGE-BODY')] } }), 'page');
 
