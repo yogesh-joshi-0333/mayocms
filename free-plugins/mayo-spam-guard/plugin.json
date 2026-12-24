@@ -1,0 +1,17 @@
+{
+  "slug": "mayo-spam-guard",
+  "name": "Spam Guard",
+  "version": "1.0.0",
+  "description": "Checks every new comment before it is saved: your word lists, too many links and links in the name send it to spam or to moderation. No outside service, no cookies.",
+  "author": "Mayo",
+  "entry": "index.cjs",
+  "permissions": ["hooks:pre_comment_approved", "options:own", "admin:page"],
+  "settings": [
+    { "key": "spam_words", "label": "Spam words: a comment with one of these goes to spam (one word or phrase per line)", "type": "textarea", "default": "" },
+    { "key": "hold_words", "label": "Hold words: a comment with one of these waits for your approval (one per line)", "type": "textarea", "default": "" },
+    { "key": "max_links", "label": "Most links allowed in a comment before it waits for approval", "type": "number", "default": 2 },
+    { "key": "links_spam", "label": "Send comments with too many links to spam instead", "type": "boolean", "default": false },
+    { "key": "name_links", "label": "Send comments with a web address in the name to spam", "type": "boolean", "default": true },
+    { "key": "trust_members", "label": "Do not check comments from signed-in users", "type": "boolean", "default": true }
+  ]
+}
