@@ -75,7 +75,7 @@ Paths are under `packages/core/src/`.
 | C2 | **Done (PR `fix/interrupted-update`).** A power cut during an update blocks every later update. | `updater/updater.ts` | Read |
 | C3 | **Done (PR `fix/stale-running-jobs`).** A job running when the server stops stays "running" for ever, so the webhook or publish is lost. | `jobs/job-queue.ts` | Read |
 | C4 | **Done (PR `fix/health-bound-host`).** On a server bound to one address (`HOST=10.0.0.5`), good updates are rolled back. | `updater/health.ts` | Read |
-| C5 | A rollback restores Mayo but not the other packages the update changed. | `updater/updater.ts` | Read |
+| C5 | **Done (PR `fix/rollback-all-packages`).** A rollback restores Mayo but not the other packages the update changed. | `updater/updater.ts` | Read |
 | C6 | Failed payment notices are not retried when only a plugin gateway is used: paid, but not delivered. | `payments/payment-service.ts` | Read |
 | C7 | After a failed Postgres or MySQL setup, choosing SQLite still uses the failed server. | `server/routes/setup.ts` | Read |
 | C8 | With two servers, plugin jobs run twice (two emails, possibly two charges). | `plugins/plugin-schedules.ts` | Read |

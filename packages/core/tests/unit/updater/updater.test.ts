@@ -29,7 +29,12 @@ const readJson = (rel: string) => JSON.parse(readFileSync(join(site, rel), 'utf8
 function makeSite(): string {
   const dir = mkdtempSync(join(tmpdir(), 'mayo-updater-'));
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'my-site', dependencies: { mayocms: '0.1.0' } }));
-  writeFileSync(join(dir, 'package-lock.json'), JSON.stringify({ packages: { 'node_modules/mayocms': { version: '0.1.0', integrity: INTEGRITY_OLD } } }));
+  writeFileSync(join(dir, 'package-lock.json'), JSON.stringify({ packages: {
+    'node_modules/mayocms': { version: '0.1.0', integrity: INTEGRITY_OLD }, 'node_modules/dep': { version: '1.0.0' },
+  } }));
+  // another package of the site, which a new Mayo release can upgrade along with itself (scan C5)
+  mkdirSync(join(dir, 'node_modules', 'dep'), { recursive: true });
+  writeFileSync(join(dir, 'node_modules', 'dep', 'package.json'), JSON.stringify({ name: 'dep', version: '1.0.0' }));
   mkdirSync(join(dir, 'node_modules', 'mayocms', 'dist'), { recursive: true });
   writeFileSync(join(dir, 'node_modules', 'mayocms', 'package.json'), JSON.stringify({ name: 'mayocms', version: '0.1.0' }));
   writeFileSync(join(dir, 'node_modules', 'mayocms', 'dist', 'app.js'), 'OLD CODE');
@@ -38,17 +43,30 @@ function makeSite(): string {
 }
 
 /** What `npm install mayocms@x` does to the folder, without the network. */
-const fakeNpm = (opts: { integrity?: string; fail?: boolean; versionOnDisk?: string } = {}): NpmRunner & { calls: string[][] } => {
+const fakeNpm = (opts: { integrity?: string; fail?: boolean; versionOnDisk?: string; restoreFails?: boolean } = {}): NpmRunner & { calls: string[][] } => {
   const calls: string[][] = [];
   const run: NpmRunner = async (args, cwd) => {
     calls.push(args);
-    const version = args.find((a) => a.startsWith('mayocms@'))!.slice('mayocms@'.length);
+    const target = args.find((a) => a.startsWith('mayocms@'));
+    if (!target) {
+      // `npm install` with no package: make node_modules match the lock file again (what a rollback asks for)
+      if (opts.restoreFails) return { code: 1, output: 'npm ERR! offline' };
+      const lock = JSON.parse(readFileSync(join(cwd, 'package-lock.json'), 'utf8')) as { packages: Record<string, { version: string }> };
+      const dep = lock.packages['node_modules/dep'];
+      if (dep) writeFileSync(join(cwd, 'node_modules', 'dep', 'package.json'), JSON.stringify({ name: 'dep', version: dep.version }));
+      return { code: 0, output: 'up to date' };
+    }
+    const version = target.slice('mayocms@'.length);
     if (opts.fail) {
       writeFileSync(join(cwd, 'node_modules', 'mayocms', 'dist', 'app.js'), 'HALF INSTALLED');
+      writeFileSync(join(cwd, 'node_modules', 'dep', 'package.json'), JSON.stringify({ name: 'dep', version: '2.0.0' }));
       return { code: 1, output: 'npm ERR! network' };
     }
     writeFileSync(join(cwd, 'package.json'), JSON.stringify({ name: 'my-site', dependencies: { mayocms: version } }));
-    writeFileSync(join(cwd, 'package-lock.json'), JSON.stringify({ packages: { 'node_modules/mayocms': { version, integrity: opts.integrity ?? INTEGRITY_NEW } } }));
+    writeFileSync(join(cwd, 'package-lock.json'), JSON.stringify({ packages: {
+      'node_modules/mayocms': { version, integrity: opts.integrity ?? INTEGRITY_NEW }, 'node_modules/dep': { version: '2.0.0' },
+    } }));
+    writeFileSync(join(cwd, 'node_modules', 'dep', 'package.json'), JSON.stringify({ name: 'dep', version: '2.0.0' }));
     writeFileSync(join(cwd, 'node_modules', 'mayocms', 'package.json'), JSON.stringify({ name: 'mayocms', version: opts.versionOnDisk ?? version }));
     writeFileSync(join(cwd, 'node_modules', 'mayocms', 'dist', 'app.js'), 'NEW CODE');
     return { code: 0, output: 'added 1 package' };
@@ -88,6 +106,7 @@ describe('applyUpdate', () => {
     ).rejects.toMatchObject({ code: 'ROLLED_BACK' });
     expect(readFileSync(join(site, 'node_modules', 'mayocms', 'dist', 'app.js'), 'utf8')).toBe('OLD CODE');
     expect(readJson('package.json').dependencies.mayocms).toBe('0.1.0');
+    expect(readJson('node_modules/dep/package.json').version).toBe('1.0.0'); // scan C5
     expect(readUpdateState(site).status).toBe('rolled-back');
   });
 
@@ -216,6 +235,28 @@ describe('rollbackTo', () => {
     expect(readJson('node_modules/mayocms/package.json').version).toBe('0.1.0');
   });
 
+  it('puts back the other packages the update changed, not only Mayo (scan C5)', async () => {
+    const npm = fakeNpm();
+    await applyUpdate({ siteDir: site, manifest: manifest(), currentVersion: '0.1.0', runNpm: npm, backupDatabase: backup });
+    expect(readJson('node_modules/dep/package.json').version).toBe('2.0.0');
+    const [snap] = listSnapshots(site);
+    await rollbackTo({ siteDir: site, snapshotId: snap!.id, restoreDatabase: null, runNpm: npm });
+    expect(readJson('node_modules/dep/package.json').version).toBe('1.0.0');
+    expect(npm.calls.at(-1)).toEqual(['install', '--prefer-offline', '--no-audit', '--no-fund']);
+    expect(readUpdateState(site)).toMatchObject({ status: 'rolled-back', to: '0.1.0' });
+  });
+
+  it('says what to run when the other packages cannot be put back (scan C5)', async () => {
+    await applyUpdate({ siteDir: site, manifest: manifest(), currentVersion: '0.1.0', runNpm: fakeNpm(), backupDatabase: backup });
+    const [snap] = listSnapshots(site);
+    await rollbackTo({ siteDir: site, snapshotId: snap!.id, restoreDatabase: null, runNpm: fakeNpm({ restoreFails: true }) });
+    expect(readJson('node_modules/mayocms/package.json').version).toBe('0.1.0');
+    const state = readUpdateState(site);
+    expect(state.status).toBe('rolled-back');
+    expect(state.message).toMatch(/npm install/);
+    expect(state.history.map((h) => h.event)).toContain('packages-not-restored');
+  });
+
   it('rejects a snapshot id that is not one of ours (path tricks)', async () => {
     for (const id of ['../x', '..\\x', '/etc', 'nope', '0.1.0-1/../..']) {
       await expect(rollbackTo({ siteDir: site, snapshotId: id, restoreDatabase: null })).rejects.toMatchObject({ code: 'NO_SNAPSHOT' });
@@ -226,7 +267,7 @@ describe('rollbackTo', () => {
     await applyUpdate({ siteDir: site, manifest: manifest(), currentVersion: '0.1.0', runNpm: fakeNpm(), backupDatabase: backup });
     const [snap] = listSnapshots(site);
     await rollbackTo({ siteDir: site, snapshotId: snap!.id, restoreDatabase: null });
-    expect(readdirSync(join(site, 'node_modules')).sort()).toEqual(['mayocms']);
+    expect(readdirSync(join(site, 'node_modules')).sort()).toEqual(['dep', 'mayocms']);
     expect(existsSync(join(site, 'data', 'updates', 'lock'))).toBe(false);
   });
 });
