@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, extname, join, resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { dirname, extname, join, relative, resolve } from 'node:path';
 import { ThemeManifestSchema } from '../../src/server/services/themes/theme-service.js';
 import { scanPackageSecurity } from '../../src/server/services/shared/security-scanner.js';
 
@@ -12,6 +13,10 @@ import { scanPackageSecurity } from '../../src/server/services/shared/security-s
 const freeThemes = resolve(import.meta.dirname, '../../../../free-themes');
 // Themes written for the collection (MAC is an older port with its own licence file and a Tailwind build).
 const COLLECTION = ['margin', 'press', 'folio'];
+// Files every collection theme shares: edited once in free-themes/_shared and copied into each theme by
+// scripts/free-themes-sync.mjs (an uploaded theme must stay self-contained, so the copies are committed).
+const SHARED = join(freeThemes, '_shared');
+const SYNC = resolve(freeThemes, '..', 'scripts', 'free-themes-sync.mjs');
 const TEMPLATES = ['index', 'single', 'page', 'archive', 'search', '404'];
 
 function walk(dir: string): string[] {
@@ -27,11 +32,31 @@ describe('free themes collection', () => {
     for (const slug of COLLECTION) expect(folders).toContain(slug);
   });
 
+  it('keeps the shared kit in sync (scripts/free-themes-sync.mjs --check)', () => {
+    const res = spawnSync(process.execPath, [SYNC, '--check'], { encoding: 'utf8' });
+    expect(res.stderr).toBe('');
+    expect(res.status).toBe(0);
+  });
+
   for (const slug of COLLECTION) {
     describe(slug, () => {
       const dir = join(freeThemes, slug);
       const files = walk(dir);
       const source = files.filter((f) => ['.astro', '.ts'].includes(extname(f)));
+
+      it('carries an unchanged copy of every free-themes/_shared file', () => {
+        const pairs: Array<[string, string]> = [
+          ...walk(join(SHARED, 'components')).map((f): [string, string] => [f, join(dir, 'components', 'shared', relative(join(SHARED, 'components'), f))]),
+          ...walk(join(SHARED, 'pages')).map((f): [string, string] => [f, join(dir, 'pages', relative(join(SHARED, 'pages'), f))]),
+          [join(SHARED, 'public', 'forms.js'), join(dir, 'public', slug, `${slug}.js`)],
+        ];
+        for (const [from, to] of pairs) {
+          expect(existsSync(to), `${relative(freeThemes, to)} missing`).toBe(true);
+          expect(readFileSync(to, 'utf8'), `${relative(freeThemes, to)} differs from _shared`).toBe(readFileSync(from, 'utf8'));
+        }
+        // No leftover private copy of a shared component next to the kit.
+        for (const f of readdirSync(join(SHARED, 'components'))) expect(existsSync(join(dir, 'components', f)), `components/${f}`).toBe(false);
+      });
 
       it('has a valid manifest, README and MIT licence', () => {
         const raw = JSON.parse(readFileSync(join(dir, 'theme.json'), 'utf8')) as Record<string, unknown>;
