@@ -17,6 +17,7 @@ import {
   listJobs,
   processNextJob,
   registerJobHandler,
+  startJobWorker,
 } from '../../src/server/services/jobs/job-queue.js';
 import { startPostScheduler } from '../../src/server/services/content/scheduler.js';
 
@@ -262,5 +263,26 @@ describe('Feature 2: Background Job Infrastructure', () => {
     expect(byId.get(exhausted.id)?.attempts).toBe(3);
     expect(byId.get(exhausted.id)?.lastError).toMatch(/stopped/i);
     expect(byId.get(busy.id)?.status).toBe('running');
+  });
+  it('stopping the worker waits for the running job and claims no further jobs', async () => {
+    const { db } = getDatabase(dbPath);
+    let finished = false;
+    registerJobHandler('test:slow', async () => {
+      await new Promise((r) => setTimeout(r, 700));
+      finished = true;
+    });
+    const first = await enqueueJob(db, { type: 'test:slow' });
+    const second = await enqueueJob(db, { type: 'test:slow' });
+    const stop = startJobWorker(20);
+    for (let i = 0; i < 100; i++) {
+      const j = (await listJobs(db, { type: 'test:slow' })).find((x) => x.id === first.id);
+      if (j?.status === 'running') break;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    await stop(5_000);
+    expect(finished).toBe(true);
+    const byId = new Map((await listJobs(db, { type: 'test:slow' })).map((j) => [j.id, j]));
+    expect(byId.get(first.id)?.status).toBe('completed');
+    expect(byId.get(second.id)?.status).toBe('pending');
   });
 });

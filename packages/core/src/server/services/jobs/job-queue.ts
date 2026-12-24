@@ -245,9 +245,13 @@ export async function processNextJob(
   return toJobDTO(finalRow);
 }
 
+/** Set while the worker is stopping: the running job finishes, no new job is claimed. */
+let workerStopping = false;
+
 export async function drainJobQueue(db: MayoDB, maxJobs: number = 20): Promise<number> {
   let processed = 0;
   for (let i = 0; i < maxJobs; i++) {
+    if (workerStopping) break;
     const job = await processNextJob(db);
     if (!job) break;
     processed += 1;
@@ -280,8 +284,15 @@ export async function runWorkerCycle(db: MayoDB, prune: boolean): Promise<void> 
   await drainJobQueue(db);
 }
 
-export function startJobWorker(intervalMs: number = 5_000): () => void {
+/**
+ * Starts the polling worker. The returned stop function stops claiming new jobs
+ * and resolves once the cycle in flight has finished (or after `graceMs`), so the
+ * caller can close the database without cutting a running job off.
+ */
+export function startJobWorker(intervalMs: number = 5_000): (graceMs?: number) => Promise<void> {
+  workerStopping = false;
   let active = false;
+  let current: Promise<void> | null = null;
   let lastPruneAt = 0;
   const timer = setInterval(() => {
     if (active) return;
@@ -293,7 +304,7 @@ export function startJobWorker(intervalMs: number = 5_000): () => void {
       active = true;
       const prune = Date.now() - lastPruneAt >= PRUNE_EVERY_MS;
       if (prune) lastPruneAt = Date.now();
-      void runWorkerCycle(db, prune)
+      current = runWorkerCycle(db, prune)
         .catch((err: unknown) => {
           jobLogger.error({ err }, 'Background job worker cycle failed');
         })
@@ -306,5 +317,15 @@ export function startJobWorker(intervalMs: number = 5_000): () => void {
   }, intervalMs);
 
   timer.unref();
-  return () => clearInterval(timer);
+  return async (graceMs: number = 8_000) => {
+    clearInterval(timer);
+    workerStopping = true;
+    if (!current || !active) return;
+    let grace: NodeJS.Timeout | undefined;
+    await Promise.race([
+      current,
+      new Promise<void>((done) => { grace = setTimeout(done, graceMs); }),
+    ]);
+    clearTimeout(grace);
+  };
 }
