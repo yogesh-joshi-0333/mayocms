@@ -18,6 +18,7 @@ import { enrolHref, isCourse, lessonCount, parseCoursePrice, parseFact, toCourse
 import { parseShotFact, photoCount, photosOf, toShot, withoutShotParts } from '../../../../free-themes/loupe/components/shot.js';
 import { firstButton as firstTicketButton, parseEventFact, parseSession, parseTicketPrice, sessionCount, ticketHref, toEventFacts, toSchedule, toSpeakers, toSponsors, toTickets, withoutEventFacts } from '../../../../free-themes/podium/components/event.js';
 import { parseEventFact as parseWeddingFact, parseSession as parseMoment, sessionCount as momentCount, toEventFacts as toWeddingFacts, toParty, toSchedule as toTheDay, withoutEventFacts as withoutWeddingFacts } from '../../../../free-themes/garland/components/wedding.js';
+import { audioOf, listenLinksOf, parseFact as parseEpisodeFact, toAudio, toFacts, withoutEpisodeParts } from '../../../../free-themes/cadence/components/episode.js';
 import { contactLinksOf, isPeriod, splitTitle, toContactLink, toEntries, toSkillGroups } from '../../../../free-themes/vita/components/resume.js';
 
 // The free MIT theme collection in free-themes/: every theme must install from a source ZIP and build
@@ -27,7 +28,7 @@ import { contactLinksOf, isPeriod, splitTitle, toContactLink, toEntries, toSkill
 // clean security scan.
 const freeThemes = resolve(import.meta.dirname, '../../../../free-themes');
 // Themes written for the collection (MAC is an older port with its own licence file and a Tailwind build).
-const COLLECTION = ['margin', 'press', 'folio', 'signal', 'ember', 'keystone', 'quire', 'beacon', 'counter', 'syllabus', 'commons', 'kindred', 'hearth', 'loupe', 'podium', 'garland', 'vita'];
+const COLLECTION = ['margin', 'press', 'folio', 'signal', 'ember', 'keystone', 'quire', 'beacon', 'counter', 'syllabus', 'commons', 'kindred', 'hearth', 'loupe', 'podium', 'garland', 'vita', 'cadence'];
 // Files every collection theme shares: edited once in free-themes/_shared and copied into each theme by
 // scripts/free-themes-sync.mjs (an uploaded theme must stay self-contained, so the copies are committed).
 const SHARED = join(freeThemes, '_shared');
@@ -1320,6 +1321,66 @@ describe('free themes collection', () => {
       const css = read('public', 'vita', 'vita.css');
       expect(css).toMatch(/@media print \{[\s\S]*\.site-header[\s\S]*display: none/);
       expect(css).toContain('attr(data-print-href)');
+    });
+  });
+  describe('cadence (podcast)', () => {
+    const dir = join(freeThemes, 'cadence');
+    const read = (...p: string[]) => readFileSync(join(dir, ...p), 'utf8');
+    const t = (text: string, marks?: unknown[]) => ({ type: 'text', text, ...(marks ? { marks } : {}) });
+    const p = (...content: unknown[]) => ({ type: 'paragraph', content: content.map((c) => (typeof c === 'string' ? t(c) : c)) });
+    const link = (text: string, href: string) => t(text, [{ type: 'link', attrs: { href } }]);
+
+    it('plays only audio files of this site\'s own uploads', () => {
+      expect(toAudio('/uploads/2026/12/ab12cd.mp3')).toEqual({ src: '/uploads/2026/12/ab12cd.mp3', type: 'audio/mpeg' });
+      expect(toAudio('/uploads/x.M4A?v=2')).toEqual({ src: '/uploads/x.M4A', type: 'audio/mp4' });
+      expect(toAudio('/uploads/x.mp4')?.type).toBe('audio/mp4');
+      for (const bad of ['https://evil.example/uploads/x.mp3', '//evil.example/uploads/x.mp3', '/uploads/../etc/x.mp3', '/uploads//x.mp3', '/uploads/x.html', '/uploads/x.mp3.html', '/media/x.mp3', 'javascript:alert(1)', 'data:audio/mpeg;base64,AAAA', '', null, 5]) {
+        expect(toAudio(bad), String(bad)).toBeNull();
+      }
+    });
+
+    it('finds the first audio link or button, and lets the audio field win', () => {
+      const blocks = [p('Intro'), p(link('Other', 'https://example.com/a')), p(link('Listen', '/uploads/a.mp3')), { type: 'button', attrs: { url: '/uploads/b.m4a', label: 'B' } }];
+      expect(audioOf(blocks)?.src).toBe('/uploads/a.mp3');
+      expect(audioOf([{ type: 'button', attrs: { url: '/uploads/b.m4a', label: 'B' } }])?.src).toBe('/uploads/b.m4a');
+      expect(audioOf(blocks, '/uploads/field.mp3')?.src).toBe('/uploads/field.mp3');
+      expect(audioOf(blocks, 'https://evil.example/x.mp3')?.src).toBe('/uploads/a.mp3');
+      expect(audioOf([p(link('x', 'https://evil.example/x.mp3'))])).toBeNull();
+      expect(audioOf('junk')).toBeNull();
+    });
+
+    it('reads Episode, Season and Duration lines and leaves them and the audio line out of the text', () => {
+      expect(parseEpisodeFact('Episode: 12')).toEqual(['episode', '12']);
+      expect(parseEpisodeFact('No: 3')).toEqual(['episode', '3']);
+      expect(parseEpisodeFact('Runtime: 42 min')).toEqual(['duration', '42 min']);
+      expect(parseEpisodeFact('Season: 2')).toEqual(['season', '2']);
+      for (const bad of ['Episode', 'Episodes: many', 'Duration: ' + 'x'.repeat(50), 'The episode: is great']) expect(parseEpisodeFact(bad), bad).toBeNull();
+      const blocks = [p('Episode: 12'), p('Season: 2'), p('Duration: 42 min'), p(link('Listen', '/uploads/a.mp3')), p('Show notes.'), p('Episode: 13'), p('Hear it ', link('here', '/uploads/b.mp3'), ' today')];
+      expect(toFacts(blocks)).toEqual({ episode: '12', season: '2', duration: '42 min' });
+      const kept = withoutEpisodeParts(blocks) as Array<{ content: Array<{ text: string }> }>;
+      expect(kept.map((b) => b.content.map((c) => c.text).join(''))).toEqual(['Show notes.', 'Episode: 13', 'Hear it here today']);
+      expect(toFacts(null)).toEqual({ episode: null, season: null, duration: null });
+    });
+
+    it('turns the subscribe page into listen links: https only, no repeats', () => {
+      expect(listenLinksOf([p(link('Apple Podcasts', 'https://podcasts.apple.com/x'), link('Spotify', 'http://open.spotify.com/y'), link('Apple again', 'https://podcasts.apple.com/x'), link('Bad', 'javascript:alert(1)'), link('Mail', 'mailto:a@b.co'), link('Relative', '/feed'))])).toEqual([
+        { label: 'Apple Podcasts', href: 'https://podcasts.apple.com/x' },
+        { label: 'Spotify', href: 'http://open.spotify.com/y' },
+      ]);
+      expect(listenLinksOf([p(link('a', 'https://a.dev'), link('b', 'https://b.dev'))], 1)).toHaveLength(1);
+      expect(listenLinksOf(undefined)).toEqual([]);
+    });
+
+    it('wires the podcast parts: player, subscribe page, own-site audio only, nothing inline', () => {
+      expect(read('components', 'lib.ts')).toContain("getPost('page', 'subscribe'");
+      const player = read('components', 'Player.astro');
+      expect(player).toContain('<audio controls preload="none"');
+      expect(player).not.toMatch(/autoplay/);
+      const index = read('templates', 'index.astro');
+      for (const part of ['getListenLinks(viewer)', 'sanitizeHref(rawCover)', '<Player', '<EpisodeCard', 'class="listen"']) expect(index).toContain(part);
+      expect(read('components', 'Article.astro')).toContain('<Player audio={audio}');
+      expect(read('layouts', 'Base.astro')).not.toContain('print.js');
+      expect(read('public', 'cadence', 'cadence.css')).toContain('.player audio');
     });
   });
 });
