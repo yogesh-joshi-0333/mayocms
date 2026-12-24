@@ -1,0 +1,41 @@
+{
+  "slug": "mayo-newsletter",
+  "name": "Newsletter",
+  "version": "1.0.0",
+  "description": "A newsletter sign-up page with double opt-in (confirm by email), one-click unsubscribe pages and a subscriber list in the admin. No scripts, no third-party service.",
+  "author": "Mayo",
+  "entry": "index.cjs",
+  "permissions": ["rest:register", "models:own", "site:pages", "site:render", "mail:send", "options:own"],
+  "settings": [
+    { "key": "site_address", "label": "Site address used in the emails (e.g. https://example.com). Sign-up stays closed until it is set.", "type": "text" },
+    { "key": "title", "label": "Page title", "type": "text", "default": "Newsletter" },
+    { "key": "intro", "label": "Text above the sign-up form", "type": "text", "default": "Get new posts by email. You can unsubscribe at any time." },
+    { "key": "show_after_posts", "label": "Show a sign-up link under every post", "type": "boolean", "default": true }
+  ],
+  "models": [
+    {
+      "slug": "signup",
+      "label": "Newsletter subscribers",
+      "fields": [
+        { "name": "email", "label": "Email", "type": "email", "required": true, "unique": true },
+        { "name": "status", "label": "Status", "type": "select", "options": ["pending", "confirmed", "unsubscribed"], "required": true },
+        { "name": "token_hash", "label": "Link key (hashed)", "type": "text" },
+        { "name": "confirmed_at", "label": "Confirmed at", "type": "datetime" }
+      ]
+    }
+  ],
+  "admin": {
+    "menu": [{ "id": "newsletter", "label": "Newsletter", "icon": "users", "position": 40, "page": "subscribers" }],
+    "pages": {
+      "subscribers": {
+        "title": "Newsletter subscribers",
+        "components": [
+          { "type": "markdown", "text": "People sign up at **/newsletter** and are added once they confirm by email. Set the **Site address** in Plugins → Newsletter → Settings first. Sending a newsletter is not part of this plugin: export the confirmed list from `/api/v1/mayo-newsletter/subscribers?status=confirmed`." },
+          { "type": "stats", "source": "rest:/stats" },
+          { "type": "table", "source": "rest:/subscribers", "search": true, "pageSize": 50, "columns": ["email", "status", { "key": "created_at", "label": "Signed up" }, { "key": "confirmed_at", "label": "Confirmed" }],
+            "rowActions": [{ "label": "Delete", "method": "delete", "path": "rest:/subscribers/:id", "confirm": "Delete this subscriber?", "tone": "danger" }] }
+        ]
+      }
+    }
+  }
+}
