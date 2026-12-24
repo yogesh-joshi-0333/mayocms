@@ -24,7 +24,7 @@ import { inTransaction, sqlFor, type Sql } from '../schema/model-service.js';
 import { pluginEngine } from '../plugins/plugin-engine.js';
 import { ensurePaymentTables } from './tables.js';
 import { keyMode, StripeClient, StripeError, type StripeCheckoutSession } from './stripe.js';
-import { getPaymentGateway, runPaymentGateway } from './gateway-registry.js';
+import { getPaymentGateway, listPaymentGateways, runPaymentGateway } from './gateway-registry.js';
 import { isRazorpayCheckoutHost, RazorpayClient, RazorpayError, razorpayKeyMode } from './razorpay.js';
 
 // ---------------------------------------------------------------------------------------------
@@ -448,15 +448,24 @@ export async function retryPaymentHooksFor(conn: DatabaseConnection, plugin: str
   await deliverPaymentHooks(conn);
 }
 
+/**
+ * One round of the retry timer. Runs when the site's own keys are set **or** a plugin gateway is
+ * active (scan C6: a site that only takes payments through a plugin gateway still needs its failed
+ * payment hooks retried, or a paid order is never delivered). Returns false when there was nothing
+ * to do.
+ */
+export async function paymentDeliveryTick(conn: DatabaseConnection, at: number = Date.now()): Promise<boolean> {
+  if (!paymentsStatus().configured && listPaymentGateways().length === 0) return false;
+  await applyUnmatchedRefunds(conn);
+  await deliverPaymentHooks(conn, at);
+  return true;
+}
+
 /** Retries undelivered payment hooks every 30 s. Returns a stop function. */
 export function startPaymentDelivery(getConn: () => DatabaseConnection): () => void {
   const timer = setInterval(() => {
-    if (!paymentsStatus().configured) return;
     void Promise.resolve()
-      .then(async () => {
-        await applyUnmatchedRefunds(getConn());
-        await deliverPaymentHooks(getConn());
-      })
+      .then(() => paymentDeliveryTick(getConn()))
       .catch(() => undefined);
   }, 30_000);
   timer.unref();
