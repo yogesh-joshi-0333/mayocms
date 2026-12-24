@@ -53,7 +53,9 @@ Which WordPress hooks Mayo has, under which name, and what is planned. Mayo keep
 | `comment_post` / `wp_insert_comment` | `comment_post` | ✅ |
 | `transition_comment_status` | `transition_comment_status` | ✅ |
 | `delete_comment` | `delete_comment` | ✅ |
-| `pre_comment_approved`, `comment_text`, `preprocess_comment` (filters) | — | 🔜 |
+| `pre_comment_approved` (filter) | `pre_comment_approved` (status only: `pending` / `approved` / `spam`; no email or IP in the context) | ✅ |
+| `comment_text` (filter) | `comment_text` | ✅ |
+| `preprocess_comment` (filter) | — | 🔜 |
 
 ## Users and sign-in
 

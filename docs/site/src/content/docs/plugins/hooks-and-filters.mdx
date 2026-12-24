@@ -93,6 +93,7 @@ Only the plugin that created the order receives these (see [Payments](/docs/guid
 | `wp_footer` | HTML | Sanitised. Default theme, and Astro themes that use `<MayoFooter />` |
 | `wp_nav_menu_items` | `[{ label, href, children? }]` | Context `{ location }`. One submenu level, at most 50 links |
 | `comment_text` | Text of an approved comment | Context `{ commentId, postId }`. HTML tags are removed |
+| `pre_comment_approved` | Status of a new comment: `pending`, `approved` or `spam` | Runs before the comment is saved. Context `{ postId, authorName, content, parentId, userId }` (no email or IP). Any other value keeps Mayo's choice. A spam comment sends no mail and the sender sees "awaiting moderation" |
 
 To add something to the page head or footer, prefer [page slots](/docs/plugins/pages-and-shortcodes/#page-slots): they also work in HTML template themes.
 
