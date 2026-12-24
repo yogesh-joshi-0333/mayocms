@@ -2862,3 +2862,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-24 — security bucket: R-08 (partial, no CLA)
 - Added `CODE_OF_CONDUCT.md` (linked from CONTRIBUTING), a Supported Versions table in `SECURITY.md`, and a note that the login lockout is temporary (15 minutes) and also hits the real owner (U-05).
 - Checked: `tests/unit/repo-hygiene.test.ts` 3/3 (new case fails without the files), eslint. Open: MAYO-01, 03/07/08, 05, R-03, 11, R5 axe scan.
+## 2026-12-24 — security bucket: MAYO-05 (Astro themes are super-admin only)
+- Uploading, activating, rebuilding and duplicating an `astro`/`astro-ssr` theme (and uploading a theme with script files) now needs the `super-admin` role; `plugins:manage` alone is no longer enough, because these run code in the main process without the sandbox. Docs in `docs/extension-api.md` updated.
+- Test: a user with `settings:manage` + `plugins:manage` gets 403 on upload in `astro-theme-activation.test.ts` (201 before). Locally the later home-page assertion of that file returns 500 on main too (stale dist), so CI is the judge. eslint clean.
+- Open: R-04 (Admin → Roles warning for `plugins:manage`, marketplace theme rules doc), R-03, MAYO-01, MAYO-11, axe scan, W13, Podcast theme.

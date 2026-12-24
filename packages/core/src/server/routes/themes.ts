@@ -107,8 +107,8 @@ export function themesRouter(): Router {
       try {
         const { db } = getDatabase(getDbPath());
         const user = req.userSession!.user;
-        // Astro themes run server code: refused before extraction for users without plugins:manage.
-        const allowServerCode = user.roleId === 'super-admin' || user.permissions.includes('plugins:manage');
+        // Astro themes run server code: refused before extraction for everyone but a super-admin.
+        const allowServerCode = user.roleId === 'super-admin';
         const theme = await installThemeFromZip(db, req.file.buffer, getBaseDir(), { allowServerCode });
         res.status(201).json({
           success: true,
@@ -135,14 +135,13 @@ export function themesRouter(): Router {
         const user = req.userSession!.user;
         if (
           (existing?.type === 'astro-ssr' || existing?.type === 'astro') &&
-          user.roleId !== 'super-admin' &&
-          !user.permissions.includes('plugins:manage')
+          user.roleId !== 'super-admin'
         ) {
           res.status(403).json({
             success: false,
             error: {
               code: 'AUTH_FORBIDDEN',
-              message: `Activating server-executable (${existing.type}) themes requires plugins:manage permission.`,
+              message: `Activating server-executable (${existing.type}) themes requires the super-admin role.`,
               httpStatus: 403,
             },
             meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
@@ -196,12 +195,12 @@ export function themesRouter(): Router {
     async (req: Request, res: Response, next: NextFunction) => {
       try {
         const user = req.userSession!.user;
-        if (user.roleId !== 'super-admin' && !user.permissions.includes('plugins:manage')) {
+        if (user.roleId !== 'super-admin') {
           res.status(403).json({
             success: false,
             error: {
               code: 'AUTH_FORBIDDEN',
-              message: 'Rebuilding Astro themes requires plugins:manage permission.',
+              message: 'Rebuilding Astro themes requires the super-admin role.',
               httpStatus: 403,
             },
             meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
@@ -311,7 +310,7 @@ export function themesRouter(): Router {
 
   /**
    * POST /api/v1/themes/:slug/duplicate  { slug, name } copies an uploaded theme's source into a new theme.
-   * Copying an Astro theme creates server code, so it needs the same right as uploading one (plugins:manage).
+   * Copying an Astro theme creates server code, so it needs the same right as uploading one (super-admin only).
    */
   router.post('/:slug/duplicate', requirePermission('settings:manage'), async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -328,10 +327,10 @@ export function themesRouter(): Router {
       const { db } = getDatabase(getDbPath());
       const sourceList = await listInstalledThemes(db, getBaseDir());
       const source = sourceList.find((t) => t.slug === String(req.params.slug));
-      if ((source?.type === 'astro' || source?.slug === 'default') && user.roleId !== 'super-admin' && !user.permissions.includes('plugins:manage')) {
+      if ((source?.type === 'astro' || source?.slug === 'default') && user.roleId !== 'super-admin') {
         res.status(403).json({
           success: false,
-          error: { code: 'AUTH_FORBIDDEN', message: 'Duplicating an Astro theme requires plugins:manage permission.', httpStatus: 403 },
+          error: { code: 'AUTH_FORBIDDEN', message: 'Duplicating an Astro theme requires the super-admin role.', httpStatus: 403 },
           meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
         });
         return;
