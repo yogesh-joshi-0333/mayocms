@@ -172,19 +172,46 @@ describe('F12 model DDL', () => {
       'ALTER TABLE `m_item` DROP FOREIGN KEY `m_item_ibfk_608cdb524384`, DROP COLUMN `category`',
       'DROP TABLE `m_product__tags`',
       'ALTER TABLE `m_item` RENAME COLUMN `name` TO `title`',
-      'ALTER TABLE `m_item` ADD COLUMN `sku` TEXT',
+      'ALTER TABLE `m_item` ADD COLUMN `sku` LONGTEXT',
       'ALTER TABLE `m_item` ADD COLUMN `brand` VARCHAR(255), ADD CONSTRAINT `m_item_ibfk_9327ca99aaea` FOREIGN KEY (`brand`) REFERENCES `m_brand`(`id`) ON DELETE SET NULL',
       'CREATE UNIQUE INDEX `ux_m_item_title` ON `m_item` (`title`)',
       'CREATE UNIQUE INDEX `ux_m_item_price` ON `m_item` (`price`)',
     ]);
 
-    // A TEXT column that becomes unique is turned into VARCHAR first.
+    // A LONGTEXT column that becomes unique is turned into VARCHAR first.
     const unique = planModelChange(next, { ...next, fields: next.fields.map((f) => (f.name === 'sku' ? { ...f, unique: true } : f)) }, 'mysql');
     expect(unique.statements).toEqual([
       'ALTER TABLE `m_item` MODIFY COLUMN `sku` VARCHAR(255)',
       'CREATE UNIQUE INDEX `ux_m_item_sku` ON `m_item` (`sku`)',
     ]);
     expect(dialectDdl('mysql').quote('m_item')).toBe('`m_item`');
+  });
+
+  it('stores MySQL long text in LONGTEXT and caps unique MySQL text at the key length (scan B23)', () => {
+    // TEXT holds 65,535 bytes on MySQL; a rich-text field allows 200,000 characters.
+    const article: ModelDefinition = {
+      slug: 'article',
+      label: 'Article',
+      publicRead: false,
+      fields: [
+        { id: 'a1', name: 'body', label: 'Body', type: 'richtext' },
+        { id: 'a2', name: 'data', label: 'Data', type: 'json' },
+        { id: 'a3', name: 'code', label: 'Code', type: 'url', unique: true },
+      ],
+    };
+    const [create] = planModelChange(null, article, 'mysql').statements;
+    expect(create).toContain('`body` LONGTEXT');
+    expect(create).toContain('`data` LONGTEXT');
+    expect(create).toContain('`code` VARCHAR(255)');
+    expect(planModelChange(null, article, 'sqlite').statements[0]).toContain('"body" TEXT');
+
+    const long = 'é'.repeat(40_000); // 80,000 bytes in utf8mb4
+    expect(recordSchema(article, false, 'mysql').safeParse({ body: long }).success).toBe(true);
+    // A unique column is VARCHAR(255) on MySQL: refuse a longer value with a field error, not a database error.
+    const url = `https://example.com/${'a'.repeat(300)}`;
+    expect(recordSchema(article, false, 'mysql').safeParse({ code: url }).success).toBe(false);
+    expect(recordSchema(article, false, 'sqlite').safeParse({ code: url }).success).toBe(true);
+    expect(recordSchema(article).safeParse({ code: url }).success).toBe(true);
   });
 
   it('builds record validation and TypeScript types from the fields', () => {
