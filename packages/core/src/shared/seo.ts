@@ -1,6 +1,7 @@
 /**
  * @module shared/seo.ts
- * @description Search-engine helpers shared by the server and the themes: structured data (JSON-LD) and robots.txt.
+ * @description Search-engine helpers shared by the server and the themes: structured data (JSON-LD), robots.txt,
+ * breadcrumbs, previous / next page links and hreflang alternates.
  */
 
 export interface PageSeo {
@@ -94,6 +95,7 @@ export function ogLocales(lang: string | null | undefined, alternates: Array<{ l
   const seen = new Set(locale ? [locale] : []);
   const others: string[] = [];
   for (const a of alternates) {
+    if (a.locale === 'x-default') continue;
     const og = toOgLocale(a.locale);
     if (og && !seen.has(og)) {
       seen.add(og);
@@ -101,4 +103,64 @@ export function ogLocales(lang: string | null | undefined, alternates: Array<{ l
     }
   }
   return { locale, alternates: others };
+}
+
+export interface Crumb {
+  name: string;
+  /** Absolute address. */
+  url: string;
+}
+
+/**
+ * schema.org `BreadcrumbList` for a trail such as Home › Category › Post (first item first).
+ * Items without a name or an http(s) address are dropped; null when fewer than two items are left.
+ */
+export function buildBreadcrumbJsonLd(items: Crumb[]): Record<string, unknown> | null {
+  const valid = items.filter((c) => {
+    if (!c || !c.name || !c.name.trim()) return false;
+    try {
+      const u = new URL(c.url);
+      return u.protocol === 'http:' || u.protocol === 'https:';
+    } catch {
+      return false;
+    }
+  });
+  if (valid.length < 2) return null;
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: valid.map((c, i) => ({ '@type': 'ListItem', position: i + 1, name: c.name.trim(), item: c.url })),
+  };
+}
+
+/**
+ * `rel="prev"` / `rel="next"` addresses for a paged list (`?page=N`, page 1 without the parameter).
+ * Other query parameters are kept; the hash is dropped. `page` below 1 counts as 1.
+ */
+export function pagedLinks(url: string | URL, page: number | null | undefined, hasNextPage: boolean | null | undefined): { prev: string | null; next: string | null } {
+  let base: URL;
+  try {
+    base = new URL(String(url));
+  } catch {
+    return { prev: null, next: null };
+  }
+  base.hash = '';
+  const current = Math.max(1, Math.floor(Number(page) || 1));
+  const at = (n: number): string => {
+    const u = new URL(base.href);
+    if (n <= 1) u.searchParams.delete('page');
+    else u.searchParams.set('page', String(n));
+    return u.href;
+  };
+  return { prev: current > 1 ? at(current - 1) : null, next: hasNextPage ? at(current + 1) : null };
+}
+
+/**
+ * hreflang alternates plus an `x-default` entry that points to the translation in the site's default language.
+ * Unchanged when there is no default-language translation, fewer than two alternates, or an `x-default` already.
+ */
+export function withXDefault<T extends { locale: string; href: string }>(alternates: T[], defaultLocale: string): Array<T | { locale: string; href: string }> {
+  if (alternates.length < 2 || alternates.some((a) => a.locale === 'x-default')) return alternates;
+  const main = alternates.find((a) => a.locale === defaultLocale);
+  return main ? [...alternates, { locale: 'x-default', href: main.href }] : alternates;
 }

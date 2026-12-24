@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildJsonLd, jsonLdScript, ogLocales, robotsTxt, toOgLocale } from '../../src/shared/seo.js';
+import { buildBreadcrumbJsonLd, buildJsonLd, jsonLdScript, ogLocales, pagedLinks, robotsTxt, toOgLocale, withXDefault } from '../../src/shared/seo.js';
 
 describe('robots.txt', () => {
   it('keeps crawlers out of the admin, the API and setup, and names the sitemap', () => {
@@ -61,5 +61,75 @@ describe('og:locale', () => {
   it('lists the other translations once each, without the current one', () => {
     const result = ogLocales('en', [{ locale: 'en' }, { locale: 'fr-FR' }, { locale: 'fr_FR' }, { locale: 'x y' }, { locale: 'de' }]);
     expect(result).toEqual({ locale: 'en', alternates: ['fr_FR', 'de'] });
+  });
+});
+
+describe('breadcrumbs', () => {
+  it('lists the trail as a BreadcrumbList with positions', () => {
+    const ld = buildBreadcrumbJsonLd([
+      { name: 'Home', url: 'https://example.com/' },
+      { name: 'News', url: 'https://example.com/category/news' },
+      { name: 'Hello', url: 'https://example.com/hello' },
+    ]);
+    expect(ld).toEqual({
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://example.com/' },
+        { '@type': 'ListItem', position: 2, name: 'News', item: 'https://example.com/category/news' },
+        { '@type': 'ListItem', position: 3, name: 'Hello', item: 'https://example.com/hello' },
+      ],
+    });
+  });
+
+  it('drops items without a name or a web address, and needs two items', () => {
+    const ld = buildBreadcrumbJsonLd([
+      { name: 'Home', url: 'https://example.com/' },
+      { name: ' ', url: 'https://example.com/x' },
+      { name: 'Bad', url: 'javascript:alert(1)' },
+      { name: 'Post', url: 'https://example.com/post' },
+    ]);
+    expect((ld?.itemListElement as unknown[]).length).toBe(2);
+    expect(buildBreadcrumbJsonLd([{ name: 'Home', url: 'https://example.com/' }])).toBeNull();
+    expect(buildBreadcrumbJsonLd([])).toBeNull();
+  });
+});
+
+describe('previous and next page links', () => {
+  it('has only next on page 1 and only prev on the last page', () => {
+    expect(pagedLinks('https://example.com/category/news', 1, true)).toEqual({ prev: null, next: 'https://example.com/category/news?page=2' });
+    expect(pagedLinks('https://example.com/category/news?page=3', 3, false)).toEqual({ prev: 'https://example.com/category/news?page=2', next: null });
+  });
+
+  it('points page 2 back to the address without ?page and keeps other parameters', () => {
+    expect(pagedLinks('https://example.com/?page=2&lang=x#top', 2, true)).toEqual({ prev: 'https://example.com/?lang=x', next: 'https://example.com/?page=3&lang=x' });
+  });
+
+  it('gives nothing for a single page or a bad address', () => {
+    expect(pagedLinks('https://example.com/', 1, false)).toEqual({ prev: null, next: null });
+    expect(pagedLinks('not a url', 2, true)).toEqual({ prev: null, next: null });
+    expect(pagedLinks('https://example.com/', undefined, undefined)).toEqual({ prev: null, next: null });
+  });
+});
+
+describe('x-default hreflang', () => {
+  const alts = [
+    { locale: 'en', href: 'https://example.com/hello' },
+    { locale: 'fr', href: 'https://example.com/fr/bonjour' },
+  ];
+
+  it('adds x-default for the default-language translation', () => {
+    expect(withXDefault(alts, 'en')).toEqual([...alts, { locale: 'x-default', href: 'https://example.com/hello' }]);
+  });
+
+  it('adds nothing without a default-language translation, for one page, or twice', () => {
+    expect(withXDefault(alts, 'de')).toEqual(alts);
+    expect(withXDefault(alts.slice(0, 1), 'en')).toEqual(alts.slice(0, 1));
+    const once = withXDefault(alts, 'en');
+    expect(withXDefault(once, 'en')).toEqual(once);
+  });
+
+  it('is not an og:locale alternate', () => {
+    expect(ogLocales('en', withXDefault(alts, 'en'))).toEqual({ locale: 'en', alternates: ['fr'] });
   });
 });
