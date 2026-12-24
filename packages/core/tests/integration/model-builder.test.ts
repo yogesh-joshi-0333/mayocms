@@ -449,7 +449,7 @@ describe(`F12 Model Builder (${onPostgres ? 'PostgreSQL' : onMysql ? 'MySQL' : '
     expect(res.status).toBe(409);
     expect(res.json.error!.code).toBe('SCHEMA_CHANGE_FAILED');
     expect(res.json.error!.message).toMatch(/already applied 1 of 3 statements.*definition was not changed/);
-    expect(res.json.error!.details.appliedStatements).toEqual(['ALTER TABLE `m_note` ADD COLUMN `extra` TEXT']);
+    expect(res.json.error!.details.appliedStatements).toEqual(['ALTER TABLE `m_note` ADD COLUMN `extra` LONGTEXT']);
     const after = (await send('GET', '/api/v1/schema/models/note')).json.data;
     expect(after.fields.map((f: { name: string }) => f.name)).toEqual(['body']);
     expect((await send('GET', '/api/v1/models/note')).json.data.pagination.total).toBe(1);
