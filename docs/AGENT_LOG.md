@@ -2852,3 +2852,9 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Open: admin axe scan across every screen; security bucket items; W13; Podcast theme. Stacked on #256.
 ## 2026-12-24 — main CI fix: plugin-types test
 - `tests/integration/plugin-types.test.ts` failed on main (all DB suites and coverage): since `the_content` got its own overload, TypeScript reports the last overload and the message no longer contains "number". The test now asserts the error on the bad filter line (7). Not run locally (needs the built `mayocms/plugin` types); CI will show it.
+## 2026-12-24 — security bucket: MAYO-09, no ZIP tracked in git
+- `git rm mayocms.zip` (a stray build artefact) and `*.zip` added to `.gitignore`. New test `tests/unit/repo-hygiene.test.ts` fails when a `.zip` is tracked or the ignore line is missing.
+- Checked: that test 2/2, eslint on it. Open: the other bucket items (MAYO-01, 03/07/08, 05, 12, R-03, R-08, 11), R5 axe scan and empty states.
+## 2026-12-24 — security bucket: R-08 (partial, no CLA)
+- Added `CODE_OF_CONDUCT.md` (linked from CONTRIBUTING), a Supported Versions table in `SECURITY.md`, and a note that the login lockout is temporary (15 minutes) and also hits the real owner (U-05).
+- Checked: `tests/unit/repo-hygiene.test.ts` 3/3 (new case fails without the files), eslint. Open: MAYO-01, 03/07/08, 05, R-03, 11, R5 axe scan.
