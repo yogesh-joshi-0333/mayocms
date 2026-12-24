@@ -81,6 +81,7 @@ The cross-platform scan and the TODO / swallowed-error scan were clean (2026-12-
 - **Routes without tests:** list every route registered in `src/server/routes/*.ts`, find those no test calls, add tests for the ones that change data or check permissions.
 - **Docs vs code:** `docs/extension-api.md` and `docs/site/src/content/docs/` against the real routes, permissions, hooks and settings; fix the wrong ones.
 Write the findings into `docs/reviews/<date>-gap-review.md` (keep it short), fix the small ones in the same PR, and add a row to this file for each big one.
+**Status 2026-12-24:** "Routes without tests" is done (PR `fix/r5-untested-routes`, findings in [reviews/2026-12-24-gap-review.md](reviews/2026-12-24-gap-review.md)): only three `/api/v1` routes had no test; tests added, and `POST /webhooks/:id/test` now answers 404 for an unknown webhook (was 202 with nothing queued). Next: docs vs code, then empty/error states, then the admin axe scan.
 *Done when:* the review file exists, the findings are fixed or listed here, tests added.
 
 ### R6. Docker, and templates for Railway, Fly and DigitalOcean (master plan M5)
