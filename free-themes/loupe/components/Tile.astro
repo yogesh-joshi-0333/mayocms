@@ -1,0 +1,39 @@
+---
+// One photo (or photo story) on the wall: the picture uncropped at its own shape (featured image or
+// first image; a lettered panel when the post has none), the title (the link), the collection (first
+// category) and "12 photos" for a story. `size="row"` is a compact list row with the date, for search.
+import { getTerms, type ThemePost, type ThemeSite } from 'mayocms/theme';
+import { coverOf, initials, photoCount, photosOf, siteDate } from './lib';
+
+interface Props {
+  post: ThemePost;
+  site: ThemeSite;
+  level?: 2 | 3;
+  size?: 'tile' | 'row';
+  collection?: boolean;
+}
+const { post, site, level = 2, size = 'tile', collection = true } = Astro.props;
+const Heading = `h${level}`;
+const cover = size === 'row' || post.locked ? null : coverOf(post);
+const count = post.locked ? '' : photoCount(photosOf(post.featuredImageUrl, post.blocks));
+const category = collection ? (await getTerms('category', { postId: post.id }))[0] : undefined;
+const date = size === 'row' ? siteDate(post.publishedAt, site) : '';
+---
+
+<article class={`tile tile-${size}`}>
+  {size === 'tile' && (
+    <a class="tile-media" href={post.url} tabindex="-1" aria-hidden="true">
+      {cover ? <img src={cover.src} alt="" loading="lazy" decoding="async" /> : <span class="tile-mark">{initials(post.title)}</span>}
+    </a>
+  )}
+  <div class="tile-body">
+    <Heading class="tile-title"><a href={post.url}>{post.title}</a></Heading>
+    <p class="tile-meta">
+      {category && <span>{category.name}</span>}
+      {count && <span class="tile-count">{count}</span>}
+      {date && <time datetime={post.publishedAt ?? undefined}>{date}</time>}
+      {post.visibility === 'members' && <span class="badge">Members</span>}
+    </p>
+    {size === 'row' && post.excerpt && <p class="tile-excerpt">{post.excerpt}</p>}
+  </div>
+</article>

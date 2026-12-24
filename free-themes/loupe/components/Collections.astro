@@ -1,0 +1,24 @@
+---
+// Collections above the photo wall: "All" and the categories with the most posts, as plain links (each
+// opens that collection's archive), the current one marked with aria-current and always listed.
+import { getTerms } from 'mayocms/theme';
+import { topCollections } from './lib';
+
+interface Props {
+  current?: string;
+}
+const { current } = Astro.props;
+const all = await getTerms('category');
+const list = topCollections(all, 10);
+const here = current ? all.find((t) => t.slug === current) : undefined;
+if (here && !list.includes(here)) list.push(here);
+---
+
+{list.length > 0 && (
+  <nav class="collections" aria-label="Collections">
+    <ul role="list">
+      <li><a href="/" aria-current={current ? undefined : 'page'}>All</a></li>
+      {list.map((t) => <li><a href={`/category/${t.slug}`} aria-current={t.slug === current ? 'page' : undefined}>{t.name}</a></li>)}
+    </ul>
+  </nav>
+)}
