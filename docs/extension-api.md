@@ -55,10 +55,22 @@ my-plugin/
 | `http:fetch:<host>` | `ctx.http.fetch(url)` to exactly that host (HTTPS only; private/loopback IPs blocked; no cross-host redirects) |
 | `admin:page` | Add an admin page |
 | `site:render` | `ctx.site.render(slot, fn)`: add sanitised HTML to public pages (see 1.7) |
-| `site:data` | `ctx.site.data(name, fn)`, `ctx.site.part(name, fn)`: read-only data and sanitised HTML parts for themes (see 1.19) |
+| `site:data` | `ctx.site.data(name, fn)`, `ctx.site.part(name, fn)`: read-only data and sanitised HTML parts for themes (see 1.20) |
 | `routes:action` | `ctx.routes.action(name, fn)`: actions Admin → Routes can run (see 1.8) |
-| `members:read` | `ctx.members.has/list/restriction`: membership levels of a user, levels a post needs (§1.19) |
-| `members:grant` | `ctx.members.grant/revoke/restrict`: give levels, take back its own, restrict posts to levels (§1.19) |
+| `members:read` | `ctx.members.has/list/restriction`: membership levels of a user, levels a post needs (§1.21) |
+| `members:grant` | `ctx.members.grant/revoke/restrict`: give levels, take back its own, restrict posts to levels (§1.21) |
+| `shortcodes` | `ctx.shortcodes.add(name, fn)`: `[name]` shortcodes editors put in posts; output sanitised (§1.13) |
+| `site:pages` | `ctx.site.page(path, fn)`: its own public pages shown inside the theme; HTML sanitised (§1.14) |
+| `site:session` | a stable per-browser id (`visitor`) in page and route handlers, for carts and similar (§1.14) |
+| `schedules` | `ctx.schedules.every(name, every, fn)`: its own tasks, every 5 minutes or longer (§1.15) |
+| `mail:send` | `ctx.mail.send(...)`: plain-text or sanitised HTML email, max 50 per hour (§1.15) |
+| `admin:notices` | `ctx.admin.notice/clearNotice`: short text notices at the top of the admin (§1.15) |
+| `cli:commands` | `ctx.cli.command(name, fn)`: commands the owner runs with `mayo plugin:run` (§1.15) |
+| `payments:checkout` | `ctx.payments.checkout(...)` and reading its own orders (§1.18) |
+| `payments:refund` | refund its own orders and cancel its own subscriptions (§1.18) |
+| `payments:gateway` | `ctx.payments.gateway(info, handlers)`: be a gateway other plugins pay through (§1.18) |
+| `files:private` | `ctx.files.*`: private files and short-lived signed download links (§1.19) |
+| `content:types` | its own post types, custom fields and taxonomies from `plugin.json` `content` (§1.17) |
 
 **Approval screen (consent v2):** before activation the admin sees every requested permission in plain words **and** everything else the plugin declares: admin menus and who sees them, database tables and their fields, capabilities and which roles get them, user roles and their permissions, and hooks it provides. `GET /api/v1/plugins` returns these as `declarations`. Re-uploading a plugin always deactivates it, so a new version with new declarations needs a new approval.
 
@@ -373,7 +385,7 @@ ctx.shortcodes.add('pricing', ({ attrs, post }) => `<p>Plan ${attrs.plan}</p>`);
 
 - Editors write `[pricing plan="pro"]` **as its own paragraph** in a post or page, or add the **Shortcode** element in the visual editor and type it in its settings. Mayo replaces it with your HTML on the public site (every theme type), in the REST API (as a `rawHtml` block) and in the WordPress API.
 - Attributes: `a="1"`, `a='1'`, `a=1`, or bare `a` (= `"true"`); all values are strings (max 20 attributes, 500 characters each). The handler also gets basic fields of the post (`id, slug, title, type`), never its body, or `null`.
-- Output is **always sanitised** with the plugin allowlist (no scripts, styles, event handlers or `javascript:` URLs). **Images:** shortcodes, theme parts (§1.19) and public pages (§1.14) may also use `<figure class>`, `<figcaption>` and `<img>` whose `src` is one of the site's own uploads (`/uploads/…`; no other host, query or `..`). Only `src`, `alt`, `width` and `height` are kept, and Mayo adds `loading="lazy"`; an image from anywhere else is removed. At most 20 shortcodes per post; each call has the usual 1 s limit, and a failing plugin renders nothing.
+- Output is **always sanitised** with the plugin allowlist (no scripts, styles, event handlers or `javascript:` URLs). **Images:** shortcodes, theme parts (§1.20) and public pages (§1.14) may also use `<figure class>`, `<figcaption>` and `<img>` whose `src` is one of the site's own uploads (`/uploads/…`; no other host, query or `..`). Only `src`, `alt`, `width` and `height` are kept, and Mayo adds `loading="lazy"`; an image from anywhere else is removed. At most 20 shortcodes per post; each call has the usual 1 s limit, and a failing plugin renders nothing.
 - Names are `[a-z][a-z0-9_-]{0,31}` and unique across plugins: activating a second plugin with the same name fails. Unknown shortcodes and shortcodes inside other text stay as plain text.
 
 **Post editor blocks (`blocks` in `plugin.json`).** A block is a settings form for one of your shortcodes. Editors click **Plugin block** in the post editor, pick it, fill the form in Mayo's own dialog, and Mayo inserts the shortcode as its own paragraph; it renders exactly like the shortcode.
@@ -470,6 +482,17 @@ In the route, `res.redirect(url)` sends the visitor on: to a path of this site (
 ### 1.18 Payments
 
 `ctx.payments` starts Stripe Checkout, reads the plugin's own orders and refunds them (permissions `payments:checkout`, `payments:refund`), with payment hooks delivered only to the owning plugin. Full guide: [payments.md](payments.md).
+
+Payment hooks (`hooks:<name>`; only the plugin that created the order receives them, at least once, so make handlers safe to run twice):
+
+| Hook | Payload |
+|---|---|
+| `payment_succeeded` | `{ orderId, reference, kind, currency, amountTotal, userId, metadata }` |
+| `payment_failed` | `{ orderId, reference, reason, userId }` (`reason`: `failed` or `expired`) |
+| `payment_refunded` | `{ orderId, reference, refundedAmount, amountTotal, currency }` |
+| `subscription_renewed` | `{ orderId, reference, userId, amount, currency }` |
+| `subscription_updated`, `subscription_canceled` | `{ orderId, reference, userId, status, cancelAtPeriodEnd }` |
+| `subscription_payment_failed` | `{ orderId, reference, userId }` |
 
 **Payment gateway plugins** (permission `payments:gateway`, R2 step 1). A plugin can *be* a gateway that other plugins take payments through, addressed as `"<plugin-slug>/<id>"`:
 
@@ -614,8 +637,8 @@ All functions are read-only and return published content only (or a valid signed
 | `getComments` | `(postId: string) => Promise<ThemeComment[]>` | `const comments = await getComments(post.id);` |
 | `resolveRoute` | `(url: URL, viewer?: ThemeViewer) => Promise<ThemeRoute>` (locked posts come back with `contentBlocks: []`, `customFields: {}`, `locked: true`) | `const route = await resolveRoute(Astro.url);` |
 | `renderContent` | `(post: ThemePost) => string` (sanitised HTML + `the_content` filter) | `<div class="prose" set:html={renderContent(post)} />` |
-| `getPluginData` | `(plugin: string, name: string, query?: object) => Promise<unknown>` (plain JSON copy of a plugin's read-only data, see 1.19; `null` when not available) | `const shop = await getPluginData('shop', 'products', { limit: 6 });` |
-| `getPluginPart` | `(plugin: string, name: string, args?: object) => Promise<string>` (sanitised HTML part, see 1.19; `''` when not available) | `<Fragment set:html={await getPluginPart('shop', 'product-grid')} />` |
+| `getPluginData` | `(plugin: string, name: string, query?: object) => Promise<unknown>` (plain JSON copy of a plugin's read-only data, see §1.20; `null` when not available) | `const shop = await getPluginData('shop', 'products', { limit: 6 });` |
+| `getPluginPart` | `(plugin: string, name: string, args?: object) => Promise<string>` (sanitised HTML part, see §1.20; `''` when not available) | `<Fragment set:html={await getPluginPart('shop', 'product-grid')} />` |
 | `getSlot` | `(name: 'head' \| 'body:start' \| 'body:end' \| 'post:after-content', context?: { path?: string; post?: ThemePost }) => Promise<string>` (sanitised plugin output, see 1.7; `''` for a locked post's `post:after-content`) | `<Fragment set:html={await getSlot('post:after-content', { path: Astro.url.pathname, post })} />` |
 | `getTerms` | `(taxonomy: 'category' \| 'post_tag', opts?: { postId? }) => Promise<ThemeTerm[]>` (`id`, `name`, `slug`, `description`, `count`: terms with published posts, by name; with `postId` only that post's terms) | `const cats = await getTerms('category');` |
 | `getAlternates` | `(postId: string, origin: string) => Promise<Array<{ locale, href }>>` (hreflang links of a post's published translations; plus an `x-default` entry for the default-language one; `[]` when it has none) | `const alts = await getAlternates(post.id, Astro.url.origin);` |

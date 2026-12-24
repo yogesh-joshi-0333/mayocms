@@ -2798,3 +2798,9 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Bug: `POST /webhooks/:id/test` with an unknown id answered `202 { queuedDeliveries: [] }`; now `404 WEBHOOK_NOT_FOUND` (`routes/webhooks.ts`).
 - Verified: `tests/integration/webhooks.test.ts` 4/4 (the new case fails on the 404 without the fix); `payments.test.ts` + `plugin-shortcodes.test.ts` 24/24 with the new status and blocks cases; eslint clean on the changed files.
 - Open in R5: docs vs code, empty/error states, admin axe scan on every screen.
+
+### 2026-12-24: R5 docs vs code, slice 1 (branch `fix/r5-docs-vs-code`, stacked on #249)
+- **Did:** compared the real plugin permissions and every core action/filter with `docs/extension-api.md`, the site page `plugins/hooks-and-filters.mdx` and the `mayocms/plugin` types. Fixed: 12 permissions added to the §1.3 table, payment hook table in §1.18, wrong section links (§1.19 → §1.20/§1.21), `record_*` hooks and `email_html` filter on the site page, `MayoPermission` + `content:types`, `MayoActionPayloads` now has all 42 core actions (incl. payment hooks), `ctx.filters.on` accepts `comment_text` and `wp_nav_menu_items` (`MayoMenuItem[]`). Findings: section 2 of `docs/reviews/2026-12-24-gap-review.md`.
+- **Verified:** `tests/unit/reference-docs.test.ts` extended (permission table, hooks in the contract file, types accept every permission/action/filter; hook scan now also catches `announce(...)`, ternary `hooks.emit` and multi-line `filters\n.apply<T>(`): 4 of 7 failed before the fix, 7/7 pass after. `tsc --strict` on `plugin-api.ts`, eslint on changed files clean. Full suite left to CI.
+- **Open:** docs vs code slice 2 (REST routes and settings in `docs/site`, `ctx` members table vs `plugin-runner.cjs`); empty/error states; admin axe scan.
+
