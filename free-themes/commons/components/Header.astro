@@ -1,0 +1,57 @@
+---
+// Header: logo or name on the left, the header menu (items with children open as a disclosure, no
+// JavaScript needed), a search link, "Sign in" (Mayo's sign-in page, back to this page after) and a "Join"
+// button (see getJoinTarget). The header is the same for every visitor (pages are cached), so "Sign in"
+// always shows; a signed-in member who follows it lands on their account. Without a header menu it shows
+// "Perks", "Membership" and "Blog" (the front-page posts) links when those exist.
+import { getMenu, getPost, getPosts, getSite } from 'mayocms/theme';
+import { getJoinTarget, getMembershipPage, signInHref, viewerOf } from './lib';
+
+const viewer = viewerOf(Astro.request);
+const [site, menu, join, perks, membership, posts] = await Promise.all([
+  getSite(),
+  getMenu('header'),
+  getJoinTarget(viewer),
+  getPost('page', 'perks', viewer),
+  getMembershipPage(viewer),
+  getPosts({ type: 'post', limit: 1, viewer }),
+]);
+const fallback: typeof menu = [];
+if (perks) fallback.push({ label: 'Perks', href: perks.url, children: [] });
+if (membership) fallback.push({ label: 'Membership', href: membership.page.url, children: [] });
+if (posts.length > 0) fallback.push({ label: 'Blog', href: '/#blog', children: [] });
+const nav = menu.length > 0 ? menu : fallback;
+const name = site.title || site.brandName;
+const here = Astro.url.pathname.replace(/\/+$/, '') || '/';
+const current = (href: string) => ((href.replace(/\/+$/, '') || '/') === here ? 'page' : undefined);
+---
+
+<header class="site-header">
+  <div class="wrap bar">
+    <a class="brand" href="/" aria-current={here === '/' ? 'page' : undefined}>
+      {site.logoUrl ? <img class="brand-logo" src={site.logoUrl} alt={name} height="40" /> : <span class="brand-name">{name}</span>}
+    </a>
+    <nav class="site-nav" aria-label="Main">
+      <ul role="list">
+        {nav.map((item) =>
+          item.children && item.children.length > 0 ? (
+            <li class="has-sub">
+              <details>
+                <summary>{item.label}</summary>
+                <ul role="list">
+                  {item.href && item.href !== '#' && <li><a href={item.href} aria-current={current(item.href)}>{item.label}</a></li>}
+                  {item.children.map((child) => <li><a href={child.href} aria-current={current(child.href)}>{child.label}</a></li>)}
+                </ul>
+              </details>
+            </li>
+          ) : (
+            <li><a href={item.href} aria-current={current(item.href)}>{item.label}</a></li>
+          ),
+        )}
+        <li><a href="/search" aria-current={current('/search')}>Search</a></li>
+        {here !== '/login' && <li><a href={signInHref(Astro.url.pathname)}>Sign in</a></li>}
+        {join && <li><a class="btn btn-solid nav-cta" href={join.url} aria-current={current(join.url)}>Join</a></li>}
+      </ul>
+    </nav>
+  </div>
+</header>

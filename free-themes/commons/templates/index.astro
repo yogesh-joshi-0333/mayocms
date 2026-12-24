@@ -1,0 +1,88 @@
+---
+// Front page. Page 1: the introduction (site title, the tagline as the big headline, the `home` page
+// excerpt as the line under it, "Join" (see getJoinTarget) and "See the plans" (the membership page) or
+// "Sign in"), the rest of a published `home` page, "What members get" (the `perks` page as cards), "New for
+// members" (the newest members-only posts, marked "Members"; locked for visitors who are not signed in),
+// the plans (the `membership`, `plans` or `pricing` page), quotes from members (FAQ and Testimonials
+// plugin), common questions (same plugin), then "Free to read" (the newest public posts). Page 2 and on:
+// every post of the page, marked. Settings → Reading "posts per page" sets how many a page shows.
+import Base from '../layouts/Base.astro';
+import Blocks from '../components/shared/Blocks.astro';
+import Pager from '../components/shared/Pager.astro';
+import Perks from '../components/Perks.astro';
+import Plans from '../components/Plans.astro';
+import Questions from '../components/Questions.astro';
+import Reviews from '../components/Reviews.astro';
+import Tile from '../components/Tile.astro';
+import { fromRoute, getJoinTarget, getMemberAndFreePosts, getMembershipPage, getPerksPage, signInHref, viewerOf, type RoutePost } from '../components/lib';
+import { getPost, getSite } from 'mayocms/theme';
+
+const { posts = [], page = 1, hasNextPage = false } = Astro.props as { posts?: RoutePost[]; page?: number; hasNextPage?: boolean };
+const first = page === 1;
+const viewer = viewerOf(Astro.request);
+const none = Promise.resolve(null);
+const [site, home, join, perks, membership, split] = await Promise.all([
+  getSite(),
+  first ? getPost('page', 'home', viewer) : none,
+  first ? getJoinTarget(viewer) : none,
+  first ? getPerksPage(viewer) : none,
+  first ? getMembershipPage(viewer) : none,
+  first ? getMemberAndFreePosts(3, viewer) : none,
+]);
+const list = posts.map(fromRoute);
+const membersOnly = split?.members ?? [];
+const shown = new Set(membersOnly.map((p) => p.id));
+const free = first ? list.filter((p) => p.visibility !== 'members' && !shown.has(p.id)) : list;
+const name = site.title || site.brandName;
+const plans = membership?.plans ?? [];
+const second = plans.length > 0 && membership ? { href: membership.page.url, label: 'See the plans' } : { href: signInHref('/'), label: 'Sign in' };
+---
+
+<Base description={site.tagline || undefined}>
+  {first ? (
+    <header class="hero">
+      <div class="wrap hero-inner">
+        {site.tagline && <p class="kicker hero-kicker">{name}</p>}
+        <h1>{site.tagline || name}</h1>
+        {home && !home.locked && home.excerpt && <p class="hero-lede">{home.excerpt}</p>}
+        <p class="hero-actions">
+          {join && <a class="btn btn-solid btn-large" href={join.url}>Join</a>}
+          <a class={`btn btn-large ${join ? 'btn-outline' : 'btn-solid'}`} href={second.href}>{second.label}</a>
+        </p>
+      </div>
+    </header>
+  ) : (
+    <div class="wrap">
+      <header class="intro">
+        <h1>Posts<span class="sub"> · page {page}</span></h1>
+      </header>
+    </div>
+  )}
+  <div class="wrap">
+    {first && home && !home.locked && home.blocks.length > 0 && <div class="prose about"><Blocks blocks={home.blocks} /></div>}
+    {first && <Perks data={perks} />}
+    {first && membersOnly.length > 0 && (
+      <section class="members-only" id="members" aria-labelledby="members-title">
+        <h2 id="members-title" class="section-head">New for members</h2>
+        <div class="grid">{membersOnly.map((post) => <Tile post={post} site={site} level={3} />)}</div>
+      </section>
+    )}
+    {first && plans.length > 0 && membership && (
+      <section class="pricing" aria-labelledby="plans-title">
+        <h2 id="plans-title" class="section-head">{membership.page.title || 'Membership'}</h2>
+        {membership.page.excerpt && <p class="section-lede">{membership.page.excerpt}</p>}
+        <Plans plans={plans} join={join} />
+        <p class="section-link"><a href={membership.page.url}>Compare plans →</a></p>
+      </section>
+    )}
+    {first && <Reviews />}
+    {first && <Questions />}
+    {(free.length > 0 || !first) && (
+      <section class="news" id="blog" aria-labelledby="news-title">
+        <h2 id="news-title" class={first ? 'section-head' : 'visually-hidden'}>Free to read</h2>
+        {free.length > 0 ? <div class="grid">{free.map((post) => <Tile post={post} site={site} level={3} />)}</div> : <p class="empty">No posts on this page.</p>}
+      </section>
+    )}
+    <Pager page={page} hasNextPage={hasNextPage} noun="posts" />
+  </div>
+</Base>

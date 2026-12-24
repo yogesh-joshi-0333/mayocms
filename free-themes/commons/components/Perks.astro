@@ -1,0 +1,29 @@
+---
+// "What members get" on the front page: the `perks` page read as cards (components/membership.ts: every
+// heading with the text under it, or the items of a list) and a link to the page. Nothing when there is no
+// perks page or it has no headings or list items. The section has id="perks" for "See what you get".
+import type { ThemePost } from 'mayocms/theme';
+import type { Perk } from './lib';
+
+interface Props {
+  data: { page: ThemePost; perks: Perk[] } | null;
+}
+const { data } = Astro.props;
+---
+
+{data && data.perks.length > 0 && (
+  <section class="perks" id="perks" aria-labelledby="perks-title">
+    <h2 id="perks-title" class="section-head">{data.page.title || 'What members get'}</h2>
+    {data.page.excerpt && <p class="section-lede">{data.page.excerpt}</p>}
+    <ul class="perk-grid" role="list">
+      {data.perks.map((f) => (
+        <li class="perk">
+          <span class="perk-mark" aria-hidden="true">✓</span>
+          <h3 class="perk-title">{f.title}</h3>
+          {f.text && <p class="perk-text">{f.text}</p>}
+        </li>
+      ))}
+    </ul>
+    <p class="section-link"><a href={data.page.url}>All member perks →</a></p>
+  </section>
+)}

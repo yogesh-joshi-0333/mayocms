@@ -1,0 +1,11 @@
+{
+  "slug": "commons",
+  "name": "Commons",
+  "version": "1.0.0",
+  "description": "Free membership site theme for a club, community, newsletter or paid content: \"Join\" and \"Sign in\" in the header, member perks and membership plans written on normal pages, members-only posts marked and locked with the plans beside the sign-in, quotes from members, common questions, search and automatic dark mode. No external fonts, no tracking.",
+  "author": "Mayo",
+  "type": "astro",
+  "mayo": ">=0.1.0",
+  "license": "MIT",
+  "tags": ["membership", "community", "club", "subscription", "members-only", "dark-mode", "accessible", "free"]
+}

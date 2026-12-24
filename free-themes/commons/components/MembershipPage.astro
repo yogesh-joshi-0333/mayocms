@@ -1,0 +1,40 @@
+---
+// A membership page (`membership`, `plans` or `pricing`) as plan cards when at least one heading has a
+// price under it; otherwise the normal page view (Article), also with a visual-editor layout or when the
+// page is members-only for this visitor. The FAQ plugin's questions follow the plans when it is active.
+import Article from './Article.astro';
+import Base from '../layouts/Base.astro';
+import Plans from './Plans.astro';
+import Questions from './Questions.astro';
+import { fromRoute, getJoinTarget, toPlans, viewerOf, type RoutePost } from './lib';
+import { getDesignLayout, getSlot } from 'mayocms/theme';
+
+interface Props {
+  post: RoutePost;
+}
+const route = Astro.props.post;
+const post = fromRoute(route);
+const designed = await getDesignLayout(route);
+const plans = designed || post.locked ? [] : toPlans(post.blocks);
+const [join, after] = plans.length > 0
+  ? await Promise.all([getJoinTarget(viewerOf(Astro.request)), getSlot('post:after-content', { path: Astro.url.pathname, post })])
+  : [null, ''];
+---
+
+{plans.length > 0 ? (
+  <Base title={post.seoTitle || post.title} description={post.seoDescription || post.excerpt || undefined}>
+    <article class="membership-page" aria-labelledby="post-title">
+      <header class="wrap article-head centered">
+        <h1 id="post-title">{post.title}</h1>
+        {post.excerpt && <p class="lede">{post.excerpt}</p>}
+      </header>
+      <div class="wrap">
+        <Plans plans={plans} join={join} level={2} />
+        {after && <div class="slot-after-content" set:html={after} />}
+        <Questions />
+      </div>
+    </article>
+  </Base>
+) : (
+  <Article post={route} />
+)}

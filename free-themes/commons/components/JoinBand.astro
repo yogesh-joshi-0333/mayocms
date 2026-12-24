@@ -1,0 +1,20 @@
+---
+// "Become a member" band above the footer on every page: the excerpt of the join page as the line and a
+// "Join" button. Hidden on the join page itself, on the sign-in and account pages, and when the site has
+// no way to join (no `join`/`signup` page, registration closed and no `contact` page).
+import { getJoinTarget, viewerOf } from './lib';
+
+const join = await getJoinTarget(viewerOf(Astro.request));
+const here = Astro.url.pathname.replace(/\/+$/, '') || '/';
+const show = !!join && here !== join.url.split('?')[0] && !['/login', '/register', '/account'].includes(here);
+---
+
+{show && join && (
+  <section class="join-band" aria-labelledby="join-title">
+    <div class="wrap join-inner">
+      <h2 id="join-title">Become a member</h2>
+      <p>{join.excerpt || 'Join to read every post, take part and support the work.'}</p>
+      <p class="join-actions"><a class="btn btn-solid btn-large" href={join.url}>Join</a></p>
+    </div>
+  </section>
+)}

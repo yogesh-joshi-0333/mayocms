@@ -1,0 +1,7 @@
+---
+// Same as page-membership.astro, for a membership page with the address name `plans`.
+import MembershipPage from '../components/MembershipPage.astro';
+import type { RoutePost } from '../components/lib';
+---
+
+<MembershipPage post={Astro.props.post as RoutePost} />
