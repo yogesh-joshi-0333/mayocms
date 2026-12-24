@@ -69,5 +69,5 @@ export async function getPluginData(plugin: string, name: string, query?: Record
 export async function getPluginPart(plugin: string, name: string, args?: Record<string, unknown>): Promise<string> {
   if (!validRef(plugin, name)) return '';
   const out = await ask(themePartFilterName(plugin, name), args);
-  return typeof out === 'string' && out ? sanitizePluginHtml(out) : '';
+  return typeof out === 'string' && out ? sanitizePluginHtml(out, { images: true }) : '';
 }

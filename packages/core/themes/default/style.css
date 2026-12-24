@@ -67,3 +67,9 @@ main.ap-main { flex: 1; padding: 2.5rem 0; }
 .ap-table-wrap th, .ap-table-wrap td { padding: 0.6rem 0.85rem; border-bottom: 1px solid #e2e8f0; text-align: left; vertical-align: top; }
 .ap-table-wrap thead th { background: #f1f5f9; color: #0f172a; font-weight: 600; }
 .ap-table-wrap tbody tr:last-child > * { border-bottom: 0; }
+/* Plugin galleries (free-plugins/mayo-gallery): pictures side by side, one per row on phones. */
+.ap-plugin-html figure.mayo-gallery-item { display: inline-block; vertical-align: top; width: calc(33.333% - 0.75rem); margin: 0 0.75rem 1rem 0; }
+.ap-plugin-html figure.mayo-gallery-item img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; }
+.ap-plugin-html figure.mayo-gallery-item a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; display: block; border-radius: 8px; }
+.ap-plugin-html figure.mayo-gallery-item figcaption { font-size: 0.8rem; color: #64748b; margin-top: 0.4rem; }
+@media (max-width: 640px) { .ap-plugin-html figure.mayo-gallery-item { width: 100%; margin-right: 0; } }

@@ -171,7 +171,7 @@ let tableCount = 0;
         case 'pluginForm':
           return <Fragment set:html={renderPluginForm(block.attrs)} />;
         case 'rawHtml': {
-          const safeHtml = sanitizeHtml(String(block.attrs?.html ?? ''));
+          const safeHtml = sanitizeHtml(String(block.attrs?.html ?? ''), { images: true });
           return <div class="ap-plugin-html" set:html={safeHtml}></div>;
         }
 

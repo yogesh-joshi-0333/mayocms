@@ -241,7 +241,7 @@ export function blocksToHtml(contentBlocks: string | TipTapNode[]): string {
         if (b.type === 'design') return renderDesignBlock(b.attrs as DesignBlockAttrs);
         if (b.type === 'pluginForm') return renderPluginForm(b.attrs);
         // Plugin output (shortcodes, the_content filters): always through the plugin allowlist.
-        if (b.type === 'rawHtml') return `<div class="mayo-plugin-html">${sanitizePluginHtml(String(b.attrs?.html ?? ''))}</div>`;
+        if (b.type === 'rawHtml') return `<div class="mayo-plugin-html">${sanitizePluginHtml(String(b.attrs?.html ?? ''), { images: true })}</div>`;
         return renderInlineHtml([b]);
       })
       .join('\n');

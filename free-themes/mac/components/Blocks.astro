@@ -185,7 +185,7 @@ const h = (level: unknown) => Math.min(6, Math.max(2, Number(level) || 2));
       case 'pluginForm':
         return <Fragment set:html={mayoTheme.renderPluginForm?.(block.attrs) ?? ''} />;
       case 'rawHtml':
-        return <div class="blk-html" set:html={sanitizeHtml(String(block.attrs?.html ?? ''))} />;
+        return <div class="blk-html" set:html={sanitizeHtml(String(block.attrs?.html ?? ''), { images: true })} />;
       default: {
         // Unknown block from a plugin or a newer Mayo: keep its text instead of dropping it.
         const text = extractPlainText(block);
