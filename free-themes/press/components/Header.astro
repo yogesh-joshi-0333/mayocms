@@ -6,7 +6,7 @@ import { getMenu, getSite, getTerms } from 'mayocms/theme';
 import { topSections } from './lib';
 
 const [site, nav] = await Promise.all([getSite(), getMenu('header')]);
-const sections = nav.length === 0 ? topSections(await getTerms('category'), 6).map((t) => ({ label: t.name, href: `/category/${t.slug}`, children: [] })) : nav;
+const sections = nav.length === 0 ? topSections(await getTerms('category'), 6).map((t) => ({ label: t.name, href: `/category/${t.slug}`, children: [] as typeof nav })) : nav;
 const name = site.title || site.brandName;
 const here = Astro.url.pathname.replace(/\/+$/, '') || '/';
 const current = (href: string) => ((href.replace(/\/+$/, '') || '/') === here ? 'page' : undefined);
