@@ -96,6 +96,7 @@ export const SYSTEM_NAV_ITEMS: NavItem[] = [
   { path: '/admin/webhooks', label: 'Webhooks', icon: WebhookIcon, requiredPermission: 'settings:manage' },
   { path: '/admin/payments', label: 'Payments', icon: CreditCard, requiredPermission: 'payments:manage' },
   { path: '/admin/users', label: 'Users', icon: Users, requiredPermission: 'users:manage' },
+  { path: '/admin/audit', label: 'Audit log', icon: ScrollText, requiredPermission: 'users:manage' },
   // Every signed-in user manages their own sign-in security here (scan B21).
   { path: '/admin/account', label: 'My account', icon: UserCog },
   { path: '/admin/tools', label: 'Tools', icon: Wrench, requiredPermission: 'settings:manage' },
@@ -132,6 +133,7 @@ const BREADCRUMB_LABELS: Record<string, string> = {
   '/admin/webhooks': 'Webhooks',
   '/admin/payments': 'Payments',
   '/admin/users': 'Users & Roles',
+  '/admin/audit': 'Audit log',
   '/admin/account': 'My account',
   '/admin/tools': 'Tools',
   '/admin/updates': 'Updates',
