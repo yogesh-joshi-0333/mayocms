@@ -12,6 +12,7 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 ### Added
 - Tag-triggered release workflow: SBOM and checksums attached to the GitHub release; npm publishing stays off until the owner approves it
 - The release script refuses to run when `[Unreleased]` has no entries
+- Permission `settings:server`: lets a custom role see and change server settings (Super Admin always can). New installs only; existing sites need the permission row added first
 ### Added
 - Plugin permission `site:session` (a per-plugin visitor id, for carts) and `sections` with pictures on plugin pages
 

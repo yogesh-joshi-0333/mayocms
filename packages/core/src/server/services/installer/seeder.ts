@@ -74,6 +74,7 @@ export const DEFAULT_PERMISSIONS = [
   { id: 'schema:manage', description: 'Create and modify Custom Post Types and Fields' },
   { id: 'users:manage', description: 'Create, edit, and assign roles to users' },
   { id: 'settings:manage', description: 'Modify white-label branding and global settings' },
+  { id: 'settings:server', description: 'See and change server settings (site address, email, storage, limits); can redirect password-reset mail' },
   { id: 'plugins:manage', description: 'Install, activate, and configure plugins' },
   { id: 'comments:moderate', description: 'Review, approve, edit and delete comments from everyone' },
   { id: 'forms:manage', description: "Build forms and read everyone's form submissions" },
@@ -82,7 +83,7 @@ export const DEFAULT_PERMISSIONS = [
 
 export const ROLE_PERMISSION_MATRIX: Record<string, readonly string[]> = {
   'super-admin': DEFAULT_PERMISSIONS.map((p) => p.id),
-  admin: DEFAULT_PERMISSIONS.filter((p) => p.id !== 'plugins:manage').map((p) => p.id),
+  admin: DEFAULT_PERMISSIONS.filter((p) => p.id !== 'plugins:manage' && p.id !== 'settings:server').map((p) => p.id),
   editor: [
     'posts:read',
     'posts:create',
