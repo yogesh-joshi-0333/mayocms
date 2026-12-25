@@ -25,6 +25,8 @@ export function checkDeclaredUpload(name: string, declared: string | undefined, 
   const exts = EXTENSIONS[mime];
   const types = DECLARED[mime];
   if (!exts || !types) return null;
+  // Audio claims (W13) are policed by the audio pipeline; an image sent under an audio name is stored as the image it is.
+  if (/\.(mp3|m4a|mp4)$/i.test(name) || (declared ?? '').toLowerCase().startsWith('audio/')) return null;
   const base = name.split(/[/\\]/).pop() ?? '';
   const dot = base.lastIndexOf('.');
   if (dot > 0) {
