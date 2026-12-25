@@ -47,6 +47,11 @@ export function nextChangelog(text, version, date) {
   if (new RegExp(`^## \\[${version.replace(/\./g, '\\.')}\\]`, 'm').test(text)) {
     throw new Error(`CHANGELOG.md already has a section for ${version}.`);
   }
+  const start = text.search(heading);
+  const rest = text.slice(start).replace(heading, '');
+  const next = rest.search(/^## \[/m);
+  const body = next === -1 ? rest : rest.slice(0, next);
+  if (!/^\s*[-*] \S/m.test(body)) throw new Error('CHANGELOG.md "## [Unreleased]" has no entries; nothing to release.');
   return text.replace(heading, `## [Unreleased]\n\n## [${version}] - ${date}`);
 }
 

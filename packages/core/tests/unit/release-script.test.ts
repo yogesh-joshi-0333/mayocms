@@ -22,6 +22,7 @@ describe('item 18: release script', () => {
     const after = nextChangelog(before, '0.2.0', '2026-12-01');
     expect(after).toBe('# Changelog\n\n## [Unreleased]\n\n## [0.2.0] - 2026-12-01\n\n### Added\n- Two-factor login\n');
     expect(() => nextChangelog(after, '0.2.0', '2026-12-02')).toThrow(/already has a section/);
+    expect(() => nextChangelog('# Changelog\n\n## [Unreleased]\n\n## [0.1.0] - 2026-01-01\n- old\n', '0.2.0', '2026-12-01')).toThrow(/no entries/);
     expect(() => nextChangelog('# Changelog\n', '0.2.0', '2026-12-01')).toThrow(/Unreleased/);
   });
 });
