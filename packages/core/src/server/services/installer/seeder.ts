@@ -74,6 +74,8 @@ const DEFAULT_PERMISSIONS = [
   { id: 'users:manage', description: 'Create, edit, and assign roles to users' },
   { id: 'settings:manage', description: 'Modify white-label branding and global settings' },
   { id: 'plugins:manage', description: 'Install, activate, and configure plugins' },
+  { id: 'comments:moderate', description: 'Review, approve, edit and delete comments from everyone' },
+  { id: 'forms:manage', description: "Build forms and read everyone's form submissions" },
   { id: 'payments:manage', description: 'View orders and refund payments' },
 ] as const;
 
@@ -88,6 +90,8 @@ const ROLE_PERMISSION_MATRIX: Record<string, readonly string[]> = {
     'posts:publish',
     'media:upload',
     'media:delete',
+    'comments:moderate',
+    'forms:manage',
   ],
   author: ['posts:read', 'posts:create', 'posts:update', 'posts:publish', 'media:upload'],
   contributor: ['posts:read', 'posts:create', 'posts:update'],

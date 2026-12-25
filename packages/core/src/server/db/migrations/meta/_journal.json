@@ -127,6 +127,13 @@
       "when": 1797144726150,
       "tag": "0017_listing_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1798156800000,
+      "tag": "0018_comments_forms_permissions",
+      "breakpoints": true
     }
   ]
 }
