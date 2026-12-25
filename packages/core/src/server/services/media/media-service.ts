@@ -16,6 +16,7 @@ import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import { mediaAssets } from '../../db/schema.js';
 import { getStorageProvider, mediaPublicUrl, type StorageProvider } from './storage-provider.js';
 import { scanBuffer } from './av-scan.js';
+import { checkDeclaredUpload, findPdfActions } from './upload-validator.js';
 import { checkAudioFileName, checkDeclaredAudioType, sniffAudio, validateAudio } from './audio-validator.js';
 
 export type AllowedMimeType =
@@ -180,6 +181,15 @@ export async function processAndStoreMedia(
       400
     );
   }
+  const mismatch = checkDeclaredUpload(params.originalName, params.declaredMime, detectedMime);
+  if (mismatch) throw new MediaError('UNSUPPORTED_MEDIA_TYPE', `Upload refused: ${mismatch}.`, 415);
+  if (detectedMime === 'application/pdf' && process.env['MAYO_ALLOW_PDF_ACTIONS'] !== '1') {
+    const actions = findPdfActions(params.buffer);
+    if (actions.length) {
+      throw new MediaError('INVALID_FILE_TYPE', `PDF refused: it contains active content (${actions.map((a) => '/' + a).join(', ')}).`, 400);
+    }
+  }
+  if ((await scanBuffer(params.buffer)) === 'infected') throw new MediaError('INFECTED_FILE', 'The antivirus scanner on this server flagged the file.', 400);
   const imageLimit = getEnvConfig().MAX_UPLOAD_SIZE_MB * 1024 * 1024;
   if (params.buffer.length > imageLimit) {
     throw new MediaError('FILE_TOO_LARGE', `The file is larger than ${getEnvConfig().MAX_UPLOAD_SIZE_MB} MB.`, 413);
