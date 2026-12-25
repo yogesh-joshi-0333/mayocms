@@ -11,6 +11,7 @@ import { backgroundJobs, posts } from '../../db/schema.js';
 import { execAll, execGet, execUpdateReturning } from '../../db/async-adapter.js';
 import { publicRouteCache } from '../cache/route-cache.js';
 import { pluginEngine } from '../plugins/plugin-engine.js';
+import { scheduleNextRevocationJob } from '../marketplace/revocations.js';
 import { enqueueJob } from '../jobs/job-queue.js';
 import { syncPostToFts } from './search-service.js';
 import { getSiteDir } from '../../config/paths.js';
@@ -102,7 +103,11 @@ export function startPostScheduler(intervalMs: number = 60_000): () => void {
     const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
     const { db } = getDatabase(dbPath);
     void holdsSingletonLease()
-      .then((leader) => (leader ? scheduleNextPublishJob(db, intervalMs, Date.now()) : undefined))
+      .then(async (leader) => {
+        if (!leader) return;
+        await scheduleNextPublishJob(db, intervalMs, Date.now());
+        await scheduleNextRevocationJob(db, Date.now() + 60_000);
+      })
       .catch((err: unknown) => {
         schedulerLogger.error({ err }, 'Failed to enqueue recurring scheduled-post job');
       });

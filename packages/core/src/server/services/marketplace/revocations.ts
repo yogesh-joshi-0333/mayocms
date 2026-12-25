@@ -1,0 +1,104 @@
+/**
+ * @module services/marketplace/revocations.ts
+ * @description Signed revocation list (emergency takedown). The catalogue may carry
+ * `revocations` + `revocationsSignature` + `revocationsKeyId`. The signature is Ed25519 over the sorted-key JSON of
+ * `{ issuedAt, revocations }` and must verify against a trusted marketplace key, or the whole list is ignored.
+ * A daily job deactivates every installed plugin that matches an entry and leaves an admin notice.
+ */
+
+import { createPrivateKey, sign, verify } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
+import { z } from 'zod';
+import type { MayoDB } from '../../db/client.js';
+import { backgroundJobs, plugins, siteSettings } from '../../db/schema.js';
+import { execAll, execGet, execRun } from '../../db/async-adapter.js';
+import { getEnvConfig } from '../../config/env.js';
+import { deactivatePluginRuntime } from '../plugins/plugin-loader.js';
+import { stripAllTags } from '../content/html-sanitizer.js';
+import { enqueueJob } from '../jobs/job-queue.js';
+import { fetchCatalogDocument } from './marketplace-service.js';
+import { catalogEntryBytes, getTrustedMarketplaceKeys } from './package-signing.js';
+
+export const REVOCATION_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+export const RevocationSchema = z.object({
+  slug: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
+  kind: z.literal('plugin').default('plugin'),
+  /** Revoked versions; empty or missing revokes every version. */
+  versions: z.array(z.string().max(30)).max(200).optional().default([]),
+  reason: z.string().max(200).default('Withdrawn by the marketplace for a security or policy reason.'),
+});
+export type Revocation = z.infer<typeof RevocationSchema>;
+
+const ListSchema = z.object({
+  issuedAt: z.string().max(40),
+  revocations: z.array(RevocationSchema).max(5000),
+});
+
+/** Signs a revocation list (used by the marketplace operator and tests). */
+export function signRevocationList(list: { issuedAt: string; revocations: Array<Record<string, unknown>> }, privateKeyPem: string): string {
+  return sign(null, catalogEntryBytes(list as unknown as Record<string, unknown>), createPrivateKey(privateKeyPem)).toString('base64');
+}
+
+/** The verified revocations in a raw catalogue document, or [] when absent, malformed or not signed by a trusted key. */
+export function verifiedRevocations(raw: Record<string, unknown>, registryUrl: string): Revocation[] {
+  const sig = raw.revocationsSignature;
+  const keyId = raw.revocationsKeyId;
+  if (typeof sig !== 'string' || typeof keyId !== 'string') return [];
+  const parsed = ListSchema.safeParse({ issuedAt: raw.revocationsIssuedAt, revocations: raw.revocations });
+  if (!parsed.success) return [];
+  const key = getTrustedMarketplaceKeys(getEnvConfig().MAYO_MARKETPLACE_KEYS, registryUrl).get(keyId);
+  // Verify the bytes as published, before schema defaults are filled in.
+  const bytes = catalogEntryBytes({ issuedAt: raw.revocationsIssuedAt, revocations: raw.revocations });
+  const sigBuf = Buffer.from(sig, 'base64');
+  if (!key || sigBuf.length !== 64 || !verify(null, bytes, key, sigBuf)) return [];
+  return parsed.data.revocations;
+}
+
+/** Deactivates installed plugins matching a revocation and records a notice. Returns the slugs it switched off. */
+export async function applyRevocations(db: MayoDB, revocations: Revocation[]): Promise<string[]> {
+  if (revocations.length === 0) return [];
+  const installed = await execAll(db.select().from(plugins).where(eq(plugins.isActive, true)));
+  const done: string[] = [];
+  for (const row of installed) {
+    const hit = revocations.find((r) => r.slug === row.slug && (r.versions.length === 0 || r.versions.includes(row.version)));
+    if (!hit) continue;
+    await execRun(db.update(plugins).set({ isActive: false }).where(eq(plugins.slug, row.slug)));
+    await deactivatePluginRuntime(row.slug).catch(() => undefined);
+    await addNotice(db, row.slug, `${row.slug} was deactivated: revoked by the marketplace. ${stripAllTags(hit.reason)}`);
+    done.push(row.slug);
+  }
+  return done;
+}
+
+async function addNotice(db: MayoDB, slug: string, message: string): Promise<void> {
+  const nowIso = new Date().toISOString();
+  const existing = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'plugin_notices')));
+  const notices = existing ? (JSON.parse(existing.value) as Array<Record<string, unknown>>) : [];
+  notices.push({ slug, message, createdAt: nowIso });
+  const value = JSON.stringify(notices.slice(-20));
+  await execRun(
+    db.insert(siteSettings).values({ key: 'plugin_notices', value, isPublic: false, updatedAt: nowIso })
+      .onConflictDoUpdate({ target: siteSettings.key, set: { value, updatedAt: nowIso } }),
+  );
+}
+
+/** Fetches the catalogue, verifies its revocation list and applies it. An unreachable catalogue changes nothing. */
+export async function runRevocationCheck(db: MayoDB, options: { registryUrl?: string; fetchFn?: typeof fetch } = {}): Promise<string[]> {
+  let doc;
+  try {
+    doc = await fetchCatalogDocument(options);
+  } catch {
+    return [];
+  }
+  return applyRevocations(db, verifiedRevocations(doc.raw, doc.registryUrl));
+}
+
+export async function scheduleNextRevocationJob(db: MayoDB, runAtMs: number = Date.now() + REVOCATION_INTERVAL_MS): Promise<void> {
+  const pending = await execGet(
+    db.select({ id: backgroundJobs.id }).from(backgroundJobs)
+      .where(and(eq(backgroundJobs.type, 'marketplace:revocations'), eq(backgroundJobs.status, 'pending'))),
+  );
+  if (pending) return;
+  await enqueueJob(db, { type: 'marketplace:revocations', runAt: new Date(runAtMs).toISOString() });
+}
