@@ -17,7 +17,13 @@ Vercel's free Hobby plan is for **personal, non-commercial** sites. For a busine
 
 <Steps>
 
-1. **Choose two secrets.** Make two different long random texts, for example with your password manager. Save the first one: you need it in step 4.
+1. **Make two secrets.** Run this command twice, so you have two different codes. Save the first one in your password manager: you need it in step 4. Do not share the codes.
+
+   ```bash
+   node -e "console.log(crypto.randomUUID())"
+   ```
+
+   Without Node.js, make two long random passwords with your password manager.
 
 2. **Click the Deploy button above.** Sign in to Vercel, connect GitHub and choose a name. Vercel makes your own private copy of Mayo.
 
