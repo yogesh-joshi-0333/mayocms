@@ -264,6 +264,21 @@ describe('Feature 2: Background Job Infrastructure', () => {
     expect(byId.get(exhausted.id)?.lastError).toMatch(/stopped/i);
     expect(byId.get(busy.id)?.status).toBe('running');
   });
+  it('lease fence: a worker that lost its claim cannot overwrite the new outcome', async () => {
+    const { db } = getDatabase(dbPath);
+    const { backgroundJobs } = schemaFor(db);
+    let jobId = '';
+    registerJobHandler('test:fenced', async () => {
+      // While this (slow) worker runs, the job is reclaimed elsewhere and finished.
+      await execRun(db.update(backgroundJobs).set({ status: 'completed', lockedAt: null, lastError: 'other-worker' }).where(eq(backgroundJobs.id, jobId)));
+    });
+    const job = await enqueueJob(db, { type: 'test:fenced' });
+    jobId = job.id;
+    await drainJobQueue(db);
+    const row = (await listJobs(db, { type: 'test:fenced' }))[0];
+    expect(row?.status).toBe('completed');
+    expect(row?.attempts).toBe(0); // the late worker's write was dropped
+  });
   it('stopping the worker waits for the running job and claims no further jobs', async () => {
     const { db } = getDatabase(dbPath);
     let finished = false;
