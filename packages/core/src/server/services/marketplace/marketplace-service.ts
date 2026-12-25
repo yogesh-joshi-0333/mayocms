@@ -107,7 +107,7 @@ export function yankWarning(item: Pick<MarketplaceItem, 'name' | 'yankedVersions
 }
 
 /** Whether the catalogue release is an update this site can install. */
-export function updateStatus(remote: MarketplaceItem, installedVersion: string): { updateAvailable: boolean; incompatible?: string } {
+export function updateStatus(remote: MarketplaceItem, installedVersion: string): { updateAvailable: boolean; incompatible?: string; yanked?: string } {
   const newer = compareSemver(remote.version, installedVersion) > 0;
   const unfit = newer ? catalogIncompatibility(remote) : null;
   const yanked = yankWarning(remote, installedVersion) ?? undefined;
