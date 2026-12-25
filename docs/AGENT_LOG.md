@@ -2961,3 +2961,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-25 - Marketplace catalogue: Mayo Shop 1.20.0 (branch `chore/catalog-mayo-shop-1.20.0`)
 - `docs/site/marketplace/catalog.json`: new version, checksum, signature, permissions and description. Already live.
 - Verified by: the signature against the built-in publisher key, and the catalogue read with `fetchMarketplaceCatalog`.
+
+## 2026-12-25 - No Vercel check on pull requests (branch `ci/no-vercel-on-pull-requests`)
+- Owner: remove Vercel from CI. It was not in GitHub Actions: the Vercel app deployed every branch and used up the daily limit of the free plan. `vercel.json` now deploys `main` only, so https://mayocms.vercel.app still updates after a merge.
+- Verified by: `deploy-files.test.ts`, and no Vercel deployment on the pull request itself.

@@ -34,6 +34,10 @@ describe('one-click deploy files', () => {
     }
   });
 
+  it('Vercel deploys main only, so pull requests get no Vercel check and use no free-plan deployments', () => {
+    expect((JSON.parse(read('vercel.json')) as { git: unknown }).git).toEqual({ deploymentEnabled: { '**': false, main: true } });
+  });
+
   it('api/_boot.mjs imports Mayo by whole paths, or Vercel leaves every package out of the function', () => {
     const boot = read('api/_boot.mjs');
     expect(boot).toContain("import('../packages/core/dist/server/app.js')");
