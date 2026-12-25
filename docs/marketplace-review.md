@@ -7,7 +7,7 @@
 - Mayo ships the public key `mayo-2026` (`BUILT_IN_MARKETPLACE_KEYS` in `services/marketplace/package-signing.ts`).
 - For the official catalog (`https://mayo.devyogesh.com/api/marketplace/catalog.json`, the default `MARKETPLACE_URL`) every install **must** carry a valid `mayo-2026` signature over the exact ZIP bytes; otherwise it fails (`SIGNATURE_REQUIRED`, `UNTRUSTED_PUBLISHER`, `INVALID_SIGNATURE`).
 - A custom `MARKETPLACE_URL` (self-hosted catalogs, tests) does not use the built-in key; it trusts only `MAYO_MARKETPLACE_KEYS`.
-- The **private key** lives only on the owner's PC: `C:\Users\joshi\.mayo\marketplace\mayo-2026.pem`. Never commit it, never upload it, keep an offline backup. If it leaks: generate a new key, ship it in a Mayo release, re-sign everything, remove the old key.
+- The **private key** is stored offline by the owner (location not recorded in the repo). Never commit it, never upload it, keep an offline backup. If it leaks: generate a new key, ship it in a Mayo release, re-sign everything, remove the old key.
 
 ## Review checklist (before signing)
 
@@ -34,7 +34,7 @@
 
 ```bash
 # zip the reviewed theme folder (theme.json inside one top folder), then:
-npm run cli -- marketplace:sign my-theme-1.2.0.zip --key C:/Users/joshi/.mayo/marketplace/mayo-2026.pem
+npm run cli -- marketplace:sign my-theme-1.2.0.zip --key /path/to/marketplace-private-key.pem
 # copy sha256 + signature into docs/site/marketplace/catalog.json with "publisherKeyId": "mayo-2026",
 # upload the ZIP to public_html/mayo/marketplace/themes/ and the catalog to public_html/mayo/api/marketplace/catalog.json
 ```
