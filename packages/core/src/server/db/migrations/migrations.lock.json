@@ -17,5 +17,6 @@
   "0015_lean_boomer.sql": "47ceb850a7ef0c81c29f268015e8e3e2fab38cafc69ccd3e8bb366a564a12f76",
   "0016_shared_state.sql": "2b13a61184770c7e1f743af51e23589114230b8f7656d680217a8e1f9985d146",
   "0017_listing_indexes.sql": "12eb8a7d18fae6280b788dde32e597a43869e07ee562ba0ad9c60c9a100847ac",
-  "0018_comments_forms_permissions.sql": "cf26b5449b870d0cc8585634969e379fa75616d1f264e5f1aa97710cd804c038"
+  "0018_comments_forms_permissions.sql": "cf26b5449b870d0cc8585634969e379fa75616d1f264e5f1aa97710cd804c038",
+  "0019_posts_edit_others.sql": "62ff20bc2837a58a4dcc5a9aca7f3a6ebcf07e2aa9b57c29b7c10c7581821482"
 }

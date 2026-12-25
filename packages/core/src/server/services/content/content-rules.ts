@@ -4,6 +4,8 @@
  * content API, MCP) must use these so one route can't grant more than another.
  */
 
+import { can } from '../auth/policy.js';
+
 interface RuleUser {
   id: string;
   roleId: string;
@@ -14,12 +16,12 @@ interface RuleUser {
 export const PUBLISH_STATUSES: readonly string[] = ['published', 'scheduled', 'private'];
 
 export function canPublish(user: RuleUser): boolean {
-  return user.roleId === 'super-admin' || user.permissions.includes('posts:publish');
+  return can(user, 'posts:publish');
 }
 
-/** Editors and above may edit any post; everyone else only their own. */
+/** Holders of `posts:edit-others` (editors and up by default) may edit any post; everyone else only their own. */
 export function canMutatePost(user: RuleUser, authorId: string): boolean {
-  if (['super-admin', 'admin', 'editor'].includes(user.roleId)) return true;
+  if (can(user, 'posts:edit-others')) return true;
   return user.id === authorId;
 }
 

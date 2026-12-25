@@ -134,6 +134,13 @@
       "when": 1798156800000,
       "tag": "0018_comments_forms_permissions",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1798243200000,
+      "tag": "0019_posts_edit_others",
+      "breakpoints": true
     }
   ]
 }

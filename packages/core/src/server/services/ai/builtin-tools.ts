@@ -32,12 +32,13 @@ import {
   type ToolContext,
   type ToolTarget,
 } from './tool-registry.js';
+import { can } from '../auth/policy.js';
 
 const POST_STATUSES = ['draft', 'pending', 'published', 'private', 'scheduled', 'archived', 'trash'] as const;
 type PostStatus = (typeof POST_STATUSES)[number];
 
 const editorOnly = (ctx: ToolContext) => (canViewWholeSiteUser(ctx.user) ? null : 'Forbidden: editor access required.');
-const isManager = (ctx: ToolContext) => ['super-admin', 'admin', 'editor'].includes(ctx.user.roleId);
+const isManager = (ctx: ToolContext) => can(ctx.user, 'posts:edit-others');
 const anyJson = z.unknown();
 const emptyInput = z.object({}).passthrough();
 

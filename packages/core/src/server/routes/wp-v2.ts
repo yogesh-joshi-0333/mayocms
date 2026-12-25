@@ -39,6 +39,7 @@ import { AuthError } from '../services/auth/auth-service.js';
 import { notifyCredentialChange } from '../services/auth/credential-notice.js';
 import { canAccessModel, getModel, getRecord, listRecords, publishedOnlyFor, WP_RESERVED_SLUGS, type ModelDefinition, type ModelRecord } from '../services/schema/model-service.js';
 import { SchemaError } from '../services/schema/schema-service.js';
+import { can } from '../services/auth/policy.js';
 
 /** A URL-safe name for an author made from the display name only. */
 export function publicAuthorSlug(displayName: string): string {
@@ -660,7 +661,7 @@ export function wpJsonRouter(): Router {
       let ownerOnly: string | null = null;
       if (requestedStatus !== 'published' || context === 'edit') {
         const user = req.userSession?.user;
-        const canManageAll = !!user && ['super-admin', 'admin', 'editor'].includes(user.roleId);
+        const canManageAll = !!user && can(user, 'posts:edit-others');
         if (!user || (!canManageAll && !user.permissions.includes('posts:create'))) {
           wpError(res, 401, 'rest_forbidden', 'Authentication required for non-public queries.');
           return;
@@ -797,7 +798,7 @@ export function wpJsonRouter(): Router {
         const user = req.userSession?.user;
         if (
           !user ||
-          (!['super-admin', 'admin', 'editor'].includes(user.roleId) && row.authorId !== user.id)
+          (!can(user, 'posts:edit-others') && row.authorId !== user.id)
         ) {
           wpError(res, 403, 'rest_forbidden', 'Sorry, you are not allowed to view this post.');
           return;
@@ -1004,7 +1005,7 @@ export function wpJsonRouter(): Router {
       }
       const id = existing.id;
       const user = req.userSession!.user;
-      if (!['super-admin', 'admin', 'editor'].includes(user.roleId) && existing.authorId !== user.id) {
+      if (!can(user, 'posts:edit-others') && existing.authorId !== user.id) {
         wpError(res, 403, 'rest_cannot_edit', 'You can only edit your own posts.');
         return;
       }
@@ -1084,7 +1085,7 @@ export function wpJsonRouter(): Router {
       }
       const id = existing.id;
       const user = req.userSession!.user;
-      if (!['super-admin', 'admin', 'editor'].includes(user.roleId) && existing.authorId !== user.id) {
+      if (!can(user, 'posts:edit-others') && existing.authorId !== user.id) {
         wpError(res, 403, 'rest_cannot_delete', 'You can only delete your own posts.');
         return;
       }
