@@ -3,6 +3,7 @@
 All notable changes to Mayo are documented here. Versions follow [semver](https://semver.org); while Mayo is 0.x, minor versions may contain breaking changes (listed under **Breaking**). Add your change under `## [Unreleased]
 
 ### Added
+- Project governance files: `GOVERNANCE.md`, `SUPPORT.md`, `CODEOWNERS`, an RFC template (`docs/rfcs/`) and a deprecation policy; SECURITY.md now states response targets and the CVE process
 - Marketplace catalogue entries can list `yankedVersions`: a yanked release cannot be installed, and an installed yanked version shows a warning with the safe update
 - CONTRIBUTING section for plugin and theme authors, and "Plugin request" / "Theme request" issue templates
 - RSS feed at `/feed.xml` (newest public posts), advertised by the default and Astro themes` in the same PR; `npm run release -- <version>` dates it.

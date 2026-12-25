@@ -1,0 +1,8 @@
+# Review ownership. Every change needs a review from an owner of the files it touches.
+*                               @yogesh-joshi-0333
+/SECURITY.md                    @yogesh-joshi-0333
+/packages/core/src/server/services/plugins/   @yogesh-joshi-0333
+/packages/core/src/server/services/themes/    @yogesh-joshi-0333
+/packages/core/src/server/services/shared/security-scanner.ts @yogesh-joshi-0333
+/migrations/                    @yogesh-joshi-0333
+/.github/                       @yogesh-joshi-0333

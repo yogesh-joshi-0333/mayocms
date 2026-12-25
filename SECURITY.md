@@ -16,6 +16,28 @@ Mayo is pre-release. Only the newest code on `main` (v0.1.x) gets security fixes
 | `main` / 0.1.x | Yes |
 | Older commits | No |
 
+## Response Targets and Disclosure Process
+
+These are targets for a small project, not contractual guarantees.
+
+| Step | Target |
+|---|---|
+| Acknowledge your report | within 3 working days |
+| First assessment (accepted, need more detail, or not a vulnerability) | within 7 days |
+| Fix for a critical or high severity issue (CVSS 7.0+) | within 30 days |
+| Fix for a medium or low severity issue | next regular release |
+
+How a report is handled:
+
+1. You report privately through GitHub Security Advisories (link above). Include the version, steps to reproduce and the impact.
+2. The maintainer confirms the issue and rates severity (CVSS v3.1).
+3. A fix is prepared in a private advisory branch and tested.
+4. A CVE is requested through GitHub for confirmed vulnerabilities in released code.
+5. The fix is released, and the advisory is published with the CVE, affected and fixed versions, and credit to the reporter (unless you ask not to be named).
+6. We ask reporters to keep the details private until the advisory is published, and to allow up to 90 days from the report for a fix before disclosing it themselves.
+
+Good-faith research on your own Mayo installation is welcome. Do not test against sites you do not own, and do not access, change or delete other people's data.
+
 ## Plugin Sandbox Architecture & Honest Limits
 
 Mayo runs third-party plugins in an isolated OS child process (`child_process.fork`) with:
