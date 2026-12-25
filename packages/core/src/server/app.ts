@@ -46,6 +46,7 @@ import { publicRouteCache } from './services/cache/route-cache.js';
 import { CONSENT_PATH, consentMiddleware, consentRoute, currentConsent } from './services/plugins/consent.js';
 import { pageViewMiddleware } from './services/plugins/page-view.js';
 import { getDatabase } from './db/client.js';
+import { getHealthReport } from './services/system/system-info.js';
 import { assistantKeyWithoutSecret } from './services/ai/assistant-config.js';
 import { SECRET_KEY_HELP } from './services/ai/secret-box.js';
 import { sitemapXml } from './services/content/sitemap.js';
@@ -307,6 +308,28 @@ export async function createApp(config: AppConfig): Promise<Express> {
       .send(
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#3b82f6"/><text x="16" y="22" font-family="system-ui,sans-serif" font-size="17" font-weight="700" text-anchor="middle" fill="#fff">M</text></svg>'
       );
+  });
+  // Liveness: the process answers, nothing else is checked (no database), so an orchestrator never restarts a
+  // healthy process because the database is slow. Readiness: 200 only when the database answers within 1 s.
+  app.get('/healthz', (_req: Request, res: Response) => {
+    res.set('Cache-Control', 'no-store').status(200).json({ status: 'ok' });
+  });
+  app.get('/readyz', async (_req: Request, res: Response) => {
+    let ok = false;
+    const started = Date.now();
+    try {
+      const report = await Promise.race([
+        getHealthReport(getDatabase().db),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 1000).unref()),
+      ]);
+      ok = report?.status === 'healthy';
+    } catch {
+      ok = false;
+    }
+    res
+      .set('Cache-Control', 'no-store')
+      .status(ok ? 200 : 503)
+      .json({ status: ok ? 'ready' : 'unavailable', checks: [{ name: 'database', status: ok ? 'ok' : 'fail', ms: Date.now() - started }] });
   });
   app.get('/favicon.ico', (_req: Request, res: Response) => {
     res.status(204).end();
