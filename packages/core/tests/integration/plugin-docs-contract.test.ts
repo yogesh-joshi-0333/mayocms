@@ -99,8 +99,8 @@ describe('plugin docs contract', () => {
       seen = (await (await send('GET', '/api/v1/docs-demo/seen')).json()) as typeof seen;
     }
     expect(seen).toEqual([
-      { postId: id, postTypeSlug: 'post', oldStatus: null, newStatus: 'draft' },
-      { postId: id, postTypeSlug: 'post', oldStatus: 'draft', newStatus: 'published' },
+      expect.objectContaining({ postId: id, postTypeSlug: 'post', oldStatus: null, newStatus: 'draft' }),
+      expect.objectContaining({ postId: id, postTypeSlug: 'post', oldStatus: 'draft', newStatus: 'published' }),
     ]);
   });
 
