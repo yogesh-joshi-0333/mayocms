@@ -18,6 +18,16 @@ The admin **Marketplace** (needs `plugins:manage`) reads a JSON catalog from `MA
 } ] }
 ```
 
+## Compiled themes
+
+A source Astro theme needs build tools, which some hosts (a Vercel Function) do not have. A theme entry may carry the same release already built (`npm run themes:pack` and `mayo theme:build` write it, and print the line to paste):
+
+```json
+"compiled": { "downloadUrl": "https://example.com/my-theme-1.2.0-built.zip", "sha256": "<hex>", "signature": "<base64, same key>" }
+```
+
+A host that cannot build themes downloads the compiled ZIP, with the same hash, signature and name checks. A host that can build keeps using `downloadUrl`. An entry without `compiled` works as before. The field is covered by the entry signature.
+
 ## Paid items and licence keys
 
 Give a paid item a `price` other than `"free"` and, if you like, a `buyUrl` (https). In Admin → Marketplace the buyer enters a licence key; Mayo keeps it in `data/licences.json` in the site folder and never sends it back to the browser.

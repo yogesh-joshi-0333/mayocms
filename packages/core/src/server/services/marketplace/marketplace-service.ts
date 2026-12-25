@@ -19,6 +19,7 @@ import {
 } from '../plugins/plugin-loader.js';
 import { assertResolvesToPublicHost, isPrivateOrReservedIp } from '../plugins/plugin-http.js';
 import { getThemesRootDir, installThemeFromZip, listInstalledThemes } from '../themes/theme-service.js';
+import { canBuildThemes } from '../themes/astro-theme-builder.js';
 import { getTrustedMarketplaceKeys, verifyCatalogEntry, verifyPackageSignature } from './package-signing.js';
 import { stripAllTags } from '../content/html-sanitizer.js';
 import { getLicence, removeStoredLicence, saveLicence } from './licences.js';
@@ -44,6 +45,17 @@ export const MarketplaceItemSchema = z.object({
   sha256: z.string().regex(/^[a-fA-F0-9]{64}$/).optional(),
   // Base64 Ed25519 signature over the raw package bytes, by the key named in publisherKeyId.
   signature: z.string().regex(/^[A-Za-z0-9+/]{86}==$/).optional(),
+  /**
+   * A theme only: the same release already built, for hosts that cannot build Astro themes. Used instead of
+   * downloadUrl when this host cannot build. Covered by metaSignature; its own signature is by publisherKeyId.
+   */
+  compiled: z
+    .object({
+      downloadUrl: z.string().url(),
+      sha256: z.string().regex(/^[a-fA-F0-9]{64}$/),
+      signature: z.string().regex(/^[A-Za-z0-9+/]{86}==$/).optional(),
+    })
+    .optional(),
   publisherKeyId: z.string().regex(/^[A-Za-z0-9._-]{1,64}$/).optional(),
   // Base64 Ed25519 signature over the whole entry (price, buy link, name, permissions, download address ...).
   metaSignature: z.string().regex(/^[A-Za-z0-9+/]{86}==$/).optional(),
@@ -416,9 +428,14 @@ export async function installOrUpdateFromMarketplace(
     throw err instanceof ZipSecurityError ? new MarketplaceError(err.code, err.message, err.httpStatus) : err;
   }
   const catalog = await fetchMarketplaceCatalog(options);
-  const item = catalog.find((entry) => entry.slug === slug && entry.kind === kind);
+  let item = catalog.find((entry) => entry.slug === slug && entry.kind === kind);
   if (!item) {
     throw new MarketplaceError('PACKAGE_NOT_FOUND', `${kind} '${slug}' not found in marketplace.`, 404);
+  }
+  // A host without build tools takes the ready-built ZIP; everywhere else the normal download is used, as before.
+  if (kind === 'theme' && item.compiled && !(await canBuildThemes())) {
+    const { compiled } = item;
+    item = { ...item, downloadUrl: compiled.downloadUrl, sha256: compiled.sha256, signature: compiled.signature };
   }
   const unfit = catalogIncompatibility(item);
   if (unfit) throw new MarketplaceError('INCOMPATIBLE_MAYO', unfit, 409);

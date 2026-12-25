@@ -11,6 +11,17 @@ The repository has a `Dockerfile` and a `docker-compose.yml`. The image builds M
 These files are written and checked by tests, but not tested on a live host yet. Please report problems.
 :::
 
+## Quickest start (no settings)
+
+```sh
+docker compose -f docker-compose.quick.yml up -d
+docker compose -f docker-compose.quick.yml logs mayo   # shows the one-time setup code
+```
+
+Open `http://localhost:4444/setup`. Nothing has to be typed in a file first: the setup code and the encryption key are made on the first start and kept in the `mayo-data` volume (readable by the container user only). They stay the same after a restart. For HTTPS, point a name at the server and run `SITE_ADDRESS=example.com SITE_URL=https://example.com TRUST_PROXY=1 docker compose -f docker-compose.quick.yml --profile https up -d`; Caddy gets the certificate by itself.
+
+On a small server set `MAYO_IMAGE` to a ready-built image so nothing is compiled there. No public image is published yet; CI builds and starts the image on every change to the Docker files (`.github/workflows/docker.yml`) and only publishes after the owner turns it on.
+
 ## Docker Compose (Mayo + PostgreSQL)
 
 <Steps>
@@ -19,7 +30,7 @@ These files are written and checked by tests, but not tested on a live host yet.
 
    ```ini
    POSTGRES_PASSWORD=<a long random value>
-   MAYO_SETUP_TOKEN=<a long random value>
+   MAYO_SETUP_TOKEN=<optional: leave out and read the code from `docker compose logs mayo`>
    SITE_URL=https://example.com
    ```
 
