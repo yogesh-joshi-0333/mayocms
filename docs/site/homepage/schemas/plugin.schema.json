@@ -105,7 +105,8 @@
               "textarea",
               "number",
               "boolean",
-              "select"
+              "select",
+              "password"
             ]
           },
           "options": {
@@ -191,6 +192,28 @@
                   "name"
                 ]
               }
+            ]
+          }
+        },
+        "services": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]{0,31}$"
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              }
+            },
+            "required": [
+              "name",
+              "description"
             ]
           }
         }

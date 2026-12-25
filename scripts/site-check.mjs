@@ -36,7 +36,7 @@ for (const scheme of ['light', 'dark']) {
     const page = await context.newPage();
     const errors = [];
     page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-    for (const path of ['/', '/themes/', '/security/']) {
+    for (const path of ['/', '/themes/', '/demo/', '/security/']) {
       await page.goto(base + path);
       await page.evaluate(() => document.querySelectorAll('img[loading]').forEach((i) => (i.loading = 'eager')));
       await page.waitForLoadState('networkidle');

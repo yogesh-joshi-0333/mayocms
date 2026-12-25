@@ -156,4 +156,10 @@ describe('free plugin: Image Gallery', () => {
     // The block still works.
     expect((await renderShortcodeText('[gallery]'))?.match(/<img /g)).toHaveLength(3);
   });
+
+  it('shows an album with more photos than one list call gives', async () => {
+    const big = await add('album', { title: 'Big' });
+    for (let i = 0; i < 105; i++) await add('photo', { image: `/uploads/2026/08/p${i}.webp`, alt: `Photo ${i}`, album: big });
+    expect((await renderShortcodeText('[gallery album="Big"]'))?.match(/<img /g)).toHaveLength(105);
+  });
 });

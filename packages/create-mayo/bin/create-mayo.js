@@ -120,6 +120,8 @@ async function main() {
     dependencies: {
       mayocms: `^${version}`,
     },
+    // npm 12 and later run install scripts only for packages named here; without them the database cannot open.
+    allowScripts: { 'better-sqlite3': true, argon2: true },
     engines: { node: '^24.11.0 || ^26.13.0' },
   };
 

@@ -11,6 +11,8 @@ const REPO = 'https://github.com/yogesh-joshi-0333/mayocms';
 // Where buyers write. Set it to an empty string to leave the legal pages out.
 const SUPPORT_EMAIL = process.env.MAYO_SUPPORT_EMAIL ?? 'support@devyogesh.com';
 const SELLER = 'Yogesh Joshi';
+// The hosted demo. Everything links to /demo/, so a new address is changed here only.
+const DEMO = 'https://mayo-demo.148-116-92-116.sslip.io';
 
 // Browsers cache CSS and JS for a long time, so the links change whenever the file does.
 const versioned = (name) => `/${name}?v=${createHash('sha256').update(readFileSync(join(out, name))).digest('hex').slice(0, 8)}`;
@@ -24,6 +26,7 @@ const frame = (name, alt, opts) => `<figure class="frame"><div class="frame-bar"
 const nav = [
   ['/#features', 'Features'],
   ['/themes/', 'Themes'],
+  ['/demo/', 'Demo'],
   ['/#developers', 'Developers'],
   ['/security/', 'Security'],
   ['/docs/', 'Docs'],
@@ -75,7 +78,7 @@ function page({ path, title, description, body, jsonld }) {
         <p class="brand"><img src="/img/logo.svg" alt="" width="24" height="24"> Mayo</p>
         <p>An open-source CMS in modern JavaScript. MIT licensed. Premium themes are licensed separately.</p>
       </div>
-      <nav aria-label="Product"><h2>Product</h2><a href="/#features">Features</a><a href="/themes/">Themes and plugins</a><a href="/security/">Security</a><a href="${REPO}/blob/main/CHANGELOG.md">Changelog</a></nav>
+      <nav aria-label="Product"><h2>Product</h2><a href="/#features">Features</a><a href="/themes/">Themes and plugins</a><a href="/demo/">Live demo</a><a href="/security/">Security</a><a href="${REPO}/blob/main/CHANGELOG.md">Changelog</a></nav>
       <nav aria-label="Documentation"><h2>Documentation</h2><a href="/docs/getting-started/">Getting started</a><a href="/docs/themes/">Build a theme</a><a href="/docs/plugins/">Build a plugin</a><a href="/docs/reference/rest-api/">REST API</a></nav>
       <nav aria-label="Community"><h2>Community</h2><a href="${REPO}">Source code</a><a href="${REPO}/issues">Issues</a><a href="${REPO}/blob/main/CONTRIBUTING.md">Contributing</a><a href="${REPO}/blob/main/SECURITY.md">Report a vulnerability</a></nav>
     </div>
@@ -105,8 +108,8 @@ const faq = [
   ['Is Mayo ready for production?', 'Not yet. It is in beta: features, package formats and the database schema can still change. Try it, build with it and keep backups.'],
   ['Can I move my existing site to Mayo?', 'You can import posts, pages, categories and tags from a standard export (WXR) file. Themes and plugins made for PHP-based systems do not run on Mayo.'],
   ['What do I need to run it?', 'Node.js 24 or 26 on Windows, macOS or Linux. SQLite is built in, so there is no database server to install. PostgreSQL and MySQL or MariaDB are supported experimentally.'],
-  ['What does it cost?', 'Mayo is free and open source under the MIT licence. Some themes are planned as paid products; buying them is not available yet.'],
-  ['Can I try it online?', 'There is no hosted demo yet. A local install takes a few minutes with one of the commands on this page.'],
+  ['What does it cost?', 'Mayo is free and open source under the MIT licence. Some <a href="/themes/">themes and plugins</a> are paid.'],
+  ['Can I try it online?', 'Yes: the <a href="/demo/">live demo</a> is a real Mayo site with a shop, bookings, courses and an open admin. It is reset every hour.'],
 ];
 
 const home = `
@@ -117,6 +120,7 @@ const home = `
       <p class="lead">Install with a wizard, write posts and pages, switch themes and add plugins. One Node.js process, no PHP, a database that needs no setup, and third-party plugins that only get the permissions you approve.</p>
       <div class="cta center">
         <a class="btn primary" href="/docs/getting-started/">Get started</a>
+        <a class="btn" href="/demo/">Try the live demo</a>
         <a class="btn" href="${REPO}">View on GitHub</a>
       </div>
       <p class="small">Runs on Windows, macOS and Linux · Needs Node.js 24 or 26</p>
@@ -255,8 +259,9 @@ const premium = [
   ['launch', 'Launch', '$5', 'Product and SaaS landing page: features, pricing tables, FAQ, changelog and calls to action.', '1.0.0', true],
   ['practice', 'Practice', '$5', 'Professional services: team, FAQ, insights and an appointment section.', '1.0.0', true],
   ['bistro', 'Bistro', '$5', 'Restaurant and café: menu with prices, opening hours, reservations, reviews and a journal.', '1.0.0', true],
+  ['verbena', 'Verbena', '$5', 'Salon, spa and skin clinic: a skin-need picker, bookable treatments, a daily routine, an ingredient guide and products from Mayo Shop.', '1.0.0', false],
   // Shop themes: made for the Mayo Shop plugin.
-  ['atelier', 'Atelier', '$5', 'Luxury store: warm stone, muted gold and serif headlines.', '1.0.0', false],
+  ['atelier', 'Atelier', '$5', 'Workshop and maker site: a mending guide with prices, commission steps, materials, a bench list and an optional shop.', '2.0.0', false],
   ['loom', 'Loom', '$5', 'Fashion store with an editorial home page.', '1.0.0', false],
   ['volt', 'Volt', '$5', 'Electronics store with a clear, technical look.', '1.0.0', false],
   ['botanica', 'Botanica', '$5', 'Beauty and skincare store in cream and sage.', '1.0.0', false],
@@ -280,6 +285,7 @@ const themes = `
     <div class="wrap center">
       <h1>Themes and plugins</h1>
       <p class="lead">Free themes and plugins install from Admin → Marketplace. Packages in the official catalogue are signed and verified before install.</p>
+      <div class="cta center"><a class="btn primary" href="/demo/">Try the live demo</a></div>
     </div>
   </section>
   <section class="section">
@@ -301,6 +307,16 @@ const themes = `
       <h2>Premium plugins</h2>
       <p class="sub">Billed monthly, cancel any time. New installs and updates need an active subscription. <a href="/refunds/">No refunds, one hour of support included</a>.</p>
       <div class="grid"><article class="card"><h3>Mayo Shop <span class="tag">$2/month</span></h3><p>Sell products from your Mayo site: catalogue, cart, stock, orders and order emails, with Stripe or Razorpay checkout.</p><form method="post" action="/store/checkout.php"><button class="btn primary" type="submit" name="theme" value="mayo-shop">Subscribe to Mayo Shop</button></form></article></div>
+      <h3 class="spaced">Coming soon</h3>
+      <p class="sub">Not on sale yet. All of these run in the <a href="/demo/">live demo</a>.</p>
+      ${cards([
+        ['Gift Cards', 'Sell balances and let customers pay with them in the cart.'],
+        ['Wholesale', 'Trade accounts with their own prices and minimum quantities.'],
+        ['Bundles and Wishlist', 'Discounts for products bought together, and saved products.'],
+        ['Memberships', 'Plans, and pages that only members can read.'],
+        ['Courses', 'Lessons, quizzes and progress for signed-in students.'],
+        ['Reviews and CRM', 'Product reviews with approval; contacts, deals and notes.'],
+      ])}
     </div>
   </section>
   <section class="section alt">
@@ -320,6 +336,40 @@ const themes = `
       <h2>Build your own</h2>
       <p class="sub">Themes and plugins are ZIP packages with a small manifest.</p>
       <div class="cta center"><a class="btn primary" href="/docs/themes/">Theme guide</a><a class="btn" href="/docs/plugins/">Plugin guide</a></div>
+    </div>
+  </section>`;
+
+const demo = `
+  <section class="hero compact">
+    <div class="wrap center">
+      <h1>Live demo</h1>
+      <p class="lead">A real Mayo site for a made-up leather workshop, with 15 plugins switched on. Shop, book, learn, then sign in and look at the admin.</p>
+      <div class="cta center"><a class="btn primary" href="${DEMO}/">Open the demo site</a><a class="btn" href="${DEMO}/login">Open the admin</a></div>
+      <p class="small">Admin sign-in: <code>demo@example.com</code> · <code>Mayo-demo-2026</code></p>
+    </div>
+  </section>
+  <section class="section">
+    <div class="wrap">
+      <h2>Things to try</h2>
+      ${cards([
+        ['Buy something', `Add a piece from the <a href="${DEMO}/shop">shop</a>, use the code <code>WELCOME10</code> and the gift card <code>GC-TEST-TEST-TEST-TEST</code>, and place the order. No money is taken.`],
+        ['Follow it in the admin', 'Sign in and open Orders: the order you placed is there, with its stock change and timeline.'],
+        ['Book a repair', `Choose a service, a day and a free time on the <a href="${DEMO}/book">booking page</a>.`],
+        ['Take a course', `Sign in and finish lessons in a <a href="${DEMO}/courses">course</a>. Your progress is saved.`],
+        ['Buy at trade prices', `Sign in, then add ten card cases to the cart: the demo account has <a href="${DEMO}/wholesale">wholesale</a> prices.`],
+        ['Look around the admin', 'Editor, menus, theme colours, forms, search, redirects, users and more.'],
+      ])}
+    </div>
+  </section>
+  <section class="section alt">
+    <div class="wrap narrow">
+      <h2>Good to know</h2>
+      <ul class="ticks">
+        <li>Everything is reset every hour. Orders and bookings you make disappear then.</li>
+        <li>Use made-up details. Everyone who signs in can see what others typed.</li>
+        <li>No emails are sent and no payments are taken.</li>
+        <li>In the admin you can look at almost everything, but most changes are switched off. To change things freely, <a href="/docs/getting-started/">install Mayo</a>: it is free.</li>
+      </ul>
     </div>
   </section>`;
 
@@ -402,9 +452,10 @@ const legalPages = [
     description: 'What this website and the theme store record about you.',
     body: legal('Privacy policy', 'We collect only what is needed to sell and support themes.', [
       ['This website', 'The pages set no advertising or analytics cookies. Our hosting company, Hostinger, keeps ordinary server logs such as IP address, browser and time.'],
+      ['The live demo', 'The <a href="/demo/">live demo</a> runs on a separate server at Oracle Cloud. It uses cookies for the cart and for signing in. What you type there can be seen by other visitors who sign in, and is deleted when the demo is reset every hour, so please use made-up details.'],
       ['When you buy', 'Dodo Payments takes your payment details; we never see your card or bank details. We store your email address, the theme you bought, the payment reference, a fingerprint of your licence key and, when you install the theme, the name of your website. Short-lived request counts by IP address protect the store against abuse.'],
       ['Why, and how long', 'We use this to deliver your key, give you updates and answer you. We keep purchase records as long as the licence and tax rules require. We do not sell your data or send marketing mail.'],
-      ['Mayo installations', 'A Mayo site that you install is yours. It does not send your content or visitors to us. It contacts this website to read the theme catalogue and to download what you install.'],
+      ['Mayo installations', 'A Mayo site that you install is yours. It does not send your content or visitors to us. It contacts this website to read the catalogue, to look for new versions and to download what you install.'],
       ['Your choices', `Write to ${mail} to see, correct or delete your data.`],
     ]),
   },
@@ -440,6 +491,7 @@ const pages = [
     },
   },
   { file: 'themes/index.html', path: '/themes/', title: 'Mayo themes and plugins', description: 'Free and premium themes and free plugins for Mayo, the open-source CMS in modern JavaScript.', body: themes },
+  { file: 'demo/index.html', path: '/demo/', title: 'Live demo of Mayo CMS', description: 'Try Mayo online: a real site with a shop, bookings, courses and an open admin. Reset every hour, no account needed.', body: demo },
   { file: 'security/index.html', path: '/security/', title: 'Security in Mayo CMS', description: 'How Mayo sandboxes plugins, protects sign-in and validates uploads, the limits to know about, and how to report a vulnerability.', body: security },
   ...(SUPPORT_EMAIL ? legalPages : []),
 ];

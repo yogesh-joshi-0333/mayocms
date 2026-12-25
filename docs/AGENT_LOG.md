@@ -2927,3 +2927,12 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Plugin pages: `after` shows sections below the forms. `text` model fields with `max` above 255 get a large box in the admin.
 - The standard (`theme-plugin-standard.mdx`) is corrected (reserved names, long text, paging, `auth` on write routes) and has a new part "Plugins that work together". It is linked from the theme and plugin overviews, the three "build" guides and CONTRIBUTING.
 - Verified by: the related test files, typecheck of server and admin, lint (0 errors), docs site build, and a real site with 37 plugins switched on, used in a browser on phone and computer. Not run: the full suite locally.
+
+## 2026-12-25 - New sites start on npm 12, live demo on the website (branch `fix/new-install-and-plugin-polish`)
+- **A new site could not start with npm 12:** npm 12 blocks install scripts that are not listed, so `better-sqlite3` had no database file. `create-mayo` now writes `allowScripts` (better-sqlite3, argon2). npm 11 only warns.
+- Image Gallery 1.0.1: albums with more than 100 photos show all of them (one list call gives 100). Booking 1.0.1: the thank-you text no longer promises an email that is not sent when no mail server is set.
+- Forms that Mayo builds for plugins (`.mayo-form`) are styled in the default theme and in all free themes.
+- Website: new page `/demo/` for the hosted demo, corrected FAQ, theme cards, plugin list and privacy text; seven broken links in the docs. `site-check.mjs` covers `/demo/`; `site-links.mjs` skips `/theme/` (uploaded on its own).
+- Verified by: the gallery and scaffolder tests (the gallery test fails without the fix); a new site made, installed and started with npm 12.2.3 (healthy after 3 s); website link and accessibility checks; the published site opened in a browser on phone and desktop widths; typecheck, lint. Full suite: 351 files passed, 8 failed on a computer that ran a second full suite at the same time; those 8 pass when run on their own.
+- `TASKS.md`: W14, remote database (owner's idea, not to be built yet).
+- Open: sites made before this change need the same `allowScripts` lines in their `package.json` before they use npm 12.

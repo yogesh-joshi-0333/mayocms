@@ -150,7 +150,7 @@ module.exports = {
       const pageTitle = await title();
       if (!(await siteAddress())) return { title: pageTitle, html: '<p>Booking opens soon.</p>' };
       if (query.sent === '1') {
-        return { title: pageTitle, html: '<p><strong>Thank you, your request is in.</strong> We sent you an email and will confirm the time soon.</p>' };
+        return { title: pageTitle, html: '<p><strong>Thank you, your request is in.</strong> We will confirm the time soon.</p>' };
       }
       const s = await schedule();
       if (!s.days.length || !s.times.length) return { title: pageTitle, html: '<p>There are no times to book at the moment.</p>' };

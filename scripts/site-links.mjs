@@ -12,8 +12,8 @@ const fileFor = (url) => {
   if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
   return file;
 };
-// The marketplace folder is served by the host and is not part of this build.
-const external = (url) => url.startsWith('/marketplace/') || url.startsWith('/api/');
+// The marketplace and the theme demos are uploaded on their own and are not part of this build.
+const external = (url) => ['/marketplace/', '/api/', '/theme/'].some((p) => url.startsWith(p));
 
 const problems = [];
 let checked = 0;

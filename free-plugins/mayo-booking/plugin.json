@@ -1,7 +1,7 @@
 {
   "slug": "mayo-booking",
   "name": "Booking",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Appointment requests on your site: visitors pick a service and a day, then one of the free times. You confirm or decline in the admin and Mayo emails them. No scripts, no third-party service.",
   "author": "Mayo",
   "entry": "index.cjs",
