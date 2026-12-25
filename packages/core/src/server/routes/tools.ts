@@ -301,6 +301,22 @@ export function toolsRouter(): Router {
     }
   });
 
+  // What this host can do and what is missing (HO5, HO13). Names of settings only, never values.
+  router.get('/hosting', requirePermission('settings:manage'), async (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { getCapabilities, getHostingChecks } = await import('../services/system/hosting.js');
+      const { getMfaRequiredRoles } = await import('../services/auth/mfa-policy.js');
+      const twoFactorOn = (await getMfaRequiredRoles(getDatabase(getDbPath()).db)).length > 0;
+      res.status(200).json({
+        success: true,
+        data: { capabilities: getCapabilities(process.env, { supervised: canActOnUpdates() }), checks: getHostingChecks(process.env, { twoFactorOn }) },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   router.get('/backups', requirePermission('settings:manage'), (_req: Request, res: Response) => {
     const items = listDatabaseBackups(getBackupsDir(getBaseDir()));
     res.status(200).json({

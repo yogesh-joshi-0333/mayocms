@@ -6,6 +6,7 @@ import { CheckCircle2, Copy, FileCode2, Palette, Loader2, Paintbrush, RefreshCw,
 import { ThemeFileEditor } from './ThemeFileEditor';
 import { ThemeVisualEditor } from '../editor/ThemeVisualEditor';
 import type { SiteBrandingSettings } from '../types';
+import { useHosting } from '../hooks-hosting';
 
 interface SecurityReport {
   status: 'safe' | 'warning' | 'blocked';
@@ -59,6 +60,8 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
   const [items, setItems] = useState<ThemeItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
+  const { capabilities: hosting } = useHosting();
+  const buildBlocked = hosting !== null && !hosting.themeBuilding.available;
   const [buildingSlug, setBuildingSlug] = useState<string | null>(null);
   const [buildError, setBuildError] = useState<{ slug: string; message: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -439,7 +442,13 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
                     >
                       Preview Live Site &rarr;
                     </a>
-                    {theme.type === 'astro' && (
+                    {theme.type === 'astro' && buildBlocked && hosting && (
+                      <span className="text-xs text-slate-400">
+                        {hosting.themeBuilding.reason}{' '}
+                        <a href={hosting.docsUrl} target="_blank" rel="noreferrer" className="text-blue-400 underline">Docs</a>
+                      </span>
+                    )}
+                    {theme.type === 'astro' && !buildBlocked && (
                       <button
                         type="button"
                         disabled={buildingSlug !== null}
