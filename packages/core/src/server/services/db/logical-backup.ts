@@ -51,7 +51,7 @@ import { BATCH, eachBatch, keyColumns, runtimeKey, snapshot, type LooseDb } from
 import { BOOKKEEPING_TABLES, modelTablesOf, writeRuntimeTables } from './db-switch.js';
 
 type Row = Record<string, unknown>;
-type DrizzleSelect = { select: (f: Record<string, unknown>) => { from: (t: never) => { where: (c: unknown) => unknown } } };
+type DrizzleSelect = { select: (f: Record<string, unknown>) => { from: (t: never) => { where: (c: unknown) => PromiseLike<unknown[]> | { all: () => unknown[] } } } };
 const FORMAT = 'mayo-logical-backup';
 const CHUNK = 200;
 
