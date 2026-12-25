@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { execAll, execGet, execRun, execTransaction } from '../../db/async-adapter.js';
 import { mediaAssets, posts, redirects, siteSettings, taxonomies, terms } from '../../db/schema.js';
 import { publicRouteCache } from '../cache/route-cache.js';
-import { canMutatePost, canPublish, canSavePostStatus, canTransitionStatus, PUBLISH_STATUSES } from '../content/content-rules.js';
+import { canMutatePost, canPublish, canSavePostStatus, checkStatusChange, PUBLISH_STATUSES } from '../content/content-rules.js';
 import { lockedPostIds } from '../content/post-access.js';
 import { archivePostRevision } from '../content/revision-service.js';
 import { deletePostFromFts, searchPublished, syncPostToFts } from '../content/search-service.js';
@@ -392,10 +392,9 @@ const updatePost = defineTool({
     if (!canMutatePost(ctx.user, existing.authorId)) throw new ToolError('FORBIDDEN', 'Forbidden: you can only edit your own content.', 403);
     const nextStatus = args.status ?? existing.status;
     if (nextStatus === 'scheduled' && !(args.publishedAt ?? existing.publishedAt)) throw new ToolError('VALIDATION_ERROR', 'A scheduled post needs publishedAt.', 400);
-    if (!canTransitionStatus(existing.status, nextStatus)) throw new ToolError('INVALID_TRANSITION', `Cannot move a post from '${existing.status}' to '${nextStatus}'.`, 422);
-    if (!canSavePostStatus(ctx.user, existing.status, nextStatus)) {
-      throw new ToolError('FORBIDDEN', 'Forbidden: your role cannot publish or change published content.', 403);
-    }
+    const denial = checkStatusChange(ctx.user, existing.status, nextStatus);
+    if (denial?.code === 'INVALID_TRANSITION') throw new ToolError('INVALID_TRANSITION', `Cannot move a post from '${existing.status}' to '${nextStatus}'.`, 422);
+    if (denial) throw new ToolError('FORBIDDEN', 'Forbidden: your role cannot publish or change published content.', 403);
   },
   snapshot: (ctx, args) => postState(ctx, args.id),
   async preview(_ctx, args, before) {
