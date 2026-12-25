@@ -2,6 +2,7 @@ import { brandStyle } from '../ui';
 import { useCallback, useEffect, useState } from 'react';
 import { Fingerprint, KeyRound, UserCog } from 'lucide-react';
 import { TwoFactorCard } from '../components/TwoFactorCard';
+import { SessionsCard } from '../components/SessionsCard';
 import { promptDialog } from '../components/Dialog';
 import type { AdminUser, SiteBrandingSettings } from '../types';
 
@@ -205,6 +206,8 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
       </div>
 
       <TwoFactorCard />
+
+      <SessionsCard />
 
       {/* Passkeys (WebAuthn) */}
       <div className="rounded-3xl glass p-6 space-y-4">
