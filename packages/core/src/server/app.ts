@@ -30,6 +30,7 @@ import pinoHttp from 'pino-http';
 import type { Logger } from 'pino';
 import { installGuard } from './middleware/install-guard.js';
 import { globalErrorHandler } from './middleware/error-handler.js';
+import { requestId } from './middleware/request-id.js';
 import { apiRouter } from './routes/api.js';
 import { activateInstalledPlugins, startPluginDevWatcher } from './routes/plugins.js';
 import { wpJsonRouter } from './routes/wp-v2.js';
@@ -116,6 +117,8 @@ export async function createApp(config: AppConfig): Promise<Express> {
   // ---------------------------------------------------------------------------
   // Global Middleware Pipeline
   // ---------------------------------------------------------------------------
+
+  app.use(requestId());
 
   // Structured HTTP request logging
   app.use(pinoHttp({ logger: config.logger, autoLogging: true }));

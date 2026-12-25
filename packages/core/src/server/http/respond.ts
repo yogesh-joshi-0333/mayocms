@@ -6,7 +6,7 @@
 
 import type { Response } from 'express';
 
-const API_VERSION = '1.0.0';
+import { API_VERSION } from './api-version.js';
 
 function meta(): { timestamp: string; version: string } {
   return { timestamp: new Date().toISOString(), version: API_VERSION };
