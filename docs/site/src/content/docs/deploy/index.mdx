@@ -15,6 +15,19 @@ Just want to try Mayo online? [Deploy it on Vercel](/docs/deploy/vercel/) for fr
 Plain shared hosting that only runs PHP cannot run Mayo.
 :::
 
+## One command on Ubuntu
+
+On a fresh Ubuntu LTS server (22.04 or 24.04), as root:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/yogesh-joshi-0333/mayocms/main/deploy/server/setup.sh -o setup.sh
+sudo bash setup.sh example.com
+```
+
+It installs Node 26 (checked against nodejs.org's SHA-256 list), builds Mayo, runs it as the `mayo` user under systemd and puts Caddy in front for HTTPS. Point the domain's A record at the server first. Leave the domain out to get a plain `http://` address for a first look. At the end it prints the setup link and the setup code, once. Site data lives in `/var/lib/mayo`; run the script again to update, which keeps the site, keys and data. On servers under 2 GB it adds swap, because the build needs it. Written, not yet tested on a live server.
+
+The manual steps follow, if you prefer to do it by hand.
+
 ## Steps
 
 <Steps>
