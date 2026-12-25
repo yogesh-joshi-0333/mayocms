@@ -28,7 +28,9 @@ export function configure(env = process.env) {
     env.DATABASE_PATH ??= '/tmp/mayo/data/mayo.db'; // MAYO_DEMO=1 only: lost whenever the function goes idle
   }
   if (env.BLOB_STORE_ID) env.STORAGE_PROVIDER ??= 'vercel-blob';
-  env.MAYO_PACKAGES_READONLY ??= '1'; // uploaded themes and plugins would be lost; the free themes are built in
+  // Added themes and plugins: kept in the database, signed with the secret key. Without a key they are refused.
+  if (env.DATABASE_URL && (env.MAYO_SECRET_KEY ?? '').trim().length >= 32) env.MAYO_PACKAGES_STORE ??= 'db';
+  if (env.MAYO_PACKAGES_STORE !== 'db') env.MAYO_PACKAGES_READONLY ??= '1';
   env.TRUST_PROXY ??= '1'; // Vercel sets the visitor's address and https itself
   env.MAX_UPLOAD_SIZE_MB ??= '4'; // a function accepts at most 4.5 MB per request
   env.MAX_AUDIO_UPLOAD_SIZE_MB ??= '4';

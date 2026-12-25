@@ -19,6 +19,7 @@ import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { getSiteDir } from '../../config/paths.js';
 import type { MayoDB } from '../../db/client.js';
 import { scanPackageSecurity, type SecurityScanReport } from '../shared/security-scanner.js';
+import { keepFolders } from '../shared/kept-folders.js';
 import { publicRouteCache } from '../cache/route-cache.js';
 import { ThemeError } from './theme-error.js';
 import { getThemesRootDir, markThemeNeedsBuild, ThemeManifestSchema } from './theme-service.js';
@@ -203,6 +204,8 @@ export async function saveThemeFile(
     const reasons = security.findings.filter((f) => f.severity === 'critical').map((f) => `${f.file}: ${f.message}`).join('; ');
     throw new ThemeError('SECURITY_VIOLATION', `Save blocked by the security scanner: ${reasons}`, 403);
   }
+
+  await keepFolders(db, [`themes/${slug}`], baseDir);
 
   // HTML template themes are read on each request, so the change is live now. Astro themes are not
   // rebuilt on every save: the user edits as many files as needed, then builds once

@@ -433,6 +433,14 @@ export const pgAuditLog = pgTable(
   (table) => [index('idx_audit_log_at').on(table.at), index('idx_audit_log_target').on(table.targetType, table.targetId)]
 );
 
+/** Theme and plugin folders of a site whose disk is not kept (MAYO_PACKAGES_STORE=db); see services/shared/kept-folders.ts. */
+export const pgKeptFolders = pgTable('kept_folders', {
+  path: text('path').primaryKey(),
+  mac: text('mac').notNull(),
+  data: text('data').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
 export const pgRedirects = pgTable('redirects', {
   id: text('id').primaryKey(),
   fromPath: text('from_path').notNull().unique(),

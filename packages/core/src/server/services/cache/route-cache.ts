@@ -85,6 +85,11 @@ export class RouteCache {
     });
   }
 
+  /** This process only; the other servers are not told. */
+  clearLocal(): void {
+    this.store.clear();
+  }
+
   invalidateAll(): void {
     this.store.clear();
     const shared = this.shared();

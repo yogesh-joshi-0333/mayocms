@@ -31,11 +31,13 @@ import {
   type PublicPostDTO,
 } from '../content/public-content-service.js';
 import { extractPackageZip } from '../shared/zip-utils.js';
+import { forgetFolders, forgetThemeBuilds, keepFolders, keepThemeBuild, packagesInDatabase } from '../shared/kept-folders.js';
 import { scanPackageSecurity, type SecurityScanReport } from '../shared/security-scanner.js';
 import { formatSiteDate } from '../../../shared/site-date.js';
 import { blocksToHtml, type TipTapNode } from '../content/tiptap-html.js';
 import {
   buildAstroTheme,
+  canBuildThemes,
   getThemeBuildsDir,
   isThemeBuildRunning,
   pruneThemeBuilds,
@@ -262,6 +264,7 @@ export async function installThemeFromZip(
   let parsedManifest: ThemeManifest | null = null;
 
   let security!: SecurityScanReport;
+  const canBuild = !packagesInDatabase() || (await canBuildThemes());
   const { targetDir } = extractPackageZip(zipBuffer, 'theme.json', (manifestRaw) => {
     let json: unknown;
     try {
@@ -280,6 +283,13 @@ export async function installThemeFromZip(
 
     if (parsed.data.slug === 'default') {
       throw new ThemeError('RESERVED_THEME_SLUG', "Theme slug 'default' is reserved.");
+    }
+    if (parsed.data.type === 'astro' && !canBuild) {
+      throw new ThemeError(
+        'THEME_BUILD_UNAVAILABLE',
+        `Nothing was installed: ${parsed.data.name} is a source theme, and this host cannot build themes. Build it on your computer with "mayo theme:build" and upload the compiled ZIP.`,
+        409
+      );
     }
     if ((parsed.data.type === 'astro' || parsed.data.type === 'astro-ssr') && options.allowServerCode === false) {
       throw new ThemeError(
@@ -329,6 +339,7 @@ export async function installThemeFromZip(
     }
   });
 
+  await keepFolders(db, [`themes/${parsedManifest!.slug}`], baseDir);
   const activeSlug = await getActiveThemeSlug(db);
   const warnings = themeCompatibilityWarnings(targetDir, parsedManifest!.type ?? 'template');
   // A warning only: published themes exist whose range was written too strictly to enforce.
@@ -540,6 +551,7 @@ export async function activateTheme(
       await upsertSetting(db, `theme_build_error:${slug}`, errText, false, nowIso);
       throw err;
     }
+    await keepThemeBuild(db, slug, built.buildId, baseDir); // before it goes live, so every copy can serve it
 
     await execTransaction(db, async (tx) => {
       await upsertSetting(tx as unknown as MayoDB, 'active_theme', slug, true, nowIso);
@@ -584,6 +596,7 @@ export async function rebuildAstroTheme(
     throw err;
   }
 
+  await keepThemeBuild(db, slug, built.buildId, baseDir);
   const activeSlug = await getActiveThemeSlug(db);
   await upsertSetting(db, `theme_build_error:${slug}`, '', false, nowIso);
   await upsertSetting(db, `theme_needs_build:${slug}`, '', false, nowIso);
@@ -703,6 +716,8 @@ export async function deleteTheme(
   }
 
   rmSync(themeDir, { recursive: true, force: true });
+  await forgetFolders(db, [`themes/${slug}`], baseDir);
+  await forgetThemeBuilds(db, slug, baseDir);
 }
 
 function escapeHtml(input: string): string {
@@ -837,7 +852,8 @@ export async function handleCustomThemeRequest(
     }
     const entryPath = resolve(themeRoot, theme.entry ?? 'server/entry.mjs');
     if (entryPath.startsWith(themeRoot + sep) && existsSync(entryPath)) {
-      const mod = (await import(pathToFileURL(entryPath).href)) as {
+      // The time makes Node load an updated theme instead of the version it has in memory.
+      const mod = (await import(`${pathToFileURL(entryPath).href}?t=${statSync(entryPath).ctimeMs}`)) as {
         handler?: (rq: Request, rs: Response, nx: NextFunction) => void;
       };
       if (typeof mod.handler === 'function') {

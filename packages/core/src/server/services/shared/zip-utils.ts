@@ -20,18 +20,21 @@ export class ZipSecurityError extends Error {
 }
 
 /**
- * Hosts without a lasting disk (Vercel sets MAYO_PACKAGES_READONLY=1): an uploaded theme or plugin would be there for
- * one process and gone for the next, so refuse it instead of reporting a success.
+ * Hosts without a lasting disk (MAYO_PACKAGES_READONLY=1): an uploaded theme or plugin would be there for one process
+ * and gone for the next, so refuse it instead of reporting a success. With MAYO_PACKAGES_STORE=db they are kept in the
+ * database (kept-folders.ts), which needs MAYO_SECRET_KEY to sign them.
  */
 export function assertPackagesAreKept(kind: 'theme' | 'plugin'): void {
-  if (process.env.MAYO_PACKAGES_READONLY !== '1') return;
+  if (process.env.MAYO_PACKAGES_STORE === 'db') {
+    if ((process.env.MAYO_SECRET_KEY ?? '').trim().length >= 32) return;
+  } else if (process.env.MAYO_PACKAGES_READONLY !== '1') return;
   throw new ZipSecurityError(
     'PACKAGES_READONLY',
     `Nothing was installed: this host does not keep added files. ${
       kind === 'theme'
-        ? 'The themes that come with this site are under Themes. To add another one, see "Themes and plugins" in the Vercel guide.'
-        : 'Plugins from the marketplace or a ZIP need a host with a lasting disk.'
-    }`,
+        ? 'The themes that come with this site are under Themes. '
+        : ''
+    }To add your own, set MAYO_SECRET_KEY (at least 32 random characters) in the settings of your host and deploy again.`,
     409
   );
 }

@@ -20,5 +20,6 @@
   "0018_comments_forms_permissions.sql": "cf26b5449b870d0cc8585634969e379fa75616d1f264e5f1aa97710cd804c038",
   "0019_posts_edit_others.sql": "62ff20bc2837a58a4dcc5a9aca7f3a6ebcf07e2aa9b57c29b7c10c7581821482",
   "0020_totp_recovery_codes.sql": "0db15627f16574304fe2467049eca81d67f63973fea5d90974a532527bb5b0d2",
-  "0021_audit_log.sql": "a22bf4977f443b2cf4ee2be0debc9c0260ebfc2c84aca1fa98806336e27d4a16"
+  "0021_audit_log.sql": "a22bf4977f443b2cf4ee2be0debc9c0260ebfc2c84aca1fa98806336e27d4a16",
+  "0022_kept_folders.sql": "a8c3951b2c395ff6691202bceec3f11ce270debaaa19d10f2fb4cd21e361d5f0"
 }
