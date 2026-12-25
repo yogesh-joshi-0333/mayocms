@@ -2997,3 +2997,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - `routes/auth.ts`, `settings.ts`, `plugins.ts` now write to the hash-chained audit log: `auth.login`, `auth.login_failed` (reason and IP, never the password), `auth.totp_enabled`/`disabled`, `auth.password_reset`, `settings.updated` (key names only), `plugin.installed`/`activated`/`deactivated`.
 - Test: `tests/integration/audit-admin-actions.test.ts` (chain still verifies, no password in the log).
 - Checked #44 against the code: recovery codes, session list/revoke, 20-session cap and `mfa_required_roles` all exist with tests; nothing left to build.
+
+## 2026-12-25 - Image resize/WebP proof (#26) (branch `batch/2026-12-25-media-resize-proof`)
+- Checked #26 against the code: `sharp` (already a dependency) turns every upload into WebP (max 1920 wide) plus thumbnail 300, medium 800 and large 1400, never enlarged, with a pixel-bomb limit. Nothing new to build.
+- Test: `tests/integration/media-resize-variants.test.ts` (big PNG gives the four WebP sizes; a small JPEG is not enlarged).
