@@ -93,6 +93,7 @@ See [Security](/docs/basics/security/).
 | `PUBLIC_RATE_LIMIT_MAX` | `20` | Requests per minute per IP for public forms, comments, setup and password reset. `0` turns it off |
 | `SEARCH_RATE_LIMIT_MAX` | `60` | Searches, and signed-out model API requests, per minute per IP |
 | `MAYO_SECRET_KEY` | | At least 32 random characters. Encrypts the AI assistant's API key |
+| `MAYO_SECRET_KEY_PREVIOUS` | | The old key while rotating. Stored secrets stay readable and are re-encrypted with the new `MAYO_SECRET_KEY`; remove it once rotation is done |
 | `PASSKEY_ORIGINS` | `SITE_URL` | Comma-separated origins where passkeys work |
 | `PASSKEY_RP_ID` | Host name of the first origin | Passkey relying-party id |
 | `PASSKEY_USER_VERIFICATION` | `required` | `required`, `preferred` or `discouraged` |

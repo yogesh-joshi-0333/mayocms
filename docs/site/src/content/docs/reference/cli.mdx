@@ -88,6 +88,7 @@ Generators never overwrite a file unless you pass `--force`.
 | Command | |
 |---|---|
 | `ai:context` | Write `AGENTS.md` into the site folder |
+| `secrets:rotate` | Re-encrypt stored secrets under a new `MAYO_SECRET_KEY` (old key in `MAYO_SECRET_KEY_PREVIOUS`) |
 | `ai "<prompt>" [--user <login>] [--json]` | Ask the built-in AI assistant |
 | `ai:tool` | List AI tools |
 | `ai:tool <name> [--json '{…}'] [--user <login>] [--ai]` | Run one AI tool; `--ai` runs it as an AI client (policy applies) |

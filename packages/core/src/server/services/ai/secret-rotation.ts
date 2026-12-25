@@ -1,0 +1,62 @@
+/**
+ * @module services/ai/secret-rotation.ts
+ * @description Re-seals every encrypted secret in the database under the current `MAYO_SECRET_KEY`.
+ * Procedure: copy the old key to `MAYO_SECRET_KEY_PREVIOUS`, set a new `MAYO_SECRET_KEY`, run `mayo secrets:rotate`,
+ * then remove `MAYO_SECRET_KEY_PREVIOUS`. Safe to repeat. A row that cannot be opened with either key is left alone
+ * and reported, never overwritten.
+ */
+import type { DatabaseConnection } from '../../db/client.js';
+import { aiTables } from './proposals.js';
+import { decryptSecret, encryptSecret, secretKeyConfigured } from './secret-box.js';
+
+export interface RotationReport {
+  rotated: number;
+  unreadable: string[];
+}
+
+const LICENCE_PURPOSE = 'licence';
+const reseal = (box: string, purpose: string): string => encryptSecret(decryptSecret(box, purpose), purpose);
+
+export async function rotateSecrets(conn: DatabaseConnection): Promise<RotationReport> {
+  if (!secretKeyConfigured()) throw new Error('MAYO_SECRET_KEY is not set (or too short); nothing to rotate to.');
+  const sql = await aiTables(conn);
+  const report: RotationReport = { rotated: 0, unreadable: [] };
+
+  const attempt = async (label: string, fn: () => Promise<void>): Promise<void> => {
+    try {
+      await fn();
+      report.rotated++;
+    } catch {
+      report.unreadable.push(label);
+    }
+  };
+
+  for (const row of await sql.all('SELECT user_id, secret FROM user_totp')) {
+    const box = String(row.secret);
+    if (!box.startsWith('v1:')) continue; // legacy plain value
+    await attempt(`user_totp:${String(row.user_id)}`, async () => {
+      await sql.run('UPDATE user_totp SET secret = ? WHERE user_id = ?', [reseal(box, 'totp-secret'), row.user_id]);
+    });
+  }
+
+  for (const row of await sql.all('SELECT id, sealed_key FROM licences')) {
+    await attempt(`licences:${String(row.id)}`, async () => {
+      await sql.run('UPDATE licences SET sealed_key = ? WHERE id = ?', [reseal(String(row.sealed_key), LICENCE_PURPOSE), row.id]);
+    });
+  }
+
+  for (const row of await sql.all("SELECT name, value FROM mayo_ai_settings WHERE name IN ('assistant', 'server')")) {
+    const name = String(row.name);
+    const data = JSON.parse(String(row.value)) as Record<string, unknown>;
+    await attempt(`mayo_ai_settings:${name}`, async () => {
+      if (name === 'assistant') {
+        if (typeof data.apiKeyBox === 'string' && data.apiKeyBox) data.apiKeyBox = reseal(data.apiKeyBox, 'ai-provider-key');
+      } else {
+        const secrets = (data.secrets ?? {}) as Record<string, string>;
+        for (const [key, box] of Object.entries(secrets)) secrets[key] = reseal(box, `setting:${key}`);
+      }
+      await sql.run('UPDATE mayo_ai_settings SET value = ? WHERE name = ?', [JSON.stringify(data), name]);
+    });
+  }
+  return report;
+}
