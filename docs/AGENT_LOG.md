@@ -2957,3 +2957,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-25 - Vercel guide: how to make the two secrets (branch `docs/vercel-secrets`)
 - The owner did not know where the setup code comes from. Step 1 of the guide now gives a command that makes one.
 - Merging also starts a new Vercel deployment, which the new environment variables of the project `mayocms` need.
+
+## 2026-12-25 - Marketplace catalogue: Mayo Shop 1.20.0 (branch `chore/catalog-mayo-shop-1.20.0`)
+- `docs/site/marketplace/catalog.json`: new version, checksum, signature, permissions and description. Already live.
+- Verified by: the signature against the built-in publisher key, and the catalogue read with `fetchMarketplaceCatalog`.
