@@ -1,6 +1,6 @@
 # REST API conventions
 
-The REST API lives under `/api/v1`. A machine-readable OpenAPI 3.1 description is served at **`GET /api/openapi.json`** (committed as `packages/core/openapi/openapi.json`).
+The REST API lives under `/api/v1`. A machine-readable OpenAPI 3.1 description is served at **`GET /api/openapi.json`** (also `GET /api/v1/openapi.json`), with an offline explorer page at **`/api/docs`** (static HTML, no script, no outside files) (committed as `packages/core/openapi/openapi.json`).
 
 ## Keeping the description current
 

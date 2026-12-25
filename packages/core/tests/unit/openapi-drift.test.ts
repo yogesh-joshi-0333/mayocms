@@ -36,3 +36,15 @@ describe('OpenAPI description (G-B2)', () => {
     expect(unlisted).toEqual([]);
   });
 });
+
+describe('API explorer', () => {
+  it('lists every operation with no script or outside asset', async () => {
+    const { renderApiExplorer } = await import('../../src/server/http/openapi.js');
+    const doc = buildOpenApi();
+    const html = renderApiExplorer(doc);
+    expect(html).toContain('/api/v1/health');
+    expect(html).not.toMatch(/<script|https?:\/\/(?!localhost)/);
+    const ops = Object.values(doc.paths).reduce((n, m) => n + Object.keys(m).length, 0);
+    expect((html.match(/<li id=/g) ?? []).length).toBe(ops);
+  });
+});
