@@ -14,6 +14,7 @@ import { confirmLeave } from './editor/unsaved-guard';
 // Signed-in screens load on demand, so the editor and other heavy views don't slow the first load.
 const DashboardView = lazy(() => import('./views/DashboardView').then((m) => ({ default: m.DashboardView })));
 const SettingsView = lazy(() => import('./views/SettingsView').then((m) => ({ default: m.SettingsView })));
+const AuditLogView = lazy(() => import('./views/AuditLogView').then((m) => ({ default: m.AuditLogView })));
 const UsersView = lazy(() => import('./views/UsersView').then((m) => ({ default: m.UsersView })));
 const AccountSecurityView = lazy(() => import('./views/AccountSecurityView').then((m) => ({ default: m.AccountSecurityView })));
 const SchemaBuilderView = lazy(() => import('./views/SchemaBuilderView').then((m) => ({ default: m.SchemaBuilderView })));
@@ -256,6 +257,8 @@ export function AdminApp() {
         <SettingsView settings={settings} onSettingsUpdated={handleSettingsUpdated} isSuperAdmin={user.role === 'super-admin'} />
       ) : currentPath === '/admin/users' ? (
         <UsersView currentUser={user} settings={settings} />
+      ) : currentPath === '/admin/audit' ? (
+        <AuditLogView settings={settings} />
       ) : currentPath === '/admin/account' ? (
         <AccountSecurityView user={user} settings={settings} />
       ) : currentPath === '/admin/media' ? (
