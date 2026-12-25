@@ -99,5 +99,20 @@ describe('Audit log records admin role/user changes', () => {
     expect(entries.map((e) => e.action)).toEqual(['user.role_changed', 'user.deleted']);
     expect(entries[0]).toMatchObject({ targetType: 'user', targetId: id, details: { from: 'author', to: 'editor' } });
     expect(await verifyAuditLog(db)).toEqual({ ok: true, count: 2 });
+
+    const cookieH = { Cookie: cookie };
+    const listed = (await (await fetch(`${baseUrl}/api/v1/audit?limit=1`, { headers: cookieH })).json()) as { data: { items: { action: string }[]; nextAfterSeq: number | null } };
+    expect(listed.data.items.map((e) => e.action)).toEqual(['user.role_changed']);
+    expect(listed.data.nextAfterSeq).toBe(1);
+    const verified = (await (await fetch(`${baseUrl}/api/v1/audit/verify`, { headers: cookieH })).json()) as { data: { ok: boolean; count: number } };
+    expect(verified.data).toEqual({ ok: true, count: 2 });
+    const csv = await (await fetch(`${baseUrl}/api/v1/audit/export`, { headers: cookieH })).text();
+    expect(csv.split('\n')[0]).toBe('seq,at,actorId,action,targetType,targetId,details,prevHash,hash');
+    expect(csv).toContain('user.deleted');
+    const nd = await (await fetch(`${baseUrl}/api/v1/audit/export?format=ndjson`, { headers: cookieH })).text();
+    expect(nd.trim().split('\n').map((l) => JSON.parse(l).action)).toEqual(['user.role_changed', 'user.deleted']);
+    expect((await fetch(`${baseUrl}/api/v1/audit`)).status).toBe(401);
+    await fetch(`${baseUrl}/api/v1/audit`, { method: 'DELETE', headers: cookieH });
+    expect(await verifyAuditLog(db)).toEqual({ ok: true, count: 2 });
   });
 });

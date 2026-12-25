@@ -43,6 +43,7 @@ export const ROUTE_MOUNTS: Record<string, string> = {
   'routes/design.ts': '/design',
   'routes/plugins.ts': '/plugins',
   'routes/marketplace.ts': '/marketplace',
+  'routes/audit.ts': '/audit',
   '../plugins/form-builder/index.ts': '/forms',
 };
 
