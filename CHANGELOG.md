@@ -11,6 +11,7 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 ## [Unreleased]
 
 ### Added
+- OpenAPI 3.1 description of the REST API at `/api/openapi.json`, generated from the routes and checked for drift by a test; new `docs/reference/api-conventions.md`
 - Tag-triggered release workflow: SBOM and checksums attached to the GitHub release; npm publishing stays off until the owner approves it
 - The release script refuses to run when `[Unreleased]` has no entries
 - Permission `settings:server`: lets a custom role see and change server settings (Super Admin always can). New installs only; existing sites need the permission row added first
