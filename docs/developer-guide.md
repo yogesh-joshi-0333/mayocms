@@ -131,6 +131,7 @@ Run with `npx mayo <command>` in an installed site, or `npm run cli -- <command>
 | `make:view <path> [--force]` | `views/<path>.html`, e.g. `product/show` |
 | `make:migration <name>` | `migrations/<YYYYMMDDHHMMSS>_<name>.sql` (snake_case) |
 | `db:migrate` (or `migrate`) | Mayo's migrations, then pending `migrations/*.sql` in name order, each once in a transaction, recorded in `mayo_site_migrations` |
+| `db:status` | Lists Mayo migrations the database has not applied yet; exits 1 when any are pending (for deploy checks), 0 when up to date |
 | `db:switch --to postgres\|mysql --url <url> [--force]` | copy all data to PostgreSQL or MySQL / MariaDB, then point `.env` at it |
 | `db:switch --to sqlite [--path <file>] [--force]` | copy all data to SQLite (default `data/mayo.db`), then point `.env` at it |
 | `make:model <slug> --table [--fields "name:text!,price:decimal,category:belongsTo(category)"] [--public] [--label <Label>]` | Model Builder model with its own table (§4). Without `--table`, `make:model` still creates a post type |

@@ -86,6 +86,19 @@ describe('F9: make:controller / make:middleware / make:view / make:migration', (
     expect(existsSync(join(baseDir, 'migrations'))).toBe(true);
   });
 
+  it('db:status fails while migrations are pending and passes once applied', async () => {
+    const baseDir = newSite();
+    const dbPath = join(baseDir, 'data', 'mayo.db');
+    const cli = (...argv: string[]) => runCli(argv, { baseDir, dbPath });
+    try {
+      if (onSqlite) await expect(cli('db:status')).rejects.toThrow(/pending migration\(s\): 0000_/);
+      await cli('db:migrate');
+      expect(await cli('db:status')).toMatch(/up to date/);
+    } finally {
+      closeDatabase();
+    }
+  });
+
   it('db:switch explains its usage and refuses a same-engine switch', async () => {
     const baseDir = newSite();
     const dbPath = join(baseDir, 'data', 'mayo.db');

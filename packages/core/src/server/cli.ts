@@ -180,6 +180,7 @@ export async function runCli(
       '  start                                         Run pending migrations and start server',
       '  start [--port <n>]                            Start the server (asks for another port if it is busy)',
       '  db:migrate (or migrate)                       Run pending Mayo migrations, then the site\'s migrations/*.sql',
+      '  db:status                                     Exit 1 and list migrations when any are pending',
       '  db:switch --to postgres|mysql --url <url> [--force]  Copy all data to PostgreSQL or MySQL and switch the site to it',
       '  db:switch --to sqlite [--path <file>] [--force]  Copy all data to SQLite and switch the site to it',
       '  user:create <login> <email> [--role=<role>]   Create user with generated password',
@@ -313,6 +314,17 @@ export async function runCli(
       `Migrations applied successfully to ${connection.sqlite ? dbPath : connection.dialect}`,
       ...(site.length ? [`Site migrations applied: ${site.join(', ')}`] : []),
     ].join('\n');
+  }
+
+  if (command === 'db:status') {
+    const { getDatabase } = await database();
+    const { pendingMigrations } = await import('./db/migrate.js');
+    const connection = getDatabase(dbPath);
+    const pending = await pendingMigrations(connection);
+    if (pending.length) {
+      throw new Error(`${pending.length} pending migration(s): ${pending.join(', ')}. Run "mayo db:migrate".`);
+    }
+    return `Database is up to date (${connection.sqlite ? dbPath : connection.dialect}).`;
   }
 
   if (command === 'db:switch') {

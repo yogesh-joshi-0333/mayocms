@@ -8,9 +8,11 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { migrate as migrateMysql } from 'drizzle-orm/mysql2/migrator';
 import { migrate as migratePostgres } from 'drizzle-orm/node-postgres/migrator';
+import { execGet } from './async-adapter.js';
 import { PACKAGE_DIR } from '../config/paths.js';
 import type { DatabaseConnection, MayoDB } from './client.js';
 import type { MayoMysqlDB } from './mysql-client.js';
@@ -124,4 +126,53 @@ export async function runDialectMigrations(connection: DatabaseConnection): Prom
     else if (connection.postgres) await runPostgresMigrations(connection.postgres.db);
     else runMigrations(connection.db);
   });
+}
+
+/** Newest `created_at` Drizzle recorded as applied, or null when nothing was applied yet. */
+async function lastAppliedMigration(connection: DatabaseConnection): Promise<number | null> {
+  try {
+    if (connection.postgres) {
+      const res = (await connection.postgres.pool.query(
+        'SELECT max(created_at) AS last FROM drizzle."__drizzle_migrations"'
+      )) as { rows: Array<{ last: string | number | null }> };
+      const last = res.rows[0]?.last;
+      return last == null ? null : Number(last);
+    }
+    if (connection.mysql) {
+      const [rows] = await connection.mysql.pool.query('SELECT max(created_at) AS last FROM `__drizzle_migrations`');
+      const last = (rows as Array<{ last: string | number | null }>)[0]?.last;
+      return last == null ? null : Number(last);
+    }
+    const stmt = connection.sqlite?.prepare('SELECT max(created_at) AS last FROM "__drizzle_migrations"');
+    const row = stmt ? await execGet<{ last: number | null }>(stmt as unknown as { get: () => { last: number | null } }) : undefined;
+    return row?.last == null ? null : Number(row.last);
+  } catch {
+    return null; // migrations table does not exist yet: everything is pending
+  }
+}
+
+/**
+ * Mayo's own migrations that this build ships but the database has not applied yet
+ * (same rule as Drizzle's migrator: newer than the last applied one). Read-only.
+ */
+export async function pendingMigrations(
+  connection: DatabaseConnection,
+  folders: Partial<Record<DatabaseConnection['dialect'], string>> = {}
+): Promise<string[]> {
+  const folder =
+    folders[connection.dialect] ??
+    (connection.postgres
+      ? DEFAULT_PG_MIGRATIONS_FOLDER
+      : connection.mysql
+        ? DEFAULT_MYSQL_MIGRATIONS_FOLDER
+        : DEFAULT_MIGRATIONS_FOLDER);
+  const files = readMigrationFiles({ migrationsFolder: folder });
+  const journal = JSON.parse(readFileSync(join(folder, 'meta', '_journal.json'), 'utf8')) as {
+    entries: Array<{ tag: string }>;
+  };
+  const last = await lastAppliedMigration(connection);
+  return files
+    .map((file, index) => ({ tag: journal.entries[index]?.tag ?? String(file.folderMillis), when: file.folderMillis }))
+    .filter((m) => last === null || m.when > last)
+    .map((m) => m.tag);
 }
