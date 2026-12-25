@@ -135,6 +135,10 @@ describe('WordPress API writes', () => {
     expect(trashed.post.title.raw).toBe('Trash me');
     expect((await wp('GET', `/posts/${id}?context=edit`)).post.status).toBe('trash');
 
+    const back = await wp('POST', `/posts/${id}`, { status: 'publish' });
+    expect(back.status).toBe(422);
+    expect(back.post.code).toBe('rest_invalid_transition');
+
     const again = await wp('DELETE', `/posts/${id}`);
     expect(again.status).toBe(410);
     expect(again.post.code).toBe('rest_already_trashed');
