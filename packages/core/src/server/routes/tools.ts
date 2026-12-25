@@ -341,7 +341,7 @@ export function toolsRouter(): Router {
       const { getCapabilities } = await import('../services/system/hosting.js');
       const user = req.userSession!.user;
       const hasBackup = !getCapabilities(process.env).localBackups.available || listDatabaseBackups(getBackupsDir(getBaseDir())).length > 0;
-      const data = await loadFirstSteps(getDatabase(getDbPath()).db, { userId: user.id, permissions: user.permissions, isSuperAdmin: user.role === 'super-admin', hasBackup });
+      const data = await loadFirstSteps(getDatabase(getDbPath()).db, { userId: user.id, permissions: user.permissions, isSuperAdmin: user.roleId === 'super-admin', hasBackup });
       res.status(200).json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
     } catch (err) {
       next(err);

@@ -299,6 +299,20 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
                       className="w-full px-3.5 py-2.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
                     />
                   </div>
+                  <div>
+                    <label htmlFor="settings-help-url" className="block text-xs font-semibold text-slate-400 mb-1.5">
+                      Help links (Optional)
+                    </label>
+                    <input
+                      id="settings-help-url"
+                      type="text"
+                      maxLength={300}
+                      value={form.helpUrl ?? ''}
+                      onChange={(e) => setForm({ ...form, helpUrl: e.target.value })}
+                      placeholder="Empty = Mayo docs, off = hide, or https://your-docs.example/"
+                      className="w-full px-3.5 py-2.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+                    />
+                  </div>
                 </div>
                 <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer pt-1">
                   <input
