@@ -77,6 +77,8 @@ for (const slug of slugs) {
       if (!signature) fail(`marketplace:sign printed no signature for ${slug}`);
       lines.push(`  signature: ${signature}`);
     }
+    const signaturePart = lines.find((l) => l.includes('signature:'))?.split(/signature:\s*/)[1];
+    lines.push(`  catalogue "compiled": { "downloadUrl": "<where you put the ZIP>", "sha256": "${sha256}"${signaturePart ? `, "signature": "${signaturePart}"` : ''} }`);
     console.log(lines.join('\n'));
     results.push({ slug, version: manifest.version, zip, sha256 });
   } finally {
