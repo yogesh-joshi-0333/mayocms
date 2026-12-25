@@ -3302,6 +3302,43 @@
         ]
       }
     },
+    "/api/v1/plugins/{slug}/rollback": {
+      "post": {
+        "operationId": "post_api_v1_plugins_slug_rollback",
+        "tags": [
+          "plugins"
+        ],
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "plugins:manage"
+        ]
+      }
+    },
     "/api/v1/plugins/{slug}/settings": {
       "get": {
         "operationId": "get_api_v1_plugins_slug_settings",

@@ -28,9 +28,9 @@ import { cancelOrderSubscription, configuredBuiltinProviders, createCheckout, ge
 import { MAX_PLUGIN_MODELS, ownModelSlug, pluginModelInputs } from './plugin-models.js';
 import { getDatabase, schemaFor } from '../../db/client.js';
 import { createRecord, deleteRecord, getRecord, listRecords, updateRecord } from '../schema/model-service.js';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join, resolve, sep } from 'node:path';
+import { basename, join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Router } from 'express';
 import { and, desc, eq, or } from 'drizzle-orm';
@@ -212,6 +212,9 @@ export interface DiscoveredPlugin {
   isActive: boolean;
   sandboxed: boolean;
   security: SecurityScanReport;
+  /** Set by install/rollback: the version kept for rollback, and permissions an update newly requests. */
+  previousVersion?: string | null;
+  permissionsAdded?: string[];
 }
 
 export interface PluginContext {
@@ -329,6 +332,8 @@ export async function installPluginFromZip(
   mkdirSync(customDir, { recursive: true });
 
   let parsedManifest: PluginManifest | null = null;
+  let previousVersion: string | null = null;
+  let permissionsAdded: string[] = [];
 
   let security!: ReturnType<typeof scanPackageSecurity>;
   const { targetDir } = extractPackageZip(zipBuffer, 'plugin.json', (manifestRaw) => {
@@ -345,6 +350,10 @@ export async function installPluginFromZip(
         'INVALID_PLUGIN_MANIFEST',
         `Invalid plugin.json: ${parsed.error.issues.map((i) => i.message).join(', ')}`
       );
+    }
+
+    if (!SEMVER_RE.test(parsed.data.version)) {
+      throw new PluginError('INVALID_PLUGIN_MANIFEST', `plugin.json version "${parsed.data.version}" must be a semantic version such as 1.2.3.`);
     }
 
     const unfit = incompatibility(parsed.data.name, parsed.data.mayo);
@@ -402,6 +411,12 @@ export async function installPluginFromZip(
     }
 
     security = scanPackageSecurity(stagingDir, 'plugin');
+    const prevManifest = readManifestAt(join(customDir, parsedManifest!.slug));
+    if (prevManifest) {
+      previousVersion = prevManifest.version;
+      const before = new Set(prevManifest.permissions ?? []);
+      permissionsAdded = (parsedManifest!.permissions ?? []).filter((p) => !before.has(p));
+    }
     if (security.status === 'blocked') {
       const reasons = security.findings
         .filter((f) => f.severity === 'critical')
@@ -413,7 +428,7 @@ export async function installPluginFromZip(
         403
       );
     }
-  });
+  }, (target) => join(customDir, PREVIOUS_DIR, basename(target)));
 
   const nowIso = new Date().toISOString();
   await execRun(db.insert(plugins)
@@ -443,6 +458,62 @@ export async function installPluginFromZip(
     isActive: record.isActive,
     sandboxed: true,
     security,
+    previousVersion,
+    permissionsAdded,
+  };
+}
+
+const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+const PREVIOUS_DIR = '.previous';
+
+function readManifestAt(dir: string): PluginManifest | null {
+  try {
+    const parsed = PluginManifestSchema.safeParse(JSON.parse(readFileSync(join(dir, 'plugin.json'), 'utf8')));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Version of the copy kept by the last update, if any. */
+export function getPreviousPluginVersion(slug: string, baseDir: string = getSiteDir()): string | null {
+  if (!/^[a-z0-9-]+$/.test(slug)) return null;
+  return readManifestAt(join(getCustomPluginsDir(baseDir), PREVIOUS_DIR, slug))?.version ?? null;
+}
+
+/**
+ * Swaps the installed plugin with the copy kept by the last update. The plugin is left inactive
+ * (the admin re-approves its permissions), and the swapped-out version becomes the new rollback target.
+ */
+export async function rollbackCustomPlugin(db: MayoDB, slug: string, baseDir: string = getSiteDir()): Promise<DiscoveredPlugin> {
+  if (!/^[a-z0-9-]+$/.test(slug)) throw new PluginError('INVALID_PLUGIN_SLUG', `Invalid plugin slug '${slug}'.`, 400);
+  const customDir = resolve(getCustomPluginsDir(baseDir));
+  const current = join(customDir, slug);
+  const prev = join(customDir, PREVIOUS_DIR, slug);
+  const prevManifest = readManifestAt(prev);
+  if (!prevManifest || prevManifest.slug !== slug || !existsSync(current)) {
+    throw new PluginError('NO_PREVIOUS_VERSION', `Plugin '${slug}' has no previous version to roll back to.`, 404);
+  }
+  const tmp = join(customDir, PREVIOUS_DIR, `${slug}.swap-${Date.now()}`);
+  renameSync(current, tmp);
+  try {
+    renameSync(prev, current);
+  } catch (err) {
+    renameSync(tmp, current);
+    throw err;
+  }
+  renameSync(tmp, prev);
+  await execRun(db.update(plugins).set({ version: prevManifest.version, name: prevManifest.name, isActive: false }).where(eq(plugins.slug, slug)));
+  const record = (await execGet(db.select().from(plugins).where(eq(plugins.slug, slug))))!;
+  return {
+    manifest: prevManifest,
+    directory: current,
+    isBuiltin: false,
+    isActive: record.isActive,
+    sandboxed: true,
+    security: scanPackageSecurity(current, 'plugin'),
+    previousVersion: getPreviousPluginVersion(slug, baseDir),
+    permissionsAdded: [],
   };
 }
 
@@ -464,6 +535,7 @@ export async function deleteCustomPlugin(
     );
   }
   rmSync(pluginDir, { recursive: true, force: true });
+  rmSync(join(customRoot, PREVIOUS_DIR, slug), { recursive: true, force: true });
   await execRun(db.delete(plugins).where(eq(plugins.slug, slug)));
   // Its pending one-off jobs would never run again.
   await deletePluginJobs(slug).catch(() => undefined);
