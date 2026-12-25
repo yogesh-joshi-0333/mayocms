@@ -2962,11 +2962,22 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - `docs/site/marketplace/catalog.json`: new version, checksum, signature, permissions and description. Already live.
 - Verified by: the signature against the built-in publisher key, and the catalogue read with `fetchMarketplaceCatalog`.
 
+
+## 2026-12-25 - Vercel: themes that stay (branch `feat/vercel-themes`)
+- **Bug found by the owner on the live site:** the Marketplace said "installed", but the theme was not under Themes. Every Vercel Function copy has its own temporary disk.
+- The Vercel build now compiles the 19 free themes of `free-themes/` into `packages/core/themes` (`scripts/vercel-themes.mjs`, about a minute, 20 MB), so they are listed under Themes on every copy; switching is only a database setting.
+- `MAYO_PACKAGES_READONLY=1` (set on Vercel): Marketplace, ZIP upload and Duplicate refuse with a clear message instead of a false success. Setup makes no `MAYO_SECRET_KEY` there: it was written to the temporary disk, and two-factor users would have been locked out once it was gone.
+- Verified by: tests `packages-readonly`, `vercel-functions`, `deploy-files`; two processes with separate disks and one database, started from only the files Vercel ships: each of the 19 themes activated on one and shown with its styles on the other.
+- Open: plugins cannot be added on Vercel; business, landing, magazine and portfolio (not in this repository) are not included. One-click deploy without the two secrets is proposed to the owner.
+
 ## 2026-12-25 - No Vercel check on pull requests (branch `ci/no-vercel-on-pull-requests`)
 - Owner: remove Vercel from CI. It was not in GitHub Actions: the Vercel app deployed every branch and used up the daily limit of the free plan. `vercel.json` now deploys `main` only, so https://mayocms.vercel.app still updates after a merge.
 - Verified by: `deploy-files.test.ts`, and no Vercel deployment on the pull request itself.
+- **Live test on https://mayocms.vercel.app** (as a user, in the browser): sign-in, picture uploads to Vercel Blob, a post written in the editor, pages, menu, search, feed, sitemap, 404 and the contact form all work; pages answer in about 0.3 s. Found and fixed: headings, lists and tables in the post editor looked like plain text on every install (Tailwind dropped the `.ProseMirror` rules in `@layer`; test `editor-text-styles.e2e.ts`), and the sample pages had the site name twice in their title.
+- Next: `TASKS.md` R9 (every kind of hosting). The live site gets these changes with the next Vercel deployment; the free plan's daily limit was reached on 2026-12-25.
 
 ## 2026-12-25 - Verbena and the ten shop themes are on sale (branch `feat/sell-shop-themes`)
 - `docs/site/marketplace/catalog.json`: 11 new premium themes with checksum and signature. The themes page shows a Buy button for each; the nine store themes say that products need the Mayo Shop plugin. Already live.
 - Verified by: checksums and signatures against the built-in publisher key and against the files on the server; all 11 checkouts open; marketplace tests; `site-links.mjs` and `site-check.mjs`.
 - Open: installing one of the new themes with a real buyer's key.
+- The live demo moved to https://demo.devyogesh.com (one new DNS record); the old address redirects.

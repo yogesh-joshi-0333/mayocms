@@ -12,7 +12,7 @@ const REPO = 'https://github.com/yogesh-joshi-0333/mayocms';
 const SUPPORT_EMAIL = process.env.MAYO_SUPPORT_EMAIL ?? 'support@devyogesh.com';
 const SELLER = 'Yogesh Joshi';
 // The hosted demo. Everything links to /demo/, so a new address is changed here only.
-const DEMO = 'https://mayo-demo.148-116-92-116.sslip.io';
+const DEMO = 'https://demo.devyogesh.com';
 
 // Browsers cache CSS and JS for a long time, so the links change whenever the file does.
 const versioned = (name) => `/${name}?v=${createHash('sha256').update(readFileSync(join(out, name))).digest('hex').slice(0, 8)}`;

@@ -33,7 +33,7 @@ describe('Vercel functions', () => {
   it('sets what Vercel needs, and never overrides a value the owner set', () => {
     const env: Record<string, string> = { DATABASE_URL: 'postgres://x', BLOB_STORE_ID: 'store_AbC' };
     configure(env);
-    expect(env).toMatchObject({ DATABASE_CLIENT: 'postgres', STORAGE_PROVIDER: 'vercel-blob', MAYO_SHARED_STATE: 'db', TRUST_PROXY: '1', MAX_UPLOAD_SIZE_MB: '4' });
+    expect(env).toMatchObject({ DATABASE_CLIENT: 'postgres', STORAGE_PROVIDER: 'vercel-blob', MAYO_SHARED_STATE: 'db', MAYO_PACKAGES_READONLY: '1', TRUST_PROXY: '1', MAX_UPLOAD_SIZE_MB: '4' });
     const own: Record<string, string> = { DATABASE_URL: 'postgres://x', BLOB_STORE_ID: 'store_AbC', STORAGE_PROVIDER: 's3', MAX_UPLOAD_SIZE_MB: '2' };
     configure(own);
     expect(own).toMatchObject({ STORAGE_PROVIDER: 's3', MAX_UPLOAD_SIZE_MB: '2' });

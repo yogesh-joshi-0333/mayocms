@@ -311,7 +311,7 @@ export async function seedInitialDatabase(
         authorId: adminUserId,
         status: 'published' as const,
         publishedAt: nowIso,
-        seoTitle: `Hello World! | ${options.siteTitle}`,
+        seoTitle: null, // the theme adds the site name to the title itself
         seoDescription: 'Your first sample blog post.',
         createdAt: nowIso,
         updatedAt: nowIso,
@@ -350,7 +350,7 @@ export async function seedInitialDatabase(
         authorId: adminUserId,
         status: 'published' as const,
         publishedAt: nowIso,
-        seoTitle: `About Us | ${options.siteTitle}`,
+        seoTitle: null, // the theme adds the site name to the title itself
         seoDescription: 'About our website.',
         createdAt: nowIso,
         updatedAt: nowIso,
@@ -379,7 +379,7 @@ export async function seedInitialDatabase(
         authorId: adminUserId,
         status: 'published' as const,
         publishedAt: nowIso,
-        seoTitle: `Contact | ${options.siteTitle}`,
+        seoTitle: null, // the theme adds the site name to the title itself
         seoDescription: 'Contact us.',
         createdAt: nowIso,
         updatedAt: nowIso,
