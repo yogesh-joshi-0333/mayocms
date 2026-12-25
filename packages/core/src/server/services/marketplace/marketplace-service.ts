@@ -386,14 +386,18 @@ async function storeError(res: Response): Promise<MarketplaceError> {
 
 /** Forgets a licence key and tells the store this site no longer uses it. */
 export async function removeLicence(
+  db: MayoDB,
   slug: string,
   kind: 'plugin' | 'theme',
   baseDir: string,
   options: { registryUrl?: string; fetchFn?: typeof fetch } = {}
 ): Promise<{ released: boolean }> {
   const registryUrl = options.registryUrl ?? getEnvConfig().MARKETPLACE_URL;
-  const stored = getLicence(baseDir, kind, slug, registryUrl);
-  if (!stored) return { released: false };
+  const stored = await getLicence(db, baseDir, kind, slug, registryUrl);
+  if (!stored) {
+    await removeStoredLicence(db, baseDir, kind, slug); // also a row that can no longer be opened
+    return { released: false };
+  }
   let released = false;
   try {
     const item = (await fetchMarketplaceCatalog(options)).find((e) => e.slug === slug && e.kind === kind);
@@ -411,7 +415,7 @@ export async function removeLicence(
   } catch {
     // The key is removed here even when the store cannot be reached.
   }
-  removeStoredLicence(baseDir, kind, slug);
+  await removeStoredLicence(db, baseDir, kind, slug);
   return { released };
 }
 
@@ -447,7 +451,7 @@ export async function installOrUpdateFromMarketplace(
   let licence: string | null = null;
   if (isPaid(item)) {
     assertStoreUrl(item, registryUrl);
-    licence = options.licenceKey ?? getLicence(baseDir, kind, slug, registryUrl)?.key ?? null;
+    licence = options.licenceKey ?? (await getLicence(db, baseDir, kind, slug, registryUrl))?.key ?? null;
     if (!licence) throw new MarketplaceError('LICENCE_REQUIRED', `${item.name} is a paid ${kind}. Enter your licence key to install it.`, 402);
   }
 
@@ -500,7 +504,7 @@ export async function installOrUpdateFromMarketplace(
   }
 
   // The store has counted this site now, so keep the key even if the checks below fail.
-  if (licence) saveLicence(baseDir, kind, slug, { key: licence, origin: new URL(registryUrl).origin, site: siteName() });
+  if (licence) await saveLicence(db, baseDir, kind, slug, { key: licence, origin: new URL(registryUrl).origin, site: siteName() });
 
   const buf = Buffer.from(await res.arrayBuffer());
   if (buf.length > MAX_PACKAGE_BYTES) {

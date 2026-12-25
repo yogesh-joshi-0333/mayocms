@@ -18,7 +18,7 @@ import {
   MarketplaceError,
   removeLicence,
 } from '../services/marketplace/marketplace-service.js';
-import { getLicence, LICENCE_KEY_PATTERN } from '../services/marketplace/licences.js';
+import { LICENCE_KEY_PATTERN, licensedIds } from '../services/marketplace/licences.js';
 import { API_VERSION } from '../http/api-version.js';
 
 const InstallSchema = z.object({
@@ -45,11 +45,13 @@ export function marketplaceRouter(): Router {
 
   router.get('/catalog', requirePermission('plugins:manage'), async (_req: Request, res: Response, next: NextFunction) => {
     try {
+      const { db } = getDatabase(getDbPath());
+      const licensed = await licensedIds(db, getBaseDir(), getEnvConfig().MARKETPLACE_URL);
       const items = (await fetchMarketplaceCatalog()).map((item) => ({
         ...item,
         signedBy: claimedSigner(item),
         // Only whether a key is stored; the key itself is never sent to the browser.
-        licensed: getLicence(getBaseDir(), item.kind, item.slug, getEnvConfig().MARKETPLACE_URL) !== null,
+        licensed: licensed.has(`${item.kind}:${item.slug}`),
       }));
       res.status(200).json({
         success: true,
@@ -137,7 +139,8 @@ export function marketplaceRouter(): Router {
       return;
     }
     try {
-      const data = await removeLicence(parsed.data.slug, parsed.data.kind, getBaseDir());
+      const { db } = getDatabase(getDbPath());
+      const data = await removeLicence(db, parsed.data.slug, parsed.data.kind, getBaseDir());
       res.status(200).json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
     } catch (err) {
       next(err);

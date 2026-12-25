@@ -180,6 +180,7 @@ const PG_SCHEMA_MAP = {
   userTotp: pgSchema.pgUserTotp,
   auditLog: pgSchema.pgAuditLog,
   keptFolders: pgSchema.pgKeptFolders,
+  licences: pgSchema.pgLicences,
   redirects: pgSchema.pgRedirects,
   sharedState: pgSchema.pgSharedState,
 } as unknown as typeof schema;
@@ -215,6 +216,7 @@ const MYSQL_SCHEMA_MAP = {
   userTotp: mysqlSchema.myUserTotp,
   auditLog: mysqlSchema.myAuditLog,
   keptFolders: mysqlSchema.myKeptFolders,
+  licences: mysqlSchema.myLicences,
   redirects: mysqlSchema.myRedirects,
   sharedState: mysqlSchema.mySharedState,
 } as unknown as typeof schema;

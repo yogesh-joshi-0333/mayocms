@@ -455,6 +455,15 @@ export const auditLog = sqliteTable(
   (table) => [index('idx_audit_log_at').on(table.at), index('idx_audit_log_target').on(table.targetType, table.targetId)]
 );
 
+/** Licence keys of paid marketplace items, sealed with MAYO_SECRET_KEY; see services/marketplace/licences.ts. */
+export const licences = sqliteTable('licences', {
+  id: text('id').primaryKey(), // kind:slug
+  origin: text('origin').notNull(),
+  site: text('site').notNull(),
+  sealedKey: text('sealed_key').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
 /** Theme and plugin folders of a site whose disk is not kept (MAYO_PACKAGES_STORE=db); see services/shared/kept-folders.ts. */
 export const keptFolders = sqliteTable('kept_folders', {
   path: text('path').primaryKey(),

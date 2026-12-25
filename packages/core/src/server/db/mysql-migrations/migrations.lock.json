@@ -7,5 +7,6 @@
   "0005_posts_edit_others.sql": "fbdc0e97e8b63a98261af028db1c385b2e5eb9659cdffc3251b8c16042f58732",
   "0006_totp_recovery_codes.sql": "0db15627f16574304fe2467049eca81d67f63973fea5d90974a532527bb5b0d2",
   "0007_audit_log.sql": "4f0fa8a83e7d1539bd86faa63af46e7d4442ecb289f7d4e15e85bd3b27baa332",
-  "0008_kept_folders.sql": "20ccdbabcb89ad57440c584e8cc1a206438d2481dfdb06f8e0d249e0c7f23bca"
+  "0008_kept_folders.sql": "20ccdbabcb89ad57440c584e8cc1a206438d2481dfdb06f8e0d249e0c7f23bca",
+  "0009_licences.sql": "07026e0a20a0fc840ad019c720025944684a427b719cf9b3075c80e75c3d6983"
 }

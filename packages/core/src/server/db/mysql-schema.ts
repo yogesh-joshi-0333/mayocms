@@ -468,6 +468,15 @@ export const myAuditLog = mysqlTable(
   (table) => [index('idx_audit_log_at').on(table.at), index('idx_audit_log_target').on(table.targetType, table.targetId)]
 );
 
+/** Licence keys of paid marketplace items, sealed with MAYO_SECRET_KEY; see services/marketplace/licences.ts. */
+export const myLicences = mysqlTable('licences', {
+  id: varchar('id', { length: 255 }).primaryKey(),
+  origin: varchar('origin', { length: 255 }).notNull(),
+  site: varchar('site', { length: 255 }).notNull(),
+  sealedKey: longtext('sealed_key').notNull(),
+  updatedAt: varchar('updated_at', { length: 64 }).notNull(),
+});
+
 /** Theme and plugin folders of a site whose disk is not kept (MAYO_PACKAGES_STORE=db); see services/shared/kept-folders.ts. */
 export const myKeptFolders = mysqlTable('kept_folders', {
   path: varchar('path', { length: 255 }).primaryKey(),

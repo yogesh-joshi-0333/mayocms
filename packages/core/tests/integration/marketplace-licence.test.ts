@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import AdmZip from 'adm-zip';
@@ -142,7 +142,8 @@ describe('paid marketplace items (licence keys)', () => {
     expect(await catalogItem()).toMatchObject({ licensed: true });
     const settings = await (await fetch(`${baseUrl}/api/v1/settings`, { headers: { Cookie: cookie } })).text();
     expect(settings).not.toContain(KEY);
-    expect(readFileSync(join(siteDir, 'data', 'licences.json'), 'utf8')).toContain(KEY);
+    // The installer made MAYO_SECRET_KEY, so the key sits sealed in the database, not in a file.
+    expect(existsSync(join(siteDir, 'data', 'licences.json'))).toBe(false);
 
     version = '1.1.0';
     const update = await install();
@@ -191,7 +192,7 @@ describe('paid marketplace items (licence keys)', () => {
 
   it('a damaged licence file does not break the marketplace', async () => {
     writeFileSync(join(siteDir, 'data', 'licences.json'), '{ broken');
-    expect(await catalogItem()).toMatchObject({ licensed: false });
+    expect(await catalogItem()).toMatchObject({ licensed: true }); // the key is in the database; the broken file is only set aside
     expect((await install(KEY)).status).toBe(201);
     expect(existsSync(join(siteDir, 'data', 'licences.json.damaged'))).toBe(true);
   });

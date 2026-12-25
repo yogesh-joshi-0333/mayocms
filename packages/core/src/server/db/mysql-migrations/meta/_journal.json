@@ -64,6 +64,13 @@
       "when": 1798502400000,
       "tag": "0008_kept_folders",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798588800000,
+      "tag": "0009_licences",
+      "breakpoints": true
     }
   ]
 }
