@@ -95,7 +95,7 @@ Also exported: the types above, `TemplateRouteKind`, and Astro components `<Mayo
 
 ## Global Constraints
 
-- Node `>=26.13.0`; run `export PATH=/home/pc/.nvm/versions/node/v26.13.1/bin:$PATH`; build before tests: `rm -rf packages/core/dist && npm run build`.
+- Node `>=26.13.0`; ensure Node 26.13+ is first on `PATH`; build before tests: `rm -rf packages/core/dist && npm run build`.
 - **No new npm dependencies.** Use `astro` (`build`), `@astrojs/node`, Node `fs.watch(dir, { recursive: true })`, `node:crypto`.
 - Migrations are immutable and hash-locked; this plan needs **no** schema change (settings are key/value rows in `site_settings`).
 - Paths: never build import specifiers by string-joining OS paths; use `pathToFileURL(...).href` or POSIX-normalised relative paths (Windows CI runs every job).
