@@ -29,6 +29,7 @@ import cookieParser from 'cookie-parser';
 import pinoHttp from 'pino-http';
 import type { Logger } from 'pino';
 import { installGuard } from './middleware/install-guard.js';
+import { maintenanceMode } from './middleware/maintenance.js';
 import { globalErrorHandler } from './middleware/error-handler.js';
 import { requestId } from './middleware/request-id.js';
 import { apiRouter } from './routes/api.js';
@@ -385,6 +386,8 @@ export async function createApp(config: AppConfig): Promise<Express> {
   // Installation Guard — Redirect to /setup if not installed
   // ---------------------------------------------------------------------------
   app.use(installGuard());
+  // 503 for visitors while maintenance mode is on or an update runs; admins pass.
+  app.use(maintenanceMode());
   // Themes and plugins another copy of Mayo added, removed or switched (MAYO_SHARED_STATE=db). No-op in memory mode.
   app.use(async (req: Request, _res: Response, next: NextFunction) => {
     const managing = /^\/api\/v1\/(?:themes|plugins|marketplace)(?:\/|$)/i.test(req.path);

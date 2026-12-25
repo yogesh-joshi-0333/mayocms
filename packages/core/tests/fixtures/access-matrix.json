@@ -163,6 +163,8 @@
     "POST /tools/jobs/:id/retry": "deny,deny,deny",
     "POST /tools/jobs/process": "deny,deny,deny",
     "POST /tools/jobs/purge-dead": "deny,deny,deny",
+    "GET /tools/maintenance": "deny,deny,deny",
+    "PUT /tools/maintenance": "deny,deny,deny",
     "GET /tools/update-check": "deny,deny,deny",
     "GET /tools/updates": "deny,deny,deny",
     "POST /tools/updates/install": "deny,deny,deny",
