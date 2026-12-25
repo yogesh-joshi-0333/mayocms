@@ -56,6 +56,7 @@ All of them are optional. `packages/core/.env.example` has most of them with com
 | `MAYO_PACKAGES_READONLY` | | `1` refuses adding themes and plugins in the admin. Mayo sets it on Vercel without a `MAYO_SECRET_KEY` |
 | `MAYO_SUPERVISOR` | | `off` runs an npm install without the update supervisor |
 | `MAYO_UPDATE_URL` | Official release address | Where Mayo looks for updates (a mirror). Then only `MAYO_MARKETPLACE_KEYS` are trusted |
+| `MAYO_MIGRATION_RECOVERED` | | Set to `1` once after restoring a backup made by a newer Mayo, to let an older build start. See the migration recovery guide |
 
 ### Database and files
 
