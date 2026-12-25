@@ -110,7 +110,7 @@ export async function seedInitialDatabase(
   options: SeedInstallOptions
 ): Promise<{ adminUserId: string }> {
   const passwordHash = await hashPassword(options.adminPassword);
-  let adminUserId = randomUUID();
+  let adminUserId: string = randomUUID();
   const nowIso = new Date().toISOString();
 
   await execTransaction(db, async (tx) => {
