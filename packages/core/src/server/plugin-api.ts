@@ -132,6 +132,8 @@ export interface MayoCheckoutInput {
   /** Your own id (cart, course, plan); returned in payment hooks. */
   reference?: string;
   kind?: 'payment' | 'subscription';
+  /** Built-in gateway for this payment; must be configured (see `payments.listProviders`). Default: the site's PAYMENTS_PROVIDER. */
+  provider?: 'stripe' | 'razorpay';
   /** ISO 4217, lower case; must be enabled in PAYMENTS_CURRENCIES. */
   currency: string;
   /** `amount` is the unit price in the currency's smallest unit (cents). */
@@ -536,6 +538,8 @@ export interface MayoPluginContext {
     refund(id: string, amount?: number): Promise<MayoOrder>;
     cancelSubscription(id: string): Promise<MayoOrder>;
     /** Needs `payments:checkout`. Gateways of running plugins, as "<plugin-slug>/<id>" keys with name, currencies and handlers. */
+    /** Needs `payments:checkout`. Built-in providers that are configured on this site (never any secrets). */
+    listProviders(): Promise<Array<{ name: 'stripe' | 'razorpay' | string; mode: 'test' | 'live' }>>;
     listGateways(): Promise<Array<{ key: string; name: string; currencies: string[]; operations: string[] }>>;
     /**
      * Needs `payments:gateway`. Makes this plugin a payment gateway, addressed as "<plugin-slug>/<id>".

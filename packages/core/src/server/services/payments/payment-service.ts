@@ -260,6 +260,19 @@ function activeName(): ProviderName {
   return env.PAYMENTS_PROVIDER || (!keyMode(env.STRIPE_SECRET_KEY) && razorpayKeyMode(env.RAZORPAY_KEY_ID) ? 'razorpay' : 'stripe');
 }
 
+/** Built-in gateways whose keys (and webhook secret) are set, without secrets. A test override counts as the only one. */
+export function configuredBuiltinProviders(): Array<{ name: string; mode: 'test' | 'live' }> {
+  const override = g[GLOBAL_KEY];
+  if (override) return [{ name: override.name, mode: override.mode }];
+  const env = getEnvConfig();
+  const out: Array<{ name: string; mode: 'test' | 'live' }> = [];
+  const sm = keyMode(env.STRIPE_SECRET_KEY);
+  if (sm && env.STRIPE_WEBHOOK_SECRET) out.push({ name: 'stripe', mode: sm });
+  const rm = env.RAZORPAY_KEY_SECRET && env.RAZORPAY_WEBHOOK_SECRET ? razorpayKeyMode(env.RAZORPAY_KEY_ID) : null;
+  if (rm) out.push({ name: 'razorpay', mode: rm });
+  return out;
+}
+
 export function paymentsStatus(): { configured: boolean; provider: string; mode: 'test' | 'live' | null; webhookConfigured: boolean } {
   const override = g[GLOBAL_KEY];
   if (override) return { configured: true, provider: override.name, mode: override.mode, webhookConfigured: true };
@@ -483,6 +496,8 @@ const CheckoutSchema = z
     reference: z.string().trim().max(200).optional(),
     /** A plugin gateway "<plugin-slug>/<id>" instead of the site's Stripe/Razorpay keys. */
     gateway: z.string().regex(/^[a-z0-9][a-z0-9-]{0,99}\/[a-z0-9][a-z0-9_-]{0,39}$/, 'gateway must be "<plugin-slug>/<id>".').optional(),
+    /** Which built-in gateway takes this payment when several are configured; default is PAYMENTS_PROVIDER. */
+    provider: z.enum(['stripe', 'razorpay']).optional(),
     kind: z.enum(['payment', 'subscription']).default('payment'),
     currency: z.string().trim().toLowerCase().regex(/^[a-z]{3}$/),
     items: z
@@ -571,7 +586,11 @@ export async function createCheckout(
   }
 
   if (input.gateway) return checkoutThroughGateway(conn, plugin, input, total, caller, lookupUserEmail);
-  const provider = getPaymentProvider();
+  if (input.provider && input.gateway) throw new PaymentError('INVALID_CHECKOUT', 'Use either "provider" or "gateway", not both.', 400);
+  if (input.provider && !configuredBuiltinProviders().some((p) => p.name === input.provider)) {
+    throw new PaymentError('PROVIDER_NOT_CONFIGURED', `Payment provider "${input.provider}" is not configured on this site.`, 400);
+  }
+  const provider = getPaymentProvider(input.provider);
   // A plugin may name any user id, so the account email is filled in only for the signed-in visitor
   // themself: otherwise the checkout page would show another person's email address.
   let email = input.customerEmail ?? null;
