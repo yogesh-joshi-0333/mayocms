@@ -465,8 +465,8 @@ export function contentDynamicRouter(): Router {
       visibility: input.visibility ?? 'public',
     });
     publicRouteCache.invalidateAll();
-    void pluginEngine.hooks.emit('save_post', { postId, postTypeSlug, title: input.title, status: input.status, isNew: true });
-    void pluginEngine.hooks.emit('transition_post_status', { postId, postTypeSlug, oldStatus: null, newStatus: input.status });
+    void pluginEngine.hooks.emit('save_post', { postId, postTypeSlug, title: input.title, status: input.status, isNew: true, actorId: req.userSession?.user.id ?? null, source: 'rest' });
+    void pluginEngine.hooks.emit('transition_post_status', { postId, postTypeSlug, oldStatus: null, newStatus: input.status, actorId: req.userSession?.user.id ?? null, source: 'rest' });
 
     res.status(201).json({
       success: true,
@@ -880,6 +880,8 @@ export function contentDynamicRouter(): Router {
       title: updateValues.title ?? existing.title,
       status: updateValues.status ?? existing.status,
       isNew: false,
+      actorId: req.userSession?.user.id ?? null,
+      source: 'rest',
     });
     if (input.status !== undefined && input.status !== existing.status) {
       void pluginEngine.hooks.emit('transition_post_status', {
@@ -887,6 +889,8 @@ export function contentDynamicRouter(): Router {
         postTypeSlug,
         oldStatus: existing.status,
         newStatus: input.status,
+        actorId: req.userSession?.user.id ?? null,
+        source: 'rest',
       });
     }
     res.status(200).json({
