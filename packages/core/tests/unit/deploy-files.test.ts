@@ -21,10 +21,16 @@ describe('one-click deploy files', () => {
 
   it('vercel.json points at functions that exist and has no more than a daily cron (the free plan refuses more)', () => {
     const config = JSON.parse(read('vercel.json')) as {
-      functions: Record<string, unknown>;
+      buildCommand: string;
+      functions: Record<string, { includeFiles: string }>;
       crons: Array<{ path: string; schedule: string }>;
     };
     for (const file of Object.keys(config.functions)) expect(() => read(file)).not.toThrow();
+    // A function cannot build or keep a theme: the free themes are compiled during the deployment and shipped with it.
+    expect(config.buildCommand).toBe('npm run build && node scripts/vercel-themes.mjs');
+    expect(() => read('scripts/vercel-themes.mjs')).not.toThrow();
+    expect(config.functions['api/index.mjs']!.includeFiles).toMatch(/themes\/\*\*/);
+    expect(config.functions['api/index.mjs']!.includeFiles).toContain('package.json'); // themes import "mayocms/theme"
     for (const cron of config.crons) {
       const [minute, hour, dayOfMonth] = cron.schedule.split(' ');
       expect(minute).toMatch(/^\d+$/); // one fixed minute and hour: at most once a day
