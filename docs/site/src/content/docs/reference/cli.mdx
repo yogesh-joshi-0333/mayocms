@@ -25,6 +25,7 @@ Run commands with `npm run cli -- <command>` from the repository, or `npx mayo <
 | Command | |
 |---|---|
 | `db:migrate` (or `migrate`) | Run Mayo's migrations, then your `migrations/*.sql` |
+| `db:status` | Show applied and pending migrations without changing the database |
 | `db:switch --to postgres\|mysql --url <url> [--force]` | Copy all data to PostgreSQL or MySQL and switch to it |
 | `db:switch --to sqlite [--path <file>] [--force]` | Copy all data to SQLite and switch to it |
 | `backup` (or `backup:create`) | Back up the whole database |

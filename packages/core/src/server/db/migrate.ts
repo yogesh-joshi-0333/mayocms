@@ -12,6 +12,7 @@ import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { migrate as migrateMysql } from 'drizzle-orm/mysql2/migrator';
 import { migrate as migratePostgres } from 'drizzle-orm/node-postgres/migrator';
+import { execGet } from './async-adapter.js';
 import { PACKAGE_DIR } from '../config/paths.js';
 import type { DatabaseConnection, MayoDB } from './client.js';
 import type { MayoMysqlDB } from './mysql-client.js';
@@ -142,9 +143,8 @@ async function lastAppliedMigration(connection: DatabaseConnection): Promise<num
       const last = (rows as Array<{ last: string | number | null }>)[0]?.last;
       return last == null ? null : Number(last);
     }
-    const row = connection.sqlite?.prepare('SELECT max(created_at) AS last FROM "__drizzle_migrations"').get() as
-      | { last: number | null }
-      | undefined;
+    const stmt = connection.sqlite?.prepare('SELECT max(created_at) AS last FROM "__drizzle_migrations"');
+    const row = stmt ? await execGet<{ last: number | null }>(stmt as unknown as { get: () => { last: number | null } }) : undefined;
     return row?.last == null ? null : Number(row.last);
   } catch {
     return null; // migrations table does not exist yet: everything is pending
