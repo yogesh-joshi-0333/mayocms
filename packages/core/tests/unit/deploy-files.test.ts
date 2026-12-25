@@ -22,6 +22,7 @@ describe('one-click deploy files', () => {
   it('vercel.json points at functions that exist and has no more than a daily cron (the free plan refuses more)', () => {
     const config = JSON.parse(read('vercel.json')) as {
       buildCommand: string;
+      git: { deploymentEnabled: Record<string, boolean> };
       functions: Record<string, { includeFiles: string }>;
       crons: Array<{ path: string; schedule: string }>;
     };
@@ -31,6 +32,8 @@ describe('one-click deploy files', () => {
     expect(() => read('scripts/vercel-themes.mjs')).not.toThrow();
     expect(config.functions['api/index.mjs']!.includeFiles).toMatch(/themes\/\*\*/);
     expect(config.functions['api/index.mjs']!.includeFiles).toContain('package.json'); // themes import "mayocms/theme"
+    // Work branches (feat/x, fix/y) do not deploy: the free plan's daily limit once kept a fix off the live site.
+    expect(config.git.deploymentEnabled).toEqual({ '*/**': false });
     for (const cron of config.crons) {
       const [minute, hour, dayOfMonth] = cron.schedule.split(' ');
       expect(minute).toMatch(/^\d+$/); // one fixed minute and hour: at most once a day
