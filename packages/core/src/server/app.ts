@@ -17,7 +17,7 @@ import { isIndexingAllowed } from './services/content/search-visibility.js';
 import { fireHook } from './services/plugins/core-hooks.js';
 import { ensurePaymentPermission, startPaymentDelivery } from './services/payments/payment-service.js';
 import { servePluginAsset } from './services/plugins/plugin-assets.js';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { compressionMiddleware } from './middleware/compression.js';
@@ -62,6 +62,7 @@ import { loadSiteRoutes, watchSiteFiles } from './site-app.js';
 import { invalidateNoCodeRoutes, noCodeRoutesHandler } from './services/routes/no-code-routes.js';
 import { describeModelSync, syncModelFiles } from './services/schema/model-files.js';
 import { API_VERSION } from './http/api-version.js';
+import { OPENAPI_FILE } from './http/openapi.js';
 
 export interface AppConfig {
   logger: Logger;
@@ -353,6 +354,14 @@ export async function createApp(config: AppConfig): Promise<Express> {
   // ---------------------------------------------------------------------------
   // Cookie consent choice (a plain form; slot handlers read it as `consent`), see services/plugins/consent.ts.
   app.post(CONSENT_PATH, consentRoute());
+  // OpenAPI 3.1 description of /api/v1 (generated, committed, drift-checked by a test). Public, read-only.
+  app.get('/api/openapi.json', (_req, res) => {
+    try {
+      res.type('application/json').send(readFileSync(OPENAPI_FILE, 'utf8'));
+    } catch {
+      res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'OpenAPI description is not available' } });
+    }
+  });
   app.use('/api/v1', apiRouter());
   app.use('/wp-json', wpJsonRouter());
   await activateInstalledPlugins((slug, err) =>

@@ -1,0 +1,161 @@
+/**
+ * @module openapi.ts
+ * @description Builds the OpenAPI 3.1 description of the REST API (`/api/v1/*`) by reading the
+ * route declarations in `src/server/routes`. The result is committed as `openapi/openapi.json`
+ * and served at `GET /api/openapi.json`. A unit test regenerates it and fails when the committed
+ * file is out of date (run `npm run openapi:gen -w mayocms` to refresh it).
+ *
+ * Request bodies are named after the zod schema the handler parses (`x-request-schema`).
+ */
+
+import { readFileSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { API_VERSION } from './api-version.js';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+
+/** Route file (relative to `src/server`) -> path prefix under `/api/v1`. */
+export const ROUTE_MOUNTS: Record<string, string> = {
+  'routes/api.ts': '',
+  'routes/setup.ts': '/setup',
+  'routes/auth.ts': '/auth',
+  'routes/settings.ts': '/settings',
+  'routes/users.ts': '/users',
+  'routes/schema.ts': '/schema',
+  'routes/content-dynamic.ts': '/content',
+  'routes/models.ts': '/models',
+  'routes/taxonomies.ts': '/taxonomies',
+  'routes/comments.ts': '/comments',
+  'routes/menus.ts': '/menus',
+  'routes/customizer.ts': '/customizer',
+  'routes/redirects.ts': '/redirects',
+  'routes/no-code-routes.ts': '/routes',
+  'routes/tools.ts': '/tools',
+  'routes/webhooks.ts': '/webhooks',
+  'routes/payments.ts': '/payments',
+  'routes/downloads.ts': '/downloads',
+  'routes/search.ts': '/search',
+  'routes/mcp.ts': '/mcp',
+  'routes/ai.ts': '/ai',
+  'routes/media.ts': '/media',
+  'routes/themes.ts': '/themes',
+  'routes/design.ts': '/design',
+  'routes/plugins.ts': '/plugins',
+  'routes/marketplace.ts': '/marketplace',
+  '../plugins/form-builder/index.ts': '/forms',
+};
+
+/** Route files that are deliberately not part of `/api/v1` (own surface). */
+export const ROUTE_FILES_EXCLUDED = ['routes/wp-v2.ts'];
+
+export interface OpenApiDoc {
+  openapi: string;
+  info: Record<string, unknown>;
+  paths: Record<string, Record<string, Record<string, unknown>>>;
+  [key: string]: unknown;
+}
+
+const ROUTE_RE = /\brouter\.(get|post|put|patch|delete)\(\s*(['"`])([^'"`]*)\2/g;
+
+function toOpenApiPath(prefix: string, path: string): string {
+  const full = `/api/v1${prefix}${path === '/' ? '' : path}` || '/api/v1';
+  return full.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
+}
+
+function paramsOf(path: string): Array<Record<string, unknown>> {
+  return [...path.matchAll(/\{([^}]+)\}/g)].map((m) => ({
+    name: m[1],
+    in: 'path',
+    required: true,
+    schema: { type: 'string' },
+  }));
+}
+
+/** Pulls the summary from a `//` comment sitting directly above the route. */
+function summaryAbove(src: string, index: number): string | undefined {
+  const lines = src.slice(0, index).split('\n');
+  lines.pop(); // current line (indentation before `router.`)
+  const out: string[] = [];
+  while (lines.length) {
+    const line = (lines.pop() as string).trim();
+    if (!line.startsWith('//')) break;
+    out.unshift(line.replace(/^\/\/\s?/, ''));
+  }
+  const text = out.join(' ').trim();
+  return text || undefined;
+}
+
+export function buildOpenApi(serverDir: string = join(HERE, '..')): OpenApiDoc {
+  const paths: OpenApiDoc['paths'] = {};
+  const tags = new Set<string>();
+  const files = Object.keys(ROUTE_MOUNTS).sort();
+
+  for (const file of files) {
+    const src = readFileSync(join(serverDir, file), 'utf8');
+    const prefix = ROUTE_MOUNTS[file];
+    const tag = prefix === '' ? 'system' : prefix.slice(1);
+    const hits = [...src.matchAll(ROUTE_RE)];
+    hits.forEach((m, i) => {
+      const method = m[1];
+      const rawPath = m[3];
+      const end = hits[i + 1]?.index ?? src.length;
+      const block = src.slice(m.index as number, end);
+      const path = toOpenApiPath(prefix, rawPath);
+      const perm = [...block.matchAll(/requirePermission\(\s*['"]([^'"]+)['"]/g)].map((x) => x[1]);
+      const needsAuth = perm.length > 0 || /\brequireAuth\b|\brequireRole\b/.test(block);
+      const body = block.match(/(\w+Schema)\.(?:safeParse|parse)\(\s*req\.body/);
+      const query = block.match(/(\w+Schema)\.(?:safeParse|parse)\(\s*req\.query/);
+      const op: Record<string, unknown> = {
+        operationId: `${method}_${path.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '')}`,
+        tags: [tag],
+        parameters: [...paramsOf(path)],
+        responses: {
+          '200': { description: 'Success. Body is `{ success: true, data, meta }`.' },
+          default: { description: 'Error. Body is `{ success: false, error: { code, message } }`.' },
+        },
+      };
+      const summary = summaryAbove(src, m.index as number);
+      if (summary) op.summary = summary;
+      if (needsAuth) op.security = [{ sessionCookie: [] }, { appPassword: [] }];
+      if (perm.length) op['x-permissions'] = [...new Set(perm)];
+      if (body) {
+        op.requestBody = { content: { 'application/json': { schema: { type: 'object' } } } };
+        op['x-request-schema'] = body[1];
+      }
+      if (query) op['x-query-schema'] = query[1];
+      tags.add(tag);
+      (paths[path] ??= {})[method] = op;
+    });
+  }
+
+  const sorted: OpenApiDoc['paths'] = {};
+  for (const p of Object.keys(paths).sort()) sorted[p] = paths[p];
+
+  return {
+    openapi: '3.1.0',
+    info: {
+      title: 'Mayo REST API',
+      version: API_VERSION,
+      description:
+        'Generated from the route declarations. Responses use the envelope `{ success, data, meta }`; errors use `{ success: false, error }`.',
+      license: { name: 'MIT' },
+    },
+    servers: [{ url: '/' }],
+    tags: [...tags].sort().map((name) => ({ name })),
+    paths: sorted,
+    components: {
+      securitySchemes: {
+        sessionCookie: { type: 'apiKey', in: 'cookie', name: 'mayo_session', description: 'Name comes from SESSION_COOKIE_NAME (default mayo_session).' },
+        appPassword: { type: 'http', scheme: 'basic', description: 'Application password' },
+      },
+    },
+  };
+}
+
+export function openApiJson(doc: OpenApiDoc): string {
+  return `${JSON.stringify(doc, null, 2)}\n`;
+}
+
+/** Location of the committed spec relative to the package root. */
+export const OPENAPI_FILE = join(HERE, '..', '..', '..', 'openapi', 'openapi.json');

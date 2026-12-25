@@ -1,0 +1,38 @@
+# REST API conventions
+
+The REST API lives under `/api/v1`. A machine-readable OpenAPI 3.1 description is served at **`GET /api/openapi.json`** (committed as `packages/core/openapi/openapi.json`).
+
+## Keeping the description current
+
+The description is generated from the route declarations in `packages/core/src/server/routes`.
+After adding, removing or renaming a route (or changing its `requirePermission(...)`), run:
+
+```
+npm run openapi:gen -w mayocms
+```
+
+and commit the result. The unit test `tests/unit/openapi-drift.test.ts` fails in CI when the committed file is out of date, or when a new route file is neither mounted in `ROUTE_MOUNTS` nor listed in `ROUTE_FILES_EXCLUDED` (`src/server/http/openapi.ts`).
+
+Each operation lists its path parameters, the permissions it needs (`x-permissions`), whether it needs a login (`security`), and the name of the zod schema it validates the body with (`x-request-schema`). The `/wp-json/wp/v2` compatibility API is a separate surface and is not described here.
+
+## Envelope
+
+Success: `{ "success": true, "data": ..., "meta": { "timestamp", "version" } }`.
+Error: `{ "success": false, "error": { "code", "message", "details?", "httpStatus" }, "meta": {...} }`. See `src/server/http/respond.ts`.
+
+## Pagination
+
+List endpoints accept `page` (from 1) and `limit` (default 20, maximum 100) and return
+`data.pagination = { total, page, limit, totalPages }` next to the items.
+
+## Filtering
+
+Filters are plain query parameters on the list endpoint (for example `status`, `search`). Unknown values are ignored or rejected with a `VALIDATION_ERROR` (400), depending on the endpoint's zod schema.
+
+## Authentication
+
+A session cookie (name from `SESSION_COOKIE_NAME`) or an application password. Mutating requests from a browser are checked against the site origin (CSRF guard).
+
+## Versioning
+
+`/api/v1` is stable within a major version. Deprecated endpoints send `Deprecation`, `Sunset` and `Link` headers (`http/api-version.ts`).
