@@ -57,6 +57,10 @@ export const MarketplaceItemSchema = z.object({
   screenshotUrl: z.string().url().optional(),
   /** Mayo versions this release runs on, e.g. ">=0.2.0" (same syntax as plugin.json/theme.json "mayo"). */
   mayo: z.string().max(60).optional(),
+  /** Versions the publisher or reviewers withdrew (security or data-loss bug). The listed `version` may be one. */
+  yankedVersions: z.array(z.string().max(30)).max(200).optional().default([]),
+  /** Short plain-text reason shown next to the yank warning. */
+  yankedReason: z.string().max(200).optional(),
 });
 
 export const MarketplaceCatalogSchema = z.object({
@@ -74,6 +78,8 @@ export interface UpdateCheckResult {
   updateAvailable: boolean;
   /** Set when a newer release exists but needs a newer Mayo; updateAvailable is then false. */
   incompatible?: string;
+  /** Set when the installed version was yanked from the catalogue: a warning for the admin. */
+  yanked?: string;
   downloadUrl: string;
   sha256?: string;
 }
@@ -87,11 +93,26 @@ export function catalogIncompatibility(item: Pick<MarketplaceItem, 'name' | 'may
   return `${item.name} needs Mayo ${item.mayo}; this site runs ${getMayoVersion()}.`;
 }
 
+/** Whether the catalogue says this version was withdrawn. */
+export function isYanked(item: Pick<MarketplaceItem, 'yankedVersions'>, version: string): boolean {
+  return (item.yankedVersions ?? []).includes(version);
+}
+
+/** A warning sentence for an installed version that was yanked, or null. */
+export function yankWarning(item: Pick<MarketplaceItem, 'name' | 'yankedVersions' | 'yankedReason' | 'version'>, installedVersion: string): string | null {
+  if (!isYanked(item, installedVersion)) return null;
+  const why = item.yankedReason ? ` Reason: ${stripAllTags(item.yankedReason)}` : '';
+  const next = isYanked(item, item.version) ? ' No safe release is available yet.' : ` Update to ${item.version}.`;
+  return `${item.name} ${installedVersion} was withdrawn.${why}${next}`;
+}
+
 /** Whether the catalogue release is an update this site can install. */
 export function updateStatus(remote: MarketplaceItem, installedVersion: string): { updateAvailable: boolean; incompatible?: string } {
   const newer = compareSemver(remote.version, installedVersion) > 0;
   const unfit = newer ? catalogIncompatibility(remote) : null;
-  return unfit ? { updateAvailable: false, incompatible: unfit } : { updateAvailable: newer };
+  const yanked = yankWarning(remote, installedVersion) ?? undefined;
+  const available = newer && !isYanked(remote, remote.version);
+  return unfit ? { updateAvailable: false, incompatible: unfit, yanked } : { updateAvailable: available, yanked };
 }
 
 export class MarketplaceError extends Error {
@@ -387,6 +408,9 @@ export async function installOrUpdateFromMarketplace(
   }
   const unfit = catalogIncompatibility(item);
   if (unfit) throw new MarketplaceError('INCOMPATIBLE_MAYO', unfit, 409);
+  if (isYanked(item, item.version)) {
+    throw new MarketplaceError('VERSION_YANKED', `${item.name} ${item.version} was withdrawn${item.yankedReason ? `: ${stripAllTags(item.yankedReason)}` : '.'}`, 409);
+  }
   assertNotDowngrade(installedPackageVersion(baseDir, kind, slug), item.version, options.allowDowngrade);
   const registryUrl = options.registryUrl ?? getEnvConfig().MARKETPLACE_URL;
   let licence: string | null = null;
