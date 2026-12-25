@@ -5690,6 +5690,35 @@
         ]
       }
     },
+    "/api/v1/tools/hosting": {
+      "get": {
+        "operationId": "get_api_v1_tools_hosting",
+        "tags": [
+          "tools"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "summary": "What this host can do and what is missing (HO5, HO13). Names of settings only, never values.",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ]
+      }
+    },
     "/api/v1/tools/import": {
       "post": {
         "operationId": "post_api_v1_tools_import",
