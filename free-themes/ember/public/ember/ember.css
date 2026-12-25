@@ -216,7 +216,7 @@ input, textarea, select { font: 1rem/1.4 var(--font-ui); color: var(--text); bac
 .dish-dots { flex: 1 1 auto; min-width: 1.5rem; border-bottom: 2px dotted var(--line); transform: translateY(-0.3em); }
 .dish-price { font-weight: 700; color: var(--accent); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .dish-desc { margin: 0.25rem 0 0; color: var(--muted); font-size: 0.975rem; }
-.dish-grid { display: grid; gap: 0 2.5rem; grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr)); }
+.dish-grid { display: grid; gap: 0 2.5rem; grid-template-columns: repeat(auto-fill, minmax(min(20rem, 100%), 1fr)); }
 .visit-body { padding: 1.75rem 1.5rem; border-radius: 0.75rem; background: var(--surface); border: 1px solid var(--line); max-width: none; }
 .visit-body > .blocks > :last-child { margin-bottom: 0; }
 .event-list h3 { font-size: 1.15rem; margin: 1.25rem 0 0.15rem; }

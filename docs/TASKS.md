@@ -116,7 +116,7 @@ Default SEO step 1 and 2 are done (structured data, robots.txt, noindex, image s
 |---|---|---|
 | W1 | **Home feed fallback.** Since #140/#141 the home page lists blog posts only. A site whose front page was pages or custom post types now shows an empty home page. | Add a fallback (show recent pages / the site's main post type when there are no posts), or leave it and document it. |
 | W2 | **Dependency upgrades** for 5 moderate `npm audit` advisories (`css-what` through the Astro toolchain, `@astrojs/node`). | Ask before changing `package.json`. When approved: upgrade, run the full suite, then raise CI's `npm audit` level from `high` to `moderate`. |
-| W3 | **Live Vercel / Render test.** Vercel: approved 2026-12-25, database and file store connected to the project `mayocms`. | The owner adds `MAYO_SETUP_TOKEN` and `CRON_SECRET` in Vercel and finishes `/setup`; then test sign-in and an upload. Render still needs an account. |
+| W3 | **Live Vercel / Render test.** The live site https://mayocms.vercel.app starts with its Neon database (checked 2026-12-25); setup is locked until the owner's code is set. | The owner adds `MAYO_SETUP_TOKEN` and `CRON_SECRET` in Vercel, redeploys and finishes `/setup`; then test sign-in and an upload. Render still needs an account. |
 | W4 | The Vercel project `mayocms`: now the live test site. | Nothing to decide. |
 | W5 | npm login and publish of `mayocms` / `create-mayo`. | Only the owner can log in. |
 | W6 | Branch `feat/theme-builder-archives` (December work, never merged). | Merge it or drop it. |
