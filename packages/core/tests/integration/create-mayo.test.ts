@@ -89,4 +89,27 @@ describe('create-mayo CLI', () => {
     const forced = runInstaller(parent, ['existing', '--yes', '--no-install', '--no-git', '--force']);
     expect(forced.status).toBe(0);
   });
+
+  it('--force never overwrites an existing .env or package.json', () => {
+    const parent = mkdtempSync(join(tmpdir(), 'create-mayo-keep-'));
+    tempDirs.push(parent);
+    const target = join(parent, 'site');
+    runInstaller(parent, ['site', '--yes', '--no-install', '--no-git']);
+    const envBefore = readFileSync(join(target, '.env'), 'utf8');
+    const pkgBefore = readFileSync(join(target, 'package.json'), 'utf8');
+
+    const forced = runInstaller(parent, ['site', '--yes', '--no-install', '--no-git', '--force']);
+    expect(forced.status).toBe(0);
+    expect(readFileSync(join(target, '.env'), 'utf8')).toBe(envBefore);
+    expect(readFileSync(join(target, 'package.json'), 'utf8')).toBe(pkgBefore);
+    expect(forced.stdout).toContain('Kept existing files');
+  });
+
+  it('rejects invalid project names', () => {
+    const parent = mkdtempSync(join(tmpdir(), 'create-mayo-name-'));
+    tempDirs.push(parent);
+    const res = runInstaller(parent, ['bad:name', '--yes', '--no-install', '--no-git']);
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain('Invalid project name');
+  });
 });

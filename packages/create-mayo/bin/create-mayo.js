@@ -88,6 +88,10 @@ async function main() {
     siteUrl = siteUrl || `http://localhost:${port}`;
   }
 
+  if (/[\x00-\x1f<>:"|?*]/.test(folderName) || basename(resolve(folderName)).length > 214) {
+    throw new Error(`Invalid project name: ${JSON.stringify(folderName)}`);
+  }
+
   const targetDir = resolve(process.cwd(), folderName);
   if (existsSync(targetDir)) {
     const entries = readdirSync(targetDir);
@@ -119,23 +123,35 @@ async function main() {
     engines: { node: '^24.11.0 || ^26.13.0' },
   };
 
-  writeFileSync(join(targetDir, 'package.json'), `${JSON.stringify(sitePkg, null, 2)}\n`, 'utf8');
+  // Never overwrite files that hold user state: a regenerated .env would lose MAYO_SECRET_KEY,
+  // making stored encrypted secrets (2FA, AI keys) unreadable.
+  const kept = [];
+  const writeNew = (name, data, options) => {
+    const file = join(targetDir, name);
+    if (existsSync(file)) {
+      kept.push(name);
+      return;
+    }
+    writeFileSync(file, data, options);
+  };
+
+  writeNew('package.json', `${JSON.stringify(sitePkg, null, 2)}\n`, 'utf8');
   // Refuse installs on an unsupported Node.js, so native modules are never built for the wrong version.
-  writeFileSync(join(targetDir, '.npmrc'), 'engine-strict=true\n', 'utf8');
-  writeFileSync(
-    join(targetDir, '.env'),
+  writeNew('.npmrc', 'engine-strict=true\n', 'utf8');
+  writeNew(
+    '.env',
     `MAYO_SITE_DIR=.\nPORT=${port}\nSITE_URL=${siteUrl}\nMAYO_SECRET_KEY=${secret}\n`,
     // Owner-only: the file holds the key that encrypts stored secrets.
     { encoding: 'utf8', mode: 0o600 }
   );
-  writeFileSync(
-    join(targetDir, '.gitignore'),
+  writeNew(
+    '.gitignore',
     'node_modules/\ndata/\nuploads/\n.env\n',
     'utf8'
   );
 
-  writeFileSync(
-    join(targetDir, 'mayo.config.ts'),
+  writeNew(
+    'mayo.config.ts',
     [
       "import { defineConfig } from 'mayocms';",
       '',
@@ -155,11 +171,13 @@ async function main() {
     writeFileSync(join(full, '.gitkeep'), '', 'utf8');
   }
 
-  writeFileSync(
-    join(targetDir, 'README.md'),
+  writeNew(
+    'README.md',
     `# ${sitePkgName}\n\nPowered by [Mayo CMS](https://mayo.devyogesh.com).\n\n## Next Steps\n\n\`\`\`bash\nnpm start\n\`\`\`\n\nOpen ${siteUrl}/setup to complete the setup wizard. It asks for the setup code that \`npm start\` prints (also in \`data/setup-token\`).\n\nDocumentation: https://mayo.devyogesh.com/docs\n`,
     'utf8'
   );
+
+  if (kept.length > 0) console.log(`Kept existing files (not overwritten): ${kept.join(', ')}`);
 
   if (runInstall) {
     const res = spawnSync('npm', ['install'], { cwd: targetDir, stdio: 'inherit', shell: process.platform === 'win32' });
