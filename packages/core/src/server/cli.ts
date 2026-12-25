@@ -206,6 +206,7 @@ const HELP_LINES: string[] = [
       '  marketplace:sign <zip> --key <private-key-file> Print the SHA-256 and signature for a package',
       '  marketplace:sign-entry <entry.json> --key <private-key-file> Print the metaSignature for a catalogue entry',
   '  doctor [--json]                               Check Node, writable folders, disk space, database and migrations (exit 3 on a failure)',
+  '  diagnostics                                   Print a support bundle (versions, setting names, doctor results) with secrets scrubbed',
   '  --version                                     Print the installed Mayo version',
 ];
 
@@ -257,6 +258,8 @@ async function runDoctor(baseDir: string, dbPath: string): Promise<{ ok: boolean
   }
   const { getHostingChecks } = await import('./services/system/hosting.js');
   for (const c of getHostingChecks()) add(c.setting ? `${c.name} (${c.setting})` : c.name, c.status, c.detail);
+  const { getSecurityChecks } = await import('./services/system/diagnostics.js');
+  for (const c of getSecurityChecks(baseDir)) add(c.name, c.status, c.detail);
   return { ok: !checks.some((c) => c.status === 'fail'), checks };
 }
 
@@ -291,6 +294,12 @@ export async function runCli(
       process.exitCode = 3;
     }
     return text;
+  }
+
+  if (command === 'diagnostics') {
+    const [{ getMayoVersion }, { buildDiagnosticsBundle }] = await Promise.all([import('./config/version.js'), import('./services/system/diagnostics.js')]);
+    const report = await runDoctor(baseDir, dbPath);
+    return buildDiagnosticsBundle({ version: getMayoVersion(), checks: report.checks });
   }
 
   if (command === 'start') {
