@@ -11,7 +11,8 @@ import { join } from 'node:path';
 import { and, desc, eq, gte, inArray, lt, lte, sql } from 'drizzle-orm';
 import { getDatabase, type MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun, execTransaction, execUpdateReturning } from '../../db/async-adapter.js';
-import { backgroundJobs } from '../../db/schema.js';
+import { backgroundJobs, users } from '../../db/schema.js';
+import { sendMail, isEmailConfigured } from '../email/mailer.js';
 import { getSiteDir } from '../../config/paths.js';
 import { createLogger } from '../../logger.js';
 import { scheduleNextPublishJob } from '../content/scheduler.js';
@@ -301,10 +302,49 @@ export async function processNextJob(
       .where(holdsLease));
     // Job type and error only (payloads can hold private data).
     fireHook('job_failed', { jobId: claimed.id, type: claimed.type, attempts: nextAttempts, dead: isDead, error: errMsg.slice(0, 500) });
+    if (isDead) void notifyDeadJob(db, claimed.type, nextAttempts, errMsg);
   }
 
   const finalRow = (await execGet(db.select().from(backgroundJobs).where(eq(backgroundJobs.id, claimed.id))))!;
   return toJobDTO(finalRow);
+}
+
+const DEAD_NOTICE_INTERVAL_MS = 60 * 60 * 1000;
+const lastDeadNotice = new Map<string, number>();
+
+/** Test hook: forget which job types were already announced. */
+export function resetDeadJobNotices(): void { lastDeadNotice.clear(); }
+
+/**
+ * Emails the active super-admins when a job runs out of retries. At most one mail per job type per hour,
+ * so a failing recurring job cannot flood inboxes. The payload is never included. Never throws.
+ */
+export async function notifyDeadJob(db: MayoDB, type: string, attempts: number, error: string): Promise<boolean> {
+  try {
+    const now = Date.now();
+    const last = lastDeadNotice.get(type);
+    if (last !== undefined && now - last < DEAD_NOTICE_INTERVAL_MS) return false;
+    if (!isEmailConfigured()) return false;
+    lastDeadNotice.set(type, now);
+    const admins = await execAll(db.select({ email: users.email }).from(users)
+      .where(and(eq(users.roleId, 'super-admin'), eq(users.status, 'active'))));
+    for (const a of admins) {
+      await sendMail({
+        to: a.email,
+        subject: `Background job "${type}" failed permanently`,
+        text: [
+          `The background job type "${type}" ran out of retries after ${attempts} attempts.`,
+          '',
+          `Last error: ${error.slice(0, 300)}`,
+          '',
+          'Review it under Admin → Tools → Jobs, where you can retry or delete it.',
+        ].join('\n'),
+      });
+    }
+    return admins.length > 0;
+  } catch {
+    return false;
+  }
 }
 
 /** Set while the worker is stopping: the running job finishes, no new job is claimed. */
