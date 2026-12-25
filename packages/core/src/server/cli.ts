@@ -14,7 +14,7 @@
 // Only light modules are imported here. Each command loads what it needs, so --help, make:* and
 // the other file commands do not wait for the server, Astro and the database drivers.
 import { randomBytes, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { accessSync, constants as fsConstants, existsSync, mkdirSync, statfsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { parsePort } from './listen.js';
@@ -164,19 +164,8 @@ function firstLine(text: string): string {
   return text.split(/\r?\n/, 1)[0] ?? '';
 }
 
-export async function runCli(
-  argv: string[],
-  options: { baseDir?: string; dbPath?: string; readStdin?: () => Promise<string> } = {}
-): Promise<string> {
-  const baseDir = options.baseDir ?? getSiteDir();
-  const dbPath =
-    options.dbPath ?? process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
-  const [command, ...args] = argv;
-
-  if (!command || command === '--help' || command === '-h') {
-    return [
-      'mayo CLI',
-      'Commands:',
+/** Help text: one entry per command (an entry may span lines). */
+const HELP_LINES: string[] = [
       '  start                                         Run pending migrations and start server',
       '  start [--port <n>]                            Start the server (asks for another port if it is busy)',
       '  db:migrate (or migrate)                       Run pending Mayo migrations, then the site\'s migrations/*.sql',
@@ -213,7 +202,90 @@ export async function runCli(
       '  marketplace:keygen [keyId]                    Create an Ed25519 publisher keypair',
       '  marketplace:sign <zip> --key <private-key-file> Print the SHA-256 and signature for a package',
       '  marketplace:sign-entry <entry.json> --key <private-key-file> Print the metaSignature for a catalogue entry',
-    ].join('\n');
+  '  doctor [--json]                               Check Node, writable folders, disk space, database and migrations (exit 3 on a failure)',
+  '  --version                                     Print the installed Mayo version',
+];
+
+/** Usage lines for one command (`mayo <command> --help`), or null when no help entry names it. */
+function helpFor(command: string): string | null {
+  const hits = HELP_LINES.filter((l) => l.trim().split(/\s+/).some((t) => t === command || t === `(or`) && l.trim().split(/\s{2,}/)[0]!.split(/[\s|()]+/).includes(command));
+  return hits.length ? hits.join('\n') : null;
+}
+
+/** Environment checks for `mayo doctor`. */
+async function runDoctor(baseDir: string, dbPath: string): Promise<{ ok: boolean; checks: Array<{ name: string; status: 'ok' | 'warn' | 'fail'; detail: string }> }> {
+  const checks: Array<{ name: string; status: 'ok' | 'warn' | 'fail'; detail: string }> = [];
+  const add = (name: string, status: 'ok' | 'warn' | 'fail', detail: string) => checks.push({ name, status, detail });
+  const major = Number(process.versions.node.split('.')[0]);
+  add('node', major >= 24 ? 'ok' : 'fail', `Node ${process.versions.node} (needs 24.11+ or 26.13+)`);
+  for (const dir of [baseDir, join(baseDir, 'data')]) {
+    try {
+      accessSync(dir, fsConstants.W_OK);
+      add(`writable ${dir}`, 'ok', 'writable');
+    } catch {
+      add(`writable ${dir}`, existsSync(dir) ? 'fail' : 'warn', existsSync(dir) ? 'not writable' : 'does not exist yet');
+    }
+  }
+  try {
+    const st = statfsSync(baseDir);
+    const freeMb = Math.floor((st.bavail * st.bsize) / 1048576);
+    add('disk', freeMb < 100 ? 'fail' : freeMb < 500 ? 'warn' : 'ok', `${freeMb} MB free`);
+  } catch {
+    add('disk', 'warn', 'could not read free space');
+  }
+  try {
+    await import('better-sqlite3');
+    add('native modules', 'ok', 'better-sqlite3 loads');
+  } catch (err) {
+    add('native modules', 'fail', `better-sqlite3 does not load: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}`);
+  }
+  if (!process.env.DATABASE_URL && !existsSync(dbPath)) {
+    add('database', 'warn', `no database at ${dbPath} (run mayo db:migrate or the installer)`);
+  } else {
+    try {
+      const { getDatabase } = await database();
+      const { pendingMigrations } = await import('./db/migrate.js');
+      const pending = await pendingMigrations(getDatabase(dbPath));
+      add('database', 'ok', 'reachable');
+      add('migrations', pending.length ? 'warn' : 'ok', pending.length ? `${pending.length} pending: run mayo db:migrate` : 'up to date');
+    } catch (err) {
+      add('database', 'fail', err instanceof Error ? err.message.split('\n')[0]! : String(err));
+    }
+  }
+  return { ok: !checks.some((c) => c.status === 'fail'), checks };
+}
+
+export async function runCli(
+  argv: string[],
+  options: { baseDir?: string; dbPath?: string; readStdin?: () => Promise<string> } = {}
+): Promise<string> {
+  const baseDir = options.baseDir ?? getSiteDir();
+  const dbPath =
+    options.dbPath ?? process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
+  const [command, ...args] = argv;
+
+  if (!command || command === '--help' || command === '-h') {
+    return ['mayo CLI', 'Commands:', ...HELP_LINES].join('\n');
+  }
+
+  if (command === '--version' || command === '-v') {
+    const { getMayoVersion } = await import('./config/version.js');
+    return `mayo ${getMayoVersion()}`;
+  }
+
+  if (args.includes('--help') || args.includes('-h')) {
+    return helpFor(command) ?? `No help for '${command}'. Run mayo --help.`;
+  }
+
+  if (command === 'doctor') {
+    const report = await runDoctor(baseDir, dbPath);
+    const text = args.includes('--json')
+      ? JSON.stringify(report, null, 2)
+      : report.checks.map((c) => `${c.status.toUpperCase().padEnd(4)} ${c.name}: ${c.detail}`).join('\n');
+    if (!report.ok) {
+      process.exitCode = 3;
+    }
+    return text;
   }
 
   if (command === 'start') {

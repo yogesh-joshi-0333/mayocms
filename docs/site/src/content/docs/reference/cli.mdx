@@ -29,6 +29,9 @@ Run commands with `npm run cli -- <command>` from the repository, or `npx mayo <
 | `db:switch --to postgres\|mysql --url <url> [--force]` | Copy all data to PostgreSQL or MySQL and switch to it |
 | `db:switch --to sqlite [--path <file>] [--force]` | Copy all data to SQLite and switch to it |
 | `backup` (or `backup:create`) | Back up the whole database |
+| `doctor [--json]` | Check Node, writable folders, disk space, native modules, database and migrations. Exit code 3 when a check fails |
+| `--version` | Print the installed Mayo version |
+| `<command> --help` | Print the usage for one command without running it |
 | `backup:list` | List backups |
 | `backup:restore <fileName>` | Restore a backup (a safety backup is taken first) |
 
