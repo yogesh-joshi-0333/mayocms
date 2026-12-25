@@ -1,0 +1,80 @@
+name: Release
+
+# Runs when a v* tag is pushed (made by `npm run release -- <version>`).
+# It builds the packages, writes a CycloneDX SBOM and SHA-256 checksums, and attaches them to a
+# GitHub release. Publishing to npm is a separate job that only runs after a person approves the
+# `release-publish` environment, and only when the repository variable RELEASE_PUBLISH_ENABLED
+# is "true". Until the owner enables both, nothing is published.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: Check tag matches package versions
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          for p in packages/core packages/create-mayo; do
+            [ "$(node -p "require('./$p/package.json').version")" = "$v" ] || { echo "$p version != $v"; exit 1; }
+          done
+          grep -q "^## \[$v\]" CHANGELOG.md || { echo "CHANGELOG has no section for $v"; exit 1; }
+      - name: Build tarballs
+        run: |
+          mkdir -p dist-release
+          npm pack -w packages/core -w packages/create-mayo --pack-destination dist-release
+      - name: SBOM (CycloneDX)
+        # Install the packed core tarball the way a user would, then describe that tree.
+        run: |
+          tmp="$(mktemp -d)"
+          (cd "$tmp" && npm init -y >/dev/null && npm install --omit=dev --ignore-scripts "$GITHUB_WORKSPACE"/dist-release/mayocms-*.tgz >/dev/null \
+            && npm sbom --sbom-format cyclonedx --omit dev) > dist-release/mayocms.sbom.cdx.json
+          test -s dist-release/mayocms.sbom.cdx.json
+      - name: Checksums
+        run: cd dist-release && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-artifacts
+          path: dist-release
+      - name: Attach to GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist-release/* --title "Mayo $GITHUB_REF_NAME" --notes "See CHANGELOG.md. Verify downloads with SHA256SUMS.txt." --verify-tag
+
+  publish:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') && vars.RELEASE_PUBLISH_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment: release-publish # configure required reviewers on this environment
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 26
+          registry-url: https://registry.npmjs.org
+      - run: npm ci
+      - run: npm publish -w packages/core --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - run: npm publish -w packages/create-mayo --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
