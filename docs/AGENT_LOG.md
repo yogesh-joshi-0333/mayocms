@@ -2928,6 +2928,16 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - The standard (`theme-plugin-standard.mdx`) is corrected (reserved names, long text, paging, `auth` on write routes) and has a new part "Plugins that work together". It is linked from the theme and plugin overviews, the three "build" guides and CONTRIBUTING.
 - Verified by: the related test files, typecheck of server and admin, lint (0 errors), docs site build, and a real site with 37 plugins switched on, used in a browser on phone and computer. Not run: the full suite locally.
 
+## 2026-12-25 - Vercel made to work with a real database, one-click button, Vercel Blob (branch `feat/vercel-blob-storage`)
+- **The function was missing every package:** `api/_boot.mjs` built its import paths from parts, so Vercel's file tracer found 2 files. With whole paths it finds 4,640 files / 257 packages (92 MB; the limit is 250 MB). It was never noticed, because without `DATABASE_URL` the function stops before those imports.
+- **Migration lock could stay taken for good behind a pooler** (Neon's `DATABASE_URL` uses PgBouncer): the Postgres lock is now held by a transaction (`pg_advisory_xact_lock`), not by a session. An idle connection closed by the database no longer ends the process.
+- **Uploads:** new `STORAGE_PROVIDER=vercel-blob` (`@vercel/blob`, approved by the owner), chosen automatically when a Blob store is connected. The CSP `media-src` also allows the one address uploads are served from, so audio in cloud storage plays.
+- Defaults on Vercel: shared state in the database, `TRUST_PROXY=1`, uploads up to 4 MB (Vercel accepts 4.5 MB per request).
+- The Deploy button (README and docs) asks for Neon and Blob by itself; the guide `deploy/vercel` is rewritten for beginners.
+- Vercel account: the owner's project `mayocms` has the free Neon database `mayocms-db` (Production only) and the public Blob store `mayocms-blob`.
+- Verified by: tests (new and changed ones), typecheck, lint, and Mayo started from only the files that Vercel's tracer picks (setup page served, SQLite).
+- Open: walk through `/setup`, sign-in and an upload on the live site (needs the owner's setup code and password); press the new button once from start to end.
+
 ## 2026-12-25 - New sites start on npm 12, live demo on the website (branch `fix/new-install-and-plugin-polish`)
 - **A new site could not start with npm 12:** npm 12 blocks install scripts that are not listed, so `better-sqlite3` had no database file. `create-mayo` now writes `allowScripts` (better-sqlite3, argon2). npm 11 only warns.
 - Image Gallery 1.0.1: albums with more than 100 photos show all of them (one list call gives 100). Booking 1.0.1: the thank-you text no longer promises an email that is not sent when no mail server is set.

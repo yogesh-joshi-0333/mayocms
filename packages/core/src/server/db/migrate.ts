@@ -91,11 +91,14 @@ export async function withMigrationLock<T>(connection: DatabaseConnection, fn: (
     if (!pool.connect) return fn();
     const client = await pool.connect();
     try {
-      await client.query('SELECT pg_advisory_lock($1)', [PG_MIGRATION_LOCK_KEY]);
+      // Held by a transaction, not the session: behind a pooler (PgBouncer, Neon) an unlock can reach another
+      // session, and the lock would stay taken for good.
+      await client.query('BEGIN');
       try {
+        await client.query('SELECT pg_advisory_xact_lock($1)', [PG_MIGRATION_LOCK_KEY]);
         return await fn();
       } finally {
-        await client.query('SELECT pg_advisory_unlock($1)', [PG_MIGRATION_LOCK_KEY]);
+        await client.query('COMMIT');
       }
     } finally {
       client.release();
