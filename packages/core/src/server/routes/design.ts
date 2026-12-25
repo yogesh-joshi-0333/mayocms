@@ -11,6 +11,7 @@ import { getSiteDir } from '../config/paths.js';
 import { execGet } from '../db/async-adapter.js';
 import { getDatabase, schemaFor } from '../db/client.js';
 import { requirePermission } from '../middleware/auth.js';
+import { can } from '../services/auth/policy.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import {
   getDesignTemplate,
@@ -92,7 +93,8 @@ export function designRouter(): Router {
       // Same rule as the content APIs: editors and up preview any post; others only published posts
       // or their own (no peeking at other people's drafts through the preview).
       const user = req.userSession!.user;
-      const editorLevel = ['super-admin', 'admin', 'editor'].includes(user.roleId);
+      // posts:delete is held by exactly the editor-level roles, so it keeps their access without role ids.
+      const editorLevel = can(user, 'posts:delete');
       const { db } = getDatabase(process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db'));
       const { posts } = schemaFor(db);
       const row = await execGet(db.select({ authorId: posts.authorId, status: posts.status }).from(posts).where(eq(posts.id, id)));
