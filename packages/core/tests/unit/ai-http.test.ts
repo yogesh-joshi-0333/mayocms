@@ -41,3 +41,32 @@ describe('provider error text', () => {
     expect(providerErrorDetail('{"error":{"message":"' + 'x'.repeat(500) + '"}}', undefined).length).toBeLessThanOrEqual(160);
   });
 });
+
+describe('pinned connection (DNS rebinding)', () => {
+  it('connects to the address it checked, not to a second lookup of the name, and refuses redirects', async () => {
+    const http = await import('node:http');
+    const seenHost: string[] = [];
+    const server = http.createServer((req, res) => {
+      seenHost.push(String(req.headers.host));
+      if (req.url === '/redirect') {
+        res.writeHead(302, { location: 'http://169.254.169.254/' }).end();
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}');
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const port = (server.address() as { port: number }).port;
+    let lookups = 0;
+    try {
+      // "model.invalid" cannot resolve anywhere: only the pinned address makes this reach the local server.
+      const f = guardedAiFetch({ allowPrivate: true, lookup: async () => (lookups++, ['127.0.0.1']) });
+      const res = await f(`http://model.invalid:${port}/v1`, { method: 'POST', body: '{}', headers: { 'content-type': 'application/json' } });
+      expect(await res.json()).toEqual({ ok: true });
+      expect(lookups).toBe(1);
+      expect(seenHost[0]).toBe(`model.invalid:${port}`);
+      await expect(f(`http://model.invalid:${port}/redirect`, { method: 'POST', body: '{}' })).rejects.toThrow(/redirect/);
+    } finally {
+      server.close();
+    }
+  });
+});

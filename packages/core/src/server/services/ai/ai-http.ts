@@ -8,7 +8,7 @@
 
 import { lookup as dnsLookup } from 'node:dns/promises';
 import net from 'node:net';
-import { isPrivateOrReservedIp } from '../plugins/plugin-http.js';
+import { isPrivateOrReservedIp, pinnedRequest } from '../plugins/plugin-http.js';
 import { ToolError } from './tool-registry.js';
 
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
@@ -29,6 +29,11 @@ export function allowPrivateAiUrls(env: NodeJS.ProcessEnv = process.env): boolea
 
 /** Throws unless a request to `rawUrl` is acceptable. */
 export async function assertAiUrlAllowed(rawUrl: string, options: AiUrlOptions = {}): Promise<URL> {
+  return (await resolveAiUrl(rawUrl, options)).url;
+}
+
+/** Like assertAiUrlAllowed, but also returns the checked address, so the request can connect to exactly it. */
+async function resolveAiUrl(rawUrl: string, options: AiUrlOptions): Promise<{ url: URL; address: string }> {
   let url: URL;
   try {
     url = new URL(rawUrl);
@@ -44,14 +49,32 @@ export async function assertAiUrlAllowed(rawUrl: string, options: AiUrlOptions =
     throw blocked('The AI provider address points to a private or internal network. If that is intended (a model on your own network), set MAYO_AI_ALLOW_PRIVATE_URLS=1.');
   }
   if (url.protocol === 'http:' && !internal) throw blocked('Use https:// for an AI provider on the internet.');
-  return url;
+  return { url, address: addresses[0]! };
 }
 
 export function guardedAiFetch(options: AiUrlOptions & { fetchImpl?: FetchLike } = {}): FetchLike {
-  const fetchImpl = options.fetchImpl ?? ((url, init) => fetch(url, init));
+  const { fetchImpl } = options;
   return async (input, init) => {
-    await assertAiUrlAllowed(input, { allowPrivate: options.allowPrivate ?? allowPrivateAiUrls(), lookup: options.lookup });
-    return fetchImpl(input, { ...init, redirect: 'error' });
+    const { url, address } = await resolveAiUrl(input, { allowPrivate: options.allowPrivate ?? allowPrivateAiUrls(), lookup: options.lookup });
+    if (fetchImpl) return fetchImpl(input, { ...init, redirect: 'error' });
+    // Connect to the address that was just checked (no second DNS lookup: DNS rebinding). Redirects are not followed.
+    const headers: Record<string, string> = {};
+    new Headers(init.headers).forEach((v, k) => (headers[k] = v));
+    const signal = init.signal ?? undefined;
+    signal?.throwIfAborted();
+    const request = pinnedRequest(url, { address, family: net.isIP(address) === 6 ? 6 : 4 }, {
+      method: init.method ?? 'GET',
+      headers,
+      body: typeof init.body === 'string' ? init.body : undefined,
+      timeoutMs: 600_000,
+      deadlineMs: 600_000,
+      maxBytes: 10 * 1024 * 1024,
+    });
+    const aborted = new Promise<never>((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason), { once: true }));
+    const res = await Promise.race([request, aborted]);
+    const noBody = res.status === 204 || res.status === 304 || (res.status >= 100 && res.status < 200);
+    if (res.status >= 300 && res.status < 400) throw new TypeError('The AI provider tried to redirect the request.');
+    return new Response(noBody ? null : res.body, { status: res.status });
   };
 }
 
