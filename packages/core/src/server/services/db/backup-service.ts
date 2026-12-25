@@ -319,6 +319,20 @@ function hasRecentBackup(backupsDir: string, intervalMs: number, now: number): b
  * is older than the interval, so a server restarted every night still gets its daily backup (scan C1). The first check
  * runs `checkEveryMs` after start, capped at 5 minutes, to keep startup light.
  */
+let lastVerifyAt = 0;
+/** Verifies the newest backup at most once a day, so a backup that rotted on disk is noticed. */
+async function verifyNewestOncePerDay(backupsDir: string): Promise<void> {
+  if (Date.now() - lastVerifyAt < 24 * 60 * 60 * 1000) return;
+  lastVerifyAt = Date.now();
+  try {
+    const { verifyLatestBackup } = await import('./logical-backup.js');
+    const dbPath = process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db');
+    await verifyLatestBackup(getDatabase(dbPath), { backupsDir });
+  } catch (err) {
+    backupLogger.error({ err }, 'Verifying the latest backup failed');
+  }
+}
+
 export function startBackupScheduler(
   intervalMs: number = 24 * 60 * 60 * 1000,
   maxRetained: number = 10,
@@ -331,7 +345,10 @@ export function startBackupScheduler(
       const baseDir = getSiteDir();
       if (!existsSync(join(baseDir, 'data', 'installed.lock'))) return;
       const backupsDir = getBackupsDir(baseDir);
-      if (hasRecentBackup(backupsDir, intervalMs, Date.now())) return;
+      if (hasRecentBackup(backupsDir, intervalMs, Date.now())) {
+        void verifyNewestOncePerDay(backupsDir);
+        return;
+      }
       const dbPath = process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
       const conn = getDatabase(dbPath);
       running = true;
@@ -340,7 +357,10 @@ export function startBackupScheduler(
         .then(async (leader) => {
           if (!leader) return;
           const { createSiteBackup } = await import('./logical-backup.js');
+          const { verifyLatestBackup } = await import('./logical-backup.js');
           const info = await createSiteBackup(conn, { backupsDir, maxRetained });
+          // a backup that cannot be restored is worse than none: check the new one and tell the admins
+          await verifyLatestBackup(conn, { backupsDir });
           // The local copy is made; a failed upload is logged and tried again with the next backup.
           await copyBackupOffsite(info.fileName, { backupsDir }).catch((err: unknown) => {
             backupLogger.error({ err }, 'Copying the backup to BACKUP_S3_BUCKET failed');
