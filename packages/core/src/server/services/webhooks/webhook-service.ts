@@ -274,7 +274,7 @@ export async function dispatchWebhookEvent(
     await enqueueJob(db, {
       type: 'webhook:deliver',
       payload: { deliveryId },
-      maxAttempts: 3,
+      maxAttempts: 6,
     });
     deliveryIds.push(deliveryId);
   }
