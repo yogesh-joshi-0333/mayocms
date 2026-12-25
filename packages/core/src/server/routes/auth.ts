@@ -47,6 +47,9 @@ import {
   getSessionTtlMs,
   hashSessionToken,
   createUserSession,
+  listUserSessions,
+  revokeUserSession,
+  revokeOtherSessions,
   verifyCredentials,
   resolveSession,
   revokeSession,
@@ -470,6 +473,30 @@ export function authRouter(): Router {
       data: { message: 'Logged out successfully.' },
       meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
+  });
+
+  const currentToken = (req: Request): string =>
+    (req.cookies as Record<string, string | undefined> | undefined)?.[getSessionCookieName()] ?? '';
+
+  /** Active sessions for the signed-in user. */
+  router.get('/sessions', requireAuth(), async (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    ok(res, await listUserSessions(db, req.userSession!.user.id, currentToken(req)));
+  });
+
+  /** Sign out every other session. */
+  router.delete('/sessions', requireAuth(), signedInOnly, async (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    await revokeOtherSessions(db, req.userSession!.user.id, currentToken(req));
+    ok(res, { revoked: true });
+  });
+
+  /** Sign out one other session by its public id. */
+  router.delete('/sessions/:id', requireAuth(), signedInOnly, async (req: Request, res: Response, next: NextFunction) => {
+    const { db } = getDatabase(getDbPath());
+    const removed = await revokeUserSession(db, req.userSession!.user.id, String(req.params.id), currentToken(req));
+    if (!removed) return fail(res, new AuthError('NOT_FOUND', 'Session not found.', 404), next);
+    ok(res, { revoked: true });
   });
 
   /**

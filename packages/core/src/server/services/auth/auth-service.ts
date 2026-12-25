@@ -7,7 +7,7 @@
 
 import { createHash, randomBytes } from 'node:crypto';
 import { join } from 'node:path';
-import { eq, lt, or } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lt, ne, or } from 'drizzle-orm';
 import { getDatabase, schemaFor, type MayoDB } from '../../db/client.js';
 import { getSiteDir } from '../../config/paths.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
@@ -127,6 +127,7 @@ export async function createUserSession(
   const now = new Date();
   const expiresAt = new Date(now.getTime() + getSessionTtlMs());
 
+  await enforceSessionCap(db, user.id);
   await execRun(
     db.insert(sessions).values({
       id: sessionIdHash,
@@ -247,4 +248,69 @@ export function startSessionCleanup(intervalMs: number = 6 * 60 * 60 * 1000): ()
   const timer = setInterval(sweep, intervalMs);
   timer.unref();
   return () => clearInterval(timer);
+}
+
+
+/** Most sessions one account may hold; the oldest are signed out to make room. */
+export const MAX_SESSIONS_PER_USER = 20;
+
+/** Public handle for a session row: a prefix of the stored hash, never usable as a cookie. */
+const publicSessionId = (hash: string): string => hash.slice(0, 16);
+
+async function enforceSessionCap(db: MayoDB, userId: string): Promise<void> {
+  const { sessions } = schemaFor(db);
+  const rows = await execAll<{ id: string }>(
+    db.select({ id: sessions.id }).from(sessions).where(eq(sessions.userId, userId)).orderBy(asc(sessions.createdAt))
+  );
+  const excess = rows.length - (MAX_SESSIONS_PER_USER - 1);
+  if (excess > 0) {
+    await execRun(db.delete(sessions).where(inArray(sessions.id, rows.slice(0, excess).map((r) => r.id))));
+  }
+}
+
+/** Active sessions for a user. IP is truncated (last IPv4 octet / IPv6 tail hidden). */
+export async function listUserSessions(db: MayoDB, userId: string, currentToken: string) {
+  const { sessions } = schemaFor(db);
+  const currentHash = currentToken ? hashSessionToken(currentToken) : '';
+  const rows = await execAll<{ id: string; ipAddress: string | null; userAgent: string | null; createdAt: string; expiresAt: string }>(
+    db
+      .select({ id: sessions.id, ipAddress: sessions.ipAddress, userAgent: sessions.userAgent, createdAt: sessions.createdAt, expiresAt: sessions.expiresAt })
+      .from(sessions)
+      .where(eq(sessions.userId, userId))
+      .orderBy(desc(sessions.createdAt))
+  );
+  const now = new Date().toISOString();
+  return rows
+    .filter((r) => r.expiresAt > now)
+    .map((r) => ({
+      id: publicSessionId(r.id),
+      current: r.id === currentHash,
+      device: (r.userAgent ?? 'Unknown device').slice(0, 120),
+      ip: truncateIp(r.ipAddress),
+      createdAt: r.createdAt,
+      expiresAt: r.expiresAt,
+    }));
+}
+
+function truncateIp(ip: string | null): string | null {
+  if (!ip) return null;
+  if (ip.includes(':')) return `${ip.split(':').slice(0, 3).join(':')}:…`;
+  return `${ip.split('.').slice(0, 3).join('.')}.x`;
+}
+
+/** Revokes one of the user's sessions by its public id (never the current one). Returns true if removed. */
+export async function revokeUserSession(db: MayoDB, userId: string, publicId: string, currentToken: string): Promise<boolean> {
+  const { sessions } = schemaFor(db);
+  const currentHash = currentToken ? hashSessionToken(currentToken) : '';
+  const rows = await execAll<{ id: string }>(db.select({ id: sessions.id }).from(sessions).where(eq(sessions.userId, userId)));
+  const target = rows.find((r) => publicSessionId(r.id) === publicId && r.id !== currentHash);
+  if (!target) return false;
+  await execRun(db.delete(sessions).where(and(eq(sessions.id, target.id), eq(sessions.userId, userId))));
+  return true;
+}
+
+/** Signs the user out everywhere except the current session. */
+export async function revokeOtherSessions(db: MayoDB, userId: string, currentToken: string): Promise<void> {
+  const { sessions } = schemaFor(db);
+  await execRun(db.delete(sessions).where(and(eq(sessions.userId, userId), ne(sessions.id, hashSessionToken(currentToken)))));
 }
