@@ -7,6 +7,7 @@
 
 import { resetIndexingCache } from '../services/content/search-visibility.js';
 import { fireHook } from '../services/plugins/core-hooks.js';
+import { recordAudit } from '../services/audit/audit-log-service.js';
 import { join } from 'node:path';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { eq } from 'drizzle-orm';
@@ -192,6 +193,7 @@ export function settingsRouter(): Router {
     resetIndexingCache();
     // Keys only: some settings are secrets.
     fireHook('updated_option', { keys: pairs.map(([key]) => key) });
+    await recordAudit(db, { actorId: req.userSession?.user.id ?? null, action: 'settings.updated', targetType: 'settings', targetId: null, details: { keys: pairs.map(([key]) => key) } });
 
     res.status(200).json({
       success: true,

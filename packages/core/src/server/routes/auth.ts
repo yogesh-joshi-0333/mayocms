@@ -6,6 +6,7 @@
  */
 
 import { fireHook } from '../services/plugins/core-hooks.js';
+import { recordAudit } from '../services/audit/audit-log-service.js';
 import { createLogger } from '../logger.js';
 import { isEmailConfigured } from '../services/email/mailer.js';
 import { notifyCredentialChange } from '../services/auth/credential-notice.js';
@@ -131,6 +132,7 @@ async function completeLogin(
 ): Promise<void> {
   const { db } = getDatabase(getDbPath());
   const session = await createUserSession(db, user, { ipAddress: clientIp, userAgent: req.get('user-agent') });
+  await recordAudit(db, { actorId: session.user.id, action: 'auth.login', targetType: 'user', targetId: session.user.id, details: { ip: clientIp } });
   void pluginEngine.hooks.emit('wp_login', {
     userId: session.user.id,
     username: session.user.username,
@@ -234,6 +236,16 @@ export function authRouter(): Router {
     } catch (err) {
       // For security plugins (e.g. blocking an IP after many failures); never the password.
       if (err instanceof AuthError) fireHook('wp_login_failed', { reason: err.code, ip: clientIp });
+      // Who tried and why it failed; never the password.
+      if (err instanceof AuthError) {
+        await recordAudit(getDatabase(getDbPath()).db, {
+          actorId: null,
+          action: 'auth.login_failed',
+          targetType: 'user',
+          targetId: parsed.data.email.trim().toLowerCase().slice(0, 120),
+          details: { reason: err.code, ip: clientIp },
+        });
+      }
       if (err instanceof AuthError) {
         res.status(err.httpStatus).json({
           success: false,
@@ -358,6 +370,7 @@ export function authRouter(): Router {
         db.delete(sessions).where(and(eq(sessions.userId, req.userSession!.user.id), ne(sessions.id, hashSessionToken(current))))
       );
       notifyCredentialChange(req.userSession!.user, 'totp-enabled');
+      await recordAudit(db, { actorId: req.userSession!.user.id, action: 'auth.totp_enabled', targetType: 'user', targetId: req.userSession!.user.id });
       ok(res, { enabled: true, recoveryCodes: await regenerateRecoveryCodes(db, req.userSession!.user.id) });
     } catch (err) {
       fail(res, err instanceof z.ZodError ? new AuthError('VALIDATION_ERROR', 'Enter the 6-digit code.', 400) : err, next);
@@ -384,6 +397,7 @@ export function authRouter(): Router {
       await verifyCredentials(db, { identifier: req.userSession!.user.username, password });
       await disableTotp(db, req.userSession!.user.id);
       notifyCredentialChange(req.userSession!.user, 'totp-disabled');
+      await recordAudit(db, { actorId: req.userSession!.user.id, action: 'auth.totp_disabled', targetType: 'user', targetId: req.userSession!.user.id });
       ok(res, { enabled: false });
     } catch (err) {
       fail(res, err instanceof z.ZodError ? new AuthError('VALIDATION_ERROR', 'Enter your current password.', 400) : err, next);
@@ -444,6 +458,7 @@ export function authRouter(): Router {
       const { db } = getDatabase(getDbPath());
       const { userId } = await confirmPasswordReset(db, parsed.data.token, parsed.data.newPassword);
       fireHook('password_reset', { userId });
+      await recordAudit(db, { actorId: userId, action: 'auth.password_reset', targetType: 'user', targetId: userId });
       res.status(200).json({
         success: true,
         data: { message: 'Your password was changed. Sign in with your new password.' },
