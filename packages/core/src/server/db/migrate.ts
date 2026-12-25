@@ -69,9 +69,59 @@ export async function runMysqlMigrations(
   await migrateMysql(db, { migrationsFolder });
 }
 
-/** Runs Mayo's own migrations for whichever engine `connection` uses. */
+/** Arbitrary constant shared by every Mayo instance ("MAYO" in ASCII). */
+const PG_MIGRATION_LOCK_KEY = 1296125263;
+const MYSQL_MIGRATION_LOCK_NAME = 'mayo_migrations';
+const MYSQL_LOCK_WAIT_SECONDS = 120;
+
+interface PgLockClient {
+  query: (text: string, params?: unknown[]) => Promise<unknown>;
+  release: () => void;
+}
+
+/**
+ * Runs `fn` while holding a database-wide advisory lock, so two instances booting at once
+ * migrate one after the other (the second finds nothing pending) instead of racing.
+ */
+export async function withMigrationLock<T>(connection: DatabaseConnection, fn: () => Promise<T>): Promise<T> {
+  if (connection.postgres) {
+    const pool = connection.postgres.pool as unknown as { connect?: () => Promise<PgLockClient> };
+    if (!pool.connect) return fn();
+    const client = await pool.connect();
+    try {
+      await client.query('SELECT pg_advisory_lock($1)', [PG_MIGRATION_LOCK_KEY]);
+      try {
+        return await fn();
+      } finally {
+        await client.query('SELECT pg_advisory_unlock($1)', [PG_MIGRATION_LOCK_KEY]);
+      }
+    } finally {
+      client.release();
+    }
+  }
+  if (connection.mysql) {
+    const conn = await connection.mysql.pool.getConnection();
+    try {
+      const [rows] = await conn.query('SELECT GET_LOCK(?, ?) AS got', [MYSQL_MIGRATION_LOCK_NAME, MYSQL_LOCK_WAIT_SECONDS]);
+      const got = Number((rows as Array<{ got: unknown }>)[0]?.got);
+      if (got !== 1) throw new Error('Could not get the migration lock: another Mayo instance is still migrating. Try again.');
+      try {
+        return await fn();
+      } finally {
+        await conn.query('SELECT RELEASE_LOCK(?)', [MYSQL_MIGRATION_LOCK_NAME]);
+      }
+    } finally {
+      conn.release();
+    }
+  }
+  return fn();
+}
+
+/** Runs Mayo's own migrations for whichever engine `connection` uses (one instance at a time). */
 export async function runDialectMigrations(connection: DatabaseConnection): Promise<void> {
-  if (connection.mysql) await runMysqlMigrations(connection.mysql.db);
-  else if (connection.postgres) await runPostgresMigrations(connection.postgres.db);
-  else runMigrations(connection.db);
+  await withMigrationLock(connection, async () => {
+    if (connection.mysql) await runMysqlMigrations(connection.mysql.db);
+    else if (connection.postgres) await runPostgresMigrations(connection.postgres.db);
+    else runMigrations(connection.db);
+  });
 }
