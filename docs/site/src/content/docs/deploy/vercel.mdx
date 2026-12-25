@@ -1,46 +1,71 @@
 ---
 title: Deploy on Vercel
-description: Run Mayo as a Vercel project with a hosted database. What works, what needs an extra service.
+description: Put Mayo online for free with Vercel, a Neon Postgres database and Vercel Blob. No server and no command line.
 ---
 
 import { Steps } from '@astrojs/starlight/components';
 
-Mayo can run on [Vercel](https://vercel.com) as one function. A function keeps nothing on its disk between requests, so this setup needs a hosted database and (for uploads) S3-compatible storage. For a small site on one server, [the normal deploy](/docs/deploy/) is simpler.
+This is the easiest way to try Mayo online. You need a free [Vercel](https://vercel.com) account and a free [GitHub](https://github.com) account. You do not need a server, a command line or a credit card.
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fyogesh-joshi-0333%2Fmayocms&env=DATABASE_URL,MAYO_SETUP_TOKEN,CRON_SECRET&envDescription=DATABASE_URL%20is%20a%20Postgres%20connection%20string.%20MAYO_SETUP_TOKEN%20and%20CRON_SECRET%20are%20secrets%20you%20choose.)
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fyogesh-joshi-0333%2Fmayocms&project-name=my-mayo-site&repository-name=my-mayo-site&env=MAYO_SETUP_TOKEN%2CCRON_SECRET&envDescription=Two+different+long+random+secrets.+Keep+MAYO_SETUP_TOKEN%3A+the+setup+page+asks+for+it.&envLink=https%3A%2F%2Fmayo.devyogesh.com%2Fdocs%2Fdeploy%2Fvercel%2F&stores=%5B%7B%22type%22%3A%22integration%22%2C%22integrationSlug%22%3A%22neon%22%2C%22productSlug%22%3A%22neon%22%2C%22protocol%22%3A%22storage%22%7D%2C%7B%22type%22%3A%22blob%22%2C%22access%22%3A%22public%22%7D%5D)
+
+:::note
+Vercel's free Hobby plan is for **personal, non-commercial** sites. For a business site, use a paid Vercel plan or [your own server](/docs/deploy/). Mayo is in beta: keep backups.
+:::
 
 ## Steps
 
-Vercel needs a **Postgres or MySQL** database. SQLite does not work on Vercel: a function keeps no files, so a SQLite file would be gone on the next request.
-
-The easiest way is to do the one-time setup on your own computer, then deploy.
-
 <Steps>
 
-1. **Create a database.** In Vercel, open *Storage* and create a Postgres database (or use any hosted Postgres or MySQL). Copy its connection string.
+1. **Choose two secrets.** Make two different long random texts, for example with your password manager. Save the first one: you need it in step 4.
 
-2. **Set up the site on your computer, against that database.** Clone Mayo as in [Install Mayo](/docs/install/), add the connection string to the site's `.env` (see [Databases](/docs/develop/databases/)), start Mayo and finish the `/setup` wizard. This creates your tables and your admin account in the hosted database.
+2. **Click the Deploy button above.** Sign in to Vercel, connect GitHub and choose a name. Vercel makes your own private copy of Mayo.
 
-3. **Deploy.** Use the button above, or import the repository in Vercel, and set these environment variables:
+3. **Add the database, the file storage and the secrets** when Vercel asks:
 
-   | Name | Value |
+   | Vercel asks for | What to do |
    |---|---|
-   | `DATABASE_URL` | the same connection string |
-   | `CRON_SECRET` | a secret you choose. Vercel sends it to the background-work route |
-   | `SITE_URL` | your site's address, once you know it (optional at first) |
+   | Neon | Create the database on the **Free** plan. It holds your posts, pages and users |
+   | Blob | Create the store with **Public** access. It holds your images |
+   | `MAYO_SETUP_TOKEN` | Paste your first secret |
+   | `CRON_SECRET` | Paste your second secret |
 
-4. **Open your site.** It is already installed, because Mayo sees the admin account in the database: sign in at `/admin`.
+   Then click **Deploy** and wait a few minutes.
+
+4. **Set up your site.** Open `https://<your-project>.vercel.app/setup`, enter your first secret as the setup code, and create your admin account. The wizard says that the database is already connected.
+
+5. **Sign in** at `https://<your-project>.vercel.app/admin` and write your first post.
 
 </Steps>
 
-You can also set up on Vercel itself: add `MAYO_SETUP_TOKEN` (a secret code you choose), open `/setup` on the deployed site and enter the code. Without that variable, `/setup` stays closed.
+## Add it to a project you already have
 
-If `DATABASE_URL` is missing, the site shows a plain page that says so. If it cannot start, the reason is in *Project → Logs* (a wrong `DATABASE_URL` is the usual one).
+If the button did not create the database or the storage, or you imported the repository yourself:
+
+1. Open your project in Vercel, then **Storage**, then **Create Database**.
+2. Create **Neon** (Free plan) and connect it to the project. Choose the **Production** environment only, so test deployments cannot change your live site.
+3. Create **Blob** with **Public** access and connect it too.
+4. In **Environment Variables**, add `MAYO_SETUP_TOKEN` and `CRON_SECRET`.
+5. In **Deployments**, open the menu of the newest one and choose **Redeploy**. New settings only work after a new deployment.
+
+Any other hosted Postgres or MySQL works as well: set its address as `DATABASE_URL`. SQLite does not work on Vercel, because a function keeps no files.
+
+## If something is wrong
+
+| You see | What to do |
+|---|---|
+| "Mayo is not ready yet" and `DATABASE_URL` | Connect the database (above), then redeploy |
+| "It could not start" | Open **Logs** in your Vercel project. A wrong `DATABASE_URL` is the usual reason |
+| The setup page refuses your code | Check `MAYO_SETUP_TOKEN` in Environment Variables. If you changed it, redeploy |
+| An image does not upload | It must be smaller than 4 MB, and a Blob store must be connected |
 
 ## What to know
 
-- **Uploads.** Files written by the function are lost. Set `STORAGE_PROVIDER=s3` and the `S3_*` settings (any S3-compatible storage, for example Cloudflare R2 or Amazon S3) before uploading media.
-- **Uploaded themes and plugins** are written to the function's disk too, so they are lost as well. Put themes in the repository (`packages/core/themes`) instead.
-- **Scheduled posts and queued jobs** run from Vercel Cron, once a day on the free plan (`vercel.json`). On a paid plan, change the schedule to `*/5 * * * *` for near-real-time publishing.
-- **One-click updates** do not apply: update by deploying a new version of the repository.
-- **The setup page does not open again** after a restart: Mayo notices the admin account in the database and keeps setup locked.
+- **Upload size.** Vercel accepts at most 4.5 MB per request, so Mayo allows files up to 4 MB there.
+- **Free limits.** At the time of writing, Neon's free plan has 1 GB for the database and Vercel Blob has 1 GB for files. When a free limit is reached, the service pauses; check the limits on [Neon](https://neon.com/pricing) and [Vercel Blob](https://vercel.com/docs/vercel-blob/usage-and-pricing).
+- **First visit after a quiet time is slower**, because the function and the free database go to sleep.
+- **Themes and plugins uploaded in the admin do not last**, because the function's disk is wiped. Put themes in your copy of the repository (`packages/core/themes`) instead.
+- **Scheduled posts** are published once a day on the free plan. On a paid plan, change the schedule in `vercel.json` to `*/5 * * * *`.
+- **Updates.** One-click updates do not work on Vercel. Bring the newest Mayo into your copy on GitHub, and Vercel deploys it.
+- **AI assistant.** To save an API key in the admin, first add `MAYO_SECRET_KEY` (a third long random secret) in Environment Variables and redeploy.
+- **Other storage.** To use S3-compatible storage instead of Blob, set `STORAGE_PROVIDER=s3` and the [`S3_*` settings](/docs/develop/configuration/).

@@ -50,6 +50,8 @@ export function createPostgresDatabase(
   };
 
   const pool: PgPoolLike = poolFactory ? poolFactory(poolConfig) : new Pool(poolConfig);
+  // Hosted databases close idle connections. Without a listener that ends the whole process; the pool opens a new one.
+  if (pool instanceof Pool) pool.on('error', (err) => console.error('[db] idle connection closed:', err.message));
   const db = drizzle(pool as unknown as Pool, { schema: pgSchema });
 
   return {

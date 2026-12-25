@@ -62,6 +62,7 @@ import { registerWebhookEventBridge } from './services/webhooks/webhook-service.
 import { loadSiteRoutes, watchSiteFiles } from './site-app.js';
 import { invalidateNoCodeRoutes, noCodeRoutesHandler } from './services/routes/no-code-routes.js';
 import { describeModelSync, syncModelFiles } from './services/schema/model-files.js';
+import { mediaCspSource } from './services/media/storage-provider.js';
 import { API_VERSION } from './http/api-version.js';
 import { OPENAPI_FILE } from './http/openapi.js';
 
@@ -135,8 +136,8 @@ export async function createApp(config: AppConfig): Promise<Express> {
           scriptSrc: ["'self'"], // Admin React SPA needs inline for dev
           styleSrc: ["'self'", "'unsafe-inline'"],
           imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
-          // W13: <audio> plays uploaded MP3/M4A files from this site only.
-          mediaSrc: ["'self'"],
+          // W13: <audio> plays uploaded MP3/M4A files only: from this site, or the cloud storage uploads are kept in.
+          mediaSrc: [() => mediaCspSource()],
           connectSrc: ["'self'"],
           fontSrc: ["'self'"],
           objectSrc: ["'none'"],

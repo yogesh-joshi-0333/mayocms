@@ -104,7 +104,7 @@ const GROUPS: Group[] = [
     account: true,
     test: 'Test cloud storage',
     fields: [
-      { key: 'STORAGE_PROVIDER', label: 'Keep uploads', type: 'select', options: [{ value: 'local', label: 'On this server' }, { value: 's3', label: 'In S3-compatible cloud storage' }], help: 'Files you already uploaded are NOT moved. Copy them to the new place first, or their pictures will be missing.' },
+      { key: 'STORAGE_PROVIDER', label: 'Keep uploads', type: 'select', options: [{ value: 'local', label: 'On this server' }, { value: 's3', label: 'In S3-compatible cloud storage' }, { value: 'vercel-blob', label: 'In Vercel Blob (sites on Vercel)' }], help: 'Files you already uploaded are NOT moved. Copy them to the new place first, or their pictures will be missing.' },
       { key: 'S3_ENDPOINT', label: 'Endpoint', type: 'text', placeholder: 'https://s3.eu-central-1.amazonaws.com', help: 'The address of the storage service, without the bucket name.', check: webAddress },
       { key: 'S3_REGION', label: 'Region', type: 'text', help: 'For example eu-central-1. Some services use "auto".' },
       { key: 'S3_BUCKET', label: 'Media bucket', type: 'text', help: 'Visitors load pictures from this bucket, so its files must be publicly readable.' },
@@ -116,6 +116,7 @@ const GROUPS: Group[] = [
     ],
     check: (v, hasSecret) => {
       if (v.BACKUP_S3_BUCKET && v.BACKUP_S3_BUCKET === v.S3_BUCKET) return 'Backup bucket: use a different, private bucket. The media bucket is public.';
+      if (v.STORAGE_PROVIDER === 'vercel-blob' && !process.env.BLOB_STORE_ID) return 'Keep uploads: connect a Blob store to this project in Vercel first.';
       if (v.STORAGE_PROVIDER !== 's3' && !v.BACKUP_S3_BUCKET) return null;
       const missing = [['Endpoint', v.S3_ENDPOINT], ['Media bucket', v.STORAGE_PROVIDER !== 's3' || v.S3_BUCKET], ['Access key ID', v.S3_ACCESS_KEY_ID], ['Secret access key', hasSecret('S3_SECRET_ACCESS_KEY')]].filter(([, set]) => !set);
       return missing.length ? `Cloud storage also needs: ${missing.map(([label]) => label).join(', ')}.` : null;
@@ -301,7 +302,7 @@ export async function testServerSettings(groupId: string, userEmail: string): Pr
     throw new ToolError('TEST_FAILED', result.reason === 'not_configured' ? 'Save the email settings first.' : `The email was not sent: ${result.error ?? 'unknown error'}`, 502);
   }
   if (groupId === 'storage') {
-    if (getEnvConfig().STORAGE_PROVIDER !== 's3') throw new ToolError('TEST_FAILED', 'Uploads are kept on this server. Choose cloud storage and save first.', 400);
+    if (getEnvConfig().STORAGE_PROVIDER === 'local') throw new ToolError('TEST_FAILED', 'Uploads are kept on this server. Choose cloud storage and save first.', 400);
     const key = `mayo-test-${randomUUID()}.txt`;
     try {
       const store = getStorageProvider(getUploadsDir(getSiteDir()));
