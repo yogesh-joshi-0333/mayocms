@@ -23,7 +23,7 @@ export interface SeedInstallOptions {
   };
 }
 
-const DEFAULT_ROLES = [
+export const DEFAULT_ROLES = [
   {
     id: 'super-admin',
     name: 'Super Administrator',
@@ -62,7 +62,7 @@ const DEFAULT_ROLES = [
   },
 ] as const;
 
-const DEFAULT_PERMISSIONS = [
+export const DEFAULT_PERMISSIONS = [
   { id: 'posts:read', description: 'Read posts and pages' },
   { id: 'posts:create', description: 'Create new posts and pages' },
   { id: 'posts:update', description: 'Update existing posts and pages' },
@@ -79,7 +79,7 @@ const DEFAULT_PERMISSIONS = [
   { id: 'payments:manage', description: 'View orders and refund payments' },
 ] as const;
 
-const ROLE_PERMISSION_MATRIX: Record<string, readonly string[]> = {
+export const ROLE_PERMISSION_MATRIX: Record<string, readonly string[]> = {
   'super-admin': DEFAULT_PERMISSIONS.map((p) => p.id),
   admin: DEFAULT_PERMISSIONS.filter((p) => p.id !== 'plugins:manage').map((p) => p.id),
   editor: [
