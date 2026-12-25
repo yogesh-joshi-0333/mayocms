@@ -13,11 +13,16 @@ export function TwoFactorCard() {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [codes, setCodes] = useState<string[]>([]);
+  const [remaining, setRemaining] = useState<number | null>(null);
 
   useEffect(() => {
     void fetch('/api/v1/auth/totp')
-      .then((r) => r.json() as Promise<{ data?: { enabled: boolean } }>)
-      .then((j) => setMode(j.data?.enabled ? 'on' : 'off'))
+      .then((r) => r.json() as Promise<{ data?: { enabled: boolean; recoveryCodesRemaining?: number } }>)
+      .then((j) => {
+        setMode(j.data?.enabled ? 'on' : 'off');
+        setRemaining(j.data?.recoveryCodesRemaining ?? null);
+      })
       .catch(() => setMode('off'));
   }, []);
 
@@ -30,7 +35,7 @@ export function TwoFactorCard() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
-      const json = (await res.json()) as { data?: Record<string, string>; error?: { message: string } };
+      const json = (await res.json()) as { data?: Record<string, unknown>; error?: { message: string } };
       if (!res.ok) throw new Error(json.error?.message ?? 'Something went wrong.');
       return json.data ?? {};
     } finally {
@@ -43,8 +48,8 @@ export function TwoFactorCard() {
       const password = await promptDialog({ title: 'Confirm your password', message: 'Turning on two-factor sign-in needs your current password.', label: 'Current password', secret: true, confirmText: 'Continue' });
       if (!password) return;
       const data = await call('/api/v1/auth/totp/setup', { password });
-      setSecret(data.secret ?? '');
-      setOtpauthUrl(data.otpauthUrl ?? '');
+      setSecret(String(data.secret ?? ''));
+      setOtpauthUrl(String(data.otpauthUrl ?? ''));
       setMode('setup');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not start setup.');
@@ -54,12 +59,27 @@ export function TwoFactorCard() {
   const confirm = async (e: FormEvent) => {
     e.preventDefault();
     try {
-      await call('/api/v1/auth/totp/enable', { code: code.trim() });
+      const data = await call('/api/v1/auth/totp/enable', { code: code.trim() });
+      setCodes((data.recoveryCodes as string[] | undefined) ?? []);
+      setRemaining(((data.recoveryCodes as string[] | undefined) ?? []).length);
       setCode('');
       setSecret('');
       setMode('on');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'That code is not valid.');
+    }
+  };
+
+  const regenerate = async () => {
+    try {
+      const pw = await promptDialog({ title: 'Confirm your password', message: 'New recovery codes replace the old ones.', label: 'Current password', secret: true, confirmText: 'Generate' });
+      if (!pw) return;
+      const data = await call('/api/v1/auth/totp/recovery-codes', { password: pw });
+      const list = (data.recoveryCodes as string[] | undefined) ?? [];
+      setCodes(list);
+      setRemaining(list.length);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not create new codes.');
     }
   };
 
@@ -139,6 +159,27 @@ export function TwoFactorCard() {
           <p className="text-sm text-emerald-300 flex items-center gap-1.5">
             <ShieldCheck className="w-4 h-4" aria-hidden="true" /> Two-factor login is on.
           </p>
+          {codes.length > 0 && (
+            <div className="rounded border border-amber-500/40 p-3 space-y-2" role="status">
+              <p className="text-xs text-amber-200">Save these recovery codes now. Each works once, and they are not shown again.</p>
+              <ul className="grid grid-cols-2 gap-1 font-mono text-sm text-slate-100 select-all">
+                {codes.map((c) => (
+                  <li key={c}>{c}</li>
+                ))}
+              </ul>
+              <button type="button" className={button} onClick={() => setCodes([])}>
+                I have saved them
+              </button>
+            </div>
+          )}
+          {remaining !== null && codes.length === 0 && (
+            <p className="text-xs text-slate-400">
+              Recovery codes left: {remaining}.{' '}
+              <button type="button" className="underline" disabled={busy} onClick={() => void regenerate()}>
+                Generate new codes
+              </button>
+            </p>
+          )}
           <label htmlFor="twofa-password" className="block text-xs text-slate-300">
             Current password (to turn it off)
           </label>
