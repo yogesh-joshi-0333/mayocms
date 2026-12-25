@@ -2973,4 +2973,5 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-25 - No Vercel check on pull requests (branch `ci/no-vercel-on-pull-requests`)
 - Owner: remove Vercel from CI. It was not in GitHub Actions: the Vercel app deployed every branch and used up the daily limit of the free plan. `vercel.json` now deploys `main` only, so https://mayocms.vercel.app still updates after a merge.
 - Verified by: `deploy-files.test.ts`, and no Vercel deployment on the pull request itself.
-
+- **Live test on https://mayocms.vercel.app** (as a user, in the browser): sign-in, picture uploads to Vercel Blob, a post written in the editor, pages, menu, search, feed, sitemap, 404 and the contact form all work; pages answer in about 0.3 s. Found and fixed: headings, lists and tables in the post editor looked like plain text on every install (Tailwind dropped the `.ProseMirror` rules in `@layer`; test `editor-text-styles.e2e.ts`), and the sample pages had the site name twice in their title.
+- Next: `TASKS.md` R9 (every kind of hosting). The live site gets these changes with the next Vercel deployment; the free plan's daily limit was reached on 2026-12-25.
