@@ -37,6 +37,7 @@ import {
   updateModel,
 } from '../services/schema/model-service.js';
 import { sendSchemaError } from './models.js';
+import { API_VERSION } from '../http/api-version.js';
 
 const CreatePostTypeSchema = z.object({
   slug: z
@@ -98,7 +99,7 @@ function validationError(res: Response, message: string, issues: z.core.$ZodIssu
       details: issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
       httpStatus: 400,
     },
-    meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    meta: { timestamp: new Date().toISOString(), version: API_VERSION },
   });
 }
 
@@ -116,7 +117,7 @@ function handleSchemaError(err: unknown, res: Response, next: NextFunction): voi
         message: err.message,
         httpStatus: err.httpStatus,
       },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
     return;
   }
@@ -143,7 +144,7 @@ function refusePluginOwned(kind: 'postType' | 'field'): (req: Request, res: Resp
         res.status(409).json({
           success: false,
           error: { code: 'PLUGIN_OWNED', message: `The post type "${type!.slug}" belongs to the plugin "${owner}". Change it by updating the plugin.`, httpStatus: 409 },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -166,7 +167,7 @@ export function schemaRouter(): Router {
       res.status(200).json({
         success: true,
         data: { items },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
     } catch (err) {
       next(err);
@@ -188,7 +189,7 @@ export function schemaRouter(): Router {
             message: `Post type '${String(req.params.slug)}' not found.`,
             httpStatus: 404,
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -196,7 +197,7 @@ export function schemaRouter(): Router {
       res.status(200).json({
         success: true,
         data: { postType: cpt },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
     } catch (err) {
       next(err);
@@ -223,7 +224,7 @@ export function schemaRouter(): Router {
             })),
             httpStatus: 400,
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -234,7 +235,7 @@ export function schemaRouter(): Router {
         res.status(201).json({
           success: true,
           data: { postType },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } catch (err) {
         handleSchemaError(err, res, next);
@@ -257,7 +258,7 @@ export function schemaRouter(): Router {
         res.status(200).json({
           success: true,
           data: { deletedId: id },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } catch (err) {
         handleSchemaError(err, res, next);
@@ -274,7 +275,7 @@ export function schemaRouter(): Router {
     try {
       const { db } = getDatabase(getDbPath());
       const postType = await updatePostType(db, String(req.params.id), parsed.data);
-      res.status(200).json({ success: true, data: { postType }, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+      res.status(200).json({ success: true, data: { postType }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
     } catch (err) {
       handleSchemaError(err, res, next);
     }
@@ -289,7 +290,7 @@ export function schemaRouter(): Router {
     try {
       const { db } = getDatabase(getDbPath());
       await reorderCustomFields(db, String(req.params.id), parsed.data.fieldIds);
-      res.status(200).json({ success: true, data: { fieldIds: parsed.data.fieldIds }, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+      res.status(200).json({ success: true, data: { fieldIds: parsed.data.fieldIds }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
     } catch (err) {
       handleSchemaError(err, res, next);
     }
@@ -304,7 +305,7 @@ export function schemaRouter(): Router {
     try {
       const { db } = getDatabase(getDbPath());
       const field = await updateCustomField(db, String(req.params.fieldId), parsed.data);
-      res.status(200).json({ success: true, data: { field }, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+      res.status(200).json({ success: true, data: { field }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
     } catch (err) {
       handleSchemaError(err, res, next);
     }
@@ -331,7 +332,7 @@ export function schemaRouter(): Router {
             })),
             httpStatus: 400,
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -342,7 +343,7 @@ export function schemaRouter(): Router {
         res.status(201).json({
           success: true,
           data: { field },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } catch (err) {
         handleSchemaError(err, res, next);
@@ -365,7 +366,7 @@ export function schemaRouter(): Router {
         res.status(200).json({
           success: true,
           data: { deletedId: fieldId },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } catch (err) {
         handleSchemaError(err, res, next);
@@ -380,7 +381,7 @@ export function schemaRouter(): Router {
       fn(req, res).catch((err: unknown) => sendSchemaError(err, res, next));
     };
   const ok = (res: Response, data: unknown, status = 200) =>
-    res.status(status).json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+    res.status(status).json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
   const actorOf = (req: Request) => req.userSession?.user.username;
 
   /** GET /api/v1/schema/models: definitions with record counts. */

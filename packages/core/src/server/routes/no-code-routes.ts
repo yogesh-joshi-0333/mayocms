@@ -24,8 +24,9 @@ import {
 import { sendSchemaError } from './models.js';
 import { listRouteActions } from '../services/plugins/route-actions.js';
 import { routePluginFiles, zipFolder } from '../services/starters/starter-files.js';
+import { API_VERSION } from '../http/api-version.js';
 
-const meta = () => ({ timestamp: new Date().toISOString(), version: '1.0.0' });
+const meta = () => ({ timestamp: new Date().toISOString(), version: API_VERSION });
 
 export function noCodeRoutesRouter(): Router {
   const router = Router();

@@ -35,6 +35,7 @@ import { acquireInstallLock, isValidSetupToken, removeSetupToken } from '../serv
 import { scheduleNextPublishJob } from '../services/content/scheduler.js';
 import { getSiteDir, getUploadsDir } from '../config/paths.js';
 import { setTelemetryEnabled, telemetryForcedOff } from '../services/system/telemetry.js';
+import { API_VERSION } from '../http/api-version.js';
 
 const InstallInputSchema = z.object({
   siteTitle: z.string().trim().min(1, 'Site title is required').max(100),
@@ -126,7 +127,7 @@ function setupGuard(req: Request, res: Response, next: NextFunction): void {
     res.status(403).json({
       success: false,
       error: { code: 'SETUP_LOCKED', message: 'mayo is already installed. Setup is locked.', httpStatus: 403 },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
     return;
   }
@@ -139,7 +140,7 @@ function setupGuard(req: Request, res: Response, next: NextFunction): void {
         message: 'Enter the setup code shown when Mayo started (also in the site folder, data/setup-token).',
         httpStatus: 403,
       },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
     return;
   }
@@ -176,7 +177,7 @@ export function setupRouter(): Router {
     createRateLimiter({ name: 'setup-check-code', max: () => getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 }),
     setupGuard,
     (_req: Request, res: Response) => {
-      res.json({ success: true, data: { valid: true }, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+      res.json({ success: true, data: { valid: true }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
     }
   );
 
@@ -198,7 +199,7 @@ export function setupRouter(): Router {
             message: 'mayo is already installed. Setup is locked.',
             httpStatus: 403,
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -212,7 +213,7 @@ export function setupRouter(): Router {
             message: 'Invalid database test request.',
             httpStatus: 400,
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -221,7 +222,7 @@ export function setupRouter(): Router {
         res.status(200).json({
           success: true,
           data: { ok: true, dialect: 'sqlite', message: 'Embedded SQLite is ready.' },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -233,7 +234,7 @@ export function setupRouter(): Router {
         res.status(400).json({
           success: false,
           error: { code: 'UNSUPPORTED_DATABASE_TYPE', message: disabled, httpStatus: 400 },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -249,7 +250,7 @@ export function setupRouter(): Router {
             message: err instanceof Error ? err.message : `Invalid ${label} URL.`,
             httpStatus: 400,
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -260,7 +261,7 @@ export function setupRouter(): Router {
         res.status(200).json({
           success: true,
           data: { ok: true, dialect: type, message: `${label} connection succeeded.` },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } catch (err) {
         res.status(400).json({
@@ -270,7 +271,7 @@ export function setupRouter(): Router {
             message: err instanceof Error ? err.message : `Unable to connect to ${label}.`,
             httpStatus: 400,
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } finally {
         await conn.close();
@@ -293,7 +294,7 @@ export function setupRouter(): Router {
           message: 'mayo is already installed. Setup is locked.',
           httpStatus: 403,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -311,7 +312,7 @@ export function setupRouter(): Router {
           })),
           httpStatus: 400,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -323,7 +324,7 @@ export function setupRouter(): Router {
       res.status(400).json({
         success: false,
         error: { code: 'UNSUPPORTED_DATABASE_TYPE', message: disabled, httpStatus: 400 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -336,7 +337,7 @@ export function setupRouter(): Router {
         error: release
           ? { code: 'SETUP_LOCKED', message: 'mayo is already installed. Setup is locked.', httpStatus: 403 }
           : { code: 'INSTALL_IN_PROGRESS', message: 'Another installation is running. Wait for it to finish.', httpStatus: 409 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -358,7 +359,7 @@ export function setupRouter(): Router {
             message: err instanceof Error ? err.message : `Valid ${SERVER_DATABASES[serverType].label} URL is required.`,
             httpStatus: 400,
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         release();
         return;
@@ -467,7 +468,7 @@ export function setupRouter(): Router {
             message: 'mayo is already installed. Setup is locked.',
             httpStatus: 403,
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -480,7 +481,7 @@ export function setupRouter(): Router {
             message: 'No file provided in multipart field "file".',
             httpStatus: 400,
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -494,7 +495,7 @@ export function setupRouter(): Router {
             message: 'Logo must be a valid JPEG, PNG, WebP, or GIF image.',
             httpStatus: 400,
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -513,7 +514,7 @@ export function setupRouter(): Router {
         res.status(201).json({
           success: true,
           data: { url },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } catch (err) {
         next(err);

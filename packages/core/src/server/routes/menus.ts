@@ -15,6 +15,7 @@ import { menus } from '../db/schema.js';
 import { requirePermission } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import { getSiteDir } from '../config/paths.js';
+import { API_VERSION } from '../http/api-version.js';
 
 const MenuItemSchema = z
   .object({
@@ -73,7 +74,7 @@ export function menusRouter(): Router {
     res.status(200).json({
       success: true,
       data: { items },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -83,7 +84,7 @@ export function menusRouter(): Router {
       res.status(400).json({
         success: false,
         error: { code: 'VALIDATION_ERROR', message: 'Invalid menu payload.', httpStatus: 400 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -117,7 +118,7 @@ export function menusRouter(): Router {
     res.status(201).json({
       success: true,
       data: { id, name: parsed.data.name, location: parsed.data.location, items: parsed.data.items },
-      meta: { timestamp: nowIso, version: '1.0.0' },
+      meta: { timestamp: nowIso, version: API_VERSION },
     });
   });
 
@@ -128,7 +129,7 @@ export function menusRouter(): Router {
       res.status(400).json({
         success: false,
         error: { code: 'VALIDATION_ERROR', message: 'Invalid menu update.', httpStatus: 400 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -155,7 +156,7 @@ export function menusRouter(): Router {
     res.status(200).json({
       success: true,
       data: { id, name: parsed.data.name, location: parsed.data.location, items: parsed.data.items },
-      meta: { timestamp: nowIso, version: '1.0.0' },
+      meta: { timestamp: nowIso, version: API_VERSION },
     });
   });
 
@@ -167,7 +168,7 @@ export function menusRouter(): Router {
     res.status(200).json({
       success: true,
       data: { deletedId: id },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 

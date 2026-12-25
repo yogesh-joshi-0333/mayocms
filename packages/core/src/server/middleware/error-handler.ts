@@ -9,6 +9,7 @@
 
 import type { Request, Response, NextFunction, ErrorRequestHandler } from 'express';
 import type { Logger } from 'pino';
+import { API_VERSION } from '../http/api-version.js';
 
 export interface AppError extends Error {
   httpStatus?: number;
@@ -68,7 +69,7 @@ export function globalErrorHandler(logger: Logger): ErrorRequestHandler {
       res.status(500).json({
         success: false,
         error: { code: 'NATIVE_MODULE_MISMATCH', message: NATIVE_MODULE_MISMATCH_MESSAGE, httpStatus: 500 },
-        meta: { timestamp: new Date().toISOString(), version: '0.1.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -83,7 +84,7 @@ export function globalErrorHandler(logger: Logger): ErrorRequestHandler {
       res.status(clientError.httpStatus).json({
         success: false,
         error: clientError,
-        meta: { timestamp: new Date().toISOString(), version: '0.1.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }

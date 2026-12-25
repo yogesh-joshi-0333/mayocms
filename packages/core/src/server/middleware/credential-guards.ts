@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { getSiteDir } from '../config/paths.js';
 import { getDatabase } from '../db/client.js';
 import { AuthError, verifyCredentials } from '../services/auth/auth-service.js';
+import { API_VERSION } from '../http/api-version.js';
 
 /**
  * Credentials (app passwords, passkeys, two-factor) are managed from a signed-in browser session only, never
@@ -23,7 +24,7 @@ export function signedInOnly(req: Request, res: Response, next: NextFunction): v
   res.status(403).json({
     success: false,
     error: { code: 'SIGN_IN_REQUIRED', message: 'Manage passwords, passkeys and two-factor sign-in from a signed-in browser, not with an app password.', httpStatus: 403 },
-    meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    meta: { timestamp: new Date().toISOString(), version: API_VERSION },
   });
 }
 

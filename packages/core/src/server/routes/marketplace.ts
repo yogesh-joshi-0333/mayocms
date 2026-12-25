@@ -19,6 +19,7 @@ import {
   removeLicence,
 } from '../services/marketplace/marketplace-service.js';
 import { getLicence, LICENCE_KEY_PATTERN } from '../services/marketplace/licences.js';
+import { API_VERSION } from '../http/api-version.js';
 
 const InstallSchema = z.object({
   slug: z.string().regex(/^[a-z0-9-]+$/),
@@ -53,14 +54,14 @@ export function marketplaceRouter(): Router {
       res.status(200).json({
         success: true,
         data: { items },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
     } catch (err) {
       if (err instanceof MarketplaceError) {
         res.status(err.httpStatus).json({
           success: false,
           error: { code: err.code, message: err.message, httpStatus: err.httpStatus },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -75,14 +76,14 @@ export function marketplaceRouter(): Router {
       res.status(200).json({
         success: true,
         data: { items: updates },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
     } catch (err) {
       if (err instanceof MarketplaceError) {
         res.status(err.httpStatus).json({
           success: false,
           error: { code: err.code, message: err.message, httpStatus: err.httpStatus },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -96,7 +97,7 @@ export function marketplaceRouter(): Router {
       res.status(400).json({
         success: false,
         error: { code: 'VALIDATION_ERROR', message: 'Invalid marketplace install request.', httpStatus: 400 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -110,14 +111,14 @@ export function marketplaceRouter(): Router {
       res.status(201).json({
         success: true,
         data: result,
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
     } catch (err) {
       if (err instanceof MarketplaceError) {
         res.status(err.httpStatus).json({
           success: false,
           error: { code: err.code, message: err.message, httpStatus: err.httpStatus },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -131,13 +132,13 @@ export function marketplaceRouter(): Router {
       res.status(400).json({
         success: false,
         error: { code: 'VALIDATION_ERROR', message: 'Invalid licence request.', httpStatus: 400 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
     try {
       const data = await removeLicence(parsed.data.slug, parsed.data.kind, getBaseDir());
-      res.status(200).json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+      res.status(200).json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
     } catch (err) {
       next(err);
     }

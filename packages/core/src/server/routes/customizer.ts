@@ -19,6 +19,7 @@ import {
   readDraft,
   saveDraft,
 } from '../services/themes/customizer-preview.js';
+import { API_VERSION } from '../http/api-version.js';
 
 // Same limits as PUT /api/v1/settings and the menus API.
 const DraftSchema = z
@@ -32,7 +33,7 @@ const DraftSchema = z
   .partial()
   .strict();
 
-const meta = () => ({ timestamp: new Date().toISOString(), version: '1.0.0' });
+const meta = () => ({ timestamp: new Date().toISOString(), version: API_VERSION });
 
 function fail(res: Response, status: number, code: string, message: string): void {
   res.status(status).json({ success: false, error: { code, message, httpStatus: status }, meta: meta() });

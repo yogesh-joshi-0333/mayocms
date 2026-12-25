@@ -25,6 +25,7 @@ import {
 } from '../services/media/media-service.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
 import { getSiteDir, getUploadsDir } from '../config/paths.js';
+import { API_VERSION } from '../http/api-version.js';
 
 const UpdateMediaSchema = z.object({
   altText: z.string().trim().max(300).optional(),
@@ -73,7 +74,7 @@ function handleMediaError(err: unknown, res: Response, next: NextFunction): void
         message: err.message,
         httpStatus: err.httpStatus,
       },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
     return;
   }
@@ -103,7 +104,7 @@ export function mediaRouter(): Router {
     res.status(200).json({
       success: true,
       data: result,
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -123,7 +124,7 @@ export function mediaRouter(): Router {
             message: 'No file provided in multipart field "file".',
             httpStatus: 400,
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -152,7 +153,7 @@ export function mediaRouter(): Router {
         res.status(201).json({
           success: true,
           data: asset,
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } catch (err) {
         handleMediaError(err, res, next);
@@ -176,7 +177,7 @@ export function mediaRouter(): Router {
             message: 'Invalid media update payload.',
             httpStatus: 400,
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -187,7 +188,7 @@ export function mediaRouter(): Router {
         res.status(200).json({
           success: true,
           data: { asset },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } catch (err) {
         handleMediaError(err, res, next);
@@ -212,7 +213,7 @@ export function mediaRouter(): Router {
             message: 'Invalid crop coordinates.',
             httpStatus: 400,
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -229,7 +230,7 @@ export function mediaRouter(): Router {
         res.status(201).json({
           success: true,
           data: { asset },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } catch (err) {
         handleMediaError(err, res, next);
@@ -249,7 +250,7 @@ export function mediaRouter(): Router {
         res.status(400).json({
           success: false,
           error: { code: 'VALIDATION_ERROR', message: 'Invalid bulk alt payload.', httpStatus: 400 },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -258,7 +259,7 @@ export function mediaRouter(): Router {
       res.status(200).json({
         success: true,
         data: { updated },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
     }
   );
@@ -275,7 +276,7 @@ export function mediaRouter(): Router {
         res.status(400).json({
           success: false,
           error: { code: 'VALIDATION_ERROR', message: 'Invalid bulk delete payload.', httpStatus: 400 },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -285,7 +286,7 @@ export function mediaRouter(): Router {
         res.status(200).json({
           success: true,
           data: { deleted },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } catch (err) {
         handleMediaError(err, res, next);
@@ -308,7 +309,7 @@ export function mediaRouter(): Router {
         res.status(200).json({
           success: true,
           data: { deletedId: id },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } catch (err) {
         handleMediaError(err, res, next);

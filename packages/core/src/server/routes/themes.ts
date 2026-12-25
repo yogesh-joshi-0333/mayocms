@@ -25,6 +25,7 @@ import { themeZip } from '../services/themes/theme-download.js';
 import { listThemeFileBackups, listThemeFiles, readThemeFile, restoreThemeFileBackup, saveThemeFile } from '../services/themes/theme-file-editor.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
 import { getSiteDir } from '../config/paths.js';
+import { API_VERSION } from '../http/api-version.js';
 
 function getBaseDir(): string {
   return getSiteDir();
@@ -44,7 +45,7 @@ function handleThemeError(err: unknown, res: Response, next: NextFunction): void
         ...(err instanceof ThemeBuildError && err.log ? { log: err.log } : {}),
         httpStatus: err.httpStatus,
       },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
     return;
   }
@@ -79,7 +80,7 @@ export function themesRouter(): Router {
     res.status(200).json({
       success: true,
       data: { items },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -99,7 +100,7 @@ export function themesRouter(): Router {
             message: 'No theme .zip file provided in multipart field "file".',
             httpStatus: 400,
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -113,7 +114,7 @@ export function themesRouter(): Router {
         res.status(201).json({
           success: true,
           data: { theme },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } catch (err) {
         handleThemeError(err, res, next);
@@ -144,7 +145,7 @@ export function themesRouter(): Router {
               message: `Activating server-executable (${existing.type}) themes requires the super-admin role.`,
               httpStatus: 403,
             },
-            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+            meta: { timestamp: new Date().toISOString(), version: API_VERSION },
           });
           return;
         }
@@ -156,7 +157,7 @@ export function themesRouter(): Router {
         res.status(200).json({
           success: true,
           data: { theme },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } catch (err) {
         handleThemeError(err, res, next);
@@ -178,7 +179,7 @@ export function themesRouter(): Router {
         res.status(200).json({
           success: true,
           data: status,
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } catch (err) {
         handleThemeError(err, res, next);
@@ -203,7 +204,7 @@ export function themesRouter(): Router {
               message: 'Rebuilding Astro themes requires the super-admin role.',
               httpStatus: 403,
             },
-            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+            meta: { timestamp: new Date().toISOString(), version: API_VERSION },
           });
           return;
         }
@@ -213,7 +214,7 @@ export function themesRouter(): Router {
         res.status(200).json({
           success: true,
           data: result,
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } catch (err) {
         handleThemeError(err, res, next);
@@ -232,7 +233,7 @@ export function themesRouter(): Router {
   router.get('/:slug/files', requirePermission('settings:manage'), superAdminOnly, (req: Request, res: Response, next: NextFunction) => {
     try {
       const files = listThemeFiles(String(req.params.slug), getBaseDir());
-      res.status(200).json({ success: true, data: { items: files }, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+      res.status(200).json({ success: true, data: { items: files }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
     } catch (err) {
       handleThemeError(err, res, next);
     }
@@ -241,7 +242,7 @@ export function themesRouter(): Router {
   router.get('/:slug/files/content', requirePermission('settings:manage'), superAdminOnly, (req: Request, res: Response, next: NextFunction) => {
     try {
       const file = readThemeFile(String(req.params.slug), String(req.query.path ?? ''), getBaseDir());
-      res.status(200).json({ success: true, data: file, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+      res.status(200).json({ success: true, data: file, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
     } catch (err) {
       handleThemeError(err, res, next);
     }
@@ -254,13 +255,13 @@ export function themesRouter(): Router {
         res.status(400).json({
           success: false,
           error: { code: 'VALIDATION_ERROR', message: 'Body must be { path: string, content: string }.', httpStatus: 400 },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
       const { db } = getDatabase(getDbPath());
       const result = await saveThemeFile(db, String(req.params.slug), body.path, body.content, getBaseDir());
-      res.status(200).json({ success: true, data: result, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+      res.status(200).json({ success: true, data: result, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
     } catch (err) {
       handleThemeError(err, res, next);
     }
@@ -270,7 +271,7 @@ export function themesRouter(): Router {
   router.get('/:slug/files/backups', requirePermission('settings:manage'), superAdminOnly, (req: Request, res: Response, next: NextFunction) => {
     try {
       const items = listThemeFileBackups(String(req.params.slug), String(req.query.path ?? ''), getBaseDir());
-      res.status(200).json({ success: true, data: { items }, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+      res.status(200).json({ success: true, data: { items }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
     } catch (err) {
       handleThemeError(err, res, next);
     }
@@ -284,13 +285,13 @@ export function themesRouter(): Router {
         res.status(400).json({
           success: false,
           error: { code: 'VALIDATION_ERROR', message: 'Body must be { path: string, backup: string }.', httpStatus: 400 },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
       const { db } = getDatabase(getDbPath());
       const result = await restoreThemeFileBackup(db, String(req.params.slug), body.path, body.backup, getBaseDir());
-      res.status(200).json({ success: true, data: result, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+      res.status(200).json({ success: true, data: result, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
     } catch (err) {
       handleThemeError(err, res, next);
     }
@@ -319,7 +320,7 @@ export function themesRouter(): Router {
         res.status(400).json({
           success: false,
           error: { code: 'VALIDATION_ERROR', message: 'Body must be { slug: string, name: string }.', httpStatus: 400 },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -331,12 +332,12 @@ export function themesRouter(): Router {
         res.status(403).json({
           success: false,
           error: { code: 'AUTH_FORBIDDEN', message: 'Duplicating an Astro theme requires the super-admin role.', httpStatus: 403 },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
       const theme = await duplicateTheme(db, String(req.params.slug), body.slug, body.name, getBaseDir());
-      res.status(201).json({ success: true, data: { theme }, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+      res.status(201).json({ success: true, data: { theme }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
     } catch (err) {
       handleThemeError(err, res, next);
     }
@@ -356,7 +357,7 @@ export function themesRouter(): Router {
         res.status(200).json({
           success: true,
           data: { deletedSlug: slug },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } catch (err) {
         handleThemeError(err, res, next);

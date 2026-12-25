@@ -26,8 +26,9 @@ import {
   type ModelAction,
   type ModelDefinition,
 } from '../services/schema/model-service.js';
+import { API_VERSION } from '../http/api-version.js';
 
-const meta = () => ({ timestamp: new Date().toISOString(), version: '1.0.0' });
+const meta = () => ({ timestamp: new Date().toISOString(), version: API_VERSION });
 
 export function sendSchemaError(err: unknown, res: Response, next: NextFunction): void {
   if (err instanceof SchemaError) {

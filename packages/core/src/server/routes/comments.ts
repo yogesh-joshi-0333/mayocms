@@ -20,6 +20,7 @@ import { publicRouteCache } from '../services/cache/route-cache.js';
 import { getSiteDir } from '../config/paths.js';
 import { lockedPostIds } from '../services/content/post-access.js';
 import { sendMail } from '../services/email/mailer.js';
+import { API_VERSION } from '../http/api-version.js';
 
 const CreateCommentSchema = z.object({
   postId: z.string().min(1),
@@ -88,7 +89,7 @@ export function commentsRouter(): Router {
     res.status(200).json({
       success: true,
       data: { items: rows, total: Number(totalRow?.total ?? 0), page, perPage },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -97,7 +98,7 @@ export function commentsRouter(): Router {
       res.status(403).json({
         success: false,
         error: { code: 'COMMENTS_DISABLED', message: 'Comments are currently closed.', httpStatus: 403 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -107,7 +108,7 @@ export function commentsRouter(): Router {
       res.status(400).json({
         success: false,
         error: { code: 'VALIDATION_ERROR', message: 'Invalid comment submission.', httpStatus: 400 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -117,7 +118,7 @@ export function commentsRouter(): Router {
       res.status(201).json({
         success: true,
         data: { message: 'Comment submitted.' },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -141,7 +142,7 @@ export function commentsRouter(): Router {
       res.status(404).json({
         success: false,
         error: { code: 'POST_NOT_FOUND', message: 'Post not found.', httpStatus: 404 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -154,7 +155,7 @@ export function commentsRouter(): Router {
         res.status(400).json({
           success: false,
           error: { code: 'VALIDATION_ERROR', message: 'You can only reply to an approved comment on this post.', httpStatus: 400 },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -229,7 +230,7 @@ export function commentsRouter(): Router {
             ? 'Your comment is awaiting moderation.'
             : 'Comment published!',
       },
-      meta: { timestamp: nowIso, version: '1.0.0' },
+      meta: { timestamp: nowIso, version: API_VERSION },
     });
   });
 
@@ -240,7 +241,7 @@ export function commentsRouter(): Router {
       res.status(400).json({
         success: false,
         error: { code: 'VALIDATION_ERROR', message: 'Invalid status.', httpStatus: 400 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -256,7 +257,7 @@ export function commentsRouter(): Router {
     res.status(200).json({
       success: true,
       data: { id, status: parsed.data.status },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -271,7 +272,7 @@ export function commentsRouter(): Router {
     res.status(200).json({
       success: true,
       data: { deletedId: id },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 

@@ -20,8 +20,9 @@ import {
   widgetPreview,
 } from '../services/content/design-layout.js';
 import { getPostForPreview, getPublishedPosts, type PublicPostDTO } from '../services/content/public-content-service.js';
+import { API_VERSION } from '../http/api-version.js';
 
-const META = () => ({ timestamp: new Date().toISOString(), version: '1.0.0' });
+const META = () => ({ timestamp: new Date().toISOString(), version: API_VERSION });
 const POST_TYPE = /^[a-z0-9_-]{1,64}$/;
 
 function fail(res: Response, status: number, code: string, message: string): void {

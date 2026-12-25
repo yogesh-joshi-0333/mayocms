@@ -10,6 +10,7 @@
 
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { getSharedState, memorySharedState } from '../services/shared/shared-state.js';
+import { API_VERSION } from '../http/api-version.js';
 
 export interface RateLimitOptions {
   /** Bucket name; separate endpoints get separate budgets. */
@@ -45,7 +46,7 @@ export function createRateLimiter(options: RateLimitOptions): RequestHandler {
           message: `Too many requests. Please try again in ${retryAfter} seconds.`,
           httpStatus: 429,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }

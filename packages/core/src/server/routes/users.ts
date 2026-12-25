@@ -31,6 +31,7 @@ import { randomBytes } from 'node:crypto';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
 import { deleteMemberLevels } from '../services/plugins/plugin-members.js';
 import { getSiteDir } from '../config/paths.js';
+import { API_VERSION } from '../http/api-version.js';
 
 const InviteUserSchema = z.object({
   email: z.string().trim().email(),
@@ -147,7 +148,7 @@ export function usersRouter(): Router {
     res.status(200).json({
       success: true,
       data: { items, availablePermissions: allPermissions },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -166,7 +167,7 @@ export function usersRouter(): Router {
           details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
           httpStatus: 400,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -176,7 +177,7 @@ export function usersRouter(): Router {
       res.status(400).json({
         success: false,
         error: { code: 'VALIDATION_ERROR', message: 'Invalid role ID.', httpStatus: 400 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -186,7 +187,7 @@ export function usersRouter(): Router {
       res.status(409).json({
         success: false,
         error: { code: 'ROLE_EXISTS', message: `Role '${roleId}' already exists.`, httpStatus: 409 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -203,7 +204,7 @@ export function usersRouter(): Router {
           message: `Unknown permissions: ${unknown.join(', ')}`,
           httpStatus: 400,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -217,7 +218,7 @@ export function usersRouter(): Router {
           message: addedCheck.message ?? 'Privilege escalation denied.',
           httpStatus: addedCheck.status ?? 403,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -246,7 +247,7 @@ export function usersRouter(): Router {
         permissions: uniquePerms,
         userCount: 0,
       },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -260,7 +261,7 @@ export function usersRouter(): Router {
       res.status(403).json({
         success: false,
         error: { code: 'SYSTEM_ROLE_LOCKED', message: 'The super-admin role cannot be edited.', httpStatus: 403 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -275,7 +276,7 @@ export function usersRouter(): Router {
           details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
           httpStatus: 400,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -286,7 +287,7 @@ export function usersRouter(): Router {
       res.status(404).json({
         success: false,
         error: { code: 'ROLE_NOT_FOUND', message: `Role '${id}' not found.`, httpStatus: 404 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -296,7 +297,7 @@ export function usersRouter(): Router {
       res.status(editCheck.status ?? 403).json({
         success: false,
         error: { code: editCheck.code ?? 'PRIVILEGE_ESCALATION', message: editCheck.message ?? 'Cannot change this role.', httpStatus: editCheck.status ?? 403 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -315,7 +316,7 @@ export function usersRouter(): Router {
             message: `Unknown permissions: ${unknown.join(', ')}`,
             httpStatus: 400,
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -337,7 +338,7 @@ export function usersRouter(): Router {
             message: addedCheck.message ?? 'Privilege escalation denied.',
             httpStatus: addedCheck.status ?? 403,
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -374,7 +375,7 @@ export function usersRouter(): Router {
         ...updatedRole,
         permissions: updatedPerms.map((p) => p.permissionId),
       },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -390,7 +391,7 @@ export function usersRouter(): Router {
       res.status(404).json({
         success: false,
         error: { code: 'ROLE_NOT_FOUND', message: `Role '${id}' not found.`, httpStatus: 404 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -399,7 +400,7 @@ export function usersRouter(): Router {
       res.status(403).json({
         success: false,
         error: { code: 'SYSTEM_ROLE_LOCKED', message: 'Built-in roles cannot be deleted.', httpStatus: 403 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -409,7 +410,7 @@ export function usersRouter(): Router {
       res.status(editCheck.status ?? 403).json({
         success: false,
         error: { code: editCheck.code ?? 'PRIVILEGE_ESCALATION', message: editCheck.message ?? 'Cannot change this role.', httpStatus: editCheck.status ?? 403 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -423,7 +424,7 @@ export function usersRouter(): Router {
           message: 'Cannot delete a role that is currently assigned to one or more users.',
           httpStatus: 409,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -432,7 +433,7 @@ export function usersRouter(): Router {
     res.status(200).json({
       success: true,
       data: { deleted: true, id },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -472,7 +473,7 @@ export function usersRouter(): Router {
     res.status(200).json({
       success: true,
       data: { items, total: Number(totalRow?.total ?? 0), page, perPage },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -495,7 +496,7 @@ export function usersRouter(): Router {
           details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
           httpStatus: 400,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -505,7 +506,7 @@ export function usersRouter(): Router {
       res.status(400).json({
         success: false,
         error: { code: 'ROLE_NOT_FOUND', message: `Role '${parsed.data.roleId}' does not exist.`, httpStatus: 400 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -518,7 +519,7 @@ export function usersRouter(): Router {
           message: assignCheck.message ?? 'Cannot assign this role.',
           httpStatus: assignCheck.status ?? 403,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -526,7 +527,7 @@ export function usersRouter(): Router {
       res.status(409).json({
         success: false,
         error: { code: 'USER_ALREADY_EXISTS', message: 'A user with that email already exists.', httpStatus: 409 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -565,7 +566,7 @@ export function usersRouter(): Router {
         emailed,
         ...(emailed ? {} : { inviteLink: link }),
       },
-      meta: { timestamp: nowIso, version: '1.0.0' },
+      meta: { timestamp: nowIso, version: API_VERSION },
     });
   });
 
@@ -580,7 +581,7 @@ export function usersRouter(): Router {
           details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
           httpStatus: 400,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -598,7 +599,7 @@ export function usersRouter(): Router {
           message: `Role '${input.roleId}' does not exist.`,
           httpStatus: 400,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -612,7 +613,7 @@ export function usersRouter(): Router {
           message: assignCheck.message ?? 'Cannot assign this role.',
           httpStatus: assignCheck.status ?? 403,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -630,7 +631,7 @@ export function usersRouter(): Router {
           message: 'A user with that username or email already exists.',
           httpStatus: 409,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -672,7 +673,7 @@ export function usersRouter(): Router {
           createdAt: nowIso,
         },
       },
-      meta: { timestamp: nowIso, version: '1.0.0' },
+      meta: { timestamp: nowIso, version: API_VERSION },
     });
   });
 
@@ -692,7 +693,7 @@ export function usersRouter(): Router {
           details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
           httpStatus: 400,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -707,7 +708,7 @@ export function usersRouter(): Router {
           message: 'User not found.',
           httpStatus: 404,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -721,7 +722,7 @@ export function usersRouter(): Router {
           message: targetCheck.message ?? 'Cannot modify this account.',
           httpStatus: targetCheck.status ?? 403,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -739,7 +740,7 @@ export function usersRouter(): Router {
         res.status(409).json({
           success: false,
           error: { code: 'LAST_SUPER_ADMIN', message: 'This is the only active super-admin. Make someone else super-admin first.', httpStatus: 409 },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -761,7 +762,7 @@ export function usersRouter(): Router {
             message: `Role '${parsed.data.roleId}' does not exist.`,
             httpStatus: 400,
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -774,7 +775,7 @@ export function usersRouter(): Router {
             message: assignCheck.message ?? 'Cannot assign this role.',
             httpStatus: assignCheck.status ?? 403,
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -816,7 +817,7 @@ export function usersRouter(): Router {
     res.status(200).json({
       success: true,
       data: { user: updated },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -834,7 +835,7 @@ export function usersRouter(): Router {
           message: 'You cannot delete your own active administrator account.',
           httpStatus: 400,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -851,7 +852,7 @@ export function usersRouter(): Router {
           message: 'User not found.',
           httpStatus: 404,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -865,7 +866,7 @@ export function usersRouter(): Router {
           message: targetCheck.message ?? 'Cannot delete this account.',
           httpStatus: targetCheck.status ?? 403,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -891,7 +892,7 @@ export function usersRouter(): Router {
             details: owned,
             httpStatus: 409,
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -910,7 +911,7 @@ export function usersRouter(): Router {
     res.status(200).json({
       success: true,
       data: { deletedId: userId },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 

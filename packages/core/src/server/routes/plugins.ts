@@ -46,6 +46,7 @@ import {
 import { ZipSecurityError } from '../services/shared/zip-utils.js';
 import { getSiteDir } from '../config/paths.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
+import { API_VERSION } from '../http/api-version.js';
 
 function getBaseDir(): string {
   return getSiteDir();
@@ -66,7 +67,7 @@ function handlePluginError(err: unknown, res: Response, next: NextFunction): voi
     res.status(err.httpStatus).json({
       success: false,
       error: { code: err.code, message: err.message, httpStatus: err.httpStatus },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
     return;
   }
@@ -74,7 +75,7 @@ function handlePluginError(err: unknown, res: Response, next: NextFunction): voi
     res.status(err.httpStatus).json({
       success: false,
       error: { code: err.code, message: err.message, httpStatus: err.httpStatus, details: err.details },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
     return;
   }
@@ -86,7 +87,7 @@ function handlePluginError(err: unknown, res: Response, next: NextFunction): voi
         message: err.message,
         httpStatus: err.httpStatus,
       },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
     return;
   }
@@ -214,7 +215,7 @@ export function pluginsRouter(): Router {
     res.status(200).json({
       success: true,
       data: visiblePluginAdmin(active, { roleId: user.roleId, permissions: user.permissions }),
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -227,7 +228,7 @@ export function pluginsRouter(): Router {
     const active = (await syncPluginsWithDatabase(db, getBaseDir()))
       .filter((p) => p.isActive)
       .map((p) => ({ slug: p.manifest.slug, name: p.manifest.name, blocks: p.manifest.blocks }));
-    res.status(200).json({ success: true, data: { items: availablePluginBlocks(active) }, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+    res.status(200).json({ success: true, data: { items: availablePluginBlocks(active) }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
   });
 
   /**
@@ -236,7 +237,7 @@ export function pluginsRouter(): Router {
    */
   router.get('/notices', requireAuth(), (req: Request, res: Response) => {
     const user = req.userSession!.user;
-    res.status(200).json({ success: true, data: { items: noticesFor({ roleId: user.roleId, permissions: user.permissions }) }, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+    res.status(200).json({ success: true, data: { items: noticesFor({ roleId: user.roleId, permissions: user.permissions }) }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
   });
 
   router.get('/', requirePermission('plugins:manage'), async (_req: Request, res: Response) => {
@@ -278,7 +279,7 @@ export function pluginsRouter(): Router {
     res.status(200).json({
       success: true,
       data: { items },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -294,7 +295,7 @@ export function pluginsRouter(): Router {
       res.status(404).json({
         success: false,
         error: { code: 'PLUGIN_NOT_FOUND', message: 'Plugin not found.', httpStatus: 404 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -308,7 +309,7 @@ export function pluginsRouter(): Router {
           message: 'Plugin has no settings page, or its admin:page permission has not been approved.',
           httpStatus: 400,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -330,7 +331,7 @@ export function pluginsRouter(): Router {
     res.status(200).json({
       success: true,
       data: { fields, values },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -346,7 +347,7 @@ export function pluginsRouter(): Router {
       res.status(404).json({
         success: false,
         error: { code: 'PLUGIN_NOT_FOUND', message: 'Plugin not found.', httpStatus: 404 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -360,7 +361,7 @@ export function pluginsRouter(): Router {
           message: 'Plugin has no settings page, or its admin:page permission has not been approved.',
           httpStatus: 400,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -377,7 +378,7 @@ export function pluginsRouter(): Router {
             message: `Setting '${key}' is not declared in plugin.json.`,
             httpStatus: 400,
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -391,7 +392,7 @@ export function pluginsRouter(): Router {
           res.status(400).json({
             success: false,
             error: { code: 'VALIDATION_ERROR', message: `'${key}' must be a string.`, httpStatus: 400 },
-            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+            meta: { timestamp: new Date().toISOString(), version: API_VERSION },
           });
           return;
         }
@@ -401,7 +402,7 @@ export function pluginsRouter(): Router {
           res.status(400).json({
             success: false,
             error: { code: 'VALIDATION_ERROR', message: `'${key}' must be a finite number.`, httpStatus: 400 },
-            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+            meta: { timestamp: new Date().toISOString(), version: API_VERSION },
           });
           return;
         }
@@ -411,7 +412,7 @@ export function pluginsRouter(): Router {
           res.status(400).json({
             success: false,
             error: { code: 'VALIDATION_ERROR', message: `'${key}' must be a boolean.`, httpStatus: 400 },
-            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+            meta: { timestamp: new Date().toISOString(), version: API_VERSION },
           });
           return;
         }
@@ -426,7 +427,7 @@ export function pluginsRouter(): Router {
               message: `'${key}' must be one of: ${opts.join(', ')}.`,
               httpStatus: 400,
             },
-            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+            meta: { timestamp: new Date().toISOString(), version: API_VERSION },
           });
           return;
         }
@@ -451,7 +452,7 @@ export function pluginsRouter(): Router {
     res.status(200).json({
       success: true,
       data: { saved: validated.map((v) => v.key) },
-      meta: { timestamp: nowIso, version: '1.0.0' },
+      meta: { timestamp: nowIso, version: API_VERSION },
     });
   });
 
@@ -471,7 +472,7 @@ export function pluginsRouter(): Router {
             message: 'No plugin .zip file provided in multipart field "file".',
             httpStatus: 400,
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -495,7 +496,7 @@ export function pluginsRouter(): Router {
               isActive: installed.isActive,
             },
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } catch (err) {
         handlePluginError(err, res, next);
@@ -524,7 +525,7 @@ export function pluginsRouter(): Router {
               message: `Plugin '${slug}' not found.`,
               httpStatus: 404,
             },
-            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+            meta: { timestamp: new Date().toISOString(), version: API_VERSION },
           });
           return;
         }
@@ -546,7 +547,7 @@ export function pluginsRouter(): Router {
                 message: 'Activation requires grantedPermissions matching the plugin manifest permissions.',
                 httpStatus: 400,
               },
-              meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+              meta: { timestamp: new Date().toISOString(), version: API_VERSION },
             });
             return;
           }
@@ -609,7 +610,7 @@ export function pluginsRouter(): Router {
         res.status(200).json({
           success: true,
           data: { slug, isActive: nextState, ...(warning ? { warning } : {}) },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } catch (err) {
         handlePluginError(err, res, next);
@@ -645,7 +646,7 @@ export function pluginsRouter(): Router {
         res.status(200).json({
           success: true,
           data: { deletedSlug: slug, deletedModels, deletedContent },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } catch (err) {
         handlePluginError(err, res, next);
