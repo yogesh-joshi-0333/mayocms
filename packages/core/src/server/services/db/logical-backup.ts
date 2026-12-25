@@ -51,6 +51,7 @@ import { BATCH, eachBatch, keyColumns, runtimeKey, snapshot, type LooseDb } from
 import { BOOKKEEPING_TABLES, modelTablesOf, writeRuntimeTables } from './db-switch.js';
 
 type Row = Record<string, unknown>;
+type DrizzleSelect = { select: (f: Record<string, unknown>) => { from: (t: never) => { where: (c: unknown) => unknown } } };
 const FORMAT = 'mayo-logical-backup';
 const CHUNK = 200;
 
@@ -454,7 +455,7 @@ export async function verifyLatestBackup(
       announcedCorrupt.add(latest.fileName);
       try {
         const users = coreTables(conn).users as Record<string, never>;
-        const admins = await execAll((conn.db as unknown as LooseDb).select({ email: users.email }).from(users as never)
+        const admins = await execAll((conn.db as unknown as DrizzleSelect).select({ email: users.email }).from(users as never)
           .where(and(eq(users.roleId, 'super-admin'), eq(users.status, 'active'))));
         for (const a of admins as Array<{ email: string }>) {
           await sendMail({
