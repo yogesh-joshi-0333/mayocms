@@ -13,6 +13,26 @@ This is the easiest way to try Mayo online. You need a free [Vercel](https://ver
 Vercel's free Hobby plan is for **personal, non-commercial** sites. For a business site, use a paid Vercel plan or [your own server](/docs/deploy/). Mayo is in beta: keep backups.
 :::
 
+## One command instead of the button
+
+If you have the [Vercel command line tool](https://vercel.com/docs/cli) and you are signed in (`vercel login`), run this inside a copy of Mayo:
+
+```bash
+node scripts/deploy-vercel.mjs my-mayo-site
+```
+
+It links the project, adds the Neon database and the Blob store when they are missing, makes `MAYO_SETUP_TOKEN`, `CRON_SECRET` and `MAYO_SECRET_KEY` and sends them to Vercel before the first deployment (so no second deployment is needed), then prints your address and the setup code once. Run it again and nothing that exists is changed; an existing `MAYO_SECRET_KEY` is never replaced.
+
+## Check a live site
+
+After any deployment, on any host:
+
+```bash
+node scripts/host-check.mjs https://your-site.example
+```
+
+It only reads: health, home, a page, a post, search, the 404 page, sitemap, robots, admin, an asset, security headers, that setup is closed, and that 20 visits at once give the same page. It exits with 1 when something fails.
+
 ## Steps
 
 <Steps>
