@@ -5687,6 +5687,71 @@
         ]
       }
     },
+    "/api/v1/tools/jobs/purge-dead": {
+      "post": {
+        "operationId": "post_api_v1_tools_jobs_purge_dead",
+        "tags": [
+          "tools"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ]
+      }
+    },
+    "/api/v1/tools/jobs/{id}": {
+      "delete": {
+        "operationId": "delete_api_v1_tools_jobs_id",
+        "tags": [
+          "tools"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ]
+      }
+    },
     "/api/v1/tools/jobs/{id}/retry": {
       "post": {
         "operationId": "post_api_v1_tools_jobs_id_retry",

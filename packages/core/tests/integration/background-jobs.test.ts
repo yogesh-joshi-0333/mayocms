@@ -16,6 +16,8 @@ import {
   enqueueJob,
   listJobs,
   processNextJob,
+  setJobRetryPolicy,
+  clearJobRetryPolicies,
   registerJobHandler,
   startJobWorker,
 } from '../../src/server/services/jobs/job-queue.js';
@@ -299,5 +301,41 @@ describe('Feature 2: Background Job Infrastructure', () => {
     const byId = new Map((await listJobs(db, { type: 'test:slow' })).map((j) => [j.id, j]));
     expect(byId.get(first.id)?.status).toBe('completed');
     expect(byId.get(second.id)?.status).toBe('pending');
+  });
+
+  it('per-type retry policy sets the delay, and payload secrets are redacted in the API', async () => {
+    const { db } = getDatabase(dbPath);
+    registerJobHandler('test:policy', () => { throw new Error('nope'); });
+    setJobRetryPolicy('test:policy', [5 * 60_000, 3_600_000]);
+    const job = await enqueueJob(db, { type: 'test:policy', payload: { apiKey: 'sk-123', nested: { password: 'x', ok: 1 } }, maxAttempts: 3 });
+    expect(JSON.stringify(job.payload)).not.toContain('sk-123');
+    let failed = await processNextJob(db);
+    for (let i = 0; i < 20 && failed?.id !== job.id; i++) failed = await processNextJob(db);
+    const delay = Date.parse(failed!.runAt) - Date.now();
+    expect(delay).toBeGreaterThan(4 * 60_000);
+    expect(delay).toBeLessThanOrEqual(5 * 60_000);
+    clearJobRetryPolicies();
+    const res = await fetch(`${baseUrl}/api/v1/tools/jobs?type=test:policy`, { headers: { Cookie: adminCookie } });
+    const body = await res.json();
+    expect(JSON.stringify(body)).not.toContain('sk-123');
+    expect(JSON.stringify(body)).toContain('[redacted]');
+  });
+
+  it('cancel/delete and purge-dead endpoints', async () => {
+    const { db } = getDatabase(dbPath);
+    registerJobHandler('test:die', () => { throw new Error('x'); });
+    const pending = await enqueueJob(db, { type: 'test:cancel', runAt: new Date(Date.now() + 3_600_000).toISOString() });
+    const del = await fetch(`${baseUrl}/api/v1/tools/jobs/${pending.id}`, { method: 'DELETE', headers: { Cookie: adminCookie } });
+    expect(del.status).toBe(200);
+    expect((await fetch(`${baseUrl}/api/v1/tools/jobs/${pending.id}`, { method: 'DELETE', headers: { Cookie: adminCookie } })).status).toBe(404);
+    expect((await fetch(`${baseUrl}/api/v1/tools/jobs/${pending.id}`, { method: 'DELETE' })).status).toBe(401);
+
+    const dying = await enqueueJob(db, { type: 'test:die', maxAttempts: 1 });
+    let r = await processNextJob(db);
+    for (let i = 0; i < 20 && r?.id !== dying.id; i++) r = await processNextJob(db);
+    expect((await listJobs(db, { type: 'test:die', status: 'dead' })).length).toBe(1);
+    const purge = await fetch(`${baseUrl}/api/v1/tools/jobs/purge-dead?type=test:die`, { method: 'POST', headers: { Cookie: adminCookie } });
+    expect((await purge.json()).data.purged).toBe(1);
+    expect((await listJobs(db, { type: 'test:die' })).length).toBe(0);
   });
 });

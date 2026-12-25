@@ -38,8 +38,10 @@ import {
 } from '../services/db/backup-service.js';
 import { createSiteBackup, restoreSiteBackup } from '../services/db/logical-backup.js';
 import {
+  deleteJob,
   drainJobQueue,
   listJobs,
+  purgeDeadJobs,
   retryJob,
   type JobStatus,
 } from '../services/jobs/job-queue.js';
@@ -495,6 +497,38 @@ export function toolsRouter(): Router {
     res.status(200).json({
       success: true,
       data: { job },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+    });
+  });
+
+  /**
+   * DELETE /api/v1/tools/jobs/:id  (cancels a pending/failed job, deletes a dead/completed one)
+   */
+  router.delete('/jobs/:id', requirePermission('settings:manage'), async (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const result = await deleteJob(db, String(req.params.id ?? ''));
+    const meta = { timestamp: new Date().toISOString(), version: API_VERSION };
+    if (result === 'not_found') {
+      res.status(404).json({ success: false, error: { code: 'JOB_NOT_FOUND', message: 'Background job not found.', httpStatus: 404 }, meta });
+      return;
+    }
+    if (result === 'running') {
+      res.status(409).json({ success: false, error: { code: 'JOB_RUNNING', message: 'A running job cannot be removed.', httpStatus: 409 }, meta });
+      return;
+    }
+    res.status(200).json({ success: true, data: { deleted: true }, meta });
+  });
+
+  /**
+   * POST /api/v1/tools/jobs/purge-dead  (optional ?type=)
+   */
+  router.post('/jobs/purge-dead', requirePermission('settings:manage'), async (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const type = typeof req.query.type === 'string' ? req.query.type : undefined;
+    const purged = await purgeDeadJobs(db, type);
+    res.status(200).json({
+      success: true,
+      data: { purged },
       meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });

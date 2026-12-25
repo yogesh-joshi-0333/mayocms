@@ -36,6 +36,40 @@ export interface JobDTO {
   updatedAt: string;
 }
 
+/** Retry delays (ms) per job type, indexed by attempt number; the last entry repeats. */
+const retryPolicies = new Map<string, number[]>();
+
+export function setJobRetryPolicy(type: string, delaysMs: number[]): void {
+  if (delaysMs.length === 0) retryPolicies.delete(type);
+  else retryPolicies.set(type, delaysMs.map((d) => Math.max(0, d)));
+}
+
+export function clearJobRetryPolicies(): void {
+  retryPolicies.clear();
+}
+
+function backoffFor(type: string, attempt: number): number {
+  const policy = retryPolicies.get(type);
+  if (policy) return policy[Math.min(attempt, policy.length) - 1] ?? 0;
+  return Math.min(60_000, Math.pow(2, attempt) * 1000);
+}
+
+const SECRET_KEY = /pass(word)?|secret|token|api[_-]?key|authorization|cookie|signature|private/i;
+
+/** Copy of a payload with values of secret-looking keys replaced, for the admin API. */
+export function redactPayload(value: unknown, depth = 0): unknown {
+  if (depth > 8) return '[truncated]';
+  if (Array.isArray(value)) return value.map((v) => redactPayload(v, depth + 1));
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = SECRET_KEY.test(k) ? '[redacted]' : redactPayload(v, depth + 1);
+    }
+    return out;
+  }
+  return value;
+}
+
 export type JobHandler = (payload: unknown, db: MayoDB) => Promise<void> | void;
 
 const handlers = new Map<string, JobHandler>();
@@ -58,7 +92,7 @@ function toJobDTO(row: typeof backgroundJobs.$inferSelect): JobDTO {
   return {
     id: row.id,
     type: row.type,
-    payload,
+    payload: redactPayload(payload),
     status: row.status,
     attempts: row.attempts,
     maxAttempts: row.maxAttempts,
@@ -137,6 +171,27 @@ export async function retryJob(db: MayoDB, id: string): Promise<JobDTO | null> {
 
   const updated = (await execGet(db.select().from(backgroundJobs).where(eq(backgroundJobs.id, id))))!;
   return toJobDTO(updated);
+}
+
+/** Removes a job that is not running (cancel pending/failed, or delete dead/completed). */
+export async function deleteJob(db: MayoDB, id: string): Promise<'deleted' | 'not_found' | 'running'> {
+  const existing = await execGet(db.select().from(backgroundJobs).where(eq(backgroundJobs.id, id)));
+  if (!existing) return 'not_found';
+  if (existing.status === 'running') return 'running';
+  await execRun(db.delete(backgroundJobs)
+    .where(and(eq(backgroundJobs.id, id), sql`${backgroundJobs.status} <> 'running'`)));
+  return 'deleted';
+}
+
+/** Deletes every dead job (optionally of one type). Returns how many were removed. */
+export async function purgeDeadJobs(db: MayoDB, type?: string): Promise<number> {
+  const where = type
+    ? and(eq(backgroundJobs.status, 'dead'), eq(backgroundJobs.type, type))
+    : eq(backgroundJobs.status, 'dead');
+  const rows = await execAll(db.select({ id: backgroundJobs.id }).from(backgroundJobs).where(where));
+  if (rows.length === 0) return 0;
+  await execRun(db.delete(backgroundJobs).where(where));
+  return rows.length;
 }
 
 /**
@@ -231,7 +286,7 @@ export async function processNextJob(
     const errMsg = err instanceof Error ? err.message : String(err);
     const failedIso = new Date().toISOString();
     const isDead = nextAttempts >= claimed.maxAttempts;
-    const backoffMs = Math.min(60_000, Math.pow(2, nextAttempts) * 1000);
+    const backoffMs = backoffFor(claimed.type, nextAttempts);
     const nextRunAt = new Date(Date.now() + backoffMs).toISOString();
 
     await execRun(db.update(backgroundJobs)
