@@ -42,7 +42,9 @@ export function extractPackageZip(
   manifestFileName: string,
   resolveTargetDir: (manifestRaw: string) => string,
   /** Checks the unpacked files before they replace anything; throw to refuse. The installed version then stays as it is. */
-  checkStaged?: (stagingDir: string) => void
+  checkStaged?: (stagingDir: string) => void,
+  /** Where to keep the replaced version instead of deleting it (for rollback). */
+  keepPreviousAt?: (targetDir: string) => string
 ): { targetDir: string; manifestRaw: string } {
   if (!isValidZipBuffer(buffer)) {
     throw new ZipSecurityError('INVALID_ZIP_FILE', 'Uploaded file is not a valid ZIP archive.');
@@ -233,7 +235,14 @@ export function extractPackageZip(
     }
 
     if (backupDir && existsSync(backupDir)) {
-      rmSync(backupDir, { recursive: true, force: true });
+      const keep = keepPreviousAt?.(targetDir);
+      if (keep) {
+        rmSync(keep, { recursive: true, force: true });
+        mkdirSync(dirname(keep), { recursive: true });
+        renameSync(backupDir, keep);
+      } else {
+        rmSync(backupDir, { recursive: true, force: true });
+      }
     }
   } catch (err) {
     rmSync(stagingDir, { recursive: true, force: true });

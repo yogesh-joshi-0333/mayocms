@@ -33,6 +33,8 @@ import {
   getPluginFailureCount,
   getRunningPluginPermissions,
   installPluginFromZip,
+  rollbackCustomPlugin,
+  getPreviousPluginVersion,
   PluginError,
   syncPluginsWithDatabase,
   type DiscoveredPlugin,
@@ -495,6 +497,38 @@ export function pluginsRouter(): Router {
               isBuiltin: false,
               isActive: installed.isActive,
             },
+            previousVersion: installed.previousVersion ?? null,
+            permissionsAdded: installed.permissionsAdded ?? [],
+            requiresApproval: true,
+          },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+        });
+      } catch (err) {
+        handlePluginError(err, res, next);
+      }
+    }
+  );
+
+  /**
+   * POST /api/v1/plugins/:slug/rollback — restore the version kept by the last update (left inactive until re-approved).
+   */
+  router.post(
+    '/:slug/rollback',
+    requirePermission('plugins:manage'),
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const slug = String(req.params.slug);
+        const { db } = getDatabase(getDbPath());
+        const restored = await rollbackCustomPlugin(db, slug, getBaseDir());
+        await deactivatePluginRuntime(slug, (prefix) => {
+          mountedPluginRouters.delete(prefix);
+        });
+        res.status(200).json({
+          success: true,
+          data: {
+            plugin: { slug, name: restored.manifest.name, version: restored.manifest.version, isActive: restored.isActive },
+            previousVersion: getPreviousPluginVersion(slug, getBaseDir()),
+            requiresApproval: true,
           },
           meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });

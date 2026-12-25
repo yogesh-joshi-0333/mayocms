@@ -84,6 +84,7 @@
     "DELETE /plugins/:slug": "deny,deny,deny",
     "GET /plugins/:slug/settings": "deny,deny,deny",
     "PUT /plugins/:slug/settings": "deny,deny,deny",
+    "POST /plugins/:slug/rollback": "deny,deny,deny",
     "POST /plugins/:slug/toggle": "deny,deny,deny",
     "GET /plugins/admin-pages": "deny,allow,allow",
     "GET /plugins/blocks": "deny,allow,allow",
