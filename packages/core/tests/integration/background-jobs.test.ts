@@ -20,7 +20,10 @@ import {
   clearJobRetryPolicies,
   registerJobHandler,
   startJobWorker,
+  notifyDeadJob,
+  resetDeadJobNotices,
 } from '../../src/server/services/jobs/job-queue.js';
+import { setMailTransport, type MailMessage } from '../../src/server/services/email/mailer.js';
 import { startPostScheduler } from '../../src/server/services/content/scheduler.js';
 
 function extractCookie(setCookieHeader: string | null): string {
@@ -337,5 +340,25 @@ describe('Feature 2: Background Job Infrastructure', () => {
     const purge = await fetch(`${baseUrl}/api/v1/tools/jobs/purge-dead?type=test:die`, { method: 'POST', headers: { Cookie: adminCookie } });
     expect((await purge.json()).data.purged).toBe(1);
     expect((await listJobs(db, { type: 'test:die' })).length).toBe(0);
+  });
+
+  it('emails super-admins once per hour per type when a job dies, without the payload', async () => {
+    const { db } = getDatabase(dbPath);
+    const sent: MailMessage[] = [];
+    setMailTransport(async (m) => { sent.push(m); });
+    resetDeadJobNotices();
+    try {
+      expect(await notifyDeadJob(db, 'test:notice', 3, 'boom')).toBe(true);
+      expect(sent.length).toBeGreaterThan(0);
+      expect(sent[0]!.subject).toContain('test:notice');
+      expect(sent[0]!.text).toContain('boom');
+      const n = sent.length;
+      expect(await notifyDeadJob(db, 'test:notice', 3, 'boom')).toBe(false);
+      expect(sent.length).toBe(n);
+    } finally {
+      setMailTransport(null);
+      resetDeadJobNotices();
+    }
+    expect(await notifyDeadJob(db, 'test:notice', 3, 'boom')).toBe(false); // no mail configured
   });
 });
