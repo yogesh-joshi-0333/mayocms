@@ -126,6 +126,18 @@ describe('item 13: health and update check', () => {
     expect(body.data.jobs).toMatchObject({ pending: expect.any(Number), failed: expect.any(Number), dead: expect.any(Number) });
   });
 
+  it('/healthz is liveness and /readyz is readiness, both public and minimal', async () => {
+    const live = await fetch(`${baseUrl}/healthz`);
+    expect(live.status).toBe(200);
+    expect(await live.json()).toEqual({ status: 'ok' });
+    const ready = await fetch(`${baseUrl}/readyz`);
+    expect(ready.status).toBe(200);
+    const body = (await ready.json()) as { status: string; checks: { name: string; status: string }[] };
+    expect(body.status).toBe('ready');
+    expect(body.checks[0]).toMatchObject({ name: 'database', status: 'ok' });
+    expect(JSON.stringify(body)).not.toContain(getMayoVersion());
+  });
+
   it('update check: newer version, not published yet, 24h cache, and admin-only route', async () => {
     let hits = 0;
     const registry = createServer((req, res) => {
