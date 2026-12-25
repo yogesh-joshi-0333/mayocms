@@ -334,6 +334,30 @@ export function toolsRouter(): Router {
     }
   });
 
+  // First steps card (P4): each step ticks itself from real data; dismissing is remembered per user.
+  router.get('/first-steps', requirePermission('posts:read'), async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { loadFirstSteps } = await import('../services/system/first-steps.js');
+      const { getCapabilities } = await import('../services/system/hosting.js');
+      const user = req.userSession!.user;
+      const hasBackup = !getCapabilities(process.env).localBackups.available || listDatabaseBackups(getBackupsDir(getBaseDir())).length > 0;
+      const data = await loadFirstSteps(getDatabase(getDbPath()).db, { userId: user.id, permissions: user.permissions, isSuperAdmin: user.role === 'super-admin', hasBackup });
+      res.status(200).json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/first-steps/dismiss', requirePermission('posts:read'), async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { dismissFirstSteps } = await import('../services/system/first-steps.js');
+      await dismissFirstSteps(getDatabase(getDbPath()).db, req.userSession!.user.id);
+      res.status(200).json({ success: true, data: { dismissed: true }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   // Site health (P6): each problem names its fix. Names of settings only, never values.
   router.get('/site-health', requirePermission('settings:manage'), async (_req: Request, res: Response, next: NextFunction) => {
     try {

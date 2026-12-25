@@ -155,6 +155,8 @@
     "GET /tools/backups/:fileName/download": "deny,deny,deny",
     "POST /tools/backups/:fileName/restore": "deny,deny,deny",
     "GET /tools/dashboard-stats": "deny,allow,deny",
+    "GET /tools/first-steps": "deny,allow,deny",
+    "POST /tools/first-steps/dismiss": "deny,allow,deny",
     "GET /tools/export": "deny,deny,deny",
     "GET /tools/hosting": "deny,deny,deny",
     "GET /tools/site-health": "deny,deny,deny",

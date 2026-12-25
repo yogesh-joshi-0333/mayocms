@@ -5690,6 +5690,63 @@
         ]
       }
     },
+    "/api/v1/tools/first-steps": {
+      "get": {
+        "operationId": "get_api_v1_tools_first_steps",
+        "tags": [
+          "tools"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "summary": "First steps card (P4): each step ticks itself from real data; dismissing is remembered per user.",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "posts:read"
+        ]
+      }
+    },
+    "/api/v1/tools/first-steps/dismiss": {
+      "post": {
+        "operationId": "post_api_v1_tools_first_steps_dismiss",
+        "tags": [
+          "tools"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "posts:read"
+        ]
+      }
+    },
     "/api/v1/tools/hosting": {
       "get": {
         "operationId": "get_api_v1_tools_hosting",
