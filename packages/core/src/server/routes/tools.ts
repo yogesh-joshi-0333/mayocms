@@ -48,6 +48,8 @@ import {
 import { getSiteDir } from '../config/paths.js';
 import { getEnvConfig } from '../config/env.js';
 import { isEmailConfigured } from '../services/email/mailer.js';
+import { resetMaintenanceCache } from '../middleware/maintenance.js';
+import { getMaintenanceState, setMaintenance } from '../services/system/maintenance.js';
 import { getUpdateNotice, resetUpdateNoticeCache } from '../services/system/updater/notice.js';
 import { checkForRelease } from '../services/system/updater/service.js';
 import { UpdateError } from '../services/system/updater/manifest.js';
@@ -236,6 +238,21 @@ export function toolsRouter(): Router {
       data: await getUpdateNotice(getBaseDir()),
       meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
+  });
+
+  /** GET/PUT /api/v1/tools/maintenance — visitors get a 503 page while it is on; admins keep working. */
+  router.get('/maintenance', requirePermission('settings:manage'), (_req: Request, res: Response) => {
+    res.status(200).json({ success: true, data: getMaintenanceState(getBaseDir()), meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+  });
+  router.put('/maintenance', requirePermission('settings:manage'), (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as { enabled?: unknown; message?: unknown };
+    if (typeof body.enabled !== 'boolean' || (body.message !== undefined && typeof body.message !== 'string')) {
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Send { enabled: boolean, message?: string }.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      return;
+    }
+    const state = setMaintenance(getBaseDir(), body.enabled, body.message);
+    resetMaintenanceCache();
+    res.status(200).json({ success: true, data: state, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
   });
 
   // ---- Admin → Updates (super-admin only: it installs software and can replace the database) ----
