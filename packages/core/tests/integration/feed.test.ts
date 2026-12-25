@@ -58,4 +58,17 @@ describe('RSS feed', () => {
     expect(xml).not.toContain('for-members');
     expect(await (await fetch(`${baseUrl}/`)).text()).toContain('href="/feed.xml"');
   });
+  it('removes a post from feed, sitemap and search in the same request that trashes it', async () => {
+    const created = await send('/api/v1/content/post', { title: 'Soon trashed zebrafish', slug: 'soon-trashed', status: 'published' });
+    expect(created.status).toBe(201);
+    const body = (await created.json()) as { data: { id?: string; post?: { id: string } } };
+    const id = (body.data.id ?? body.data.post?.id) as string;
+    expect(await (await fetch(`${baseUrl}/feed.xml`)).text()).toContain('soon-trashed');
+    expect(await (await fetch(`${baseUrl}/sitemap.xml`)).text()).toContain('soon-trashed');
+    const patch = await fetch(`${baseUrl}/api/v1/content/post/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Origin: baseUrl, Cookie: cookie }, body: JSON.stringify({ status: 'trash' }) });
+    expect(patch.status).toBe(200);
+    expect(await (await fetch(`${baseUrl}/feed.xml`)).text()).not.toContain('soon-trashed');
+    expect(await (await fetch(`${baseUrl}/sitemap.xml`)).text()).not.toContain('soon-trashed');
+    expect(JSON.stringify(await (await fetch(`${baseUrl}/api/v1/search?q=zebrafish`)).json())).not.toContain('soon-trashed');
+  });
 });
