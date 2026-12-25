@@ -990,8 +990,8 @@ export function wpJsonRouter(): Router {
       const created = (await execGet(db.select().from(posts).where(eq(posts.id, id))))!;
       if (sqlite) syncPostToFts(sqlite, created);
       publicRouteCache.invalidateAll();
-      void pluginEngine.hooks.emit('save_post', { postId: id, postTypeSlug, title, status, isNew: true });
-      void pluginEngine.hooks.emit('transition_post_status', { postId: id, postTypeSlug, oldStatus: null, newStatus: status });
+      void pluginEngine.hooks.emit('save_post', { postId: id, postTypeSlug, title, status, isNew: true, actorId: user.id, source: 'wp-rest' });
+      void pluginEngine.hooks.emit('transition_post_status', { postId: id, postTypeSlug, oldStatus: null, newStatus: status, actorId: user.id, source: 'wp-rest' });
       res.status(201).json(await editItem(db, created));
     });
 
@@ -1068,9 +1068,9 @@ export function wpJsonRouter(): Router {
       if (sqlite) syncPostToFts(sqlite, updated);
       publicRouteCache.invalidateAll();
       const type = updated.postTypeSlug;
-      void pluginEngine.hooks.emit('save_post', { postId: id, postTypeSlug: type, title: updated.title, status: updated.status, isNew: false });
+      void pluginEngine.hooks.emit('save_post', { postId: id, postTypeSlug: type, title: updated.title, status: updated.status, isNew: false, actorId: user.id, source: 'wp-rest' });
       if (updated.status !== existing.status) {
-        void pluginEngine.hooks.emit('transition_post_status', { postId: id, postTypeSlug: type, oldStatus: existing.status, newStatus: updated.status });
+        void pluginEngine.hooks.emit('transition_post_status', { postId: id, postTypeSlug: type, oldStatus: existing.status, newStatus: updated.status, actorId: user.id, source: 'wp-rest' });
       }
       res.status(200).json(await editItem(db, updated));
     };
@@ -1109,7 +1109,7 @@ export function wpJsonRouter(): Router {
         const trashed = (await execGet(db.select().from(posts).where(eq(posts.id, id))))!;
         if (sqlite) syncPostToFts(sqlite, trashed);
         publicRouteCache.invalidateAll();
-        void pluginEngine.hooks.emit('transition_post_status', { postId: id, postTypeSlug: trashed.postTypeSlug, oldStatus: existing.status, newStatus: 'trash' });
+        void pluginEngine.hooks.emit('transition_post_status', { postId: id, postTypeSlug: trashed.postTypeSlug, oldStatus: existing.status, newStatus: 'trash', actorId: user.id, source: 'wp-rest' });
         res.status(200).json(await editItem(db, trashed));
         return;
       }

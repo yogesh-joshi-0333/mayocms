@@ -324,8 +324,8 @@ const createPost = defineTool({
     );
     syncSearch(ctx, { id, postTypeSlug: args.postType, slug, title, excerpt, contentBlocks: JSON.stringify(blocks), status: args.status, visibility: 'public' });
     publicRouteCache.invalidateAll();
-    void pluginEngine.hooks.emit('save_post', { postId: id, postTypeSlug: args.postType, title, status: args.status, isNew: true });
-    void pluginEngine.hooks.emit('transition_post_status', { postId: id, postTypeSlug: args.postType, oldStatus: null, newStatus: args.status });
+    void pluginEngine.hooks.emit('save_post', { postId: id, postTypeSlug: args.postType, title, status: args.status, isNew: true, actorId: ctx.user.id, source: 'mcp' });
+    void pluginEngine.hooks.emit('transition_post_status', { postId: id, postTypeSlug: args.postType, oldStatus: null, newStatus: args.status, actorId: ctx.user.id, source: 'mcp' });
     return { id, postTypeSlug: args.postType, title, slug, status: args.status };
   },
 });
@@ -353,9 +353,9 @@ async function writePost(
   });
   syncSearch(ctx, { ...existing, title: next.title, excerpt: next.excerpt, status: next.status });
   publicRouteCache.invalidateAll();
-  void pluginEngine.hooks.emit('save_post', { postId: existing.id, postTypeSlug: existing.postTypeSlug, title: next.title, status: next.status, isNew: false });
+  void pluginEngine.hooks.emit('save_post', { postId: existing.id, postTypeSlug: existing.postTypeSlug, title: next.title, status: next.status, isNew: false, actorId: ctx.user.id, source: 'mcp' });
   if (next.status !== existing.status) {
-    void pluginEngine.hooks.emit('transition_post_status', { postId: existing.id, postTypeSlug: existing.postTypeSlug, oldStatus: existing.status, newStatus: next.status });
+    void pluginEngine.hooks.emit('transition_post_status', { postId: existing.id, postTypeSlug: existing.postTypeSlug, oldStatus: existing.status, newStatus: next.status, actorId: ctx.user.id, source: 'mcp' });
   }
 }
 
