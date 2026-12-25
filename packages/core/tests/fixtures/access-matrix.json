@@ -157,6 +157,7 @@
     "GET /tools/dashboard-stats": "deny,allow,deny",
     "GET /tools/export": "deny,deny,deny",
     "GET /tools/hosting": "deny,deny,deny",
+    "GET /tools/site-health": "deny,deny,deny",
     "POST /tools/import": "deny,deny,deny",
     "GET /tools/jobs": "deny,deny,deny",
     "DELETE /tools/jobs/:id": "deny,deny,deny",

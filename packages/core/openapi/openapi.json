@@ -5959,6 +5959,35 @@
         ]
       }
     },
+    "/api/v1/tools/site-health": {
+      "get": {
+        "operationId": "get_api_v1_tools_site_health",
+        "tags": [
+          "tools"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "summary": "Site health (P6): each problem names its fix. Names of settings only, never values.",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ]
+      }
+    },
     "/api/v1/tools/update-check": {
       "get": {
         "operationId": "get_api_v1_tools_update_check",

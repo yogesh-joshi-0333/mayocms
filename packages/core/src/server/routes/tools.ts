@@ -334,6 +334,32 @@ export function toolsRouter(): Router {
     }
   });
 
+  // Site health (P6): each problem names its fix. Names of settings only, never values.
+  router.get('/site-health', requirePermission('settings:manage'), async (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { evaluateSiteHealth, summarizeSiteHealth } = await import('../services/system/site-health.js');
+      const { getHealthReport, checkForUpdate } = await import('../services/system/system-info.js');
+      const { isDiskless, getCapabilities } = await import('../services/system/hosting.js');
+      const { isEmailConfigured } = await import('../services/email/mailer.js');
+      const report = await getHealthReport(getDatabase(getDbPath()).db);
+      const backups = listDatabaseBackups(getBackupsDir(getBaseDir()));
+      const update = await checkForUpdate().catch(() => null);
+      const checks = evaluateSiteHealth({
+        env: process.env,
+        nodeVersion: process.version,
+        diskless: isDiskless(),
+        emailConfigured: isEmailConfigured(),
+        jobs: report.jobs,
+        lastBackupAt: backups.map((b) => b.createdAt).sort().pop() ?? null,
+        backupsAvailable: getCapabilities(process.env).localBackups.available,
+        updateAvailable: Boolean((update as { updateAvailable?: boolean } | null)?.updateAvailable),
+      });
+      res.status(200).json({ success: true, data: { checks, ...summarizeSiteHealth(checks) }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   router.get('/backups', requirePermission('settings:manage'), (_req: Request, res: Response) => {
     const items = listDatabaseBackups(getBackupsDir(getBaseDir()));
     res.status(200).json({
