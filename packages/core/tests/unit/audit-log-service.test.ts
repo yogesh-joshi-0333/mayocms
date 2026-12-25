@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { join } from 'node:path';
 import { createDatabase, type DatabaseConnection } from '../../src/server/db/client.js';
 import { runMigrations } from '../../src/server/db/migrate.js';
-import { appendAudit, listAudit, purgeAuditBefore, verifyAuditLog } from '../../src/server/services/audit/audit-log-service.js';
+import { auditRetentionDays, runAuditRetention, appendAudit, listAudit, purgeAuditBefore, verifyAuditLog } from '../../src/server/services/audit/audit-log-service.js';
 
 let conn: DatabaseConnection | undefined;
 afterEach(() => conn?.close());
@@ -44,5 +44,24 @@ describe('audit log persistence', () => {
     expect(await verifyAuditLog(db)).toEqual({ ok: true, count: 2 });
     await appendAudit(db, ev(5));
     expect(await verifyAuditLog(db)).toEqual({ ok: true, count: 3 });
+  });
+});
+
+describe('audit retention', () => {
+  it('parses AUDIT_RETENTION_DAYS (default 365, 0 disables)', () => {
+    expect(auditRetentionDays({} as never)).toBe(365);
+    expect(auditRetentionDays({ AUDIT_RETENTION_DAYS: '30' } as never)).toBe(30);
+    expect(auditRetentionDays({ AUDIT_RETENTION_DAYS: '0' } as never)).toBe(0);
+    expect(auditRetentionDays({ AUDIT_RETENTION_DAYS: 'abc' } as never)).toBe(365);
+  });
+
+  it('purges only entries older than the window and keeps the chain valid', async () => {
+    const db = setup();
+    for (let i = 1; i <= 4; i++) await appendAudit(db, ev(i));
+    const cutoff = await runAuditRetention(db, new Date('2026-01-10T00:00:00.000Z'), 7);
+    expect(cutoff).toBe('2026-01-03T00:00:00.000Z');
+    expect((await listAudit(db)).map((e) => e.seq)).toEqual([3, 4]);
+    expect(await verifyAuditLog(db)).toMatchObject({ ok: true, count: 2 });
+    expect(await runAuditRetention(db, new Date(), 0)).toBeNull();
   });
 });

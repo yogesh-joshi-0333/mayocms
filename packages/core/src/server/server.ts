@@ -21,6 +21,7 @@ import { getSiteDir, PACKAGE_DIR } from './config/paths.js';
 import { startPostScheduler } from './services/content/scheduler.js';
 import { startBackupScheduler } from './services/db/backup-service.js';
 import { startJobWorker } from './services/jobs/job-queue.js';
+import { startAuditRetention } from './services/audit/audit-log-service.js';
 import { startSessionCleanup } from './services/auth/auth-service.js';
 import { isSystemInstalled } from './services/installer/health-check.js';
 import { ensureSetupToken } from './services/installer/setup-token.js';
@@ -68,6 +69,9 @@ export async function startServer(): Promise<Server> {
     const stopBackupScheduler = mode.background ? startBackupScheduler() : noop;
     const stopJobWorker = mode.background ? startJobWorker() : noop;
     const stopSessionCleanup = mode.background ? startSessionCleanup() : noop;
+    const stopAuditRetention = mode.background
+      ? startAuditRetention(() => getDatabase(process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db')).db)
+      : noop;
 
     const actualPort = mode.http ? await listenWithPortPrompt(server, PORT, HOST) : PORT;
     if (!mode.http) logger.info('WORKER_ONLY: running scheduled work and jobs, not listening for HTTP.');
@@ -90,7 +94,7 @@ export async function startServer(): Promise<Server> {
     // Graceful shutdown
     const shutdown = (signal: string) => {
       logger.info(`Received ${signal}. Shutting down gracefully...`);
-      void shutdownServer(server, [stopScheduler, stopBackupScheduler, stopJobWorker, stopSessionCleanup]).then(() => {
+      void shutdownServer(server, [stopScheduler, stopBackupScheduler, stopJobWorker, stopSessionCleanup, stopAuditRetention]).then(() => {
         logger.info('Server closed. Goodbye.');
         process.exit(0);
       });

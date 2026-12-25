@@ -99,3 +99,45 @@ export async function purgeAuditBefore(db: MayoDB, before: string): Promise<void
   const { auditLog } = schemaFor(db) as unknown as { auditLog: any };
   await execRun((db as any).delete(auditLog).where(lt(auditLog.at, before)));
 }
+
+/**
+ * Best-effort append for request handlers: a failing audit write must not turn a completed admin
+ * action into a 500. Failures are logged to stderr so they stay visible.
+ */
+export async function recordAudit(db: MayoDB, input: Omit<AuditEntryInput, 'at'>): Promise<void> {
+  try {
+    await appendAudit(db, input);
+  } catch (err) {
+    console.error('[audit] append failed:', err instanceof Error ? err.message : err);
+  }
+}
+
+/** Default retention for audit entries, in days (override with AUDIT_RETENTION_DAYS; 0 disables purging). */
+export function auditRetentionDays(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = Number(env.AUDIT_RETENTION_DAYS);
+  return Number.isFinite(raw) && raw >= 0 && env.AUDIT_RETENTION_DAYS !== undefined && env.AUDIT_RETENTION_DAYS !== '' ? Math.floor(raw) : 365;
+}
+
+/** Purges entries past retention. Returns the cutoff used, or null when retention is disabled. */
+export async function runAuditRetention(db: MayoDB, now: Date = new Date(), days: number = auditRetentionDays()): Promise<string | null> {
+  if (days <= 0) return null;
+  const cutoff = new Date(now.getTime() - days * 86_400_000).toISOString();
+  await purgeAuditBefore(db, cutoff);
+  return cutoff;
+}
+
+/** Daily retention sweep for the background process. Returns a stop function. */
+export function startAuditRetention(getDb: () => MayoDB, intervalMs: number = 24 * 60 * 60 * 1000): () => void {
+  const sweep = () => {
+    try {
+      void runAuditRetention(getDb()).catch((err) => console.error('[audit] retention failed:', err instanceof Error ? err.message : err));
+    } catch {
+      // Database not created yet (before setup).
+    }
+  };
+  const first = setTimeout(sweep, 60_000);
+  first.unref();
+  const timer = setInterval(sweep, intervalMs);
+  timer.unref();
+  return () => { clearTimeout(first); clearInterval(timer); };
+}
