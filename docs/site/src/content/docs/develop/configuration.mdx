@@ -68,6 +68,7 @@ All of them are optional. `packages/core/.env.example` has most of them with com
 | `AV_SCANNER_PATH` | unset | Optional. Absolute path of a `clamscan` or `clamdscan` program; by default Mayo looks for one on `PATH` and scans audio uploads with it (a missing scanner is skipped, a scanner that fails never blocks an upload, a "virus found" answer refuses the file) |
 | `MEDIA_REQUIRE_AV` | unset | Set to `1` to refuse every upload (503 `AV_UNAVAILABLE`) when no working antivirus scanner is available. Default: skip the scan when none exists |
 | `AUDIT_RETENTION_DAYS` | `365` | Days to keep audit log entries before the purge job removes them. `0` keeps entries forever |
+| `METRICS_TOKEN` | unset | Bearer token that enables `GET /metrics` (Prometheus format). Unset = the endpoint answers 404 |
 | `STORAGE_PROVIDER` | `local` | `s3` stores media in S3-compatible storage. `vercel-blob` stores it in Vercel Blob; it is chosen automatically on Vercel when a Blob store is connected |
 | `BLOB_STORE_ID` | | The public Vercel Blob store. Vercel sets it when you connect the store |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PUBLIC_URL` | region `us-east-1` | Settings for `s3` |
