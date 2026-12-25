@@ -28,7 +28,7 @@ import { blocksToHtml, escapeHtml, renderInlineHtml, type TipTapNode } from '../
 import { validateContentBlocks } from '../services/content/block-validator.js';
 import { mediaPublicUrl } from '../services/media/storage-provider.js';
 import { archivePostRevision } from '../services/content/revision-service.js';
-import { canSavePostStatus, canTransitionStatus } from '../services/content/content-rules.js';
+import { canSavePostStatus, checkStatusChange } from '../services/content/content-rules.js';
 import { fromEditableHtml, toEditableHtml } from '../services/content/wp-content.js';
 import { MediaError, processAndStoreMedia } from '../services/media/media-service.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
@@ -1012,11 +1012,12 @@ export function wpJsonRouter(): Router {
 
       const body = req.body as Record<string, unknown>;
       const nextStatus = body.status !== undefined ? toInternalStatus(body.status) : existing.status;
-      if (!canTransitionStatus(existing.status, nextStatus)) {
+      const denial = checkStatusChange(user, existing.status, nextStatus);
+      if (denial?.code === 'INVALID_TRANSITION') {
         wpError(res, 422, 'rest_invalid_transition', `Cannot move a post from '${existing.status}' to '${nextStatus}'.`);
         return;
       }
-      if (!canSavePostStatus(user, existing.status, nextStatus)) {
+      if (denial) {
         wpError(res, 403, 'rest_cannot_publish', 'Contributors cannot publish or change published content.');
         return;
       }

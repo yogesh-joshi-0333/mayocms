@@ -57,3 +57,15 @@ export function canTransitionStatus(from: string, to: string): boolean {
   const allowed = POST_TRANSITIONS[from as PostStatus];
   return allowed ? allowed.includes(to as PostStatus) : false;
 }
+
+export type StatusChangeDenial = { code: 'INVALID_TRANSITION' | 'FORBIDDEN'; httpStatus: 422 | 403 };
+
+/**
+ * One check for every post write path (admin API, WP REST, MCP/AI): the transition table first, then the
+ * publish-rights rule. Returns null when the move is allowed.
+ */
+export function checkStatusChange(user: RuleUser, from: string, to: string): StatusChangeDenial | null {
+  if (!canTransitionStatus(from, to)) return { code: 'INVALID_TRANSITION', httpStatus: 422 };
+  if (!canSavePostStatus(user, from, to)) return { code: 'FORBIDDEN', httpStatus: 403 };
+  return null;
+}
