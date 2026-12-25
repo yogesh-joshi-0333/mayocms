@@ -3001,3 +3001,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-25 - Image resize/WebP proof (#26) (branch `batch/2026-12-25-media-resize-proof`)
 - Checked #26 against the code: `sharp` (already a dependency) turns every upload into WebP (max 1920 wide) plus thumbnail 300, medium 800 and large 1400, never enlarged, with a pixel-bomb limit. Nothing new to build.
 - Test: `tests/integration/media-resize-variants.test.ts` (big PNG gives the four WebP sizes; a small JPEG is not enlarged).
+
+## 2026-12-25 - Install crash-resume and upgrade tests (#39, #16, A9) (branch `batch/2026-12-25-install-upgrade-tests`)
+- Found a real bug: an install killed after the admin was written but before `installed.lock` failed on every retry (`UNIQUE users.email`). `seedInitialDatabase` now reuses the admin it already made.
+- Tests: `tests/integration/install-crash-upgrade.test.ts` (migrate twice, seed twice, one role set; a database one release old keeps its content and reaches the latest schema; every migration step chain).
+- Docker build and `docker run` health check with a `/data` volume already run in `.github/workflows/docker.yml`; the host table (HO6) already lists unsupported combinations.
