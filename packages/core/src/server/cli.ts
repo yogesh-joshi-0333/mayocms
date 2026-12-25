@@ -196,6 +196,7 @@ const HELP_LINES: string[] = [
       '  scaffold:plugin <slug>                        Create a new plugin starter',
       '  plugin:pack <dir> [--out <file.zip>]          Pack a plugin folder into an uploadable ZIP',
       '  theme:pack <dir> [--out <file.zip>]           Pack an HTML theme folder into an uploadable ZIP',
+      '  secrets:rotate                                Re-encrypt stored secrets under a new MAYO_SECRET_KEY (old key in MAYO_SECRET_KEY_PREVIOUS)',
       '  generate:types                                Generate TS types for post types and models',
       '  ai:context                                    Write AGENTS.md (site context for AI tools) into the site folder',
       '  ai "<prompt>" [--user <login>] [--json]       Ask the AI assistant (provider set in Admin → AI Policy & Log); writes become proposals per the AI policy',
@@ -390,6 +391,14 @@ export async function runCli(
       `Migrations applied successfully to ${connection.sqlite ? dbPath : connection.dialect}`,
       ...(site.length ? [`Site migrations applied: ${site.join(', ')}`] : []),
     ].join('\n');
+  }
+
+  if (command === 'secrets:rotate') {
+    const { getDatabase } = await database();
+    const { rotateSecrets } = await import('./services/ai/secret-rotation.js');
+    const report = await rotateSecrets(getDatabase(dbPath));
+    if (report.unreadable.length) throw new Error(`Re-sealed ${report.rotated} secret(s), but could not open: ${report.unreadable.join(', ')}. Set MAYO_SECRET_KEY_PREVIOUS to the key they were sealed with and run again.`);
+    return `Re-sealed ${report.rotated} secret(s) under the current MAYO_SECRET_KEY. You can now remove MAYO_SECRET_KEY_PREVIOUS.`;
   }
 
   if (command === 'db:status') {

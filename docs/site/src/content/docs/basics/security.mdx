@@ -64,6 +64,17 @@ Card details are typed on Stripe's page and never reach your server. See [how or
 
 The API key for the [AI assistant](/docs/ai/) is encrypted in the database with a key made from `MAYO_SECRET_KEY` in `.env`. The API never returns it. If you change `MAYO_SECRET_KEY`, enter the API key again.
 
+### Rotate the secret key
+
+To change `MAYO_SECRET_KEY` without losing saved secrets (AI key, SMTP/storage passwords, 2FA secrets, marketplace licence keys):
+
+1. Copy the current value to `MAYO_SECRET_KEY_PREVIOUS` in `.env`.
+2. Set `MAYO_SECRET_KEY` to a new random value of at least 32 characters.
+3. Run `mayo secrets:rotate`. It re-encrypts every stored secret and lists any it could not open.
+4. Remove `MAYO_SECRET_KEY_PREVIOUS` and restart.
+
+Logs never contain passwords, tokens or cookies: Mayo replaces them with `[Redacted]`. Every response carries an `X-Request-Id` header, the same id is in `meta.requestId` of the API envelope, so you can find a request in the logs.
+
 An admin can point the assistant at any HTTP address, including a local model server, and Mayo will send requests there.
 
 ## Telemetry
