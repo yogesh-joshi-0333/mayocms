@@ -12,7 +12,7 @@ describe('withMigrationLock', () => {
     const conn = { postgres: { pool: { connect: async () => client } } } as unknown as DatabaseConnection;
     const out = await withMigrationLock(conn, async () => { calls.push('work'); return 7; });
     expect(out).toBe(7);
-    expect(calls).toEqual(['SELECT pg_advisory_lock($1)', 'work', 'SELECT pg_advisory_unlock($1)', 'release']);
+    expect(calls).toEqual(['BEGIN', 'SELECT pg_advisory_xact_lock($1)', 'work', 'COMMIT', 'release']);
   });
 
   it('releases the postgres lock when the work throws', async () => {
@@ -21,7 +21,7 @@ describe('withMigrationLock', () => {
     const conn = { postgres: { pool: { connect: async () => client } } } as unknown as DatabaseConnection;
     await expect(withMigrationLock(conn, async () => { throw new Error('boom'); })).rejects.toThrow('boom');
     expect(calls.at(-1)).toBe('release');
-    expect(calls).toContain('SELECT pg_advisory_unlock($1)');
+    expect(calls).toContain('COMMIT');
   });
 
   it('fails clearly when the mysql lock is not granted', async () => {

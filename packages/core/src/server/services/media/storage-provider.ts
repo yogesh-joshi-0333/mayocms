@@ -1,7 +1,7 @@
 /**
  * @module services/media/storage-provider.ts
  * @description Pluggable media storage abstraction supporting local disk
- * and S3-compatible object storage (AWS S3, Cloudflare R2, MinIO) via AWS SigV4.
+ * S3-compatible object storage (AWS S3, Cloudflare R2, MinIO) via AWS SigV4, and Vercel Blob.
  */
 
 import { createHash, createHmac } from 'node:crypto';
@@ -181,6 +181,50 @@ export class S3StorageProvider implements StorageProvider {
   }
 }
 
+type BlobClient = Pick<typeof import('@vercel/blob'), 'put' | 'del'>;
+
+/**
+ * A public Vercel Blob store. Its package finds the credentials itself: the short-lived identity Vercel gives
+ * a function of a connected project, or BLOB_READ_WRITE_TOKEN.
+ */
+export class VercelBlobStorageProvider implements StorageProvider {
+  constructor(
+    private readonly storeId: string,
+    private readonly loadClient: () => Promise<BlobClient> = () => import('@vercel/blob'),
+    private readonly fetchFn: typeof fetch = fetch
+  ) {
+    if (!storeId) throw new Error('Vercel Blob storage requires BLOB_STORE_ID (connect a Blob store to the project).');
+  }
+
+  async putObject(key: string, body: Buffer, contentType: string): Promise<string> {
+    const { put } = await this.loadClient();
+    // Same key, same address, as on the other storages.
+    await put(key.replace(/^\/+/, ''), body, { access: 'public', contentType, addRandomSuffix: false, allowOverwrite: true });
+    return this.getPublicUrl(key);
+  }
+
+  async getObject(key: string): Promise<Buffer> {
+    const res = await this.fetchFn(this.getPublicUrl(key));
+    if (res.status === 404) throw new Error(`Storage object '${key}' not found.`);
+    if (!res.ok) throw new Error(`Vercel Blob GET failed (${res.status}).`);
+    return Buffer.from(await res.arrayBuffer());
+  }
+
+  async deleteObject(key: string): Promise<void> {
+    const { del } = await this.loadClient();
+    await del(this.getPublicUrl(key));
+  }
+
+  getPublicUrl(key: string): string {
+    return blobPublicUrl(this.storeId, key);
+  }
+}
+
+function blobPublicUrl(storeId: string, key: string): string {
+  const host = storeId.replace(/^store_/, '').toLowerCase();
+  return `https://${host}.public.blob.vercel-storage.com/${key.replace(/^\/+/, '')}`;
+}
+
 function s3PublicUrl(config: Pick<S3StorageConfig, 'endpoint' | 'bucket' | 'publicUrl'>, key: string): string {
   const cleanKey = key.replace(/^\/+/, '');
   if (config.publicUrl) {
@@ -191,11 +235,13 @@ function s3PublicUrl(config: Pick<S3StorageConfig, 'endpoint' | 'bucket' | 'publ
 
 /**
  * Public URL of a stored media file (its storage key, e.g. `2026/12/<id>.webp`) for the configured storage:
- * `/uploads/<key>` on local disk, the bucket or `S3_PUBLIC_URL` address with `STORAGE_PROVIDER=s3`.
+ * `/uploads/<key>` on local disk, the bucket or `S3_PUBLIC_URL` address with `STORAGE_PROVIDER=s3`, the store's
+ * address with `STORAGE_PROVIDER=vercel-blob`.
  * Needs no credentials, so listing media never fails on an S3 setting that only uploads use.
  */
 export function mediaPublicUrl(key: string): string {
   const env = getEnvConfig();
+  if (env.STORAGE_PROVIDER === 'vercel-blob' && env.BLOB_STORE_ID) return blobPublicUrl(env.BLOB_STORE_ID, key);
   if (env.STORAGE_PROVIDER === 's3' && (env.S3_PUBLIC_URL || (env.S3_ENDPOINT && env.S3_BUCKET))) {
     try {
       return s3PublicUrl({ endpoint: env.S3_ENDPOINT, bucket: env.S3_BUCKET, publicUrl: env.S3_PUBLIC_URL || undefined }, key);
@@ -206,8 +252,15 @@ export function mediaPublicUrl(key: string): string {
   return `/uploads/${key.replace(/^\/+/, '')}`;
 }
 
+/** CSP `media-src`: this site, plus the one address uploads are served from when that is another host. */
+export function mediaCspSource(): string {
+  const url = mediaPublicUrl('x');
+  return URL.canParse(url) ? `'self' ${new URL(url).origin}` : "'self'"; // a relative or mistyped address
+}
+
 export function getStorageProvider(uploadsDir: string): StorageProvider {
   const env = getEnvConfig();
+  if (env.STORAGE_PROVIDER === 'vercel-blob') return new VercelBlobStorageProvider(env.BLOB_STORE_ID);
   if (env.STORAGE_PROVIDER === 's3') {
     return new S3StorageProvider({
       endpoint: env.S3_ENDPOINT,

@@ -17,15 +17,20 @@ export function missingSettings(env = process.env) {
   return missing;
 }
 
-function configure(env = process.env) {
+export function configure(env = process.env) {
   env.MAYO_SITE_DIR ??= '/tmp/mayo';
   if (env.DATABASE_URL) {
     env.DATABASE_CLIENT ??= /^mysql/i.test(env.DATABASE_URL) ? 'mysql' : 'postgres';
     env.MAYO_EXPERIMENTAL_POSTGRES ??= '1';
     env.MAYO_EXPERIMENTAL_MYSQL ??= '1';
+    env.MAYO_SHARED_STATE ??= 'db'; // Vercel runs several copies: sign-in limits and caches must be shared
   } else {
     env.DATABASE_PATH ??= '/tmp/mayo/data/mayo.db'; // MAYO_DEMO=1 only: lost whenever the function goes idle
   }
+  if (env.BLOB_STORE_ID) env.STORAGE_PROVIDER ??= 'vercel-blob';
+  env.TRUST_PROXY ??= '1'; // Vercel sets the visitor's address and https itself
+  env.MAX_UPLOAD_SIZE_MB ??= '4'; // a function accepts at most 4.5 MB per request
+  env.MAX_AUDIO_UPLOAD_SIZE_MB ??= '4';
   // No setup code given: set up on your own computer first. A random code nobody knows keeps /setup shut meanwhile.
   env.MAYO_SETUP_TOKEN ||= randomBytes(16).toString('hex');
   if (!env.SITE_URL && env.VERCEL_PROJECT_PRODUCTION_URL) env.SITE_URL = `https://${env.VERCEL_PROJECT_PRODUCTION_URL}`;
@@ -37,16 +42,16 @@ let ready;
 export function boot() {
   ready ??= (async () => {
     configure();
-    const core = '../packages/core/dist/server';
+    // Whole paths, not built from parts: Vercel reads them to find the files and packages the function needs.
     const [{ createApp }, { loadEnvConfig }, { loadSiteConfig }, { getDatabase }, { runDialectMigrations }, { createLogger }, { getSiteDir }] =
       await Promise.all([
-        import(`${core}/app.js`),
-        import(`${core}/config/env.js`),
-        import(`${core}/config/site-config.js`),
-        import(`${core}/db/client.js`),
-        import(`${core}/db/migrate.js`),
-        import(`${core}/logger.js`),
-        import(`${core}/config/paths.js`),
+        import('../packages/core/dist/server/app.js'),
+        import('../packages/core/dist/server/config/env.js'),
+        import('../packages/core/dist/server/config/site-config.js'),
+        import('../packages/core/dist/server/db/client.js'),
+        import('../packages/core/dist/server/db/migrate.js'),
+        import('../packages/core/dist/server/logger.js'),
+        import('../packages/core/dist/server/config/paths.js'),
       ]);
     await loadSiteConfig(getSiteDir());
     const env = loadEnvConfig(true);

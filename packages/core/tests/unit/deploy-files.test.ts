@@ -34,6 +34,24 @@ describe('one-click deploy files', () => {
     }
   });
 
+  it('api/_boot.mjs imports Mayo by whole paths, or Vercel leaves every package out of the function', () => {
+    const boot = read('api/_boot.mjs');
+    expect(boot).toContain("import('../packages/core/dist/server/app.js')");
+    expect(boot).not.toMatch(/import\(`/);
+  });
+
+  it('the Deploy to Vercel buttons are the same and add a database and a public file store', () => {
+    const link = (file: string) => /https:\/\/vercel\.com\/new\/clone\?[^)\s]+/.exec(read(file))?.[0];
+    const button = link('README.md');
+    expect(button).toBe(link('docs/site/src/content/docs/deploy/vercel.mdx'));
+    const params = new URL(button!).searchParams;
+    expect(params.get('env')).toBe('MAYO_SETUP_TOKEN,CRON_SECRET');
+    expect(JSON.parse(params.get('stores')!)).toEqual([
+      { type: 'integration', integrationSlug: 'neon', productSlug: 'neon', protocol: 'storage' },
+      { type: 'blob', access: 'public' },
+    ]);
+  });
+
   describe('container and platform templates', () => {
     const healthPath = '/api/v1/setup/health';
     const defaultPort = /PORT: z\.coerce\.number\(\)[^\n]*\.default\((\d+)\)/.exec(read('packages/core/src/server/config/env.ts'))?.[1];
