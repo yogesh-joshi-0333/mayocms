@@ -28,6 +28,7 @@ const SHOP = `module.exports = { register(ctx) {
   r.get('/order/:id', async (q, s) => s.json({ order: await ctx.payments.getOrder(q.params.id) }), A);
   r.post('/refund/:id', async (q, s) => { try { s.json(await ctx.payments.refund(q.params.id, q.body.amount)); } catch (e) { s.status(400).json({ error: e.message }); } }, A);
   r.get('/log', (q, s) => s.json(log), A);
+  r.get('/providers', async (q, s) => s.json({ providers: await ctx.payments.listProviders() }), A);
   r.get('/gateways', async (q, s) => s.json({ gateways: await ctx.payments.listGateways() }), A);
   ctx.mountApiRouter('/', r);
 } };`;
@@ -300,6 +301,16 @@ describe('payments (Stripe)', () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { data: Record<string, unknown> };
     expect(body.data).toEqual({ configured: true, provider: 'fake', mode: 'test', webhookConfigured: true });
+  });
+
+  it('provider choice: unconfigured built-in is a 400 and listProviders reports only configured, no secrets', async () => {
+    const bad = await buy({ items, currency: 'usd', provider: 'razorpay', ...paths });
+    expect(bad.status).toBe(400);
+    expect(bad.json.error).toMatch(/not configured/);
+    const unknown = await buy({ items, currency: 'usd', provider: 'paypal', ...paths });
+    expect(unknown.status).toBe(400);
+    const res = await send('admin', 'GET', '/api/v1/shop/providers');
+    expect(((await res.json()) as { providers: unknown }).providers).toEqual([{ name: 'fake', mode: 'test' }]);
   });
 
   it('listGateways returns an array of plain gateway summaries', async () => {

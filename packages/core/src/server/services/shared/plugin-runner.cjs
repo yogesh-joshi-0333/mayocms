@@ -228,6 +228,7 @@ const ctx = Object.freeze({
     // the payment_succeeded hook (permission hooks:payment_succeeded).
     checkout: (input) => callHostApi('payments.checkout', { input }),
     // Your own orders only (no email, no provider ids).
+    listProviders: () => callHostApi('payments.listProviders', {}),
     listGateways: () => callHostApi('payments.listGateways', {}),
     getOrder: (id) => callHostApi('payments.getOrder', { id }),
     // Needs `payments:refund`. Refund (all, or amount) or cancel the subscription of one of your orders.
