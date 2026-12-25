@@ -4,6 +4,8 @@
  */
 import { timingSafeEqual } from 'node:crypto';
 import type { MayoDB } from '../../db/client.js';
+import { randomUUID } from 'node:crypto';
+import { getSharedState } from '../shared/shared-state.js';
 import { runWorkerCycle } from './job-queue.js';
 
 export const MIN_CRON_SECRET_LENGTH = 16;
@@ -45,4 +47,14 @@ export function runCronCycle(db: MayoDB): Promise<void> {
     });
   }
   return inFlight;
+}
+
+export const OPEN_CRON_INTERVAL_MS = 5 * 60_000;
+
+/**
+ * With no CRON_SECRET (the one-click Vercel deploy asks for none) anyone may call the endpoint, so it runs at most once
+ * every 5 minutes across all copies of the site (a lease in shared state); other calls get the same answer and do nothing.
+ */
+export async function openCronMayRun(now: number = Date.now()): Promise<boolean> {
+  return getSharedState().acquireLease('cron-open', randomUUID(), OPEN_CRON_INTERVAL_MS, now);
 }

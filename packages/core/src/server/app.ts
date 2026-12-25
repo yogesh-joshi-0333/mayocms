@@ -43,7 +43,7 @@ import { getSiteDir, getUploadsDir, PACKAGE_DIR } from './config/paths.js';
 import { cronSecretOk, cronThrottled, noteBadCronTry, runCronCycle, MIN_CRON_SECRET_LENGTH } from './services/jobs/cron-endpoint.js';
 import { metricsTokenOk, renderMetrics } from './services/system/metrics.js';
 import { isSystemInstalled, restoreInstalledMarker } from './services/installer/health-check.js';
-import { ensureSetupToken } from './services/installer/setup-token.js';
+import { ensureSetupToken, setupTokenIsHashOnly } from './services/installer/setup-token.js';
 import { publicRouteCache } from './services/cache/route-cache.js';
 import { CONSENT_PATH, consentMiddleware, consentRoute, currentConsent } from './services/plugins/consent.js';
 import { pageViewMiddleware } from './services/plugins/page-view.js';
@@ -103,7 +103,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
   // The marker file can be lost (a wiped disk) while the database still holds the site: put it back before anything asks.
   await restoreInstalledMarker(getSiteDir());
   // Not installed yet: create the one-time setup code now, so it can be printed and read from data/setup-token.
-  if (!isSystemInstalled(getSiteDir())) ensureSetupToken(getSiteDir());
+  if (!isSystemInstalled(getSiteDir()) && !setupTokenIsHashOnly()) ensureSetupToken(getSiteDir());
   const app = express();
   // Settings saved in the admin apply while Mayo runs, also when another copy of it saved them.
   await refreshServerSettings(true);

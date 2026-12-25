@@ -7,7 +7,7 @@ import { Steps } from '@astrojs/starlight/components';
 
 This is the easiest way to try Mayo online. You need a free [Vercel](https://vercel.com) account and a free [GitHub](https://github.com) account. You do not need a server, a command line or a credit card.
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fyogesh-joshi-0333%2Fmayocms&project-name=my-mayo-site&repository-name=my-mayo-site&env=MAYO_SETUP_TOKEN%2CCRON_SECRET&envDescription=Two+different+long+random+secrets.+Keep+MAYO_SETUP_TOKEN%3A+the+setup+page+asks+for+it.&envLink=https%3A%2F%2Fmayo.devyogesh.com%2Fdocs%2Fdeploy%2Fvercel%2F&stores=%5B%7B%22type%22%3A%22integration%22%2C%22integrationSlug%22%3A%22neon%22%2C%22productSlug%22%3A%22neon%22%2C%22protocol%22%3A%22storage%22%7D%2C%7B%22type%22%3A%22blob%22%2C%22access%22%3A%22public%22%7D%5D)
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fyogesh-joshi-0333%2Fmayocms&project-name=my-mayo-site&repository-name=my-mayo-site&stores=%5B%7B%22type%22%3A%22integration%22%2C%22integrationSlug%22%3A%22neon%22%2C%22productSlug%22%3A%22neon%22%2C%22protocol%22%3A%22storage%22%7D%2C%7B%22type%22%3A%22blob%22%2C%22access%22%3A%22public%22%7D%5D)
 
 :::note
 Vercel's free Hobby plan is for **personal, non-commercial** sites. For a business site, use a paid Vercel plan or [your own server](/docs/deploy/). Mayo is in beta: keep backups.
@@ -47,18 +47,16 @@ It only reads: health, home, a page, a post, search, the 404 page, sitemap, robo
 
 2. **Click the Deploy button above.** Sign in to Vercel, connect GitHub and choose a name. Vercel makes your own private copy of Mayo.
 
-3. **Add the database, the file storage and the secrets** when Vercel asks:
+3. **Add the database and the file storage** when Vercel asks:
 
    | Vercel asks for | What to do |
    |---|---|
    | Neon | Create the database on the **Free** plan. It holds your posts, pages and users |
    | Blob | Create the store with **Public** access. It holds your images |
-   | `MAYO_SETUP_TOKEN` | Paste your first secret |
-   | `CRON_SECRET` | Paste your second secret |
 
-   Then click **Deploy** and wait a few minutes.
+   Then click **Deploy** and wait a few minutes. When it finishes, open the build log (**Deployments**, your deployment, **Build Logs**) and copy the line `YOUR SETUP CODE`. It is shown only there.
 
-4. **Set up your site.** Open `https://<your-project>.vercel.app/setup`, enter your first secret as the setup code, and create your admin account. The wizard says that the database is already connected.
+4. **Set up your site.** Open `https://<your-project>.vercel.app/setup`, enter the setup code from the build log, and create your admin account. The wizard says that the database is already connected.
 
 5. **Sign in** at `https://<your-project>.vercel.app/admin` and write your first post.
 
@@ -71,7 +69,7 @@ If the button did not create the database or the storage, or you imported the re
 1. Open your project in Vercel, then **Storage**, then **Create Database**.
 2. Create **Neon** (Free plan) and connect it to the project. Choose the **Production** environment only, so test deployments cannot change your live site.
 3. Create **Blob** with **Public** access and connect it too.
-4. In **Environment Variables**, add `MAYO_SETUP_TOKEN` and `CRON_SECRET`.
+4. Nothing else is needed. Optionally add `MAYO_SETUP_TOKEN` (your own setup code) and `CRON_SECRET` (long and random: then only Vercel Cron can start background work; without it Mayo runs it at most once every 5 minutes).
 5. In **Deployments**, open the menu of the newest one and choose **Redeploy**. New settings only work after a new deployment.
 
 Any other hosted Postgres or MySQL works as well: set its address as `DATABASE_URL`. SQLite does not work on Vercel, because a function keeps no files.
@@ -82,7 +80,7 @@ Any other hosted Postgres or MySQL works as well: set its address as `DATABASE_U
 |---|---|
 | "Mayo is not ready yet" and `DATABASE_URL` | Connect the database (above), then redeploy |
 | "It could not start" | Open **Logs** in your Vercel project. A wrong `DATABASE_URL` is the usual reason |
-| The setup page refuses your code | Check `MAYO_SETUP_TOKEN` in Environment Variables. If you changed it, redeploy |
+| The setup page refuses your code | Use the code from the build log of the **newest** deployment (every build makes a new one), or set `MAYO_SETUP_TOKEN` yourself and redeploy |
 | An image does not upload | It must be smaller than 4 MB, and a Blob store must be connected |
 
 ## Themes and plugins

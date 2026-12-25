@@ -27,7 +27,7 @@ describe('one-click deploy files', () => {
     };
     for (const file of Object.keys(config.functions)) expect(() => read(file)).not.toThrow();
     // A function cannot build or keep a theme: the free themes are compiled during the deployment and shipped with it.
-    expect(config.buildCommand).toBe('npm run build && node scripts/vercel-themes.mjs');
+    expect(config.buildCommand).toBe('npm run build && node scripts/vercel-themes.mjs && node scripts/vercel-setup-code.mjs');
     expect(() => read('scripts/vercel-themes.mjs')).not.toThrow();
     expect(config.functions['api/index.mjs']!.includeFiles).toMatch(/themes\/\*\*/);
     expect(config.functions['api/index.mjs']!.includeFiles).toContain('package.json'); // themes import "mayocms/theme"
@@ -55,7 +55,7 @@ describe('one-click deploy files', () => {
     const button = link('README.md');
     expect(button).toBe(link('docs/site/src/content/docs/deploy/vercel.mdx'));
     const params = new URL(button!).searchParams;
-    expect(params.get('env')).toBe('MAYO_SETUP_TOKEN,CRON_SECRET');
+    expect(params.get('env')).toBeNull(); // no secret fields: the setup code comes from the build log
     expect(JSON.parse(params.get('stores')!)).toEqual([
       { type: 'integration', integrationSlug: 'neon', productSlug: 'neon', protocol: 'storage' },
       { type: 'blob', access: 'public' },

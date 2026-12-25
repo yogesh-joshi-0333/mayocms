@@ -19,6 +19,22 @@ function newToken(): string {
 
 const normalise = (token: string) => token.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
+/** SHA-256 (hex) of a setup code as people type it: letters and digits only, capitals. */
+export const hashSetupToken = (token: string): string => createHash('sha256').update(normalise(token)).digest('hex');
+
+/**
+ * Hosts that build the site (Vercel) make the code at build time and keep only its hash in the deployment, so the code
+ * is never stored anywhere but the build log. Ignored when MAYO_SETUP_TOKEN is set.
+ */
+function hashFromEnv(): string | null {
+  if (process.env.MAYO_SETUP_TOKEN?.trim()) return null;
+  const hash = process.env.MAYO_SETUP_TOKEN_SHA256?.trim().toLowerCase();
+  return hash && /^[a-f0-9]{64}$/.test(hash) ? hash : null;
+}
+
+/** True when the code is only known as a hash (the plain code was shown once, in the build log). */
+export const setupTokenIsHashOnly = (): boolean => hashFromEnv() !== null;
+
 /** The setup code, created on first use. */
 export function ensureSetupToken(baseDir: string): string {
   const fromEnv = process.env.MAYO_SETUP_TOKEN?.trim();
@@ -40,6 +56,8 @@ export function ensureSetupToken(baseDir: string): string {
 /** Constant-time check of a code typed by the person installing. */
 export function isValidSetupToken(baseDir: string, given: unknown): boolean {
   if (typeof given !== 'string' || !normalise(given)) return false;
+  const hash = hashFromEnv();
+  if (hash) return timingSafeEqual(Buffer.from(hashSetupToken(given), 'hex'), Buffer.from(hash, 'hex'));
   const digest = (v: string) => createHash('sha256').update(normalise(v)).digest();
   return timingSafeEqual(digest(given), digest(ensureSetupToken(baseDir)));
 }

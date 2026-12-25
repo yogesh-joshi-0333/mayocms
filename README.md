@@ -50,9 +50,9 @@ The installer needs no administrator rights and changes nothing outside that fol
 
 ### Try it online (free)
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fyogesh-joshi-0333%2Fmayocms&project-name=my-mayo-site&repository-name=my-mayo-site&env=MAYO_SETUP_TOKEN%2CCRON_SECRET&envDescription=Two+different+long+random+secrets.+Keep+MAYO_SETUP_TOKEN%3A+the+setup+page+asks+for+it.&envLink=https%3A%2F%2Fmayo.devyogesh.com%2Fdocs%2Fdeploy%2Fvercel%2F&stores=%5B%7B%22type%22%3A%22integration%22%2C%22integrationSlug%22%3A%22neon%22%2C%22productSlug%22%3A%22neon%22%2C%22protocol%22%3A%22storage%22%7D%2C%7B%22type%22%3A%22blob%22%2C%22access%22%3A%22public%22%7D%5D)
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fyogesh-joshi-0333%2Fmayocms&project-name=my-mayo-site&repository-name=my-mayo-site&stores=%5B%7B%22type%22%3A%22integration%22%2C%22integrationSlug%22%3A%22neon%22%2C%22productSlug%22%3A%22neon%22%2C%22protocol%22%3A%22storage%22%7D%2C%7B%22type%22%3A%22blob%22%2C%22access%22%3A%22public%22%7D%5D)
 
-One click puts your own Mayo on Vercel with a free Neon Postgres database and Vercel Blob for images. You need free Vercel and GitHub accounts, but no server. Vercel asks for two secrets you choose; then open `/setup` on your new site and enter the first one (`MAYO_SETUP_TOKEN`). Follow the [step-by-step guide](https://mayo.devyogesh.com/docs/deploy/vercel/). Vercel's free plan is for personal, non-commercial sites.
+One click puts your own Mayo on Vercel with a free Neon Postgres database and Vercel Blob for images. You need free Vercel and GitHub accounts, but no server. Vercel asks for no secrets: copy the setup code from the build log, open `/setup` on your new site and enter it. Follow the [step-by-step guide](https://mayo.devyogesh.com/docs/deploy/vercel/). Vercel's free plan is for personal, non-commercial sites.
 
 ### Manual install
 
