@@ -121,12 +121,12 @@ export interface MayoPageContext {
 }
 
 /** `{ title, html, status? }` (status 404 shows a not-found page) or `{ redirect: '/same-site/path' }`. */
-/** `sections` are shown after `html`: each an image from the site's own uploads and/or more HTML. */
+/** `sections` are shown after `html`, `after` below the forms: each an image from the site's own uploads and/or more HTML. */
 export interface MayoPageSection {
   image?: { src: string; alt?: string };
   html?: string;
 }
-export type MayoPageResult = { title: string; html: string; sections?: MayoPageSection[]; status?: 200 | 404 } | { redirect: string };
+export type MayoPageResult = { title: string; html: string; sections?: MayoPageSection[]; after?: MayoPageSection[]; status?: 200 | 404 } | { redirect: string };
 
 export interface MayoCheckoutInput {
   /** Your own id (cart, course, plan); returned in payment hooks. */
@@ -550,6 +550,12 @@ export interface MayoPluginContext {
   cli: {
     /** Needs `cli:commands`. "mayo plugin:run <slug> <name> [args...]" prints what the handler returns. */
     command(name: string, handler: (input: { args: string[] }) => string | void | Promise<string | void>): void;
+  };
+  services: {
+    /** Offer a service to other plugins; list it in `provides.services`. The admin approves each caller. */
+    provide(name: string, handler: (input: { query: Record<string, unknown>; plugin: string }) => unknown): void;
+    /** Needs `services:<plugin>/<name>`. Null when that plugin is off or did not answer. */
+    call(service: string, query?: Record<string, unknown>): Promise<unknown>;
   };
   i18n: {
     /** The site language. */

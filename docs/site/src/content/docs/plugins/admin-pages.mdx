@@ -17,7 +17,7 @@ For a few options, declare `settings`. The form appears under **Admin → Plugin
 ]
 ```
 
-Types: `text`, `textarea`, `number`, `boolean`, `select` (with `options`).
+Types: `text`, `textarea`, `number`, `boolean`, `select` (with `options`), `password` (for keys and tokens: never shown again and never given to your code; use it in `http.fetch` as `{{secret:<key>}}`).
 
 `ctx.options.get(key)` returns the saved value as a string, or `null` if nothing was saved yet. Apply your default in code.
 

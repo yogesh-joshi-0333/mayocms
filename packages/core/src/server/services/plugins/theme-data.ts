@@ -27,7 +27,7 @@ export const themePartFilterName = (plugin: string, name: string) => `theme_part
 const MISSING = Symbol('theme-data-missing');
 
 /** A plain-JSON copy of value (no prototypes, functions or cycles), or undefined if not JSON or too big. */
-function plainJson(value: unknown, maxBytes: number): unknown {
+export function plainJson(value: unknown, maxBytes: number): unknown {
   let text: string | undefined;
   try {
     text = JSON.stringify(value);

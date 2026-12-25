@@ -10,7 +10,7 @@ import { pluginModelSlug } from './plugin-models.js';
 import { pluginRoleId } from './plugin-roles.js';
 
 export interface PluginDeclaration {
-  kind: 'admin' | 'models' | 'capabilities' | 'roles' | 'blocks' | 'assets' | 'content' | 'hooks';
+  kind: 'admin' | 'models' | 'capabilities' | 'roles' | 'blocks' | 'assets' | 'content' | 'hooks' | 'services';
   title: string;
   items: string[];
 }
@@ -92,6 +92,14 @@ export function describePluginDeclarations(manifest: PluginManifest): PluginDecl
       kind: 'hooks',
       title: 'Hooks other plugins can listen to',
       items: [...actions.map((h) => `action ${name(h)}`), ...filters.map((h) => `filter ${name(h)}`)],
+    });
+  }
+  const services = manifest.provides?.services ?? [];
+  if (services.length > 0) {
+    out.push({
+      kind: 'services',
+      title: 'Services other plugins can use, when you allow it',
+      items: services.map((s) => `${slug}/${s.name}: ${s.description}`),
     });
   }
   return out;

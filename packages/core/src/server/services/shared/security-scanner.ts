@@ -11,6 +11,7 @@ import { getEnvConfig } from '../../config/env.js';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { optionalAuth } from '../../middleware/auth.js';
 import { claimShortcode, shortcodeFilterName } from '../plugins/shortcodes.js';
+import { SERVICE_NAME, serviceFilterName } from '../plugins/plugin-services.js';
 import { THEME_DATA_NAME, themeDataFilterName, themePartFilterName } from '../plugins/theme-data.js';
 import { claimPluginPage, pageFilterName } from '../plugins/plugin-pages.js';
 import { allowVisitor, visitorIdFor } from '../plugins/plugin-visitor.js';
@@ -187,6 +188,8 @@ export interface SandboxedPluginHandle {
 export interface SandboxOptions {
   pluginDir: string;
   grantedPermissions?: string[];
+  /** Services the plugin declares in plugin.json (`provides.services`). */
+  services?: string[];
   /** `caller` is the web visitor whose request the plugin was handling when it made the call, if any. */
   /** `hook` is the action the plugin was handling when it made the call, if any. */
   apiHandler?: (method: string, args: Record<string, unknown>, caller?: { ip?: string; userId?: string }, hook?: string) => Promise<unknown>;
@@ -544,6 +547,23 @@ export async function activatePluginInWorkerSandbox(
             10,
             pluginSlug
           );
+        } else if (msg.type === 'register_service' && !isRestart) {
+          const service = String(msg.name);
+          if (!SERVICE_NAME.test(service) || !options?.services?.includes(service)) {
+            if (!settled) {
+              settled = true;
+              clearTimeout(initTimer);
+              if (!child.killed) child.kill('SIGKILL');
+              rejectReady(new Error(`Plugin "${pluginSlug}": declare the service "${service}" in plugin.json "provides.services".`));
+            }
+            return;
+          }
+          filters.on(
+            serviceFilterName(pluginSlug, service),
+            async (_value: unknown, context?: unknown) => callChild({ type: 'apply_filter', name: `service:${service}`, value: null, context, priority: 10 }),
+            10,
+            pluginSlug
+          );
         } else if (msg.type === 'register_shortcode' && !isRestart) {
           const scName = String(msg.name);
           const problem = grantedSet.has('shortcodes') ? claimShortcode(scName, pluginSlug) : null;
@@ -705,7 +725,7 @@ export async function activatePluginInWorkerSandbox(
           const args = (msg.args ?? {}) as Record<string, unknown>;
           // Waiting on Stripe, SMTP or a remote server is not the plugin hanging: extend its clock.
           // hooks.emit and filters.apply run other listeners, which may themselves wait on such calls.
-          const slow = method.startsWith('payments.') || method === 'mail.send' || method === 'http.fetch' || method === 'hooks.emit' || method === 'filters.apply';
+          const slow = method.startsWith('payments.') || method === 'mail.send' || method === 'http.fetch' || method === 'hooks.emit' || method === 'filters.apply' || method === 'services.call';
           const parent = pending.get(Number(msg.parent));
           if (parent && slow && parent.waiting++ === 0) {
             parent.budget = Math.max(100, parent.budget - (Date.now() - parent.since));

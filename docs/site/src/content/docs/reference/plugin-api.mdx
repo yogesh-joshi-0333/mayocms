@@ -53,6 +53,7 @@ Declare every permission in `plugin.json`. An admin must approve them. Anything 
 | `site:render` | Add HTML to public pages |
 | `site:data` | Share read-only data and sanitised HTML parts with themes |
 | `site:pages` | Add public pages |
+| `services:<plugin>/<name>` | Ask that service of another plugin |
 | `site:session` | Recognise a returning visitor with a cookie, for example to keep a shopping cart |
 | `shortcodes` | Shortcodes in posts and pages |
 | `routes:action` | Actions for no-code routes |
@@ -124,6 +125,8 @@ Admin menus, `capabilities` and `roles` need no permission of their own. The app
 | `members.has(userId, level)`, `members.list(userId)`, `members.restriction(postId)` | `members:read` |
 | `members.grant(userId, level, { expiresAt })`, `members.revoke(userId, level)`, `members.restrict(postId, levels)` | `members:grant` |
 | `cli.command(name, fn)` | `cli:commands` |
+| `services.provide(name, handler)`: handler gets `{ query, plugin }`; list the service in `provides.services` | None |
+| `services.call('<plugin>/<name>', query)` returns the answer, or `null` when that plugin is off or fails | `services:<plugin>/<name>` |
 | `i18n.locale`, `i18n.t(key, vars)` | None |
 
 ### Payments

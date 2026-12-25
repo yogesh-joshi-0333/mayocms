@@ -356,6 +356,10 @@ function RecordForm({ model, settings, recordId, onDone }: { model: AccessibleMo
           </div>
         );
       default: {
+        // Long text (a text field with a "max" above 255) needs more than one line; the value stays plain text.
+        if (f.type === 'text' && (f.max ?? 0) > 255) {
+          return <textarea {...common} rows={5} maxLength={f.max} required={f.required} value={String(v)} onChange={(e) => set(f.name, e.target.value)} className={inputCls} />;
+        }
         const type = f.type === 'number' || f.type === 'decimal' ? 'number' : f.type === 'datetime' ? 'datetime-local' : f.type === 'email' ? 'email' : f.type === 'url' ? 'url' : 'text';
         return (
           <input

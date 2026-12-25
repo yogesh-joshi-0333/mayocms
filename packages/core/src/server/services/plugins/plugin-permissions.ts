@@ -48,6 +48,9 @@ export function isValidPluginPermission(perm: string): boolean {
     return /^[a-z0-9_]+$/.test(hookName) || /^[a-z0-9-]+\/[a-z0-9_]+(?:[._-][a-z0-9_]+)*$/.test(hookName);
   }
 
+  // A service of another plugin (`services:<plugin-slug>/<name>`).
+  if (perm.startsWith('services:')) return /^[a-z0-9-]+\/[a-z][a-z0-9_-]{0,31}$/.test(perm.slice('services:'.length));
+
   if (perm.startsWith('options:read:')) {
     const optName = perm.slice('options:read:'.length);
     // Secrets (preview signing key, passwords, API keys) and other plugins' settings and data are never readable.
@@ -91,6 +94,10 @@ export function describePermissionPlainEnglish(perm: string): string {
     if (hook === 'page_view') return 'Be told which public page a visitor opened and which site linked to it (no IP address or cookie)';
     if (hook.includes('/')) return `Listen to the "${hook.split('/')[1]}" hook of the plugin "${hook.split('/')[0]}"`;
     return `Listen to or filter the "${hook}" lifecycle hook`;
+  }
+  if (perm.startsWith('services:')) {
+    const [owner, service] = perm.slice(9).split('/');
+    return `Use "${service}" of the plugin "${owner}", which can show or change that plugin's data`;
   }
   if (perm === 'posts:read') return 'Read published posts and pages';
   if (perm === 'posts:read:all') return 'Read all posts and pages including drafts and private content';

@@ -72,6 +72,7 @@ export function getRunningPluginPermissions(slug: string): string[] | undefined 
 import { pluginEngine, type PluginEngine } from './plugin-engine.js';
 import { incompatibility, isMayoRange } from '../shared/mayo-range.js';
 import { isSecretSettingKey } from '../shared/secret-settings.js';
+import { callPluginService, SERVICE_NAME } from './plugin-services.js';
 import { createPluginPost } from './plugin-posts.js';
 
 /** Emails a plugin may send per hour (ctx.mail.send). */
@@ -90,6 +91,10 @@ function takeMailToken(plugin: string, now = Date.now()): boolean {
 
 const FORBIDDEN_SETTING_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
+const SECRET_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+/** Where a plugin's secret is stored. No plugin API reads it back; only ctx.http.fetch fills it in. */
+export const pluginSecretKey = (slug: string, name: string) => `plugin_${slug.replace(/-/g, '_')}_secret_${name.replace(/-/g, '_')}`;
+
 export const PluginSettingFieldSchema = z
   .object({
     key: z
@@ -97,13 +102,17 @@ export const PluginSettingFieldSchema = z
       .regex(/^[a-zA-Z0-9_-]+$/)
       .refine((k) => !FORBIDDEN_SETTING_KEYS.has(k), 'Reserved setting key.'),
     label: z.string().min(1).max(100),
-    type: z.enum(['text', 'textarea', 'number', 'boolean', 'select']),
+    type: z.enum(['text', 'textarea', 'number', 'boolean', 'select', 'password']),
     options: z.array(z.string()).optional(),
     default: z.union([z.string(), z.number(), z.boolean()]).optional(),
   })
   .superRefine((field, ctx) => {
     if (field.type === 'select' && !field.options?.length) {
       ctx.addIssue({ code: 'custom', path: ['options'], message: 'Select fields need at least one option.' });
+    }
+    // A password is stored as the plugin's own secret: the plugin uses it as {{secret:<key>}} in ctx.http.fetch.
+    if (field.type === 'password' && (field.default !== undefined || !SECRET_NAME.test(field.key))) {
+      ctx.addIssue({ code: 'custom', path: ['key'], message: 'Password settings have no default, and a key of lowercase letters, numbers, "-" and "_" (max 64).' });
     }
     if (field.default === undefined) return;
     const expected = field.type === 'number' ? 'number' : field.type === 'boolean' ? 'boolean' : 'string';
@@ -163,6 +172,11 @@ export const PluginManifestSchema = z.object({
     .object({
       actions: z.array(ProvidedHookSchema).max(100).optional().default([]),
       filters: z.array(ProvidedHookSchema).max(100).optional().default([]),
+      /** Services other plugins may call with the permission `services:<slug>/<name>` (plugin-services.ts). */
+      services: z
+        .array(z.object({ name: z.string().regex(SERVICE_NAME), description: z.string().min(1).max(300) }))
+        .max(20)
+        .optional(),
     })
     .optional(),
   /** Admin menus and pages, rendered by Mayo from this description (no plugin code in the admin). */
@@ -188,6 +202,17 @@ const MAX_HOOK_DEPTH = 32;
  * quickly; past the limit further calls are refused (each listener also keeps its 1 s timeout).
  */
 const hookDepth = new Map<string, number>();
+
+async function withHookDepth<T>(slug: string, run: () => Promise<T>): Promise<T> {
+  const depth = hookDepth.get(slug) ?? 0;
+  if (depth >= MAX_HOOK_DEPTH) throw new Error(`Plugin "${slug}" has ${MAX_HOOK_DEPTH} hook calls in flight (a loop between plugins?).`);
+  hookDepth.set(slug, depth + 1);
+  try {
+    return await run();
+  } finally {
+    hookDepth.set(slug, Math.max(0, (hookDepth.get(slug) ?? 1) - 1));
+  }
+}
 
 /** Full name of a hook a plugin provides. */
 export function providedHookName(slug: string, name: string): string {
@@ -643,6 +668,7 @@ export async function activatePluginRuntime(
       {
         pluginDir: plugin.directory,
         grantedPermissions,
+        services: (plugin.manifest.provides?.services ?? []).map((s) => s.name),
         locale: await getLocaleConfig(db).then((c) => c.defaultLocale).catch(() => 'en'),
         apiHandler: async (method, args, caller, hook) => {
           // A write made inside a record_* handler does not announce itself again.
@@ -683,6 +709,8 @@ export async function activatePluginRuntime(
           }
           if (method === 'options.get' || method === 'options.set') {
             requirePerm('options:own');
+            // For a slug without dashes this key would be the one of the plugin's secrets.
+            if (/^secret_/i.test(String(args.key ?? ''))) throw new Error('Option names cannot start with "secret_".');
             const key = `plugin_${slug}_${String(args.key ?? '')}`;
             if (method === 'options.get') {
               return (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, key))))?.value ?? null;
@@ -860,8 +888,13 @@ export async function activatePluginRuntime(
             const urlStr = String(args.url ?? '');
             // {{secret:name}} resolves to this plugin's own setting `plugin_<slug>_secret_<name>` (never readable by the plugin).
             const resolveSecret = async (name: string): Promise<string | null> =>
-              (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, `plugin_${slug.replace(/-/g, '_')}_secret_${name.replace(/-/g, '_')}`))))?.value ?? null;
+              (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, pluginSecretKey(slug, name)))))?.value ?? null;
             return await safePluginFetch(urlStr, requirePerm, { resolveSecret }, args.init);
+          }
+          if (method === 'services.call') {
+            const name = String(args.name ?? '');
+            requirePerm(`services:${name}`);
+            return await withHookDepth(slug, () => callPluginService(slug, name, args.query));
           }
           if (method === 'hooks.emit' || method === 'filters.apply') {
             // Hooks v2: a plugin fires only hooks it declares in plugin.json "provides", in its own
@@ -875,18 +908,13 @@ export async function activatePluginRuntime(
             }
             const size = JSON.stringify(method === 'hooks.emit' ? (args.payload ?? null) : [args.value ?? null, args.context ?? null]).length;
             if (size > MAX_HOOK_PAYLOAD) throw new Error(`Hook payload is larger than ${MAX_HOOK_PAYLOAD} bytes.`);
-            const depth = hookDepth.get(slug) ?? 0;
-            if (depth >= MAX_HOOK_DEPTH) throw new Error(`Plugin "${slug}" has ${MAX_HOOK_DEPTH} hook calls in flight (a loop between plugins?).`);
-            hookDepth.set(slug, depth + 1);
-            try {
+            return await withHookDepth(slug, async () => {
               if (method === 'hooks.emit') {
                 await pluginEngine.hooks.emit(name, args.payload ?? null);
                 return true;
               }
               return await pluginEngine.filters.apply(name, args.value ?? null, args.context ?? null);
-            } finally {
-              hookDepth.set(slug, Math.max(0, (hookDepth.get(slug) ?? 1) - 1));
-            }
+            });
           }
           throw new Error(`Unknown plugin API method: ${method}`);
         },
