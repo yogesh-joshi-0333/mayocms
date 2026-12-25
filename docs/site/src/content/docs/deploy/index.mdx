@@ -15,6 +15,24 @@ Just want to try Mayo online? [Deploy it on Vercel](/docs/deploy/vercel/) for fr
 Plain shared hosting that only runs PHP cannot run Mayo.
 :::
 
+## Which host: tested or not
+
+Nothing is marked "works" unless someone ran it. Dates are when it was tested on a live host; "not tested" means the files are written and checked by automated tests only.
+
+| Host | Disk kept | Database | Uploads | Added themes and plugins | Scheduled jobs | Tested |
+|---|---|---|---|---|---|---|
+| Your own Ubuntu server ([one command](#one-command-on-ubuntu)) | Yes | SQLite (default) or Postgres/MySQL | On disk | Kept on disk | Run | Not tested |
+| [AWS Lightsail or EC2](/docs/deploy/aws/) | Yes | SQLite or Postgres | On disk | Kept on disk | Run | Not tested |
+| [Docker](/docs/deploy/docker/) | With a volume | SQLite on the volume, or Postgres | On the volume | On the volume | Run | Not tested |
+| [Render](/docs/deploy/render/) | Paid plan only | Postgres | S3 storage needed on free plan | Repository, or a paid disk | Run | Not tested |
+| [Railway](/docs/deploy/railway/) | With a volume | SQLite or Postgres | On the volume | On the volume | Run | Not tested |
+| [Fly.io](/docs/deploy/fly/) | With a volume | SQLite or Postgres | On the volume | On the volume | Run | Not tested |
+| [DigitalOcean App Platform](/docs/deploy/digitalocean/) | No | Postgres | S3 storage needed | Repository | Run | Not tested |
+| [Vercel](/docs/deploy/vercel/) | No | Postgres or MySQL | Vercel Blob or S3, up to 4 MB | Kept in the database | Once a day | 2026-12-25, by the project owner |
+| [AWS Amplify](/docs/deploy/amplify/) | No | Postgres (managed) | S3 storage needed, up to 6 MB | Kept in the database (not tested live) | Do not run | Preview 2026-12-24, by the project owner |
+
+Free plans change often: check the host's current limits before you choose.
+
 ## One command on Ubuntu
 
 On a fresh Ubuntu LTS server (22.04 or 24.04), as root:
