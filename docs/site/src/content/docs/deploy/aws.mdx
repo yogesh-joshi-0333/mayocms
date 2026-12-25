@@ -1,0 +1,51 @@
+---
+title: Deploy on an AWS server (Lightsail or EC2)
+description: Run Mayo on a normal AWS Ubuntu server with one pasted launch script.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+:::caution
+Not tested yet on a live AWS server. The script it uses is written and checked by tests, but nobody has run this guide end to end. This page will carry the date when someone has.
+:::
+
+A normal AWS server keeps its files, so everything in Mayo works there: uploads, added themes and plugins, scheduled posts and updates. This is the way to run a real site on AWS.
+
+## Which one to use
+
+| | AWS server (this page) | [AWS Amplify](/docs/deploy/amplify/) |
+|---|---|---|
+| Use it for | A real site | A preview or a trial |
+| Files, uploads | Kept on the disk | Not kept: needs S3 storage |
+| Added themes and plugins | Kept | Kept in the database |
+| Scheduled posts and jobs | Run | Do not run |
+| Cost | A small monthly price for the server | By use; check your plan |
+
+## Steps
+
+<Steps>
+
+1. **Make an Ubuntu server.** In Lightsail choose *Linux/Unix → OS only → Ubuntu 24.04 LTS* and a plan with at least 1 GB of memory (the script adds swap on small ones). In EC2 launch an Ubuntu 24.04 instance of type `t3.small` or larger. Allow ports 22, 80 and 443.
+
+2. **Point your domain at it.** Give the server a fixed address (a Lightsail *static IP*, or an EC2 *Elastic IP*), then add an `A` record for your domain with that address. Wait until it resolves.
+
+3. **Paste the launch script** in the *Launch script* box (Lightsail) or *User data* (EC2). Change `example.com` to your domain:
+
+   ```sh
+   #!/bin/bash
+   curl -fsSL https://raw.githubusercontent.com/yogesh-joshi-0333/mayocms/main/deploy/server/setup.sh -o /root/setup.sh
+   bash /root/setup.sh example.com
+   ```
+
+4. **Wait about ten minutes**, then open the server's terminal and read the setup code: `sudo grep MAYO_SETUP_TOKEN /var/lib/mayo/.env`. The same line is in `/var/log/cloud-init-output.log`.
+
+5. **Open `https://example.com/setup`** and finish the wizard with the setup code.
+
+</Steps>
+
+## Keep it safe
+
+- **Snapshots:** turn on automatic snapshots (Lightsail) or make a backup plan (EC2). Also copy `/var/lib/mayo/.env` somewhere safe: saved passwords cannot be read without its `MAYO_SECRET_KEY`.
+- **Update Mayo:** run the same script again (`sudo bash /root/setup.sh example.com`). It keeps your site, keys and data.
+- **Logs:** `journalctl -u mayo -n 100`.
+- **Without a domain:** leave `example.com` out of the script to get a plain `http://` address for a first look.

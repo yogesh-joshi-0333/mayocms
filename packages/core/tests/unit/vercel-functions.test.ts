@@ -69,3 +69,19 @@ describe('Vercel functions', () => {
     expect(res.statusCode).toBe(401);
   });
 });
+
+describe('added themes and plugins on a host with no disk (Vercel and Amplify)', () => {
+  it('keeps them in the database only with a database and a long secret key', async () => {
+    // @ts-expect-error plain JavaScript file outside the package
+    const { applyPackagesStore } = await import('../../../../deploy/packages-store.mjs');
+    const ok: Record<string, string> = { DATABASE_URL: 'postgres://x', MAYO_SECRET_KEY: 'k'.repeat(32) };
+    applyPackagesStore(ok);
+    expect(ok.MAYO_PACKAGES_STORE).toBe('db');
+    expect(ok.MAYO_PACKAGES_READONLY).toBeUndefined();
+    for (const env of [{ DATABASE_URL: 'postgres://x', MAYO_SECRET_KEY: 'short' }, { MAYO_SECRET_KEY: 'k'.repeat(32) }] as Record<string, string>[]) {
+      applyPackagesStore(env);
+      expect(env.MAYO_PACKAGES_STORE).toBeUndefined();
+      expect(env.MAYO_PACKAGES_READONLY).toBe('1');
+    }
+  });
+});

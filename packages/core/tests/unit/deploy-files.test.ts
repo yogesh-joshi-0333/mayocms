@@ -155,3 +155,27 @@ describe('one-click deploy files', () => {
   });
 });
 
+
+describe('server setup script (deploy/server/setup.sh)', () => {
+  const script = read('deploy/server/setup.sh');
+
+  it('checks the Node download, runs as an unprivileged user and keeps the settings file private', () => {
+    expect(script).toContain('sha256sum -c');
+    expect(script).toContain('SHASUMS256.txt');
+    expect(script).toContain('User=mayo');
+    expect(script).toMatch(/chmod 600 "\$ENVFILE"/);
+    expect(script).toContain('NoNewPrivileges=true');
+  });
+
+  it('never prints the secret key and does not replace existing settings on a second run', () => {
+    expect(script).not.toMatch(/echo[^\n]*MAYO_SECRET_KEY[^\n]*\$\(grep/);
+    expect(script).not.toMatch(/cut -d= -f2[^\n]*SECRET/);
+    expect(script).toMatch(/if \[ ! -f "\$ENVFILE" \]/); // keys are made once
+    expect(script).toContain('/dev/urandom');
+  });
+
+  it('adds swap on small servers and puts Caddy in front for HTTPS', () => {
+    expect(script).toContain('swapon');
+    expect(script).toContain('reverse_proxy 127.0.0.1');
+  });
+});
