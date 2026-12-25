@@ -42,6 +42,7 @@ import { lockedPostIds } from '../services/content/post-access.js';
 import { createPreviewToken } from '../services/content/preview-service.js';
 import { canMutatePost as canMutatePostRule, canPublish, canSavePostStatus, PUBLISH_STATUSES } from '../services/content/content-rules.js';
 import { can } from '../services/auth/policy.js';
+import { API_VERSION } from '../http/api-version.js';
 
 
 const STATUS = z.enum(['draft', 'pending', 'published', 'private', 'scheduled', 'archived', 'trash']);
@@ -164,7 +165,7 @@ export function contentDynamicRouter(): Router {
           message: `Post type '${postTypeSlug}' does not exist.`,
           httpStatus: 404,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -189,7 +190,7 @@ export function contentDynamicRouter(): Router {
             message: 'Viewing draft or archived posts requires editor permissions.',
             httpStatus: 403,
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -295,7 +296,7 @@ export function contentDynamicRouter(): Router {
         items,
         pagination: { total, page, limit, totalPages },
       },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -317,7 +318,7 @@ export function contentDynamicRouter(): Router {
           message: `Post type '${postTypeSlug}' does not exist.`,
           httpStatus: 404,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -332,7 +333,7 @@ export function contentDynamicRouter(): Router {
           details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
           httpStatus: 400,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -343,7 +344,7 @@ export function contentDynamicRouter(): Router {
       res.status(400).json({
         success: false,
         error: { code: 'INVALID_BLOCKS', message: blockCheck.message, httpStatus: 400 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -357,7 +358,7 @@ export function contentDynamicRouter(): Router {
           details: fieldValidation.issues,
           httpStatus: 400,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -379,7 +380,7 @@ export function contentDynamicRouter(): Router {
             message: `A '${postTypeSlug}' with slug '${slug}' already exists.`,
             httpStatus: 409,
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -394,7 +395,7 @@ export function contentDynamicRouter(): Router {
           message: 'Your role cannot publish content directly. Save as draft or pending review.',
           httpStatus: 403,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -486,7 +487,7 @@ export function contentDynamicRouter(): Router {
           customFields: hydrated,
         },
       },
-      meta: { timestamp: nowIso, version: '1.0.0' },
+      meta: { timestamp: nowIso, version: API_VERSION },
     });
   });
 
@@ -505,7 +506,7 @@ export function contentDynamicRouter(): Router {
       res.status(404).json({
         success: false,
         error: { code: 'POST_TYPE_NOT_FOUND', message: `Post type '${postTypeSlug}' does not exist.`, httpStatus: 404 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -544,7 +545,7 @@ export function contentDynamicRouter(): Router {
       res.status(404).json({
         success: false,
         error: { code: 'POST_NOT_FOUND', message: 'Post not found.', httpStatus: 404 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -556,7 +557,7 @@ export function contentDynamicRouter(): Router {
       res.status(403).json({
         success: false,
         error: { code: 'AUTH_FORBIDDEN', message: 'You can only edit your own content.', httpStatus: 403 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -572,7 +573,7 @@ export function contentDynamicRouter(): Router {
         res.status(403).json({
           success: false,
           error: { code: 'AUTH_FORBIDDEN', message: 'Insufficient permissions.', httpStatus: 403 },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -642,7 +643,7 @@ export function contentDynamicRouter(): Router {
           terms: postTermsRows,
         },
       },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -660,7 +661,7 @@ export function contentDynamicRouter(): Router {
       res.status(404).json({
         success: false,
         error: { code: 'POST_TYPE_NOT_FOUND', message: `Post type '${postTypeSlug}' does not exist.`, httpStatus: 404 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -676,7 +677,7 @@ export function contentDynamicRouter(): Router {
       res.status(404).json({
         success: false,
         error: { code: 'POST_NOT_FOUND', message: 'Post not found.', httpStatus: 404 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -685,7 +686,7 @@ export function contentDynamicRouter(): Router {
       res.status(403).json({
         success: false,
         error: { code: 'AUTH_FORBIDDEN', message: 'You can only edit your own content.', httpStatus: 403 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -700,7 +701,7 @@ export function contentDynamicRouter(): Router {
           details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
           httpStatus: 400,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -710,7 +711,7 @@ export function contentDynamicRouter(): Router {
       res.status(409).json({
         success: false,
         error: { code: 'POST_CONFLICT', message: 'This was changed somewhere else after you opened it. Reload it to see the latest version.', httpStatus: 409 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -718,7 +719,7 @@ export function contentDynamicRouter(): Router {
       res.status(400).json({
         success: false,
         error: { code: 'VALIDATION_ERROR', message: 'Choose the date and time to publish.', httpStatus: 400 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -733,7 +734,7 @@ export function contentDynamicRouter(): Router {
         res.status(409).json({
           success: false,
           error: { code: 'POST_SLUG_EXISTS', message: `A '${postTypeSlug}' with slug '${input.slug}' already exists.`, httpStatus: 409 },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -742,7 +743,7 @@ export function contentDynamicRouter(): Router {
       res.status(403).json({
         success: false,
         error: { code: 'AUTH_FORBIDDEN', message: 'Your role cannot change published content; ask an editor.', httpStatus: 403 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -760,7 +761,7 @@ export function contentDynamicRouter(): Router {
             details: validatedEntries.issues,
             httpStatus: 400,
           },
-          meta: { timestamp: nowIso, version: '1.0.0' },
+          meta: { timestamp: nowIso, version: API_VERSION },
         });
         return;
       }
@@ -770,7 +771,7 @@ export function contentDynamicRouter(): Router {
       res.status(400).json({
         success: false,
         error: { code: 'VALIDATION_ERROR', message: 'A post cannot be its own parent.', httpStatus: 400 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -785,7 +786,7 @@ export function contentDynamicRouter(): Router {
         res.status(400).json({
           success: false,
           error: { code: 'INVALID_BLOCKS', message: blockCheck.message, httpStatus: 400 },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -810,7 +811,7 @@ export function contentDynamicRouter(): Router {
             message: 'Your role cannot publish content directly.',
             httpStatus: 403,
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -892,7 +893,7 @@ export function contentDynamicRouter(): Router {
           customFields,
         },
       },
-      meta: { timestamp: nowIso, version: '1.0.0' },
+      meta: { timestamp: nowIso, version: API_VERSION },
     });
   });
 
@@ -917,7 +918,7 @@ export function contentDynamicRouter(): Router {
       res.status(404).json({
         success: false,
         error: { code: 'POST_NOT_FOUND', message: 'Content item not found.', httpStatus: 404 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -925,7 +926,7 @@ export function contentDynamicRouter(): Router {
       res.status(403).json({
         success: false,
         error: { code: 'AUTH_FORBIDDEN', message: 'You can only preview content you can edit.', httpStatus: 403 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -933,7 +934,7 @@ export function contentDynamicRouter(): Router {
     res.status(200).json({
       success: true,
       data: { url: `/__preview?token=${encodeURIComponent(token)}`, expiresInSeconds: 3600 },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -954,7 +955,7 @@ export function contentDynamicRouter(): Router {
       res.status(404).json({
         success: false,
         error: { code: 'POST_NOT_FOUND', message: 'Post not found.', httpStatus: 404 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -963,7 +964,7 @@ export function contentDynamicRouter(): Router {
       res.status(403).json({
         success: false,
         error: { code: 'AUTH_FORBIDDEN', message: 'You can only edit your own content.', httpStatus: 403 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -972,7 +973,7 @@ export function contentDynamicRouter(): Router {
     res.status(200).json({
       success: true,
       data: { items },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -1001,7 +1002,7 @@ export function contentDynamicRouter(): Router {
         res.status(404).json({
           success: false,
           error: { code: 'POST_NOT_FOUND', message: 'Post not found.', httpStatus: 404 },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -1010,7 +1011,7 @@ export function contentDynamicRouter(): Router {
         res.status(403).json({
           success: false,
           error: { code: 'AUTH_FORBIDDEN', message: 'You can only restore revisions on your own content.', httpStatus: 403 },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -1018,7 +1019,7 @@ export function contentDynamicRouter(): Router {
         res.status(403).json({
           success: false,
           error: { code: 'AUTH_FORBIDDEN', message: 'Your role cannot change published content; ask an editor.', httpStatus: 403 },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -1028,7 +1029,7 @@ export function contentDynamicRouter(): Router {
         res.status(404).json({
           success: false,
           error: { code: 'REVISION_NOT_FOUND', message: 'Revision not found.', httpStatus: 404 },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -1074,7 +1075,7 @@ export function contentDynamicRouter(): Router {
           title: revision.title,
           contentBlocks: JSON.parse(revision.contentBlocks) as unknown[],
         },
-        meta: { timestamp: nowIso, version: '1.0.0' },
+        meta: { timestamp: nowIso, version: API_VERSION },
       });
     }
   );
@@ -1103,7 +1104,7 @@ export function contentDynamicRouter(): Router {
           message: 'Post not found.',
           httpStatus: 404,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -1112,7 +1113,7 @@ export function contentDynamicRouter(): Router {
       res.status(403).json({
         success: false,
         error: { code: 'AUTH_FORBIDDEN', message: 'You can only delete your own content.', httpStatus: 403 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -1120,7 +1121,7 @@ export function contentDynamicRouter(): Router {
       res.status(403).json({
         success: false,
         error: { code: 'AUTH_FORBIDDEN', message: 'Your role cannot delete published content; ask an editor.', httpStatus: 403 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -1136,7 +1137,7 @@ export function contentDynamicRouter(): Router {
     res.status(200).json({
       success: true,
       data: { deletedId: id },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -1153,7 +1154,7 @@ export function contentDynamicRouter(): Router {
     res.status(200).json({
       success: true,
       data: { items: translations },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -1169,7 +1170,7 @@ export function contentDynamicRouter(): Router {
       res.status(400).json({
         success: false,
         error: { code: 'VALIDATION_ERROR', message: 'targetPostId is required.', httpStatus: 400 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -1183,7 +1184,7 @@ export function contentDynamicRouter(): Router {
         res.status(403).json({
           success: false,
           error: { code: 'AUTH_FORBIDDEN', message: 'You can only link your own content.', httpStatus: 403 },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -1192,7 +1193,7 @@ export function contentDynamicRouter(): Router {
       res.status(200).json({
         success: true,
         data: result,
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
     } catch (err) {
       res.status(400).json({
@@ -1202,7 +1203,7 @@ export function contentDynamicRouter(): Router {
           message: err instanceof Error ? err.message : 'Unable to link translation.',
           httpStatus: 400,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
     }
   });

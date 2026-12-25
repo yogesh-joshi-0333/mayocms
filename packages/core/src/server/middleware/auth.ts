@@ -17,6 +17,7 @@ import {
 import { isAiAppPasswordName, verifyBasicAuthAppPassword } from '../services/auth/app-passwords.js';
 import { can } from '../services/auth/policy.js';
 import { getSiteDir } from '../config/paths.js';
+import { API_VERSION } from '../http/api-version.js';
 
 declare global {
   namespace Express {
@@ -54,7 +55,7 @@ function refuseAiWrite(req: Request, res: Response): boolean {
   res.status(403).json({
     success: false,
     error: { code: 'AI_WRITE_REFUSED', message: 'AI clients change the site through the AI tools (MCP or POST /api/v1/ai/tools/:name).', httpStatus: 403 },
-    meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    meta: { timestamp: new Date().toISOString(), version: API_VERSION },
   });
   return true;
 }
@@ -117,7 +118,7 @@ export function requireAuth(): RequestHandler {
             message: 'Invalid application password credentials.',
             httpStatus: 401,
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -131,7 +132,7 @@ export function requireAuth(): RequestHandler {
             message: 'Authentication required. Please sign in.',
             httpStatus: 401,
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -147,7 +148,7 @@ export function requireAuth(): RequestHandler {
             message: 'Your session has expired or is invalid. Please sign in again.',
             httpStatus: 401,
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -179,7 +180,7 @@ export function requirePermission(permission: string): RequestHandler {
             message: `Insufficient permissions. Required: ${permission}`,
             httpStatus: 403,
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -199,7 +200,7 @@ export function requireSuperAdmin(message: string): RequestHandler {
     res.status(403).json({
       success: false,
       error: { code: 'AUTH_FORBIDDEN', message, httpStatus: 403 },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   };
 }

@@ -10,6 +10,7 @@ import { Router, type Request, type Response } from 'express';
 import { getDatabase } from '../db/client.js';
 import { searchPublished } from '../services/content/search-service.js';
 import { getSiteDir } from '../config/paths.js';
+import { API_VERSION } from '../http/api-version.js';
 
 function getDbPath(): string {
   const baseDir = getSiteDir();
@@ -28,7 +29,7 @@ export function searchRouter(): Router {
     res.status(200).json({
       success: true,
       data: { query: q, items },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 

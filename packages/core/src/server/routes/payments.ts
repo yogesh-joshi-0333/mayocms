@@ -28,8 +28,9 @@ import {
 } from '../services/payments/payment-service.js';
 import { verifyStripeSignature, WebhookSignatureError } from '../services/payments/stripe.js';
 import { razorpaySignatureOk } from '../services/payments/razorpay.js';
+import { API_VERSION } from '../http/api-version.js';
 
-const meta = () => ({ timestamp: new Date().toISOString(), version: '1.0.0' });
+const meta = () => ({ timestamp: new Date().toISOString(), version: API_VERSION });
 
 function handle(fn: (req: Request, res: Response) => Promise<void>) {
   return (req: Request, res: Response, next: NextFunction): void => {

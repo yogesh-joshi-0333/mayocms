@@ -13,6 +13,7 @@ import { getSiteDir } from '../config/paths.js';
 import { detectDatabaseDialect } from '../db/client.js';
 import { isSystemInstalled, restoreInstalledMarker } from '../services/installer/health-check.js';
 import { isInstallRunning } from '../services/installer/setup-token.js';
+import { API_VERSION } from '../http/api-version.js';
 
 // Routes that bypass the installation guard
 const ALLOWED_PATHS = ['/setup', '/api/v1/setup'];
@@ -60,7 +61,7 @@ export function installGuard(): RequestHandler {
             message: 'mayo has not been installed yet. Please complete the setup wizard.',
             httpStatus: 503,
           },
-          meta: { timestamp: new Date().toISOString(), version: '0.1.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }

@@ -67,6 +67,7 @@ import { pluginEngine } from '../services/plugins/plugin-engine.js';
 import { getEnvConfig } from '../config/env.js';
 import { getSharedState, memorySharedState } from '../services/shared/shared-state.js';
 import { getSiteDir } from '../config/paths.js';
+import { API_VERSION } from '../http/api-version.js';
 
 const authLogger = createLogger();
 
@@ -150,7 +151,7 @@ async function completeLogin(
         permissions: session.user.permissions,
       },
     },
-    meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+    meta: { timestamp: new Date().toISOString(), version: API_VERSION },
   });
 }
 
@@ -177,7 +178,7 @@ export function authRouter(): Router {
           message: 'Too many login attempts. Please try again in 15 minutes.',
           httpStatus: 429,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -192,7 +193,7 @@ export function authRouter(): Router {
           details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
           httpStatus: 400,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -217,7 +218,7 @@ export function authRouter(): Router {
         res.status(200).json({
           success: true,
           data: { mfaRequired: true, mfaTicket: await issueLoginTicket(user.id) },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -236,7 +237,7 @@ export function authRouter(): Router {
             message: err.message,
             httpStatus: err.httpStatus,
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -262,7 +263,7 @@ export function authRouter(): Router {
           permissions: user.permissions,
         },
       },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -278,14 +279,14 @@ export function authRouter(): Router {
       res.status(err.httpStatus).json({
         success: false,
         error: { code: err.code, message: err.message, httpStatus: err.httpStatus },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
     next(err);
   };
   const ok = (res: Response, data: unknown) =>
-    res.status(200).json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+    res.status(200).json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
 
   /** Second login step: ticket from POST /login + 6-digit code → session. */
   router.post('/login/totp', totpLimiter, async (req: Request, res: Response, next: NextFunction) => {
@@ -382,7 +383,7 @@ export function authRouter(): Router {
       res.status(400).json({
         success: false,
         error: { code: 'VALIDATION_ERROR', message: 'Enter your email address or username.', httpStatus: 400 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -402,7 +403,7 @@ export function authRouter(): Router {
             ? 'If an account matches, we sent a password reset link. Check your email.'
             : 'This site cannot send email yet, so no reset link was sent. Ask the site administrator to reset your password, or on the server run: mayo user:reset-password <username>',
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
     } catch (err) {
       next(err);
@@ -417,7 +418,7 @@ export function authRouter(): Router {
       res.status(400).json({
         success: false,
         error: { code: 'VALIDATION_ERROR', message: 'A reset token and a new password are required.', httpStatus: 400 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -428,7 +429,7 @@ export function authRouter(): Router {
       res.status(200).json({
         success: true,
         data: { message: 'Your password was changed. Sign in with your new password.' },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
     } catch (err) {
       next(err);
@@ -452,7 +453,7 @@ export function authRouter(): Router {
     res.status(200).json({
       success: true,
       data: { message: 'Logged out successfully.' },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -465,7 +466,7 @@ export function authRouter(): Router {
     res.status(200).json({
       success: true,
       data: items,
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -489,7 +490,7 @@ export function authRouter(): Router {
           message: 'Application password name is required.',
           httpStatus: 400,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -500,7 +501,7 @@ export function authRouter(): Router {
     res.status(201).json({
       success: true,
       data: created,
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -513,7 +514,7 @@ export function authRouter(): Router {
     res.status(200).json({
       success: true,
       data: { revoked: true },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -526,7 +527,7 @@ export function authRouter(): Router {
     res.status(200).json({
       success: true,
       data: items,
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -558,7 +559,7 @@ export function authRouter(): Router {
         attestation: 'none',
         timeout: 60000,
       },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -573,7 +574,7 @@ export function authRouter(): Router {
       res.status(400).json({
         success: false,
         error: { code: 'VALIDATION_ERROR', message: 'Invalid passkey payload.', httpStatus: 400 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -590,21 +591,21 @@ export function authRouter(): Router {
       res.status(201).json({
         success: true,
         data: created,
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
     } catch (err) {
       if (err instanceof AuthError) {
         res.status(err.httpStatus).json({
           success: false,
           error: { code: err.code, message: err.message, httpStatus: err.httpStatus },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
       res.status(400).json({
         success: false,
         error: { code: 'INVALID_PASSKEY', message: 'Invalid passkey registration.', httpStatus: 400 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
     }
   });
@@ -615,7 +616,7 @@ export function authRouter(): Router {
     res.status(200).json({
       success: true,
       data: { deleted: true },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -630,7 +631,7 @@ export function authRouter(): Router {
         userVerification: getPasskeyUserVerification(),
         timeout: 60000,
       },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -646,7 +647,7 @@ export function authRouter(): Router {
       res.status(400).json({
         success: false,
         error: { code: 'VALIDATION_ERROR', message: 'Invalid passkey assertion.', httpStatus: 400 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -686,21 +687,21 @@ export function authRouter(): Router {
             permissions: session.user.permissions,
           },
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
     } catch (err) {
       if (err instanceof AuthError) {
         res.status(err.httpStatus).json({
           success: false,
           error: { code: err.code, message: err.message, httpStatus: err.httpStatus },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
       res.status(401).json({
         success: false,
         error: { code: 'PASSKEY_AUTH_FAILED', message: 'Passkey verification failed.', httpStatus: 401 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
     }
   });
@@ -739,7 +740,7 @@ export function authRouter(): Router {
             message: 'Public registration is currently closed.',
             httpStatus: 403,
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -749,7 +750,7 @@ export function authRouter(): Router {
         res.status(200).json({
           success: true,
           data: { message: 'Check your email to verify your account.' },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -764,7 +765,7 @@ export function authRouter(): Router {
             details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
             httpStatus: 400,
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -774,7 +775,7 @@ export function authRouter(): Router {
         res.status(201).json({
           success: true,
           data: { message: 'Check your email to verify your account.' },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       const normalizedEmail = parsed.data.email.toLowerCase();
       const nowIso = new Date().toISOString();
@@ -840,7 +841,7 @@ export function authRouter(): Router {
       res.status(400).json({
         success: false,
         error: { code: 'MISSING_TOKEN', message: 'Verification token is required.', httpStatus: 400 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -851,14 +852,14 @@ export function authRouter(): Router {
       res.status(200).json({
         success: true,
         data: { message: 'Email verified. You can now sign in.' },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
     } catch (err) {
       if (err instanceof AuthError) {
         res.status(err.httpStatus).json({
           success: false,
           error: { code: err.code, message: err.message, httpStatus: err.httpStatus },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -886,7 +887,7 @@ export function authRouter(): Router {
           message: parsed.error.issues[0]?.message ?? 'Invalid profile update.',
           httpStatus: 400,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -899,7 +900,7 @@ export function authRouter(): Router {
       res.status(404).json({
         success: false,
         error: { code: 'USER_NOT_FOUND', message: 'User not found.', httpStatus: 404 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -913,7 +914,7 @@ export function authRouter(): Router {
         res.status(403).json({
           success: false,
           error: { code: 'INVALID_PASSWORD', message: 'Current password is incorrect.', httpStatus: 403 },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -946,7 +947,7 @@ export function authRouter(): Router {
     res.status(200).json({
       success: true,
       data: { user: updated },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 

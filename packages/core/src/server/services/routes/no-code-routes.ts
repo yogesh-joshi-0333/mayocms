@@ -44,6 +44,7 @@ import {
   type ModelDefinition,
   type ModelRecord,
 } from '../schema/model-service.js';
+import { API_VERSION } from '../../http/api-version.js';
 
 const logger = createLogger();
 
@@ -415,7 +416,7 @@ function jsonRecord(rec: ModelRecord, hidden: Set<string>): Record<string, unkno
   return Object.fromEntries(Object.entries(rec).filter(([k]) => !hidden.has(k) && k !== '_related'));
 }
 
-const meta = () => ({ timestamp: new Date().toISOString(), version: '1.0.0' });
+const meta = () => ({ timestamp: new Date().toISOString(), version: API_VERSION });
 const jsonError = (res: Response, status: number, code: string, message: string, details?: unknown) =>
   void res.status(status).json({ success: false, error: { code, message, httpStatus: status, ...(details ? { details } : {}) }, meta: meta() });
 

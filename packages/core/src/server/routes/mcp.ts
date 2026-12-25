@@ -17,6 +17,7 @@ import { effectiveMode, getAiPolicy, invokeTool } from '../services/ai/ai-gatewa
 import { SchemaError } from '../services/schema/schema-service.js';
 import { createLogger } from '../logger.js';
 import { canViewWholeSiteUser, getTool, ToolError, userHas, type ToolContext, type ToolVia } from '../services/ai/tool-registry.js';
+import { API_VERSION } from '../http/api-version.js';
 
 function getDbPath(): string {
   const baseDir = getSiteDir();
@@ -75,7 +76,7 @@ export function mcpRouter(): Router {
         transport: 'streamable-http',
         tools: MCP_TOOLS,
       },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 

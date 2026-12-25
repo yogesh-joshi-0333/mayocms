@@ -25,6 +25,7 @@ import { getSiteDir } from '../config/paths.js';
 import { buildTelemetryPayload, getTelemetryState, setTelemetryEnabled } from '../services/system/telemetry.js';
 import { FONT_FAMILY_KEYS, isFontFamilyKey } from '../../shared/fonts.js';
 import { isValidTimeZone } from '../../shared/site-date.js';
+import { API_VERSION } from '../http/api-version.js';
 
 const UpdateSettingsSchema = z.object({
   siteTitle: z.string().trim().min(1, 'Site title is required').max(100),
@@ -110,7 +111,7 @@ export function settingsRouter(): Router {
         timezone: map.timezone ?? 'UTC',
         dateFormat: map.date_format ?? 'YYYY-MM-DD',
       },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -144,7 +145,7 @@ export function settingsRouter(): Router {
           details: parsed.success ? [] : parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
           httpStatus: 400,
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -195,7 +196,7 @@ export function settingsRouter(): Router {
     res.status(200).json({
       success: true,
       data,
-      meta: { timestamp: nowIso, version: '1.0.0' },
+      meta: { timestamp: nowIso, version: API_VERSION },
     });
   }
 
@@ -207,7 +208,7 @@ export function settingsRouter(): Router {
     res.status(200).json({
       success: true,
       data: await getLocaleConfig(db),
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -224,7 +225,7 @@ export function settingsRouter(): Router {
       res.status(400).json({
         success: false,
         error: { code: 'VALIDATION_ERROR', message: 'Invalid locale configuration.', httpStatus: 400 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -234,7 +235,7 @@ export function settingsRouter(): Router {
     res.status(200).json({
       success: true,
       data: updated,
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -249,7 +250,7 @@ export function settingsRouter(): Router {
     res.status(200).json({
       success: true,
       data: { ...state, payload },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -263,7 +264,7 @@ export function settingsRouter(): Router {
       res.status(400).json({
         success: false,
         error: { code: 'VALIDATION_ERROR', message: 'Invalid telemetry setting.', httpStatus: 400 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -273,7 +274,7 @@ export function settingsRouter(): Router {
     res.status(200).json({
       success: true,
       data: { ...state, payload },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 

@@ -15,6 +15,7 @@ import { requirePermission } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import { fireHook } from '../services/plugins/core-hooks.js';
 import { getSiteDir } from '../config/paths.js';
+import { API_VERSION } from '../http/api-version.js';
 
 const CreateTermSchema = z.object({
   name: z.string().trim().min(1).max(100),
@@ -50,7 +51,7 @@ export function taxonomiesRouter(): Router {
     res.status(200).json({
       success: true,
       data: { items },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -66,7 +67,7 @@ export function taxonomiesRouter(): Router {
     res.status(200).json({
       success: true,
       data: { items },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -79,7 +80,7 @@ export function taxonomiesRouter(): Router {
       res.status(404).json({
         success: false,
         error: { code: 'TAXONOMY_NOT_FOUND', message: `Taxonomy '${taxSlug}' not found.`, httpStatus: 404 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -89,7 +90,7 @@ export function taxonomiesRouter(): Router {
       res.status(400).json({
         success: false,
         error: { code: 'VALIDATION_ERROR', message: 'Invalid term input.', httpStatus: 400 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -104,7 +105,7 @@ export function taxonomiesRouter(): Router {
       res.status(409).json({
         success: false,
         error: { code: 'TERM_EXISTS', message: `Term '${slug}' already exists.`, httpStatus: 409 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -128,7 +129,7 @@ export function taxonomiesRouter(): Router {
     res.status(201).json({
       success: true,
       data: { term },
-      meta: { timestamp: nowIso, version: '1.0.0' },
+      meta: { timestamp: nowIso, version: API_VERSION },
     });
   });
 
@@ -142,7 +143,7 @@ export function taxonomiesRouter(): Router {
     res.status(200).json({
       success: true,
       data: { deletedId: termId },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 

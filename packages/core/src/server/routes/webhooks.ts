@@ -19,6 +19,7 @@ import {
   updateWebhook,
   WebhookError,
 } from '../services/webhooks/webhook-service.js';
+import { API_VERSION } from '../http/api-version.js';
 
 const CreateWebhookSchema = z.object({
   name: z.string().trim().min(1).max(100),
@@ -50,7 +51,7 @@ export function webhooksRouter(): Router {
         items: await listWebhooks(db),
         supportedEvents: SUPPORTED_WEBHOOK_EVENTS,
       },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -68,7 +69,7 @@ export function webhooksRouter(): Router {
             details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
             httpStatus: 400,
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -79,14 +80,14 @@ export function webhooksRouter(): Router {
         res.status(201).json({
           success: true,
           data: created,
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } catch (err) {
         if (err instanceof WebhookError) {
           res.status(err.httpStatus).json({
             success: false,
             error: { code: err.code, message: err.message, httpStatus: err.httpStatus },
-            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+            meta: { timestamp: new Date().toISOString(), version: API_VERSION },
           });
           return;
         }
@@ -104,7 +105,7 @@ export function webhooksRouter(): Router {
         res.status(400).json({
           success: false,
           error: { code: 'VALIDATION_ERROR', message: 'Invalid webhook update payload.', httpStatus: 400 },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -115,14 +116,14 @@ export function webhooksRouter(): Router {
         res.status(200).json({
           success: true,
           data: { webhook },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } catch (err) {
         if (err instanceof WebhookError) {
           res.status(err.httpStatus).json({
             success: false,
             error: { code: err.code, message: err.message, httpStatus: err.httpStatus },
-            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+            meta: { timestamp: new Date().toISOString(), version: API_VERSION },
           });
           return;
         }
@@ -141,14 +142,14 @@ export function webhooksRouter(): Router {
         res.status(200).json({
           success: true,
           data: { deleted: true },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } catch (err) {
         if (err instanceof WebhookError) {
           res.status(err.httpStatus).json({
             success: false,
             error: { code: err.code, message: err.message, httpStatus: err.httpStatus },
-            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+            meta: { timestamp: new Date().toISOString(), version: API_VERSION },
           });
           return;
         }
@@ -163,7 +164,7 @@ export function webhooksRouter(): Router {
     res.status(200).json({
       success: true,
       data: { items },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -189,7 +190,7 @@ export function webhooksRouter(): Router {
     res.status(202).json({
       success: true,
       data: { queuedDeliveries: deliveryIds },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 

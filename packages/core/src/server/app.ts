@@ -61,6 +61,7 @@ import { registerWebhookEventBridge } from './services/webhooks/webhook-service.
 import { loadSiteRoutes, watchSiteFiles } from './site-app.js';
 import { invalidateNoCodeRoutes, noCodeRoutesHandler } from './services/routes/no-code-routes.js';
 import { describeModelSync, syncModelFiles } from './services/schema/model-files.js';
+import { API_VERSION } from './http/api-version.js';
 
 export interface AppConfig {
   logger: Logger;
@@ -210,7 +211,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
       res.status(403).json({
         success: false,
         error: { code: 'CSRF_ORIGIN_MISMATCH', message: 'Cross-site mutation blocked.', httpStatus: 403 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -220,7 +221,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
         res.status(403).json({
           success: false,
           error: { code: 'CSRF_INVALID_ORIGIN', message: `Null ${headerName} header blocked.`, httpStatus: 403 },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return false;
       }
@@ -230,7 +231,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
           res.status(403).json({
             success: false,
             error: { code: 'CSRF_INVALID_ORIGIN', message: `Invalid ${headerName} scheme.`, httpStatus: 403 },
-            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+            meta: { timestamp: new Date().toISOString(), version: API_VERSION },
           });
           return false;
         }
@@ -247,7 +248,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
           res.status(403).json({
             success: false,
             error: { code: 'CSRF_ORIGIN_MISMATCH', message: 'Cross-origin mutation blocked.', httpStatus: 403 },
-            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+            meta: { timestamp: new Date().toISOString(), version: API_VERSION },
           });
           return false;
         }
@@ -256,7 +257,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
         res.status(403).json({
           success: false,
           error: { code: 'CSRF_INVALID_ORIGIN', message: `Invalid ${headerName} header.`, httpStatus: 403 },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return false;
       }
@@ -447,7 +448,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
         message: 'Admin SPA bundle not found. Run npm run build first.',
         httpStatus: 503,
       },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 

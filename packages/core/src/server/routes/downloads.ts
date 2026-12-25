@@ -11,6 +11,7 @@ import { getDatabase, type MayoDB } from '../db/client.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
 import { resolvePluginFile, verifyDownloadToken } from '../services/plugins/plugin-files.js';
 import { getRunningPluginPermissions } from '../services/plugins/plugin-loader.js';
+import { API_VERSION } from '../http/api-version.js';
 
 export interface DownloadsRouterDeps {
   getDb?: () => MayoDB;
@@ -19,7 +20,7 @@ export interface DownloadsRouterDeps {
   pluginAllowed?: (slug: string) => boolean;
 }
 
-const meta = () => ({ timestamp: new Date().toISOString(), version: '1.0.0' });
+const meta = () => ({ timestamp: new Date().toISOString(), version: API_VERSION });
 
 export function downloadsRouter(deps: DownloadsRouterDeps = {}): Router {
   const router = Router();

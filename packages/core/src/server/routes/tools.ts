@@ -51,6 +51,7 @@ import { checkForRelease } from '../services/system/updater/service.js';
 import { UpdateError } from '../services/system/updater/manifest.js';
 import { isPackageInstall, listSnapshots, readUpdateState, requestRollback, requestUpdate } from '../services/system/updater/updater.js';
 import { getMayoVersion } from '../config/version.js';
+import { API_VERSION } from '../http/api-version.js';
 
 const importUpload = multer({
   storage: multer.memoryStorage(),
@@ -85,7 +86,7 @@ export function toolsRouter(): Router {
   router.get('/accessibility-audit', requirePermission('posts:update'), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const data = await runAccessibilityAudit(db, { id: req.userSession!.user.id, wholeSite: canViewWholeSite(req) }, req.query);
-    res.json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+    res.json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
   });
 
   router.get('/dashboard-stats', requirePermission('posts:read'), async (_req: Request, res: Response) => {
@@ -135,7 +136,7 @@ export function toolsRouter(): Router {
         health: checkSystemHealth(getBaseDir()),
         emailConfigured: isEmailConfigured(),
       },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -170,7 +171,7 @@ export function toolsRouter(): Router {
     res.status(200).json({
       success: true,
       data: bundle,
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -197,7 +198,7 @@ export function toolsRouter(): Router {
             message: 'Please provide a WordPress WXR (.xml) or Mayo (.json) file/content.',
             httpStatus: 400,
           },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;
       }
@@ -218,7 +219,7 @@ export function toolsRouter(): Router {
       res.status(200).json({
         success: true,
         data: report,
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
     }
   );
@@ -231,7 +232,7 @@ export function toolsRouter(): Router {
     res.status(200).json({
       success: true,
       data: await getUpdateNotice(getBaseDir()),
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -245,7 +246,7 @@ export function toolsRouter(): Router {
     res.status(updateStatusCode[err.code] ?? 400).json({
       success: false,
       error: { code: err.code, message: err.message, httpStatus: updateStatusCode[err.code] ?? 400 },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   };
   const canActOnUpdates = () => isPackageInstall(getBaseDir()) && process.env.MAYO_SUPERVISED === '1';
@@ -262,7 +263,7 @@ export function toolsRouter(): Router {
           snapshots: listSnapshots(getBaseDir()).map((snap) => ({ id: snap.id, from: snap.from, createdAt: snap.createdAt, hasDatabaseBackup: snap.databaseBackup !== null })),
           canAct: canActOnUpdates(),
         },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
     } catch (err) {
       next(err);
@@ -277,7 +278,7 @@ export function toolsRouter(): Router {
       const check = await checkForRelease({ currentVersion: getMayoVersion() });
       if (check.status === 'up-to-date') throw new UpdateError('NOT_NEWER', 'Mayo is already up to date.');
       requestUpdate(getBaseDir(), check.manifest.version);
-      res.status(202).json({ success: true, data: { version: check.manifest.version }, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+      res.status(202).json({ success: true, data: { version: check.manifest.version }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
     } catch (err) {
       updateFailure(res, err, next);
     }
@@ -292,7 +293,7 @@ export function toolsRouter(): Router {
         throw new UpdateError('NOT_A_PACKAGE_INSTALL', 'This site cannot roll back from the admin. Run mayo update:rollback on the server.');
       }
       requestRollback(getBaseDir(), parsed.data.snapshotId, parsed.data.restoreDatabase);
-      res.status(202).json({ success: true, data: { snapshotId: parsed.data.snapshotId }, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+      res.status(202).json({ success: true, data: { snapshotId: parsed.data.snapshotId }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
     } catch (err) {
       updateFailure(res, err, next);
     }
@@ -303,7 +304,7 @@ export function toolsRouter(): Router {
     res.status(200).json({
       success: true,
       data: { items },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -326,14 +327,14 @@ export function toolsRouter(): Router {
         res.status(201).json({
           success: true,
           data: { backup },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } catch (err) {
         if (err instanceof BackupError) {
           res.status(err.httpStatus).json({
             success: false,
             error: { code: err.code, message: err.message, httpStatus: err.httpStatus },
-            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+            meta: { timestamp: new Date().toISOString(), version: API_VERSION },
           });
           return;
         }
@@ -358,7 +359,7 @@ export function toolsRouter(): Router {
           res.status(404).json({
             success: false,
             error: { code: 'BACKUP_NOT_FOUND', message: 'Backup file not found.', httpStatus: 404 },
-            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+            meta: { timestamp: new Date().toISOString(), version: API_VERSION },
           });
           return;
         }
@@ -368,7 +369,7 @@ export function toolsRouter(): Router {
           res.status(err.httpStatus).json({
             success: false,
             error: { code: err.code, message: err.message, httpStatus: err.httpStatus },
-            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+            meta: { timestamp: new Date().toISOString(), version: API_VERSION },
           });
           return;
         }
@@ -395,14 +396,14 @@ export function toolsRouter(): Router {
         res.status(200).json({
           success: true,
           data: result,
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } catch (err) {
         if (err instanceof BackupError) {
           res.status(err.httpStatus).json({
             success: false,
             error: { code: err.code, message: err.message, httpStatus: err.httpStatus },
-            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+            meta: { timestamp: new Date().toISOString(), version: API_VERSION },
           });
           return;
         }
@@ -425,14 +426,14 @@ export function toolsRouter(): Router {
         res.status(200).json({
           success: true,
           data: { deleted: fileName },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } catch (err) {
         if (err instanceof BackupError) {
           res.status(err.httpStatus).json({
             success: false,
             error: { code: err.code, message: err.message, httpStatus: err.httpStatus },
-            meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+            meta: { timestamp: new Date().toISOString(), version: API_VERSION },
           });
           return;
         }
@@ -452,7 +453,7 @@ export function toolsRouter(): Router {
     res.status(200).json({
       success: true,
       data: { items },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 
@@ -469,7 +470,7 @@ export function toolsRouter(): Router {
         res.status(200).json({
           success: true,
           data: { processed },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } catch (err) {
         next(err);
@@ -487,14 +488,14 @@ export function toolsRouter(): Router {
       res.status(404).json({
         success: false,
         error: { code: 'JOB_NOT_FOUND', message: 'Background job not found.', httpStatus: 404 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
     res.status(200).json({
       success: true,
       data: { job },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 

@@ -35,6 +35,7 @@ import { webhooksRouter } from './webhooks.js';
 import { paymentsRouter } from './payments.js';
 import { downloadsRouter } from './downloads.js';
 import { createFormsRouter } from '../../plugins/form-builder/index.js';
+import { API_VERSION } from '../http/api-version.js';
 
 export function apiRouter(): Router {
   const router = Router();
@@ -51,7 +52,7 @@ export function apiRouter(): Router {
     res.status(healthy ? 200 : 503).json({
       success: healthy,
       data: mayManage ? report : { status: report.status },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
 

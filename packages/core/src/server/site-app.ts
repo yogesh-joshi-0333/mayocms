@@ -21,6 +21,7 @@ import { createRateLimiter } from './middleware/rate-limit.js';
 import type { UserSession } from './services/auth/auth-service.js';
 import { isReservedPath } from './services/content/redirect-service.js';
 import { escapeHtml } from './services/content/tiptap-html.js';
+import { API_VERSION } from './http/api-version.js';
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
 
@@ -115,7 +116,7 @@ function unauthorized(ctx: ControllerContext): void {
     {
       success: false,
       error: { code: 'AUTH_UNAUTHORIZED', message: 'Authentication required. Please sign in.', httpStatus: 401 },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     },
     401
   );
@@ -138,7 +139,7 @@ function builtinMiddleware(name: string, viewsDir: string): RequestHandler | nul
         {
           success: false,
           error: { code: 'AUTH_FORBIDDEN', message: `This page needs the '${role}' role.`, httpStatus: 403 },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         },
         403
       );

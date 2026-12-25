@@ -20,8 +20,9 @@ import { runAssistant } from '../services/ai/assistant.js';
 import { roles } from '../db/schema.js';
 import '../services/ai/builtin-tools.js';
 import { canViewWholeSite, hasPerm, toolContext } from './mcp.js';
+import { API_VERSION } from '../http/api-version.js';
 
-const meta = () => ({ timestamp: new Date().toISOString(), version: '1.0.0' });
+const meta = () => ({ timestamp: new Date().toISOString(), version: API_VERSION });
 
 export function sendError(res: Response, err: unknown): void {
   if (err instanceof ToolError) {
@@ -41,7 +42,7 @@ export function aiRouter(): Router {
       res.status(403).json({
         success: false,
         error: { code: 'AUTH_FORBIDDEN', message: 'Editor access required.', httpStatus: 403 },
-        meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
     }
@@ -51,7 +52,7 @@ export function aiRouter(): Router {
       res.type('text/markdown; charset=utf-8').send(siteContextMarkdown(ctx));
       return;
     }
-    res.json({ success: true, data: ctx, meta: { timestamp: new Date().toISOString(), version: '1.0.0' } });
+    res.json({ success: true, data: ctx, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
   });
 
   /** GET /api/v1/ai/tools: every tool with its schemas, kind and required permission. */
