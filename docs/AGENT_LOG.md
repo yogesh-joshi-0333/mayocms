@@ -2962,9 +2962,15 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - `docs/site/marketplace/catalog.json`: new version, checksum, signature, permissions and description. Already live.
 - Verified by: the signature against the built-in publisher key, and the catalogue read with `fetchMarketplaceCatalog`.
 
+
 ## 2026-12-25 - Vercel: themes that stay (branch `feat/vercel-themes`)
 - **Bug found by the owner on the live site:** the Marketplace said "installed", but the theme was not under Themes. Every Vercel Function copy has its own temporary disk.
 - The Vercel build now compiles the 19 free themes of `free-themes/` into `packages/core/themes` (`scripts/vercel-themes.mjs`, about a minute, 20 MB), so they are listed under Themes on every copy; switching is only a database setting.
 - `MAYO_PACKAGES_READONLY=1` (set on Vercel): Marketplace, ZIP upload and Duplicate refuse with a clear message instead of a false success. Setup makes no `MAYO_SECRET_KEY` there: it was written to the temporary disk, and two-factor users would have been locked out once it was gone.
 - Verified by: tests `packages-readonly`, `vercel-functions`, `deploy-files`; two processes with separate disks and one database, started from only the files Vercel ships: each of the 19 themes activated on one and shown with its styles on the other.
 - Open: plugins cannot be added on Vercel; business, landing, magazine and portfolio (not in this repository) are not included. One-click deploy without the two secrets is proposed to the owner.
+
+## 2026-12-25 - No Vercel check on pull requests (branch `ci/no-vercel-on-pull-requests`)
+- Owner: remove Vercel from CI. It was not in GitHub Actions: the Vercel app deployed every branch and used up the daily limit of the free plan. `vercel.json` now deploys `main` only, so https://mayocms.vercel.app still updates after a merge.
+- Verified by: `deploy-files.test.ts`, and no Vercel deployment on the pull request itself.
+
