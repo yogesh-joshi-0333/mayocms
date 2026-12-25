@@ -41,3 +41,20 @@ describe('hook registry (JOB-EVT-001)', () => {
     expect(missing).toEqual([]);
   });
 });
+
+describe('fireHook payload schemas (JOB-EVT-001)', () => {
+  it('every fireHook name has a schema', async () => {
+    const { HOOK_SCHEMAS } = await import('../../src/server/services/plugins/core-hooks.js');
+    const names = new Set<string>();
+    for (const f of walk(join(srcDir, 'server')))
+      for (const m of readFileSync(f, 'utf8').matchAll(/fireHook\(\s*'([a-z_]+)'/g)) names.add(m[1]!);
+    expect([...names].filter((n) => !HOOK_SCHEMAS[n])).toEqual([]);
+  });
+
+  it('rejects a malformed payload and unknown names in tests', async () => {
+    const { fireHook } = await import('../../src/server/services/plugins/core-hooks.js');
+    expect(() => fireHook('delete_comment', { commentId: 1 })).toThrow(/bad payload/);
+    expect(() => fireHook('nope_hook', {})).toThrow(/no payload schema/);
+    expect(() => fireHook('delete_comment', { commentId: 'a', postId: 'b' })).not.toThrow();
+  });
+});
