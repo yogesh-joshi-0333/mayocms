@@ -215,7 +215,7 @@ export async function levelLockedPostIds(
 ): Promise<Set<string>> {
   const locked = new Set<string>();
   const ids = [...new Set(postIds)].filter((id) => /^[A-Za-z0-9_-]{1,64}$/.test(id));
-  if (ids.length === 0 || can(user, 'posts:edit-others')) return locked;
+  if (ids.length === 0 || (user && can({ roleId: user.roleId ?? '', permissions: user.permissions ?? [] }, 'posts:edit-others'))) return locked;
   const { db } = getDatabase();
   const { siteSettings } = schemaFor(db);
   const rows = await execAll<{ key: string; value: string }>(
