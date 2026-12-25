@@ -44,6 +44,10 @@ export default defineConfig({
           ],
         },
         {
+          label: 'The standard',
+          items: [{ label: 'Theme and plugin standard', slug: 'develop/theme-plugin-standard' }],
+        },
+        {
           label: 'Themes',
           items: [
             { label: 'Themes overview', slug: 'themes' },

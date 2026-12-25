@@ -63,6 +63,8 @@ export {
   tableHeaderSummary,
   type TipTapNode,
 } from './services/content/tiptap-html.js';
+/** Turns paragraphs that are one plugin shortcode into `rawHtml` blocks: call it before rendering stored blocks yourself. */
+export { expandShortcodes };
 export { mediaSrcset } from '../shared/media-srcset.js';
 export { ensureContrast, readableTextColor } from '../shared/contrast.js';
 export { FONT_STACKS } from '../shared/fonts.js';

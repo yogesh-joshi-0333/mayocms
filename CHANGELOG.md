@@ -11,6 +11,8 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 ## [Unreleased]
 
 ### Added
+- **Extension API:** themes can call `expandShortcodes(blocks)` before drawing blocks themselves; the free Astro themes do. New guide "The theme and plugin standard"
+- Fixed: forms of signed-in visitors and the cookie notice were refused with 403 (`Referrer-Policy` is now `same-origin`)
 - OpenAPI 3.1 description of the REST API at `/api/openapi.json`, generated from the routes and checked for drift by a test; new `docs/reference/api-conventions.md`
 - Tag-triggered release workflow: SBOM and checksums attached to the GitHub release; npm publishing stays off until the owner approves it
 - The release script refuses to run when `[Unreleased]` has no entries

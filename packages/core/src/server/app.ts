@@ -144,6 +144,9 @@ export async function createApp(config: AppConfig): Promise<Express> {
           upgradeInsecureRequests: null,
         },
       },
+      // Not helmet's `no-referrer`: with it browsers send `Origin: null` for this site's own plain forms, and the
+      // origin checks below and in consent.ts then refuse them. Other sites still get no referrer.
+      referrerPolicy: { policy: 'same-origin' },
     })
   );
 

@@ -14,7 +14,7 @@ body {
 .ap-container { max-width: 960px; margin: 0 auto; padding: 0 1.25rem; width: 100%; }
 .ap-header { background: #ffffff; border-bottom: 1px solid #e2e8f0; }
 .ap-header-inner {
-  height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+  min-height: 64px; padding-block: 0.6rem; display: flex; align-items: center; justify-content: space-between; gap: 0.6rem 1rem; flex-wrap: wrap;
 }
 .ap-brand {
   display: inline-flex; align-items: center; gap: 0.625rem;

@@ -2913,3 +2913,10 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-24 - Worker-only and web-only process modes (branch `feat/jobs-process-modes`)
 - `WORKER_ONLY=1` runs the post scheduler, backups, job queue and session cleanup without opening an HTTP port; `JOBS_DISABLED=1` serves HTTP only. Both together fail at start. Code: `process-mode.ts`, `server.ts`.
 - Verified: `process-mode.test.ts`, typecheck. Not run: two real processes on one database (left to CI/owner).
+
+## 2026-12-25 - Theme and plugin standard, visitor forms, shortcodes in Astro themes (branch `fix/visitor-forms-and-theme-shortcodes`)
+- New guide `docs/site/src/content/docs/develop/theme-plugin-standard.mdx`: the six places where themes and plugins meet, rules for theme developers, plugin developers and designers, and checklists. Goal: any theme works with any plugin.
+- **403 on plain forms:** helmet's default `no-referrer` made browsers send `Origin: null` for the site's own forms, so the CSRF check refused signed-in visitors' forms and the cookie notice. The policy is now `same-origin`.
+- **Shortcodes shown as text** in themes that draw blocks themselves: `theme-api` exports `expandShortcodes`; the shared `Blocks.astro` of the free themes uses it.
+- Default theme: the header menu no longer overlaps on phones (`/login`).
+- Verified by: the 7 related test files (26 tests), typecheck, lint (0 errors), docs site build, and a real site with 19 plugins opened in Chrome (31 pages, phone and computer; forms, cart, booking and cookie notice used). Not run: the full suite locally; the free themes were not opened again one by one.

@@ -8,6 +8,7 @@ import AdmZip from 'adm-zip';
 import pino from 'pino';
 import { createApp } from '../../src/server/app.js';
 import { closeDatabase } from '../../src/server/db/client.js';
+import { expandShortcodes } from '../../src/server/theme-api.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 
 // Shortcodes (P1-7): a paragraph that is only [name ...] becomes the plugin's sanitised HTML on the
@@ -94,6 +95,12 @@ describe('plugin shortcodes', () => {
     const wp = await (await fetch(`${baseUrl}/wp-json/wp/v2/posts?slug=plans`)).text();
     expect(wp).toContain('Plan pro for Plans');
     expect(wp).not.toContain('<script>alert(1)');
+  });
+
+  it('gives themes that render stored blocks themselves the same HTML', async () => {
+    const [block, plain] = await expandShortcodes([para('[pricing plan="pro"]'), para('Text')]);
+    expect(block).toMatchObject({ type: 'rawHtml', attrs: { html: expect.stringContaining('Plan pro') } });
+    expect(plain).toEqual(para('Text'));
   });
 
   it('fills shortcode widgets in visual-editor layouts', async () => {
