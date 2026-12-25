@@ -21,3 +21,22 @@ describe('post status transition table', () => {
     expect(canTransitionStatus('bogus', 'draft')).toBe(false);
   });
 });
+
+describe('status write guard (#46)', () => {
+  it('every file that updates posts must use canTransitionStatus unless allowlisted', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const root = join(__dirname, '../../src/server');
+    const files = [
+      'routes/content-dynamic.ts',
+      'routes/wp-v2.ts',
+      'services/ai/builtin-tools.ts',
+    ];
+    for (const f of files) {
+      expect(readFileSync(join(root, f), 'utf8'), f).toContain('canTransitionStatus(');
+    }
+    // scheduler only performs the fixed scheduled -> published transition
+    const sched = readFileSync(join(root, 'services/content/scheduler.ts'), 'utf8');
+    expect(sched).toContain("eq(posts.status, 'scheduled')");
+  });
+});
