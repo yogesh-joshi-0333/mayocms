@@ -148,6 +148,27 @@ describe('item 13: health and update check', () => {
     expect(JSON.stringify(body)).not.toContain(getMayoVersion());
   });
 
+  it('/metrics is off without a token, needs the Bearer token with one, and stays small', async () => {
+    delete process.env.METRICS_TOKEN;
+    expect((await fetch(`${baseUrl}/metrics`)).status).toBe(404);
+    process.env.METRICS_TOKEN = 'short';
+    expect((await fetch(`${baseUrl}/metrics`)).status).toBe(404);
+    process.env.METRICS_TOKEN = 'metrics-token-1234567890';
+    try {
+      expect((await fetch(`${baseUrl}/metrics`)).status).toBe(401);
+      expect((await fetch(`${baseUrl}/metrics`, { headers: { Authorization: 'Bearer wrong-token-1234567890' } })).status).toBe(401);
+      const ok = await fetch(`${baseUrl}/metrics`, { headers: { Authorization: 'Bearer metrics-token-1234567890' } });
+      expect(ok.status).toBe(200);
+      const text = await ok.text();
+      expect(text).toContain('mayo_database_up 1');
+      expect(text).toContain('mayo_jobs{status="pending"}');
+      expect(text).toContain('mayo_jobs_oldest_pending_seconds');
+      expect(text.split('\n').filter((l) => l && !l.startsWith('#')).length).toBeLessThan(200);
+    } finally {
+      delete process.env.METRICS_TOKEN;
+    }
+  });
+
   it('update check: newer version, not published yet, 24h cache, and admin-only route', async () => {
     let hits = 0;
     const registry = createServer((req, res) => {

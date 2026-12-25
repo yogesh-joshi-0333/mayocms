@@ -40,13 +40,14 @@ import { refreshServerSettings } from './services/system/server-settings.js';
 import { getSessionCookieName, resolveSession } from './services/auth/auth-service.js';
 import { draftKeyFor, readDraft, runWithPreviewDraft } from './services/themes/customizer-preview.js';
 import { getSiteDir, getUploadsDir, PACKAGE_DIR } from './config/paths.js';
+import { metricsTokenOk, renderMetrics } from './services/system/metrics.js';
 import { isSystemInstalled, restoreInstalledMarker } from './services/installer/health-check.js';
 import { ensureSetupToken } from './services/installer/setup-token.js';
 import { publicRouteCache } from './services/cache/route-cache.js';
 import { CONSENT_PATH, consentMiddleware, consentRoute, currentConsent } from './services/plugins/consent.js';
 import { pageViewMiddleware } from './services/plugins/page-view.js';
 import { getDatabase } from './db/client.js';
-import { getHealthReport } from './services/system/system-info.js';
+import { getHealthReport, getMayoVersion } from './services/system/system-info.js';
 import { assistantKeyWithoutSecret } from './services/ai/assistant-config.js';
 import { SECRET_KEY_HELP } from './services/ai/secret-box.js';
 import { sitemapXml } from './services/content/sitemap.js';
@@ -348,6 +349,13 @@ export async function createApp(config: AppConfig): Promise<Express> {
       .set('Cache-Control', 'no-store')
       .status(ok ? 200 : 503)
       .json({ status: ok ? 'ready' : 'unavailable', checks: [{ name: 'database', status: ok ? 'ok' : 'fail', ms: Date.now() - started }] });
+  });
+  // Prometheus metrics: off (404) unless METRICS_TOKEN (16+ chars) is set; then Bearer-token only.
+  app.get('/metrics', async (req: Request, res: Response) => {
+    const token = process.env.METRICS_TOKEN;
+    if (!token || token.length < 16) return void res.status(404).end();
+    if (!metricsTokenOk(req.headers.authorization, token)) return void res.set('WWW-Authenticate', 'Bearer').status(401).end();
+    res.set('Cache-Control', 'no-store').type('text/plain; version=0.0.4').send(await renderMetrics(getDatabase().db, getMayoVersion()));
   });
   app.get('/favicon.ico', (_req: Request, res: Response) => {
     res.status(204).end();

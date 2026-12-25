@@ -3,6 +3,7 @@
 All notable changes to Mayo are documented here. Versions follow [semver](https://semver.org); while Mayo is 0.x, minor versions may contain breaking changes (listed under **Breaking**). Add your change under `## [Unreleased]
 
 ### Added
+- `/metrics` in Prometheus text format (version, uptime, memory, database up, jobs by status, age of the oldest pending job). It is off until `METRICS_TOKEN` (16 or more characters) is set, and then needs `Authorization: Bearer <token>`
 - Project governance files: `GOVERNANCE.md`, `SUPPORT.md`, `CODEOWNERS`, an RFC template (`docs/rfcs/`) and a deprecation policy; SECURITY.md now states response targets and the CVE process
 - Marketplace catalogue entries can list `yankedVersions`: a yanked release cannot be installed, and an installed yanked version shows a warning with the safe update
 - CONTRIBUTING section for plugin and theme authors, and "Plugin request" / "Theme request" issue templates
