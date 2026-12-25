@@ -2987,3 +2987,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - A compiled (astro-ssr) theme that is updated is served in its new version at once; before, Node kept the old one in memory until a restart.
 - Verified by: `packages-two-copies.test.ts` (two real server processes, separate disks, one database: add, activate, update, roll back, delete, a fresh disk, a changed row, no key), and the full suite.
 - Open: `TASKS.md` R9. Plugins on a real Vercel Function are not tried yet (the plugin runs in a child process).
+
+## 2026-12-25 - Mayo Shop 1.21.0 in the catalogue (branch `chore/catalog-mayo-shop-1.21.0`)
+- `docs/site/marketplace/catalog.json`: version, checksum and signature of Mayo Shop 1.21.0 (stock safety). Already live, and the live demo runs it. No new permissions, so an update keeps the plugin switched on.
+- Verified by: signature against the built-in publisher key, checksum against the file on the server, and an update from 1.20.0 with the real ZIPs that keeps products, carts and orders.
+- Open: an install with a real buyer's key.
