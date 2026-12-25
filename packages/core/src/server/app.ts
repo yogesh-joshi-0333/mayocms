@@ -148,8 +148,25 @@ export async function createApp(config: AppConfig): Promise<Express> {
       // Not helmet's `no-referrer`: with it browsers send `Origin: null` for this site's own plain forms, and the
       // origin checks below and in consent.ts then refuse them. Other sites still get no referrer.
       referrerPolicy: { policy: 'same-origin' },
+      // HSTS is added below, and only for requests that arrived over HTTPS.
+      strictTransportSecurity: false,
     })
   );
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=15552000; includeSubDomains');
+    next();
+  });
+
+  // RFC 9116 security contact. Private reporting goes through GitHub Security Advisories (see SECURITY.md).
+  app.get('/.well-known/security.txt', (_req: Request, res: Response) => {
+    const expires = new Date(Date.now() + 180 * 86400000).toISOString();
+    res
+      .type('text/plain')
+      .set('Cache-Control', 'public, max-age=86400')
+      .send(
+        `Contact: https://github.com/yogesh-joshi-0333/mayocms/security/advisories/new\nExpires: ${expires}\nPolicy: https://github.com/yogesh-joshi-0333/mayocms/blob/main/SECURITY.md\nPreferred-Languages: en\n`
+      );
+  });
 
   // CORS — explicit localhost allowlist in development, configurable via CORS_ORIGIN in production
   const corsOrigins = (): string[] => getEnvConfig().CORS_ORIGIN.split(',').map((s) => s.trim()).filter(Boolean);

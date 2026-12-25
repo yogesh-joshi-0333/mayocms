@@ -126,6 +126,16 @@ describe('item 13: health and update check', () => {
     expect(body.data.jobs).toMatchObject({ pending: expect.any(Number), failed: expect.any(Number), dead: expect.any(Number) });
   });
 
+  it('serves security.txt and sends HSTS only for HTTPS requests', async () => {
+    const txt = await fetch(`${baseUrl}/.well-known/security.txt`);
+    expect(txt.status).toBe(200);
+    const body = await txt.text();
+    expect(body).toMatch(/^Contact: https:\/\//m);
+    expect(body).toMatch(/^Expires: /m);
+    const http = await fetch(`${baseUrl}/healthz`);
+    expect(http.headers.get('strict-transport-security')).toBeNull();
+  });
+
   it('/healthz is liveness and /readyz is readiness, both public and minimal', async () => {
     const live = await fetch(`${baseUrl}/healthz`);
     expect(live.status).toBe(200);
