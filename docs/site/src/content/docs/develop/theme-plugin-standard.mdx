@@ -1,0 +1,147 @@
+---
+title: The theme and plugin standard
+description: The rules that make any Mayo theme work with any Mayo plugin. For developers and designers.
+---
+
+**The promise:** a site owner can switch to any theme and turn on any plugin, and the site keeps working. These rules make that true. Follow them for every theme and plugin, free or paid.
+
+The words are strict: **must** means a theme or plugin that breaks the rule is not accepted in the marketplace. **Should** means do it unless you have a good reason.
+
+## The one idea
+
+| | Owns | Never does |
+|---|---|---|
+| **Mayo** | content, users, payments, security, and the places where the two sides meet | |
+| **Theme** | how everything looks | store data, take payments, know one plugin's inner workings |
+| **Plugin** | a feature and its data | decide colours and fonts, or need one certain theme |
+
+A theme and a plugin never talk to each other directly. They meet only at these six places:
+
+| Meeting place | The plugin gives | The theme must |
+|---|---|---|
+| **Slots** | short HTML for `head`, `body:start`, `body:end`, `post:after-content` | print all four |
+| **Public pages** | pages such as `/shop` or `/events` | show them inside its normal page template |
+| **Forms** | a description of the fields | show the form Mayo builds from it, with its own styles |
+| **Shortcodes** | HTML for `[gallery]` and others | turn shortcodes into HTML before showing content |
+| **Data** | named lists, such as `products` | ask for them, and hide the section when the answer is `null` |
+| **Parts** | ready HTML, such as a product grid | print it, and hide the section when it is empty |
+
+If you need something that is not in this table, ask for it in Mayo. Do not build a private road between one theme and one plugin.
+
+## Rules for themes
+
+### Must work with every plugin
+
+1. **Print the four slots.** `<MayoHead />` prints `head`, `<MayoFooter />` prints `body:end`. Print the other two with `getSlot('body:start')`, first in `<body>`, and `getSlot('post:after-content')`, after a post or page.
+2. **Show plugin pages.** Mayo's generated router does this. A router of your own must handle `route.redirect` and `route.pluginPage`.
+3. **Expand shortcodes.** `renderContent(post)` does it for you. If you draw the blocks yourself, call `expandShortcodes(blocks)` first, and print `rawHtml` blocks with `sanitizeHtml(html, { images: true })`, or gallery pictures disappear.
+4. **Show plugin forms.** Print `pluginForm` blocks with `renderPluginForm(block.attrs)`.
+5. **Survive without the plugin.** `getPluginData()` answers `null` and `getPluginPart()` answers `''` when a plugin is off. Hide that section. Never show an empty box, an error or a broken link.
+6. **Never read a plugin's tables or files**, and never write in the theme that a plugin must be installed.
+7. **Print plugin data as text** (`{item.title}`), never with `set:html`.
+
+### Must style what plugins print
+
+Plugins cannot send styles for every theme, so the theme styles plain HTML well: headings, paragraphs, lists, links, tables, quotes, code, pictures, and these classes:
+
+| Class | What it is |
+|---|---|
+| `.mayo-form` | every plugin form: labels, inputs, selects, text areas and buttons |
+| `.mayo-consent`, `.mayo-consent-text`, `.mayo-consent-actions`, `.mayo-consent-settings` | the cookie notice |
+| `figure.mayo-gallery-item` | one picture of a gallery |
+
+A theme that styles only its own sections is not finished.
+
+### Must take everything from the admin
+
+8. Name, logo, colour, menus, date format and language come from `getSite()` and `getMenu()`. No name, address, price or text of your demo is written in a template.
+9. A section with no content is left out. A new site with one post must look right.
+10. Give every template a fallback: at least `index`, `single`, `page`, `archive`, `search` and `404`.
+11. Pass the visitor's cookie to `getPost()` and `getPosts()`, and show a sign-in link for locked posts.
+12. If a visual design exists for a post, a header or a footer, show it in place of your own.
+
+### Must be safe and work for everyone
+
+13. No inline scripts and nothing loaded from another site: scripts, fonts and pictures are files of the theme.
+14. The page is complete without JavaScript. Movement stops when the visitor asks for reduced motion.
+15. Text contrast of at least 4.5 to 1, in light and in dark. Check the owner's colour with `ensureContrast()`.
+16. Everything works with the keyboard, with a visible focus. Buttons and links are at least 24 pixels in size; aim for 44.
+17. No sideways scrolling at 320 pixels wide.
+18. One `<h1>`, one `<main>`, and a link to skip to the content.
+19. Only fonts, pictures and code whose licence lets you share or sell them. List them in the README.
+
+## Rules for plugins
+
+### Must work in every theme
+
+1. **Send meaning, not looks.** Return plain HTML: headings, paragraphs, lists and links. Do not set colours, fonts or widths. Mayo removes scripts, `style`, `form` and `iframe` anyway.
+2. **Start headings at `<h2>`.** The page title is the only `<h1>`.
+3. **Describe forms, do not write them.** Return `forms: [...]` and Mayo builds the form, so every theme can style it.
+4. **A stylesheet is only for layout** that plain HTML cannot do. Begin every class name with your plugin's slug, use `inherit` and `currentColor`, and style nothing outside your own classes.
+5. **Never name a theme**, look for one, or need one.
+6. **Work without JavaScript on the public site.** Plugins cannot load scripts there.
+7. **Offer your data in two ways:** a public page or shortcode that works in every theme, and `ctx.site.data()` for themes that want to draw it themselves. Once released, do not rename or remove a field in that data: add new ones.
+
+### Must install cleanly
+
+These are checked by Mayo at upload. A plugin that breaks one cannot be installed.
+
+8. **Names:** `slug` in lowercase letters, numbers and dashes. A table is named `<plugin>_<model>` and may have **at most 24 characters in total**, so keep both short: `help-desk` + `ticket`, not `help-desk-for-teams` + `support_ticket`. Mayo refuses names that are SQL words or that it uses itself, such as `rule`: add a word (`price_rule`).
+9. **Model field types:** `text`, `richtext`, `number`, `decimal`, `boolean`, `datetime`, `select`, `media`, `json`, `slug`, `email`, `url`, `belongsTo`, `manyToMany`, `computed`. There is no `textarea`: use `richtext` for long text and `json` for lists.
+10. **Setting types:** `text`, `textarea`, `number`, `boolean`, `select`. There is no `password`.
+11. **Permissions:** only the ones in the [plugin API](/reference/plugin-api/). A plugin reads and writes only its own models. To use another plugin's data, use its hooks or its `site.data`.
+12. **Ask for the fewest permissions** you need. The owner sees every one.
+
+### Must behave
+
+13. Check every value that arrives in a route, hidden fields included.
+14. Answer within 1 second. Do slow work in a schedule.
+15. When a setting is missing, say what to do in plain words. Never show an error to a visitor.
+16. Switching off keeps the data. Running `activate` twice does no harm.
+17. If you need another plugin, check for it and explain it in the admin. Do not fail.
+18. Load nothing that needs consent before `context.consent` is `'accepted'`.
+19. All dates are stored in UTC; all text can be translated with `ctx.i18n`.
+
+## Rules for designers
+
+1. **Design these pages, not only the home page:** post, page, list, search, not found, a plugin page with a form, a product, a cart, and an empty site.
+2. **Draw every state:** normal, pointer over, focus, pressed, error, empty, and very long text.
+3. **Draw light and dark, computer and phone.**
+4. **Work from tokens:** background, text, quiet text, surface, line, brand and text on brand. The owner can change the brand colour, so try the design with a yellow and with a dark blue one.
+5. **Leave room for plugins:** a notice above the header, a cookie notice at the bottom, and links or lists after a post.
+6. **Movement explains or answers something.** One strong moment per page is better than an effect on every block.
+7. **Be inspired, never copy.** No code, text, pictures, logos or icons from another site or theme.
+
+## Packages
+
+| | Theme | Plugin |
+|---|---|---|
+| Must have | `theme.json`, a home template, `README.md` | `plugin.json`, one entry file, `README.md` |
+| README says | setup steps, which content fills which section, licences | what it does, every permission and why, settings |
+| Version | `1.2.3`: fix, addition, breaking change | the same |
+| Mayo versions | `"mayo": ">=0.1.0 <2"` | the same; Mayo refuses to install outside it |
+
+One ZIP, one folder inside, no `node_modules`, no secrets, no demo content.
+
+## Before you publish
+
+**A theme:** turn on a shop, forms, events, gallery, FAQ, cookie notice, notice bar and newsletter plugin, put one item in each, and then:
+
+- [ ] Every page opens in the theme, on a computer and a phone, in light and dark.
+- [ ] A visitor who is not signed in, and one who is, can both send every form.
+- [ ] Each shortcode shows content, not `[text in brackets]`.
+- [ ] The cookie notice can be read, accepted and declined.
+- [ ] With every plugin off, no page has an error, an empty section or a dead link.
+
+**A plugin:** install the real ZIP on a new site (unit tests alone do not prove that it installs), and then:
+
+- [ ] It switches on, off and on again, and the data is still there.
+- [ ] Its pages and shortcodes look right in the default theme and in two others.
+- [ ] Every form was sent by a signed-in visitor and by a visitor who is not signed in.
+- [ ] It still works when its settings are empty.
+
+## More
+
+- [Theme data API](/themes/data-api/) and [Astro themes](/themes/astro/)
+- [Plugin API](/reference/plugin-api/) and [Public pages and shortcodes](/plugins/pages-and-shortcodes/)
+- [Review guidelines](/plugins/review-guidelines/)

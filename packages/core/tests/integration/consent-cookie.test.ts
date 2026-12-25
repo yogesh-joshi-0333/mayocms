@@ -50,6 +50,11 @@ describe('R4a: cookie consent (core cookie, slot consent, banner form)', () => {
       body: new URLSearchParams(fields).toString(),
     });
 
+  // With `no-referrer` browsers send `Origin: null` for the site's own forms, and every visitor's choice was refused.
+  it('lets browsers name this site as the origin of its own forms', async () => {
+    expect((await fetch(`${baseUrl}/`)).headers.get('referrer-policy')).toBe('same-origin');
+  });
+
   beforeAll(async () => {
     tempBaseDir = mkdtempSync(join(tmpdir(), 'mayo-consent-'));
     process.env.MAYO_SITE_DIR = tempBaseDir;

@@ -47,6 +47,7 @@ For themes that build their own pages from stored blocks and Theme Builder layou
 | `getArchiveLayout(items, title)` | The Theme Builder archive layout with the posts filled in, or `null` |
 | `renderDesignBlock(attrs)` | HTML and scoped CSS of a visual-editor `design` block |
 | `renderPluginForm(attrs)` | HTML of a `pluginForm` block |
+| `expandShortcodes(blocks)` | The same blocks with shortcodes such as `[gallery]` turned into `rawHtml` blocks; call it when you draw the blocks yourself (async) |
 | `getFormForBlock(formSlug)` | A form from the form builder, or `null` |
 | `applyThemeFilter(name, value, context?)` | `value` after plugin filters `wp_head`, `wp_footer`, `the_title` or `the_content`, sanitised |
 | `getCanonicalUrl(pathname, search?)` | The page's public address from `SITE_URL`, for `<link rel="canonical">` and `og:url` |
