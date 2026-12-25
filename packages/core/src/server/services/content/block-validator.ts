@@ -92,9 +92,15 @@ function isSafeUrl(url: string): boolean {
   return !trimmed || trimmed === '#' || sanitizeHref(trimmed) !== '#';
 }
 
-type Result = { valid: true } | { valid: false; message: string };
+type Result = { valid: true } | { valid: false; message: string; tooLarge?: true };
+
+/** Serialized size cap for one post's blocks (bytes). */
+export const MAX_BLOCKS_BYTES = 1_500_000;
 
 export function validateContentBlocks(blocks: unknown[]): Result {
+  if (Buffer.byteLength(JSON.stringify(blocks)) > MAX_BLOCKS_BYTES) {
+    return { valid: false, message: `Content is larger than ${MAX_BLOCKS_BYTES} bytes.`, tooLarge: true };
+  }
   return validateLevel(blocks, 1, { nodes: 0 }, null);
 }
 
