@@ -11,6 +11,7 @@ import { isAbsolute, join, resolve } from 'node:path';
 import dotenv from 'dotenv';
 import { z } from 'zod';
 import { getSiteDir } from './paths.js';
+import { applyDatabaseUrlAlias } from '../db/database-url.js';
 import { parseMarketplaceKeys } from '../services/marketplace/package-signing.js';
 
 export const EnvSchema = z.object({
@@ -126,6 +127,10 @@ export function loadEnvConfig(forceReload: boolean = false): EnvConfig {
   if (existsSync(envPath)) {
     dotenv.config({ path: envPath, override: false });
   }
+
+  // Hosts name the database address in their own way (POSTGRES_URL, MYSQL_URL ...): use it as DATABASE_URL.
+  const aliasUsed = applyDatabaseUrlAlias();
+  if (aliasUsed) console.info(`Database address taken from ${aliasUsed}.`);
 
   // A saved value that no longer fits must never stop Mayo from starting.
   const merged = EnvSchema.safeParse({ ...process.env, ...savedSettings });

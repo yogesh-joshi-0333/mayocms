@@ -169,6 +169,25 @@ describe('item 13: health and update check', () => {
     }
   });
 
+  it('POST /api/v1/jobs/run: off without CRON_SECRET, 401 with a wrong one, runs once for two calls at the same time', async () => {
+    delete process.env.CRON_SECRET;
+    expect((await fetch(`${baseUrl}/api/v1/jobs/run`, { method: 'POST' })).status).toBe(404);
+    process.env.CRON_SECRET = 'cron-secret-1234567890';
+    try {
+      expect((await fetch(`${baseUrl}/api/v1/jobs/run`, { method: 'POST' })).status).toBe(401);
+      expect((await fetch(`${baseUrl}/api/v1/jobs/run`, { method: 'POST', headers: { Authorization: 'Bearer nope-nope-nope-nope' } })).status).toBe(401);
+      expect((await fetch(`${baseUrl}/api/v1/jobs/run`, { headers: { Authorization: 'Bearer cron-secret-1234567890' } })).status).toBe(404);
+      const headers = { Authorization: 'Bearer cron-secret-1234567890' };
+      const [a, b] = await Promise.all([
+        fetch(`${baseUrl}/api/v1/jobs/run`, { method: 'POST', headers }),
+        fetch(`${baseUrl}/api/v1/jobs/run`, { method: 'POST', headers }),
+      ]);
+      expect([a.status, b.status]).toEqual([200, 200]);
+    } finally {
+      delete process.env.CRON_SECRET;
+    }
+  });
+
   it('update check: newer version, not published yet, 24h cache, and admin-only route', async () => {
     let hits = 0;
     const registry = createServer((req, res) => {

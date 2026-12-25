@@ -11,6 +11,8 @@ const example = readFileSync(join(core, '.env.example'), 'utf8');
 // Razorpay is not released yet.
 const notListed = new Set([
   'MAYO_SUPERVISED',
+  'VERCEL', // set by the host, not by the owner
+  'AWS_LAMBDA_FUNCTION_NAME',
   'MAYO_SITE_DIR',
   'RAZORPAY_KEY_ID',
   'RAZORPAY_KEY_SECRET',

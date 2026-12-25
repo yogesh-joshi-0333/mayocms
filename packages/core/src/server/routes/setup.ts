@@ -36,6 +36,7 @@ import { scheduleNextPublishJob } from '../services/content/scheduler.js';
 import { getSiteDir, getUploadsDir } from '../config/paths.js';
 import { setTelemetryEnabled, telemetryForcedOff } from '../services/system/telemetry.js';
 import { API_VERSION } from '../http/api-version.js';
+import { explainDatabaseError, hostKeepsNoFiles, SQLITE_NOT_HERE } from '../db/database-url.js';
 
 const InstallInputSchema = z.object({
   siteTitle: z.string().trim().min(1, 'Site title is required').max(100),
@@ -220,6 +221,15 @@ export function setupRouter(): Router {
         return;
       }
 
+      if (parsed.data.databaseType === 'sqlite' && hostKeepsNoFiles()) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'UNSUPPORTED_DATABASE_TYPE', message: SQLITE_NOT_HERE, httpStatus: 400 },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+        });
+        return;
+      }
+
       if (parsed.data.databaseType === 'sqlite') {
         res.status(200).json({
           success: true,
@@ -270,7 +280,7 @@ export function setupRouter(): Router {
           success: false,
           error: {
             code: 'DB_CONNECTION_FAILED',
-            message: err instanceof Error ? err.message : `Unable to connect to ${label}.`,
+            message: explainDatabaseError(err),
             httpStatus: 400,
           },
           meta: { timestamp: new Date().toISOString(), version: API_VERSION },
@@ -321,7 +331,7 @@ export function setupRouter(): Router {
 
     const input = parsed.data;
     const serverType = input.databaseType === 'sqlite' ? null : input.databaseType;
-    const disabled = serverType && serverDatabaseDisabled(serverType);
+    const disabled = serverType ? serverDatabaseDisabled(serverType) : hostKeepsNoFiles() ? SQLITE_NOT_HERE : null;
     if (disabled) {
       res.status(400).json({
         success: false,

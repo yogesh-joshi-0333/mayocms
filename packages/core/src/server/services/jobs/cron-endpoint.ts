@@ -1,0 +1,48 @@
+/**
+ * Scheduled jobs through a web address (HO4). Hosts with no long-lived process (Vercel, Amplify, Cloud Run,
+ * shared Node hosts) call `POST /api/v1/jobs/run` from their scheduler with `Authorization: Bearer <CRON_SECRET>`.
+ */
+import { timingSafeEqual } from 'node:crypto';
+import type { MayoDB } from '../../db/client.js';
+import { runWorkerCycle } from './job-queue.js';
+
+export const MIN_CRON_SECRET_LENGTH = 16;
+const MAX_BAD_TRIES = 10;
+const WINDOW_MS = 60_000;
+
+let badTries: number[] = [];
+let inFlight: Promise<void> | null = null;
+
+/** True when the header carries the configured secret. Without a secret (16+ characters) the endpoint is off. */
+export function cronSecretOk(header: string | undefined, secret: string | undefined): boolean {
+  if (!secret || secret.length < MIN_CRON_SECRET_LENGTH) return false;
+  const given = /^Bearer (.+)$/i.exec(header ?? '')?.[1] ?? '';
+  const a = Buffer.from(given);
+  const b = Buffer.from(secret);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/** Records a failed attempt; true when the caller has made too many in the last minute. */
+export function noteBadCronTry(now: number = Date.now()): boolean {
+  badTries = badTries.filter((t) => now - t < WINDOW_MS);
+  badTries.push(now);
+  return badTries.length > MAX_BAD_TRIES;
+}
+
+export function cronThrottled(now: number = Date.now()): boolean {
+  return badTries.filter((t) => now - t < WINDOW_MS).length > MAX_BAD_TRIES;
+}
+
+export function resetCronThrottle(): void {
+  badTries = [];
+}
+
+/** Runs one worker cycle. Calls that overlap in this process share one run; claims are atomic across servers. */
+export function runCronCycle(db: MayoDB): Promise<void> {
+  if (!inFlight) {
+    inFlight = runWorkerCycle(db, true).finally(() => {
+      inFlight = null;
+    });
+  }
+  return inFlight;
+}
