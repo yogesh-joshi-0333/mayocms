@@ -136,6 +136,17 @@ describe('item 13: health and update check', () => {
     expect(http.headers.get('strict-transport-security')).toBeNull();
   });
 
+  it('points CSP reports at /csp-report, which accepts them with 204', async () => {
+    const page = await fetch(`${baseUrl}/healthz`);
+    expect(page.headers.get('content-security-policy')).toContain('report-uri /csp-report');
+    const res = await fetch(`${baseUrl}/csp-report`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/csp-report' },
+      body: JSON.stringify({ 'csp-report': { 'blocked-uri': 'https://evil.example/x.js', 'violated-directive': 'script-src' } }),
+    });
+    expect(res.status).toBe(204);
+  });
+
   it('/healthz is liveness and /readyz is readiness, both public and minimal', async () => {
     const live = await fetch(`${baseUrl}/healthz`);
     expect(live.status).toBe(200);

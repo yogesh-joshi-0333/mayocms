@@ -67,6 +67,7 @@ import { invalidateNoCodeRoutes, noCodeRoutesHandler } from './services/routes/n
 import { describeModelSync, syncModelFiles } from './services/schema/model-files.js';
 import { mediaCspSource } from './services/media/storage-provider.js';
 import { API_VERSION } from './http/api-version.js';
+import { createPolicyLimiter } from './middleware/rate-limit.js';
 import { OPENAPI_FILE, renderApiExplorer } from './http/openapi.js';
 
 export interface AppConfig {
@@ -145,6 +146,8 @@ export async function createApp(config: AppConfig): Promise<Express> {
           fontSrc: ["'self'"],
           objectSrc: ["'none'"],
           frameAncestors: ["'none'"],
+          // Browsers send violation reports here (see the /csp-report route below).
+          reportUri: ['/csp-report'],
           // Helmet adds this by default; on plain-HTTP installs it rewrites every request to https:// and breaks the site.
           upgradeInsecureRequests: null,
         },
@@ -157,9 +160,23 @@ export async function createApp(config: AppConfig): Promise<Express> {
     })
   );
   app.use((req: Request, res: Response, next: NextFunction) => {
-    if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=15552000; includeSubDomains');
+    if (req.secure && env.HSTS_MAX_AGE > 0) {
+      res.setHeader('Strict-Transport-Security', `max-age=${env.HSTS_MAX_AGE}${env.HSTS_INCLUDE_SUBDOMAINS === 'true' ? '; includeSubDomains' : ''}`);
+    }
     next();
   });
+
+  // CSP violation reports: logged (trimmed, never stored), answered 204. Own small body parser for the report types.
+  app.post(
+    '/csp-report',
+    createPolicyLimiter('public-write', 'csp-report'),
+    express.json({ type: ['application/csp-report', 'application/reports+json', 'application/json'], limit: '16kb' }),
+    (req: Request, res: Response) => {
+      const raw = JSON.stringify(req.body ?? {});
+      config.logger.warn({ cspReport: raw.slice(0, 1000) }, 'CSP violation report');
+      res.status(204).end();
+    }
+  );
 
   // RFC 9116 security contact. Private reporting goes through GitHub Security Advisories (see SECURITY.md).
   app.get('/.well-known/security.txt', (_req: Request, res: Response) => {

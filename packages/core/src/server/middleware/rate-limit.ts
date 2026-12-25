@@ -10,6 +10,7 @@
 
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { getSharedState, memorySharedState } from '../services/shared/shared-state.js';
+import { getEnvConfig } from '../config/env.js';
 import { API_VERSION } from '../http/api-version.js';
 
 export interface RateLimitOptions {
@@ -52,6 +53,25 @@ export function createRateLimiter(options: RateLimitOptions): RequestHandler {
     }
     next();
   };
+}
+
+/**
+ * Named rate-limit policies, so routes pick a budget by intent instead of repeating numbers.
+ * `public-write` follows PUBLIC_RATE_LIMIT_MAX, `search` follows SEARCH_RATE_LIMIT_MAX, `sensitive`
+ * is a fixed small budget for expensive or abuse-prone endpoints. Sign-in has its own per-account
+ * lockout (LOGIN_RATE_LIMIT_MAX, 15 minutes; `mayo user:unlock <username>` clears it).
+ */
+export const RATE_LIMIT_POLICIES = {
+  'public-write': { max: () => getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 },
+  search: { max: () => getEnvConfig().SEARCH_RATE_LIMIT_MAX, windowMs: 60_000 },
+  sensitive: { max: () => 5, windowMs: 60_000 },
+} as const;
+
+export type RateLimitPolicyName = keyof typeof RATE_LIMIT_POLICIES;
+
+export function createPolicyLimiter(policy: RateLimitPolicyName, name: string = policy): RequestHandler {
+  const p = RATE_LIMIT_POLICIES[policy];
+  return createRateLimiter({ name, max: p.max, windowMs: p.windowMs });
 }
 
 /**
