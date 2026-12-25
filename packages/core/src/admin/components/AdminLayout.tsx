@@ -72,25 +72,19 @@ export interface NavItem {
   label: string;
   icon: typeof LayoutDashboard;
   requiredPermission?: string;
-  /** The server only lets editors and above use this screen, whatever permissions a role has. */
-  editorLevel?: boolean;
 }
-
-/** Same rule as `requireEditorLevel` on the server. */
-const EDITOR_LEVEL_ROLES = ['super-admin', 'admin', 'editor'];
 
 /** Whether the menu shows this item to someone with this role and these permissions. */
 export function isNavItemVisible(item: NavItem, user: { role: string; permissions: string[] }): boolean {
-  const allowed = !item.requiredPermission || user.role === 'super-admin' || user.permissions.includes(item.requiredPermission);
-  return allowed && (!item.editorLevel || EDITOR_LEVEL_ROLES.includes(user.role));
+  return !item.requiredPermission || (user.role === 'super-admin' || user.permissions.includes(item.requiredPermission));
 }
 
 export const SYSTEM_NAV_ITEMS: NavItem[] = [
   { path: '/admin/taxonomies/category', label: 'Categories', icon: FolderTree, requiredPermission: 'posts:create' },
   { path: '/admin/taxonomies/post_tag', label: 'Tags', icon: Tag, requiredPermission: 'posts:create' },
   { path: '/admin/media', label: 'Media', icon: ImageIcon, requiredPermission: 'posts:read' },
-  { path: '/admin/comments', label: 'Comments', icon: MessageSquare, requiredPermission: 'posts:update', editorLevel: true },
-  { path: '/admin/forms', label: 'Forms', icon: ClipboardList, requiredPermission: 'posts:read', editorLevel: true },
+  { path: '/admin/comments', label: 'Comments', icon: MessageSquare, requiredPermission: 'comments:moderate' },
+  { path: '/admin/forms', label: 'Forms', icon: ClipboardList, requiredPermission: 'forms:manage' },
   { path: '/admin/themes', label: 'Themes', icon: Paintbrush, requiredPermission: 'settings:manage' },
   { path: '/admin/theme-builder', label: 'Theme Builder', icon: LayoutTemplate, requiredPermission: 'settings:manage' },
   { path: '/admin/customise', label: 'Customise', icon: SlidersHorizontal, requiredPermission: 'settings:manage' },

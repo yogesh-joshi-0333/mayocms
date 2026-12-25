@@ -15,7 +15,7 @@ import { z } from 'zod';
 import { getDatabase } from '../db/client.js';
 import { execAll, execGet, execRun } from '../db/async-adapter.js';
 import { comments, posts, siteSettings, users } from '../db/schema.js';
-import { optionalAuth, requireEditorLevel, requirePermission } from '../middleware/auth.js';
+import { optionalAuth, requirePermission } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import { getSiteDir } from '../config/paths.js';
 import { lockedPostIds } from '../services/content/post-access.js';
@@ -56,7 +56,7 @@ export function commentsRouter(): Router {
   const router = Router();
 
   // All comments (incl. pending/spam and commenters' emails) and moderation: editors and up, like WordPress.
-  router.get('/', requireEditorLevel('posts:update'), async (req: Request, res: Response) => {
+  router.get('/', requirePermission('comments:moderate'), async (req: Request, res: Response) => {
     const status = String(req.query.status ?? 'all');
     // Paged like /api/v1/users: a busy site has thousands of comments, and a spam wave must not slow the admin.
     const page = Math.max(1, Math.trunc(Number(req.query.page)) || 1);
@@ -233,7 +233,7 @@ export function commentsRouter(): Router {
     });
   });
 
-  router.patch('/:id', requireEditorLevel('posts:update'), async (req: Request, res: Response) => {
+  router.patch('/:id', requirePermission('comments:moderate'), async (req: Request, res: Response) => {
     const id = String(req.params.id);
     const parsed = ModerateCommentSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -260,7 +260,7 @@ export function commentsRouter(): Router {
     });
   });
 
-  router.delete('/:id', requireEditorLevel('posts:delete'), async (req: Request, res: Response) => {
+  router.delete('/:id', requirePermission('comments:moderate'), async (req: Request, res: Response) => {
     const id = String(req.params.id);
     const { db } = getDatabase(getDbPath());
     const gone = await execGet(db.select({ postId: comments.postId }).from(comments).where(eq(comments.id, id)));

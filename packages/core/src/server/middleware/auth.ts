@@ -15,6 +15,7 @@ import {
   type UserSession,
 } from '../services/auth/auth-service.js';
 import { isAiAppPasswordName, verifyBasicAuthAppPassword } from '../services/auth/app-passwords.js';
+import { can } from '../services/auth/policy.js';
 import { getSiteDir } from '../config/paths.js';
 
 declare global {
@@ -159,31 +160,9 @@ export function requireAuth(): RequestHandler {
 }
 
 /**
- * Requires an authenticated session AND the specified RBAC permission.
+ * Requires an authenticated session AND the specified RBAC permission (checked by `can()`).
  * Responds 403 AUTH_FORBIDDEN if the user's role lacks the permission.
  */
-/**
- * Editors and up (super-admin, admin, editor), plus the given permission: for screens that show
- * everyone's data (form submissions, all comments), like WordPress's editor-level capabilities.
- */
-export function requireEditorLevel(permission: string): RequestHandler {
-  const permissionGuard = requirePermission(permission);
-  return (req: Request, res: Response, next: NextFunction): void => {
-    permissionGuard(req, res, () => {
-      const role = req.userSession?.user.roleId ?? '';
-      if (!['super-admin', 'admin', 'editor'].includes(role)) {
-        res.status(403).json({
-          success: false,
-          error: { code: 'AUTH_FORBIDDEN', message: 'Only editors and administrators can do this.', httpStatus: 403 },
-          meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
-        });
-        return;
-      }
-      next();
-    });
-  };
-}
-
 export function requirePermission(permission: string): RequestHandler {
   const authGuard = requireAuth();
 
@@ -192,10 +171,7 @@ export function requirePermission(permission: string): RequestHandler {
       const session = req.userSession;
       if (!session) return;
 
-      const hasPermission =
-        session.user.roleId === 'super-admin' || session.user.permissions.includes(permission);
-
-      if (!hasPermission) {
+      if (!can(session.user, permission)) {
         res.status(403).json({
           success: false,
           error: {

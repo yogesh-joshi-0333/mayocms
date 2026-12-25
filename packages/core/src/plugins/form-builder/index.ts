@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { getDatabase } from '../../server/db/client.js';
-import { requireEditorLevel, requirePermission } from '../../server/middleware/auth.js';
+import { requirePermission } from '../../server/middleware/auth.js';
 import type { PluginContext } from '../../server/services/plugins/plugin-loader.js';
 import {
   createForm,
@@ -132,7 +132,7 @@ export function createFormsRouter(): Router {
   router.post(
     '/',
     // Forms decide where visitors' data goes (notification email, fields): editors and up, like their submissions.
-    requireEditorLevel('posts:create'),
+    requirePermission('forms:manage'),
     async (req: Request, res: Response, next: NextFunction) => {
       const parsed = CreateFormSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -168,7 +168,7 @@ export function createFormsRouter(): Router {
     }
   );
 
-  router.delete('/:id', requireEditorLevel('posts:delete'), async (req: Request, res: Response, next: NextFunction) => {
+  router.delete('/:id', requirePermission('forms:manage'), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { db } = getDatabase(getDbPath());
       const id = String(req.params.id);
@@ -184,7 +184,7 @@ export function createFormsRouter(): Router {
     }
   });
 
-  router.put('/:id', requireEditorLevel('posts:update'), async (req: Request, res: Response, next: NextFunction) => {
+  router.put('/:id', requirePermission('forms:manage'), async (req: Request, res: Response, next: NextFunction) => {
     const parsed = UpdateFormSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({
@@ -210,7 +210,7 @@ export function createFormsRouter(): Router {
   });
 
   // Submissions hold visitors' personal data (names, emails, IPs): editors and up only.
-  router.get('/:id/submissions.csv', requireEditorLevel('posts:read'), async (req: Request, res: Response) => {
+  router.get('/:id/submissions.csv', requirePermission('forms:manage'), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const form = await getFormByIdOrSlug(db, String(req.params.id));
     if (!form) {
@@ -227,7 +227,7 @@ export function createFormsRouter(): Router {
     res.status(200).send(csv);
   });
 
-  router.get('/:id/submissions', requireEditorLevel('posts:read'), async (req: Request, res: Response) => {
+  router.get('/:id/submissions', requirePermission('forms:manage'), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const items = await listFormSubmissions(db, String(req.params.id));
     res.status(200).json({
