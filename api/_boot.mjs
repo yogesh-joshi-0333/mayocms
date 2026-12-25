@@ -3,6 +3,7 @@
 // normal server without them: the database must be a real server (Postgres or MySQL), uploads need S3-compatible
 // storage, and scheduled work runs from Vercel Cron (api/cron.mjs).
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { applyPackagesStore } from '../deploy/packages-store.mjs';
 
 // Names a host may give the database address, first wins (same list as packages/core/src/server/db/database-url.ts).
@@ -45,8 +46,15 @@ export function configure(env = process.env) {
   env.TRUST_PROXY ??= '1'; // Vercel sets the visitor's address and https itself
   env.MAX_UPLOAD_SIZE_MB ??= '4'; // a function accepts at most 4.5 MB per request
   env.MAX_AUDIO_UPLOAD_SIZE_MB ??= '4';
-  // No setup code given: set up on your own computer first. A random code nobody knows keeps /setup shut meanwhile.
-  env.MAYO_SETUP_TOKEN ||= randomBytes(16).toString('hex');
+  // The build made a setup code and kept only its hash (scripts/vercel-setup-code.mjs); the code is in the build log.
+  if (!env.MAYO_SETUP_TOKEN && !env.MAYO_SETUP_TOKEN_SHA256) {
+    try {
+      env.MAYO_SETUP_TOKEN_SHA256 = readFileSync(new URL('../packages/core/dist/setup-code.sha256', import.meta.url), 'utf8').trim();
+    } catch {
+      // No build code: set up on your own computer first. A random code nobody knows keeps /setup shut meanwhile.
+      env.MAYO_SETUP_TOKEN = randomBytes(16).toString('hex');
+    }
+  }
   if (!env.SITE_URL && env.VERCEL_PROJECT_PRODUCTION_URL) env.SITE_URL = `https://${env.VERCEL_PROJECT_PRODUCTION_URL}`;
 }
 
