@@ -2965,3 +2965,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-25 - No Vercel check on pull requests (branch `ci/no-vercel-on-pull-requests`)
 - Owner: remove Vercel from CI. It was not in GitHub Actions: the Vercel app deployed every branch and used up the daily limit of the free plan. `vercel.json` now deploys `main` only, so https://mayocms.vercel.app still updates after a merge.
 - Verified by: `deploy-files.test.ts`, and no Vercel deployment on the pull request itself.
+
+## 2026-12-25 - Verbena and the ten shop themes are on sale (branch `feat/sell-shop-themes`)
+- `docs/site/marketplace/catalog.json`: 11 new premium themes with checksum and signature. The themes page shows a Buy button for each; the nine store themes say that products need the Mayo Shop plugin. Already live.
+- Verified by: checksums and signatures against the built-in publisher key and against the files on the server; all 11 checkouts open; marketplace tests; `site-links.mjs` and `site-check.mjs`.
+- Open: installing one of the new themes with a real buyer's key.
