@@ -7,7 +7,8 @@
 
 import { randomUUID } from 'node:crypto';
 import { schemaFor, type MayoDB } from '../../db/client.js';
-import { execRun, execTransaction } from '../../db/async-adapter.js';
+import { eq } from 'drizzle-orm';
+import { execGet, execRun, execTransaction } from '../../db/async-adapter.js';
 import { hashPassword } from '../auth/password.js';
 
 export interface SeedInstallOptions {
@@ -109,7 +110,7 @@ export async function seedInitialDatabase(
   options: SeedInstallOptions
 ): Promise<{ adminUserId: string }> {
   const passwordHash = await hashPassword(options.adminPassword);
-  const adminUserId = randomUUID();
+  let adminUserId = randomUUID();
   const nowIso = new Date().toISOString();
 
   await execTransaction(db, async (tx) => {
@@ -155,7 +156,13 @@ export async function seedInitialDatabase(
       }
     }
 
-    await execRun(tx.insert(users)
+    // An install killed after this step is run again: keep the admin it already made.
+    const adminEmail = options.adminEmail.toLowerCase();
+    const existingAdmin = await execGet<{ id: string }>(
+      tx.select({ id: users.id }).from(users).where(eq(users.email, adminEmail)).limit(1)
+    );
+    if (existingAdmin) adminUserId = existingAdmin.id;
+    else await execRun(tx.insert(users)
       .values({
         id: adminUserId,
         username: options.adminUsername,
