@@ -1,0 +1,103 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { createServer, type Server } from 'node:http';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pino from 'pino';
+import { createApp } from '../../src/server/app.js';
+import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
+import { listAudit, verifyAuditLog } from '../../src/server/services/audit/audit-log-service.js';
+import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
+
+function extractCookie(setCookieHeader: string | null): string {
+  if (!setCookieHeader) return '';
+  return setCookieHeader.split(';')[0] ?? '';
+}
+
+describe('Audit log records admin role/user changes', () => {
+  let server: Server;
+  let baseUrl: string;
+  let tempBaseDir: string;
+  let prevBaseDir: string | undefined;
+  let prevDbPath: string | undefined;
+
+  beforeAll(async () => {
+    prevBaseDir = process.env.MAYO_SITE_DIR;
+    prevDbPath = process.env.DATABASE_PATH;
+
+    tempBaseDir = mkdtempSync(join(tmpdir(), 'mayo-audit-adm-'));
+    process.env.MAYO_SITE_DIR = tempBaseDir;
+    process.env.DATABASE_PATH = join(tempBaseDir, 'data', 'mayo.db');
+    resetLoginRateLimits();
+
+    const logger = pino({ level: 'silent' });
+    const app = await createApp({ logger });
+    server = createServer(app);
+    await new Promise<void>((resolve) => {
+      server.listen(0, '127.0.0.1', () => resolve());
+    });
+    const addr = server.address();
+    if (!addr || typeof addr === 'string') {
+      throw new Error('Failed to bind ephemeral port');
+    }
+    baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    // Complete setup first
+    const setupRes = await fetch(`${baseUrl}/api/v1/setup/install`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        siteTitle: 'Auth Test Site',
+        tagline: 'Testing RBAC',
+        adminUsername: 'superadmin',
+        adminEmail: 'admin@test.local',
+        adminPassword: 'Password123',
+        databaseType: 'sqlite',
+      }),
+    });
+    expect(setupRes.status).toBe(200);
+  });
+
+  afterAll(async () => {
+    closeDatabase();
+    resetLoginRateLimits();
+    await new Promise<void>((resolve, reject) => {
+      server.close((err) => (err ? reject(err) : resolve()));
+    });
+
+    if (prevBaseDir === undefined) delete process.env.MAYO_SITE_DIR;
+    else process.env.MAYO_SITE_DIR = prevBaseDir;
+
+    if (prevDbPath === undefined) delete process.env.DATABASE_PATH;
+    else process.env.DATABASE_PATH = prevDbPath;
+
+    rmSync(tempBaseDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+
+  it('records role and user changes in a verifiable chain', async () => {
+    const login = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'admin@test.local', password: 'Password123' }),
+    });
+    const cookie = extractCookie(login.headers.get('set-cookie'));
+    const h = { 'Content-Type': 'application/json', Cookie: cookie };
+    const created = await fetch(`${baseUrl}/api/v1/users`, {
+      method: 'POST',
+      headers: h,
+      body: JSON.stringify({ username: 'writer1', email: 'writer1@test.local', displayName: 'Jane Writer', password: 'AuthorPass123', roleId: 'author' }),
+    });
+    expect(created.status).toBe(201);
+    const id = ((await created.json()) as { data: { user: { id: string } } }).data.user.id;
+    const patched = await fetch(`${baseUrl}/api/v1/users/${id}`, { method: 'PATCH', headers: h, body: JSON.stringify({ roleId: 'editor' }) });
+    expect(patched.status).toBe(200);
+    const del = await fetch(`${baseUrl}/api/v1/users/${id}`, { method: 'DELETE', headers: h });
+    expect(del.status).toBe(200);
+
+    const db = getDatabase().db as never;
+    const entries = await listAudit(db);
+    expect(entries.map((e) => e.action)).toEqual(['user.role_changed', 'user.deleted']);
+    expect(entries[0]).toMatchObject({ targetType: 'user', targetId: id, details: { from: 'author', to: 'editor' } });
+    expect(await verifyAuditLog(db)).toEqual({ ok: true, count: 2 });
+  });
+});

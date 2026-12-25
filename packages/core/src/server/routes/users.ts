@@ -5,6 +5,7 @@
  * Related: TASK-205, FR-AUTH-002
  */
 
+import { recordAudit } from '../services/audit/audit-log-service.js';
 import { fireHook } from '../services/plugins/core-hooks.js';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
@@ -237,6 +238,7 @@ export function usersRouter(): Router {
       }
     });
 
+    await recordAudit(db, { actorId: req.userSession!.user.id, action: 'role.created', targetType: 'role', targetId: roleId, details: { permissions: uniquePerms } });
     res.status(201).json({
       success: true,
       data: {
@@ -368,6 +370,7 @@ export function usersRouter(): Router {
     const updatedPerms = await execAll(
       db.select({ permissionId: rolePermissions.permissionId }).from(rolePermissions).where(eq(rolePermissions.roleId, id))
     );
+    await recordAudit(db, { actorId: req.userSession!.user.id, action: 'role.updated', targetType: 'role', targetId: id, details: { permissions: updatedPerms.map((p) => p.permissionId).sort() } });
 
     res.status(200).json({
       success: true,
@@ -430,6 +433,7 @@ export function usersRouter(): Router {
     }
 
     await execRun(db.delete(roles).where(eq(roles.id, id)));
+    await recordAudit(db, { actorId: req.userSession!.user.id, action: 'role.deleted', targetType: 'role', targetId: id });
     res.status(200).json({
       success: true,
       data: { deleted: true, id },
@@ -811,7 +815,10 @@ export function usersRouter(): Router {
     // Ids and names only (no email or password) for plugins.
     if (updated) {
       fireHook('profile_update', { userId, username: updated.username, displayName: updated.displayName, roleId: updated.roleId, status: updated.status });
-      if (updated.roleId !== existing.roleId) fireHook('set_user_role', { userId, oldRole: existing.roleId, newRole: updated.roleId });
+      if (updated.roleId !== existing.roleId) {
+        fireHook('set_user_role', { userId, oldRole: existing.roleId, newRole: updated.roleId });
+        await recordAudit(db, { actorId: req.userSession!.user.id, action: 'user.role_changed', targetType: 'user', targetId: userId, details: { from: existing.roleId, to: updated.roleId } });
+      }
     }
 
     res.status(200).json({
@@ -908,6 +915,7 @@ export function usersRouter(): Router {
     publicRouteCache.invalidateAll();
     await deleteMemberLevels(userId).catch(() => undefined);
     fireHook('delete_user', { userId, roleId: existing.roleId });
+    await recordAudit(db, { actorId: req.userSession!.user.id, action: 'user.deleted', targetType: 'user', targetId: userId, details: { roleId: existing.roleId } });
     res.status(200).json({
       success: true,
       data: { deletedId: userId },

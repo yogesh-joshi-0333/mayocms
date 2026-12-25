@@ -99,3 +99,15 @@ export async function purgeAuditBefore(db: MayoDB, before: string): Promise<void
   const { auditLog } = schemaFor(db) as unknown as { auditLog: any };
   await execRun((db as any).delete(auditLog).where(lt(auditLog.at, before)));
 }
+
+/**
+ * Best-effort append for request handlers: a failing audit write must not turn a completed admin
+ * action into a 500. Failures are logged to stderr so they stay visible.
+ */
+export async function recordAudit(db: MayoDB, input: Omit<AuditEntryInput, 'at'>): Promise<void> {
+  try {
+    await appendAudit(db, input);
+  } catch (err) {
+    console.error('[audit] append failed:', err instanceof Error ? err.message : err);
+  }
+}
