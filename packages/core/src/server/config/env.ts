@@ -58,6 +58,10 @@ export const EnvSchema = z.object({
   // Reverse proxy support: "" (off), "true", a hop count like "1", or an IP/CIDR list.
   // Without it, behind nginx/Caddy every visitor appears as the proxy's IP.
   TRUST_PROXY: z.string().trim().default(''),
+  // Strict-Transport-Security max-age in seconds, sent only on HTTPS requests. 0 turns the header off.
+  HSTS_MAX_AGE: z.coerce.number().int().min(0).max(63072000).default(15552000),
+  // Add includeSubDomains to the HSTS header (default on; turn off if a sub-domain is still plain HTTP).
+  HSTS_INCLUDE_SUBDOMAINS: z.enum(['true', 'false']).default('true'),
   // "db" when several Mayo servers share one database: rate limits, login challenges, the
   // page-cache version and the background-work lease live in the database. "memory" (default)
   // keeps them in this process, which is faster for a single server.

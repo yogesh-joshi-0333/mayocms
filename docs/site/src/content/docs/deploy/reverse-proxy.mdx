@@ -1,0 +1,43 @@
+---
+title: Reverse proxy and HTTPS
+description: Put nginx, Caddy or Traefik in front of Mayo, keep real visitor IPs, and get the security headers right.
+---
+
+Most sites run Mayo behind a proxy that handles HTTPS. Three settings make that safe.
+
+## 1. Tell Mayo it is behind a proxy
+
+Set `TRUST_PROXY` to the number of proxies between the visitor and Mayo (usually `1`) and `SITE_URL` to the public `https://` address.
+
+```sh
+TRUST_PROXY=1
+SITE_URL=https://example.com
+```
+
+Without `TRUST_PROXY`, every visitor looks like the proxy's IP: rate limits, sign-in lockout and logs all see one address. Never use `TRUST_PROXY=true` if Mayo can also be reached directly, because then anyone can fake `X-Forwarded-For`.
+
+## 2. Pass the right headers
+
+```nginx
+location / {
+  proxy_pass http://127.0.0.1:4444;
+  proxy_set_header Host $host;
+  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+Caddy (`reverse_proxy 127.0.0.1:4444`) and Traefik send these by default.
+
+## 3. Let Mayo send HSTS, not the proxy
+
+Mayo sends `Strict-Transport-Security` only on requests that arrived over HTTPS (through `X-Forwarded-Proto`), so plain-HTTP installs are never locked out. Do not add a second HSTS header in the proxy.
+
+- `HSTS_MAX_AGE`: seconds, default 180 days. `0` turns it off.
+- `HSTS_INCLUDE_SUBDOMAINS`: `true` by default; set `false` if a sub-domain is still plain HTTP.
+
+## What Mayo already sets
+
+- A strict Content-Security-Policy with `report-uri /csp-report`. Violation reports are logged as warnings (trimmed, not stored). Do not loosen the policy in the proxy.
+- `X-Request-Id` on every response; the proxy may pass its own (8 to 64 safe characters).
+- Sign-in lockout: after `LOGIN_RATE_LIMIT_MAX` bad attempts (default 5) an account is locked for 15 minutes. Clear it with `mayo user:unlock <username>`.
