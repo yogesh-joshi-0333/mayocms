@@ -16,11 +16,12 @@ const NEW = 'new-key-new-key-new-key-new-key-9876543210';
 
 describe('secret key rotation', () => {
   let dir: string;
-  const saved = { key: process.env.MAYO_SECRET_KEY, prev: process.env.MAYO_SECRET_KEY_PREVIOUS, db: process.env.DATABASE_PATH };
+  const saved = { key: process.env.MAYO_SECRET_KEY, prev: process.env.MAYO_SECRET_KEY_PREVIOUS, db: process.env.DATABASE_PATH, url: process.env.DATABASE_URL };
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'mayo-rotate-'));
     process.env.DATABASE_PATH = join(dir, 'mayo.db');
+    delete process.env.DATABASE_URL;
     closeDatabase();
     const c = createDatabase(process.env.DATABASE_PATH);
     runMigrations(c.db);
@@ -31,7 +32,7 @@ describe('secret key rotation', () => {
 
   afterEach(() => {
     closeDatabase();
-    for (const [k, v] of [['MAYO_SECRET_KEY', saved.key], ['MAYO_SECRET_KEY_PREVIOUS', saved.prev], ['DATABASE_PATH', saved.db]] as const) {
+    for (const [k, v] of [['MAYO_SECRET_KEY', saved.key], ['MAYO_SECRET_KEY_PREVIOUS', saved.prev], ['DATABASE_PATH', saved.db], ['DATABASE_URL', saved.url]] as const) {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
