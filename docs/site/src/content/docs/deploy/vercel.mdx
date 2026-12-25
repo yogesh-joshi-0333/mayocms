@@ -68,9 +68,9 @@ Any other hosted Postgres or MySQL works as well: set its address as `DATABASE_U
 ## Themes and plugins
 
 - **Free themes are ready to use.** They are compiled during the deployment. Open **Themes** in the admin and choose **Activate**.
-- **Installing from the Marketplace or a ZIP is switched off**, because a Vercel Function keeps no files: the theme would be gone a moment later. Mayo tells you so and installs nothing.
-- **To add your own Astro theme**, put its source folder in `free-themes/` in your copy of the repository and push. The next deployment compiles it.
-- **Plugins you add yourself do not work on Vercel.** Parts of Mayo itself, such as forms, do. If you need plugins, choose [a host with a lasting disk](/docs/deploy/).
+- **To add other themes and plugins**, set `MAYO_SECRET_KEY` first (see "Encryption key" below) and redeploy. Mayo then keeps what you install from the Marketplace or a ZIP in your database, because a Vercel Function keeps no files. Without the key, Mayo refuses to install and tells you why.
+- **Source themes must be compiled first.** Vercel cannot build an Astro theme while the site runs. Run `mayo theme:build <folder>` on your computer and upload the ZIP it makes. Or put the source folder in `free-themes/` in your copy of the repository and push: the next deployment compiles it.
+- **A plugin or theme ZIP can be at most 4 MB** when you upload it. The Marketplace has no such limit.
 
 ## What to know
 
@@ -79,5 +79,5 @@ Any other hosted Postgres or MySQL works as well: set its address as `DATABASE_U
 - **First visit after a quiet time is slower**, because the function and the free database go to sleep.
 - **Scheduled posts** are published once a day on the free plan. On a paid plan, change the schedule in `vercel.json` to `*/5 * * * *`.
 - **Updates.** One-click updates do not work on Vercel. Bring the newest Mayo into your copy on GitHub, and Vercel deploys it.
-- **Encryption key.** Add `MAYO_SECRET_KEY` (another random code, at least 32 characters) in Environment Variables and redeploy to encrypt two-factor secrets in the database. You also need it to save an AI assistant key or other secret settings in the admin. Do not change it later.
+- **Encryption key.** Add `MAYO_SECRET_KEY` (another random code, at least 32 characters) in Environment Variables and redeploy to encrypt two-factor secrets in the database and to add themes and plugins. You also need it to save an AI assistant key or other secret settings in the admin. Do not change it later: themes and plugins you added would have to be installed again.
 - **Other storage.** To use S3-compatible storage instead of Blob, set `STORAGE_PROVIDER=s3` and the [`S3_*` settings](/docs/develop/configuration/).

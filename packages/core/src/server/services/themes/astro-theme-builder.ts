@@ -125,6 +125,15 @@ export function pruneThemeBuilds(slug: string, keep = 2, siteDir: string = getSi
   }
 }
 
+const loadAstroToolchain = () => Promise.all([import('astro'), import('@astrojs/node')]);
+
+/** False on hosts that ship Mayo without its build tools (a Vercel Function): they only run compiled themes. */
+export const canBuildThemes = (): Promise<boolean> =>
+  loadAstroToolchain().then(
+    () => true,
+    () => false
+  );
+
 export async function buildAstroTheme(
   themeDir: string,
   slug: string,
@@ -223,7 +232,7 @@ export async function buildAstroTheme(
     };
 
     // Loaded only now: the Astro build toolchain is large and not needed unless a source theme is built.
-    const [{ build: astroBuild }, { default: node }] = await Promise.all([import('astro'), import('@astrojs/node')]);
+    const [{ build: astroBuild }, { default: node }] = await loadAstroToolchain();
     const buildPromise = astroBuild({
       root: buildDir,
       srcDir: './src',

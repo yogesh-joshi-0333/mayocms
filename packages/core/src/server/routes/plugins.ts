@@ -34,6 +34,7 @@ import {
   getRunningPluginPermissions,
   installPluginFromZip,
   rollbackCustomPlugin,
+  runningPlugins,
   getPreviousPluginVersion,
   PluginError,
   pluginSecretKey,
@@ -46,6 +47,8 @@ import {
   describePermissionPlainEnglish,
   permissionSetsMatch,
 } from '../services/plugins/plugin-permissions.js';
+import { announcePackageChange, PACKAGES_VERSION, syncKeptFolders } from '../services/shared/kept-folders.js';
+import { getDbSharedState } from '../services/shared/shared-state.js';
 import { ZipSecurityError } from '../services/shared/zip-utils.js';
 import { getSiteDir } from '../config/paths.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
@@ -127,6 +130,7 @@ export function dynamicPluginApiDispatcher(): Router {
 export async function activateInstalledPlugins(onError: (slug: string, err: unknown) => void): Promise<void> {
   if (!existsSync(join(getBaseDir(), 'data', 'installed.lock'))) return;
   const { db } = getDatabase(getDbPath());
+  await syncKeptFolders(db, getBaseDir());
   // Required plugins start before the plugins that need them (plugin.json "requires").
   for (const plugin of requirementOrder(await syncPluginsWithDatabase(db, getBaseDir()))) {
     if (!plugin.isActive || plugin.isBuiltin) continue;
@@ -135,6 +139,41 @@ export async function activateInstalledPlugins(onError: (slug: string, err: unkn
       mountedPluginRouters.set(prefix, subRouter);
     }).catch((err: unknown) => onError(plugin.manifest.slug, err));
   }
+}
+
+const PACKAGE_CHECK_MS = 2_000;
+let seenPackages: number | null = null;
+let packagesCheckedAt = 0;
+let packageSync: Promise<void> = Promise.resolve();
+
+/**
+ * MAYO_SHARED_STATE=db: when another copy of Mayo added, removed or switched a theme or plugin, do the same here.
+ * `force` skips the two-second pause between looks (the admin's theme and plugin pages must be up to date).
+ */
+export function syncPackages(onError: (slug: string, err: unknown) => void, force = false): Promise<void> {
+  const shared = getDbSharedState();
+  if (!shared) return Promise.resolve();
+  if (!force && Date.now() - packagesCheckedAt < PACKAGE_CHECK_MS) return packageSync;
+  packagesCheckedAt = Date.now();
+  const run = async () => {
+    const version = await shared.getVersion(PACKAGES_VERSION);
+    if (version === seenPackages) return;
+    const { db } = getDatabase(getDbPath());
+    const changed = new Set(await syncKeptFolders(db, getBaseDir()));
+    const discovered = requirementOrder(await syncPluginsWithDatabase(db, getBaseDir())).filter((p) => !p.isBuiltin);
+    const active = new Map(discovered.filter((p) => p.isActive).map((p) => [p.manifest.slug, p]));
+    for (const slug of [...runningPlugins().keys()]) {
+      if (!active.has(slug)) await deactivatePluginRuntime(slug, (prefix) => mountedPluginRouters.delete(prefix));
+    }
+    for (const [slug, plugin] of active) {
+      if (runningPlugins().get(slug) === plugin.manifest.version && !changed.has(`plugins/${slug}`)) continue;
+      await activatePluginRuntime(db, plugin, (prefix, subRouter) => mountedPluginRouters.set(prefix, subRouter)).catch((err: unknown) => onError(slug, err));
+    }
+    publicRouteCache.clearLocal();
+    seenPackages = version;
+  };
+  packageSync = packageSync.catch(() => undefined).then(run);
+  return packageSync;
 }
 
 /**
@@ -646,6 +685,7 @@ export function pluginsRouter(): Router {
         }
 
         await execRun(db.update(plugins).set({ isActive: nextState }).where(eq(plugins.slug, slug)));
+        await announcePackageChange();
         // Plugins can change public pages (filters, site slots): drop cached HTML.
         publicRouteCache.invalidateAll();
 

@@ -49,7 +49,8 @@ All of them are optional. `packages/core/.env.example` has most of them with com
 | `TRUST_PROXY` | | Set when Mayo runs behind a reverse proxy, for example `1` |
 | `LOG_LEVEL` | `info` in production, else `debug` | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent` |
 | `MAYO_SHARED_STATE` | `memory` | `db` when [several processes share one database](/docs/deploy/#run-more-than-one-process) |
-| `MAYO_PACKAGES_READONLY` | | `1` refuses adding themes and plugins in the admin, for hosts that keep no files. Mayo sets it on Vercel |
+| `MAYO_PACKAGES_STORE` | | `db` keeps added themes and plugins in the database, for [hosts that keep no files](/docs/deploy/#hosts-that-keep-no-files). Needs `MAYO_SECRET_KEY`. Mayo sets it on Vercel when that key is there |
+| `MAYO_PACKAGES_READONLY` | | `1` refuses adding themes and plugins in the admin. Mayo sets it on Vercel without a `MAYO_SECRET_KEY` |
 | `MAYO_SUPERVISOR` | | `off` runs an npm install without the update supervisor |
 | `MAYO_UPDATE_URL` | Official release address | Where Mayo looks for updates (a mirror). Then only `MAYO_MARKETPLACE_KEYS` are trusted |
 

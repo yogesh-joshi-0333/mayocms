@@ -5,7 +5,7 @@
  * in the database, so a copied database or backup alone does not reveal the secret.
  */
 
-import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes } from 'node:crypto';
 import { getEnvConfig } from '../../config/env.js';
 import { ToolError } from './tool-registry.js';
 
@@ -53,4 +53,11 @@ export function decryptSecret(box: string, purpose = 'ai-provider-key'): string 
     if (err instanceof ToolError) throw err;
     throw new ToolError('SECRET_UNREADABLE', 'The stored secret cannot be decrypted (MAYO_SECRET_KEY changed?). Enter it again.', 500);
   }
+}
+
+/** HMAC-SHA256 (hex) with a key of its own: shows that this site wrote the data, not someone with only its database. */
+export function signWithSecret(purpose: string, ...parts: Array<string | Buffer>): string {
+  const mac = createHmac('sha256', derivedKey(purpose));
+  for (const part of parts) mac.update(`${Buffer.byteLength(part)}:`).update(part);
+  return mac.digest('hex');
 }

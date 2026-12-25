@@ -44,6 +44,7 @@ import { safePluginFetch } from './plugin-http.js';
 import { removeRouteActionsForPlugin } from './route-actions.js';
 import { listPaymentGateways, removePaymentGatewaysForPlugin } from '../payments/gateway-registry.js';
 import { extractPackageZip } from '../shared/zip-utils.js';
+import { forgetFolders, keepFolders } from '../shared/kept-folders.js';
 import {
   activatePluginInWorkerSandbox,
   scanPackageSecurity,
@@ -55,6 +56,7 @@ const activePluginWorkers = new Map<string, SandboxedPluginHandle>();
 const mountedPrefixesBySlug = new Map<string, Set<string>>();
 // Permissions each running plugin was started with (the approved set); used by the dev watcher.
 const runningPermissionsBySlug = new Map<string, string[]>();
+const runningVersionBySlug = new Map<string, string>();
 const pluginFailureCounts = new Map<string, number>();
 
 export function getPluginFailureCount(slug: string): number {
@@ -66,6 +68,11 @@ export function recordPluginFailure(slug: string): void {
 }
 
 /** Approved permissions of a running third-party plugin, or undefined if it isn't running. */
+/** Third-party plugins this process runs, with their version. */
+export function runningPlugins(): ReadonlyMap<string, string> {
+  return runningVersionBySlug;
+}
+
 export function getRunningPluginPermissions(slug: string): string[] | undefined {
   return runningPermissionsBySlug.get(slug);
 }
@@ -474,6 +481,9 @@ export async function installPluginFromZip(
         isActive: false,
       },
     }));
+  // After the consent is withdrawn above: no other copy may start the new code with the old consent.
+  const slug = parsedManifest!.slug;
+  await keepFolders(db, [`plugins/${slug}`, ...(previousVersion ? [`plugins/${PREVIOUS_DIR}/${slug}`] : [])], baseDir);
 
   const record = (await execGet(db.select().from(plugins).where(eq(plugins.slug, parsedManifest!.slug))))!;
   return {
@@ -529,6 +539,7 @@ export async function rollbackCustomPlugin(db: MayoDB, slug: string, baseDir: st
   }
   renameSync(tmp, prev);
   await execRun(db.update(plugins).set({ version: prevManifest.version, name: prevManifest.name, isActive: false }).where(eq(plugins.slug, slug)));
+  await keepFolders(db, [`plugins/${slug}`, `plugins/${PREVIOUS_DIR}/${slug}`], baseDir);
   const record = (await execGet(db.select().from(plugins).where(eq(plugins.slug, slug))))!;
   return {
     manifest: prevManifest,
@@ -562,6 +573,7 @@ export async function deleteCustomPlugin(
   rmSync(pluginDir, { recursive: true, force: true });
   rmSync(join(customRoot, PREVIOUS_DIR, slug), { recursive: true, force: true });
   await execRun(db.delete(plugins).where(eq(plugins.slug, slug)));
+  await forgetFolders(db, [`plugins/${slug}`, `plugins/${PREVIOUS_DIR}/${slug}`], baseDir);
   // Its pending one-off jobs would never run again.
   await deletePluginJobs(slug).catch(() => undefined);
 }
@@ -589,6 +601,7 @@ export async function deactivatePluginRuntime(
   stopPluginSchedules(slug);
   clearPluginNotices(slug);
   runningPermissionsBySlug.delete(slug);
+  runningVersionBySlug.delete(slug);
   const handle = activePluginWorkers.get(slug);
   if (handle) {
     await handle.terminate();
@@ -653,6 +666,7 @@ export async function activatePluginRuntime(
     const grantedSet = new Set(grantedPermissions);
     const declaredModels = grantedSet.has('models:own') ? pluginModelInputs(plugin.manifest.slug, plugin.manifest.models) : [];
     runningPermissionsBySlug.set(plugin.manifest.slug, [...grantedPermissions]);
+    runningVersionBySlug.set(plugin.manifest.slug, plugin.manifest.version);
     const requirePerm = (perm: string) => {
       if (!grantedSet.has(perm)) {
         throw new Error(`Plugin "${plugin.manifest.slug}" lacks permission "${perm}".`);

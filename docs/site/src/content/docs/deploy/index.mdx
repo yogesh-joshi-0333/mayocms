@@ -90,15 +90,26 @@ What is shared:
 - Rate-limit counters, passkey challenges and two-factor sign-in steps.
 - Sessions, which are always in the database.
 - Page cache and redirect changes: other servers catch up within about 2 seconds.
+- Themes and plugins that you switch on or off: other servers follow within about 2 seconds.
 - Background work: one server at a time runs the post scheduler, clean-up and the daily backup. If it stops, another takes over within about 30 seconds. All servers process queued jobs, and each job is taken by one.
 
 The limits:
 
-- **Files are not shared.** Give every server the same site folder (a shared disk), or use `STORAGE_PROVIDER=s3` for media. Themes and plugins stay in the site folder.
-- Activating or deactivating a plugin reaches the other servers only after they restart. Theme switches apply everywhere.
+- **Files are not shared.** Give every server the same site folder (a shared disk). Without one, use `STORAGE_PROVIDER=s3` for media and `MAYO_PACKAGES_STORE=db` for themes and plugins (below).
 - Plugin [schedules](/docs/plugins/schedules-and-mail/#schedules) run on every server, not on one.
 - The limit on new payment checkouts is counted on each server separately.
 - The unsaved preview in **Customise** is kept in one server's memory. Use sticky sessions on your load balancer if you need it.
+
+### Hosts that keep no files
+
+Some hosts start every copy of Mayo with an empty disk, for example containers without a volume. There, set these two on every copy:
+
+```ini
+MAYO_PACKAGES_STORE=db
+MAYO_SECRET_KEY=<at least 32 random characters>
+```
+
+Themes and plugins you add in the admin are then kept in the database, and every copy puts them back when it starts. Each one is signed with `MAYO_SECRET_KEY`, so a changed database row is not run. Add your themes and plugins after you turn this on: ones that are already on the disk are not moved to the database.
 
 ## Update Mayo
 

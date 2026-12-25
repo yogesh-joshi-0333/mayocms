@@ -2981,3 +2981,9 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Verified by: checksums and signatures against the built-in publisher key and against the files on the server; all 11 checkouts open; marketplace tests; `site-links.mjs` and `site-check.mjs`.
 - Open: installing one of the new themes with a real buyer's key.
 - The live demo moved to https://demo.devyogesh.com (one new DNS record); the old address redirects.
+## 2026-12-25 - Themes and plugins on hosts without a lasting disk (branch `feat/packages-in-database`)
+- `MAYO_PACKAGES_STORE=db` (new table `kept_folders`, one migration per database): folders of added themes, theme builds and plugins (with the previous version for rollback) are kept in the database as a ZIP, signed with `MAYO_SECRET_KEY`. Every copy restores what its disk lacks at start and when another copy changes something. Vercel turns it on when `MAYO_SECRET_KEY` is set; without it, adding is refused as before.
+- With `MAYO_SHARED_STATE=db`, switching, adding, updating or removing a plugin now reaches the other servers in about 2 seconds, without a restart (also with a shared disk).
+- A compiled (astro-ssr) theme that is updated is served in its new version at once; before, Node kept the old one in memory until a restart.
+- Verified by: `packages-two-copies.test.ts` (two real server processes, separate disks, one database: add, activate, update, roll back, delete, a fresh disk, a changed row, no key), and the full suite.
+- Open: `TASKS.md` R9. Plugins on a real Vercel Function are not tried yet (the plugin runs in a child process).

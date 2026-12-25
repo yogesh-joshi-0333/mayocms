@@ -15,6 +15,7 @@ import { getSiteDir } from '../../config/paths.js';
 import type { MayoDB } from '../../db/client.js';
 import { scanPackageSecurity } from '../shared/security-scanner.js';
 import { starterAstroThemeFiles } from '../starters/starter-files.js';
+import { keepFolders } from '../shared/kept-folders.js';
 import { assertPackagesAreKept } from '../shared/zip-utils.js';
 import { ThemeError } from './theme-error.js';
 import { getActiveThemeSlug, getThemesRootDir, ThemeManifestSchema, type InstalledTheme } from './theme-service.js';
@@ -51,6 +52,7 @@ export async function duplicateTheme(
     const manifest = { ...JSON.parse(readFileSync(join(target, 'theme.json'), 'utf8')), slug: newSlug, name, description: 'Editable theme based on Mayo Default (starter).' };
     writeFileSync(join(target, 'theme.json'), `${JSON.stringify(manifest, null, 2)}\n`);
     const security = scanPackageSecurity(target, 'theme');
+    await keepFolders(db, [`themes/${newSlug}`], baseDir);
     const parsedNew = ThemeManifestSchema.parse(manifest);
     const activeSlug = await getActiveThemeSlug(db);
     return { ...parsedNew, isActive: activeSlug === newSlug, directory: target, security };
@@ -81,6 +83,7 @@ export async function duplicateTheme(
     rmSync(target, { recursive: true, force: true });
     throw new ThemeError('SECURITY_VIOLATION', 'The copy failed the security scan and was removed.', 403);
   }
+  await keepFolders(db, [`themes/${newSlug}`], baseDir);
 
   const activeSlug = await getActiveThemeSlug(db);
   return { ...parsed.data, slug: newSlug, name, isActive: activeSlug === newSlug, directory: target, security };

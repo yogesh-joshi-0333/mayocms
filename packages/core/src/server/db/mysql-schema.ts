@@ -468,6 +468,14 @@ export const myAuditLog = mysqlTable(
   (table) => [index('idx_audit_log_at').on(table.at), index('idx_audit_log_target').on(table.targetType, table.targetId)]
 );
 
+/** Theme and plugin folders of a site whose disk is not kept (MAYO_PACKAGES_STORE=db); see services/shared/kept-folders.ts. */
+export const myKeptFolders = mysqlTable('kept_folders', {
+  path: varchar('path', { length: 255 }).primaryKey(),
+  mac: varchar('mac', { length: 64 }).notNull(),
+  data: longtext('data').notNull(),
+  updatedAt: varchar('updated_at', { length: 64 }).notNull(),
+});
+
 export const myRedirects = mysqlTable('redirects', {
   id: id('id').primaryKey(),
   fromPath: varchar('from_path', { length: 768 }).notNull().unique(),

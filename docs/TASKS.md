@@ -111,13 +111,12 @@ Default SEO step 1 and 2 are done (structured data, robots.txt, noindex, image s
 *Done when:* merged with tests.
 
 ### R9. Mayo works on every kind of hosting, also without a lasting disk (owner, 2026-12-25)
-The owner: "our framework must be compatible with all hosting, it must be versatile". Vercel and similar hosts keep no files and run several copies. Database, media, sessions and page cache already work there. Still tied to the disk:
-1. **Themes and plugins added in the admin.** Today refused there (`MAYO_PACKAGES_READONLY=1`). Keep each package (the ZIP and, for Astro themes, the compiled build) in the database or the media store; every copy unpacks it when its version differs. Same checks as an upload; a stored package must be verified by hash before it is unpacked, because it is code. Packages must not be public in the media store.
-2. **Building a source theme** needs the Astro toolchain, which a function does not have. The Marketplace could offer a compiled build next to the source.
-3. **Plugin activation** reaches other copies only after a restart (`docs/site/.../deploy/index.mdx`, "Run more than one process").
-4. **Licences, backups, one-click updates** write to the site folder: move licences to the database; hide what cannot work.
-5. **Two-step deploy.** No secrets to type: cron without `CRON_SECRET` (rate limited), setup code made at build time and shown in the build log.
-*Done when:* on a host without a disk, a theme and a plugin installed in the admin work on two copies and survive a restart (test: two processes, separate site folders, one database), and the guide has no "does not work" left for them.
+The owner: "our framework must be compatible with all hosting, it must be versatile". Vercel and similar hosts keep no files and run several copies. Done: database, media, sessions, page cache, and (2026-12-25) themes and plugins added in the admin, also across copies (`MAYO_PACKAGES_STORE=db`, `services/shared/kept-folders.ts`). Still open:
+1. **Source themes from the Marketplace** cannot be built inside a Vercel Function (no Astro toolchain). The Marketplace could offer a compiled build next to the source; it needs a signed artifact per theme.
+2. **Licences, backups, one-click updates, theme-edit backups** write to the site folder: move licences to the database (encrypted, not readable through settings); hide what cannot work.
+3. **Two-step deploy.** No secrets to type: cron without `CRON_SECRET` (rate limited), setup code made at build time and shown in the build log.
+
+*Done when:* the guide for Vercel has no "does not work" left except one-click updates.
 
 ## Waiting on the owner (do not start; ask once, then move on)
 

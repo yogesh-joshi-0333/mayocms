@@ -455,6 +455,14 @@ export const auditLog = sqliteTable(
   (table) => [index('idx_audit_log_at').on(table.at), index('idx_audit_log_target').on(table.targetType, table.targetId)]
 );
 
+/** Theme and plugin folders of a site whose disk is not kept (MAYO_PACKAGES_STORE=db); see services/shared/kept-folders.ts. */
+export const keptFolders = sqliteTable('kept_folders', {
+  path: text('path').primaryKey(),
+  mac: text('mac').notNull(),
+  data: text('data').notNull(), // the folder as a base64 ZIP
+  updatedAt: text('updated_at').notNull(),
+});
+
 // -----------------------------------------------------------------------------
 // Passkeys (WebAuthn)
 // -----------------------------------------------------------------------------

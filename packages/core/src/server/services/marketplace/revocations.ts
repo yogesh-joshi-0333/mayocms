@@ -14,6 +14,7 @@ import { backgroundJobs, plugins, siteSettings } from '../../db/schema.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import { getEnvConfig } from '../../config/env.js';
 import { deactivatePluginRuntime } from '../plugins/plugin-loader.js';
+import { announcePackageChange } from '../shared/kept-folders.js';
 import { stripAllTags } from '../content/html-sanitizer.js';
 import { enqueueJob } from '../jobs/job-queue.js';
 import { fetchCatalogDocument } from './marketplace-service.js';
@@ -68,6 +69,7 @@ export async function applyRevocations(db: MayoDB, revocations: Revocation[]): P
     await addNotice(db, row.slug, `${row.slug} was deactivated: revoked by the marketplace. ${stripAllTags(hit.reason)}`);
     done.push(row.slug);
   }
+  if (done.length > 0) await announcePackageChange();
   return done;
 }
 

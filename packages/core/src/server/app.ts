@@ -32,7 +32,7 @@ import { installGuard } from './middleware/install-guard.js';
 import { globalErrorHandler } from './middleware/error-handler.js';
 import { requestId } from './middleware/request-id.js';
 import { apiRouter } from './routes/api.js';
-import { activateInstalledPlugins, startPluginDevWatcher } from './routes/plugins.js';
+import { activateInstalledPlugins, startPluginDevWatcher, syncPackages } from './routes/plugins.js';
 import { wpJsonRouter } from './routes/wp-v2.js';
 import { pluginEngine } from './services/plugins/plugin-engine.js';
 import { getEnvConfig } from './config/env.js';
@@ -357,6 +357,14 @@ export async function createApp(config: AppConfig): Promise<Express> {
   // Installation Guard — Redirect to /setup if not installed
   // ---------------------------------------------------------------------------
   app.use(installGuard());
+  // Themes and plugins another copy of Mayo added, removed or switched (MAYO_SHARED_STATE=db). No-op in memory mode.
+  app.use(async (req: Request, _res: Response, next: NextFunction) => {
+    const managing = /^\/api\/v1\/(?:themes|plugins|marketplace)(?:\/|$)/i.test(req.path);
+    await syncPackages((slug, err) => config.logger.error({ err, slug }, `Plugin '${slug}' failed to start; it stays marked active.`), managing).catch((err: unknown) =>
+      config.logger.error({ err }, 'Themes and plugins could not be compared with the other servers')
+    );
+    next();
+  });
   // The visitor's cookie choice is visible to everything that renders this request.
   app.use(consentMiddleware());
 
