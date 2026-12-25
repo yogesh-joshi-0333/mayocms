@@ -1,18 +1,10 @@
 // Runs Mayo's background work (scheduled posts, queued jobs) once per call. Vercel Cron calls it with
 // "Authorization: Bearer <CRON_SECRET>"; anything else is refused.
-import { timingSafeEqual } from 'node:crypto';
 import { boot, missingSettings, sendNotReady } from './_boot.mjs';
 
-function authorised(req) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) return false;
-  const given = String(req.headers.authorization ?? '');
-  const expected = `Bearer ${secret}`;
-  return given.length === expected.length && timingSafeEqual(Buffer.from(given), Buffer.from(expected));
-}
-
 export default async function handler(req, res) {
-  if (!authorised(req)) {
+  const { cronSecretOk } = await import('../packages/core/dist/server/services/jobs/cron-endpoint.js');
+  if (!cronSecretOk(req.headers.authorization, process.env.CRON_SECRET)) {
     res.statusCode = 401;
     res.end('Unauthorised');
     return;
@@ -23,8 +15,8 @@ export default async function handler(req, res) {
   }
   try {
     const { db } = await boot();
-    const { runWorkerCycle } = await import('../packages/core/dist/server/services/jobs/job-queue.js');
-    await runWorkerCycle(db, true);
+    const { runCronCycle } = await import('../packages/core/dist/server/services/jobs/cron-endpoint.js');
+    await runCronCycle(db);
     res.statusCode = 200;
     res.end('ok');
   } catch (err) {

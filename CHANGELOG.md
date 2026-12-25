@@ -3,6 +3,7 @@
 All notable changes to Mayo are documented here. Versions follow [semver](https://semver.org); while Mayo is 0.x, minor versions may contain breaking changes (listed under **Breaking**). Add your change under `## [Unreleased]
 
 ### Added
+- `POST /api/v1/jobs/run` runs scheduled posts and queued jobs once, for hosts with no always-running process. It is off until `CRON_SECRET` (16 or more characters) is set, and needs `Authorization: Bearer <secret>`; two calls at the same moment run a job once. The Vercel cron function uses the same code
 - `/metrics` in Prometheus text format (version, uptime, memory, database up, jobs by status, age of the oldest pending job). It is off until `METRICS_TOKEN` (16 or more characters) is set, and then needs `Authorization: Bearer <token>`
 - Project governance files: `GOVERNANCE.md`, `SUPPORT.md`, `CODEOWNERS`, an RFC template (`docs/rfcs/`) and a deprecation policy; SECURITY.md now states response targets and the CVE process
 - Marketplace catalogue entries can list `yankedVersions`: a yanked release cannot be installed, and an installed yanked version shows a warning with the safe update

@@ -40,6 +40,7 @@ import { refreshServerSettings } from './services/system/server-settings.js';
 import { getSessionCookieName, resolveSession } from './services/auth/auth-service.js';
 import { draftKeyFor, readDraft, runWithPreviewDraft } from './services/themes/customizer-preview.js';
 import { getSiteDir, getUploadsDir, PACKAGE_DIR } from './config/paths.js';
+import { cronSecretOk, cronThrottled, noteBadCronTry, runCronCycle, MIN_CRON_SECRET_LENGTH } from './services/jobs/cron-endpoint.js';
 import { metricsTokenOk, renderMetrics } from './services/system/metrics.js';
 import { isSystemInstalled, restoreInstalledMarker } from './services/installer/health-check.js';
 import { ensureSetupToken } from './services/installer/setup-token.js';
@@ -356,6 +357,25 @@ export async function createApp(config: AppConfig): Promise<Express> {
     if (!token || token.length < 16) return void res.status(404).end();
     if (!metricsTokenOk(req.headers.authorization, token)) return void res.set('WWW-Authenticate', 'Bearer').status(401).end();
     res.set('Cache-Control', 'no-store').type('text/plain; version=0.0.4').send(await renderMetrics(getDatabase().db, getMayoVersion()));
+  });
+  // Scheduled jobs through a web address (HO4): off (404) unless CRON_SECRET (16+ chars) is set; Bearer secret only.
+  app.post('/api/v1/jobs/run', async (req: Request, res: Response) => {
+    const secret = process.env.CRON_SECRET;
+    res.set('Cache-Control', 'no-store');
+    if (!secret || secret.length < MIN_CRON_SECRET_LENGTH) return void res.status(404).end();
+    if (cronThrottled()) return void res.set('Retry-After', '60').status(429).end();
+    if (!cronSecretOk(req.headers.authorization, secret)) {
+      noteBadCronTry();
+      return void res.set('WWW-Authenticate', 'Bearer').status(401).end();
+    }
+    if (!isSystemInstalled(getSiteDir())) return void res.status(503).json({ status: 'not-installed' });
+    try {
+      await runCronCycle(getDatabase().db);
+      res.json({ status: 'ok' });
+    } catch (err) {
+      config.logger.error({ err }, 'Scheduled job run failed');
+      res.status(500).json({ status: 'failed' });
+    }
   });
   app.get('/favicon.ico', (_req: Request, res: Response) => {
     res.status(204).end();
