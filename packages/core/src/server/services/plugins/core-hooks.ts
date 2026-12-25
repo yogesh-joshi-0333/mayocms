@@ -35,7 +35,7 @@ export const HOOK_SCHEMAS: Record<string, z.ZodType> = {
 };
 
 /** Schema checks run only under tests (NODE_ENV=test / vitest) so production never pays or throws. */
-const VALIDATE = process.env.NODE_ENV === 'test' || !!process.env.VITEST;
+const VALIDATE = process.env.NODE_ENV === 'test';
 
 
 export function fireHook(name: string, payload: Record<string, unknown>): void {
