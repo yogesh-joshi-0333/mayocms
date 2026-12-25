@@ -190,6 +190,22 @@ export function requirePermission(permission: string): RequestHandler {
   };
 }
 
+/** A super-admin, or anyone holding the named permission, passes. */
+export function requireSuperAdminOrPermission(permission: string, message: string): RequestHandler {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const user = req.userSession?.user;
+    if (user && (user.roleId === 'super-admin' || user.permissions.includes(permission))) {
+      next();
+      return;
+    }
+    res.status(403).json({
+      success: false,
+      error: { code: 'AUTH_FORBIDDEN', message, httpStatus: 403 },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+    });
+  };
+}
+
 /** Only a super-admin passes (for actions that hold every account's secrets, or run code). */
 export function requireSuperAdmin(message: string): RequestHandler {
   return (req: Request, res: Response, next: NextFunction): void => {

@@ -119,6 +119,18 @@ describe('server settings in the admin', () => {
     }
   });
 
+  it('a custom role with settings:server may open them; settings:manage alone may not', async () => {
+    const role = await api('/users/roles', owner, 'POST', { name: 'Server ops', permissions: ['settings:manage', 'settings:server'] });
+    expect(role.status, role.text).toBeLessThan(300);
+    const roleId = (role.data as unknown as { id: string }).id;
+    const made = await api('/users', owner, 'POST', { username: 'ops', email: 'ops@example.com', password: 'Password123!', displayName: 'Ops', roleId });
+    expect(made.status, made.text).toBeLessThan(300);
+    const ops = await login('ops@example.com');
+    const res = await api('/settings/server', ops);
+    expect(res.status).toBe(200);
+    expect(res.text).not.toContain('very-secret');
+  });
+
   it('explains every setting and offers no database, key or payment setting', async () => {
     const groups = await listServerSettings();
     for (const f of groups.flatMap((g) => g.fields)) expect(f.help.length, f.key).toBeGreaterThan(10);

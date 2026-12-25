@@ -17,6 +17,7 @@ Permissions seeded on install, and which built-in role holds each. Custom roles 
 | `schema:manage` | Create and modify Custom Post Types and Fields | yes | yes |  |  |  |  |
 | `users:manage` | Create, edit, and assign roles to users | yes | yes |  |  |  |  |
 | `settings:manage` | Modify white-label branding and global settings | yes | yes |  |  |  |  |
+| `settings:server` | See and change server settings (site address, email, storage, limits); can redirect password-reset mail | yes |  |  |  |  |  |
 | `plugins:manage` | Install, activate, and configure plugins | yes |  |  |  |  |  |
 | `comments:moderate` | Review, approve, edit and delete comments from everyone | yes | yes | yes |  |  |  |
 | `forms:manage` | Build forms and read everyone's form submissions | yes | yes | yes |  |  |  |

@@ -14,7 +14,7 @@ import { z } from 'zod';
 import { getDatabase } from '../db/client.js';
 import { execAll, execRun, execTransaction } from '../db/async-adapter.js';
 import { siteSettings } from '../db/schema.js';
-import { optionalAuth, requirePermission, requireSuperAdmin } from '../middleware/auth.js';
+import { optionalAuth, requirePermission, requireSuperAdminOrPermission } from '../middleware/auth.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
 import { sendError, sendOk } from '../http/respond.js';
 import { ToolError } from '../services/ai/tool-registry.js';
@@ -278,8 +278,8 @@ export function settingsRouter(): Router {
     });
   });
 
-  // Super Admin only: whoever picks the mail server or the site address gets every password reset link.
-  const superAdminOnly = [requirePermission('settings:manage'), requireSuperAdmin('Only a Super Admin can see or change server settings.')];
+  // Super Admin or settings:server only: whoever picks the mail server or the site address gets every password reset link.
+  const superAdminOnly = [requirePermission('settings:manage'), requireSuperAdminOrPermission('settings:server', 'Only a Super Admin (or a role with settings:server) can see or change server settings.')];
   const answer = (run: (req: Request) => Promise<unknown>) => async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       sendOk(res, await run(req));
