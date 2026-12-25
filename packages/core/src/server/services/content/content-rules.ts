@@ -34,3 +34,26 @@ export function canSavePostStatus(user: RuleUser, currentStatus: string, nextSta
   if (canPublish(user)) return true;
   return !PUBLISH_STATUSES.includes(currentStatus) && !PUBLISH_STATUSES.includes(nextStatus);
 }
+
+export type PostStatus = 'draft' | 'pending' | 'published' | 'private' | 'scheduled' | 'archived' | 'trash';
+
+export const POST_STATUSES: readonly PostStatus[] = ['draft', 'pending', 'published', 'private', 'scheduled', 'archived', 'trash'];
+
+/**
+ * Allowed status moves (a same-status save is always allowed). Trashed content must be restored to
+ * draft or pending first; it can't jump straight back to public, scheduled or archived.
+ */
+export const POST_TRANSITIONS: Readonly<Record<PostStatus, readonly PostStatus[]>> = {
+  draft: ['draft', 'pending', 'published', 'private', 'scheduled', 'archived', 'trash'],
+  pending: ['draft', 'pending', 'published', 'private', 'scheduled', 'archived', 'trash'],
+  published: ['draft', 'pending', 'published', 'private', 'scheduled', 'archived', 'trash'],
+  private: ['draft', 'pending', 'published', 'private', 'scheduled', 'archived', 'trash'],
+  scheduled: ['draft', 'pending', 'published', 'private', 'scheduled', 'archived', 'trash'],
+  archived: ['draft', 'pending', 'published', 'private', 'scheduled', 'archived', 'trash'],
+  trash: ['draft', 'pending', 'trash'],
+};
+
+export function canTransitionStatus(from: string, to: string): boolean {
+  const allowed = POST_TRANSITIONS[from as PostStatus];
+  return allowed ? allowed.includes(to as PostStatus) : false;
+}

@@ -40,7 +40,7 @@ import { getSiteDir } from '../config/paths.js';
 import { mediaPublicUrl } from '../services/media/storage-provider.js';
 import { lockedPostIds } from '../services/content/post-access.js';
 import { createPreviewToken } from '../services/content/preview-service.js';
-import { canMutatePost as canMutatePostRule, canPublish, canSavePostStatus, PUBLISH_STATUSES } from '../services/content/content-rules.js';
+import { canMutatePost as canMutatePostRule, canPublish, canTransitionStatus, canSavePostStatus, PUBLISH_STATUSES } from '../services/content/content-rules.js';
 import { can } from '../services/auth/policy.js';
 import { API_VERSION } from '../http/api-version.js';
 
@@ -738,6 +738,14 @@ export function contentDynamicRouter(): Router {
         });
         return;
       }
+    }
+    if (input.status !== undefined && !canTransitionStatus(existing.status, input.status)) {
+      res.status(422).json({
+        success: false,
+        error: { code: 'INVALID_TRANSITION', message: `Cannot move a post from '${existing.status}' to '${input.status}'.`, httpStatus: 422 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
     }
     if (!canSavePostStatus(req.userSession!.user, existing.status, input.status ?? existing.status)) {
       res.status(403).json({
