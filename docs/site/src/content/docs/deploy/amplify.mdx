@@ -35,7 +35,7 @@ AWS Amplify can run Mayo from this repository, together with a managed Postgres 
 ## What to know
 
 - **Uploads:** the disk is not kept. Set up S3-compatible storage under *Settings → File storage* before you add media.
-- **Uploaded themes and plugins** are not kept either. Put them in the repository.
+- **Uploaded themes and plugins** are kept in the database when `MAYO_SECRET_KEY` is 32 characters or longer. Without it, adding them is refused: put them in the repository instead. (Added by the code in this repository, not yet tested on a live Amplify site.)
 - **Scheduled posts and plugin jobs** do not run, because no process stays alive between visits.
 - **Upload size:** one request can carry up to 6 MB.
 - **Locked settings:** a value set in Amplify, such as `SITE_URL`, is shown as locked in the admin. Change it in Amplify.

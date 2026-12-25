@@ -3,6 +3,7 @@
 // normal server without them: the database must be a real server (Postgres or MySQL), uploads need S3-compatible
 // storage, and scheduled work runs from Vercel Cron (api/cron.mjs).
 import { randomBytes } from 'node:crypto';
+import { applyPackagesStore } from '../deploy/packages-store.mjs';
 
 // Names a host may give the database address, first wins (same list as packages/core/src/server/db/database-url.ts).
 export const DATABASE_URL_NAMES = ['DATABASE_URL', 'POSTGRES_URL', 'MYSQL_URL'];
@@ -40,8 +41,7 @@ export function configure(env = process.env) {
   }
   if (env.BLOB_STORE_ID) env.STORAGE_PROVIDER ??= 'vercel-blob';
   // Added themes and plugins: kept in the database, signed with the secret key. Without a key they are refused.
-  if (env.DATABASE_URL && (env.MAYO_SECRET_KEY ?? '').trim().length >= 32) env.MAYO_PACKAGES_STORE ??= 'db';
-  if (env.MAYO_PACKAGES_STORE !== 'db') env.MAYO_PACKAGES_READONLY ??= '1';
+  applyPackagesStore(env);
   env.TRUST_PROXY ??= '1'; // Vercel sets the visitor's address and https itself
   env.MAX_UPLOAD_SIZE_MB ??= '4'; // a function accepts at most 4.5 MB per request
   env.MAX_AUDIO_UPLOAD_SIZE_MB ??= '4';
