@@ -254,6 +254,8 @@ async function runDoctor(baseDir: string, dbPath: string): Promise<{ ok: boolean
       add('database', 'fail', err instanceof Error ? err.message.split('\n')[0]! : String(err));
     }
   }
+  const { getHostingChecks } = await import('./services/system/hosting.js');
+  for (const c of getHostingChecks()) add(c.setting ? `${c.name} (${c.setting})` : c.name, c.status, c.detail);
   return { ok: !checks.some((c) => c.status === 'fail'), checks };
 }
 

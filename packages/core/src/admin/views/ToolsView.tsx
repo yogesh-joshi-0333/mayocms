@@ -4,6 +4,7 @@ import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Bot, Database, Download, Loader2, RotateCcw, Search, Trash2, Upload, Wrench } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
 import { JobsCard } from '../components/JobsCard';
+import { CapabilityNote, useHosting } from '../hooks-hosting';
 
 interface ToolsViewProps {
   settings: SiteBrandingSettings;
@@ -43,6 +44,7 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
 
   // Database Backup & Restore state
   const [backups, setBackups] = useState<Array<{ fileName: string; sizeBytes: number; createdAt: string }>>([]);
+  const { capabilities: hosting } = useHosting();
   const [backupsLoading, setBackupsLoading] = useState(false);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
   const [backupError, setBackupError] = useState<string | null>(null);
@@ -194,6 +196,9 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
               Create online SQLite backups with integrity verification, download snapshots, or restore safely.
             </p>
           </div>
+          {hosting && !hosting.localBackups.available ? (
+            <CapabilityNote cap={hosting.localBackups} docsUrl={hosting.docsUrl} />
+          ) : (
           <button
             type="button"
             disabled={backupsLoading}
@@ -203,6 +208,7 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
             {backupsLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Database className="w-4 h-4" />}
             Create Backup Now
           </button>
+          )}
         </div>
 
         {backupMessage && (

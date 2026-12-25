@@ -3,6 +3,7 @@ import { ArrowUpCircle, CheckCircle2, History, Loader2, RefreshCw, Undo2 } from 
 import { brandStyle } from '../ui';
 import { confirmDialog } from '../components/Dialog';
 import type { SiteBrandingSettings } from '../types';
+import { CapabilityNote, useHosting } from '../hooks-hosting';
 
 type Status = 'idle' | 'update-requested' | 'rollback-requested' | 'installing' | 'pending-health' | 'healthy' | 'rolling-back' | 'rolled-back' | 'failed';
 
@@ -35,6 +36,7 @@ const STEP_TEXT: Record<string, string> = {
 };
 
 export function UpdatesView({ settings }: { settings: SiteBrandingSettings }) {
+  const { capabilities: hosting } = useHosting();
   const [data, setData] = useState<UpdatesData | null>(null);
   const [error, setError] = useState('');
   const [offlineSince, setOfflineSince] = useState<number | null>(null);
@@ -219,6 +221,8 @@ export function UpdatesView({ settings }: { settings: SiteBrandingSettings }) {
                   <ArrowUpCircle className="w-4 h-4" aria-hidden="true" /> Update to {n.latest}
                 </button>
               </div>
+            ) : hosting && !hosting.updates.available && hosting.diskless ? (
+              <CapabilityNote cap={hosting.updates} docsUrl={hosting.docsUrl} />
             ) : (
               <div className="text-sm text-slate-300 space-y-1">
                 <p>
