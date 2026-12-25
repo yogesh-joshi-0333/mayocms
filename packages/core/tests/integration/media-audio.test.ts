@@ -82,6 +82,25 @@ describe('audio uploads (W13)', () => {
     }
   });
 
+  it.skipIf(process.platform === 'win32')('MEDIA_REQUIRE_AV=1 refuses uploads when the scanner is unavailable or fails', async () => {
+    const scanner = join(site, 'broken-av.sh');
+    writeFileSync(scanner, '#!/bin/sh\nexit 2\n');
+    chmodSync(scanner, 0o755);
+    process.env.AV_SCANNER_PATH = scanner;
+    process.env.MEDIA_REQUIRE_AV = '1';
+    try {
+      const { status, body } = await upload(tinyMp3(), 'needs-scan.mp3', 'audio/mpeg');
+      expect(status).toBe(503);
+      expect(body.error?.code).toBe('AV_UNAVAILABLE');
+      const png = await sharp({ create: { width: 4, height: 4, channels: 3, background: '#000' } }).png().toBuffer();
+      const img = await upload(png, 'pic.png', 'image/png');
+      expect(img.status).toBe(503);
+    } finally {
+      delete process.env.AV_SCANNER_PATH;
+      delete process.env.MEDIA_REQUIRE_AV;
+    }
+  });
+
   it('stores audio-only M4A and MP4 files as .m4a audio/mp4', async () => {
     for (const [name, type] of [['talk.m4a', 'audio/x-m4a'], ['talk.mp4', 'video/mp4'], ['talk.m4a', '']] as const) {
       const { status, body } = await upload(tinyM4a(), name, type || 'application/octet-stream');

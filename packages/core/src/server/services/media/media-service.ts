@@ -157,6 +157,15 @@ async function withoutMetadata(buffer: Buffer, mime: string, opts: { limitInputP
 /**
  * Processes an uploaded file buffer, generates WebP variants for images, and persists metadata.
  */
+/** Runs the antivirus check; with MEDIA_REQUIRE_AV=1 an unavailable or failing scanner refuses the upload (503). */
+async function scanOrRefuse(buffer: Buffer): Promise<void> {
+  const result = await scanBuffer(buffer);
+  if (result === 'infected') throw new MediaError('INFECTED_FILE', 'The antivirus scanner on this server flagged the file.', 400);
+  if (result === 'skipped' && process.env['MEDIA_REQUIRE_AV'] === '1') {
+    throw new MediaError('AV_UNAVAILABLE', 'Uploads are refused because MEDIA_REQUIRE_AV is on and no working antivirus scanner is available.', 503);
+  }
+}
+
 export async function processAndStoreMedia(
   db: MayoDB,
   params: {
@@ -189,7 +198,7 @@ export async function processAndStoreMedia(
       throw new MediaError('INVALID_FILE_TYPE', `PDF refused: it contains active content (${actions.map((a) => '/' + a).join(', ')}).`, 400);
     }
   }
-  if ((await scanBuffer(params.buffer)) === 'infected') throw new MediaError('INFECTED_FILE', 'The antivirus scanner on this server flagged the file.', 400);
+  await scanOrRefuse(params.buffer);
   const imageLimit = getEnvConfig().MAX_UPLOAD_SIZE_MB * 1024 * 1024;
   if (params.buffer.length > imageLimit) {
     throw new MediaError('FILE_TOO_LARGE', `The file is larger than ${getEnvConfig().MAX_UPLOAD_SIZE_MB} MB.`, 413);
@@ -337,7 +346,7 @@ async function storeAudio(
   if (!check.ok) throw new MediaError('INVALID_AUDIO', `Not a valid MP3 or M4A audio file: ${check.reason}.`, 400);
   const nameProblem = checkAudioFileName(params.originalName, check.mime) ?? checkDeclaredAudioType(params.declaredMime, check.mime);
   if (nameProblem) throw new MediaError('INVALID_AUDIO', `Audio upload refused: ${nameProblem}.`, 400);
-  if ((await scanBuffer(params.buffer)) === 'infected') throw new MediaError('INFECTED_FILE', 'The antivirus scanner on this server flagged the file.', 400);
+  await scanOrRefuse(params.buffer);
 
   const now = new Date();
   const relDir = `${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
