@@ -4,5 +4,6 @@
   "0002_listing_indexes.sql": "95238d109a8af342858e7ab65f28ca1934b586ee7758ffa5d3add66ed41338a8",
   "0003_post_body_search.sql": "331b5d64de2d3428c074aeefd2d8d2003f433ff455541d835a23df3cecb08e58",
   "0004_comments_forms_permissions.sql": "46f9d9494ab635e99c331d2a40c0288edf7ace8b0a5309e1daf440c3f4b98a3a",
-  "0005_posts_edit_others.sql": "fbdc0e97e8b63a98261af028db1c385b2e5eb9659cdffc3251b8c16042f58732"
+  "0005_posts_edit_others.sql": "fbdc0e97e8b63a98261af028db1c385b2e5eb9659cdffc3251b8c16042f58732",
+  "0006_totp_recovery_codes.sql": "0db15627f16574304fe2467049eca81d67f63973fea5d90974a532527bb5b0d2"
 }

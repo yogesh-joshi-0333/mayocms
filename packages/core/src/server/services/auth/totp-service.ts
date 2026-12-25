@@ -11,8 +11,8 @@
  *   are encrypted on their next use.
  */
 
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
 import type { MayoDB } from '../../db/client.js';
 import { userTotp } from '../../db/schema.js';
 import { execGet, execRun, execTransaction } from '../../db/async-adapter.js';
@@ -141,7 +141,67 @@ export async function enableTotp(db: MayoDB, userId: string, code: string, nowMs
   }
 }
 
+// -----------------------------------------------------------------------------
+// Recovery codes: 10 single-use codes, stored only as SHA-256 hashes (they are high-entropy, so no slow hash needed).
+// -----------------------------------------------------------------------------
+
+export const RECOVERY_CODE_COUNT = 10;
+const RECOVERY_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789'; // no look-alikes (i l o 0 1)
+const hashRecovery = (code: string) => createHash('sha256').update(normalizeRecoveryCode(code)).digest('hex');
+
+/** Lower-cases and strips spaces/dashes so "ABCD-EFGH-JKMN" and "abcdefghjkmn" are the same code. */
+export function normalizeRecoveryCode(code: string): string {
+  return code.toLowerCase().replace(/[\s-]/g, '');
+}
+
+/** True when the input looks like a recovery code rather than a 6-digit authenticator code. */
+export function looksLikeRecoveryCode(code: string): boolean {
+  return /^[a-z2-9]{12}$/.test(normalizeRecoveryCode(code));
+}
+
+function generateRecoveryCode(): string {
+  const bytes = randomBytes(12);
+  let raw = '';
+  for (const b of bytes) raw += RECOVERY_ALPHABET[b % RECOVERY_ALPHABET.length];
+  return `${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8, 12)}`;
+}
+
+/** Replaces all recovery codes with a fresh set; returns the plain codes once. Only while 2FA is enabled. */
+export async function regenerateRecoveryCodes(db: MayoDB, userId: string): Promise<string[]> {
+  if (!(await isTotpEnabled(db, userId))) {
+    throw new AuthError('TOTP_NOT_ENABLED', 'Turn on two-factor authentication first.', 409);
+  }
+  const codes = Array.from({ length: RECOVERY_CODE_COUNT }, generateRecoveryCode);
+  await execRun(db.update(userTotp).set({ recoveryCodes: JSON.stringify(codes.map(hashRecovery)) }).where(eq(userTotp.userId, userId)));
+  return codes;
+}
+
+export async function countRecoveryCodes(db: MayoDB, userId: string): Promise<number> {
+  const row = await execGet(db.select({ r: userTotp.recoveryCodes }).from(userTotp).where(eq(userTotp.userId, userId)));
+  return row?.r ? (JSON.parse(row.r) as string[]).length : 0;
+}
+
+/** Burns a matching unused recovery code. Returns false when none matches. */
+async function consumeRecoveryCode(db: MayoDB, userId: string, code: string): Promise<boolean> {
+  return execTransaction(db, async (tx) => {
+    const row = await execGet(tx.select().from(userTotp).where(eq(userTotp.userId, userId)));
+    if (!row || !row.enabled || !row.recoveryCodes) return false;
+    const hashes = JSON.parse(row.recoveryCodes) as string[];
+    const want = Buffer.from(hashRecovery(code));
+    const idx = hashes.findIndex((h) => h.length === want.length && timingSafeEqual(Buffer.from(h), want));
+    if (idx < 0) return false;
+    hashes.splice(idx, 1);
+    // Compare-and-set on the old value so two parallel logins can't both burn the same code.
+    await execRun(
+      tx.update(userTotp).set({ recoveryCodes: JSON.stringify(hashes) }).where(and(eq(userTotp.userId, userId), eq(userTotp.recoveryCodes, row.recoveryCodes)))
+    );
+    const after = await execGet(tx.select({ r: userTotp.recoveryCodes }).from(userTotp).where(eq(userTotp.userId, userId)));
+    return after?.r === JSON.stringify(hashes);
+  });
+}
+
 export async function verifyTotpForLogin(db: MayoDB, userId: string, code: string, nowMs: number = Date.now()): Promise<boolean> {
+  if (looksLikeRecoveryCode(code)) return consumeRecoveryCode(db, userId, code);
   return consumeCode(db, userId, code, true, nowMs);
 }
 

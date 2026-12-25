@@ -412,6 +412,7 @@ export const pgUserTotp = pgTable('user_totp', {
   secret: text('secret').notNull(),
   enabled: boolean('enabled').notNull().default(false),
   lastUsedStep: integer('last_used_step').notNull().default(0),
+  recoveryCodes: text('recovery_codes'),
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 

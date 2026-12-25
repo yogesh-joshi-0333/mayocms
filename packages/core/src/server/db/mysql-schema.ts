@@ -448,6 +448,7 @@ export const myUserTotp = mysqlTable('user_totp', {
   secret: longtext('secret').notNull(),
   enabled: boolean('enabled').notNull().default(false),
   lastUsedStep: bigint('last_used_step', { mode: 'number' }).notNull().default(0),
+  recoveryCodes: longtext('recovery_codes'),
   createdAt: createdAt(),
 });
 
