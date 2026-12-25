@@ -341,9 +341,10 @@ export function contentDynamicRouter(): Router {
     const input = parsed.data;
     const blockCheck = validateContentBlocks(input.contentBlocks);
     if (!blockCheck.valid) {
-      res.status(400).json({
+      const big = blockCheck.tooLarge === true;
+      res.status(big ? 413 : 400).json({
         success: false,
-        error: { code: 'INVALID_BLOCKS', message: blockCheck.message, httpStatus: 400 },
+        error: { code: big ? 'PAYLOAD_TOO_LARGE' : 'INVALID_BLOCKS', message: blockCheck.message, httpStatus: big ? 413 : 400 },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
@@ -791,9 +792,10 @@ export function contentDynamicRouter(): Router {
     if (input.contentBlocks !== undefined) {
       const blockCheck = validateContentBlocks(input.contentBlocks);
       if (!blockCheck.valid) {
-        res.status(400).json({
+        const big = blockCheck.tooLarge === true;
+        res.status(big ? 413 : 400).json({
           success: false,
-          error: { code: 'INVALID_BLOCKS', message: blockCheck.message, httpStatus: 400 },
+          error: { code: big ? 'PAYLOAD_TOO_LARGE' : 'INVALID_BLOCKS', message: blockCheck.message, httpStatus: big ? 413 : 400 },
           meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
         return;

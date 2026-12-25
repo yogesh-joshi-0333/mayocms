@@ -34,3 +34,12 @@ describe('validateContentBlocks', () => {
     expect(validateContentBlocks(wide).valid).toBe(false);
   });
 });
+
+describe('size cap (#46)', () => {
+  it('rejects blocks over the serialized size cap with tooLarge', async () => {
+    const { validateContentBlocks, MAX_BLOCKS_BYTES } = await import('../../src/server/services/content/block-validator.js');
+    const r = validateContentBlocks([{ type: 'paragraph', content: [{ type: 'text', text: 'x'.repeat(MAX_BLOCKS_BYTES) }] }]);
+    expect(r.valid).toBe(false);
+    expect((r as { tooLarge?: boolean }).tooLarge).toBe(true);
+  });
+});

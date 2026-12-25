@@ -910,7 +910,7 @@ export function wpJsonRouter(): Router {
       if (blocks === stored) return previous;
       const checked = validateContentBlocks(blocks);
       if (!checked.valid) {
-        wpError(res, 400, 'rest_invalid_param', checked.message);
+        wpError(res, checked.tooLarge ? 413 : 400, checked.tooLarge ? 'rest_payload_too_large' : 'rest_invalid_param', checked.message);
         return null;
       }
       return JSON.stringify(blocks);
