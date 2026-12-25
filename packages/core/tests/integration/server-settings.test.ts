@@ -7,7 +7,8 @@ import { join } from 'node:path';
 import pino from 'pino';
 import { createApp } from '../../src/server/app.js';
 import { getEnvConfig, loadEnvConfig } from '../../src/server/config/env.js';
-import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
+import { execRun } from '../../src/server/db/async-adapter.js';
+import { closeDatabase, getDatabase, schemaFor } from '../../src/server/db/client.js';
 import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
 import { aiTables } from '../../src/server/services/ai/proposals.js';
 import { getPasskeyRelyingParty } from '../../src/server/services/auth/passkey-service.js';
@@ -200,6 +201,27 @@ describe('server settings in the admin', () => {
     expect(files.size).toBe(0); // the test file is gone again
     expect((await save('storage', { STORAGE_PROVIDER: 'local' })).status).toBe(200);
     await new Promise((r) => bucket.close(r));
+  });
+
+  it('no GET route returns a saved secret, for any role (SET-ACL-001)', async () => {
+    const SECRETS = ['snap-smtp-pass-Z9', 'snap-s3-secret-Z9', 'snap-site-secret-Z9', 'snap-plugin-key-Z9'];
+    expect((await save('email', { ...mail(), SMTP_PASS: SECRETS[0] })).status).toBe(200);
+    const s3 = { STORAGE_PROVIDER: 's3', S3_ENDPOINT: 'http://127.0.0.1:9', S3_BUCKET: 'media', S3_ACCESS_KEY_ID: 'id', S3_SECRET_ACCESS_KEY: SECRETS[1] };
+    expect((await save('storage', s3)).status).toBe(200);
+    // Site settings whose keys mark them as secrets (the settings API cannot write arbitrary keys).
+    const { db } = getDatabase(join(siteDir, 'data', 'mayo.db'));
+    const { siteSettings } = schemaFor(db);
+    for (const [key, value] of [['preview_secret', SECRETS[2]], ['plugin_snap_api_key', SECRETS[3]]] as const) {
+      await execRun(db.insert(siteSettings).values({ key, value, isPublic: true, updatedAt: new Date().toISOString() }));
+    }
+    const paths = ['/settings', '/settings/server', '/settings/locales', '/settings/telemetry', '/tools/export', '/tools/dashboard-stats', '/plugins'];
+    for (const cookie of [owner, admin, '']) {
+      for (const path of paths) {
+        const res = await api(path, cookie);
+        for (const secret of SECRETS) expect(res.text, `${path} as ${cookie ? 'user' : 'anonymous'}`).not.toContain(secret);
+      }
+    }
+    expect((await save('storage', { STORAGE_PROVIDER: 'local' })).status).toBe(200);
   });
 
   it('uploads: the server environment wins and locks the field', async () => {
