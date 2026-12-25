@@ -20,6 +20,23 @@ export class ZipSecurityError extends Error {
 }
 
 /**
+ * Hosts without a lasting disk (Vercel sets MAYO_PACKAGES_READONLY=1): an uploaded theme or plugin would be there for
+ * one process and gone for the next, so refuse it instead of reporting a success.
+ */
+export function assertPackagesAreKept(kind: 'theme' | 'plugin'): void {
+  if (process.env.MAYO_PACKAGES_READONLY !== '1') return;
+  throw new ZipSecurityError(
+    'PACKAGES_READONLY',
+    `Nothing was installed: this host does not keep added files. ${
+      kind === 'theme'
+        ? 'The themes that come with this site are under Themes. To add another one, see "Themes and plugins" in the Vercel guide.'
+        : 'Plugins from the marketplace or a ZIP need a host with a lasting disk.'
+    }`,
+    409
+  );
+}
+
+/**
  * Verifies ZIP magic bytes (PK\x03\x04).
  */
 export function isValidZipBuffer(buffer: Buffer): boolean {
@@ -46,6 +63,7 @@ export function extractPackageZip(
   /** Where to keep the replaced version instead of deleting it (for rollback). */
   keepPreviousAt?: (targetDir: string) => string
 ): { targetDir: string; manifestRaw: string } {
+  assertPackagesAreKept(manifestFileName === 'plugin.json' ? 'plugin' : 'theme');
   if (!isValidZipBuffer(buffer)) {
     throw new ZipSecurityError('INVALID_ZIP_FILE', 'Uploaded file is not a valid ZIP archive.');
   }

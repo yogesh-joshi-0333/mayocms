@@ -40,6 +40,10 @@ installed.lock
 test-results/
 playwright-report/
 
+# Free themes compiled by scripts/vercel-themes.mjs
+/packages/core/themes/*
+!/packages/core/themes/default/
+
 # Build artefacts (test fixtures are generated at test time)
 *.zip
 /.amplify/

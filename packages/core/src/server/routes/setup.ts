@@ -82,8 +82,10 @@ const SERVER_DATABASES: Record<ServerDialect, { label: string; flag: string; val
 };
 
 /** A new site gets its own key for the secrets it stores (two-factor seeds, AI keys). */
-function ensureSecretKey(siteDir: string): void {
+export function ensureSecretKey(siteDir: string): void {
   if (secretKeyConfigured() || process.env.MAYO_SECRET_KEY) return;
+  // The disk is not kept (Vercel): a key written now is gone later, and two-factor sign-in would lock its users out.
+  if (process.env.MAYO_PACKAGES_READONLY === '1') return;
   const key = randomBytes(32).toString('hex');
   updateEnvFile(siteDir, { MAYO_SECRET_KEY: key });
   process.env.MAYO_SECRET_KEY = key;

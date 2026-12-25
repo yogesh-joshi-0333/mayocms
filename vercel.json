@@ -1,11 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "installCommand": "npm ci",
-  "buildCommand": "npm run build",
+  "buildCommand": "npm run build && node scripts/vercel-themes.mjs",
   "outputDirectory": "public",
   "functions": {
     "api/index.mjs": {
-      "includeFiles": "packages/core/{dist,themes,node_modules}/**",
+      "includeFiles": "packages/core/{package.json,dist/**,themes/**,node_modules/**}",
       "maxDuration": 60
     },
     "api/cron.mjs": {

@@ -23,6 +23,7 @@ import { getTrustedMarketplaceKeys, verifyCatalogEntry, verifyPackageSignature }
 import { stripAllTags } from '../content/html-sanitizer.js';
 import { getLicence, removeStoredLicence, saveLicence } from './licences.js';
 import { getMayoVersion } from '../../config/version.js';
+import { assertPackagesAreKept, ZipSecurityError } from '../shared/zip-utils.js';
 import { isMayoRange, satisfiesMayo } from '../shared/mayo-range.js';
 
 /** The trusted key id an item claims to be signed by, or null when it would install unsigned. */
@@ -409,6 +410,11 @@ export async function installOrUpdateFromMarketplace(
   baseDir: string,
   options: { registryUrl?: string; fetchFn?: typeof fetch; licenceKey?: string; allowDowngrade?: boolean } = {}
 ): Promise<{ slug: string; kind: 'plugin' | 'theme'; version: string; requiresConsent: boolean; signedBy: string | null }> {
+  try {
+    assertPackagesAreKept(kind);
+  } catch (err) {
+    throw err instanceof ZipSecurityError ? new MarketplaceError(err.code, err.message, err.httpStatus) : err;
+  }
   const catalog = await fetchMarketplaceCatalog(options);
   const item = catalog.find((entry) => entry.slug === slug && entry.kind === kind);
   if (!item) {

@@ -15,6 +15,7 @@ import { getSiteDir } from '../../config/paths.js';
 import type { MayoDB } from '../../db/client.js';
 import { scanPackageSecurity } from '../shared/security-scanner.js';
 import { starterAstroThemeFiles } from '../starters/starter-files.js';
+import { assertPackagesAreKept } from '../shared/zip-utils.js';
 import { ThemeError } from './theme-error.js';
 import { getActiveThemeSlug, getThemesRootDir, ThemeManifestSchema, type InstalledTheme } from './theme-service.js';
 
@@ -28,6 +29,7 @@ export async function duplicateTheme(
   newName: string,
   baseDir: string = getSiteDir()
 ): Promise<InstalledTheme> {
+  assertPackagesAreKept('theme');
   if (!SLUG.test(newSlug) || newSlug === 'default') {
     throw new ThemeError('INVALID_THEME_SLUG', 'The new theme slug must use lowercase letters, numbers and hyphens (and not be "default").', 400);
   }

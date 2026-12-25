@@ -65,13 +65,19 @@ Any other hosted Postgres or MySQL works as well: set its address as `DATABASE_U
 | The setup page refuses your code | Check `MAYO_SETUP_TOKEN` in Environment Variables. If you changed it, redeploy |
 | An image does not upload | It must be smaller than 4 MB, and a Blob store must be connected |
 
+## Themes and plugins
+
+- **Free themes are ready to use.** They are compiled during the deployment. Open **Themes** in the admin and choose **Activate**.
+- **Installing from the Marketplace or a ZIP is switched off**, because a Vercel Function keeps no files: the theme would be gone a moment later. Mayo tells you so and installs nothing.
+- **To add your own Astro theme**, put its source folder in `free-themes/` in your copy of the repository and push. The next deployment compiles it.
+- **Plugins you add yourself do not work on Vercel.** Parts of Mayo itself, such as forms, do. If you need plugins, choose [a host with a lasting disk](/docs/deploy/).
+
 ## What to know
 
 - **Upload size.** Vercel accepts at most 4.5 MB per request, so Mayo allows files up to 4 MB there.
 - **Free limits.** At the time of writing, Neon's free plan has 1 GB for the database and Vercel Blob has 1 GB for files. When a free limit is reached, the service pauses; check the limits on [Neon](https://neon.com/pricing) and [Vercel Blob](https://vercel.com/docs/vercel-blob/usage-and-pricing).
 - **First visit after a quiet time is slower**, because the function and the free database go to sleep.
-- **Themes and plugins uploaded in the admin do not last**, because the function's disk is wiped. Put themes in your copy of the repository (`packages/core/themes`) instead.
 - **Scheduled posts** are published once a day on the free plan. On a paid plan, change the schedule in `vercel.json` to `*/5 * * * *`.
 - **Updates.** One-click updates do not work on Vercel. Bring the newest Mayo into your copy on GitHub, and Vercel deploys it.
-- **AI assistant.** To save an API key in the admin, first add `MAYO_SECRET_KEY` (a third long random secret) in Environment Variables and redeploy.
+- **Encryption key.** Add `MAYO_SECRET_KEY` (another random code, at least 32 characters) in Environment Variables and redeploy to encrypt two-factor secrets in the database. You also need it to save an AI assistant key or other secret settings in the admin. Do not change it later.
 - **Other storage.** To use S3-compatible storage instead of Blob, set `STORAGE_PROVIDER=s3` and the [`S3_*` settings](/docs/develop/configuration/).
