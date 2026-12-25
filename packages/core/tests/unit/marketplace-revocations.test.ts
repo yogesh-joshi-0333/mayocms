@@ -1,0 +1,81 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { loadEnvConfig } from '../../src/server/config/env.js';
+import { createDatabase, requireSqlite } from '../../src/server/db/client.js';
+import { runMigrations } from '../../src/server/db/migrate.js';
+import { generateMarketplaceKeypair } from '../../src/server/services/marketplace/package-signing.js';
+import { applyRevocations, runRevocationCheck, signRevocationList, verifiedRevocations } from '../../src/server/services/marketplace/revocations.js';
+import { onSqlite } from '../helpers/dialect.js';
+
+const URL_ = 'https://catalog.example/c.json';
+const MIGRATIONS = join(import.meta.dirname, '..', '..', 'src', 'server', 'db', 'migrations');
+const pair = generateMarketplaceKeypair('rev-key');
+
+function doc(revocations: Array<Record<string, unknown>>, over: Record<string, unknown> = {}) {
+  const list = { issuedAt: '2026-12-25T00:00:00Z', revocations };
+  return { items: [], revocations, revocationsIssuedAt: list.issuedAt, revocationsKeyId: 'rev-key', revocationsSignature: signRevocationList(list, pair.privateKeyPem), ...over };
+}
+
+beforeEach(() => {
+  process.env.MAYO_MARKETPLACE_KEYS = `rev-key:${pair.publicKey}`;
+  loadEnvConfig(true);
+});
+afterEach(() => {
+  delete process.env.MAYO_MARKETPLACE_KEYS;
+  loadEnvConfig(true);
+});
+
+describe('signed revocation list', () => {
+  it('accepts a correctly signed list', () => {
+    expect(verifiedRevocations(doc([{ slug: 'bad-plugin', versions: ['1.0.0'] }]), URL_)).toHaveLength(1);
+  });
+  it('ignores a tampered, unsigned or untrusted list', () => {
+    const d = doc([{ slug: 'bad-plugin' }]);
+    expect(verifiedRevocations({ ...d, revocations: [{ slug: 'other' }] }, URL_)).toEqual([]);
+    expect(verifiedRevocations({ ...d, revocationsSignature: undefined }, URL_)).toEqual([]);
+    expect(verifiedRevocations({ ...d, revocationsKeyId: 'unknown' }, URL_)).toEqual([]);
+  });
+});
+
+describe.skipIf(!onSqlite)('applying revocations', () => {
+  let dir: string;
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'mayo-revoke-')); });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  function setup() {
+    const conn = createDatabase(join(dir, 'mayo.db'));
+    runMigrations(conn.db, MIGRATIONS);
+    const raw = requireSqlite(conn);
+    raw.prepare("INSERT INTO plugins (slug, name, version, is_active) VALUES ('bad-plugin','Bad','1.2.0',1),('good-plugin','Good','1.0.0',1),('old-bad','Old','1.0.0',1)").run();
+    return { conn, raw };
+  }
+
+  it('deactivates matching installed plugins, leaves others and adds a notice', async () => {
+    const { conn, raw } = setup();
+    const done = await applyRevocations(conn.db, [
+      { slug: 'bad-plugin', kind: 'plugin', versions: [], reason: 'Malware' },
+      { slug: 'old-bad', kind: 'plugin', versions: ['0.9.0'], reason: 'x' },
+    ]);
+    expect(done).toEqual(['bad-plugin']);
+    const active = (raw.prepare('SELECT slug FROM plugins WHERE is_active = 1 ORDER BY slug').all() as Array<{ slug: string }>).map((r) => r.slug);
+    expect(active).toEqual(['good-plugin', 'old-bad']);
+    const notices = JSON.parse((raw.prepare("SELECT value FROM site_settings WHERE key='plugin_notices'").get() as { value: string }).value);
+    expect(notices[0].message).toContain('Malware');
+    conn.close();
+  });
+
+  it('runRevocationCheck fetches the catalogue and applies only a verified list', async () => {
+    const { conn } = setup();
+    const good = doc([{ slug: 'bad-plugin' }]);
+    const fetchOk = (async () => new Response(JSON.stringify(good), { status: 200 })) as typeof fetch;
+    expect(await runRevocationCheck(conn.db, { registryUrl: URL_, fetchFn: fetchOk })).toEqual(['bad-plugin']);
+    const forged = doc([{ slug: 'good-plugin' }], { revocationsSignature: 'AAAA' });
+    const fetchBad = (async () => new Response(JSON.stringify(forged), { status: 200 })) as typeof fetch;
+    expect(await runRevocationCheck(conn.db, { registryUrl: URL_, fetchFn: fetchBad })).toEqual([]);
+    const fetchDown = (async () => { throw new Error('offline'); }) as typeof fetch;
+    expect(await runRevocationCheck(conn.db, { registryUrl: URL_, fetchFn: fetchDown })).toEqual([]);
+    conn.close();
+  });
+});

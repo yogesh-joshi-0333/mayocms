@@ -13,6 +13,7 @@ import { execGet, execRun } from '../../db/async-adapter.js';
 import { getUploadsDir } from '../../config/paths.js';
 import { publishDueScheduledPosts, scheduleNextPublishJob } from '../content/scheduler.js';
 import { deliverWebhookJob } from '../webhooks/webhook-service.js';
+import { runRevocationCheck, scheduleNextRevocationJob } from '../marketplace/revocations.js';
 import { registerJobHandler } from './job-queue.js';
 
 export function registerBuiltinJobHandlers(): void {
@@ -26,6 +27,14 @@ export function registerBuiltinJobHandlers(): void {
         const intervalMs = typeof opts.intervalMs === 'number' && opts.intervalMs >= 1000 ? opts.intervalMs : 60_000;
         await scheduleNextPublishJob(db, intervalMs, Date.now() + intervalMs);
       }
+    }
+  });
+
+  registerJobHandler('marketplace:revocations', async (_payload, db) => {
+    try {
+      await runRevocationCheck(db);
+    } finally {
+      await scheduleNextRevocationJob(db);
     }
   });
 

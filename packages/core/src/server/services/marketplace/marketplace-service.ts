@@ -238,6 +238,14 @@ function assertSecureRegistryUrl(raw: string): void {
 export async function fetchMarketplaceCatalog(
   options: { registryUrl?: string; fetchFn?: typeof fetch } = {}
 ): Promise<MarketplaceItem[]> {
+  const doc = await fetchCatalogDocument(options);
+  return doc.items;
+}
+
+/** The catalogue plus its raw JSON (so signed extras such as the revocation list can be read). */
+export async function fetchCatalogDocument(
+  options: { registryUrl?: string; fetchFn?: typeof fetch } = {}
+): Promise<{ items: MarketplaceItem[]; raw: Record<string, unknown>; registryUrl: string }> {
   const url = options.registryUrl ?? getEnvConfig().MARKETPLACE_URL;
   const fetchImpl = options.fetchFn ?? fetch;
   assertSecureRegistryUrl(url);
@@ -276,7 +284,7 @@ export async function fetchMarketplaceCatalog(
   if (!parsed.success) {
     throw new MarketplaceError('INVALID_CATALOG', 'Invalid marketplace catalog response.', 502);
   }
-  return withoutForgedEntries(parsed.data.items, url);
+  return { items: withoutForgedEntries(parsed.data.items, url), raw: raw as Record<string, unknown>, registryUrl: url };
 }
 
 /**
