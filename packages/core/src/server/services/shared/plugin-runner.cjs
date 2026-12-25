@@ -153,6 +153,19 @@ const ctx = Object.freeze({
     // Run one of your own filters (declared in plugin.json "provides.filters"); resolves to the filtered value.
     apply: (name, value, context) => callHostApi('filters.apply', { name: String(name), value: value === undefined ? null : value, context: context === undefined ? null : context }),
   }),
+  services: Object.freeze({
+    // Answer other plugins: handler({ query, plugin }) returns plain data. Declare the name in plugin.json
+    // "provides.services". Check the query like any input; `plugin` is the slug of the plugin that asks.
+    provide: (name, handler) => {
+      setBridge('service:' + String(name), async (_v, c) => {
+        const out = await handler(c || { query: {} });
+        return out === undefined ? null : out;
+      });
+      process.send({ type: 'register_service', name: String(name) });
+    },
+    // Needs `services:<plugin>/<name>`. Resolves to the answer, or null when that plugin is off or failed.
+    call: (name, query) => callHostApi('services.call', { name: String(name), query: query || {} }),
+  }),
   site: Object.freeze({
     // Needs `site:render`. handler(context) returns HTML for one public-site slot.
     render: (slot, handler) => {

@@ -2920,3 +2920,10 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - **Shortcodes shown as text** in themes that draw blocks themselves: `theme-api` exports `expandShortcodes`; the shared `Blocks.astro` of the free themes uses it.
 - Default theme: the header menu no longer overlaps on phones (`/login`).
 - Verified by: the 7 related test files (26 tests), typecheck, lint (0 errors), docs site build, and a real site with 19 plugins opened in Chrome (31 pages, phone and computer; forms, cart, booking and cookie notice used). Not run: the full suite locally; the free themes were not opened again one by one.
+
+## 2026-12-25 - Plugin services, password settings (branch `feat/plugin-services`)
+- `ctx.services.provide` / `ctx.services.call`: one plugin asks another through Mayo. The owner approves each caller (`services:<plugin>/<name>`); the answer is plain JSON up to 256 KB, or `null` when the other plugin is off or fails. Code: `plugin-services.ts`.
+- Setting type `password`: stored as the plugin's secret, never sent back to the browser or to the plugin; used as `{{secret:<key>}}` in `http.fetch`.
+- Plugin pages: `after` shows sections below the forms. `text` model fields with `max` above 255 get a large box in the admin.
+- The standard (`theme-plugin-standard.mdx`) is corrected (reserved names, long text, paging, `auth` on write routes) and has a new part "Plugins that work together". It is linked from the theme and plugin overviews, the three "build" guides and CONTRIBUTING.
+- Verified by: the related test files, typecheck of server and admin, lint (0 errors), docs site build, and a real site with 37 plugins switched on, used in a browser on phone and computer. Not run: the full suite locally.

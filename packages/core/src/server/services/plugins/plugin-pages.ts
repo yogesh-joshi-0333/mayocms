@@ -105,7 +105,7 @@ export async function resolvePluginPage(url: URL, user: PluginPageViewer | null,
   } catch {
     out = null;
   }
-  const o = (out && typeof out === 'object' ? out : {}) as { title?: unknown; html?: unknown; status?: unknown; redirect?: unknown; forms?: unknown; sections?: unknown };
+  const o = (out && typeof out === 'object' ? out : {}) as { title?: unknown; html?: unknown; status?: unknown; redirect?: unknown; forms?: unknown; sections?: unknown; after?: unknown };
   if (typeof o.redirect === 'string' && /^\/(?!\/)[^\s\\]*$/.test(o.redirect)) return { kind: 'redirect', location: o.redirect };
   const failed = typeof o.html !== 'string';
   const status = o.status === 404 || failed ? 404 : 200;
@@ -122,6 +122,7 @@ export async function resolvePluginPage(url: URL, user: PluginPageViewer | null,
       { type: 'rawHtml', attrs: { html } },
       ...(failed ? [] : sectionBlocks(o.sections)),
       ...(failed ? [] : parsePluginForms(o.forms).map((form) => ({ type: 'pluginForm', attrs: { plugin: found.entry.plugin, form } }))),
+      ...(failed ? [] : sectionBlocks(o.after)),
     ],
     authorName: '',
     publishedAt: null,

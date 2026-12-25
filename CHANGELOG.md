@@ -11,6 +11,7 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 ## [Unreleased]
 
 ### Added
+- **Extension API:** plugins can offer services to each other (`provides.services`, `ctx.services`, permission `services:<plugin>/<name>`), settings can be of type `password`, plugin pages can show content below their forms (`after`), and `text` model fields with `max` above 255 get a large box in the admin
 - **Extension API:** themes can call `expandShortcodes(blocks)` before drawing blocks themselves; the free Astro themes do. New guide "The theme and plugin standard"
 - Fixed: forms of signed-in visitors and the cookie notice were refused with 403 (`Referrer-Policy` is now `same-origin`)
 - OpenAPI 3.1 description of the REST API at `/api/openapi.json`, generated from the routes and checked for drift by a test; new `docs/reference/api-conventions.md`

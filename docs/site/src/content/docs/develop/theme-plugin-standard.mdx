@@ -15,7 +15,7 @@ The words are strict: **must** means a theme or plugin that breaks the rule is n
 | **Theme** | how everything looks | store data, take payments, know one plugin's inner workings |
 | **Plugin** | a feature and its data | decide colours and fonts, or need one certain theme |
 
-A theme and a plugin never talk to each other directly. They meet only at these six places:
+A theme and a plugin never talk to each other directly. They meet only at these six places (two plugins meet through hooks, filters and services, see [Plugins that work together](#plugins-that-work-together)):
 
 | Meeting place | The plugin gives | The theme must |
 |---|---|---|
@@ -86,21 +86,50 @@ A theme that styles only its own sections is not finished.
 
 These are checked by Mayo at upload. A plugin that breaks one cannot be installed.
 
-8. **Names:** `slug` in lowercase letters, numbers and dashes. A table is named `<plugin>_<model>` and may have **at most 24 characters in total**, so keep both short: `help-desk` + `ticket`, not `help-desk-for-teams` + `support_ticket`. Mayo refuses names that are SQL words or that it uses itself, such as `rule`: add a word (`price_rule`).
-9. **Model field types:** `text`, `richtext`, `number`, `decimal`, `boolean`, `datetime`, `select`, `media`, `json`, `slug`, `email`, `url`, `belongsTo`, `manyToMany`, `computed`. There is no `textarea`: use `richtext` for long text and `json` for lists.
-10. **Setting types:** `text`, `textarea`, `number`, `boolean`, `select`. There is no `password`.
-11. **Permissions:** only the ones in the [plugin API](/reference/plugin-api/). A plugin reads and writes only its own models. To use another plugin's data, use its hooks or its `site.data`.
+8. **Names:** `slug` in lowercase letters, numbers and dashes. A table is named `<plugin>_<model>` and may have **at most 24 characters in total**, so keep both short: `help-desk` + `ticket`, not `help-desk-for-teams` + `support_ticket`. Mayo refuses model and field names that are SQL words or that it uses itself, such as `order`, `group`, `trigger`, `end`, `to` or `source_id`: choose another word (`order_no`, `ends`, `recipient`).
+9. **Model field types:** `text`, `richtext`, `number`, `decimal`, `boolean`, `datetime`, `select`, `media`, `json`, `slug`, `email`, `url`, `belongsTo`, `manyToMany`, `computed`. There is no `textarea`: for long plain text use `text` with `"max"` above 255 (the admin then shows a large box). `richtext` is cleaned as HTML, so never keep lists or JSON text in it. A label has at most 80 characters.
+10. **Setting types:** `text`, `textarea`, `number`, `boolean`, `select`, `password`. Use `password` for keys and tokens: your code never sees the value, it writes `{{secret:<key>}}` in an `http.fetch` header or body and Mayo fills it in. A `password` has no default.
+11. **Permissions:** only the ones in the [plugin API](/docs/reference/plugin-api/). A plugin reads and writes only its own models. `models:read` and `models:write` do not exist. To use another plugin's data, see [Plugins that work together](#plugins-that-work-together).
 12. **Ask for the fewest permissions** you need. The owner sees every one.
+13. **Every route that writes** (`POST`, `PUT`, `PATCH`, `DELETE`) must say who may use it: `{ auth: 'public' }`, `{ auth: 'user' }` or `{ auth: '<slug>:<capability>' }`. Without it the plugin does not switch on.
 
 ### Must behave
 
-13. Check every value that arrives in a route, hidden fields included.
-14. Answer within 1 second. Do slow work in a schedule.
-15. When a setting is missing, say what to do in plain words. Never show an error to a visitor.
-16. Switching off keeps the data. Running `activate` twice does no harm.
-17. If you need another plugin, check for it and explain it in the admin. Do not fail.
-18. Load nothing that needs consent before `context.consent` is `'accepted'`.
-19. All dates are stored in UTC; all text can be translated with `ctx.i18n`.
+14. Check every value that arrives in a route, hidden fields included.
+15. Answer within 1 second. Do slow work in a schedule.
+16. When a setting is missing, say what to do in plain words. Never show an error to a visitor.
+17. Switching off keeps the data. Running `activate` twice does no harm.
+18. If you cannot work without another plugin, name it in `requires`. If it only makes yours better, check the answer for `null` and go on without it.
+19. Load nothing that needs consent before `context.consent` is `'accepted'`.
+20. All dates are stored in UTC; all text can be translated with `ctx.i18n`.
+21. **Read lists in pages.** `ctx.models.list` gives at most 100 records: ask for `page: 1`, `page: 2` and so on until a page is not full. `offset` does nothing. To count, read `total`, never the length of a list.
+22. **Keep the main button near the top.** Put reviews and related items in `after`, which is shown below the forms.
+23. **Links in emails need the full address** (`https://…`). Ask for it in a setting, and send nothing until it is filled in.
+24. **Give the owner a screen.** A route that only a program can call is not a finished feature: add an [admin page](/docs/plugins/admin-pages/) with a form or a table.
+
+### Plugins that work together
+
+A plugin never reads another plugin's tables. There are three ways to work together, and the owner approves each one:
+
+| You want to | The other plugin offers | You ask for the permission |
+|---|---|---|
+| Know that something happened | an action: `ctx.hooks.emit('shop/order_event', …)` | `hooks:shop/order_event` |
+| Change or add to something | a filter: `ctx.filters.apply('shop/product_html', '', …)` | `hooks:shop/product_html` |
+| Ask a question or have something done | a service: `ctx.services.provide('products', handler)` | `services:shop/products` |
+
+```js
+// In the shop. plugin.json: "provides": { "services": [{ "name": "products", "description": "Products on sale" }] }
+ctx.services.provide('products', async ({ query, plugin }) => ({ items: await find(query.search) }));
+
+// In the add-on. plugin.json: "requires": [{ "slug": "shop" }], "permissions": ["services:shop/products"]
+const answer = await ctx.services.call('shop/products', { search: 'mug' });
+if (!answer) return; // the shop is off or did not answer
+```
+
+- **Offer little.** Leave out payment ids, visitor ids and everything the caller does not need, and say in the description what personal data an answer holds.
+- **Check the query** like any other input.
+- **Payment hooks reach only the plugin that made the payment.** An add-on listens to the shop's own action instead.
+- Once released, do not rename or remove a hook, a service or a field in its answer: add new ones.
 
 ## Rules for designers
 
@@ -139,9 +168,11 @@ One ZIP, one folder inside, no `node_modules`, no secrets, no demo content.
 - [ ] Its pages and shortcodes look right in the default theme and in two others.
 - [ ] Every form was sent by a signed-in visitor and by a visitor who is not signed in.
 - [ ] It still works when its settings are empty.
+- [ ] Everything it offers can be done from a page or the admin, without writing code.
+- [ ] With the plugins it works with switched off, nothing breaks.
 
 ## More
 
-- [Theme data API](/themes/data-api/) and [Astro themes](/themes/astro/)
-- [Plugin API](/reference/plugin-api/) and [Public pages and shortcodes](/plugins/pages-and-shortcodes/)
-- [Review guidelines](/plugins/review-guidelines/)
+- [Theme data API](/docs/themes/data-api/) and [Astro themes](/docs/themes/astro/)
+- [Plugin API](/docs/reference/plugin-api/) and [Public pages and shortcodes](/docs/plugins/pages-and-shortcodes/)
+- [Review guidelines](/docs/plugins/review-guidelines/)

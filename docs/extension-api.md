@@ -35,7 +35,7 @@ my-plugin/
 | `author` | string | | |
 | `entry` | string | | Default `index.ts` (built-in) — third-party must be `.cjs`/`.js` |
 | `permissions` | string[] | | See 1.3. Undeclared capabilities are denied at runtime |
-| `settings` | `PluginSettingField[]` | | Declarative settings form rendered in Admin → Plugins → Settings (requires `admin:page`). Fields: `{ key, label, type: "text" \| "textarea" \| "number" \| "boolean" \| "select", options?, default? }`. Saved in the plugin options store and read via `ctx.options.get(key)` (a key never saved reads as `undefined`, so fall back to the default yourself). Saving clears the public page cache. |
+| `settings` | `PluginSettingField[]` | | Declarative settings form rendered in Admin → Plugins → Settings (requires `admin:page`). Fields: `{ key, label, type: "text" \| "textarea" \| "number" \| "boolean" \| "select" \| "password", options?, default? }`. A `password` is write-only: the admin sees only that it is saved, `ctx.options.get` cannot read it, and the plugin uses it as `{{secret:<key>}}` in the headers or body of `ctx.http.fetch`. Saved in the plugin options store and read via `ctx.options.get(key)` (a key never saved reads as `undefined`, so fall back to the default yourself). Saving clears the public page cache. |
 | `defaultActive`, `apiPrefix`, `adminPath`, `adminLabel` | | | Built-in plugins only |
 
 ### 1.3 Permissions (admin must consent; re-upload ⇒ re-consent)
@@ -43,6 +43,7 @@ my-plugin/
 | Permission | Grants |
 |---|---|
 | `hooks:<name>` | Register an action or filter on hook `<name>` (no wildcards) |
+| `services:<plugin>/<name>` | Use a service of another plugin (§1.4b) |
 | `posts:read` | `ctx.posts.list/get` for published content |
 | `posts:read:all` | Same, including drafts/private |
 | `posts:write` | `ctx.posts.create` |
@@ -109,6 +110,8 @@ module.exports = {
 | `storage.get(key)`, `storage.set(key, value)` | Promise | `storage` |
 | `models.list(model, { page, limit, search, sort, where })`, `models.get(model, id)`, `models.create(model, data)`, `models.update(model, id, data)`, `models.delete(model, id)` | Promise | `models:own` |
 | `http.fetch(url)` | Promise `{ status, body }` | `http:fetch:<host>` |
+| `services.provide(name, fn)` | — | none: declare it in `provides.services` (§1.4b) |
+| `services.call('<plugin>/<name>', query)` | Promise (JSON or `null`) | `services:<plugin>/<name>` (§1.4b) |
 | `site.render(slot, fn)` | — | `site:render` |
 | `site.data(name, fn)`, `site.part(name, fn)` | — | `site:data` (§1.20) |
 | `shortcodes.add(name, fn)` | — | `shortcodes` (§1.13) |
@@ -160,6 +163,28 @@ ctx.hooks.on('mayo-shop/order_paid', fn);                 // listen to ANOTHER p
 - A plugin can only `emit`/`apply` hooks it declares, in its own namespace (otherwise an error). Listening to another plugin's hook needs the permission `hooks:<plugin-slug>/<name>` (approved by the admin like any permission).
 - Order: priority, then registration order. Each listener keeps the 1 s limit. Payloads are JSON (max 64 KB). At most 32 hook calls per plugin can be in flight (stops loops between plugins).
 - Registering the same hook several times runs each handler once (Mayo bridges one call per hook and priority).
+
+### 1.4b Services: use another plugin's data
+
+A plugin never reads another plugin's tables. The owner offers a **service**; other plugins call it when the admin approved it.
+
+```json
+"provides": { "services": [{ "name": "orders", "description": "Orders with customer email and items" }] }
+```
+
+```js
+// Owner (my-shop): decides what to show, and checks the query like any input.
+ctx.services.provide('orders', async ({ query, plugin }) => ({ items: await findOrders(query) }));
+
+// Another plugin: permission "services:my-shop/orders" and "requires": [{ "slug": "my-shop" }]
+const answer = await ctx.services.call('my-shop/orders', { page: 1 });
+if (!answer) return; // my-shop is off, or it failed
+```
+
+- Names: lowercase letters, digits, `-`, `_`, starting with a letter (max 32). A service that is not declared in `plugin.json` stops activation. The admin sees the description when switching on the owner, and the permission when switching on the caller.
+- The query is a JSON object (max 64 KB), the answer JSON (max 256 KB). The handler has the usual 1 s; the caller's clock stops while it waits. At most 32 calls per plugin in flight.
+- `null` also means "the owner failed". When a service changes something, answer with an object such as `{ ok: true }`, and treat `null` as not done.
+- **Hooks or services?** A hook tells others that something happened. A service answers a question.
 
 ### 1.5 Hooks (actions)
 
@@ -421,6 +446,7 @@ ctx.site.page('/checkout', () => ({ redirect: '/cart' }));
 - The handler gets `{ path, params, query, user, visitor }` (`user` like `req.user`, or null).
 - **`visitor`** (permission `site:session`): a stable id for this browser, different for every plugin, for things like a cart. It is null without the permission; it is not proof of who someone is. Mayo sets one `mayo_visitor` cookie (HttpOnly, 30 days) only on the pages and routes of such plugins. Route handlers get it as `req.visitor`.
 - **`sections`**: `[{ image: { src: '/uploads/…', alt }, html }]` shown after `html`. Images must be the site's own uploads (in `html` too: local `<img>` like shortcodes, §1.13). HTML is sanitised with the plugin allowlist; responses are `Cache-Control: private, no-store`.
+- **`after`**: the same format as `sections`, shown below the forms: reviews and related items, so the main button stays near the top.
 - **Real content wins:** a published page, post or archive at the same address is shown instead. Paths are lowercase segments with up to 4 `:param`s; Mayo's own paths (`/admin`, `/api`, `/wp-json`, `/uploads`, `/search`, `/category`, `/tag`, `/login`, `/feed`, …) are refused, and each path belongs to one plugin.
 - Astro themes need `route.redirect` / `route.pluginPage` handled in their router: the generated router and the premium themes' shared router do this; rebuild older theme builds.
 

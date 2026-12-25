@@ -36,6 +36,7 @@ import {
   rollbackCustomPlugin,
   getPreviousPluginVersion,
   PluginError,
+  pluginSecretKey,
   syncPluginsWithDatabase,
   type DiscoveredPlugin,
 } from '../services/plugins/plugin-loader.js';
@@ -317,10 +318,18 @@ export function pluginsRouter(): Router {
     }
 
     const values: Record<string, string | number | boolean> = {};
+    /** Password settings that have a value. The value itself never leaves the server. */
+    const passwordsSet: string[] = [];
     for (const field of fields) {
+      const password = field.type === 'password';
       const row = await execGet(
-        db.select().from(siteSettings).where(eq(siteSettings.key, `plugin_${slug}_${field.key}`))
+        db.select().from(siteSettings).where(eq(siteSettings.key, password ? pluginSecretKey(slug, field.key) : `plugin_${slug}_${field.key}`))
       );
+      if (password) {
+        values[field.key] = '';
+        if (row?.value) passwordsSet.push(field.key);
+        continue;
+      }
       if (row) {
         if (field.type === 'number') values[field.key] = Number(row.value);
         else if (field.type === 'boolean') values[field.key] = row.value === 'true';
@@ -332,7 +341,7 @@ export function pluginsRouter(): Router {
 
     res.status(200).json({
       success: true,
-      data: { fields, values },
+      data: { fields, values, passwordsSet },
       meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
   });
@@ -389,7 +398,11 @@ export function pluginsRouter(): Router {
     const validated: Array<{ key: string; raw: string; typed: string | number | boolean }> = [];
     for (const [key, val] of Object.entries(body)) {
       const field = fieldByKey.get(key)!;
-      if (field.type === 'text' || field.type === 'textarea') {
+      // An empty password means "keep the saved one"; null removes it.
+      if (field.type === 'password' && val === '') continue;
+      if (field.type === 'password' && val === null) {
+        validated.push({ key, raw: '', typed: '' });
+      } else if (field.type === 'text' || field.type === 'textarea' || field.type === 'password') {
         if (typeof val !== 'string') {
           res.status(400).json({
             success: false,
@@ -439,7 +452,7 @@ export function pluginsRouter(): Router {
 
     const nowIso = new Date().toISOString();
     for (const item of validated) {
-      const optionKey = `plugin_${slug}_${item.key}`;
+      const optionKey = fieldByKey.get(item.key)?.type === 'password' ? pluginSecretKey(slug, item.key) : `plugin_${slug}_${item.key}`;
       const { siteSettings } = schemaFor(db); // dialect tables: PostgreSQL stores is_public as a real boolean
       await execRun(
         db

@@ -15,7 +15,7 @@ import { validateContentBlocks } from '../../src/server/services/content/block-v
 // put its own <form> or script in a page.
 const PERMS = ['rest:register', 'site:pages'];
 const SHOP = `module.exports = { register(ctx) {
-  ctx.site.page('/cart', () => ({ title: 'Cart', html: '<p>Your cart</p><form action="https://evil.test"><input name="card"></form>', forms: [
+  ctx.site.page('/cart', () => ({ title: 'Cart', after: [{ html: '<p>Goes well with this</p><script>x</script>' }], html: '<p>Your cart</p><form action="https://evil.test"><input name="card"></form>', forms: [
     { action: '/buy', submit: 'Buy "now"', fields: [
       { name: 'quantity', label: 'How many <b>', type: 'number', required: true, value: '1' },
       { name: 'size', label: 'Size', type: 'select', options: ['S', 'M"><script>'] },
@@ -97,6 +97,8 @@ describe('forms on plugin pages', () => {
     expect(html).not.toContain('evil.test');
     expect(html).not.toContain('name="card"');
     expect(html.match(/class="mayo-form"/g)).toHaveLength(1);
+    // `after` comes below the form.
+    expect(html.indexOf('<p>Goes well with this</p>')).toBeGreaterThan(html.indexOf('class="mayo-form"'));
   });
 
   it('the route can send the visitor on, to this site or to Stripe checkout only', async () => {

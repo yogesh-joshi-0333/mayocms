@@ -14,7 +14,7 @@ interface SecurityReport {
 interface PluginSettingField {
   key: string;
   label: string;
-  type: 'text' | 'textarea' | 'number' | 'boolean' | 'select';
+  type: 'text' | 'textarea' | 'number' | 'boolean' | 'select' | 'password';
   options?: string[];
   default?: string | number | boolean;
 }
@@ -55,6 +55,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
   const [consentPlugin, setConsentPlugin] = useState<PluginItem | null>(null);
   const [settingsPlugin, setSettingsPlugin] = useState<PluginItem | null>(null);
   const [settingsFields, setSettingsFields] = useState<PluginSettingField[]>([]);
+  const [passwordsSet, setPasswordsSet] = useState<string[]>([]);
   const [settingsValues, setSettingsValues] = useState<Record<string, string | number | boolean>>({});
   const [savingSettings, setSavingSettings] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -196,7 +197,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
     }
     const json = (await res.json().catch(() => ({}))) as {
       success: boolean;
-      data?: { fields: PluginSettingField[]; values: Record<string, string | number | boolean> };
+      data?: { fields: PluginSettingField[]; values: Record<string, string | number | boolean>; passwordsSet?: string[] };
       error?: { message: string };
     };
     if (!res.ok || !json.success || !json.data) {
@@ -205,6 +206,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
     }
     setSettingsFields(json.data.fields);
     setSettingsValues(json.data.values);
+    setPasswordsSet(json.data.passwordsSet ?? []);
     setSettingsPlugin(plugin);
   };
 
@@ -462,6 +464,17 @@ export function PluginsView({ settings }: PluginsViewProps) {
                       <input
                         id={inputId}
                         type="text"
+                        value={String(val ?? '')}
+                        onChange={(e) => setSettingsValues({ ...settingsValues, [field.key]: e.target.value })}
+                        className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
+                      />
+                    )}
+                    {field.type === 'password' && (
+                      <input
+                        id={inputId}
+                        type="password"
+                        autoComplete="new-password"
+                        placeholder={passwordsSet.includes(field.key) ? 'Saved. Type to replace it.' : ''}
                         value={String(val ?? '')}
                         onChange={(e) => setSettingsValues({ ...settingsValues, [field.key]: e.target.value })}
                         className="w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
