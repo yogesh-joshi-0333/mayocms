@@ -1,0 +1,36 @@
+# The shortest way to run Mayo: no settings, no secrets to make. SQLite, one volume.
+#   docker compose -f docker-compose.quick.yml up -d
+#   docker compose -f docker-compose.quick.yml logs mayo     # shows the one-time setup code
+# then open http://localhost:4444/setup. The keys are made on first start and kept in the mayo-data volume.
+# Set MAYO_IMAGE to a ready image (for example one from your registry) to skip the build on a small server.
+# Optional HTTPS: `docker compose -f docker-compose.quick.yml --profile https up -d` with SITE_ADDRESS=example.com
+# (a name that points to this server) puts Caddy in front and gets the certificate by itself.
+services:
+  mayo:
+    image: ${MAYO_IMAGE:-mayo:local}
+    build: .
+    restart: unless-stopped
+    ports:
+      - "4444:4444"
+    environment:
+      SITE_URL: ${SITE_URL:-http://localhost:4444}
+      TRUST_PROXY: ${TRUST_PROXY:-0}
+    volumes:
+      - mayo-data:/data
+
+  caddy:
+    image: caddy:2
+    profiles: ["https"]
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    command: caddy reverse-proxy --from ${SITE_ADDRESS:?set SITE_ADDRESS} --to mayo:4444
+    volumes:
+      - caddy-data:/data
+    depends_on:
+      - mayo
+
+volumes:
+  mayo-data:
+  caddy-data:

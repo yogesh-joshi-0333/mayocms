@@ -1,0 +1,74 @@
+name: Docker image
+
+# Builds the image (amd64 on every run that touches Docker files; amd64 and arm64 when a tag is published), starts it with no
+# settings, checks that /setup answers, restarts it and checks that the data volume is kept.
+# Pushing the image to a registry is OFF until the owner sets the repository variable DOCKER_PUBLISH_ENABLED
+# to "true" (and the tag is v*). Nothing is published by default.
+
+on:
+  push:
+    branches: [main]
+    paths: ['Dockerfile', 'docker-compose*.yml', '.github/workflows/docker.yml', 'deploy/**']
+    tags: ['v*']
+  pull_request:
+    paths: ['Dockerfile', 'docker-compose*.yml', '.github/workflows/docker.yml', 'deploy/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build the image
+        run: docker build -t mayo:ci .
+      - name: Start with no settings, reach /setup
+        run: |
+          docker run -d --name mayo -p 4444:4444 -v mayo-ci-data:/data mayo:ci
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4444/setup || true)
+            [ "$code" = "200" ] && break
+            sleep 2
+          done
+          [ "$code" = "200" ] || { docker logs mayo; echo "/setup answered $code"; exit 1; }
+          docker logs mayo 2>&1 | grep -E '[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}' >/dev/null || { docker logs mayo; echo "no setup code printed"; exit 1; }
+      - name: Restart, data is still there
+        run: |
+          before=$(docker exec mayo cat /data/data/setup-token)
+          docker restart mayo
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4444/setup || true)
+            [ "$code" = "200" ] && break
+            sleep 2
+          done
+          [ "$code" = "200" ] || { docker logs mayo; exit 1; }
+          after=$(docker exec mayo cat /data/data/setup-token)
+          [ "$before" = "$after" ] || { echo "setup code changed after restart"; exit 1; }
+      - name: Container runs as the node user
+        run: '[ "$(docker exec mayo id -u)" != "0" ]'
+
+  publish:
+    needs: smoke
+    if: startsWith(github.ref, 'refs/tags/v') && vars.DOCKER_PUBLISH_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ghcr.io/${{ github.repository }}:${{ github.ref_name }},ghcr.io/${{ github.repository }}:latest

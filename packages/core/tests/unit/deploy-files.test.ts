@@ -105,8 +105,26 @@ describe('one-click deploy files', () => {
       expect(compose).toContain(`"${defaultPort}:${defaultPort}"`);
       expect(compose).toContain(':/data');
       expect(compose).toMatch(/POSTGRES_PASSWORD: \$\{POSTGRES_PASSWORD:\?/);
-      expect(compose).toMatch(/MAYO_SETUP_TOKEN: \$\{MAYO_SETUP_TOKEN:\?/);
+      // The setup code is optional: when empty Mayo makes one and prints it.
+      expect(compose).toMatch(/MAYO_SETUP_TOKEN: \$\{MAYO_SETUP_TOKEN:-\}/);
       expect(compose).not.toMatch(secretLike);
+    });
+
+    it('docker-compose.quick.yml needs no variables, keeps data in a volume and offers Caddy only as an option', () => {
+      const compose = read('docker-compose.quick.yml');
+      expect(compose).not.toMatch(/\$\{[A-Z_]+:\?(?!set SITE_ADDRESS)/); // nothing is required, except the name for HTTPS
+      expect(compose).toContain('mayo-data:/data');
+      expect(compose).toContain(`"${defaultPort}:${defaultPort}"`);
+      expect(compose).toMatch(/image: caddy:\d+\s+profiles: \["https"\]/);
+      expect(compose).not.toMatch(secretLike);
+    });
+
+    it('the Docker workflow starts the image with no settings, checks restart and publishes only when switched on', () => {
+      const wf = read('.github/workflows/docker.yml');
+      expect(wf).toContain('/setup');
+      expect(wf).toContain('docker restart');
+      expect(wf).toMatch(/vars\.DOCKER_PUBLISH_ENABLED == 'true'/);
+      expect(wf).toMatch(/linux\/amd64,linux\/arm64/);
     });
 
     it('fly.toml uses the Dockerfile, the app port, the health route and a /data volume, with no secrets', () => {
