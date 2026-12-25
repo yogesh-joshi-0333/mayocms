@@ -12,6 +12,8 @@ test('the post editor shows headings, lists and tables as such', async ({ page }
   for (const [button, tag] of [['Heading 1', 'h1'], ['Heading 2', 'h2'], ['Heading 3', 'h3']] as const) {
     await page.keyboard.press('Enter');
     await page.getByRole('button', { name: button }).click();
+    await expect(editor.locator(tag)).toHaveCount(1);
+    await expect(editor).toBeFocused(); // the toolbar hands the focus back a moment later
     await page.keyboard.type(button);
     expect(await size(tag), tag).toBeGreaterThan(text);
     await expect(editor.locator(tag)).toHaveCSS('font-weight', '700');
@@ -21,6 +23,7 @@ test('the post editor shows headings, lists and tables as such', async ({ page }
 
   await page.keyboard.press('Enter');
   await page.getByRole('button', { name: 'Bullet List' }).click();
+  await expect(editor).toBeFocused();
   await page.keyboard.type('One');
   await expect(editor.locator('ul')).toHaveCSS('list-style-type', 'disc');
 
