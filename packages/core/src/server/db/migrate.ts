@@ -122,12 +122,104 @@ export async function withMigrationLock<T>(connection: DatabaseConnection, fn: (
   return fn();
 }
 
-/** Runs Mayo's own migrations for whichever engine `connection` uses (one instance at a time). */
-export async function runDialectMigrations(connection: DatabaseConnection): Promise<void> {
+/** Thrown when the database must not be migrated or booted: half-applied migration or a newer database. */
+export class MigrationStateError extends Error {
+  constructor(
+    message: string,
+    readonly code: 'MIGRATION_FAILED' | 'DATABASE_NEWER'
+  ) {
+    super(message);
+    this.name = 'MigrationStateError';
+  }
+}
+
+const STATE_TABLE = 'mayo_migration_state';
+
+/** Runs one statement on whichever engine `connection` uses; `?` placeholders for all three. */
+async function sqlRun(connection: DatabaseConnection, sql: string, params: unknown[] = []): Promise<Array<Record<string, unknown>>> {
+  if (connection.postgres) {
+    let n = 0;
+    const res = (await connection.postgres.pool.query(sql.replace(/\?/g, () => `$${++n}`), params)) as { rows?: Array<Record<string, unknown>> };
+    return res.rows ?? [];
+  }
+  if (connection.mysql) {
+    const [rows] = await connection.mysql.pool.query(sql, params);
+    return Array.isArray(rows) ? (rows as Array<Record<string, unknown>>) : [];
+  }
+  const stmt = connection.sqlite?.prepare(sql);
+  if (!stmt) return [];
+  if (/^\s*select/i.test(sql)) return stmt.all(...params) as Array<Record<string, unknown>>;
+  stmt.run(...params);
+  return [];
+}
+
+async function readState(connection: DatabaseConnection): Promise<{ status: string; detail: string | null } | null> {
+  await sqlRun(
+    connection,
+    `CREATE TABLE IF NOT EXISTS ${STATE_TABLE} (id INTEGER PRIMARY KEY, status VARCHAR(16) NOT NULL, detail TEXT, updated_at VARCHAR(40) NOT NULL)`
+  );
+  const rows = await sqlRun(connection, `SELECT status, detail FROM ${STATE_TABLE} WHERE id = 1`);
+  const row = rows[0];
+  return row ? { status: String(row.status), detail: row.detail == null ? null : String(row.detail) } : null;
+}
+
+async function writeState(connection: DatabaseConnection, status: 'running' | 'failed' | 'ok', detail: string | null = null): Promise<void> {
+  await sqlRun(connection, `DELETE FROM ${STATE_TABLE} WHERE id = 1`);
+  await sqlRun(connection, `INSERT INTO ${STATE_TABLE} (id, status, detail, updated_at) VALUES (1, ?, ?, ?)`, [
+    status,
+    detail,
+    new Date().toISOString(),
+  ]);
+}
+
+const RECOVERY_GUIDE =
+  'Restore the database backup taken before the update (mayo db:restore), or repair the schema by hand, ' +
+  'then start Mayo once with MAYO_MIGRATION_RECOVERED=1 to clear this state. Do not just retry: a half-applied migration can fail again.';
+
+/**
+ * Runs Mayo's own migrations for whichever engine `connection` uses (one instance at a time).
+ * Refuses to touch a database that is newer than this build, or whose last migration did not finish
+ * (MySQL DDL is not transactional, so a crash can leave half a migration behind).
+ */
+export async function runDialectMigrations(connection: DatabaseConnection, folders: Partial<Record<DatabaseConnection['dialect'], string>> = {}): Promise<void> {
   await withMigrationLock(connection, async () => {
-    if (connection.mysql) await runMysqlMigrations(connection.mysql.db);
-    else if (connection.postgres) await runPostgresMigrations(connection.postgres.db);
-    else runMigrations(connection.db);
+    const folder =
+      folders[connection.dialect] ??
+      (connection.postgres ? DEFAULT_PG_MIGRATIONS_FOLDER : connection.mysql ? DEFAULT_MYSQL_MIGRATIONS_FOLDER : DEFAULT_MIGRATIONS_FOLDER);
+
+    const last = await lastAppliedMigration(connection);
+    if (last !== null && last > latestMigrationTime(folder)) {
+      throw new MigrationStateError(
+        'This database was made by a newer Mayo than the one you are running. Start the newer version, or restore a backup made before the update. Mayo will not start to protect your data.',
+        'DATABASE_NEWER'
+      );
+    }
+
+    const state = await readState(connection);
+    if (state && state.status !== 'ok') {
+      if (process.env.MAYO_MIGRATION_RECOVERED === '1') {
+        await writeState(connection, 'ok');
+      } else {
+        throw new MigrationStateError(
+          `The last database update did not finish (${state.status}${state.detail ? `: ${state.detail}` : ''}). ${RECOVERY_GUIDE}`,
+          'MIGRATION_FAILED'
+        );
+      }
+    }
+
+    const pending = await pendingMigrations(connection, { [connection.dialect]: folder });
+    if (pending.length === 0) return;
+
+    await writeState(connection, 'running', pending.join(','));
+    try {
+      if (connection.mysql) await runMysqlMigrations(connection.mysql.db, folder);
+      else if (connection.postgres) await runPostgresMigrations(connection.postgres.db, folder);
+      else runMigrations(connection.db, folder);
+    } catch (err) {
+      await writeState(connection, 'failed', (err instanceof Error ? err.message : String(err)).slice(0, 500)).catch(() => undefined);
+      throw err;
+    }
+    await writeState(connection, 'ok');
   });
 }
 
