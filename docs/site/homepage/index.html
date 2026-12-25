@@ -18,7 +18,7 @@
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image" content="https://mayo.devyogesh.com/img/og.png">
-  <link rel="stylesheet" href="/style.css?v=181d62f2">
+  <link rel="stylesheet" href="/style.css?v=0449832a">
   <script src="/site.js?v=7c2af21f" defer></script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Mayo CMS","applicationCategory":"Content management system","operatingSystem":"Windows, macOS, Linux","url":"https://mayo.devyogesh.com/","image":"https://mayo.devyogesh.com/img/og.png","license":"https://opensource.org/license/mit","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
 </head>
@@ -28,10 +28,10 @@
   <header class="nav">
     <div class="wrap nav-in">
       <a class="brand" href="/" aria-label="Mayo home"><img src="/img/logo.svg" alt="" width="28" height="28"> Mayo</a>
-      <nav class="nav-wide" aria-label="Main"><a href="/#features">Features</a><a href="/themes/">Themes</a><a href="/#developers">Developers</a><a href="/security/">Security</a><a href="/docs/">Docs</a><a class="gh" href="https://github.com/yogesh-joshi-0333/mayocms">GitHub</a></nav>
+      <nav class="nav-wide" aria-label="Main"><a href="/#features">Features</a><a href="/themes/">Themes</a><a href="/demo/">Demo</a><a href="/#developers">Developers</a><a href="/security/">Security</a><a href="/docs/">Docs</a><a class="gh" href="https://github.com/yogesh-joshi-0333/mayocms">GitHub</a></nav>
       <details class="nav-menu">
         <summary>Menu</summary>
-        <nav aria-label="Main (mobile)"><a href="/#features">Features</a><a href="/themes/">Themes</a><a href="/#developers">Developers</a><a href="/security/">Security</a><a href="/docs/">Docs</a><a href="https://github.com/yogesh-joshi-0333/mayocms">GitHub</a></nav>
+        <nav aria-label="Main (mobile)"><a href="/#features">Features</a><a href="/themes/">Themes</a><a href="/demo/">Demo</a><a href="/#developers">Developers</a><a href="/security/">Security</a><a href="/docs/">Docs</a><a href="https://github.com/yogesh-joshi-0333/mayocms">GitHub</a></nav>
       </details>
     </div>
   </header>
@@ -43,6 +43,7 @@
       <p class="lead">Install with a wizard, write posts and pages, switch themes and add plugins. One Node.js process, no PHP, a database that needs no setup, and third-party plugins that only get the permissions you approve.</p>
       <div class="cta center">
         <a class="btn primary" href="/docs/getting-started/">Get started</a>
+        <a class="btn" href="/demo/">Try the live demo</a>
         <a class="btn" href="https://github.com/yogesh-joshi-0333/mayocms">View on GitHub</a>
       </div>
       <p class="small">Runs on Windows, macOS and Linux · Needs Node.js 24 or 26</p>
@@ -170,7 +171,7 @@ module.exports = {
   <section class="section alt">
     <div class="wrap narrow">
       <h2>Questions</h2>
-      <details class="faq"><summary>Is Mayo ready for production?</summary><p>Not yet. It is in beta: features, package formats and the database schema can still change. Try it, build with it and keep backups.</p></details><details class="faq"><summary>Can I move my existing site to Mayo?</summary><p>You can import posts, pages, categories and tags from a standard export (WXR) file. Themes and plugins made for PHP-based systems do not run on Mayo.</p></details><details class="faq"><summary>What do I need to run it?</summary><p>Node.js 24 or 26 on Windows, macOS or Linux. SQLite is built in, so there is no database server to install. PostgreSQL and MySQL or MariaDB are supported experimentally.</p></details><details class="faq"><summary>What does it cost?</summary><p>Mayo is free and open source under the MIT licence. Some themes are planned as paid products; buying them is not available yet.</p></details><details class="faq"><summary>Can I try it online?</summary><p>There is no hosted demo yet. A local install takes a few minutes with one of the commands on this page.</p></details>
+      <details class="faq"><summary>Is Mayo ready for production?</summary><p>Not yet. It is in beta: features, package formats and the database schema can still change. Try it, build with it and keep backups.</p></details><details class="faq"><summary>Can I move my existing site to Mayo?</summary><p>You can import posts, pages, categories and tags from a standard export (WXR) file. Themes and plugins made for PHP-based systems do not run on Mayo.</p></details><details class="faq"><summary>What do I need to run it?</summary><p>Node.js 24 or 26 on Windows, macOS or Linux. SQLite is built in, so there is no database server to install. PostgreSQL and MySQL or MariaDB are supported experimentally.</p></details><details class="faq"><summary>What does it cost?</summary><p>Mayo is free and open source under the MIT licence. Some <a href="/themes/">themes and plugins</a> are paid.</p></details><details class="faq"><summary>Can I try it online?</summary><p>Yes: the <a href="/demo/">live demo</a> is a real Mayo site with a shop, bookings, courses and an open admin. It is reset every hour.</p></details>
     </div>
   </section></main>
   <footer class="foot">
@@ -179,7 +180,7 @@ module.exports = {
         <p class="brand"><img src="/img/logo.svg" alt="" width="24" height="24"> Mayo</p>
         <p>An open-source CMS in modern JavaScript. MIT licensed. Premium themes are licensed separately.</p>
       </div>
-      <nav aria-label="Product"><h2>Product</h2><a href="/#features">Features</a><a href="/themes/">Themes and plugins</a><a href="/security/">Security</a><a href="https://github.com/yogesh-joshi-0333/mayocms/blob/main/CHANGELOG.md">Changelog</a></nav>
+      <nav aria-label="Product"><h2>Product</h2><a href="/#features">Features</a><a href="/themes/">Themes and plugins</a><a href="/demo/">Live demo</a><a href="/security/">Security</a><a href="https://github.com/yogesh-joshi-0333/mayocms/blob/main/CHANGELOG.md">Changelog</a></nav>
       <nav aria-label="Documentation"><h2>Documentation</h2><a href="/docs/getting-started/">Getting started</a><a href="/docs/themes/">Build a theme</a><a href="/docs/plugins/">Build a plugin</a><a href="/docs/reference/rest-api/">REST API</a></nav>
       <nav aria-label="Community"><h2>Community</h2><a href="https://github.com/yogesh-joshi-0333/mayocms">Source code</a><a href="https://github.com/yogesh-joshi-0333/mayocms/issues">Issues</a><a href="https://github.com/yogesh-joshi-0333/mayocms/blob/main/CONTRIBUTING.md">Contributing</a><a href="https://github.com/yogesh-joshi-0333/mayocms/blob/main/SECURITY.md">Report a vulnerability</a></nav>
     </div>

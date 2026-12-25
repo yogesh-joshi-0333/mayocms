@@ -142,3 +142,5 @@ tbody td:last-child { color: var(--accent-ink); font-weight: 600; }
   th, td { padding: 10px; font-size: 14px; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+.card.theme .theme-body p:has(> .btn) { margin-top: 14px; }
+.card.theme form, .card > form { margin-top: 12px; }

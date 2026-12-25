@@ -31,7 +31,7 @@ Full-power Astro SSR themes (`"type": "astro-ssr"`) are not refused on critical 
 Plugins run in a separate worker process, not inside Mayo:
 
 - Only `crypto`, `url` and `querystring` (also with the `node:` prefix) can be required. Everything else, such as `fs`, `path`, `net`, `os`, `child_process` or another file of your own plugin, is refused, so ship the entry file as one bundle.
-- The plugin talks to Mayo only through `ctx`, and each `ctx` area needs a permission in `plugin.json` that an admin approved. See [Build a plugin](/plugins/build/) and [Capabilities and roles](/plugins/capabilities-and-roles/).
+- The plugin talks to Mayo only through `ctx`, and each `ctx` area needs a permission in `plugin.json` that an admin approved. See [Build a plugin](/docs/plugins/build/) and [Capabilities and roles](/docs/plugins/capabilities-and-roles/).
 - Outbound HTTP goes through `ctx.http`, only to hosts an admin approved (`http:fetch:<host>`), and private, loopback and link-local addresses are always blocked.
 
 Ask for the fewest permissions you need. A reviewer asks why for each one.

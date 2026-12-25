@@ -52,7 +52,16 @@ function albumUrl(album) {
 module.exports = {
   register(ctx) {
     /** @param {'album' | 'photo'} model */
-    const all = async (model) => ordered((await ctx.models.list(model, { limit: MAX_ITEMS, sort: 'created_at' })).items);
+    const all = async (model) => {
+      const out = [];
+      // One list call gives 100 records at most.
+      for (let page = 1; out.length < MAX_ITEMS; page++) {
+        const { items } = await ctx.models.list(model, { limit: 100, page, sort: 'created_at' });
+        out.push(...items);
+        if (items.length < 100) break;
+      }
+      return ordered(out);
+    };
 
     /** Album by address name, id or title (case does not matter), else undefined. @param {unknown} key */
     const findAlbum = async (key) => {

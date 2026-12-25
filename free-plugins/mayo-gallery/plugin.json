@@ -1,7 +1,7 @@
 {
   "slug": "mayo-gallery",
   "name": "Image Gallery",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Photo albums kept in the admin with Mayo's media picker, shown with the [gallery] block, on /gallery and a page per album, and in themes. No scripts.",
   "author": "Mayo",
   "entry": "index.cjs",

@@ -2937,3 +2937,12 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Vercel account: the owner's project `mayocms` has the free Neon database `mayocms-db` (Production only) and the public Blob store `mayocms-blob`.
 - Verified by: tests (new and changed ones), typecheck, lint, and Mayo started from only the files that Vercel's tracer picks (setup page served, SQLite).
 - Open: walk through `/setup`, sign-in and an upload on the live site (needs the owner's setup code and password); press the new button once from start to end.
+
+## 2026-12-25 - New sites start on npm 12, live demo on the website (branch `fix/new-install-and-plugin-polish`)
+- **A new site could not start with npm 12:** npm 12 blocks install scripts that are not listed, so `better-sqlite3` had no database file. `create-mayo` now writes `allowScripts` (better-sqlite3, argon2). npm 11 only warns.
+- Image Gallery 1.0.1: albums with more than 100 photos show all of them (one list call gives 100). Booking 1.0.1: the thank-you text no longer promises an email that is not sent when no mail server is set.
+- Forms that Mayo builds for plugins (`.mayo-form`) are styled in the default theme and in all free themes.
+- Website: new page `/demo/` for the hosted demo, corrected FAQ, theme cards, plugin list and privacy text; seven broken links in the docs. `site-check.mjs` covers `/demo/`; `site-links.mjs` skips `/theme/` (uploaded on its own).
+- Verified by: the gallery and scaffolder tests (the gallery test fails without the fix); a new site made, installed and started with npm 12.2.3 (healthy after 3 s); website link and accessibility checks; the published site opened in a browser on phone and desktop widths; typecheck, lint. Full suite: 351 files passed, 8 failed on a computer that ran a second full suite at the same time; those 8 pass when run on their own.
+- `TASKS.md`: W14, remote database (owner's idea, not to be built yet).
+- Open: sites made before this change need the same `allowScripts` lines in their `package.json` before they use npm 12.

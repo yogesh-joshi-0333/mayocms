@@ -86,3 +86,10 @@ main ~ .mayo-consent { position: sticky; bottom: 0; box-shadow: 0 -4px 16px rgb(
 .mayo-consent button:focus-visible, .mayo-consent a:focus-visible { outline: 2px solid #93c5fd; outline-offset: 2px; }
 .mayo-consent-settings { text-align: center; padding: 0.5rem 1rem 1rem; }
 .mayo-consent-settings button { font: inherit; font-size: 0.8rem; background: none; border: 0; color: #64748b; text-decoration: underline; cursor: pointer; }
+/* Forms Mayo builds for plugins (booking, cart, checkout): two columns where there is room. */
+.ap-plugin-html .mayo-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 1rem; align-items: end; max-width: 46rem; margin: 0 0 1.5rem; padding: 1.25rem; border: 1px solid #e2e8f0; border-radius: 10px; }
+.ap-plugin-html .mayo-form > p { margin: 0; }
+.ap-plugin-html .mayo-form label { display: block; margin-bottom: 0.35rem; font-size: 0.9rem; font-weight: 600; color: #0f172a; }
+.ap-plugin-html .mayo-form :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea) { width: 100%; padding: 0.6rem 0.75rem; font: inherit; color: #0f172a; background: #fff; border: 1px solid #64748b; border-radius: 6px; }
+.ap-plugin-html .mayo-form button { font: inherit; font-weight: 600; padding: 0.6rem 1.25rem; border: 0; border-radius: 6px; background: #0f172a; color: #fff; cursor: pointer; }
+.ap-plugin-html .mayo-form :is(input, select, textarea, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
