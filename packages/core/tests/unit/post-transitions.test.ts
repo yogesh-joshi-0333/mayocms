@@ -41,6 +41,21 @@ describe('status write guard (#46)', () => {
   });
 });
 
+describe('hook payloads (#46)', () => {
+  it('every save_post / transition_post_status emit carries actorId and source', async () => {
+    const { readFileSync, readdirSync, statSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const walk = (d: string): string[] => readdirSync(d).flatMap((n) => { const p = join(d, n); return statSync(p).isDirectory() ? walk(p) : p.endsWith('.ts') ? [p] : []; });
+    for (const f of walk(join(__dirname, '../../src/server'))) {
+      const src = readFileSync(f, 'utf8');
+      for (const m of src.matchAll(/emit\('(?:save_post|transition_post_status)',\s*\{[\s\S]*?\}\)/g)) {
+        expect(m[0], f).toContain('actorId');
+        expect(m[0], f).toContain('source');
+      }
+    }
+  });
+});
+
 describe('checkStatusChange', () => {
   const contributor = { id: 'u1', roleId: 'contributor', permissions: ['posts:create', 'posts:update'] };
   const editor = { id: 'u2', roleId: 'editor', permissions: ['posts:publish', 'posts:update'] };

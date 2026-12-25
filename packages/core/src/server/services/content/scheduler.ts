@@ -64,12 +64,16 @@ export async function publishDueScheduledPosts(
       title: row.title,
       status: row.status,
       isNew: false,
+      actorId: null,
+      source: 'scheduler',
     });
     await pluginEngine.hooks.emit('transition_post_status', {
       postId: row.id,
       postTypeSlug: row.postTypeSlug,
       oldStatus: 'scheduled',
       newStatus: 'published',
+      actorId: null,
+      source: 'scheduler',
     });
   }
 

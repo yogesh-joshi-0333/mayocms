@@ -54,8 +54,8 @@ export async function createPluginPost(db: MayoDB, rawTitle: string, userId: str
   if (connection.dialect === 'sqlite') syncPostToFts(connection.sqlite!, row);
   publicRouteCache.invalidateAll();
   if (!(hook?.startsWith('save_post') || hook === 'transition_post_status')) {
-    void pluginEngine.hooks.emit('save_post', { postId: id, postTypeSlug: 'post', title, status: 'draft', isNew: true });
-    void pluginEngine.hooks.emit('transition_post_status', { postId: id, postTypeSlug: 'post', oldStatus: null, newStatus: 'draft' });
+    void pluginEngine.hooks.emit('save_post', { postId: id, postTypeSlug: 'post', title, status: 'draft', isNew: true, actorId: null, source: 'plugin' });
+    void pluginEngine.hooks.emit('transition_post_status', { postId: id, postTypeSlug: 'post', oldStatus: null, newStatus: 'draft', actorId: null, source: 'plugin' });
   }
   return { id, title, status: 'draft' as const };
 }
