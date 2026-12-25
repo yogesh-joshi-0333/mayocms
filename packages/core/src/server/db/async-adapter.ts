@@ -29,6 +29,40 @@ export async function waitForForeignSqliteTx(): Promise<void> {
   }
 }
 
+/** Typed database error with a stable `code` and an operator-facing remedy. */
+export class DbError extends Error {
+  constructor(
+    public readonly code: 'DB_DIALECT_UNSUPPORTED' | 'DB_TXN_RETRY_EXHAUSTED',
+    message: string,
+    public readonly remedy: string
+  ) {
+    super(`${message} (${code}). ${remedy}`);
+    this.name = 'DbError';
+  }
+}
+
+export const MAX_TXN_RETRIES = 3;
+
+/** True for PostgreSQL serialization/deadlock (40001, 40P01) and MySQL deadlock (1213) errors. */
+export function isRetryableTxnError(err: unknown): boolean {
+  const e = err as { code?: unknown; errno?: unknown; cause?: unknown } | null;
+  if (!e || typeof e !== 'object') return false;
+  if (e.code === '40001' || e.code === '40P01' || e.code === 'ER_LOCK_DEADLOCK' || e.errno === 1213) return true;
+  return e.cause ? isRetryableTxnError(e.cause) : false;
+}
+
+/** Throws DB_DIALECT_UNSUPPORTED unless the handle looks like a supported Drizzle database. */
+export function assertSupportedDialect(db: unknown): void {
+  const d = db as { transaction?: unknown } | null;
+  if (!d || typeof d.transaction !== 'function') {
+    throw new DbError(
+      'DB_DIALECT_UNSUPPORTED',
+      'Database handle is not a supported Drizzle client',
+      'Use SQLite (better-sqlite3), PostgreSQL (node-postgres) or MySQL (mysql2).'
+    );
+  }
+}
+
 export type SyncOrAsyncQuery<T> =
   | Promise<T>
   | PromiseLike<T>
@@ -89,9 +123,25 @@ export async function execTransaction<TDB extends { transaction: unknown; run?: 
   fn: (tx: TDB) => Promise<TResult>
 ): Promise<TResult> {
   // better-sqlite3 exposes `.run` on db and does not allow async callbacks in `db.transaction()`.
+  assertSupportedDialect(db);
   const isSqlite = typeof db.run === 'function';
   if (!isSqlite) {
-    return await (db.transaction as (cb: (tx: TDB) => Promise<TResult>) => Promise<TResult>)(fn);
+    const run = db.transaction as (cb: (tx: TDB) => Promise<TResult>) => Promise<TResult>;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await run.call(db, fn);
+      } catch (err) {
+        if (!isRetryableTxnError(err)) throw err;
+        if (attempt >= MAX_TXN_RETRIES) {
+          throw new DbError(
+            'DB_TXN_RETRY_EXHAUSTED',
+            `Transaction aborted by deadlock/serialization failure after ${MAX_TXN_RETRIES} retries`,
+            'Reduce concurrent writers to the same rows or retry the request.'
+          );
+        }
+        await new Promise((r) => setTimeout(r, 10 * 2 ** attempt + Math.random() * 20));
+      }
+    }
   }
 
   // Nested call from inside an active transaction: just run in it.
