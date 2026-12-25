@@ -19,6 +19,7 @@ Run commands with `npm run cli -- <command>` from the repository, or `npx mayo <
 | `user:create <login> <email> [--role=<role>]` | Create a user with a generated password |
 | `user:reset-password <username> [newPassword \| --stdin]` | Set a new password and sign the user out everywhere. `--stdin` reads it from standard input (kept out of shell history); left out, one is generated and printed |
 | `user:reset-2fa <username>` | Turn off two-factor login (lost phone) and sign the user out everywhere |
+| `user:unlock <username>` | Clear the account's sign-in throttling and two-factor pause (locked out after too many wrong passwords) |
 
 ## Database and backups
 
