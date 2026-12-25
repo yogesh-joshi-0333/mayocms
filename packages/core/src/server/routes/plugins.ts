@@ -8,6 +8,7 @@
 import { starterZip } from '../services/starters/starter-files.js';
 import { existsSync, watch } from 'node:fs';
 import { join } from 'node:path';
+import { recordAudit } from '../services/audit/audit-log-service.js';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
 import { eq } from 'drizzle-orm';
@@ -538,6 +539,7 @@ export function pluginsRouter(): Router {
         await deactivatePluginRuntime(installed.manifest.slug, (prefix) => {
           mountedPluginRouters.delete(prefix);
         });
+        await recordAudit(db, { actorId: req.userSession?.user.id ?? null, action: 'plugin.installed', targetType: 'plugin', targetId: installed.manifest.slug, details: { version: installed.manifest.version } });
         res.status(201).json({
           success: true,
           data: {
@@ -689,6 +691,7 @@ export function pluginsRouter(): Router {
         // Plugins can change public pages (filters, site slots): drop cached HTML.
         publicRouteCache.invalidateAll();
 
+        await recordAudit(db, { actorId: req.userSession?.user.id ?? null, action: nextState ? 'plugin.activated' : 'plugin.deactivated', targetType: 'plugin', targetId: slug, details: { version: target.manifest.version } });
         void pluginEngine.hooks.emit(nextState ? 'activated_plugin' : 'deactivated_plugin', {
           slug,
           isBuiltin: target.isBuiltin,

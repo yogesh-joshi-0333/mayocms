@@ -2992,3 +2992,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - `docs/site/marketplace/catalog.json`: version, checksum and signature of Mayo Shop 1.21.0 (stock safety). Already live, and the live demo runs it. No new permissions, so an update keeps the plugin switched on.
 - Verified by: signature against the built-in publisher key, checksum against the file on the server, and an update from 1.20.0 with the real ZIPs that keeps products, carts and orders.
 - Open: an install with a real buyer's key.
+
+## 2026-12-25 - Audit log: sign-in, 2FA, password reset, settings, plugin events (branch `batch/2026-12-25-audit-events`)
+- `routes/auth.ts`, `settings.ts`, `plugins.ts` now write to the hash-chained audit log: `auth.login`, `auth.login_failed` (reason and IP, never the password), `auth.totp_enabled`/`disabled`, `auth.password_reset`, `settings.updated` (key names only), `plugin.installed`/`activated`/`deactivated`.
+- Test: `tests/integration/audit-admin-actions.test.ts` (chain still verifies, no password in the log).
+- Checked #44 against the code: recovery codes, session list/revoke, 20-session cap and `mfa_required_roles` all exist with tests; nothing left to build.
