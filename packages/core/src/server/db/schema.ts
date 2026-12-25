@@ -436,6 +436,26 @@ export const applicationPasswords = sqliteTable(
 );
 
 // -----------------------------------------------------------------------------
+// Tamper-evident audit log (hash-chained; see services/audit/audit-chain.ts)
+// -----------------------------------------------------------------------------
+
+export const auditLog = sqliteTable(
+  'audit_log',
+  {
+    seq: integer('seq').primaryKey({ autoIncrement: true }),
+    at: text('at').notNull(),
+    actorId: text('actor_id'),
+    action: text('action').notNull(),
+    targetType: text('target_type').notNull(),
+    targetId: text('target_id'),
+    details: text('details'), // canonical JSON
+    prevHash: text('prev_hash').notNull(),
+    hash: text('hash').notNull(),
+  },
+  (table) => [index('idx_audit_log_at').on(table.at), index('idx_audit_log_target').on(table.targetType, table.targetId)]
+);
+
+// -----------------------------------------------------------------------------
 // Passkeys (WebAuthn)
 // -----------------------------------------------------------------------------
 

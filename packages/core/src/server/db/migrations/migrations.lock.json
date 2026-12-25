@@ -19,5 +19,6 @@
   "0017_listing_indexes.sql": "12eb8a7d18fae6280b788dde32e597a43869e07ee562ba0ad9c60c9a100847ac",
   "0018_comments_forms_permissions.sql": "cf26b5449b870d0cc8585634969e379fa75616d1f264e5f1aa97710cd804c038",
   "0019_posts_edit_others.sql": "62ff20bc2837a58a4dcc5a9aca7f3a6ebcf07e2aa9b57c29b7c10c7581821482",
-  "0020_totp_recovery_codes.sql": "0db15627f16574304fe2467049eca81d67f63973fea5d90974a532527bb5b0d2"
+  "0020_totp_recovery_codes.sql": "0db15627f16574304fe2467049eca81d67f63973fea5d90974a532527bb5b0d2",
+  "0021_audit_log.sql": "a22bf4977f443b2cf4ee2be0debc9c0260ebfc2c84aca1fa98806336e27d4a16"
 }
