@@ -41,9 +41,8 @@ import { mediaPublicUrl } from '../services/media/storage-provider.js';
 import { lockedPostIds } from '../services/content/post-access.js';
 import { createPreviewToken } from '../services/content/preview-service.js';
 import { canMutatePost as canMutatePostRule, canPublish, canSavePostStatus, PUBLISH_STATUSES } from '../services/content/content-rules.js';
+import { can } from '../services/auth/policy.js';
 
-/** Roles that may see every user's unpublished content. */
-const EDITOR_LEVEL_ROLES: readonly string[] = ['super-admin', 'admin', 'editor'];
 
 const STATUS = z.enum(['draft', 'pending', 'published', 'private', 'scheduled', 'archived', 'trash']);
 
@@ -208,7 +207,7 @@ export function contentDynamicRouter(): Router {
     }
     // Authors/contributors see other people's posts only once published (WordPress rule).
     const viewer = req.userSession?.user;
-    if (viewer && requestedStatus !== 'published' && !['super-admin', 'admin', 'editor'].includes(viewer.roleId)) {
+    if (viewer && requestedStatus !== 'published' && !can(viewer, 'posts:edit-others')) {
       conditions.push(
         requestedStatus === 'all'
           ? (or(eq(posts.status, 'published'), eq(posts.authorId, viewer.id)) as SQL)
@@ -567,7 +566,7 @@ export function contentDynamicRouter(): Router {
       const viewer = req.userSession?.user;
       const canView =
         !!viewer &&
-        (EDITOR_LEVEL_ROLES.includes(viewer.roleId) ||
+        (can(viewer, 'posts:edit-others') ||
           (row.authorId === viewer.id && (viewer.permissions.includes('posts:update') || viewer.permissions.includes('posts:create'))));
       if (!canView) {
         res.status(403).json({
@@ -1149,7 +1148,7 @@ export function contentDynamicRouter(): Router {
     const all = await getPostTranslations(db, String(req.params.id ?? ''));
     const user = req.userSession?.user;
     // Unpublished or members-only translations only for editors and up.
-    const privileged = !!user && EDITOR_LEVEL_ROLES.includes(user.roleId);
+    const privileged = !!user && can(user, 'posts:edit-others');
     const translations = privileged ? all : all.filter((t) => t.status === 'published' && t.visibility === 'public');
     res.status(200).json({
       success: true,

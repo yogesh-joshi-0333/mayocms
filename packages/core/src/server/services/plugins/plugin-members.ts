@@ -16,6 +16,7 @@
 import { eq, inArray } from 'drizzle-orm';
 import { getDatabase, schemaFor } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
+import { can } from '../auth/policy.js';
 
 export const LEVEL_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 /** Levels one user may hold at once (all plugins together). */
@@ -214,7 +215,7 @@ export async function levelLockedPostIds(
 ): Promise<Set<string>> {
   const locked = new Set<string>();
   const ids = [...new Set(postIds)].filter((id) => /^[A-Za-z0-9_-]{1,64}$/.test(id));
-  if (ids.length === 0 || ['super-admin', 'admin', 'editor'].includes(user?.roleId ?? '')) return locked;
+  if (ids.length === 0 || can(user, 'posts:edit-others')) return locked;
   const { db } = getDatabase();
   const { siteSettings } = schemaFor(db);
   const rows = await execAll<{ key: string; value: string }>(
