@@ -6,6 +6,7 @@
  *   - migrate
  *   - user:reset-password <username> [newPassword | --stdin]
  *   - user:reset-2fa <username>
+ *   - user:unlock <username>
  *   - scaffold:theme <slug>
  *   - scaffold:plugin <slug>
  *   - plugin:pack <dir> | theme:pack <dir>
@@ -175,6 +176,7 @@ const HELP_LINES: string[] = [
       '  user:create <login> <email> [--role=<role>]   Create user with generated password',
       '  user:reset-password <username> [newPassword | --stdin]\n                                                Reset a user password (--stdin reads it from standard input; generated and printed when left out)',
       '  user:reset-2fa <username>                     Turn off two-factor login (lost phone)',
+      '  user:unlock <username>                        Clear sign-in throttling and two-factor pause for an account',
       '  make:model <slug> [--fields "price:number!,size:select(s|m|l)"] [--plural Products]\n                                                Create a content type (model) with fields',
       '  make:model <slug> --table [--fields "name:text!,price:decimal,category:belongsTo(category)"] [--public]\n                                                Create a Model Builder model with its own table',
       '  make:model <Name> --file [--fields "..."] [--public] [--force]\n                                                Write models/<name>.ts (a code-owned model, synced at startup)',
@@ -508,6 +510,23 @@ export async function runCli(
     // Sign the user out everywhere: a session on the lost (maybe stolen) device must not outlive its second factor.
     await execRun(db.delete(sessions).where(eq(sessions.userId, user.id)));
     return `Two-factor authentication turned off for user '${username}'. They can sign in with their password and set it up again.`;
+  }
+
+  if (command === 'user:unlock') {
+    const [username] = args;
+    if (!username) throw new Error('Usage: user:unlock <username>');
+    const { getDatabase, execGet, users, eq } = await database();
+    const { db } = getDatabase(dbPath);
+    const user = await execGet(db.select().from(users).where(eq(users.username, username)));
+    if (!user) throw new Error(`User '${username}' not found.`);
+    const { getSharedState } = await import('./services/shared/shared-state.js');
+    const { clearTotpFailures } = await import('./services/auth/totp-service.js');
+    // Same keys the login route counts under: the typed username and the email address, lower-cased.
+    for (const id of new Set([user.username, user.email])) {
+      if (id) await getSharedState().take('login', `acct:${String(id).trim().toLowerCase()}`);
+    }
+    await clearTotpFailures(user.id);
+    return `Sign-in attempts cleared for user '${username}'. (Shared state is process-local unless the site runs in database mode.)`;
   }
 
   if (command === 'make:theme' || command === 'make:plugin') {
