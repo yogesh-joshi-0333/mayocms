@@ -27,7 +27,7 @@ describe('CLI v2 (#37)', () => {
     try {
       const report = JSON.parse(await runCli(['doctor', '--json'], { baseDir: dir, dbPath: join(dir, 'data', 'mayo.db') }));
       expect(report.checks.map((c: { name: string }) => c.name)).toEqual(expect.arrayContaining(['node', 'disk', 'database']));
-      expect(report.checks.find((c: { name: string }) => c.name === 'database').status).toBe('warn');
+      expect(report.checks.find((c: { name: string }) => c.name === 'database').status).toBe(process.env.DATABASE_URL ? 'ok' : 'warn'); // the database suites have a server
       expect(report.ok).toBe(true);
       expect(process.exitCode).toBeUndefined();
     } finally {
