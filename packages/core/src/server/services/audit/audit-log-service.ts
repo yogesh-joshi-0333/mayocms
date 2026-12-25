@@ -1,0 +1,101 @@
+/**
+ * @module services/audit/audit-log-service.ts
+ * @description Persistence for the tamper-evident audit log (hash chain in `audit-chain.ts`).
+ * Append-only: there is no update path, and deletion is limited to the retention purge of the
+ * oldest rows. Works on SQLite, PostgreSQL and MySQL.
+ */
+import { asc, desc, gt, lt } from 'drizzle-orm';
+import type { MayoDB } from '../../db/client.js';
+import { schemaFor } from '../../db/client.js';
+import { execAll, execGet, execRun } from '../../db/async-adapter.js';
+import {
+  canonicalJson,
+  chainEntry,
+  verifyChain,
+  type AuditEntryInput,
+  type ChainedAuditEntry,
+  type ChainVerification,
+} from './audit-chain.js';
+
+type Row = { seq: number; at: string; actorId: string | null; action: string; targetType: string; targetId: string | null; details: string | null; prevHash: string; hash: string };
+
+const toEntry = (r: Row): ChainedAuditEntry => ({
+  seq: Number(r.seq),
+  at: r.at,
+  actorId: r.actorId,
+  action: r.action,
+  targetType: r.targetType,
+  targetId: r.targetId,
+  details: r.details === null ? undefined : JSON.parse(r.details),
+  prevHash: r.prevHash,
+  hash: r.hash,
+});
+
+const MAX_ATTEMPTS = 5;
+
+/**
+ * Appends one entry. Two writers racing for the same `seq` hit the primary key; the loser
+ * re-reads the tail and retries, so the chain never forks.
+ */
+export async function appendAudit(db: MayoDB, input: Omit<AuditEntryInput, 'at'> & { at?: string }): Promise<ChainedAuditEntry> {
+  const { auditLog } = schemaFor(db) as unknown as { auditLog: any };
+  const base: AuditEntryInput = { ...input, at: input.at ?? new Date().toISOString() };
+  // Normalise details through JSON so the hashed value equals what is stored and read back.
+  const normalised: AuditEntryInput = { ...base, details: base.details === undefined ? undefined : JSON.parse(canonicalJson(base.details)) };
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const tail = (await execGet<Row>((db as any).select().from(auditLog).orderBy(desc(auditLog.seq)).limit(1))) ?? null;
+    const entry = chainEntry(tail ? { seq: Number(tail.seq), hash: tail.hash } : null, normalised);
+    try {
+      await execRun(
+        (db as any).insert(auditLog).values({
+          seq: entry.seq,
+          at: entry.at,
+          actorId: entry.actorId,
+          action: entry.action,
+          targetType: entry.targetType,
+          targetId: entry.targetId,
+          details: entry.details === undefined ? null : canonicalJson(entry.details),
+          prevHash: entry.prevHash,
+          hash: entry.hash,
+        })
+      );
+      return entry;
+    } catch (err) {
+      lastErr = err; // primary-key race: retry on the new tail
+    }
+  }
+  throw lastErr;
+}
+
+export async function listAudit(db: MayoDB, opts: { afterSeq?: number; limit?: number } = {}): Promise<ChainedAuditEntry[]> {
+  const { auditLog } = schemaFor(db) as unknown as { auditLog: any };
+  let q = (db as any).select().from(auditLog);
+  if (opts.afterSeq !== undefined) q = q.where(gt(auditLog.seq, opts.afterSeq));
+  const rows = await execAll<Row>(q.orderBy(asc(auditLog.seq)).limit(Math.min(opts.limit ?? 100, 1000)));
+  return rows.map(toEntry);
+}
+
+/** Verifies the stored chain page by page. After a retention purge the first row's `prevHash` is the anchor. */
+export async function verifyAuditLog(db: MayoDB): Promise<ChainVerification> {
+  let anchor: { seq: number; hash: string } | undefined;
+  let after: number | undefined;
+  let total = 0;
+  for (;;) {
+    const page = await listAudit(db, { afterSeq: after, limit: 500 });
+    if (page.length === 0) return { ok: true, count: total };
+    if (after === undefined && page[0]!.seq > 1) anchor = { seq: page[0]!.seq - 1, hash: page[0]!.prevHash };
+    const res = verifyChain(page, anchor);
+    if (!res.ok) return { ...res, count: total + res.count };
+    total += res.count;
+    const last = page[page.length - 1]!;
+    anchor = { seq: last.seq, hash: last.hash };
+    after = last.seq;
+  }
+}
+
+/** Retention: deletes entries older than `before` (ISO). The remaining chain still verifies via its anchor. */
+export async function purgeAuditBefore(db: MayoDB, before: string): Promise<void> {
+  const { auditLog } = schemaFor(db) as unknown as { auditLog: any };
+  await execRun((db as any).delete(auditLog).where(lt(auditLog.at, before)));
+}

@@ -452,6 +452,22 @@ export const myUserTotp = mysqlTable('user_totp', {
   createdAt: createdAt(),
 });
 
+export const myAuditLog = mysqlTable(
+  'audit_log',
+  {
+    seq: bigint('seq', { mode: 'number' }).primaryKey().autoincrement(),
+    at: varchar('at', { length: 64 }).notNull(),
+    actorId: id('actor_id'),
+    action: str('action').notNull(),
+    targetType: str('target_type').notNull(),
+    targetId: id('target_id'),
+    details: longtext('details'),
+    prevHash: varchar('prev_hash', { length: 64 }).notNull(),
+    hash: varchar('hash', { length: 64 }).notNull(),
+  },
+  (table) => [index('idx_audit_log_at').on(table.at), index('idx_audit_log_target').on(table.targetType, table.targetId)]
+);
+
 export const myRedirects = mysqlTable('redirects', {
   id: id('id').primaryKey(),
   fromPath: varchar('from_path', { length: 768 }).notNull().unique(),

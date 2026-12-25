@@ -178,6 +178,7 @@ const PG_SCHEMA_MAP = {
   webhookDeliveries: pgSchema.pgWebhookDeliveries,
   passwordResetTokens: pgSchema.pgPasswordResetTokens,
   userTotp: pgSchema.pgUserTotp,
+  auditLog: pgSchema.pgAuditLog,
   redirects: pgSchema.pgRedirects,
   sharedState: pgSchema.pgSharedState,
 } as unknown as typeof schema;
@@ -211,6 +212,7 @@ const MYSQL_SCHEMA_MAP = {
   webhookDeliveries: mysqlSchema.myWebhookDeliveries,
   passwordResetTokens: mysqlSchema.myPasswordResetTokens,
   userTotp: mysqlSchema.myUserTotp,
+  auditLog: mysqlSchema.myAuditLog,
   redirects: mysqlSchema.myRedirects,
   sharedState: mysqlSchema.mySharedState,
 } as unknown as typeof schema;
