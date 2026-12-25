@@ -4,6 +4,15 @@
 // storage, and scheduled work runs from Vercel Cron (api/cron.mjs).
 import { randomBytes } from 'node:crypto';
 
+// Names a host may give the database address, first wins (same list as packages/core/src/server/db/database-url.ts).
+export const DATABASE_URL_NAMES = ['DATABASE_URL', 'POSTGRES_URL', 'MYSQL_URL'];
+
+function useDatabaseUrlAlias(env) {
+  if (env.DATABASE_URL?.trim()) return;
+  const name = DATABASE_URL_NAMES.find((n) => env[n]?.trim());
+  if (name) env.DATABASE_URL = env[name].trim();
+}
+
 /**
  * What is missing for a working site, in words the person deploying can act on. Empty when all is set.
  * The setup code is not needed here: a site set up beforehand (the usual way: run setup once on your own computer
@@ -11,6 +20,7 @@ import { randomBytes } from 'node:crypto';
  */
 export function missingSettings(env = process.env) {
   const missing = [];
+  useDatabaseUrlAlias(env);
   if (!env.DATABASE_URL && env.MAYO_DEMO !== '1') {
     missing.push('DATABASE_URL: a Postgres or MySQL connection string (SQLite cannot work here: a function keeps no files).');
   }
@@ -18,6 +28,7 @@ export function missingSettings(env = process.env) {
 }
 
 export function configure(env = process.env) {
+  useDatabaseUrlAlias(env);
   env.MAYO_SITE_DIR ??= '/tmp/mayo';
   if (env.DATABASE_URL) {
     env.DATABASE_CLIENT ??= /^mysql/i.test(env.DATABASE_URL) ? 'mysql' : 'postgres';
