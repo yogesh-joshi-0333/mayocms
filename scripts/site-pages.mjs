@@ -109,7 +109,7 @@ const faq = [
   ['Can I move my existing site to Mayo?', 'You can import posts, pages, categories and tags from a standard export (WXR) file. Themes and plugins made for PHP-based systems do not run on Mayo.'],
   ['What do I need to run it?', 'Node.js 24 or 26 on Windows, macOS or Linux. SQLite is built in, so there is no database server to install. PostgreSQL and MySQL or MariaDB are supported experimentally.'],
   ['What does it cost?', 'Mayo is free and open source under the MIT licence. Some <a href="/themes/">themes and plugins</a> are paid.'],
-  ['Can I try it online?', 'Yes: the <a href="/demo/">live demo</a> is a real Mayo site with a shop, bookings, courses and an open admin. It is reset every hour.'],
+  ['Can I try it online?', 'Yes: the <a href="/demo/">live demo</a> is a real Mayo site with a shop, bookings, courses and an open admin. It is reset every hour. For a copy of your own, put Mayo on <a href="/docs/deploy/vercel/">Vercel\'s free plan</a> (for personal, non-commercial sites).'],
 ];
 
 const home = `
@@ -272,12 +272,31 @@ const premium = [
   ['stride', 'Stride', '$5', 'Activewear and streetwear store built for product drops.', '1.0.0', false],
   ['kindling', 'Kindling', '$5', 'Kids, gifts and stationery store.', '1.0.0', false],
 ];
+// [slug, name, text, version of the demo]. Demos and pictures come from the demo builder in mayo-premium (demo/build.mjs --free).
 const free = [
-  ['MAC', 'Agency landing page with case-study slider, testimonials, FAQ and dark panels. Based on the MIT-licensed MAC template by Hummingbird UI.'],
-  ['Business', 'Company and agency theme with hero, services, testimonials and blog.'],
-  ['Landing', 'Product landing page with features, pricing and FAQ.'],
-  ['Magazine', 'News and blog theme with a featured grid, categories and author pages.'],
-  ['Portfolio', 'Project grid, case-study page and a contact section.'],
+  ['beacon', 'Beacon', 'Landing page for a product or app: features, pricing plans, customer quotes and common questions.', '1.0.0'],
+  ['business', 'Business', 'Company and agency theme with hero, services, testimonials and blog.', '1.0.1'],
+  ['cadence', 'Cadence', 'Podcast theme with a built-in audio player, episode list and show notes.', '1.0.0'],
+  ['commons', 'Commons', 'Membership site for a club or newsletter: perks, plans and members-only posts.', '1.0.0'],
+  ['counter', 'Counter', 'Small shop: products are normal posts with a price and a buy button.', '1.0.0'],
+  ['ember', 'Ember', 'Restaurant and café: menu with prices, opening hours and table booking.', '1.0.0'],
+  ['folio', 'Folio', 'Portfolio: a big introduction and your work as picture tiles with filters.', '1.0.0'],
+  ['garland', 'Garland', 'Wedding: date and venue, a timeline of the day, travel, gifts and RSVP.', '1.0.0'],
+  ['hearth', 'Hearth', 'Real estate: listings with price, beds and area, viewings and valuations.', '1.0.0'],
+  ['keystone', 'Keystone', 'Local services: tap-to-call, services, areas, reviews and quote requests.', '1.0.0'],
+  ['kindred', 'Kindred', 'Nonprofit: donate button, impact figures, programmes and stories.', '1.0.0'],
+  ['landing', 'Landing', 'Product landing page with features, pricing and FAQ.', '1.0.1'],
+  ['loupe', 'Loupe', 'Photography: an uncropped photo wall, shot details and a full-screen viewer.', '1.0.0'],
+  ['mac', 'MAC', 'Agency landing page with case-study slider, testimonials, FAQ and dark panels. Based on the MIT-licensed MAC template by Hummingbird UI.', '1.0.0'],
+  ['magazine', 'Magazine', 'News and blog theme with a featured grid, categories and author pages.', '1.0.1'],
+  ['margin', 'Margin', 'Reading-first blog: one calm column, large type and reading time.', '1.0.0'],
+  ['podium', 'Podium', 'Event and conference: schedule, speakers, tickets and sponsors.', '1.0.0'],
+  ['portfolio', 'Portfolio', 'Project grid, case-study page and a contact section.', '1.0.1'],
+  ['press', 'Press', 'News magazine: masthead, lead story and a section for each big category.', '1.0.0'],
+  ['quire', 'Quire', 'Documentation and help centre: sidebar, page contents, search and release notes.', '1.0.0'],
+  ['signal', 'Signal', 'Agency and studio: services, case studies and client quotes.', '1.0.0'],
+  ['syllabus', 'Syllabus', 'Courses: level, length and price, a course outline and an enrol button.', '1.0.0'],
+  ['vita', 'Vita', 'Resume and CV: experience timeline, skills, selected work and a clean printout.', '1.0.0'],
 ];
 
 const themes = `
@@ -322,7 +341,10 @@ const themes = `
   <section class="section alt">
     <div class="wrap">
       <h2>Free themes</h2>
-      ${cards(free)}
+      <p class="sub">Every demo shows the real theme with sample content. Forms and search work on a real site only.</p>
+      <div class="grid">${free
+        .map(([slug, name, text, version]) => `<article class="card theme" id="${slug}">${img(`theme-${slug}`, `${name} theme home page`, { width: 960, height: 720 })}<div class="theme-body"><h3>${name} <span class="tag">Free</span></h3><p>${text}</p><p><a class="btn" href="/theme/${slug}-${version}/">View ${name} demo</a></p></div></article>`)
+        .join('')}</div>
       <h2 class="spaced">Free plugins</h2>
       ${cards([
         ['Mayo SEO', 'Verification codes, social tags and no-index for search result pages.'],

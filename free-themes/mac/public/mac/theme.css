@@ -100,3 +100,5 @@ main ~ .mayo-consent { position: sticky; bottom: 0; border-bottom: 0; border-top
 .mayo-consent button:hover { filter: brightness(1.08); }
 .mayo-consent-settings { margin: 0; padding: .5rem 1rem 1.25rem; text-align: center; }
 .mayo-consent-settings button { padding: .25rem; border: 0; background: none; color: var(--text-color-subtle); font-size: .85rem; text-decoration: underline; cursor: pointer; }
+/* The row of team pictures must fit the narrowest phones. */
+@media (max-width: 379px) { .mac-avatars .avatar { --avatar-size: 2.75rem; } }

@@ -2946,3 +2946,10 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Verified by: the gallery and scaffolder tests (the gallery test fails without the fix); a new site made, installed and started with npm 12.2.3 (healthy after 3 s); website link and accessibility checks; the published site opened in a browser on phone and desktop widths; typecheck, lint. Full suite: 351 files passed, 8 failed on a computer that ran a second full suite at the same time; those 8 pass when run on their own.
 - `TASKS.md`: W14, remote database (owner's idea, not to be built yet).
 - Open: sites made before this change need the same `allowScripts` lines in their `package.json` before they use npm 12.
+
+## 2026-12-25 - A demo for every free theme (branch `feat/free-theme-demos`)
+- The website shows all 23 free themes with a picture and a "View demo" link (`/theme/<slug>-<version>/`). The demos are saved pages of a real temporary site, built by `demo/build.mjs --free` in `mayo-premium`.
+- Building them found: on 320 px phones Ember, MAC and Quire were 9 to 32 px too wide. Fixed in their stylesheets.
+- The website FAQ links to the Vercel guide. Live check: https://mayocms.vercel.app starts with its Neon database, and `/setup` refuses anyone without the setup code.
+- Verified by: demo builder (contrast, pictures, status), link check and sideways-scroll check of all 23 demos; e2e of Ember, MAC and Quire; `site-links.mjs` and `site-check.mjs`.
+- Open: the Landing theme 1.0.1 (source in the owner's `mayo-themes` folder, not in this repository) has a header button to `#pricing` that works on the home page only; it needs `/#pricing` and a new release. Sites that already use Ember, MAC or Quire get the phone fix with the next theme release.

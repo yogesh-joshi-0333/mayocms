@@ -176,11 +176,11 @@ input, textarea, select { font: 1rem/1.4 var(--font-ui); color: var(--text); bac
 h1, h2, h3 { font-weight: 720; }
 .site-header { border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 6; background: var(--bg); }
 .bar { padding-top: 0.9rem; padding-bottom: 0.9rem; }
-.bar-end { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.25rem; }
+.bar-end { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.25rem; }
 .bar-link { color: var(--text); text-decoration: none; font-weight: 600; font-size: 0.95rem; }
 .bar-link:hover { color: var(--accent); }
-.bar-search { display: flex; gap: 0.4rem; }
-.bar-search input { width: 14rem; padding: 0.45rem 0.7rem; }
+.bar-search { display: flex; min-width: 0; gap: 0.4rem; }
+.bar-search input { width: 14rem; min-width: 0; padding: 0.45rem 0.7rem; }
 .bar-search .btn { padding: 0.45rem 0.9rem; }
 .hero h1 { max-width: 24ch; }
 .hero-search { margin-top: 2rem; max-width: 40rem; }
