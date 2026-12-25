@@ -2975,3 +2975,9 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Verified by: `deploy-files.test.ts`, and no Vercel deployment on the pull request itself.
 - **Live test on https://mayocms.vercel.app** (as a user, in the browser): sign-in, picture uploads to Vercel Blob, a post written in the editor, pages, menu, search, feed, sitemap, 404 and the contact form all work; pages answer in about 0.3 s. Found and fixed: headings, lists and tables in the post editor looked like plain text on every install (Tailwind dropped the `.ProseMirror` rules in `@layer`; test `editor-text-styles.e2e.ts`), and the sample pages had the site name twice in their title.
 - Next: `TASKS.md` R9 (every kind of hosting). The live site gets these changes with the next Vercel deployment; the free plan's daily limit was reached on 2026-12-25.
+
+## 2026-12-25 - Verbena and the ten shop themes are on sale (branch `feat/sell-shop-themes`)
+- `docs/site/marketplace/catalog.json`: 11 new premium themes with checksum and signature. The themes page shows a Buy button for each; the nine store themes say that products need the Mayo Shop plugin. Already live.
+- Verified by: checksums and signatures against the built-in publisher key and against the files on the server; all 11 checkouts open; marketplace tests; `site-links.mjs` and `site-check.mjs`.
+- Open: installing one of the new themes with a real buyer's key.
+- The live demo moved to https://demo.devyogesh.com (one new DNS record); the old address redirects.
