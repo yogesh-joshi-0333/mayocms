@@ -199,6 +199,13 @@ export async function processNextJob(
 
   if (!claimed) return null;
 
+  // Lease fence: only the worker still holding this exact claim may record the outcome. If the job went
+  // stale and another worker re-claimed it, this (late) worker's result is dropped.
+  const holdsLease = and(
+    eq(backgroundJobs.id, claimed.id),
+    eq(backgroundJobs.status, 'running'),
+    eq(backgroundJobs.lockedAt, claimed.lockedAt ?? nowIso)
+  );
   const handler = handlers.get(claimed.type);
   const nextAttempts = claimed.attempts + 1;
 
@@ -219,7 +226,7 @@ export async function processNextJob(
         lastError: null,
         updatedAt: finishedIso,
       })
-      .where(eq(backgroundJobs.id, claimed.id)));
+      .where(holdsLease));
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : String(err);
     const failedIso = new Date().toISOString();
@@ -236,7 +243,7 @@ export async function processNextJob(
         lastError: errMsg,
         updatedAt: failedIso,
       })
-      .where(eq(backgroundJobs.id, claimed.id)));
+      .where(holdsLease));
     // Job type and error only (payloads can hold private data).
     fireHook('job_failed', { jobId: claimed.id, type: claimed.type, attempts: nextAttempts, dead: isDead, error: errMsg.slice(0, 500) });
   }
