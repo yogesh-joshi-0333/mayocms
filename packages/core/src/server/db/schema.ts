@@ -587,6 +587,7 @@ export const userTotp = sqliteTable('user_totp', {
   secret: text('secret').notNull(), // base32; pending until enabled
   enabled: integer('enabled', { mode: 'boolean' }).notNull().default(false),
   lastUsedStep: integer('last_used_step').notNull().default(0), // replay protection
+  recoveryCodes: text('recovery_codes'), // JSON array of sha256 hashes of unused recovery codes
   createdAt: text('created_at')
     .notNull()
     .default(sql`CURRENT_TIMESTAMP`),

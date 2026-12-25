@@ -994,6 +994,31 @@
         ]
       }
     },
+    "/api/v1/auth/totp/recovery-codes": {
+      "post": {
+        "operationId": "post_api_v1_auth_totp_recovery_codes",
+        "tags": [
+          "auth"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ]
+      }
+    },
     "/api/v1/auth/totp/setup": {
       "post": {
         "operationId": "post_api_v1_auth_totp_setup",

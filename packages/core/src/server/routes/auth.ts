@@ -29,6 +29,8 @@ import {
   issueLoginTicket,
   isTotpLocked,
   totpLockedError,
+  regenerateRecoveryCodes,
+  countRecoveryCodes,
   redeemLoginTicket,
 } from '../services/auth/totp-service.js';
 import { getPublicSiteSettings } from '../services/content/public-content-service.js';
@@ -326,7 +328,8 @@ export function authRouter(): Router {
 
   router.get('/totp', requireAuth(), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    ok(res, { enabled: await isTotpEnabled(db, req.userSession!.user.id) });
+    const enabled = await isTotpEnabled(db, req.userSession!.user.id);
+    ok(res, { enabled, recoveryCodesRemaining: enabled ? await countRecoveryCodes(db, req.userSession!.user.id) : 0 });
   });
 
   router.post('/totp/setup', requireAuth(), signedInOnly, totpLimiter, async (req: Request, res: Response, next: NextFunction) => {
@@ -352,9 +355,21 @@ export function authRouter(): Router {
         db.delete(sessions).where(and(eq(sessions.userId, req.userSession!.user.id), ne(sessions.id, hashSessionToken(current))))
       );
       notifyCredentialChange(req.userSession!.user, 'totp-enabled');
-      ok(res, { enabled: true });
+      ok(res, { enabled: true, recoveryCodes: await regenerateRecoveryCodes(db, req.userSession!.user.id) });
     } catch (err) {
       fail(res, err instanceof z.ZodError ? new AuthError('VALIDATION_ERROR', 'Enter the 6-digit code.', 400) : err, next);
+    }
+  });
+
+  /** New set of recovery codes (old ones stop working). Needs the current password; shown once. */
+  router.post('/totp/recovery-codes', requireAuth(), signedInOnly, totpLimiter, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const password = z.object({ password: z.string().min(1).max(200) }).parse(req.body).password;
+      const { db } = getDatabase(getDbPath());
+      await verifyCredentials(db, { identifier: req.userSession!.user.username, password });
+      ok(res, { recoveryCodes: await regenerateRecoveryCodes(db, req.userSession!.user.id) });
+    } catch (err) {
+      fail(res, err instanceof z.ZodError ? new AuthError('VALIDATION_ERROR', 'Enter your current password.', 400) : err, next);
     }
   });
 

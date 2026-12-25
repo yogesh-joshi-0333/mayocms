@@ -5,5 +5,6 @@
   "0003_wp_id_triggers.sql": "06de34ae6eb33d7ebd1df1bf076c1326c31a33031f5c5f62d81a7a9f67acf790",
   "0004_listing_indexes.sql": "1aa5b29eb1997021016332dfef57d242bd67306449fa5d4878821e4d9005a142",
   "0005_post_body_search.sql": "9b280e611c4edfb13cff964452574b22ce4eee1e801a55109ca58c2a518d54db",
-  "0006_comments_forms_permissions.sql": "a076286921f3ff435d41db0ece41a50e1521a5e19265629a7388c8078f291215"
+  "0006_comments_forms_permissions.sql": "a076286921f3ff435d41db0ece41a50e1521a5e19265629a7388c8078f291215",
+  "0007_totp_recovery_codes.sql": "d855ca37ba042cfb4f823c640b19a13f9faa227c711ac308947f936d7c6b4c80"
 }

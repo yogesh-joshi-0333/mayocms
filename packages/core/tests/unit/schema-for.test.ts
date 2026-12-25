@@ -79,6 +79,11 @@ describe('schemaFor dialect table mapping', () => {
       [...migrationSql.matchAll(/CREATE TABLE `([a-z_]+)` \(([\s\S]*?)\n\) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;/g)].map((m) => [m[1]!, m[2]!])
     );
 
+    // Columns added later by `ALTER TABLE \`t\` ADD \`c\` ...` count as part of the table.
+    for (const m of migrationSql.matchAll(/ALTER TABLE `([a-z_]+)` ADD(?: COLUMN)? `([a-z_]+)` /g)) {
+      created.set(m[1]!, `${created.get(m[1]!) ?? ''}\n  \`${m[2]!}\` `);
+    }
+
     const mismatches: string[] = [];
     for (const key of TABLE_KEYS) {
       const sqliteTable = (sqliteSchema as Record<string, unknown>)[key];
