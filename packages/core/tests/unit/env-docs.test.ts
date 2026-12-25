@@ -8,7 +8,7 @@ const src = join(core, 'src');
 const doc = readFileSync(join(core, '..', '..', 'docs', 'site', 'src', 'content', 'docs', 'develop', 'configuration.mdx'), 'utf8');
 
 // Internal or owner-pending: MAYO_SUPERVISED is set by the supervisor for its child; Razorpay is not released yet.
-const notDocumented = new Set(['MAYO_SUPERVISED', 'RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', 'RAZORPAY_WEBHOOK_SECRET']);
+const notDocumented = new Set(['MAYO_SUPERVISED', 'VERCEL', 'AWS_LAMBDA_FUNCTION_NAME', 'RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', 'RAZORPAY_WEBHOOK_SECRET']);
 
 function readVars(): string[] {
   const vars = new Set<string>();

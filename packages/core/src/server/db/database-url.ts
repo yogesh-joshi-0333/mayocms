@@ -58,7 +58,7 @@ export function explainDatabaseError(err: unknown): string {
 
 /** True on hosts whose disk is lost between runs (Vercel, AWS Lambda/Amplify), where SQLite cannot work. */
 export function hostKeepsNoFiles(env: Env = process.env): boolean {
-  return Boolean(env.VERCEL || env.AWS_LAMBDA_FUNCTION_NAME || env.MAYO_PACKAGES_STORE === 'db');
+  return Boolean(env.VERCEL || env.AWS_LAMBDA_FUNCTION_NAME);
 }
 
 export const SQLITE_NOT_HERE =
