@@ -31,6 +31,7 @@ import { themesRouter } from './themes.js';
 import { designRouter } from './design.js';
 import { toolsRouter } from './tools.js';
 import { usersRouter } from './users.js';
+import { auditRouter } from './audit.js';
 import { webhooksRouter } from './webhooks.js';
 import { paymentsRouter } from './payments.js';
 import { downloadsRouter } from './downloads.js';
@@ -63,6 +64,7 @@ export function apiRouter(): Router {
   router.use('/auth', authRouter());
   router.use('/settings', settingsRouter());
   router.use('/users', usersRouter());
+  router.use('/audit', auditRouter());
 
   // Dynamic Schema & Content endpoints (Phase 3)
   // Keeps a generated site AGENTS.md in step with models, post types, routes, plugins and themes.

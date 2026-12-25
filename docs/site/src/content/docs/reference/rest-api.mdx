@@ -104,6 +104,7 @@ Every group under `/api/v1`, with the permission it asks for. Plugin routes are 
 | `/api/v1/auth` | Login, TOTP, passkeys, app passwords, profile, password reset | Own account |
 | `/api/v1/settings` | Site settings | `settings:manage` to change |
 | `/api/v1/users` | Users, invitations and roles | `users:manage` |
+| `/api/v1/audit` | Read-only audit log: list, `verify` the hash chain, `export` as CSV or NDJSON | `users:manage` |
 | `/api/v1/schema` | Post types and custom fields | `posts:read` to read, `schema:manage` to change |
 | `/api/v1/content` | Posts and pages of any post type, revisions, translations | Post permissions |
 | `/api/v1/models` | Data models (see above) | Per model |

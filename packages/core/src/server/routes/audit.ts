@@ -1,0 +1,73 @@
+/**
+ * @module routes/audit.ts
+ * @description Read-only viewer, verifier and export for the tamper-evident audit log (/api/v1/audit).
+ * There is no write route: entries are only appended by the server itself.
+ */
+import { join } from 'node:path';
+import { Router, type Request, type Response } from 'express';
+import { getDatabase } from '../db/client.js';
+import { getSiteDir } from '../config/paths.js';
+import { requirePermission } from '../middleware/auth.js';
+import { listAudit, verifyAuditLog } from '../services/audit/audit-log-service.js';
+import { API_VERSION } from '../http/api-version.js';
+
+function getDbPath(): string {
+  return process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db');
+}
+
+const meta = () => ({ timestamp: new Date().toISOString(), version: API_VERSION });
+
+/** CSV cell with quotes doubled; cells starting with = + - @ are prefixed so spreadsheets do not run them as formulas. */
+export function csvCell(value: unknown): string {
+  let s = value === null || value === undefined ? '' : String(value);
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return `"${s.replace(/"/g, '""')}"`;
+}
+
+export function auditRouter(): Router {
+  const router = Router();
+
+  /** GET /api/v1/audit?afterSeq=&limit= — entries oldest first (limit 1-500, default 100). */
+  router.get('/', requirePermission('users:manage'), async (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const afterRaw = Number(req.query.afterSeq);
+    const afterSeq = Number.isFinite(afterRaw) && afterRaw >= 0 ? Math.trunc(afterRaw) : undefined;
+    const limit = Math.min(500, Math.max(1, Math.trunc(Number(req.query.limit)) || 100));
+    const items = await listAudit(db as never, { afterSeq, limit });
+    const nextAfterSeq = items.length === limit ? items[items.length - 1]!.seq : null;
+    res.status(200).json({ success: true, data: { items, nextAfterSeq }, meta: meta() });
+  });
+
+  /** GET /api/v1/audit/verify — re-computes the whole hash chain. */
+  router.get('/verify', requirePermission('users:manage'), async (_req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const result = await verifyAuditLog(db as never);
+    res.status(200).json({ success: true, data: result, meta: meta() });
+  });
+
+  /** GET /api/v1/audit/export?format=csv|ndjson — the full log, streamed page by page. */
+  router.get('/export', requirePermission('users:manage'), async (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const csv = req.query.format !== 'ndjson';
+    res.status(200);
+    res.setHeader('Content-Type', csv ? 'text/csv; charset=utf-8' : 'application/x-ndjson; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="audit-log.${csv ? 'csv' : 'ndjson'}"`);
+    if (csv) res.write('seq,at,actorId,action,targetType,targetId,details,prevHash,hash\n');
+    let after: number | undefined;
+    for (;;) {
+      const page = await listAudit(db as never, { afterSeq: after, limit: 500 });
+      if (page.length === 0) break;
+      for (const e of page) {
+        res.write(
+          csv
+            ? [e.seq, e.at, e.actorId, e.action, e.targetType, e.targetId, e.details === undefined ? '' : JSON.stringify(e.details), e.prevHash, e.hash].map(csvCell).join(',') + '\n'
+            : JSON.stringify(e) + '\n'
+        );
+      }
+      after = page[page.length - 1]!.seq;
+    }
+    res.end();
+  });
+
+  return router;
+}
