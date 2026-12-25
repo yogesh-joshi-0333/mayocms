@@ -410,6 +410,7 @@ export function toolsRouter(): Router {
           fileName,
           dbPath: getDbPath(),
           backupsDir: getBackupsDir(getBaseDir()),
+          dryRun: req.query.dryRun === 'true' || req.body?.dryRun === true,
         });
         res.status(200).json({
           success: true,

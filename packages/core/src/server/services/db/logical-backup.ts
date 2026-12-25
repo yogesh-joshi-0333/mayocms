@@ -23,7 +23,8 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip, createGzip } from 'node:zlib';
-import { getTableName } from 'drizzle-orm';
+import { and, eq, getTableName } from 'drizzle-orm';
+import { isEmailConfigured, sendMail } from '../email/mailer.js';
 import { schemaFor, TABLE_KEYS, type DatabaseConnection, type DatabaseDialect } from '../../db/client.js';
 import * as sqliteSchema from '../../db/schema.js';
 import { execAll } from '../../db/async-adapter.js';
@@ -35,8 +36,11 @@ import { ensurePaymentTables } from '../payments/tables.js';
 import { ensureAiTables } from '../ai/tables.js';
 import { dialectDdl, inTransaction, listModels, sqlFor, type ModelDefinition } from '../schema/model-service.js';
 import {
+  assertBackupNotNewer,
   BackupError,
   createDatabaseBackup,
+  listDatabaseBackups,
+  verifySqliteBackupIntegrity,
   getBackupsDir,
   pruneOldBackups,
   resolveBackupFilePath,
@@ -388,11 +392,94 @@ export async function createSiteBackup(
   return createLogicalBackup(conn, options);
 }
 
-/** Restores `*.db` (SQLite sites only) or `*.json.gz` (any engine). */
+export interface BackupVerifyReport {
+  fileName: string;
+  format: 'sqlite' | 'logical';
+  /** Row counts per table (logical backups only). */
+  tables: Record<string, number>;
+  createdAt: string | null;
+}
+
+/**
+ * Checks that a backup can be restored (integrity, checksum, row counts, not made by a newer Mayo)
+ * without touching the live database or writing any file.
+ */
+export async function verifyBackupFile(
+  conn: DatabaseConnection,
+  options: { fileName: string; backupsDir?: string }
+): Promise<BackupVerifyReport> {
+  const backupsDir = options.backupsDir ?? getBackupsDir();
+  const path = resolveBackupFilePath(options.fileName, backupsDir);
+  if (options.fileName.endsWith('.json.gz')) {
+    const backup = await openBackup(path);
+    try {
+      const { manifest } = backup;
+      if (manifest.dialect === conn.dialect) {
+        const current = await migrationCount((text) => sqlFor(conn).all(text), conn.dialect);
+        if (manifest.schemaVersion > current) {
+          throw new BackupError('BACKUP_TOO_NEW', `The backup was made by a newer Mayo (${manifest.schemaVersion} migrations, this site has ${current}). Update Mayo first.`, 400);
+        }
+      }
+      return { fileName: options.fileName, format: 'logical', tables: manifest.tables, createdAt: manifest.createdAt ?? null };
+    } finally {
+      backup.close();
+    }
+  }
+  if (!conn.sqlite) {
+    throw new BackupError('BACKUP_WRONG_ENGINE', `${options.fileName} is a SQLite file backup; this site uses ${conn.dialect}. Restore a .json.gz backup instead.`, 400);
+  }
+  verifySqliteBackupIntegrity(path);
+  assertBackupNotNewer(path);
+  return { fileName: options.fileName, format: 'sqlite', tables: {}, createdAt: statSync(path).mtime.toISOString() };
+}
+
+/**
+ * Verifies the newest backup. A corrupt one emails the active super-admins (once per file per process) and is returned
+ * as `{ ok: false }`; it never throws.
+ */
+const announcedCorrupt = new Set<string>();
+export async function verifyLatestBackup(
+  conn: DatabaseConnection,
+  options: { backupsDir?: string } = {}
+): Promise<{ ok: boolean; fileName: string | null; error?: string }> {
+  const backupsDir = options.backupsDir ?? getBackupsDir();
+  const latest = listDatabaseBackups(backupsDir).find((b) => !b.fileName.startsWith('pre-'));
+  if (!latest) return { ok: true, fileName: null };
+  try {
+    await verifyBackupFile(conn, { fileName: latest.fileName, backupsDir });
+    return { ok: true, fileName: latest.fileName };
+  } catch (err) {
+    const error = err instanceof Error ? err.message : String(err);
+    if (!announcedCorrupt.has(latest.fileName) && isEmailConfigured()) {
+      announcedCorrupt.add(latest.fileName);
+      try {
+        const users = coreTables(conn).users as Record<string, never>;
+        const admins = await execAll((conn.db as unknown as LooseDb).select({ email: users.email }).from(users as never)
+          .where(and(eq(users.roleId, 'super-admin'), eq(users.status, 'active'))));
+        for (const a of admins as Array<{ email: string }>) {
+          await sendMail({
+            to: a.email,
+            subject: 'Your latest Mayo backup failed verification',
+            text: `The backup ${latest.fileName} cannot be restored: ${error.slice(0, 300)}\n\nCreate a new one under Admin → Tools → Backups.`,
+          });
+        }
+      } catch {
+        // mail is best effort
+      }
+    }
+    return { ok: false, fileName: latest.fileName, error };
+  }
+}
+
+/** Restores `*.db` (SQLite sites only) or `*.json.gz` (any engine). `dryRun` only verifies and changes nothing. */
 export async function restoreSiteBackup(
   conn: DatabaseConnection,
-  options: { fileName: string; dbPath: string; backupsDir?: string }
-): Promise<{ restoredFrom: string; safetyBackup: BackupInfo | null }> {
+  options: { fileName: string; dbPath: string; backupsDir?: string; dryRun?: boolean }
+): Promise<{ restoredFrom: string; safetyBackup: BackupInfo | null; dryRun?: boolean; report?: BackupVerifyReport }> {
+  if (options.dryRun) {
+    const report = await verifyBackupFile(conn, options);
+    return { restoredFrom: options.fileName, safetyBackup: null, dryRun: true, report };
+  }
   if (options.fileName.endsWith('.json.gz')) return restoreLogicalBackup(conn, options);
   if (!conn.sqlite) {
     throw new BackupError('BACKUP_WRONG_ENGINE', `${options.fileName} is a SQLite file backup; this site uses ${conn.dialect}. Restore a .json.gz backup instead.`, 400);
