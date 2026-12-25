@@ -16,6 +16,7 @@ import {
 } from '../services/auth/auth-service.js';
 import { isAiAppPasswordName, verifyBasicAuthAppPassword } from '../services/auth/app-passwords.js';
 import { can } from '../services/auth/policy.js';
+import { mustEnrolMfa } from '../services/auth/mfa-policy.js';
 import { getSiteDir } from '../config/paths.js';
 import { API_VERSION } from '../http/api-version.js';
 
@@ -147,6 +148,20 @@ export function requireAuth(): RequestHandler {
             code: 'AUTH_SESSION_EXPIRED',
             message: 'Your session has expired or is invalid. Please sign in again.',
             httpStatus: 401,
+          },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+        });
+        return;
+      }
+
+      // mfa_required_roles: until they enrol, a listed role may only use the auth endpoints (enrolment, /me, logout).
+      if (!req.originalUrl.startsWith('/api/v1/auth/') && (await mustEnrolMfa(db, session.user))) {
+        res.status(403).json({
+          success: false,
+          error: {
+            code: 'MFA_ENROLMENT_REQUIRED',
+            message: 'Your role requires two-factor authentication. Set it up under Account > Security to continue.',
+            httpStatus: 403,
           },
           meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
