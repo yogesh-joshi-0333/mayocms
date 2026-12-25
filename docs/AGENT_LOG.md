@@ -2953,3 +2953,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - The website FAQ links to the Vercel guide. Live check: https://mayocms.vercel.app starts with its Neon database, and `/setup` refuses anyone without the setup code.
 - Verified by: demo builder (contrast, pictures, status), link check and sideways-scroll check of all 23 demos; e2e of Ember, MAC and Quire; `site-links.mjs` and `site-check.mjs`.
 - Open: the Landing theme 1.0.1 (source in the owner's `mayo-themes` folder, not in this repository) has a header button to `#pricing` that works on the home page only; it needs `/#pricing` and a new release. Sites that already use Ember, MAC or Quire get the phone fix with the next theme release.
+
+## 2026-12-25 - Marketplace catalogue: Mayo Shop 1.20.0 (branch `chore/catalog-mayo-shop-1.20.0`)
+- `docs/site/marketplace/catalog.json`: new version, checksum, signature, permissions and description. Already live.
+- Verified by: the signature against the built-in publisher key, and the catalogue read with `fetchMarketplaceCatalog`.
