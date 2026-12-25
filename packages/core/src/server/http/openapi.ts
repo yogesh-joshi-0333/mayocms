@@ -160,3 +160,36 @@ export function openApiJson(doc: OpenApiDoc): string {
 
 /** Location of the committed spec relative to the package root. */
 export const OPENAPI_FILE = join(HERE, '..', '..', '..', 'openapi', 'openapi.json');
+
+const esc = (s: unknown): string =>
+  String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
+
+/**
+ * A single static HTML page that lists every operation of the spec, grouped by tag.
+ * No script and no outside file, so it works offline and under a strict CSP.
+ */
+export function renderApiExplorer(doc: OpenApiDoc): string {
+  const byTag = new Map<string, string[]>();
+  for (const [path, methods] of Object.entries(doc.paths)) {
+    for (const [method, op] of Object.entries(methods)) {
+      const tag = ((op.tags as string[] | undefined)?.[0]) ?? 'other';
+      const perms = (op['x-permissions'] as string[] | undefined)?.join(', ');
+      const bits = [
+        op.security ? '<span class="b">auth</span>' : '<span class="b o">public</span>',
+        perms ? `<span class="b">${esc(perms)}</span>` : '',
+        op['x-request-schema'] ? `<span class="b">body: ${esc(op['x-request-schema'])}</span>` : '',
+      ].join(' ');
+      const row = `<li id="${esc(op.operationId)}"><code class="m ${esc(method)}">${esc(method.toUpperCase())}</code> <code>${esc(path)}</code> ${bits}${
+        op.summary ? `<div class="s">${esc(op.summary)}</div>` : ''
+      }</li>`;
+      (byTag.get(tag) ?? byTag.set(tag, []).get(tag)!).push(row);
+    }
+  }
+  const sections = [...byTag.keys()]
+    .sort()
+    .map((t) => `<section><h2 id="tag-${esc(t)}">${esc(t)}</h2><ul>${byTag.get(t)!.join('')}</ul></section>`)
+    .join('');
+  const nav = [...byTag.keys()].sort().map((t) => `<a href="#tag-${esc(t)}">${esc(t)}</a>`).join(' · ');
+  const info = doc.info as { title?: string; version?: string; description?: string };
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(info.title)} ${esc(info.version)}</title><style>body{font:15px/1.5 system-ui,sans-serif;max-width:60rem;margin:2rem auto;padding:0 1rem;color:#1b1b1f}ul{list-style:none;padding:0}li{padding:.4rem 0;border-bottom:1px solid #e5e5ea}.m{display:inline-block;min-width:4.5rem;font-weight:700}.get{color:#0a7d3c}.post{color:#0b5cad}.put,.patch{color:#a15c00}.delete{color:#b3261e}.b{font-size:12px;background:#eef;border-radius:4px;padding:1px 6px}.o{background:#efe}.s{color:#555;font-size:13px;margin-left:5rem}nav{margin:1rem 0}</style></head><body><h1>${esc(info.title)} <small>v${esc(info.version)}</small></h1><p>${esc(info.description)} Raw description: <a href="/api/v1/openapi.json">/api/v1/openapi.json</a></p><nav>${nav}</nav>${sections}</body></html>`;
+}

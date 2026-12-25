@@ -66,7 +66,7 @@ import { invalidateNoCodeRoutes, noCodeRoutesHandler } from './services/routes/n
 import { describeModelSync, syncModelFiles } from './services/schema/model-files.js';
 import { mediaCspSource } from './services/media/storage-provider.js';
 import { API_VERSION } from './http/api-version.js';
-import { OPENAPI_FILE } from './http/openapi.js';
+import { OPENAPI_FILE, renderApiExplorer } from './http/openapi.js';
 
 export interface AppConfig {
   logger: Logger;
@@ -435,9 +435,19 @@ export async function createApp(config: AppConfig): Promise<Express> {
   // Cookie consent choice (a plain form; slot handlers read it as `consent`), see services/plugins/consent.ts.
   app.post(CONSENT_PATH, consentRoute());
   // OpenAPI 3.1 description of /api/v1 (generated, committed, drift-checked by a test). Public, read-only.
-  app.get('/api/openapi.json', (_req, res) => {
+  const sendOpenApi = (_req: Request, res: Response): void => {
     try {
       res.type('application/json').send(readFileSync(OPENAPI_FILE, 'utf8'));
+    } catch {
+      res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'OpenAPI description is not available' } });
+    }
+  };
+  app.get('/api/openapi.json', sendOpenApi);
+  app.get('/api/v1/openapi.json', sendOpenApi);
+  // Offline API explorer: one static page built from the same file, no outside assets.
+  app.get('/api/docs', (_req, res) => {
+    try {
+      res.type('html').send(renderApiExplorer(JSON.parse(readFileSync(OPENAPI_FILE, 'utf8'))));
     } catch {
       res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'OpenAPI description is not available' } });
     }
