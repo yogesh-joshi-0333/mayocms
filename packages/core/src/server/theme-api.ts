@@ -403,8 +403,8 @@ export async function getDesignLayout(post: { id: string } & Partial<PublicPostD
   return `${layout.before}${layout.hasContentSlot ? blocksToThemeHtml((await withFormsRendered(layout.contentBlocks)) as TipTapNode[]) : ''}${layout.after}`;
 }
 
-/** The Theme Builder's site header or footer (finished, sanitised HTML), or null to use the theme's own. */
-export async function getDesignPart(part: 'header' | 'footer'): Promise<string | null> {
+/** The Theme Builder's site header, footer or widget area (finished, sanitised HTML), or null to use the theme's own (an empty area leaves no gap). */
+export async function getDesignPart(part: 'header' | 'footer' | 'sidebar' | 'after-post'): Promise<string | null> {
   return resolveDesignPart(part);
 }
 

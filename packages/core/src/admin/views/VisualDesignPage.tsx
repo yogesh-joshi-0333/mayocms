@@ -32,6 +32,8 @@ const isOwnLayout = (b: Block) => b.type === 'design' && b.attrs?.layout === 'fu
 function labels(postType: string) {
   if (postType === '_header') return { one: 'header', all: 'the site header' };
   if (postType === '_footer') return { one: 'footer', all: 'the site footer' };
+  if (postType === '_sidebar') return { one: 'sidebar', all: 'the sidebar' };
+  if (postType === '_after-post') return { one: 'area below a post', all: 'the area below every blog post' };
   if (postType === '_archive') return { one: 'archive', all: 'the blog, category and tag pages' };
   if (postType === 'post') return { one: 'post', all: 'all blog posts' };
   if (postType === 'page') return { one: 'page', all: 'all pages' };

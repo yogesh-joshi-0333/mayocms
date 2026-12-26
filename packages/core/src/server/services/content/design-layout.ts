@@ -387,7 +387,15 @@ export async function widgetPreview(post: PublicPostDTO): Promise<Record<WidgetN
 }
 
 /** Site-wide design parts made in the Theme Builder (stored like templates, under these keys). */
-export const DESIGN_PARTS = { header: '_header', footer: '_footer', archive: '_archive' } as const;
+export const DESIGN_PARTS = {
+  header: '_header',
+  footer: '_footer',
+  archive: '_archive',
+  /** Widget areas: a column beside the page and a band below a post. */
+  sidebar: '_sidebar',
+  'after-post': '_after-post',
+} as const;
+export type DesignPartName = 'header' | 'footer' | 'sidebar' | 'after-post';
 
 const SAMPLE_POST: PublicPostDTO = {
   id: 'site',
@@ -412,8 +420,11 @@ async function renderPart(key: string, ctx: WidgetContext): Promise<string | nul
   return fillWidgets(rendered, withForms).split(CONTENT_MARK).join('');
 }
 
-/** The designed site header or footer (finished HTML), or null when the theme's own is used. */
-export async function resolveDesignPart(part: 'header' | 'footer'): Promise<string | null> {
+/**
+ * The designed site header, footer or widget area (finished HTML), or null when the theme's own is
+ * used. An area that is off or empty gives null, so the theme leaves no gap for it.
+ */
+export async function resolveDesignPart(part: DesignPartName): Promise<string | null> {
   const tpl = await getDesignTemplate(DESIGN_PARTS[part]).catch(() => null);
   if (!tpl?.enabled || !tpl.html.trim()) return null;
   return renderPart(DESIGN_PARTS[part], await buildWidgetContext(SAMPLE_POST));

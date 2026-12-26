@@ -49,6 +49,8 @@ export function ThemeBuilderView({ settings, postTypes }: Props) {
   const types = [
     { slug: '_header', name: 'Header', one: 'page' },
     { slug: '_footer', name: 'Footer', one: 'page' },
+    { slug: '_sidebar', name: 'Sidebar', one: 'page' },
+    { slug: '_after-post', name: 'Below a post', one: 'blog post' },
     { slug: '_archive', name: 'Blog archive', one: 'blog, category and tag page' },
     { slug: 'post', name: 'Blog posts', one: 'blog post' },
     { slug: 'page', name: 'Pages', one: 'page' },
