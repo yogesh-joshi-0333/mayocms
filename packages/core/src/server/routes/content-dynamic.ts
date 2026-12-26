@@ -60,6 +60,7 @@ import { canMutatePost as canMutatePostRule, canPublish, canSavePostStatus, chec
 import { can } from '../services/auth/policy.js';
 import { recordAudit } from '../services/audit/audit-log-service.js';
 import { API_VERSION } from '../http/api-version.js';
+import { slugifyText } from '../services/slugify.js';
 
 
 const BulkSchema = z.object({
@@ -136,11 +137,7 @@ async function ftsSyncById(conn: ReturnType<typeof getDatabase>, posts: any, id:
 }
 
 function slugifyTitle(title: string): string {
-  const base = title
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 120);
+  const base = slugifyText(title);
   return base || `item-${Date.now()}`;
 }
 

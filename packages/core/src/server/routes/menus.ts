@@ -16,6 +16,7 @@ import { requirePermission } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import { getSiteDir } from '../config/paths.js';
 import { API_VERSION } from '../http/api-version.js';
+import { slugifyText } from '../services/slugify.js';
 
 const MenuItemSchema = z
   .object({
@@ -92,10 +93,7 @@ export function menusRouter(): Router {
     const { db } = getDatabase(getDbPath());
     const id = randomUUID();
     const slug =
-      parsed.data.name
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-+|-+$/g, '') || `menu-${Date.now()}`;
+      slugifyText(parsed.data.name, 200) || `menu-${Date.now()}`;
     const nowIso = new Date().toISOString();
 
     if (parsed.data.location !== 'none') {
