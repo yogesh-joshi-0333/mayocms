@@ -1,12 +1,12 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
-import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import AdmZip from 'adm-zip';
 import { eq } from 'drizzle-orm';
 import { createDatabase, type DatabaseConnection } from '../../src/server/db/client.js';
 import { runMigrations } from '../../src/server/db/migrate.js';
-import { siteSettings } from '../../src/server/db/schema.js';
+import { siteSettings, menus } from '../../src/server/db/schema.js';
 
 // A real Astro build needs minutes and lots of memory; the builder is replaced by a fake that
 // records which theme folder it built and returns a fresh build id each time.
@@ -32,10 +32,11 @@ const { activateTheme, installThemeFromZip, listInstalledThemes } = await import
   '../../src/server/services/themes/theme-service.js'
 );
 
-function themeZip(slug: string, heading: string): Buffer {
+function themeZip(slug: string, heading: string, version = '1.0.0', extra: Record<string, string> = {}): Buffer {
   const zip = new AdmZip();
-  zip.addFile('theme.json', Buffer.from(JSON.stringify({ name: slug, slug, version: '1.0.0', type: 'astro' })));
+  zip.addFile('theme.json', Buffer.from(JSON.stringify({ name: slug, slug, version, type: 'astro' })));
   zip.addFile('pages/index.astro', Buffer.from(`<h1>${heading}</h1>\n`));
+  for (const [name, body] of Object.entries(extra)) zip.addFile(name, Buffer.from(body));
   return zip.toBuffer();
 }
 
@@ -94,5 +95,32 @@ describe('updating the active Astro theme (scan B11)', () => {
     await installThemeFromZip(conn.db, themeZip('idle', 'Idle'), siteDir);
     await installThemeFromZip(conn.db, themeZip('idle', 'Idle two'), siteDir);
     expect(builds).toHaveLength(0);
+  });
+
+  // H5: a buyer updates a theme 1.0.0 -> 2.0.0 on a site that already has content.
+  it('keeps menus, brand settings and the theme choice when a theme goes from 1.0.0 to 2.0.0', async () => {
+    await installThemeFromZip(conn.db, themeZip('grow', 'One', '1.0.0', { 'old-section.astro': 'old' }), siteDir);
+    await activateTheme(conn.db, 'grow', siteDir);
+    conn.db.insert(siteSettings).values({ key: 'brand_color', value: '#ff5500' }).run();
+    conn.db
+      .insert(menus)
+      .values({ id: 'm1', name: 'Main', slug: 'main', location: 'header', itemsJson: JSON.stringify([{ id: 'a', label: 'Home', url: '/', target: '_self' }]) })
+      .run();
+
+    const updated = await installThemeFromZip(
+      conn.db,
+      themeZip('grow', 'Two', '2.0.0', { 'new-section.astro': 'new' }),
+      siteDir
+    );
+
+    expect(updated.version).toBe('2.0.0');
+    expect(updated.isActive).toBe(true);
+    expect(setting('active_theme')).toBe('grow');
+    expect(setting('brand_color')).toBe('#ff5500');
+    expect(conn.db.select().from(menus).where(eq(menus.id, 'm1')).get()?.itemsJson).toContain('Home');
+    const listed = (await listInstalledThemes(conn.db, siteDir)).find((t) => t.slug === 'grow');
+    expect(listed?.version).toBe('2.0.0');
+    expect(existsSync(join(siteDir, 'themes', 'grow', 'new-section.astro'))).toBe(true);
+    expect(existsSync(join(siteDir, 'themes', 'grow', 'old-section.astro'))).toBe(false);
   });
 });
