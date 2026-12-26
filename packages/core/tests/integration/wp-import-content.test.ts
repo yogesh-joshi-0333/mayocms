@@ -7,7 +7,9 @@ import { join } from 'node:path';
 import pino from 'pino';
 import sharp from 'sharp';
 import { createApp } from '../../src/server/app.js';
-import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
+import { eq } from 'drizzle-orm';
+import { closeDatabase, getDatabase, schemaFor } from '../../src/server/db/client.js';
+import { execGet } from '../../src/server/db/async-adapter.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 import { importWxrXml } from '../../src/server/services/importer/wxr-importer.js';
 import { fetchPicture } from '../../src/server/services/importer/wxr-content.js';
@@ -102,8 +104,11 @@ describe('WordPress import: tags, pictures, galleries, links, and a site that st
     const tag = await fetch(`${base}/tag/wheat`);
     expect(tag.status).toBe(200);
     expect(await tag.text()).toContain('bread');
-    const row = sqlite!.prepare("select featured_image_id as id from posts where slug = 'bread'").get() as { id: string | null };
-    expect(row.id).toBeTruthy();
+    // Through the query builder, so it also runs on PostgreSQL and MySQL (there is no `sqlite` handle there).
+    const { db: conn } = handle();
+    const { posts } = schemaFor(conn);
+    const row = await execGet(conn.select({ id: posts.featuredImageId }).from(posts).where(eq(posts.slug, 'bread')));
+    expect(row?.id).toBeTruthy();
   });
 
   it('never reads pictures from a private address', async () => {
