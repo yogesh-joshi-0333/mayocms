@@ -18,7 +18,7 @@ import { execGet, execRun, execTransaction } from '../../db/async-adapter.js';
 import { getSiteDir, PACKAGE_DIR } from '../../config/paths.js';
 import { siteSettings } from '../../db/schema.js';
 import { publicRouteCache } from '../cache/route-cache.js';
-import { resolveDesignLayout } from '../content/design-layout.js';
+import { resolveDesignLayout, withFormsRendered } from '../content/design-layout.js';
 import {
   getArchivePostType,
   getPublicNavigation,
@@ -932,7 +932,7 @@ export async function handleCustomThemeRequest(
     // Visual-editor layout (Theme Builder template or the post's own design) replaces the article.
     const layout = await resolveDesignLayout(post);
     if (layout) {
-      const body = layout.hasContentSlot ? blocksToHtml(layout.contentBlocks as TipTapNode[]) : '';
+      const body = layout.hasContentSlot ? blocksToHtml((await withFormsRendered(layout.contentBlocks)) as TipTapNode[]) : '';
       return `<article class="mayo-designed">${layout.before}${body}${layout.after}</article>${after}`;
     }
     return `<article>${title}${blocksToHtml(post.contentBlocks as TipTapNode[])}</article>${after}`;

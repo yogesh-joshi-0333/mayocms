@@ -39,6 +39,8 @@ export interface FormField {
   /** Show a select with these choices instead of a text box. */
   options?: Array<{ value: string; label: string }>;
   required?: boolean;
+  /** Hide what is typed (a password). */
+  secret?: boolean;
 }
 
 export interface FormOptions {
@@ -262,6 +264,8 @@ export function DialogView({ req, onDone }: { req: Request; onDone: () => void }
                       ) : (
                         <input
                           {...common}
+                          type={f.secret ? 'password' : 'text'}
+                          autoComplete={f.secret ? 'new-password' : undefined}
                           ref={i === 0 ? (el) => { firstFieldRef.current = el; } : undefined}
                           placeholder={f.placeholder}
                           onChange={(e) => {

@@ -149,6 +149,8 @@ export const PART_STARTERS: Record<string, string> = {
   _header: '<header class="m-header"><div data-mayo-widget="site-logo"></div><nav class="m-menu" data-mayo-widget="site-menu"></nav></header>',
   _footer: '<footer class="m-footer"><p data-mayo-widget="site-title"></p><nav class="m-menu" data-mayo-widget="site-menu"></nav><p>© Your company. All rights reserved.</p></footer>',
   _archive: '<section class="m-section"><h1 data-mayo-widget="archive-title"></h1><div class="m-grid" data-mayo-widget="posts-grid"></div></section>',
+  // Pages have no author or date line (U32).
+  page: '<section class="m-section"><h1 data-mayo-widget="post-title"></h1><img data-mayo-widget="post-featured-image" class="m-rounded" alt=""><div data-mayo-widget="post-content"></div></section>',
 };
 
 /** Default layout for a new single-post / page template. */

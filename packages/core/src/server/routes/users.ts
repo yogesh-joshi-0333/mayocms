@@ -24,7 +24,7 @@ import {
   checkAddedPermissions,
 } from '../services/auth/role-rules.js';
 import { hashPassword } from '../services/auth/password.js';
-import { createInvite } from '../services/auth/password-reset.js';
+import { createInvite, NewPasswordSchema } from '../services/auth/password-reset.js';
 import { notifyCredentialChange } from '../services/auth/credential-notice.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import { getEnvConfig } from '../config/env.js';
@@ -64,14 +64,7 @@ const UpdateUserSchema = z.object({
   displayName: z.string().trim().min(1).max(100).optional(),
   roleId: z.string().min(1).optional(),
   status: z.enum(['active', 'suspended', 'pending']).optional(),
-  password: z
-    .string()
-    .min(8)
-    .max(100)
-    .regex(/[a-z]/)
-    .regex(/[A-Z]/)
-    .regex(/[0-9]/)
-    .optional(),
+  password: NewPasswordSchema.optional(),
 });
 
 const BUILT_IN_ROLE_IDS = new Set([
@@ -693,7 +686,7 @@ export function usersRouter(): Router {
         success: false,
         error: {
           code: 'VALIDATION_ERROR',
-          message: 'Invalid user update payload.',
+          message: parsed.error.issues[0]?.message ?? 'Invalid user update payload.',
           details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
           httpStatus: 400,
         },

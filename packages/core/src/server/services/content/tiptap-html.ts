@@ -176,7 +176,19 @@ function linkHtml(label: string, url: unknown): string {
  * Editor blocks built only from escaped text and checked URLs (no HTML from users or plugins).
  * Returns null for other block types.
  */
+/** Blocks whose finished HTML the server made itself (a form for a page template). Keyed by object so stored JSON can never claim it. */
+const serverRendered = new WeakMap<object, string>();
+
+/** A block that renders as this already-safe HTML, whichever renderer shows it. */
+export function serverRenderedBlock(html: string): TipTapNode {
+  const node: TipTapNode = { type: 'serverHtml' };
+  serverRendered.set(node, html);
+  return node;
+}
+
 export function renderLayoutBlockHtml(b: TipTapNode): string | null {
+  const done = b && typeof b === 'object' ? serverRendered.get(b) : undefined;
+  if (done !== undefined) return done;
   const attrs = b.attrs;
   const str = (v: unknown, fallback = '') => (typeof v === 'string' ? v : fallback);
   switch (b.type) {

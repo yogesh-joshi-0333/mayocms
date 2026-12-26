@@ -68,6 +68,13 @@ describe('changing the password on /account signs out other sessions', () => {
     expect((await send('GET', '/api/v1/auth/me')).status).toBe(200); // the admin stays signed in
   });
 
+  it('a weak new password from Users says what is wrong (not a generic payload error)', async () => {
+    const res = await send('PATCH', `/api/v1/users/any-id`, { password: 'short' });
+    expect(res.status).toBe(400);
+    const json = (await res.json()) as { error: { message: string } };
+    expect(json.error.message).toMatch(/at least 8 characters/i);
+  });
+
   it('keeps the current session and app passwords, drops every other session', async () => {
     const other = await send('POST', '/api/v1/auth/login', { email: 'admin', password: 'SuperSecret123!' }, false);
     const otherCookie = (other.headers.get('set-cookie') ?? '').split(';')[0] ?? '';

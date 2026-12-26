@@ -1,8 +1,8 @@
 import { brandStyle } from '../ui';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { Loader2, Mail, Plus, Trash2, UserCog, Users, X } from 'lucide-react';
+import { Loader2, Mail, Pencil, Plus, Trash2, UserCog, Users, X } from 'lucide-react';
 import { RolesSection } from '../components/RolesSection';
-import { formDialog } from '../components/Dialog';
+import { confirmDialog, formDialog } from '../components/Dialog';
 import type { AdminUser, ManagedUser, RoleOption, SiteBrandingSettings } from '../types';
 
 interface UsersViewProps {
@@ -160,7 +160,62 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
     }
   };
 
+  /** "Edit" window: name, status and (optionally) a new password. Email and role have their own places. */
+  const handleEdit = async (u: ManagedUser) => {
+    const isSelf = u.id === currentUser.id;
+    const values = await formDialog({
+      title: `Edit ${u.displayName || u.username}`,
+      message: `Email: ${u.email}. Sign-in name: @${u.username}.`,
+      fields: [
+        { name: 'displayName', label: 'Name', defaultValue: u.displayName, required: true },
+        ...(isSelf
+          ? []
+          : [{
+              name: 'status',
+              label: 'Account',
+              defaultValue: u.status,
+              options: [
+                { value: 'active', label: 'Active (can sign in)' },
+                { value: 'suspended', label: 'Switched off (cannot sign in)' },
+                ...(u.status === 'pending' ? [{ value: 'pending', label: 'Waiting for the invitation to be accepted' }] : []),
+              ],
+            }]),
+        ...(isSelf
+          ? []
+          : [{ name: 'password', label: 'Set a new password', placeholder: 'Leave empty to keep the current one', secret: true }]),
+      ],
+      confirmText: 'Save',
+    });
+    if (!values) return;
+    const body: Record<string, string> = {};
+    if (values.displayName.trim() !== u.displayName) body.displayName = values.displayName.trim();
+    if (values.status && values.status !== u.status) body.status = values.status;
+    if (values.password) body.password = values.password;
+    if (Object.keys(body).length === 0) return;
+    try {
+      const res = await fetch(`/api/v1/users/${u.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const json = (await res.json()) as { error?: { message?: string } };
+      if (!res.ok) throw new Error(json.error?.message ?? 'Could not save this user.');
+      setError(null);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save this user.');
+    }
+  };
+
   const handleDelete = async (userId: string) => {
+    const target = users.find((x) => x.id === userId);
+    const sure = await confirmDialog({
+      title: `Delete ${target?.displayName || target?.username || 'this user'}?`,
+      message: 'This account is removed and cannot be undone. If they wrote posts or uploaded files, you will be asked who gets them next.',
+      confirmText: 'Delete user',
+      danger: true,
+    });
+    if (!sure) return;
     try {
       type DeleteResult = { success: boolean; error?: { code?: string; message: string; details?: { posts: number; media: number } } };
       let res = await fetch(`/api/v1/users/${userId}`, { method: 'DELETE' });
@@ -287,7 +342,16 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
                       {u.status}
                     </span>
                   </td>
-                  <td className="px-5 py-3.5 text-right">
+                  <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                    <button
+                      type="button"
+                      onClick={() => void handleEdit(u)}
+                      className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-700/40 transition"
+                      aria-label={`Edit ${u.username}`}
+                      title="Edit name, switch off, or set a new password"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
                     {u.id !== currentUser.id && (
                       <button
                         type="button"

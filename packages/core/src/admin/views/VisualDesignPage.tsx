@@ -104,9 +104,9 @@ export function VisualDesignPage({ postType, postId, settings }: Props) {
         }
         setBlocks(list);
         const hasOwn = list.some(isOwnLayout);
-        // Global by default (like Elementor): the template, unless this post already has its own
-        // design or the user cannot change templates.
-        setMode(isTemplateRoute ? 'template' : hasOwn || !tpl ? 'post' : 'template');
+        // Opened from one page or post: only that one is changed. The template (all of them) is a
+        // deliberate switch, because one Save would change every page (U32).
+        setMode(isTemplateRoute ? 'template' : 'post');
         setReady(true);
       } catch (err) {
         setStatus({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
@@ -150,6 +150,14 @@ export function VisualDesignPage({ postType, postId, settings }: Props) {
         // The first save of a new template switches it on; later saves keep the user's choice.
         const isNew = !template || (!template.html && !template.project);
         const enabled = isNew ? true : template.enabled;
+        if (enabled) {
+          const go = await confirmDialog({
+            title: `Change ${L.all}?`,
+            message: `This design is used for ${L.all}, not only this one. Pages that have their own design keep it.`,
+            confirmText: 'Save for all',
+          });
+          if (!go) return;
+        }
         const body = { enabled, html: next.html, css: next.css, project: next.project };
         const res = await fetch(`/api/v1/design/templates/${encodeURIComponent(postType)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
         const json = (await res.json()) as { error?: { message: string } };
