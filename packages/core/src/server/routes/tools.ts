@@ -31,7 +31,7 @@ import { publicRouteCache } from '../services/cache/route-cache.js';
 import { getLinkReport, replaceLinkEverywhere } from '../services/content/link-checker.js';
 import { canViewWholeSite } from './mcp.js';
 import { checkSystemHealth } from '../services/installer/health-check.js';
-import { importJsonExport, importWxrXml, type ImportReport } from '../services/importer/wxr-importer.js';
+import { importJsonExport, importWxrXml, withoutPostPasswords, type ImportReport } from '../services/importer/wxr-importer.js';
 import { exportWxrXml } from '../services/importer/wxr-exporter.js';
 import {
   BackupError,
@@ -203,7 +203,7 @@ export function toolsRouter(): Router {
       format: 'mayo-export-v1',
       postTypes: await execAll(db.select().from(customPostTypes)),
       terms: await execAll(db.select().from(terms)),
-      posts: await execAll(db.select().from(posts)),
+      posts: withoutPostPasswords(await execAll(db.select().from(posts))),
       menus: await execAll(db.select().from(menus)),
       forms: await execAll(db.select().from(forms)),
       // Never export secrets: the preview signing key, plugin options/storage (may hold API keys),

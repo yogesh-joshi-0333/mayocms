@@ -192,15 +192,17 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
           <Wrench className="w-6 h-6 text-blue-400" /> Tools & Import / Export
         </h1>
         <p className="text-sm text-slate-400 mt-1">
-          Export your site backup or import content from WordPress WXR (.xml) and Mayo (.json).
+          Export your content or import it from WordPress WXR (.xml) and Mayo (.json).
         </p>
       </div>
 
       <div className="rounded-3xl glass p-6 space-y-4">
         <h2 className="text-base font-bold text-slate-100">Export Site Content</h2>
         <p className="text-sm text-slate-400">
-          Download a portable JSON backup or a WordPress-compatible WXR 1.2 XML export of your
-          posts, pages, categories, tags, authors, and comments.
+          Download your content as a JSON file or as a WordPress-compatible WXR 1.2 XML file, to move it to another site.
+          The JSON file holds the posts and pages, terms, post types, menus, forms and public settings. It does <strong>not</strong> hold
+          media files, comments, authors, custom field values, the links between posts and terms, or the passwords of protected posts
+          (those come back as members-only). It is not a backup: for that use <em>Database Backups &amp; Restore</em> below.
         </p>
         <div className="flex flex-wrap gap-3">
           <a
@@ -209,7 +211,7 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded text-sm font-semibold text-white"
             style={brandStyle(settings.adminColor)}
           >
-            <Download className="w-4 h-4" /> Download JSON Export
+            <Download className="w-4 h-4" /> Download JSON Export (content only)
           </a>
           <a
             href="/api/v1/tools/export?format=wxr"
