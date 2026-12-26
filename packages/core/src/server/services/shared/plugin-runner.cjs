@@ -70,11 +70,16 @@ function lockNetwork() {
   lock(dns.promises, ['lookup', 'lookupService'], deny);
 }
 
+// Every message to the host goes out as an object without a prototype and with no `toJSON`. Plugin code can reach this
+// realm's Object.prototype through objects handed to it, and a `toJSON` put there would otherwise rewrite any message.
+const { assign: assignProps, create: createObject } = Object; // kept now: plugin code could replace Object.assign later
+const send = (message) => process.send(assignProps(createObject(null), message, { toJSON: undefined }));
+
 const entryPath = process.argv[2];
 // Site language (set by Mayo) for ctx.i18n.
 const siteLocale = /^[a-z]{2,3}(?:-[a-z0-9]{2,8})?$/i.test(process.argv[3] || '') ? process.argv[3] : 'en';
 if (!entryPath) {
-  process.send({ type: 'init_error', error: 'Missing plugin entryPath argument.' });
+  send({ type: 'init_error', error: 'Missing plugin entryPath argument.' });
   process.exit(1);
 }
 
@@ -82,7 +87,7 @@ if (!process.allowedNodeEnvironmentFlags.has('--allow-net')) {
   try {
     lockNetwork();
   } catch (err) {
-    process.send({ type: 'init_error', error: err.message });
+    send({ type: 'init_error', error: err.message });
     process.exit(1);
   }
 }
@@ -103,9 +108,7 @@ function callHostApi(method, args) {
     const id = apiSeq++;
     pendingApiCalls.set(id, { resolve, reject });
     // "parent" is the host request being handled, kept by the runner (plugin code cannot set it).
-    // No prototype: plugin code can reach the runner's Object.prototype (through objects handed to it)
-    // and could otherwise add a toJSON there that rewrites "parent" to another visitor's request.
-    process.send({ __proto__: null, toJSON: undefined, type: 'api_call', id, method, args, parent: requestScope.getStore() });
+    send({ type: 'api_call', id, method, args, parent: requestScope.getStore() });
   });
 }
 
@@ -122,7 +125,7 @@ const addHandler = (map, name, priority, handler, type) => {
   let list = byPriority.get(priority);
   if (!list) {
     byPriority.set(priority, (list = []));
-    process.send(type === 'hook' ? { type: 'register_hook', action: name, priority } : { type: 'register_filter', name, priority });
+    send(type === 'hook' ? { type: 'register_hook', action: name, priority } : { type: 'register_filter', name, priority });
   }
   list.push(handler);
 };
@@ -161,7 +164,7 @@ const ctx = Object.freeze({
         const out = await handler(c || { query: {} });
         return out === undefined ? null : out;
       });
-      process.send({ type: 'register_service', name: String(name) });
+      send({ type: 'register_service', name: String(name) });
     },
     // Needs `services:<plugin>/<name>`. Resolves to the answer, or null when that plugin is off or failed.
     call: (name, query) => callHostApi('services.call', { name: String(name), query: query || {} }),
@@ -182,7 +185,7 @@ const ctx = Object.freeze({
         const html = prev.html + (typeof out === 'string' ? out : '');
         return banner ? { html, consentBanner: banner } : html;
       });
-      if (list.length === 1) process.send({ type: 'register_slot', slot: String(slot) });
+      if (list.length === 1) send({ type: 'register_slot', slot: String(slot) });
     },
     // Needs `site:data`. Read-only JSON for themes: getPluginData('<your-slug>', name, query).
     // handler({ query }) returns plain data (max 256 KB); return null when there is nothing.
@@ -191,7 +194,7 @@ const ctx = Object.freeze({
         const out = await handler(c || { query: {} });
         return out === undefined ? null : out;
       });
-      process.send({ type: 'register_theme_data', kind: 'data', name: String(name) });
+      send({ type: 'register_theme_data', kind: 'data', name: String(name) });
     },
     // Needs `site:data`. An HTML part for themes: getPluginPart('<your-slug>', name, args). Sanitised.
     part: (name, handler) => {
@@ -199,7 +202,7 @@ const ctx = Object.freeze({
         const out = await handler(c || { query: {} });
         return typeof out === 'string' ? out : '';
       });
-      process.send({ type: 'register_theme_data', kind: 'part', name: String(name) });
+      send({ type: 'register_theme_data', kind: 'part', name: String(name) });
     },
     // Needs `site:pages`. A public page such as '/cart' or '/courses/:slug' inside the theme layout.
     // handler({ path, params, query, user }) returns { title, html, status? } or { redirect: '/path' }.
@@ -212,7 +215,7 @@ const ctx = Object.freeze({
       }]);
       const isNew = !filterHandlers.has(key);
       filterHandlers.set(key, byPriority);
-      if (isNew) process.send({ type: 'register_page', path: String(path) });
+      if (isNew) send({ type: 'register_page', path: String(path) });
     },
   }),
   // A bridge handler the host calls by name (schedules, lifecycle); one handler per key.
@@ -221,14 +224,14 @@ const ctx = Object.freeze({
     // Needs `schedules`. Runs handler({ name, scheduledAt }) every '5m' | '15m' | '30m' | '1h' | '6h' | '12h' | '1d' | '1w'.
     every: (name, every, handler) => {
       setBridge('schedule:' + String(name), async (_v, c) => { await handler(c || {}); return true; });
-      process.send({ type: 'register_schedule', name: String(name), every: String(every) });
+      send({ type: 'register_schedule', name: String(name), every: String(every) });
     },
     // Needs `schedules`. One-off jobs: on(name, handler) handles them; handler({ id, name, data, attempt, runAt }).
     // A handler that throws is retried later (5, 10, 20, 40 minutes; 5 tries in all).
     on: (name, handler) => {
       if (typeof handler !== 'function') throw new Error('Job handler must be a function.');
       setBridge('job:' + String(name), async (_v, c) => { await handler(c || {}); return true; });
-      process.send({ type: 'register_job', name: String(name) });
+      send({ type: 'register_job', name: String(name) });
     },
     // Queues one run of the `name` handler at `when` (Date, ISO string or ms timestamp; at most a year
     // ahead) with `data` (JSON, up to 8 KB). Resolves to { id, runAt }; survives restarts.
@@ -253,7 +256,7 @@ const ctx = Object.freeze({
       const ops = {};
       for (const op of ['checkout', 'refund', 'webhook']) if (handlers && typeof handlers[op] === 'function') ops[op] = handlers[op];
       paymentGateways.set(id, ops);
-      process.send({
+      send({
         type: 'register_payment_gateway',
         gateway: { id, name: info && info.name, currencies: info && info.currencies, operations: Object.keys(ops) },
       });
@@ -266,7 +269,7 @@ const ctx = Object.freeze({
         const out = await handler(c || { args: [] });
         return out === undefined || out === null ? '' : String(out);
       });
-      process.send({ type: 'register_command', name: String(name) });
+      send({ type: 'register_command', name: String(name) });
     },
   }),
   mail: Object.freeze({
@@ -299,14 +302,14 @@ const ctx = Object.freeze({
       }]);
       const isNew = !filterHandlers.has(key);
       filterHandlers.set(key, byPriority);
-      if (isNew) process.send({ type: 'register_shortcode', name: String(name) });
+      if (isNew) send({ type: 'register_shortcode', name: String(name) });
     },
   }),
   routes: Object.freeze({
     // Needs `routes:action`. handler(request) returns { status?, json } | { status?, html } | { redirect }.
     action: (name, handler) => {
       routeActions.set(String(name), handler);
-      process.send({ type: 'register_route_action', name: String(name) });
+      send({ type: 'register_route_action', name: String(name) });
     },
   }),
   createRouter: () => {
@@ -328,7 +331,7 @@ const ctx = Object.freeze({
     };
   },
   mountApiRouter: (prefix, router) => {
-    process.send({
+    send({
       type: 'mount_router',
       prefix,
       routes: router && Array.isArray(router._routes) ? router._routes : [],
@@ -395,7 +398,7 @@ const describeError = (err) => (err && err.code ? err.code + ': ' : '') + (err &
 // Errors emitted asynchronously during init (e.g. ERR_ACCESS_DENIED from a blocked net.connect)
 // would otherwise kill the process with no reason sent to the host.
 const reportInitCrash = (err) => {
-  process.send({ type: 'init_error', error: describeError(err) });
+  send({ type: 'init_error', error: describeError(err) });
   process.exit(1);
 };
 process.on('uncaughtException', reportInitCrash);
@@ -456,10 +459,10 @@ process.on('uncaughtException', reportInitCrash);
     for (const ev of ['activate', 'deactivate']) {
       if (mod && typeof mod[ev] === 'function') {
         setBridge('lifecycle:' + ev, async (_v, c) => { await mod[ev](ctx, c || {}); return true; });
-        process.send({ type: 'register_lifecycle', event: ev });
+        send({ type: 'register_lifecycle', event: ev });
       }
     }
-    process.send({ type: 'ready' });
+    send({ type: 'ready' });
     process.off('uncaughtException', reportInitCrash);
   } catch (err) {
     reportInitCrash(err);
@@ -488,29 +491,29 @@ async function handleMessage(msg) {
       for (const h of [...((actionHandlers.get(msg.action) || new Map()).get(prio) || [])]) {
         await h(msg.payload);
       }
-      process.send({ type: 'rpc_res', id: msg.id, result: null });
+      send({ type: 'rpc_res', id: msg.id, result: null });
     } else if (msg.type === 'apply_filter') {
       const prio = Number.isInteger(msg.priority) ? msg.priority : 10;
       let val = msg.value;
       for (const h of [...((filterHandlers.get(msg.name) || new Map()).get(prio) || [])]) {
         val = await h(val, msg.context);
       }
-      process.send({ type: 'rpc_res', id: msg.id, result: val });
+      send({ type: 'rpc_res', id: msg.id, result: val });
     } else if (msg.type === 'run_payment_gateway') {
       const ops = paymentGateways.get(msg.gateway);
       const handler = ops && Object.prototype.hasOwnProperty.call(ops, msg.operation) ? ops[msg.operation] : null;
       if (!handler) throw new Error('Unknown payment gateway handler "' + msg.gateway + '.' + msg.operation + '".');
       const result = await handler(msg.payload);
-      process.send({ type: 'rpc_res', id: msg.id, result: result === undefined ? null : result });
+      send({ type: 'rpc_res', id: msg.id, result: result === undefined ? null : result });
     } else if (msg.type === 'run_route_action') {
       const handler = routeActions.get(msg.name);
       if (!handler) throw new Error('Unknown route action "' + msg.name + '".');
       const result = await handler(msg.request);
-      process.send({ type: 'rpc_res', id: msg.id, result: result === undefined ? null : result });
+      send({ type: 'rpc_res', id: msg.id, result: result === undefined ? null : result });
     } else if (msg.type === 'http_req') {
       const handler = routeHandlers[msg.idx];
       if (!handler) {
-        process.send({
+        send({
           type: 'rpc_res',
           id: msg.id,
           result: { status: 404, body: { error: 'Not found' } },
@@ -528,13 +531,13 @@ async function handleMessage(msg) {
         redirect(url) {
           if (!sent) {
             sent = true;
-            process.send({ type: 'rpc_res', id: msg.id, result: { redirect: String(url) } });
+            send({ type: 'rpc_res', id: msg.id, result: { redirect: String(url) } });
           }
         },
         json(data) {
           if (!sent) {
             sent = true;
-            process.send({
+            send({
               type: 'rpc_res',
               id: msg.id,
               result: { status: statusCode, body: data },
@@ -544,7 +547,7 @@ async function handleMessage(msg) {
         send(data) {
           if (!sent) {
             sent = true;
-            process.send({
+            send({
               type: 'rpc_res',
               id: msg.id,
               result: { status: statusCode, body: data },
@@ -554,7 +557,7 @@ async function handleMessage(msg) {
       };
       await handler(msg.req, res);
       if (!sent) {
-        process.send({
+        send({
           type: 'rpc_res',
           id: msg.id,
           result: { status: statusCode, body: null },
@@ -562,7 +565,7 @@ async function handleMessage(msg) {
       }
     }
   } catch (err) {
-    process.send({
+    send({
       type: 'rpc_res',
       id: msg.id,
       error: err && err.message ? err.message : String(err),

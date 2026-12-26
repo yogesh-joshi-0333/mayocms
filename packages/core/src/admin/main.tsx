@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import './styles/index.css';
 import { startLiquidSheen } from './liquid';
 import { AdminApp } from './AdminApp';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { DialogHost } from './components/Dialog';
 import { applyAdminView, getStoredAdminView } from './admin-view';
 
@@ -16,7 +17,9 @@ if (!rootElement) {
 
 createRoot(rootElement).render(
   <StrictMode>
-    <AdminApp />
+    <ErrorBoundary>
+      <AdminApp />
+    </ErrorBoundary>
     <DialogHost />
   </StrictMode>
 );

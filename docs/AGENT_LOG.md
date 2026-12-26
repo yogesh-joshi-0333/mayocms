@@ -3136,3 +3136,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - `/wp-json/wp/v2/media` gives a visitor, or a user who cannot upload, only files that a published public post shows; `?_embed` gives the author's display name as slug, not the sign-in name.
 - Downloading and deleting an Astro theme is for super-admins, like uploading and copying one.
 - Verified by: `rights-review.test.ts` (fails without the change) and the access matrix (one line changed on purpose).
+## 2026-12-26 Plugins: secrets and messages
+- A plugin's password settings are stored under their own key format (`plugin_secret:<slug>:<name>`). A secret saved under the old key is moved to the new one the first time it is read or saved; nothing is lost.
+- The runner sends every message to Mayo as a plain data object with no inherited properties.
+- A plugin route must name who may call it (`auth: null` counts as not named), and only get, post, put, patch and delete are accepted as methods.
+- Verified by: `plugin-secret-keys.test.ts`, `plugin-runner-messages.test.ts`, `plugin-route-auth.test.ts` (each fails without the change).

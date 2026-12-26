@@ -655,6 +655,17 @@ export async function activatePluginInWorkerSandbox(
           // Who is calling (session cookie or application password); never rejects by itself.
           subRouter.use(optionalAuth());
           for (const r of routes) {
+            // Only these five methods: a plugin can hand over its own list of routes, and other Router methods
+            // (`use`, `all`, `param`, ...) would mount something else.
+            if (!['get', 'post', 'put', 'patch', 'delete'].includes(r.method)) {
+              if (!settled) {
+                settled = true;
+                clearTimeout(initTimer);
+                if (!child.killed) child.kill('SIGKILL');
+                rejectReady(new Error(`Plugin "${pluginSlug}" route ${String(r.method).toUpperCase()} ${r.path}: unknown method.`));
+              }
+              return;
+            }
             const method = r.method as 'get' | 'post' | 'put' | 'patch' | 'delete';
             // Route protection declared by the plugin (like WordPress's permission_callback), enforced
             // here before any plugin code runs: 'public' (default), 'user' (signed in) or a permission.
@@ -670,7 +681,7 @@ export async function activatePluginInWorkerSandbox(
             }
             // R-03: a route that changes data must say who may call it. `{ auth: 'public' }` is fine
             // (a signup form), but forgetting the option must not silently open the route to everyone.
-            if (method !== 'get' && r.auth === undefined) {
+            if (method !== 'get' && (r.auth === undefined || r.auth === null)) {
               if (!settled) {
                 settled = true;
                 clearTimeout(initTimer);
