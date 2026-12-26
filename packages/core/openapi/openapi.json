@@ -1656,6 +1656,128 @@
         ]
       }
     },
+    "/api/v1/content/{postType}/{id}/expiry": {
+      "get": {
+        "operationId": "get_api_v1_content_postType_id_expiry",
+        "tags": [
+          "content"
+        ],
+        "parameters": [
+          {
+            "name": "postType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "put_api_v1_content_postType_id_expiry",
+        "tags": [
+          "content"
+        ],
+        "parameters": [
+          {
+            "name": "postType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "delete_api_v1_content_postType_id_expiry",
+        "tags": [
+          "content"
+        ],
+        "parameters": [
+          {
+            "name": "postType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ]
+      }
+    },
     "/api/v1/content/{postType}/{id}/preview-link": {
       "post": {
         "operationId": "post_api_v1_content_postType_id_preview_link",

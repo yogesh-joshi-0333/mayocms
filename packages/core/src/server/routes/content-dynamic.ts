@@ -53,7 +53,7 @@ import {
 } from '../services/content/post-password.js';
 import { getSharedState } from '../services/shared/shared-state.js';
 import { secureCookie } from '../config/secure-cookie.js';
-import { clearScheduleFailure, getScheduleFailure } from '../services/content/scheduler.js';
+import { clearPostExpiry, clearScheduleFailure, getPostExpiry, getScheduleFailure, setPostExpiry } from '../services/content/scheduler.js';
 import { clampPreviewTtl, createPreviewToken, revokePreviewLinks } from '../services/content/preview-service.js';
 import { canMutatePost as canMutatePostRule, canPublish, canSavePostStatus, checkStatusChange, PUBLISH_STATUSES } from '../services/content/content-rules.js';
 import { can } from '../services/auth/policy.js';
@@ -1169,6 +1169,48 @@ export function contentDynamicRouter(): Router {
     await clearScheduleFailure(db, row.id);
     res.status(200).json({ success: true, data: { retrying: true }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
   });
+
+  /**
+   * GET/PUT/DELETE /api/v1/content/:postType/:id/expiry
+   * End date: at that time a published post becomes draft or archived (scheduler sweep, survives downtime).
+   */
+  const expiryRoute = async (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const { posts } = schemaFor(db);
+    const meta = () => ({ timestamp: new Date().toISOString(), version: API_VERSION });
+    const row = await execGet(
+      db
+        .select({ id: posts.id, authorId: posts.authorId })
+        .from(posts)
+        .where(and(eq(posts.id, String(req.params.id)), eq(posts.postTypeSlug, String(req.params.postType))))
+    );
+    if (!row || !canMutatePost(req, row.authorId)) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'POST_NOT_FOUND', message: 'Content item not found.', httpStatus: 404 },
+        meta: meta(),
+      });
+      return;
+    }
+    if (req.method === 'PUT') {
+      const parsed = z.object({ at: z.string().datetime(), action: z.enum(['draft', 'archived']).default('draft') }).safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'VALIDATION_ERROR', message: 'Give an end date (ISO time) and an action: draft or archived.', httpStatus: 400 },
+          meta: meta(),
+        });
+        return;
+      }
+      await setPostExpiry(db, row.id, { at: new Date(parsed.data.at).toISOString(), action: parsed.data.action });
+    } else if (req.method === 'DELETE') {
+      await clearPostExpiry(db, row.id);
+    }
+    res.status(200).json({ success: true, data: { expiry: await getPostExpiry(db, row.id) }, meta: meta() });
+  };
+  router.get('/:postType/:id/expiry', requireAuth(), expiryRoute);
+  router.put('/:postType/:id/expiry', requireAuth(), expiryRoute);
+  router.delete('/:postType/:id/expiry', requireAuth(), expiryRoute);
 
   router.get('/:postType/:id/revisions', requirePermission('posts:update'), async (req: Request, res: Response) => {
     const postTypeSlug = String(req.params.postType);
