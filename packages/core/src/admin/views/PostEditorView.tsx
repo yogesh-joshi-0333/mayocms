@@ -1,4 +1,5 @@
 import { brandStyle } from '../ui';
+import { formatSiteDateTime } from '../../shared/site-date';
 import { alertDialog, confirmDialog } from '../components/Dialog';
 import { DESIGN_CHANNEL } from './VisualDesignPage';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
@@ -75,6 +76,9 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
   const [selectedTermIds, setSelectedTermIds] = useState<string[]>([]);
   const [categories, setCategories] = useState<TermOption[]>([]);
   const [tags, setTags] = useState<TermOption[]>([]);
+  const [newCategory, setNewCategory] = useState('');
+  const [newTag, setNewTag] = useState('');
+  const [termNote, setTermNote] = useState<string | null>(null);
   // Custom taxonomies (e.g. a plugin's course_topic) with their terms, offered on custom post types.
   const [customTaxonomies, setCustomTaxonomies] = useState<Array<{ slug: string; name: string; terms: TermOption[] }>>([]);
   const [revisions, setRevisions] = useState<PostRevision[]>([]);
@@ -91,6 +95,37 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
   // The version of the post this page was loaded from. The server refuses a save based on an older one.
   const baseUpdatedAt = useRef<string | undefined>(undefined);
   const conflict = useRef(false);
+
+  // Adds a category or tag right in the editor (U13). A name that already exists is picked, not added twice.
+  const addTerm = async (taxonomy: 'category' | 'post_tag', rawName: string) => {
+    const name = rawName.trim();
+    if (!name) return;
+    const list = taxonomy === 'category' ? categories : tags;
+    const existing = list.find((t) => t.name.trim().toLowerCase() === name.toLowerCase());
+    if (existing) {
+      setSelectedTermIds((prev) => (prev.includes(existing.id) ? prev : [...prev, existing.id]));
+      setTermNote(`"${existing.name}" already exists, so it was selected instead.`);
+      return;
+    }
+    try {
+      const res = await fetch(`/api/v1/taxonomies/${taxonomy}/terms`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name }),
+      });
+      const json = (await res.json()) as { data?: { term?: TermOption }; error?: { message?: string } };
+      const term = json.data?.term;
+      if (!res.ok || !term) {
+        setTermNote(res.status === 409 ? `"${name}" already exists.` : (json.error?.message ?? 'Could not add it. Try again.'));
+        return;
+      }
+      (taxonomy === 'category' ? setCategories : setTags)((prev) => [...prev, term]);
+      setSelectedTermIds((prev) => [...prev, term.id]);
+      setTermNote(`Added "${term.name}".`);
+    } catch {
+      setTermNote('Could not add it. Check your connection and try again.');
+    }
+  };
 
   const loadPost = useCallback(async () => {
     try {
@@ -764,7 +799,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
             <p className="text-xs text-slate-500">Shown with the post in lists and when it is shared.</p>
           </div>
 
-          {(categories.length > 0 || tags.length > 0) && postType.slug === 'post' && (
+          {postType.slug === 'post' && (
             <div className="rounded-3xl glass p-5 space-y-3">
               <h2 className="text-sm font-semibold text-slate-100">Categories & Tags</h2>
               {categories.length > 0 && (
@@ -790,9 +825,32 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
                   </div>
                 </div>
               )}
-              {tags.length > 0 && (
-                <div className="space-y-1.5 pt-2 border-t border-slate-800">
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={newCategory}
+                  onChange={(e) => setNewCategory(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void addTerm('category', newCategory).then(() => setNewCategory(''));
+                    }
+                  }}
+                  placeholder="New category"
+                  aria-label="New category name"
+                  className="flex-1 min-w-0 rounded-lg bg-slate-950 border border-slate-700 px-2 py-1 text-xs text-slate-100"
+                />
+                <button
+                  type="button"
+                  onClick={() => void addTerm('category', newCategory).then(() => setNewCategory(''))}
+                  className="px-2 py-1 rounded-lg text-xs border border-slate-700 text-slate-200 hover:bg-slate-800"
+                >
+                  Add
+                </button>
+              </div>
+              <div className="space-y-1.5 pt-2 border-t border-slate-800">
                   <p className="text-xs font-medium text-slate-400">Tags</p>
+                  {tags.length === 0 && <p className="text-xs text-slate-500">No tags yet. Type one below to add it.</p>}
                   <div className="flex flex-wrap gap-2">
                     {tags.map((tag) => {
                       const active = selectedTermIds.includes(tag.id);
@@ -816,8 +874,31 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
                       );
                     })}
                   </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={newTag}
+                      onChange={(e) => setNewTag(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void addTerm('post_tag', newTag).then(() => setNewTag(''));
+                        }
+                      }}
+                      placeholder="New tag"
+                      aria-label="New tag name"
+                      className="flex-1 min-w-0 rounded-lg bg-slate-950 border border-slate-700 px-2 py-1 text-xs text-slate-100"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void addTerm('post_tag', newTag).then(() => setNewTag(''))}
+                      className="px-2 py-1 rounded-lg text-xs border border-slate-700 text-slate-200 hover:bg-slate-800"
+                    >
+                      Add
+                    </button>
+                  </div>
                 </div>
-              )}
+              {termNote && <p role="status" className="text-xs text-slate-400">{termNote}</p>}
             </div>
           )}
 
@@ -891,7 +972,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
                       <div className="min-w-0">
                         <p className="text-xs font-medium text-slate-200 truncate">{rev.title}</p>
                         <p className="text-[11px] text-slate-400">
-                          {new Date(rev.createdAt).toLocaleString()}
+                          {formatSiteDateTime(rev.createdAt, settings)}
                         </p>
                       </div>
                       <button

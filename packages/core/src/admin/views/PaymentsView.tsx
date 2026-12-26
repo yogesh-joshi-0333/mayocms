@@ -3,6 +3,7 @@
  * payments:manage). Amounts are stored in the currency's smallest unit; the server validates every
  * refund again.
  */
+import { formatSiteDateTime } from '../../shared/site-date';
 import { useCallback, useEffect, useState } from 'react';
 import { CreditCard, Loader2 } from 'lucide-react';
 import { alertDialog, confirmDialog, promptDialog } from '../components/Dialog';
@@ -200,7 +201,7 @@ export function PaymentsView({ settings }: { settings: SiteBrandingSettings }) {
               <tbody>
                 {orders.map((o) => (
                   <tr key={o.id} className="border-b border-white/5 text-slate-200">
-                    <td className="py-2 pr-4 whitespace-nowrap">{new Date(o.createdAt).toLocaleString()}</td>
+                    <td className="py-2 pr-4 whitespace-nowrap">{formatSiteDateTime(o.createdAt, settings)}</td>
                     <td className="py-2 pr-4">{o.customerEmail ?? '—'}</td>
                     <td className="py-2 pr-4">
                       {o.plugin}
