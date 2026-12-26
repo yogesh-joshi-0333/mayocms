@@ -664,6 +664,14 @@ export function toolsRouter(): Router {
   router.post('/jobs/:id/retry', requirePermission('settings:manage'), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const job = await retryJob(db, String(req.params.id ?? ''));
+    if (job === 'running') {
+      res.status(409).json({
+        success: false,
+        error: { code: 'JOB_RUNNING', message: 'This job is running now. Wait until it has finished.', httpStatus: 409 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
     if (!job) {
       res.status(404).json({
         success: false,

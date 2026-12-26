@@ -29,6 +29,7 @@ import { FONT_FAMILY_KEYS, isFontFamilyKey } from '../../shared/fonts.js';
 import { isValidTimeZone } from '../../shared/site-date.js';
 import { plainValidationMessage } from '../http/validation-message.js';
 import { API_VERSION } from '../http/api-version.js';
+import { isValidLogoUrl, LOGO_URL_MESSAGE } from '../../shared/logo-url.js';
 
 const UpdateSettingsSchema = z.object({
   siteTitle: z.string().trim().min(1, 'Site title is required').max(100),
@@ -37,7 +38,7 @@ const UpdateSettingsSchema = z.object({
   primaryColor: z
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/, 'Primary color must be a valid hex color (e.g. #3b82f6)'),
-  logoUrl: z.string().trim().max(500).optional().default(''),
+  logoUrl: z.string().trim().max(500).refine(isValidLogoUrl, LOGO_URL_MESSAGE).optional().default(''),
   faviconUrl: z.string().trim().max(500).optional().default(''),
   footerText: z.string().trim().max(300, 'Footer text must be 300 characters or less').optional().default(''),
   /** Help links in the admin: empty = Mayo docs, "off" = hidden, or an https address of your own docs. */
