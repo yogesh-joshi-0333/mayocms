@@ -3243,3 +3243,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-31 Plugin fetch: more reserved address ranges refused
 - The address check for plugin web requests now also refuses the protocol, documentation, relay and AS112 ranges (192.0.0.0/24, 192.0.2.0/24, 192.31.196.0/24, 192.52.193.0/24, 192.88.99.0/24, 192.175.48.0/24, 198.51.100.0/24, 203.0.113.0/24).
 - Verified by: `plugin-http.test.ts` (new case, failed before the change); CI.
+
+## 2026-12-31 Admin: skip link and editor toolbar semantics
+- Added a skip-to-main link, `role="toolbar"` on the editor toolbar and `aria-pressed` on its toggle buttons.
+- Verified by: `admin-a11y-landmarks.test.ts`; CI.
