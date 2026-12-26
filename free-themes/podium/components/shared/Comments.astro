@@ -1,14 +1,16 @@
 ---
-import { getComments, getDefaultSettings, getSite } from 'mayocms/theme';
+import { getComments, getDefaultSettings, getDesignPart, getSite } from 'mayocms/theme';
 import { initials, siteDate } from './kit';
 
 interface Props {
   postId: string;
 }
 const { postId } = Astro.props;
-const [comments, settings, site] = await Promise.all([getComments(postId, { cookie: Astro.request.headers.get('cookie') }), getDefaultSettings(), getSite()]);
+const [comments, settings, site, afterPost] = await Promise.all([getComments(postId, { cookie: Astro.request.headers.get('cookie') }), getDefaultSettings(), getSite(), getDesignPart('after-post')]);
 ---
 
+{/* Theme Builder "below a post" area; empty or off leaves no gap. */}
+{afterPost && <div class="after-post" set:html={afterPost} />}
 {(settings.commentsEnabled || comments.length > 0) && (
   <section class="comments" aria-labelledby="comments-title">
     <h2 id="comments-title">{comments.length === 1 ? '1 comment' : `${comments.length} comments`}</h2>

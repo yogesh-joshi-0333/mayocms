@@ -1408,3 +1408,17 @@ describe('free themes collection', () => {
     });
   });
 });
+
+describe('free themes: Theme Builder "below a post" area', () => {
+  const root = freeThemes;
+  const slugs = readdirSync(root).filter((d) => !d.startsWith('_') && existsSync(join(root, d, 'components', 'shared', 'Comments.astro')));
+
+  it('the comments part of every theme shows the area above the comments, and nothing when it is empty', () => {
+    expect(slugs.length).toBeGreaterThanOrEqual(18);
+    for (const slug of slugs) {
+      const src = readFileSync(join(root, slug, 'components', 'shared', 'Comments.astro'), 'utf8');
+      expect(src, slug).toContain("getDesignPart('after-post')");
+      expect(src, slug).toMatch(/\{afterPost && <div class="after-post"/);
+    }
+  });
+});
