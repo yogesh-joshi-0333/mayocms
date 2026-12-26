@@ -3152,3 +3152,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - New entry in `docs/site/marketplace/catalog.json` and a card on the themes page, sold as a monthly subscription. "Courses" is gone from the "Coming soon" list. Already live.
 - Verified by: the signature against the built-in publisher key, the checksum on the server, marketplace tests (56), `site-links.mjs`, the package installed on a fresh site (a course, its lesson and joining work), live files equal to the repo.
 - Not checked: a real purchase, and an install with a buyer's key.
+
+## 2026-12-27 Mayo Shop 1.22.3 in the catalogue
+- `docs/site/marketplace/catalog.json`: version, checksum and signature. The permissions are the same as in 1.22.2. Already live.
+- Verified by: the signature against the built-in publisher key, the live catalogue equal to the repo, all Shop tests (57 pass; `shop-themedata.test.ts` fails for the reason noted on 2026-12-26), an update from 1.0.0 with data, and a browser check of the change: an address without a city is refused and the typed values stay.
+- Not checked: an update with a real buyer's key.
