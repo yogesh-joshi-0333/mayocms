@@ -3018,3 +3018,9 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Weekly `links:check` job checks outside links in post content: public addresses only (private/loopback/link-local never requested), one at a time with a 1 s pause, HEAD then GET, 3 redirects, max 300 links per run. Report kept in `site_settings.link_check_report`.
 - `GET /tools/broken-links`, `POST /tools/broken-links/run`, `POST /tools/broken-links/replace` (lists the pages first; changes them only with `apply: true`). Needs `posts:update`.
 - Left: admin screen in ToolsView.
+
+## 2026-12-26 - Fourteen premium themes 2.0.0 in the catalogue (branch `chore/themes-2.0.0`)
+- `docs/site/marketplace/catalog.json`: version, description, checksum and signature of Loom, Botanica, Carved, Gilt, Pantry, Stride, Volt, Kindling, Foundry, Bistro, Practice, Launch, Studio and Journal. New texts, pictures and demo links on the themes page. Already live.
+- Verified by: signatures against the built-in publisher key, checksums against the files on the server, every ZIP installed on a fresh site, the live catalogue equal to this file, all live demos and links, the marketplace tests, `site-links.mjs`.
+- Open: `demoUrl` for the catalogue entries; an update from 1.0.0 on a site with content; an install with a real buyer's key. `npm run themes:pack` uses an old `packages/core/dist` without a warning: after a pull run `npm install` and `npm run build` first.
+- Plugins are switched off for good after three time-outs on a busy server (seen on the live demo, pages answer 404 until a restart). Next core task: slower restarts instead, and 503.
