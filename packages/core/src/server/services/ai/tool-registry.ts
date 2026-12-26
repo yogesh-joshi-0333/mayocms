@@ -168,6 +168,13 @@ export function prepareTool(ctx: ToolContext, name: string, rawInput: unknown): 
   if (!tool) throw new ToolError('UNKNOWN_TOOL', `Unknown tool: ${name}`, 404, true);
   const refusal = tool.deny?.(ctx);
   if (refusal) throw new ToolError('FORBIDDEN', refusal, 403, true);
+  // A misspelled argument would be dropped in silence (an empty post instead of an error).
+  const known = Object.keys((toolInputSchema(tool).properties as object | undefined) ?? {});
+  const accepted = new Set([...known, ...Object.keys((jsonSchema(tool.input).properties as object | undefined) ?? {})]);
+  const unknown = rawInput && typeof rawInput === 'object' ? Object.keys(rawInput).filter((k) => !accepted.has(k)) : [];
+  if (unknown.length > 0) {
+    throw new ToolError('VALIDATION_ERROR', `Unknown argument ${unknown.map((k) => `"${k.slice(0, 60)}"`).join(', ')}. ${tool.name} takes: ${known.join(', ') || 'no arguments'}.`, 400);
+  }
   const parsed = tool.input.safeParse(rawInput ?? {});
   if (!parsed.success) {
     const issue = parsed.error.issues[0];

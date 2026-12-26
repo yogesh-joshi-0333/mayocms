@@ -124,6 +124,18 @@ describe('WordPress API writes', () => {
     expect(cleared.post).toMatchObject({ slug: 'my-new-slug', categories: [], featured_media: 0 });
     expect((await wp('POST', `/posts/${second.post.id}`, { featured_media: 999999 })).status).toBe(400);
   });
+  it('dates follow WordPress: site time without a zone, and *_gmt in UTC', async () => {
+    expect((await send('PATCH', '/api/v1/settings', { timezone: 'Asia/Kolkata' })).status).toBe(200);
+    type Dates = { date: string; date_gmt: string; modified_gmt: string };
+    const dates = async (body: Record<string, unknown>) => (await wp('POST', '/posts', { title: 'Dated', status: 'publish', ...body })).post as unknown as Dates;
+    const expected = { date: '2025-02-01T10:00:00', date_gmt: '2025-02-01T04:30:00' };
+    expect(await dates({ date: '2025-02-01T10:00:00' })).toMatchObject(expected);
+    expect(await dates({ date_gmt: '2025-02-01T04:30:00' })).toMatchObject(expected);
+    const zoned = await dates({ date: '2025-02-01T04:30:00Z' });
+    expect(zoned).toMatchObject(expected);
+    expect(zoned.modified_gmt).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/);
+  });
+
   it('DELETE moves a post to the trash; only force=true deletes it for good', async () => {
     const made = await wp('POST', '/posts', { title: 'Trash me', status: 'publish' });
     expect(made.status).toBe(201);

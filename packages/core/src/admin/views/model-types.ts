@@ -1,22 +1,36 @@
 /** Admin-side copies of the Model Builder types (server: services/schema/model-ddl.ts). */
-export const MODEL_FIELD_TYPES = [
-  'text',
-  'richtext',
-  'number',
-  'decimal',
-  'boolean',
-  'datetime',
-  'select',
-  'media',
-  'json',
-  'slug',
-  'email',
-  'url',
-  'belongsTo',
-  'manyToMany',
-  'computed',
-] as const;
-export type ModelFieldType = (typeof MODEL_FIELD_TYPES)[number];
+export type ModelFieldType =
+  | 'text' | 'richtext' | 'number' | 'decimal' | 'boolean' | 'datetime' | 'select' | 'media'
+  | 'json' | 'slug' | 'email' | 'url' | 'belongsTo' | 'manyToMany' | 'computed';
+
+/** Plain names of the field types, the common ones first. */
+export const FIELD_TYPE_GROUPS: Array<{ label: string; types: Array<[ModelFieldType, string]> }> = [
+  {
+    label: 'Common',
+    types: [
+      ['text', 'Text'],
+      ['richtext', 'Text with formatting'],
+      ['number', 'Number'],
+      ['decimal', 'Exact decimal (prices)'],
+      ['boolean', 'Yes or no'],
+      ['datetime', 'Date and time'],
+      ['select', 'Choice from a list'],
+      ['media', 'Picture or file'],
+      ['email', 'Email address'],
+      ['url', 'Web address'],
+    ],
+  },
+  {
+    label: 'Advanced',
+    types: [
+      ['slug', 'Page address (slug)'],
+      ['belongsTo', 'Link to one record'],
+      ['manyToMany', 'Links to several records'],
+      ['computed', 'Calculated from other fields'],
+      ['json', 'Raw data (JSON)'],
+    ],
+  },
+];
 
 export interface ModelField {
   id: string;

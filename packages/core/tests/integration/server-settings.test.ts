@@ -157,6 +157,11 @@ describe('server settings in the admin', () => {
   it('email: keeps the password for the same account and forgets it for another one', async () => {
     expect(field((await save('email', { ...mail(), SMTP_FROM: 'new@example.com' })).data, 'SMTP_PASS').hasValue).toBe(true);
     expect(field((await save('email', { ...mail(), SMTP_HOST: 'localhost' })).data, 'SMTP_PASS').hasValue).toBe(false);
+    // Nothing listens on port 1: plain advice first, the technical words after it.
+    await save('email', { ...mail(), SMTP_PORT: 1 });
+    const dead = await api('/settings/server/email/test', owner, 'POST');
+    expect(dead.status).toBe(502);
+    expect(JSON.stringify(dead)).toContain('The mail server did not answer. Check the server name and the port. Details: ');
   });
 
   it('address: used in links and passkeys without a restart', async () => {

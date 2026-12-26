@@ -3079,3 +3079,10 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - The comment form fits a phone. Dates of model fields on routes, in the record list and in form emails are in the site's time zone and format; `{{<field>_iso}}` has the stored time for custom views; the JSON API is unchanged.
 - Verified by: `language-pages.test.ts`, `site-date.test.ts`, `no-code-routes.test.ts`, `flows.e2e.ts` (390 px), and the pages in a browser at 1280 and 390.
 - Open: labels of menu items typed by hand and the theme's own words ("Search", "By") stay in one language; the paid themes have no switcher yet.
+
+## 2026-12-26 small things from the user test (U56)
+- An invited person sets a password and is signed in at once. Only for an account that was still `pending`, and never past a second factor; a normal reset still asks for the new password.
+- **Changed for API clients:** `/wp-json/wp/v2` dates follow WordPress: `date` and `modified` in the site's time zone, `*_gmt` in UTC, all without "Z". A `date` sent without a zone is read as site time, `date_gmt` is accepted, a date with a zone is taken as it is.
+- AI and MCP tools refuse an argument they do not know and name the known ones; before, it was dropped in silence.
+- Plain words: failed test email, model events in webhooks, empty category and tag pages, answer of "Check for updates", field types in the model form (common first; limits and pattern under "Advanced"). "Publishable" is called "Drafts first" there; the API name is unchanged.
+- Verified by: `wp-v2-writes`, `model-files`, `mcp-errors`, `forms-and-invites`, `password-reset`, `server-settings`, `archive-paging`, `site-date` tests, and the admin screens and an invitation in a browser.

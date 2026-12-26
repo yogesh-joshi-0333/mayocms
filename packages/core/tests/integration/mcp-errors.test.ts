@@ -24,11 +24,11 @@ describe('MCP tool errors', () => {
   const failing = (name: string, error: () => Error) =>
     registerTool({ name, description: 'test', kind: 'read', permission: null, input: z.object({}), output: z.any(), run: async () => { throw error(); } });
 
-  const call = async (name: string) => {
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
     const res = await fetch(`${baseUrl}/api/v1/mcp`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Origin: baseUrl, Cookie: cookie },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: {} } }),
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
     });
     return (await res.json()) as { result?: { isError?: boolean; content: Array<{ text: string }> } };
   };
@@ -60,6 +60,14 @@ describe('MCP tool errors', () => {
       else process.env[k] = v;
     }
     rmSync(site, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+
+  it('refuses an argument the tool does not know, and names the known ones', async () => {
+    registerTool({ name: 'test_args', description: 'test', kind: 'read', permission: null, input: z.object({ title: z.string().optional() }), output: z.any(), run: async () => ({ ok: true }) });
+    const wrong = await call('test_args', { titel: 'x' });
+    expect(wrong.result?.isError).toBe(true);
+    expect(wrong.result?.content[0]?.text).toContain('Unknown argument "titel". test_args takes: title.');
+    expect((await call('test_args', { title: 'x' })).result?.isError).toBeFalsy();
   });
 
   it('hides the message of an unexpected failure', async () => {

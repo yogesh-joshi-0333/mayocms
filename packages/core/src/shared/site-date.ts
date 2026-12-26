@@ -107,3 +107,14 @@ export function formatSiteDateTime(value: string | number | Date | null | undefi
   const hasTime = /[Hh]/.test(format.replace(/\[[^\]]*\]/g, ''));
   return formatSiteDate(value, { ...settings, dateFormat: hasTime ? format : `${format.slice(0, 34)} HH:mm` });
 }
+
+/** A time without a zone (`2027-02-01T10:00:00`), read in the site's time zone, as UTC ISO. Null when invalid. */
+export function siteTimeToIso(local: string, timezone?: string | null): string | null {
+  const wanted = Date.parse(`${local.trim().replace(' ', 'T')}Z`);
+  if (Number.isNaN(wanted)) return null;
+  const shown = (at: number) => Date.parse(`${formatSiteDate(at, { timezone, dateFormat: 'YYYY-MM-DD[T]HH:mm:ss' })}Z`);
+  // Twice: the first guess can lie on the other side of a change to or from summer time.
+  let at = wanted;
+  for (let i = 0; i < 2; i++) at += wanted - shown(at);
+  return new Date(at).toISOString();
+}

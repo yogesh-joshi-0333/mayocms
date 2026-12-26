@@ -163,6 +163,8 @@ describe('C15: password reset by email', () => {
     expect(((await weak.json()) as { error: { code: string } }).error.code).toBe('WEAK_PASSWORD');
 
     const ok = await post('/api/v1/auth/password-reset/confirm', { token, newPassword: 'BrandNew456!' });
+    // Only an invited person is signed in by the link; a reset asks for the new password.
+    expect(ok.headers.get('set-cookie')).toBeNull();
     expect(ok.status).toBe(200);
 
     // Old session revoked, old password rejected, new password works.

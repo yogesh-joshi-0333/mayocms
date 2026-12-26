@@ -293,6 +293,16 @@ export async function saveServerSettings(groupId: string, input: unknown): Promi
   await refreshServerSettings(true);
 }
 
+/** What to do about a failed test email, with the mail server's own words after it. */
+function mailProblem(raw: string): string {
+  const advice = /ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ECONNRESET|timed? ?out|too long/i.test(raw)
+    ? 'The mail server did not answer. Check the server name and the port.'
+    : /\b(530|534|535)\b|authenticat|credentials/i.test(raw)
+      ? 'The mail server refused the sign-in. Check the user name and the password.'
+      : 'The email was not sent.';
+  return `${advice} Details: ${raw}`;
+}
+
 /** Tries the saved settings for real; returns what to tell the person. */
 export async function testServerSettings(groupId: string, userEmail: string): Promise<string> {
   await refreshServerSettings(true);
@@ -303,7 +313,7 @@ export async function testServerSettings(groupId: string, userEmail: string): Pr
       await markEmailTested(getDatabase().db).catch(() => undefined);
     }
     if (result.sent) return `Test email sent to ${userEmail}. Check the inbox and the spam folder.`;
-    throw new ToolError('TEST_FAILED', result.reason === 'not_configured' ? 'Save the email settings first.' : `The email was not sent: ${result.error ?? 'unknown error'}`, 502);
+    throw new ToolError('TEST_FAILED', result.reason === 'not_configured' ? 'Save the email settings first.' : mailProblem(result.error ?? 'unknown error'), 502);
   }
   if (groupId === 'storage') {
     if (getEnvConfig().STORAGE_PROVIDER === 'local') throw new ToolError('TEST_FAILED', 'Uploads are kept on this server. Choose cloud storage and save first.', 400);

@@ -38,8 +38,13 @@ export function ResetPasswordView({ settings }: ResetPasswordViewProps) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(token ? { token, newPassword: password } : { identifier }),
       });
-      const json = (await res.json()) as { success: boolean; data?: { message: string }; error?: { message: string } };
+      const json = (await res.json()) as { success: boolean; data?: { message?: string; user?: { id: string } }; error?: { message: string } };
       if (!res.ok || !json.success) throw new Error(json.error?.message ?? 'Something went wrong. Please try again.');
+      // An invited person is signed in with their first password.
+      if (token && json.data?.user) {
+        window.location.assign('/admin');
+        return;
+      }
       setDone(json.data?.message ?? 'Done.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong. Please try again.');
@@ -61,7 +66,7 @@ export function ResetPasswordView({ settings }: ResetPasswordViewProps) {
           >
             <KeyRound className="w-5 h-5" aria-hidden="true" />
           </div>
-          <h1 className="text-xl font-bold text-slate-100">{isInvite ? 'Set your password' : token ? 'Choose a new password' : 'Reset your password'}</h1>
+          <h1 className="text-xl font-bold text-slate-100">{isInvite ? 'Welcome! Set your password' : token ? 'Choose a new password' : 'Reset your password'}</h1>
           <p className="text-xs text-slate-400 mt-1">
             {token
               ? 'At least 8 characters, with an uppercase letter, a lowercase letter and a number.'
@@ -85,7 +90,7 @@ export function ResetPasswordView({ settings }: ResetPasswordViewProps) {
               <>
                 <div>
                   <label htmlFor="reset-password" className="block text-sm font-medium text-slate-200 mb-1.5">
-                    New password
+                    {isInvite ? 'Password' : 'New password'}
                   </label>
                   <input
                     id="reset-password"
@@ -99,7 +104,7 @@ export function ResetPasswordView({ settings }: ResetPasswordViewProps) {
                 </div>
                 <div>
                   <label htmlFor="reset-confirm" className="block text-sm font-medium text-slate-200 mb-1.5">
-                    Repeat new password
+                    {isInvite ? 'Repeat password' : 'Repeat new password'}
                   </label>
                   <input
                     id="reset-confirm"
@@ -135,7 +140,7 @@ export function ResetPasswordView({ settings }: ResetPasswordViewProps) {
               style={brandStyle(accent)}
             >
               {loading && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
-              {token ? 'Change password' : 'Send reset link'}
+              {isInvite ? 'Set password and sign in' : token ? 'Change password' : 'Send reset link'}
             </button>
           </form>
         )}
