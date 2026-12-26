@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDatabase, requireSqlite, type DatabaseConnection } from '../../src/server/db/client.js';
 import { runMigrations } from '../../src/server/db/migrate.js';
-import { importJsonExport } from '../../src/server/services/importer/wxr-importer.js';
+import { importJsonExport, withoutPostPasswords } from '../../src/server/services/importer/wxr-importer.js';
 import { onSqlite } from '../helpers/dialect.js';
 
 // Scan A9: a Mayo JSON export imported into another site must not stop half-way. The other site's
@@ -101,13 +101,23 @@ describe.skipIf(!onSqlite)('Mayo JSON import (scan A9)', () => {
     expect((raw.prepare("SELECT COUNT(*) AS n FROM posts WHERE slug IN ('ok-one', 'bad-one')").get() as { n: number }).n).toBe(0);
 
     const noPassword = { data: { posts: [post('old-c', 'locked', { visibility: 'password' })] } };
-    await expect(importJsonExport(conn.db, JSON.stringify(noPassword), 'u1')).rejects.toThrow(/no password/);
+    // The export leaves the password hashes out: such a post comes in private (members only), never public.
+    await importJsonExport(conn.db, JSON.stringify(noPassword), 'u1');
+    expect((raw.prepare("SELECT visibility AS v, post_password_hash AS h FROM posts WHERE slug = 'locked'").get() as { v: string; h: string | null })).toEqual({ v: 'members', h: null });
 
     const stray = { data: { posts: [post('old-d', 'plain', { postPasswordHash: 'left-over' }), post('old-e', 'secret', { visibility: 'password', postPasswordHash: 'kept' })] } };
     await importJsonExport(conn.db, JSON.stringify(stray), 'u1');
     const hash = (slug: string) => (raw.prepare('SELECT post_password_hash AS h FROM posts WHERE slug = ?').get(slug) as { h: string | null }).h;
     expect(hash('plain')).toBeNull();
     expect(hash('secret')).toBe('kept');
+  });
+
+  it('the export leaves out the password hash of a post', () => {
+    const rows = [{ id: 'a', visibility: 'password', postPasswordHash: 'argon-hash', title: 't' }, { id: 'b', visibility: 'public', postPasswordHash: null, title: 'u' }];
+    const out = withoutPostPasswords(rows);
+    expect(JSON.stringify(out)).not.toContain('argon-hash');
+    expect(out.map((r) => r.visibility)).toEqual(['password', 'public']);
+    expect(out[0]).not.toHaveProperty('postPasswordHash');
   });
 
   it('writes nothing when one item cannot be imported', async () => {

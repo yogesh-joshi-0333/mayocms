@@ -3168,6 +3168,10 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Verified by: `plugin-views.test.ts` (escaping, pictures, routes, fallback, two visitors, no cache), the full test suite in CI, and a browser walk at 1440 and 390 px in the default theme and one more theme: list, product, options, drawer, cart, refused checkout, order; no sideways scrolling, one visible h1, focus returns when the drawer closes.
 - Open: views for plans, courses, lessons and booking; a screen reader walk.
 
+## 2026-12-27 The JSON export says what it holds
+- The JSON export leaves out the password hash of protected posts; an import of a protected post without a hash makes it members-only (was: the whole import stopped).
+- The Tools screen no longer calls the file a backup. It lists what is not in it (media, comments, authors, custom field values, post-term links) and points to Database Backups. Completing the file is later work (AFTER-LAUNCH).
+- Verified by: `json-import-remap.test.ts` (changed case and a new one), `tools-export-text.test.tsx`; CI.
 ## 2026-12-27 Account safety points
 - A password reset now also ends the application passwords and says so, and tells the person to check the passkeys list. A password change in the account page can end them too (a box next to the new password).
 - The request log no longer holds the tokens of reset, invite, verify, preview and download addresses, nor the setup code header.
