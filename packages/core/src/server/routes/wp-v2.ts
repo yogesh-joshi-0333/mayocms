@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import express, { Router, type NextFunction, type Request, type Response } from 'express';
 import { getPostTypeBySlug, listPostTypes } from '../services/schema/schema-service.js';
-import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, like, or, sql } from 'drizzle-orm';
 import { getEnvConfig } from '../config/env.js';
 import { getDatabase } from '../db/client.js';
 import { execAll, execGet, execRun } from '../db/async-adapter.js';
@@ -43,6 +43,7 @@ import { canAccessModel, getModel, getRecord, listRecords, publishedOnlyFor, WP_
 import { SchemaError } from '../services/schema/schema-service.js';
 import { can } from '../services/auth/policy.js';
 import { slugifyText } from '../services/slugify.js';
+import { ensureTermsPermission } from '../services/content/term-service.js';
 
 /** A URL-safe name for an author made from the display name only. */
 export function publicAuthorSlug(displayName: string): string {
@@ -244,7 +245,8 @@ async function formatWpPost(
         {
           id: options.authorRow.wpId ?? 0,
           name: options.authorRow.displayName,
-          slug: options.authorRow.username,
+          // Not the sign-in name: that is half of a login.
+          slug: slugifyText(options.authorRow.displayName) || `author-${options.authorRow.wpId ?? 0}`,
         },
       ],
       'wp:term': [
@@ -557,7 +559,14 @@ export function wpJsonRouter(): Router {
       );
     });
 
-    v2.post(`/${restBase}`, requirePermission('posts:publish'), async (req: Request, res: Response) => {
+    // Sites installed before terms:manage existed get the permission on the first term change.
+    const mayCreateTerm = [
+      (_req: Request, _res: Response, next: NextFunction) => {
+        ensureTermsPermission(getDatabase(getDbPath())).then(() => next(), next);
+      },
+      requirePermission('terms:manage'),
+    ];
+    v2.post(`/${restBase}`, ...mayCreateTerm, async (req: Request, res: Response) => {
       const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
       if (!name) {
         wpError(res, 400, 'rest_missing_callback_param', 'Missing parameter(s): name');
@@ -598,9 +607,39 @@ export function wpJsonRouter(): Router {
   mountTaxonomy('tags', 'post_tag');
 
   // Media (GET + raw-body upload with Content-Disposition)
-  v2.get('/media', async (_req: Request, res: Response) => {
+  // A visitor, or a signed-in user who cannot upload, gets only the files that a public, published post shows
+  // (its featured image, or a file named in its text); the media library is for those who manage it.
+  v2.get('/media', optionalAuth(), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    const rows = await execAll(db.select().from(mediaAssets).orderBy(desc(mediaAssets.createdAt)).limit(50));
+    const user = req.userSession?.user;
+    const manages = !!user && (user.permissions.includes('media:upload') || user.roleId === 'super-admin');
+    let rows: Array<typeof mediaAssets.$inferSelect>;
+    if (manages) {
+      rows = await execAll(db.select().from(mediaAssets).orderBy(desc(mediaAssets.createdAt)).limit(50));
+    } else {
+      rows = [];
+      for (let offset = 0; rows.length < 50 && offset < 500; offset += 100) {
+        const batch = await execAll(db.select().from(mediaAssets).orderBy(desc(mediaAssets.createdAt)).limit(100).offset(offset));
+        if (batch.length === 0) break;
+        for (const m of batch) {
+          if (rows.length >= 50) break;
+          const shown = await execGet(
+            db
+              .select({ id: posts.id })
+              .from(posts)
+              .where(
+                and(
+                  eq(posts.status, 'published'),
+                  eq(posts.visibility, 'public'),
+                  or(eq(posts.featuredImageId, m.id), like(posts.contentBlocks, `%${m.fileName}%`))
+                )
+              )
+              .limit(1)
+          );
+          if (shown) rows.push(m);
+        }
+      }
+    }
     const timezone = await siteTimeZone();
     res.setHeader('X-WP-Total', String(rows.length));
     res.setHeader('X-WP-TotalPages', '1');

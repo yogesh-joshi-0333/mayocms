@@ -3130,3 +3130,9 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - New entry in `docs/site/marketplace/catalog.json` and a card on the themes page, sold as a monthly subscription like Mayo Shop. Already live.
 - Verified by: the signature against the built-in publisher key, the checksum on the server, marketplace tests (56), `site-links.mjs`, live files equal to the repo, the checkout page opens from the card.
 - Not checked: a real purchase, and an install from the admin with a buyer's key.
+## 2026-12-26 Rights that follow the work
+- Changing a link in all posts (`/tools/broken-links/replace`) needs `posts:edit-others`.
+- A new category or tag through `/wp-json/wp/v2` needs `terms:manage`, like the own API (older sites get the permission on the first use).
+- `/wp-json/wp/v2/media` gives a visitor, or a user who cannot upload, only files that a published public post shows; `?_embed` gives the author's display name as slug, not the sign-in name.
+- Downloading and deleting an Astro theme is for super-admins, like uploading and copying one.
+- Verified by: `rights-review.test.ts` (fails without the change) and the access matrix (one line changed on purpose).

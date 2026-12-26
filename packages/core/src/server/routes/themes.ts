@@ -313,8 +313,31 @@ export function themesRouter(): Router {
     }
   });
 
+
+  /** Astro themes hold server code: only a super-admin may take their files or remove them (the same right as uploading or copying one). */
+  const astroForSuperAdminOnly = (action: string) => async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const user = req.userSession!.user;
+      if (user.roleId !== 'super-admin') {
+        const { db } = getDatabase(getDbPath());
+        const theme = (await listInstalledThemes(db, getBaseDir())).find((t) => t.slug === String(req.params.slug));
+        if (theme?.type === 'astro') {
+          res.status(403).json({
+            success: false,
+            error: { code: 'AUTH_FORBIDDEN', message: `${action} an Astro theme requires the super-admin role.`, httpStatus: 403 },
+            meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+          });
+          return;
+        }
+      }
+      next();
+    } catch (err) {
+      handleThemeError(err, res, next);
+    }
+  };
+
   /** GET /api/v1/themes/:slug/download  the theme's files as a ZIP (uploaded themes; not the built-in default). */
-  router.get('/:slug/download', requirePermission('settings:manage'), (req: Request, res: Response, next: NextFunction) => {
+  router.get('/:slug/download', requirePermission('settings:manage'), astroForSuperAdminOnly('Downloading'), (req: Request, res: Response, next: NextFunction) => {
     try {
       const slug = String(req.params.slug);
       const zip = themeZip(slug, getBaseDir());
@@ -365,6 +388,7 @@ export function themesRouter(): Router {
   router.delete(
     '/:slug',
     requirePermission('settings:manage'),
+    astroForSuperAdminOnly('Deleting'),
     async (req: Request, res: Response, next: NextFunction) => {
       try {
         const { db } = getDatabase(getDbPath());
