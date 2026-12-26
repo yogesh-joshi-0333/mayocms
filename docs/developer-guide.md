@@ -103,7 +103,7 @@ export default class ProductController {
 | `req`, `res` | Express request and response |
 | `params`, `query`, `body` | route params, query string, parsed JSON/form body |
 | `user` | signed-in user (`id`, `username`, `email`, `roleId`, `permissions`, …) or `null` |
-| `models` | `list(model, query?)`, `get(model, idOrSlug)`: Model Builder records, read-only, checked against this user's read permission (§4) |
+| `models` | `list(model, query?)`, `get(model, idOrSlug)`: Model Builder records: `list` and `get` here, `create`, `update` and `delete` too (§4); every call is checked against this user's permission |
 | `viewer` | pass to `theme.*` calls so members-only posts unlock for signed-in users |
 | `theme` | the theme data API (`getSite`, `getMenu`, `getPosts`, `getPost`, `search`, `getComments`, …; see extension-api.md §2.4) |
 | `json(data, status?)`, `html(body, status?)`, `redirect(url, status?)` | responses |
