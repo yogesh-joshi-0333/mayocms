@@ -118,6 +118,15 @@ describe('editing and managing never loses work', () => {
     expect((await send('owner', 'POST', '/api/v1/ai/tools/create_post', { title: 'No date', status: 'scheduled' })).status).toBe(400);
   });
 
+  it('WordPress API create and update keep post and categories together', async () => {
+    const made = await send('owner', 'POST', '/wp-json/wp/v2/posts', { title: 'Wp tx', status: 'draft', categories: [] });
+    expect(made.status).toBe(201);
+    const id = ((await made.json()) as { id: string | number }).id;
+    const upd = await send('owner', 'POST', `/wp-json/wp/v2/posts/${id}`, { title: 'Wp tx 2', categories: [], tags: [] });
+    expect(upd.status).toBe(200);
+    expect(((await upd.json()) as { title: { raw?: string; rendered: string } }).title.rendered).toContain('Wp tx 2');
+  });
+
   it('keeps at least one active super-admin', async () => {
     const list = (await (await send('owner', 'GET', '/api/v1/users')).json()) as { data: { items: Array<{ id: string; username: string }> } };
     const owner = list.data.items.find((u) => u.username === 'owner')!.id;
