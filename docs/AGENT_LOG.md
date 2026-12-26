@@ -3164,3 +3164,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - The default theme has a cart link while a plugin has a cart. New for themes: `hasPluginPage()` and the `--mayo-*` names in the theme and plugin standard.
 - Verified by: `plugin-views.test.ts` (escaping, pictures, routes, fallback, two visitors, no cache), the full test suite in CI, and a browser walk at 1440 and 390 px in the default theme and one more theme: list, product, options, drawer, cart, refused checkout, order; no sideways scrolling, one visible h1, focus returns when the drawer closes.
 - Open: views for plans, courses, lessons and booking; a screen reader walk.
+
+## 2026-12-27 Media library: next pages and bulk action errors
+- The library (and the picker in the editor, which shows the same component) loaded 48 files and stopped. A "Load more files" button now asks for the next page of the API; the search and folder still apply.
+- A bulk delete or bulk alt text that is refused now shows the reason of the server (it showed nothing).
+- Verified by: `media-library-paging.test.ts` (fake server with 60 files: the oldest is reached; a refused bulk delete returns its reason); CI. Logic is in `src/admin/media-api.ts`.

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent, type
 import { createPortal } from 'react-dom';
 import { Check, FolderPlus, Image as ImageIcon, Loader2, Search, Trash2, Upload, X } from 'lucide-react';
 import type { MediaAsset, SiteBrandingSettings } from '../types';
+import { bulkMediaRequest, fetchMediaPage } from '../media-api';
 
 interface MediaManagerProps {
   settings: SiteBrandingSettings;
@@ -63,30 +64,40 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
   const [folder, setFolder] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const pageRef = useRef(1);
+
   const loadMedia = useCallback(async () => {
     setLoading(true);
     setError(null);
+    pageRef.current = 1;
     try {
-      const params = new URLSearchParams({ limit: '48' });
-      if (search.trim()) params.set('search', search.trim());
-      if (folder) params.set('folder', folder);
-
-      const res = await fetch(`/api/v1/media?${params.toString()}`);
-      const json = (await res.json()) as {
-        success: boolean;
-        data?: { items: MediaAsset[] };
-        error?: { message: string };
-      };
-      if (!res.ok || !json.success || !json.data) {
-        throw new Error(json.error?.message ?? 'Failed to load media library.');
-      }
-      setItems(json.data.items);
+      const result = await fetchMediaPage<MediaAsset>(fetch, { search, folder, page: 1 });
+      setItems(result.items);
+      setHasMore(result.hasMore);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load media.');
     } finally {
       setLoading(false);
     }
   }, [search, folder]);
+
+  /** The next page is added below the files already shown. */
+  const loadMore = async () => {
+    setLoadingMore(true);
+    setError(null);
+    try {
+      const result = await fetchMediaPage<MediaAsset>(fetch, { search, folder, page: pageRef.current + 1 });
+      pageRef.current += 1;
+      setItems((prev) => [...prev, ...result.items.filter((n) => !prev.some((p) => p.id === n.id))]);
+      setHasMore(result.hasMore);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load more files.');
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   useEffect(() => {
     void loadMedia();
@@ -309,16 +320,15 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
   const handleBulkAlt = async () => {
     if (bulkIds.length === 0) return;
     setBulkBusy(true);
+    setError(null);
     try {
-      const res = await fetch('/api/v1/media/bulk-alt', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids: bulkIds, altText: bulkAlt }),
-      });
-      if (res.ok) {
-        setBulkAlt('');
-        await loadMedia();
+      const failure = await bulkMediaRequest(fetch, '/api/v1/media/bulk-alt', { ids: bulkIds, altText: bulkAlt });
+      if (failure) {
+        setError(failure);
+        return;
       }
+      setBulkAlt('');
+      await loadMedia();
     } finally {
       setBulkBusy(false);
     }
@@ -328,17 +338,16 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
     if (bulkIds.length === 0) return;
     if (!(await confirmDialog({ title: `Delete ${bulkIds.length} media files?`, message: 'They are removed from the media library and from any posts that use them. This cannot be undone.', confirmText: 'Delete', danger: true }))) return;
     setBulkBusy(true);
+    setError(null);
     try {
-      const res = await fetch('/api/v1/media/bulk-delete', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ids: bulkIds }),
-      });
-      if (res.ok) {
-        if (selected && bulkIds.includes(selected.id)) setSelected(null);
-        setBulkIds([]);
-        await loadMedia();
+      const failure = await bulkMediaRequest(fetch, '/api/v1/media/bulk-delete', { ids: bulkIds });
+      if (failure) {
+        setError(failure);
+        return;
       }
+      if (selected && bulkIds.includes(selected.id)) setSelected(null);
+      setBulkIds([]);
+      await loadMedia();
     } finally {
       setBulkBusy(false);
     }
@@ -483,6 +492,19 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
                   </div>
                 );
               })}
+            </div>
+          )}
+
+          {!loading && hasMore && (
+            <div className="flex justify-center py-3">
+              <button
+                type="button"
+                disabled={loadingMore}
+                onClick={() => void loadMore()}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded bg-slate-800 hover:bg-slate-700 text-sm text-slate-100 disabled:opacity-50"
+              >
+                {loadingMore && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />} Load more files
+              </button>
             </div>
           )}
 
