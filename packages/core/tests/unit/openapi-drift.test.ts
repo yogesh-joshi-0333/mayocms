@@ -20,7 +20,7 @@ describe('OpenAPI description (G-B2)', () => {
     const doc = buildOpenApi();
     expect(doc.openapi).toBe('3.1.0');
     const del = doc.paths['/api/v1/taxonomies/terms/{termId}']?.delete as Record<string, unknown>;
-    expect(del['x-permissions']).toEqual(['posts:delete']);
+    expect(del['x-permissions']).toEqual(['terms:manage']);
     expect(del.security).toBeTruthy();
     expect((del.parameters as Array<{ name: string }>)[0].name).toBe('termId');
     expect(doc.paths['/api/v1/health']?.get).toBeTruthy();
