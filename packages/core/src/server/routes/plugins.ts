@@ -12,7 +12,8 @@ import { recordAudit } from '../services/audit/audit-log-service.js';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
 import { eq } from 'drizzle-orm';
-import { getDatabase, schemaFor } from '../db/client.js';
+import { getDatabase, schemaFor, type MayoDB } from '../db/client.js';
+import { checkApprovedPermissions, getPermissionNotice, rememberApprovedPermissions } from '../services/plugins/plugin-approvals.js';
 import { execGet, execRun } from '../db/async-adapter.js';
 import { plugins, siteSettings } from '../db/schema.js';
 import { requireAuth, requirePermission } from '../middleware/auth.js';
@@ -125,6 +126,19 @@ export function dynamicPluginApiDispatcher(): Router {
   return dispatcher;
 }
 
+/** False (and the plugin is switched off, with a notice) when its plugin.json asks for more than was approved. */
+async function keepsApprovedPermissions(
+  db: MayoDB,
+  plugin: { isBuiltin: boolean; manifest: { slug: string; permissions?: string[] } },
+  onError: (slug: string, err: unknown) => void
+): Promise<boolean> {
+  const verdict = await checkApprovedPermissions(db, plugin);
+  if (verdict.ok) return true;
+  await execRun(db.update(plugins).set({ isActive: false }).where(eq(plugins.slug, plugin.manifest.slug)));
+  onError(plugin.manifest.slug, new Error(`Plugin '${plugin.manifest.slug}' asks for permissions that were not approved (${verdict.extra.join(', ')}); it stays off.`));
+  return false;
+}
+
 /**
  * Plugin worker processes do not survive a server restart: start every custom plugin
  * that is still marked active. Built-ins (form-builder) are mounted statically in api.ts.
@@ -136,7 +150,7 @@ export async function activateInstalledPlugins(onError: (slug: string, err: unkn
   // Required plugins start before the plugins that need them (plugin.json "requires").
   for (const plugin of requirementOrder(await syncPluginsWithDatabase(db, getBaseDir()))) {
     if (!plugin.isActive || plugin.isBuiltin) continue;
-    // Manifest permissions are the consented ones: re-uploading a plugin deactivates it (see installPluginFromZip).
+    if (!(await keepsApprovedPermissions(db, plugin, onError))) continue;
     await activatePluginRuntime(db, plugin, (prefix, subRouter) => {
       mountedPluginRouters.set(prefix, subRouter);
     }).catch((err: unknown) => onError(plugin.manifest.slug, err));
@@ -169,6 +183,7 @@ export function syncPackages(onError: (slug: string, err: unknown) => void, forc
     }
     for (const [slug, plugin] of active) {
       if (runningPlugins().get(slug) === plugin.manifest.version && !changed.has(`plugins/${slug}`)) continue;
+      if (!(await keepsApprovedPermissions(db, plugin, onError))) continue;
       await activatePluginRuntime(db, plugin, (prefix, subRouter) => mountedPluginRouters.set(prefix, subRouter)).catch((err: unknown) => onError(slug, err));
     }
     publicRouteCache.clearLocal();
@@ -297,6 +312,8 @@ export function pluginsRouter(): Router {
       const c = await ownedPluginContent(db, p.manifest.slug);
       ownedContent.set(p.manifest.slug, [...c.postTypes.map((t) => `post type ${t} (with its posts)`), ...c.taxonomies.map((t) => `taxonomy ${t} (with its terms)`)]);
     }
+    const notices = new Map<string, string | null>();
+    for (const p of discovered) notices.set(p.manifest.slug, await getPermissionNotice(db, p.manifest.slug));
     const items = discovered.map((p) => ({
       slug: p.manifest.slug,
       name: p.manifest.name,
@@ -318,6 +335,7 @@ export function pluginsRouter(): Router {
       dataContent: ownedContent.get(p.manifest.slug) ?? [],
       declarations: describePluginDeclarations(p.manifest),
       failureCount: getPluginFailureCount(p.manifest.slug),
+      notice: notices.get(p.manifest.slug) ?? null,
     }));
 
     res.status(200).json({
@@ -642,6 +660,7 @@ export function pluginsRouter(): Router {
             });
             return;
           }
+          await rememberApprovedPermissions(db, slug, granted.map(String));
           // Its capabilities (plugin.json "capabilities") become permissions in the roles editor.
           await syncPluginCapabilities(db, slug, target.manifest.capabilities ?? []);
           await syncPluginRoles(db, slug, target.manifest.roles ?? []);
