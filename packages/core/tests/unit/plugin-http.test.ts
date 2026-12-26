@@ -23,6 +23,14 @@ describe('plugin-http SSRF & allowlist guards', () => {
     ).rejects.toThrow('lacks permission');
   });
 
+  it('blocks the reserved IPv4 ranges of the special-purpose registry', () => {
+    for (const ip of ['192.0.0.1', '192.0.2.10', '192.31.196.5', '192.52.193.5', '192.88.99.1', '192.175.48.1', '198.51.100.7', '203.0.113.9']) {
+      expect(isPrivateOrReservedIp(ip), ip).toBe(true);
+    }
+    expect(isPrivateOrReservedIp('192.1.0.1')).toBe(false);
+    expect(isPrivateOrReservedIp('198.51.101.1')).toBe(false);
+  });
+
   it('blocks private, loopback, and link-local IPs after DNS resolution even when allowlisted', async () => {
     const blockedIps = [
       '127.0.0.1',
