@@ -4,7 +4,7 @@ import { passkeyErrorText } from '../passkey-error';
 import { Fingerprint, KeyRound, UserCog } from 'lucide-react';
 import { TwoFactorCard } from '../components/TwoFactorCard';
 import { SessionsCard } from '../components/SessionsCard';
-import { promptDialog } from '../components/Dialog';
+import { formDialog, promptDialog } from '../components/Dialog';
 import type { AdminUser, SiteBrandingSettings } from '../types';
 
 interface AppPasswordItem {
@@ -96,6 +96,35 @@ function ProfileCard({ user, settings }: { user: AdminUser; settings: SiteBrandi
     }
   };
 
+  const changeEmail = async () => {
+    const values = await formDialog({
+      title: 'Change your email',
+      message: 'If this site can send email, we send a link to the new address and your email changes when you open it.',
+      fields: [
+        { name: 'email', label: 'New email', required: true },
+        { name: 'password', label: 'Current password', required: true, secret: true },
+      ],
+      confirmText: 'Change email',
+    });
+    if (!values) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await fetch('/api/v1/auth/email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(values),
+      });
+      const json = (await res.json().catch(() => ({}))) as { data?: { message: string }; error?: { message?: string } };
+      if (!res.ok) throw new Error(json.error?.message ?? 'Could not change your email.');
+      setMessage({ ok: true, text: json.data?.message ?? 'Saved.' });
+    } catch (err) {
+      setMessage({ ok: false, text: err instanceof Error ? err.message : 'Could not change your email.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const input = 'w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm';
   return (
     <form onSubmit={submit} className="rounded-3xl glass p-6 space-y-4">
@@ -104,7 +133,11 @@ function ProfileCard({ user, settings }: { user: AdminUser; settings: SiteBrandi
           <UserCog className="w-4 h-4 text-emerald-400" aria-hidden="true" /> Your name and password
         </h2>
         <p className="text-xs text-slate-400 mt-0.5">
-          Your email is {user.email}. To change your email, ask a site administrator. Leave the password boxes empty to keep your password.
+          Your email is {user.email}.{' '}
+          <button type="button" className="underline text-slate-200" disabled={busy} onClick={() => void changeEmail()}>
+            Change email
+          </button>
+          {' '}Leave the password boxes empty to keep your password.
         </p>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">

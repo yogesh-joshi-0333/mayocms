@@ -3043,3 +3043,10 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Tests: `diagnostics.test.ts` no longer fails on Windows; `compression.test.ts` and `plugin-live-reload.test.ts` no longer depend on the speed of the computer.
 - Verified in a browser: passkey registration and sign-in with a virtual security key; sign-in with a recovery code, and the same code refused the second time.
 - Open: a QR code for the two-factor set-up (needs a decision about a package); a real passkey device.
+
+## 2026-12-26 QR code for two-factor sign-in; changing an email address
+- New package `uqr` 0.1.3 (MIT, no dependencies, approved by the owner). The QR code is drawn as SVG in the browser; the secret goes nowhere. The key as text stays for apps that cannot scan.
+- `POST /api/v1/auth/email` (own account, password needed): a link goes to the new address and the account changes when it is opened; the old address is told. A taken address gets the same answer. Without a mail setup only a super-admin can change their own address, at once.
+- `PATCH /api/v1/users/:id` takes `email` for other accounts; Users > Edit has the field.
+- No migration: the token carries the new address and only its hash is stored.
+- Verified by: `email-change.test.ts`, `admin-totp-qr.test.tsx`.

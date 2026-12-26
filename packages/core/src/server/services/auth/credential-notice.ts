@@ -6,7 +6,7 @@
 import { sendMail } from '../email/mailer.js';
 import { getPublicSiteSettings } from '../content/public-content-service.js';
 
-export type CredentialChange = 'password' | 'totp-enabled' | 'totp-disabled' | 'app-password' | 'passkey' | 'totp-wrong-code';
+export type CredentialChange = 'password' | 'totp-enabled' | 'totp-disabled' | 'app-password' | 'passkey' | 'totp-wrong-code' | 'email';
 
 const WHAT: Record<CredentialChange, string> = {
   password: 'Your password was changed.',
@@ -15,6 +15,7 @@ const WHAT: Record<CredentialChange, string> = {
   'app-password': 'A new application password was created.',
   passkey: 'A new passkey was added.',
   'totp-wrong-code': 'Someone entered your correct password but a wrong two-factor code.',
+  email: 'The email address of your account was changed. Notices and password links now go to the new address.',
 };
 
 /** Fire-and-forget: emails the user about a credential change on their account. */
@@ -36,7 +37,9 @@ export function notifyCredentialChange(
         `When: ${new Date().toUTCString()}`,
         '',
         'If this was you, no action is needed.',
-        'If it was not you, reset your password now and review your passkeys and application passwords.',
+        change === 'email'
+          ? 'If it was not you, contact the site administrator now.'
+          : 'If it was not you, reset your password now and review your passkeys and application passwords.',
       ].join('\n'),
     });
   })().catch(() => undefined); // sendMail never throws; this only guards the settings lookup

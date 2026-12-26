@@ -1,8 +1,21 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Loader2, ShieldCheck, Smartphone } from 'lucide-react';
+import { encode } from 'uqr';
 import { promptDialog } from './Dialog';
 
 type Mode = 'loading' | 'off' | 'setup' | 'on';
+
+/** Drawn in the browser: the secret in it never leaves the page. */
+export function QrCode({ text }: { text: string }) {
+  const { data, size } = encode(text, { border: 4 });
+  const path = data.flatMap((row, y) => row.map((dark, x) => (dark ? `M${x} ${y}h1v1h-1z` : ''))).join('');
+  return (
+    <svg viewBox={`0 0 ${size} ${size}`} className="w-48 h-48 rounded" role="img" aria-label="QR code for your authenticator app" shapeRendering="crispEdges">
+      <path fill="#fff" d={`M0 0h${size}v${size}H0z`} />
+      <path fill="#000" d={path} />
+    </svg>
+  );
+}
 
 /** Turn two-factor login (authenticator app codes) on or off for the signed-in user. */
 export function TwoFactorCard() {
@@ -125,13 +138,14 @@ export function TwoFactorCard() {
       {mode === 'setup' && (
         <form onSubmit={(e) => void confirm(e)} className="space-y-3">
           <ol className="text-xs text-slate-300 list-decimal ml-4 space-y-1">
-            <li>In your authenticator app, add an account and choose "enter a setup key".</li>
+            <li>In your authenticator app, add an account and scan this code.</li>
             <li>
-              Enter this key: <code className="font-mono text-emerald-300 break-all select-all">{secret}</code>{' '}
+              Cannot scan it? Choose "enter a setup key" and type <code className="font-mono text-emerald-300 break-all select-all">{secret}</code>{' '}
               (time-based). Or open <a className="underline" href={otpauthUrl}>this link</a> on your phone.
             </li>
             <li>Type the 6-digit code the app shows.</li>
           </ol>
+          <QrCode text={otpauthUrl} />
           <label htmlFor="twofa-code" className="block text-xs text-slate-300">
             6-digit code
           </label>
