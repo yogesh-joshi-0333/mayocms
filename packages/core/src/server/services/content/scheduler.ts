@@ -5,7 +5,7 @@
  */
 
 import { join } from 'node:path';
-import { and, asc, eq, lte } from 'drizzle-orm';
+import { and, asc, eq, like, lte } from 'drizzle-orm';
 import { getDatabase, type MayoDB } from '../../db/client.js';
 import { backgroundJobs, posts, siteSettings } from '../../db/schema.js';
 import { execAll, execGet, execRun, execUpdateReturning } from '../../db/async-adapter.js';
@@ -69,10 +69,81 @@ async function recordScheduleFailure(db: MayoDB, postId: string, title: string, 
   if (state.needsAttention) void notifyDeadJob(db, 'post:publish', attempts, `"${title}": ${state.error}`);
 }
 
+export interface PostExpiry {
+  /** ISO time when the post leaves the public site. */
+  at: string;
+  /** What the post becomes: back to draft, or archived. */
+  action: 'draft' | 'archived';
+}
+
+const expiryKey = (postId: string) => `post_expiry:${postId}`;
+
+export async function getPostExpiry(db: MayoDB, postId: string): Promise<PostExpiry | null> {
+  const row = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, expiryKey(postId))));
+  if (!row?.value) return null;
+  try {
+    return JSON.parse(row.value) as PostExpiry;
+  } catch {
+    return null;
+  }
+}
+
+export async function setPostExpiry(db: MayoDB, postId: string, expiry: PostExpiry): Promise<void> {
+  const value = JSON.stringify(expiry);
+  await execRun(
+    db.insert(siteSettings).values({ key: expiryKey(postId), value, isPublic: false })
+      .onConflictDoUpdate({ target: siteSettings.key, set: { value } })
+  );
+}
+
+export async function clearPostExpiry(db: MayoDB, postId: string): Promise<void> {
+  await execRun(db.delete(siteSettings).where(eq(siteSettings.key, expiryKey(postId))));
+}
+
+/**
+ * Takes published posts whose end date has passed off the public site.
+ * Runs on every tick, so a server that was off catches up when it starts again.
+ */
+export async function expireDuePosts(db: MayoDB, nowIso: string = new Date().toISOString()): Promise<number> {
+  const rows = await execAll(db.select().from(siteSettings).where(like(siteSettings.key, 'post_expiry:%')));
+  let expired = 0;
+  for (const row of rows) {
+    let expiry: PostExpiry | null = null;
+    try {
+      expiry = JSON.parse(row.value ?? '') as PostExpiry;
+    } catch {
+      expiry = null;
+    }
+    if (!expiry || expiry.at > nowIso) continue;
+    const id = row.key.slice('post_expiry:'.length);
+    const changed = await execUpdateReturning(
+      db.update(posts)
+        .set({ status: expiry.action, updatedAt: nowIso })
+        .where(and(eq(posts.id, id), eq(posts.status, 'published'))),
+      () => db.select().from(posts).where(eq(posts.id, id))
+    );
+    // A post that is not published now (already draft/trashed) just loses the stale rule.
+    await clearPostExpiry(db, id);
+    if (!changed) continue;
+    await pluginEngine.hooks.emit('transition_post_status', {
+      postId: changed.id,
+      postTypeSlug: changed.postTypeSlug,
+      oldStatus: 'published',
+      newStatus: expiry.action,
+      actorId: null,
+      source: 'scheduler',
+    });
+    expired += 1;
+  }
+  if (expired > 0) publicRouteCache.invalidateAll();
+  return expired;
+}
+
 export async function publishDueScheduledPosts(
   db: MayoDB,
   nowIso: string = new Date().toISOString()
 ): Promise<number> {
+  await expireDuePosts(db, nowIso).catch((err: unknown) => schedulerLogger.error({ err }, 'Post expiry sweep failed'));
   const due = await execAll(db
     .select({ id: posts.id })
     .from(posts)
