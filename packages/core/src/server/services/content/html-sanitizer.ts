@@ -49,7 +49,7 @@ export function sanitizeAllowedHref(raw: string): string | null {
     }
   } catch {
     // Reject relative or invalid URLs if strict http/https/mailto required, or allow safe /
-    if (trimmed.startsWith('/')) return trimmed;
+    if (trimmed.startsWith('/') && !trimmed.startsWith('//') && !trimmed.startsWith('/\\')) return trimmed;
   }
   return null;
 }

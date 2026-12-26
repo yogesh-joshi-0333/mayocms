@@ -815,7 +815,8 @@ export async function createApp(config: AppConfig): Promise<Express> {
       return;
     }
 
-    res.status(200).send(getPublicPageHTML());
+    // The public site is not built: say so with 503, never a 200 page for every address.
+    res.status(503).set('Retry-After', '60').send(getPublicPageHTML());
   });
 
   // ---------------------------------------------------------------------------
@@ -918,7 +919,7 @@ function getPublicPageHTML(): string {
 <body>
   <div class="container">
     <h1>🚀 mayo</h1>
-    <p>Server is running. Astro SSR theme will be available after Phase 5.</p>
+    <p>Server is running, but the public site is not built yet.</p>
     <p>Visit <code>/setup</code> to begin installation or <code>/admin</code> for the dashboard.</p>
   </div>
 </body>

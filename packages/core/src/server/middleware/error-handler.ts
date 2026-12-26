@@ -62,7 +62,15 @@ export function toClientError(err: unknown): ClientError | null {
 }
 
 export function globalErrorHandler(logger: Logger): ErrorRequestHandler {
-  return (err: AppError, req: Request, res: Response, _next: NextFunction): void => {
+  return (err: AppError, req: Request, res: Response, next: NextFunction): void => {
+    // The answer has already started: a second one would throw. Log it and let
+    // Express close the connection.
+    if (res.headersSent) {
+      logger.error({ err, method: req.method, url: redactUrl(req.originalUrl) }, `Request error after the answer started: ${err.message}`);
+      next(err);
+      return;
+    }
+
     // A native addon (better-sqlite3, argon2, sharp) compiled for another Node.js version.
     // Common after switching Node versions; tell the operator how to fix it.
     if (isNativeModuleMismatch(err)) {
