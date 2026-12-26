@@ -3024,3 +3024,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - `GET /redirects/export.csv` and `POST /redirects/import {csv, dryRun}` (dry run is the default): same checks as a single create, per-row error report, loops inside the file found, max 10,000 rows, formula-safe cells.
 - Test: `tests/integration/redirects.test.ts`.
 - Left: 404 log with a create-redirect action, 307/308/410 types, regex limits, admin screen for import/export.
+
+## 2026-12-26 server: H1 plugin rest instead of switch-off, H2 password form, H9 pack check
+- H1: after 3 crashes/timeouts in 60 s a plugin rests (15 s, doubling to 5 min, `crashCooldownMs`) and starts again by itself; it is no longer set inactive. Routes answer 503 `PLUGIN_UNAVAILABLE` meanwhile. Test: `plugin-restart-crash.test.ts`.
+- H2: router sets `Astro.locals.mayoLock`; the shared `MembersLock` of free themes (synced to 18) shows a password form; `POST .../unlock` as a form redirects back (`?pw=wrong|slow`). Password posts are `private, no-store`. Test in `post-password.test.ts`.
+- H9: `themes:pack` stops when `packages/core/src` is newer than `dist` (`MAYO_PACK_SKIP_DIST_CHECK=1` skips).
