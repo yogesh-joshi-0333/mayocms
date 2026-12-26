@@ -682,6 +682,38 @@
         "appointments",
         "calendar"
       ]
+    },
+    {
+      "slug": "mayo-courses",
+      "kind": "plugin",
+      "name": "Mayo Courses",
+      "version": "0.6.2",
+      "description": "Online courses on your site: modules and lessons with text, pictures, audio, video links and protected files, free or paid enrolment, progress, quizzes, questions to the teacher and printable certificates. Subscription: $2 a month, cancel any time.",
+      "author": "Mayo",
+      "downloadUrl": "https://mayo.devyogesh.com/store/download.php",
+      "sha256": "a7e8a02abf3b8fb748d2a531cdabc7753a50e133a82bb8c8246a5c456d9594d5",
+      "signature": "pAK8E98TGcCQl7QHU2gsCE/yC0EdibqHEmtBqq6rz/J/C73509oiJbHua/PMUW+4Oz6PjVfUMJJI6UTT1I5TBA==",
+      "publisherKeyId": "mayo-2026",
+      "permissions": [
+        "admin:page",
+        "files:private",
+        "hooks:payment_failed",
+        "hooks:payment_refunded",
+        "hooks:payment_succeeded",
+        "models:own",
+        "options:own",
+        "payments:checkout",
+        "rest:register",
+        "site:data",
+        "site:pages"
+      ],
+      "price": "$2/month",
+      "tags": [
+        "premium",
+        "courses",
+        "lms",
+        "quizzes"
+      ]
     }
   ]
 }

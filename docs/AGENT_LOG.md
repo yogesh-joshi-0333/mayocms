@@ -3147,3 +3147,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Verified by: the signature against the built-in publisher key, the checksum on the server, all Shop tests, an update from 1.21.0 with data on a fresh site (products, code, order, stock and settings stay). As after every update, the plugin is off until the owner turns it on again.
 - `shop-themedata.test.ts` in this repo fails when it is run with the paid plugin: it expects a price sort that the plugin does not have. CI skips it.
 - Not checked: an update with a real buyer's key.
+
+## 2026-12-26 Mayo Courses 0.6.2 in the catalogue
+- New entry in `docs/site/marketplace/catalog.json` and a card on the themes page, sold as a monthly subscription. "Courses" is gone from the "Coming soon" list. Already live.
+- Verified by: the signature against the built-in publisher key, the checksum on the server, marketplace tests (56), `site-links.mjs`, the package installed on a fresh site (a course, its lesson and joining work), live files equal to the repo.
+- Not checked: a real purchase, and an install with a buyer's key.

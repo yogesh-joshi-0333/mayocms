@@ -325,7 +325,7 @@ const themes = `
     <div class="wrap">
       <h2>Premium plugins</h2>
       <p class="sub">Billed monthly, cancel any time. New installs and updates need an active subscription. <a href="/refunds/">No refunds, one hour of support included</a>.</p>
-      <div class="grid"><article class="card"><h3>Mayo Shop <span class="tag">$2/month</span></h3><p>Sell products from your Mayo site: catalogue, cart, stock, orders and order emails, with Stripe or Razorpay checkout.</p><form method="post" action="/store/checkout.php"><button class="btn primary" type="submit" name="theme" value="mayo-shop">Subscribe to Mayo Shop</button></form></article><article class="card"><h3>Mayo Booking Pro <span class="tag">$2/month</span></h3><p>Take appointments on your Mayo site: several staff members, services, weekly hours, breaks between bookings, and confirmation emails.</p><form method="post" action="/store/checkout.php"><button class="btn primary" type="submit" name="theme" value="mayo-booking-pro">Subscribe to Mayo Booking Pro</button></form></article></div>
+      <div class="grid"><article class="card"><h3>Mayo Shop <span class="tag">$2/month</span></h3><p>Sell products from your Mayo site: catalogue, cart, stock, orders and order emails, with Stripe or Razorpay checkout.</p><form method="post" action="/store/checkout.php"><button class="btn primary" type="submit" name="theme" value="mayo-shop">Subscribe to Mayo Shop</button></form></article><article class="card"><h3>Mayo Booking Pro <span class="tag">$2/month</span></h3><p>Take appointments on your Mayo site: several staff members, services, weekly hours, breaks between bookings, and confirmation emails.</p><form method="post" action="/store/checkout.php"><button class="btn primary" type="submit" name="theme" value="mayo-booking-pro">Subscribe to Mayo Booking Pro</button></form></article><article class="card"><h3>Mayo Courses <span class="tag">$2/month</span></h3><p>Teach on your Mayo site: modules and lessons, free or paid enrolment, progress, quizzes and printable certificates.</p><form method="post" action="/store/checkout.php"><button class="btn primary" type="submit" name="theme" value="mayo-courses">Subscribe to Mayo Courses</button></form></article></div>
       <h3 class="spaced">Coming soon</h3>
       <p class="sub">Not on sale yet. All of these run in the <a href="/demo/">live demo</a>.</p>
       ${cards([
@@ -333,7 +333,6 @@ const themes = `
         ['Wholesale', 'Trade accounts with their own prices and minimum quantities.'],
         ['Bundles and Wishlist', 'Discounts for products bought together, and saved products.'],
         ['Memberships', 'Plans, and pages that only members can read.'],
-        ['Courses', 'Lessons, quizzes and progress for signed-in students.'],
         ['Reviews and CRM', 'Product reviews with approval; contacts, deals and notes.'],
       ])}
     </div>
