@@ -10,6 +10,8 @@ import { setDialogAccent } from './components/Dialog';
 import { VisualDesignPage } from './views/VisualDesignPage';
 import { ThemeBuilderView } from './views/ThemeBuilderView';
 import { confirmLeave } from './editor/unsaved-guard';
+import { resolveAdminRoute, rememberReturnPath, takeReturnPath } from './route-access';
+import { NotFoundView, AccessDeniedView } from './views/RouteErrorViews';
 
 // Signed-in screens load on demand, so the editor and other heavy views don't slow the first load.
 const DashboardView = lazy(() => import('./views/DashboardView').then((m) => ({ default: m.DashboardView })));
@@ -155,6 +157,7 @@ export function AdminApp() {
       } else {
         setUser(null);
         if (!PUBLIC_ADMIN_PATHS.has(window.location.pathname)) {
+          rememberReturnPath(window.location.pathname + window.location.search);
           navigate('/admin/login');
         }
       }
@@ -170,7 +173,7 @@ export function AdminApp() {
   const handleLoginSuccess = async (loggedInUser: AdminUser) => {
     setUser(loggedInUser);
     await Promise.all([loadSettings(), loadPostTypes()]);
-    navigate('/admin');
+    navigate(takeReturnPath() ?? '/admin');
   };
 
   const handleLogout = async () => {
@@ -229,6 +232,13 @@ export function AdminApp() {
   const activeModel = dataMatch ? models.find((m) => m.slug === dataMatch[1]) ?? null : null;
   const pluginMatch = currentPath.match(/^\/admin\/p\/([a-z0-9-]+)\/([a-z0-9_-]+)$/);
   const activePluginPage = pluginMatch ? pluginAdmin.pages[`${pluginMatch[1]}/${pluginMatch[2]}`] ?? null : null;
+  const access = resolveAdminRoute(currentPath, {
+    user,
+    postTypeSlugs: postTypes.map((t) => t.slug),
+    modelSlugs: models.map((m) => m.slug),
+    pluginPagePaths: Object.keys(pluginAdmin.pages).map((k) => `/admin/p/${k}`),
+    pluginTaxonomyPaths: pluginAdmin.menus.flatMap((m) => m.items.map((i) => i.path)),
+  });
   const activePostType = contentSlug
     ? postTypes.find((t) => t.slug === contentSlug) ?? null
     : null;
@@ -253,7 +263,11 @@ export function AdminApp() {
           </div>
         }
       >
-      {currentPath === '/admin/settings' ? (
+      {access === 'forbidden' ? (
+        <AccessDeniedView onNavigate={navigate} />
+      ) : access === 'not-found' ? (
+        <NotFoundView onNavigate={navigate} />
+      ) : currentPath === '/admin/settings' ? (
         <SettingsView settings={settings} onSettingsUpdated={handleSettingsUpdated} isSuperAdmin={user.role === 'super-admin'} />
       ) : currentPath === '/admin/users' ? (
         <UsersView currentUser={user} settings={settings} />

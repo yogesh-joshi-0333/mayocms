@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Download, Loader2, RefreshCw, Store } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
 import { installStatusText } from '../marketplace-status';
+import { EmptyState } from '../components/EmptyState';
 
 interface CatalogItem {
   slug: string;
@@ -146,9 +147,7 @@ export function MarketplaceView({ settings }: { settings: SiteBrandingSettings }
         <Loader2 className="w-6 h-6 animate-spin text-slate-400" />
       ) : shown.length === 0 ? (
         !error && (
-          <div className="rounded-3xl glass p-10 text-center">
-            <p className="text-slate-300 font-medium">Nothing here yet.</p>
-          </div>
+          <EmptyState title="Nothing here yet." purpose="Themes and plugins you can add to your site are listed here." />
         )
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">

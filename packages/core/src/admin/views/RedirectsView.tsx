@@ -3,6 +3,7 @@ import { confirmDialog } from '../components/Dialog';
 import { ArrowRightLeft, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { brandStyle, failureMessage } from '../ui';
 import type { SiteBrandingSettings } from '../types';
+import { EmptyState } from '../components/EmptyState';
 
 interface RedirectItem {
   id: string;
@@ -196,7 +197,7 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
         {loading ? (
           <p className="text-sm text-slate-400">Loading redirects...</p>
         ) : items.length === 0 ? (
-          <p className="text-sm text-slate-400">No redirects configured yet.</p>
+          <EmptyState title="No redirects yet." purpose="Send an old address to a new one so visitors and search engines do not land on an error page." />
         ) : (
           <div className="divide-y divide-slate-800">
             {items.map((item) => (

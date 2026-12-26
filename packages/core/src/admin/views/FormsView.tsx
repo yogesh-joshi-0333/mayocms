@@ -3,6 +3,7 @@ import { confirmDialog } from '../components/Dialog';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ArrowDown, ArrowUp, ClipboardList, Download, GripVertical, Inbox, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
+import { EmptyState } from '../components/EmptyState';
 
 type FieldType = 'text' | 'email' | 'textarea' | 'select';
 
@@ -198,10 +199,7 @@ export function FormsView({ settings }: FormsViewProps) {
           <Loader2 className="w-6 h-6 animate-spin mr-2" /> Loading forms...
         </div>
       ) : forms.length === 0 ? (
-        <div className="rounded-3xl glass p-10 text-center">
-          <p className="text-slate-300 font-medium">No forms created yet.</p>
-          <p className="text-xs text-slate-400 mt-1">Click &ldquo;New Form&rdquo; to build a contact or lead capture form.</p>
-        </div>
+        <EmptyState title="No forms created yet." purpose="Forms collect messages and leads from your visitors. Click “New Form” to build your first one." />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {forms.map((form) => (

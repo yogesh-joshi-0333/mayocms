@@ -3,6 +3,7 @@ import { dropBefore, moveItem, setParent, treeOrder } from '../../shared/menu-tr
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, GripVertical, Loader2, Menu as MenuIcon, Plus, Save, Trash2 } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
+import { EmptyState } from '../components/EmptyState';
 
 type LinkType = 'custom' | 'page' | 'post';
 
@@ -314,7 +315,7 @@ export function MenusView({ settings }: MenusViewProps) {
           </div>
         </div>
       ) : (
-        <p className="text-sm text-slate-400">No menus yet. Use “New menu” to create one.</p>
+        <EmptyState title="No menus yet." purpose="A menu is a list of links shown in your theme. Use “New menu” to create the first one." />
       )}
     </div>
   );

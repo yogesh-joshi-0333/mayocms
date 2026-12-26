@@ -3,6 +3,7 @@ import { confirmDialog } from '../components/Dialog';
 import { Code2, Loader2, Pencil, Plus, Route as RouteIcon, Trash2, X } from 'lucide-react';
 import { brandStyle } from '../ui';
 import type { SiteBrandingSettings } from '../types';
+import { EmptyState } from '../components/EmptyState';
 
 type Action = 'show' | 'list' | 'page' | 'redirect' | 'create' | 'json' | 'update' | 'delete' | 'plugin';
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -289,7 +290,7 @@ export function RoutesView({ settings }: { settings: SiteBrandingSettings }) {
         {loading ? (
           <p className="text-sm text-slate-400">Loading routes...</p>
         ) : items.length === 0 ? (
-          <p className="text-sm text-slate-400">No routes yet.</p>
+          <EmptyState title="No routes yet." purpose="A route serves a custom address on your site with a page of your choice." />
         ) : (
           <ul className="divide-y divide-slate-800">
             {items.map((r) => (
