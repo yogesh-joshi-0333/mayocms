@@ -69,7 +69,7 @@ export function ThemeVisualEditor({ slug, name, adminColor, onClose }: ThemeVisu
       try {
         editorRef.current?.destroy();
         editorRef.current = null;
-        const [{ default: grapesjs }] = await Promise.all([import('grapesjs'), import('grapesjs/dist/css/grapes.min.css')]);
+        const [{ default: grapesjs }] = await Promise.all([import('grapesjs'), import('grapesjs/dist/css/grapes.min.css'), import('./grapes-icons.css')]);
         const source = (await readFile(slug, path)) ?? '';
         const parts = splitThemeHtml(source);
         partsRef.current = parts;
@@ -86,6 +86,7 @@ export function ThemeVisualEditor({ slug, name, adminColor, onClose }: ThemeVisu
           width: 'auto',
           fromElement: false,
           storageManager: false,
+          cssIcons: '', // no Font Awesome from a CDN (CSP); own icons in grapes-icons.css
           // Registered as a plugin so the type exists before the body is parsed.
           plugins: [
             (ed: Editor) => {
