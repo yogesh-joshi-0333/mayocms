@@ -118,6 +118,18 @@ describe('scan B14: revision restore and form changes refresh cache and search',
     expect((await search('quokkafish')).map((i) => i.id)).not.toContain(postId);
   });
 
+  it('changing the schema or the media library clears the page cache', async () => {
+    publicRouteCache.set('/after-schema', CACHED);
+    expect((await send('POST', '/api/v1/schema/post-types', { slug: 'cachetest', singularName: 'Cache test', pluralName: 'Cache tests' })).status).toBe(201);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(publicRouteCache.get('/after-schema')).toBeNull();
+
+    publicRouteCache.set('/after-media', CACHED);
+    expect((await send('POST', '/api/v1/media/folders', { name: 'Cache folder' })).status).toBe(201);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(publicRouteCache.get('/after-media')).toBeNull();
+  });
+
   it('creating, editing and deleting a form clears the page cache', async () => {
     publicRouteCache.set('/contact', CACHED);
     const created = await send('POST', '/api/v1/forms', {
