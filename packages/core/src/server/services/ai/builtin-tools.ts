@@ -728,6 +728,7 @@ const getAuditEvents = defineTool({
   name: 'get_audit_events',
   description: 'Read the AI action audit log (requires settings:manage).',
   kind: 'read',
+  siteContent: true, // it holds text that users and visitors wrote (tool inputs): the answer carries the data notice
   permission: null,
   deny: (ctx) => (userHas(ctx.user, 'settings:manage') ? null : 'Forbidden: settings:manage required.'),
   input: z.object({ tool: z.string().optional(), outcome: z.string().optional(), limit: z.coerce.number().default(50) }),

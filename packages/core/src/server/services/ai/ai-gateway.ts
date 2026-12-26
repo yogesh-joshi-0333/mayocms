@@ -79,12 +79,21 @@ export interface AuditEntry {
   proposalId: string | null;
 }
 
+/** Names whose value is a secret: the audit log keeps the name and hides the value. */
+const SECRET_NAME = /pass(word|wd|phrase)?|secret|token|api[-_]?key|authorization|credential|private[-_]?key|cookie/i;
+
+/** What the audit log keeps of a tool's input: the first 500 characters of its JSON, with secret values hidden. */
+export function summariseInput(input: unknown): string {
+  const json = JSON.stringify(input, (key, value: unknown) => (key && SECRET_NAME.test(key) && typeof value !== 'object' ? '[hidden]' : value)) ?? '';
+  return json.slice(0, 500);
+}
+
 export async function recordAudit(
   conn: DatabaseConnection,
   e: { user: { id: string; username: string }; via: string; tool: string; input?: unknown; outcome: AuditOutcome; detail?: string; proposalId?: string }
 ): Promise<void> {
   const sql = await aiTables(conn);
-  const input = e.input === undefined ? null : (JSON.stringify(e.input) ?? '').slice(0, 500);
+  const input = e.input === undefined ? null : summariseInput(e.input);
   await sql.run(
     'INSERT INTO mayo_ai_audit (id, created_at, user_id, username, via, tool, input_summary, outcome, detail, proposal_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     [randomUUID(), new Date().toISOString(), e.user.id, e.user.username, e.via, e.tool.slice(0, 100), input, e.outcome, e.detail?.slice(0, 1000) ?? null, e.proposalId ?? null]

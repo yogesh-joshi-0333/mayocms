@@ -12,6 +12,7 @@ import { listAudit } from '../../src/server/services/audit/audit-log-service.js'
 import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
 import { publicRouteCache } from '../../src/server/services/cache/route-cache.js';
 import { getBackupsDir, listDatabaseBackups, pruneOldBackups } from '../../src/server/services/db/backup-service.js';
+import { RESTORE_LIMITS } from '../../src/server/services/db/logical-backup.js';
 import { onSqlite } from '../helpers/dialect.js';
 
 // SQLite sites back up by copying the database file (*.db); PostgreSQL/MySQL sites get logical backups (*.json.gz).
@@ -228,6 +229,18 @@ describe('Feature 1: Automated Database Backup & Restoration', () => {
     const tampered = await fetch(`${baseUrl}/api/v1/tools/backups/tampered.json.gz/restore`, { method: 'POST', headers: { Cookie: adminCookie } });
     expect(tampered.status).toBe(400);
     expect(((await tampered.json()) as { error: { message: string } }).error.message).toMatch(/checksum/);
+
+    // A small file that unpacks to far more than a restore accepts is refused while it is read.
+    const saved = { ...RESTORE_LIMITS };
+    RESTORE_LIMITS.bytes = 5_000;
+    try {
+      writeFileSync(join(backupsDir, 'bomb.json.gz'), gzipSync(`${'x'.repeat(200_000)}\n`));
+      const bomb = await fetch(`${baseUrl}/api/v1/tools/backups/bomb.json.gz/restore`, { method: 'POST', headers: { Cookie: adminCookie } });
+      expect(bomb.status).toBe(400);
+      expect(((await bomb.json()) as { error: { message: string } }).error.message).toMatch(/larger than a restore accepts/);
+    } finally {
+      Object.assign(RESTORE_LIMITS, saved);
+    }
 
     const delRes = await fetch(`${baseUrl}/api/v1/tools/backups/corrupt-test${EXT}`, {
       method: 'DELETE',

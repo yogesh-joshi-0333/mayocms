@@ -75,10 +75,12 @@ describe('F12 model DDL', () => {
     for (const bad of ['^(a+)+$', '(a*)*', '^(a|aa)+$', '(.*)*x', '^(\\w+\\s?)*$', '(x+x+)+y', '([a-z]+)*$', '(a|a)*', '^(.+)+$']) {
       expect(parse(bad), bad).toBe(false);
     }
+    // Open-ended repeats right next to each other are slow on a failing input even with no group.
+    for (const bad of ['.*.*.*.*.*z', '\\w+\\w+\\w+\\w+!', '[a-z]+-?[a-z]+-?[a-z]+$']) expect(parse(bad), bad).toBe(false);
     // Back-references and look-around are the other ways to make matching expensive.
     for (const bad of ['(a)\\1', '^(?=.*x).*$', '(?<=a)b', '(?!a)b', '(?<n>a)\\k<n>']) expect(parse(bad), bad).toBe(false);
     // Ordinary patterns people write stay fine.
-    for (const good of ['^[A-Z]{3}-\\d+$', '^[a-z0-9-]+$', '^(https?://)?[\\w.-]+$', '^(\\+?\\d{1,3})?[\\d ]{6,14}$', '^(ab)+$', '^[A-Z](?:[a-z]+)$', '^\\d{4}-\\d{2}-\\d{2}$']) {
+    for (const good of ['^[A-Z]{3}-\\d+$', '^[a-z0-9-]+$', '^(https?://)?[\\w.-]+$', '^(\\+?\\d{1,3})?[\\d ]{6,14}$', '^(ab)+$', '^[A-Z](?:[a-z]+)$', '^\\d{4}-\\d{2}-\\d{2}$', '^[a-z]+@[a-z]+\\.[a-z]+$', '^.*foo.*$', '^[\\w.]+ [\\w.]+$']) {
       expect(parse(good), good).toBe(true);
     }
   });
