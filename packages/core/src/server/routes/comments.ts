@@ -248,6 +248,14 @@ export function commentsRouter(): Router {
 
     const { db } = getDatabase(getDbPath());
     const before = await execGet(db.select({ status: comments.status, postId: comments.postId }).from(comments).where(eq(comments.id, id)));
+    if (!before) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'COMMENT_NOT_FOUND', message: 'Comment not found.', httpStatus: 404 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
     await execRun(db.update(comments).set({ status: parsed.data.status }).where(eq(comments.id, id)));
     publicRouteCache.invalidateAll();
     if (before && before.status !== parsed.data.status) {
@@ -265,8 +273,16 @@ export function commentsRouter(): Router {
     const id = String(req.params.id);
     const { db } = getDatabase(getDbPath());
     const gone = await execGet(db.select({ postId: comments.postId }).from(comments).where(eq(comments.id, id)));
+    if (!gone) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'COMMENT_NOT_FOUND', message: 'Comment not found.', httpStatus: 404 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
     await execRun(db.delete(comments).where(eq(comments.id, id)));
-    if (gone) fireHook('delete_comment', { commentId: id, postId: gone.postId });
+    fireHook('delete_comment', { commentId: id, postId: gone.postId });
     publicRouteCache.invalidateAll();
 
     res.status(200).json({
