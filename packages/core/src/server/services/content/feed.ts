@@ -17,7 +17,7 @@ export async function rssFeed(siteUrl: string, title: string, description: strin
     db
       .select({ slug: posts.slug, title: posts.title, excerpt: posts.excerpt, publishedAt: posts.publishedAt, createdAt: posts.createdAt })
       .from(posts)
-      .where(and(eq(posts.status, 'published'), eq(posts.postTypeSlug, 'post'), ne(posts.visibility, 'members')))
+      .where(and(eq(posts.status, 'published'), eq(posts.postTypeSlug, 'post'), ne(posts.visibility, 'members'), ne(posts.visibility, 'password')))
       .orderBy(desc(posts.publishedAt), desc(posts.createdAt))
       .limit(20)
   );

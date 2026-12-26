@@ -24,7 +24,8 @@ const escapeXml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charC
 export async function sitemapXml(siteUrl: string, page?: number, size = SITEMAP_SIZE): Promise<string | null> {
   const { db } = getDatabase();
   const { posts, mediaAssets } = schemaFor(db);
-  const listed = and(eq(posts.status, 'published'), ne(posts.visibility, 'members'));
+  // Members-only and password posts are not listed (nobody who is not allowed in can open them).
+  const listed = and(eq(posts.status, 'published'), ne(posts.visibility, 'members'), ne(posts.visibility, 'password'));
   const [row] = await execAll(db.select({ total: count() }).from(posts).where(listed));
   const pages = Math.max(1, Math.ceil(Number(row?.total ?? 0) / size));
   const head = '<?xml version="1.0" encoding="UTF-8"?>';

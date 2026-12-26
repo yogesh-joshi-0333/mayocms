@@ -426,7 +426,7 @@ An Astro source theme for Mayo.
 | \`getPosts(query)\` | Published posts (limit clamped 1–100; pass \`viewer\` to unlock members posts) |
 | \`getPost(type, slug, viewer?)\` | Single published post or page |
 | \`search(query, limit, viewer?)\` | Full-text search |
-| \`getComments(postId)\` | Approved comments |
+| \`getComments(postId, viewer?)\` | Approved comments (a members-only or password post: only for a viewer who may read it) |
 | \`resolveRoute(url, viewer?)\` | Route resolution for custom routers |
 | \`renderContent(post)\` | Sanitised HTML content |
 

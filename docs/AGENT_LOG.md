@@ -3113,3 +3113,11 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Password box on locked posts, shortcodes, dates in the site's format. The router, `kit.ts`, `quotes.ts` and the pager now come from `free-themes/_shared` (`MAC_PARTS` in `scripts/free-themes-sync.mjs`), so plugin redirects and private caching follow the other themes.
 - Verified by: `free-themes.test.ts`, `theme-mac.e2e.ts` (12 tests, with accessibility at 360 px) and screenshots. Not looked at: a home page with every field filled in.
 - Open: sign and publish 1.1.0; the version on the website's theme list follows then.
+
+## 2026-12-26 Members-only and password posts: one rule everywhere
+- A copy of a post (`/duplicate`) now follows the rule for changing the post: your own posts, or `posts:edit-others`.
+- The editor preview shows the text of a members-only or password post only to those who may read it, and its stand-in post is never a protected one.
+- Saving a post gives back no password hash.
+- `getComments(postId, viewer?)` of the theme API gives the comments of a protected post only to a viewer who may read it; the default theme and the free themes pass the visitor's cookie. Comments on a password post work for a reader who gave the right password.
+- The sitemap and the feed leave out members-only and password posts. A WordPress import keeps the password of a protected post (as a Mayo password) and builds no summary from its text.
+- Verified by: `protected-post-access.test.ts` (fails without the change).

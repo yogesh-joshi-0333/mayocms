@@ -12,6 +12,7 @@ import { execGet, execRun, execTransaction } from '../../db/async-adapter.js';
 import type { posts as postsTable, terms as termsTable } from '../../db/schema.js';
 import { publicRouteCache } from '../cache/route-cache.js';
 import { createRedirect, invalidateRedirectCache, RedirectError } from '../content/redirect-service.js';
+import { hashPostPassword, POST_PASSWORD_MAX } from '../content/post-password.js';
 import { syncPostToFts } from '../content/search-service.js';
 import { parseGutenbergToTipTap } from './gutenberg-parser.js';
 import { convertShortcodes, oldSiteLinks, PictureCopier, rewriteAddresses, type WpAttachment } from './wxr-content.js';
@@ -275,14 +276,19 @@ export async function importWxrXml(
         const thumbnail = options.pictures ? attachments.get(postMeta(itemXml, '_thumbnail_id')) : undefined;
         const featuredImageId = thumbnail ? (await copier.copy(thumbnail.url))?.id ?? null : null;
 
-        const visibility = postMeta(itemXml, '_mayo_visibility') === 'members' ? 'members' : 'public';
+        // A post that had a password stays protected: members-only first, then the password, then public.
+        const itemPassword = extractTag(itemXml, 'wp:post_password');
+        const passwordHash = itemPassword && itemPassword.length <= POST_PASSWORD_MAX ? await hashPostPassword(itemPassword) : null;
+        const visibility = postMeta(itemXml, '_mayo_visibility') === 'members' ? 'members' : passwordHash ? 'password' : 'public';
         const postDate = Date.parse(extractTag(itemXml, 'wp:post_date'));
         const publishedAt =
           status === 'published' || status === 'scheduled'
             ? Number.isFinite(postDate) ? new Date(postDate).toISOString() : nowIso
             : null;
-        const excerpt = extractTag(itemXml, 'excerpt:encoded') || stripHtmlTags(rawHtml.replace(/\[[^[\]]*\]/g, ' ')).slice(0, 160) || null;
-        const row = { id: randomUUID(), postTypeSlug: wpType, title, slug, excerpt, contentBlocks: JSON.stringify(contentBlocks), status, visibility } as const;
+        const ownExcerpt = extractTag(itemXml, 'excerpt:encoded');
+        // A protected post keeps its own excerpt only: a summary cut from its text would show the text.
+        const excerpt = ownExcerpt || (visibility === 'password' ? null : stripHtmlTags(rawHtml.replace(/\[[^[\]]*\]/g, ' ')).slice(0, 160) || null);
+        const row = { id: randomUUID(), postTypeSlug: wpType, title, slug, excerpt, contentBlocks: JSON.stringify(contentBlocks), status, visibility, postPasswordHash: visibility === 'password' ? passwordHash : null } as const;
         // One item is written whole or not at all, and one transaction is much faster than many writes.
         await execTransaction(db, async (tx) => {
           await execRun(tx.insert(posts).values({ ...row, authorId: actorUserId, featuredImageId, publishedAt, createdAt: nowIso, updatedAt: nowIso }));

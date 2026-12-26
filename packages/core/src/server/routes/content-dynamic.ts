@@ -972,12 +972,14 @@ export function contentDynamicRouter(): Router {
         source: 'rest',
       });
     }
+    const { postPasswordHash: _hash, ...existingPublic } = existing;
+    const { postPasswordHash: _newHash, ...updatedPublic } = updateValues;
     res.status(200).json({
       success: true,
       data: {
         post: {
-          ...existing,
-          ...updateValues,
+          ...existingPublic,
+          ...updatedPublic,
           contentBlocks: JSON.parse(
             updateValues.contentBlocks ?? existing.contentBlocks
           ) as unknown[],
@@ -1511,6 +1513,15 @@ export function contentDynamicRouter(): Router {
       res.status(404).json({
         success: false,
         error: { code: 'POST_NOT_FOUND', message: 'Post not found.', httpStatus: 404 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
+    // A copy carries the whole text, so it follows the rule for reading and changing the post itself.
+    if (!canMutatePost(req, src.authorId)) {
+      res.status(403).json({
+        success: false,
+        error: { code: 'FORBIDDEN', message: 'You can only copy your own posts.', httpStatus: 403 },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;

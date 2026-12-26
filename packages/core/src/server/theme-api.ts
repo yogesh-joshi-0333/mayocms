@@ -48,6 +48,7 @@ import {
   viewerUser,
   type ThemeRoute,
   type ThemeViewer,
+  viewerMayReadPost,
 } from './services/themes/route-resolver.js';
 import type { TemplateRouteKind } from './services/themes/template-hierarchy.js';
 
@@ -372,7 +373,12 @@ export async function getRouteSeo(
   return out;
 }
 
-export async function getComments(postId: string): Promise<ThemeComment[]> {
+/**
+ * Approved comments of a post. A members-only or password post gives its comments only to a viewer who may read the
+ * post (pass `{ cookie: request.headers.get('cookie') }`); without a viewer the list is empty.
+ */
+export async function getComments(postId: string, viewer?: ThemeViewer): Promise<ThemeComment[]> {
+  if (!(await viewerMayReadPost(postId, viewer))) return [];
   return getApprovedCommentsForPost(postId);
 }
 
