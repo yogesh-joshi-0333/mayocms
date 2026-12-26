@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ContentListPager, contentListQuery } from '../../src/admin/views/ContentListView.js';
+import { ContentListPager, ContentListUnreachable, contentListQuery, contentListState } from '../../src/admin/views/ContentListView.js';
 
 const noop = () => {};
 
@@ -34,5 +34,16 @@ describe('admin content list pages through every post (scan B20)', () => {
 
   it('renders nothing when everything fits on one page', () => {
     expect(renderToStaticMarkup(createElement(ContentListPager, { page: 1, totalPages: 1, total: 5, onPage: noop }))).toBe('');
+  });
+
+  it('says Mayo cannot be reached instead of "No posts yet" when loading failed (U41)', () => {
+    expect(contentListState({ loading: false, loadFailed: true, count: 0 })).toBe('unreachable');
+    expect(contentListState({ loading: false, loadFailed: false, count: 0 })).toBe('empty');
+    expect(contentListState({ loading: true, loadFailed: false, count: 0 })).toBe('loading');
+    expect(contentListState({ loading: false, loadFailed: false, count: 2 })).toBe('table');
+    const html = renderToStaticMarkup(createElement(ContentListUnreachable, { onRetry: noop }));
+    expect(html).toContain('Your content is safe');
+    expect(html).toContain('Try again');
+    expect(html).not.toContain('No posts yet');
   });
 });

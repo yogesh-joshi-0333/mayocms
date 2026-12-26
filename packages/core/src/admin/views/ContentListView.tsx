@@ -28,6 +28,25 @@ interface ContentListPagerProps {
 }
 
 /** Previous / next buttons under the list; hidden when everything fits on one page. */
+/** What the list shows. A failed load must never look like "nothing here yet" (U41). */
+export function contentListState(s: { loading: boolean; loadFailed: boolean; count: number }): 'loading' | 'unreachable' | 'empty' | 'table' {
+  if (s.loading) return 'loading';
+  if (s.loadFailed) return 'unreachable';
+  return s.count === 0 ? 'empty' : 'table';
+}
+
+export function ContentListUnreachable({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div role="alert" className="p-6 rounded-3xl border border-amber-500/40 bg-amber-500/10 text-amber-200 text-sm space-y-3">
+      <p className="font-medium">Mayo cannot be reached. Your content is safe.</p>
+      <p className="text-amber-200/80">Check your connection or wait a moment, then try again.</p>
+      <button type="button" onClick={onRetry} className="px-3 py-1.5 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-100">
+        Try again
+      </button>
+    </div>
+  );
+}
+
 export function ContentListPager({ page, totalPages, total, onPage }: ContentListPagerProps) {
   if (totalPages <= 1) return null;
   const buttonClass =
@@ -58,6 +77,8 @@ export function ContentListView({
   const [items, setItems] = useState<ContentPostItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // True when the list itself could not be loaded: then "No posts yet" would be a lie.
+  const [loadFailed, setLoadFailed] = useState(false);
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [search, setSearch] = useState<string>('');
   const [page, setPage] = useState(1);
@@ -66,6 +87,7 @@ export function ContentListView({
   const loadPosts = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setLoadFailed(false);
     try {
       const res = await fetch(`/api/v1/content/${postType.slug}?${contentListQuery(statusFilter, search, page)}`);
       const json = (await res.json()) as {
@@ -84,8 +106,9 @@ export function ContentListView({
       }
       setItems(json.data.items);
       setPagination({ total: json.data.pagination?.total ?? json.data.items.length, totalPages });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to fetch items.');
+    } catch {
+      setLoadFailed(true);
+      setItems([]);
     } finally {
       setLoading(false);
     }
@@ -94,6 +117,8 @@ export function ContentListView({
   useEffect(() => {
     void loadPosts();
   }, [loadPosts]);
+
+  const state = contentListState({ loading, loadFailed, count: items.length });
 
   const getPublicUrl = (item: ContentPostItem): string => {
     return item.postTypeSlug === 'page' ? `/${item.slug}` : `/${item.postTypeSlug}/${item.slug}`;
@@ -195,11 +220,13 @@ export function ContentListView({
         </div>
       )}
 
-      {loading ? (
+      {state === 'loading' ? (
         <div className="flex items-center justify-center py-12 text-slate-400">
           <Loader2 className="w-6 h-6 animate-spin mr-2" /> Loading {postType.pluralName.toLowerCase()}...
         </div>
-      ) : items.length === 0 ? (
+      ) : state === 'unreachable' ? (
+        <ContentListUnreachable onRetry={() => void loadPosts()} />
+      ) : state === 'empty' ? (
         <EmptyState
           title={`No ${postType.pluralName.toLowerCase()} yet.`}
           purpose={`Your ${postType.pluralName.toLowerCase()} will be listed here.`}
