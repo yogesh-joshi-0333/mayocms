@@ -80,6 +80,13 @@ describe('mfa_required_roles gate', () => {
     expect((await as('GET', '/api/v1/auth/me')).status).toBe(200);
   });
 
+  it('treats a listed role without 2FA as a visitor on routes that sign in optionally', async () => {
+    await setRoles(JSON.stringify(['super-admin']));
+    const res = await as('GET', '/api/v1/content/post?status=draft');
+    expect(res.status).toBe(403);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe('AUTH_FORBIDDEN');
+  });
+
   it('does not block a role that is not listed (comma list form)', async () => {
     await setRoles('editor, author');
     expect((await as('GET', '/api/v1/users')).status).not.toBe(403);
