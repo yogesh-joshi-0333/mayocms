@@ -20,7 +20,7 @@ export function PermissionWarning({ id }: { id: string }) {
   );
 }
 
-const PERMISSION_GROUPS: Array<{
+export const PERMISSION_GROUPS: Array<{
   group: string;
   items: Array<{ id: string; label: string }>;
 }> = [
@@ -32,6 +32,10 @@ const PERMISSION_GROUPS: Array<{
       { id: 'posts:update', label: 'Edit posts & pages' },
       { id: 'posts:delete', label: 'Delete posts & pages' },
       { id: 'posts:publish', label: 'Publish or unpublish content' },
+      { id: 'posts:edit-others', label: "Edit everybody's posts & pages (not only their own)" },
+      { id: 'terms:manage', label: 'Manage categories & tags' },
+      { id: 'comments:moderate', label: 'Approve, edit & delete comments' },
+      { id: 'forms:manage', label: 'Build forms & read form messages' },
     ],
   },
   {
@@ -47,6 +51,8 @@ const PERMISSION_GROUPS: Array<{
       { id: 'schema:manage', label: 'Manage post types & fields' },
       { id: 'settings:manage', label: 'Manage site settings & backups' },
       { id: 'plugins:manage', label: 'Manage plugins & SSR themes' },
+      { id: 'settings:server', label: 'Server settings (site address, email, storage, limits)' },
+      { id: 'payments:manage', label: 'View orders & refund payments' },
     ],
   },
   {
