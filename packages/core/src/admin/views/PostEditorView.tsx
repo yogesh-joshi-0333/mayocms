@@ -4,7 +4,7 @@ import { DESIGN_CHANNEL } from './VisualDesignPage';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, Eye, History, Loader2, Palette, RotateCcw, Save } from 'lucide-react';
 import { TipTapEditor } from '../editor/TipTapEditor';
-import { isoToLocalInput } from '../../shared/local-datetime';
+import { isoToLocalInput, tomorrowLocalInput } from '../../shared/local-datetime';
 import { useUnsavedGuard } from '../editor/unsaved-guard';
 import { MediaLibraryModal } from '../components/MediaLibraryModal';
 import { CustomFieldInput } from '../components/CustomFieldInput';
@@ -28,14 +28,26 @@ interface PostEditorViewProps {
   postId?: string;
   settings: SiteBrandingSettings;
   onBack: () => void;
+  /** Called with the new id after a first save, so the editor stays open on the saved item. */
+  onCreated?: (id: string) => void;
 }
 
-export function PostEditorView({ postType, postId, settings, onBack }: PostEditorViewProps) {
+export function PostEditorView({ postType, postId, settings, onBack, onCreated }: PostEditorViewProps) {
   const isEditing = Boolean(postId);
   const [loading, setLoading] = useState(isEditing);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [savedMessage, setSavedMessage] = useState<string | null>(null);
+  const [savedMessage, setSavedMessage] = useState<string | null>(() => {
+    // A first save opens the saved item in this editor and leaves its message here (U10).
+    if (!postId) return null;
+    try {
+      const text = sessionStorage.getItem('mayo:saved-message');
+      if (text) sessionStorage.removeItem('mayo:saved-message');
+      return text;
+    } catch {
+      return null;
+    }
+  });
 
   const [title, setTitle] = useState('');
   const [slug, setSlug] = useState('');
@@ -262,11 +274,13 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
     guard,
   ]);
 
-  const handleSave = async (e: FormEvent): Promise<boolean> => {
+  const handleSave = async (e: FormEvent, publishNow = false): Promise<boolean> => {
     e.preventDefault();
     setSaving(true);
     setError(null);
     setSavedMessage(null);
+    // "Publish" saves with the status Published, whatever the drop-down says.
+    const saveStatus = publishNow ? 'published' : status;
 
     try {
       const url = isEditing
@@ -289,10 +303,10 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
           parentId: parentId || null,
           isSticky,
           publishedAt:
-            status === 'scheduled' && publishedAt
+            saveStatus === 'scheduled' && publishedAt
               ? new Date(publishedAt).toISOString()
               : undefined,
-          status,
+          status: saveStatus,
           visibility,
           ...(visibility === 'password' && postPassword ? { password: postPassword } : {}),
           contentBlocks,
@@ -321,11 +335,20 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
         throw new Error(json.error?.message ?? 'Failed to save.');
       }
 
-      setSavedMessage('Saved successfully.');
-      // Saved: leaving the page afterwards (back to the list) must not ask about unsaved changes.
+      const savedText = saveStatus === 'published' && (publishNow || !isEditing) ? 'Published.' : saveStatus === 'scheduled' ? 'Saved. It will go live at the date you chose.' : 'Saved successfully.';
+      setSavedMessage(savedText);
+      if (publishNow) setStatus('published');
+      // Saved: leaving the page afterwards must not ask about unsaved changes.
       guard.markSaved();
       if (!isEditing) {
-        onBack();
+        // Stay on the new item (U10): open it in the editor with the same message.
+        const newId = json.data.post?.id;
+        if (newId && onCreated) {
+          try { sessionStorage.setItem('mayo:saved-message', savedText); } catch { /* storage may be blocked */ }
+          onCreated(newId);
+        } else {
+          onBack();
+        }
       } else {
         await loadPost();
       }
@@ -430,6 +453,8 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
             aria-label="Publication status"
             value={status}
             onChange={(e) =>
+              {
+              if (e.target.value === 'scheduled' && !publishedAt) setPublishedAt(tomorrowLocalInput());
               setStatus(
                 e.target.value as
                   | 'draft'
@@ -438,7 +463,8 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
                   | 'private'
                   | 'scheduled'
                   | 'archived'
-              )
+              );
+              }
             }
             className="px-3 py-2 rounded bg-slate-900 border border-slate-700 text-slate-100 text-sm"
           >
@@ -491,8 +517,19 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
             style={brandStyle(settings.adminColor)}
           >
             {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-            <span>{saving ? 'Saving...' : 'Save'}</span>
+            <span>{saving ? 'Saving...' : status === 'draft' || status === 'pending' ? 'Save draft' : 'Save'}</span>
           </button>
+          {(status === 'draft' || status === 'pending') && (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void handleSave({ preventDefault() {} } as FormEvent, true)}
+              className="inline-flex items-center gap-2 px-5 py-2 rounded text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50"
+              title="Make it live on your site now"
+            >
+              Publish
+            </button>
+          )}
         </div>
       </div>
 
