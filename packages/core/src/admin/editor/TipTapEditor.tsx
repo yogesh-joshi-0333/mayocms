@@ -402,10 +402,11 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
   return (
     <div className="rounded-md border border-slate-700 bg-slate-950 overflow-hidden">
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center gap-1 p-2 border-b border-slate-800 bg-slate-900">
+      <div role="toolbar" aria-label="Text formatting" className="flex flex-wrap items-center gap-1 p-2 border-b border-slate-800 bg-slate-900">
         <button
           type="button"
           onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
+          aria-pressed={editor.isActive('heading', { level: 1 })}
           className={btnClass(editor.isActive('heading', { level: 1 }))}
           title="Heading 1"
           aria-label="Heading 1"
@@ -415,6 +416,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
         <button
           type="button"
           onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
+          aria-pressed={editor.isActive('heading', { level: 2 })}
           className={btnClass(editor.isActive('heading', { level: 2 }))}
           title="Heading 2"
           aria-label="Heading 2"
@@ -424,6 +426,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
         <button
           type="button"
           onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
+          aria-pressed={editor.isActive('heading', { level: 3 })}
           className={btnClass(editor.isActive('heading', { level: 3 }))}
           title="Heading 3"
           aria-label="Heading 3"
@@ -436,6 +439,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
         <button
           type="button"
           onClick={() => editor.chain().focus().toggleBold().run()}
+          aria-pressed={editor.isActive('bold')}
           className={btnClass(editor.isActive('bold'))}
           title="Bold"
           aria-label="Bold"
@@ -445,6 +449,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
         <button
           type="button"
           onClick={() => editor.chain().focus().toggleItalic().run()}
+          aria-pressed={editor.isActive('italic')}
           className={btnClass(editor.isActive('italic'))}
           title="Italic"
           aria-label="Italic"
@@ -454,6 +459,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
         <button
           type="button"
           onClick={() => editor.chain().focus().toggleBulletList().run()}
+          aria-pressed={editor.isActive('bulletList')}
           className={btnClass(editor.isActive('bulletList'))}
           title="Bullet List"
           aria-label="Bullet list"
@@ -463,6 +469,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
         <button
           type="button"
           onClick={() => editor.chain().focus().toggleOrderedList().run()}
+          aria-pressed={editor.isActive('orderedList')}
           className={btnClass(editor.isActive('orderedList'))}
           title="Numbered list"
           aria-label="Numbered list"
@@ -472,6 +479,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
         <button
           type="button"
           onClick={() => askLinkRef.current()}
+          aria-pressed={editor.isActive('link')}
           className={btnClass(editor.isActive('link'))}
           title="Link (Ctrl+K)"
           aria-label="Link"
@@ -481,6 +489,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
         <button
           type="button"
           onClick={() => editor.chain().focus().toggleBlockquote().run()}
+          aria-pressed={editor.isActive('blockquote')}
           className={btnClass(editor.isActive('blockquote'))}
           title="Quote"
           aria-label="Quote"

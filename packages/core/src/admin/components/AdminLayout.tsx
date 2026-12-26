@@ -225,6 +225,12 @@ export function AdminLayout({
 
   return (
     <div className="min-h-screen flex text-slate-100">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-3 focus:py-2 focus:rounded-md focus:bg-blue-600 focus:text-white"
+      >
+        Skip to main content
+      </a>
       {/* Mobile overlay */}
       {sidebarOpen && (
         <div
@@ -398,7 +404,7 @@ export function AdminLayout({
         </header>
 
         {/* Page Body */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto">
+        <main id="main-content" tabIndex={-1} className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto focus:outline-none">
           <PluginNotices />
           {/* Keyed by route so each screen plays its entrance once. */}
           <div key={currentPath} className="page-enter">
