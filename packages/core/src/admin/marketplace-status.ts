@@ -16,3 +16,9 @@ export function installStatusText(upd: UpdateStatusInfo | undefined): string {
   if (upd.incompatible) return `Installed ${upd.installedVersion}. Version ${upd.latestVersion} needs a newer Mayo: ${upd.incompatible}`;
   return upd.updateAvailable ? `Installed ${upd.installedVersion}, update available` : `Installed ${upd.installedVersion}`;
 }
+
+/** Why the Install button of a paid item is off, in plain words; empty when it can be pressed. */
+export function installBlockedReason(paid: boolean, licensed: boolean, typedKey: string | undefined): string {
+  if (!paid || licensed || (typedKey ?? '').trim()) return '';
+  return 'Paste your licence key to install. Buy one first if you do not have it.';
+}
