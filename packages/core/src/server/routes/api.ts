@@ -5,9 +5,10 @@
  * Related: Rule 2 (Data Contracts & API Standards)
  */
 
-import { Router, type Request, type Response } from 'express';
+import { Router, type NextFunction, type Request, type Response } from 'express';
 import { getDatabase } from '../db/client.js';
 import { getHealthReport } from '../services/system/system-info.js';
+import { publicRouteCache } from '../services/cache/route-cache.js';
 import { authRouter } from './auth.js';
 import { commentsRouter } from './comments.js';
 import { contentDynamicRouter } from './content-dynamic.js';
@@ -69,6 +70,15 @@ export function apiRouter(): Router {
   // Dynamic Schema & Content endpoints (Phase 3)
   // Keeps a generated site AGENTS.md in step with models, post types, routes, plugins and themes.
   router.use(['/schema', '/routes', '/plugins', '/themes'], refreshAgentsAfterChange());
+  // Models, records, media and the schema change what public pages show: renew the kept pages after a successful write.
+  router.use(['/schema', '/models', '/media'], (req: Request, res: Response, next: NextFunction) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.on('finish', () => {
+        if (res.statusCode < 400) publicRouteCache.invalidateAll();
+      });
+    }
+    next();
+  });
   router.use('/schema', schemaRouter());
   router.use('/content', contentDynamicRouter());
   router.use('/models', modelsRouter());
