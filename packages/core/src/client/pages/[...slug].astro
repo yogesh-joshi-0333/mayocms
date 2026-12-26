@@ -84,8 +84,13 @@ await pluginEngine.hooks.emit('pre_get_posts', { path: Astro.url.pathname, isSea
 // resolveRoute already stripped the body and fields when the viewer has no valid session.
 const isMembersLocked = singlePost?.locked === true;
 if (singlePost) {
-  if (singlePost.visibility === 'members') {
+  // Members and password posts differ per visitor (a cookie opens them), so never share a cached copy.
+  if (singlePost.visibility === 'members' || singlePost.visibility === 'password') {
     Astro.response.headers.set('Cache-Control', 'private, no-store');
+  }
+  if (isMembersLocked) {
+    // Tells the theme's lock box which post to unlock (password posts get a form); never the body.
+    Astro.locals.mayoLock = { id: singlePost.id, postType: singlePost.postTypeSlug, visibility: singlePost.visibility };
   }
   const filteredTitle = stripAllTags(
     await pluginEngine.filters.apply('the_title', singlePost.title, { post: singlePost })

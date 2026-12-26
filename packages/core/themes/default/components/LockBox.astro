@@ -1,0 +1,38 @@
+---
+// Lock box for the built-in theme: password posts get a form, member posts get sign-in links.
+// The body never reaches the page; the router tells us only which post to unlock (Astro.locals.mayoLock).
+import type { PublicSiteSettings } from '../../../src/server/services/content/public-content-service';
+interface Props { settings: PublicSiteSettings; excerpt?: string | null; what?: 'article' | 'page' }
+const { settings, excerpt = null, what = 'article' } = Astro.props;
+const lock = Astro.locals.mayoLock;
+const pw = Astro.url.searchParams.get('pw');
+const btn = `display: inline-block; padding: 0.55rem 1.1rem; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 0.9rem; border: 0; cursor: pointer; color: var(--mayo-on-accent, #fff); background-color: ${settings.primaryColor};`;
+---
+
+<div style="padding: 1.5rem; border-radius: 12px; background: #f8fafc; border: 1px solid #cbd5e1;">
+  {excerpt && <p class="ap-p" style="margin-bottom: 1rem;">{excerpt}</p>}
+  {lock?.visibility === 'password' ? (
+    <>
+      <p style="font-weight: 700; color: #0f172a; margin-bottom: 0.5rem;">This {what} is password protected</p>
+      <p style="font-size: 0.92rem; color: #475569; margin-bottom: 1rem;">Enter the password to read it.</p>
+      <form method="post" action={`/api/v1/content/${lock.postType}/${lock.id}/unlock`} style="display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center;">
+        <input type="hidden" name="next" value={Astro.url.pathname} />
+        <label for="post-password" style="position: absolute; left: -9999px;">Password</label>
+        <input id="post-password" name="password" type="password" required maxlength="200" autocomplete="off" placeholder="Password" aria-invalid={pw === 'wrong' ? 'true' : undefined} style="padding: 0.5rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.95rem;" />
+        <button type="submit" style={btn}>Unlock</button>
+      </form>
+      {pw && <p role="alert" style="margin-top: 0.75rem; font-size: 0.9rem; color: #b91c1c;">{pw === 'slow' ? 'Too many tries. Please wait a few minutes.' : 'That password is not right.'}</p>}
+    </>
+  ) : (
+    <>
+      <p style="font-weight: 700; color: #0f172a; margin-bottom: 0.5rem;">Members-only content</p>
+      <p style="font-size: 0.92rem; color: #475569; margin-bottom: 1rem;">Sign in to read {what === 'page' ? 'this page' : 'the full article'}.</p>
+      <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
+        <a href={`/login?next=${encodeURIComponent(Astro.url.pathname)}`} style={btn}>Sign in to read</a>
+        {settings.registrationOpen && what === 'article' && (
+          <a href="/register" style="display: inline-block; padding: 0.55rem 1.1rem; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 0.9rem; color: #0f172a; background: #e2e8f0;">Create account</a>
+        )}
+      </div>
+    </>
+  )}
+</div>
