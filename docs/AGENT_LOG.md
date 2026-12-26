@@ -3157,6 +3157,9 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - `docs/site/marketplace/catalog.json`: version, checksum and signature. The permissions are the same as in 1.22.2. Already live.
 - Verified by: the signature against the built-in publisher key, the live catalogue equal to the repo, all Shop tests (57 pass; `shop-themedata.test.ts` fails for the reason noted on 2026-12-26), an update from 1.0.0 with data, and a browser check of the change: an address without a city is refused and the typed values stay.
 - Not checked: an update with a real buyer's key.
+## 2026-12-27 Site search finds words in every script
+- The search box kept only `a-z`, digits, `_` and `-`, so Gujarati, Hindi and other scripts always found nothing. It now keeps letters, vowel signs (marks) and digits of every script; quotes and `*` are still removed.
+- Verified by: `search-scripts.test.ts` (fails without the change): Gujarati and Hindi found by the whole word and by the beginning on SQLite, English unchanged, odd quotes and stars cause no error.
 
 ## 2026-12-27 Finished plugin pages and the cart drawer
 - A plugin page can return `view` (product list, product, cart, checkout, order, account): plain data that Mayo checks and prints with its own parts in the look of the active theme (`plugin-views.ts`, `src/server/parts/`). Without a valid view the page shows its `html` as before, and the log names the wrong field. It travels as a `pluginForm` block, so built themes show it without a change.
@@ -3169,3 +3172,9 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - The JSON export leaves out the password hash of protected posts; an import of a protected post without a hash makes it members-only (was: the whole import stopped).
 - The Tools screen no longer calls the file a backup. It lists what is not in it (media, comments, authors, custom field values, post-term links) and points to Database Backups. Completing the file is later work (AFTER-LAUNCH).
 - Verified by: `json-import-remap.test.ts` (changed case and a new one), `tools-export-text.test.tsx`; CI.
+## 2026-12-27 Account safety points
+- A password reset now also ends the application passwords and says so, and tells the person to check the passkeys list. A password change in the account page can end them too (a box next to the new password).
+- The request log no longer holds the tokens of reset, invite, verify, preview and download addresses, nor the setup code header.
+- A sign-up that takes over an old unverified one keeps no password from the sign-up; the mailed link asks for a new one.
+- Optional sign-in treats a role that must still set up two-factor as a visitor. Passkey sign-in uses the same session function as the password (limit of 20) and writes an audit line.
+- Verified by: tests added to `password-reset`, `register-enumeration`, `mfa-required-roles`, `passkey-registration` and `log-address-redaction`; CI.

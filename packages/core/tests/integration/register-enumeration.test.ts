@@ -106,7 +106,11 @@ describe('registration does not reveal which emails or usernames exist', () => {
     expect(freshToken).toBeTruthy();
     expect(freshToken).not.toBe(staleToken);
     expect((await send('POST', '/api/v1/auth/verify-email', { token: staleToken }, false)).status).not.toBe(200);
-    expect((await send('POST', '/api/v1/auth/verify-email', { token: freshToken }, false)).status).toBe(200);
+    // The password typed by the sign-up is not kept: the mailed link asks for a new one.
+    resetRateLimiters();
+    expect((await send('POST', '/api/v1/auth/login', { email: 'carol2', password: 'RealOwnerPass123!' }, false)).status).not.toBe(200);
+    expect((await send('POST', '/api/v1/auth/password-reset/confirm', { token: staleToken, newPassword: 'Another12345!' }, false)).status).toBe(400);
+    expect((await send('POST', '/api/v1/auth/password-reset/confirm', { token: freshToken, newPassword: 'RealOwnerPass123!' }, false)).status).toBe(200);
     resetRateLimiters();
     expect((await send('POST', '/api/v1/auth/login', { email: 'carol2', password: 'RealOwnerPass123!' }, false)).status).toBe(200);
     expect((await send('POST', '/api/v1/auth/login', { email: 'carol', password: 'SquatterPass123!' }, false)).status).not.toBe(200);

@@ -10,13 +10,14 @@ import { recordAudit } from '../services/audit/audit-log-service.js';
 import { createLogger } from '../logger.js';
 import { isEmailConfigured } from '../services/email/mailer.js';
 import { notifyCredentialChange } from '../services/auth/credential-notice.js';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { secureCookie } from '../config/secure-cookie.js';
 import { confirmCurrentPassword, signedInOnly } from '../middleware/credential-guards.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
 import {
   changeEmail,
   confirmPasswordReset,
+  createInvite,
   NewPasswordSchema,
   requestEmailChange,
   requestPasswordReset,
@@ -366,7 +367,7 @@ export function authRouter(): Router {
       const { db } = getDatabase(getDbPath());
       await enableTotp(db, req.userSession!.user.id, code);
       // A session stolen before 2FA was turned on must not outlive it: sign out everywhere else.
-      const { sessions } = schemaFor(db);
+      const { sessions, applicationPasswords } = schemaFor(db);
       const current = (req.cookies as Record<string, string | undefined> | undefined)?.[getSessionCookieName()] ?? '';
       await execRun(
         db.delete(sessions).where(and(eq(sessions.userId, req.userSession!.user.id), ne(sessions.id, hashSessionToken(current))))
@@ -469,7 +470,12 @@ export function authRouter(): Router {
       }
       res.status(200).json({
         success: true,
-        data: { message: 'Your password was changed. Sign in with your new password.' },
+        data: {
+          message:
+            'Your password was changed. Sign in with your new password.' +
+            ' Your application passwords were ended too.' +
+            ' Passkeys stay: check the list in your account and remove any you do not know.',
+        },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
     } catch (err) {
@@ -734,6 +740,7 @@ export function authRouter(): Router {
         path: '/',
       });
 
+      await recordAudit(db, { actorId: session.user.id, action: 'auth.login', targetType: 'user', targetId: session.user.id, details: { ip: req.ip ?? req.socket.remoteAddress ?? 'unknown', method: 'passkey' } });
       void pluginEngine.hooks.emit('wp_login', {
         userId: session.user.id,
         username: session.user.username,
@@ -846,7 +853,7 @@ export function authRouter(): Router {
       const normalizedEmail = parsed.data.email.toLowerCase();
       const nowIso = new Date().toISOString();
       // Hash up front so every branch costs about the same.
-      const passwordHash = await hashPassword(parsed.data.password);
+      let passwordHash = await hashPassword(parsed.data.password);
       const sameEmail = await execGet(db.select().from(users).where(eq(users.email, normalizedEmail)));
       const sameUsername = await execGet(
         db.select({ id: users.id }).from(users).where(eq(users.username, parsed.data.username))
@@ -862,6 +869,8 @@ export function authRouter(): Router {
         return;
       }
 
+      // A takeover keeps no password chosen by the sign-up: whoever opens the mailed link sets a new one.
+      if (sameEmail) passwordHash = await hashPassword(randomBytes(32).toString('base64url'));
       const id = sameEmail?.id ?? randomUUID();
       const fields = {
         username: parsed.data.username,
@@ -888,10 +897,9 @@ export function authRouter(): Router {
       )?.value;
       // Issues a fresh token and voids any earlier one for this account. Not awaited: waiting for the mail server only
       // for new accounts would show which addresses are already registered.
-      void sendEmailVerification(
-        db,
-        { id, email: normalizedEmail, displayName: parsed.data.displayName },
-        { siteUrl: getEnvConfig().SITE_URL, siteName: siteTitle }
+      void (sameEmail
+        ? createInvite(db, { id, email: normalizedEmail, displayName: parsed.data.displayName }, { siteUrl: getEnvConfig().SITE_URL, siteName: siteTitle, signup: true })
+        : sendEmailVerification(db, { id, email: normalizedEmail, displayName: parsed.data.displayName }, { siteUrl: getEnvConfig().SITE_URL, siteName: siteTitle })
       ).catch((err: unknown) => authLogger.error({ err }, 'Sending a verification email failed'));
       accepted();
     }
@@ -970,6 +978,8 @@ export function authRouter(): Router {
     displayName: z.string().trim().min(1).max(100).optional(),
     currentPassword: z.string().optional(),
     newPassword: NewPasswordSchema.optional(),
+    /** Also end the application passwords of this account (offered next to the new password). */
+    endApplicationPasswords: z.boolean().optional(),
   });
 
   /**
@@ -1033,11 +1043,14 @@ export function authRouter(): Router {
     if (updates.passwordHash) {
       notifyCredentialChange(existing, 'password');
       // Sign out everywhere else; keep this browser's session and the user's app passwords.
-      const { sessions } = schemaFor(db);
+      const { sessions, applicationPasswords } = schemaFor(db);
       const current = (req.cookies as Record<string, string | undefined> | undefined)?.[getSessionCookieName()] ?? '';
       await execRun(
         db.delete(sessions).where(and(eq(sessions.userId, userId), ne(sessions.id, hashSessionToken(current))))
       );
+      if (parsed.data.endApplicationPasswords) {
+        await execRun(db.delete(applicationPasswords).where(eq(applicationPasswords.userId, userId)));
+      }
     }
     const updated = await execGet(
       db

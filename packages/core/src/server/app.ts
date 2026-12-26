@@ -29,6 +29,7 @@ import helmet from 'helmet';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import pinoHttp from 'pino-http';
+import { requestLogSerializers } from './logger.js';
 import type { Logger } from 'pino';
 import { installGuard } from './middleware/install-guard.js';
 import { maintenanceMode } from './middleware/maintenance.js';
@@ -132,7 +133,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
   app.use(requestId());
 
   // Structured HTTP request logging
-  app.use(pinoHttp({ logger: config.logger, autoLogging: true }));
+  app.use(pinoHttp({ logger: config.logger, autoLogging: true, serializers: requestLogSerializers }));
 
   // Security headers via Helmet
   app.use(
