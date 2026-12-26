@@ -45,3 +45,12 @@ describe('own account security screen', () => {
     }
   });
 });
+
+// QA U26: developer screens are folded under "Advanced"; everyday ones stay in the main list.
+describe('admin menu: developer items are grouped under Advanced', () => {
+  it('folds the developer screens and keeps the everyday ones', () => {
+    const adv = SYSTEM_NAV_ITEMS.filter((i) => i.advanced).map((i) => i.label);
+    expect(adv).toEqual(expect.arrayContaining(['Routes', 'Webhooks', 'Models', 'Post Types & Fields', 'Audit log', 'AI Assistant', 'AI Proposals', 'AI Policy & Log']));
+    for (const everyday of ['Themes', 'Menus', 'Media', 'Settings', 'Plugins', 'Users', 'Comments']) expect(adv).not.toContain(everyday);
+  });
+});

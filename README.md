@@ -66,6 +66,8 @@ npm run build
 npm start
 ```
 
+`npm install` may print a few "known weaknesses" (npm audit) and old-package notices. They come from build tools and do not stop the install; Mayo's CI runs `npm audit` on every change and fails on high-severity issues in what ships to production. Do not run `npm audit fix --force` on a live site: it can upgrade packages across major versions.
+
 Open `http://localhost:4444/setup` and follow the setup wizard. It asks for the **setup code** printed in the terminal when Mayo started (also saved as `data/setup-token` in the site folder), so nobody else who can reach the server can install it first.
 
 - **Another port:** `npm start -- --port 5000`, or set `PORT` in `.env`.
@@ -92,8 +94,8 @@ Open `http://localhost:4444/setup` and follow the setup wizard. It asks for the 
 
 ### Themes and plugins
 
-- **Free themes** in the marketplace: MAC, Business, Landing, Magazine, Portfolio.
-- **Free plugins** in the marketplace: Mayo SEO, Social Share, Related Posts.
+- **Free themes** in the marketplace: about twenty, for example MAC, Cadence, Folio, Hearth and Press. The full list is in Admin → Marketplace and on the website.
+- **Free plugins** in the marketplace: for example Mayo SEO, Social Share, Related Posts, FAQ, Gallery, Newsletter and Cookie consent.
 - **Premium themes** are sold on the website: https://mayo.devyogesh.com/themes/
 
 Packages in the official catalogue are signed and verified before install.

@@ -1,4 +1,5 @@
 import { brandStyle } from '../ui';
+import { formatSiteDateTime } from '../../shared/site-date';
 import { alertDialog, confirmDialog } from '../components/Dialog';
 import { DESIGN_CHANNEL } from './VisualDesignPage';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
@@ -971,7 +972,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
                       <div className="min-w-0">
                         <p className="text-xs font-medium text-slate-200 truncate">{rev.title}</p>
                         <p className="text-[11px] text-slate-400">
-                          {new Date(rev.createdAt).toLocaleString()}
+                          {formatSiteDateTime(rev.createdAt, settings)}
                         </p>
                       </div>
                       <button

@@ -198,6 +198,13 @@ export function TaxonomiesView({ taxonomySlug, label, settings }: TaxonomiesView
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/70">
+                {terms.length === 0 && (
+                  <tr>
+                    <td colSpan={4} className="px-5 py-8 text-center text-slate-400">
+                      Nothing here yet. Use the form to add the first one.
+                    </td>
+                  </tr>
+                )}
                 {terms.map((t) => (
                   <tr key={t.id} className="hover:bg-slate-800/30">
                     <td className="px-5 py-3 font-medium text-slate-100">{t.name}</td>

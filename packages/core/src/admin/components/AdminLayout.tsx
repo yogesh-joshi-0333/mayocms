@@ -75,6 +75,8 @@ export interface NavItem {
   requiredPermission?: string;
   /** Page heading when it differs from the menu label. */
   title?: string;
+  /** For developers: shown under the folded "Advanced" group of the menu (U26). */
+  advanced?: boolean;
 }
 
 /** Whether the menu shows this item to someone with this role and these permissions. */
@@ -93,23 +95,23 @@ export const SYSTEM_NAV_ITEMS: NavItem[] = [
   { path: '/admin/customise', label: 'Customise', icon: SlidersHorizontal, requiredPermission: 'settings:manage' },
   { path: '/admin/menus', label: 'Menus', icon: MenuIcon, requiredPermission: 'settings:manage' },
   { path: '/admin/redirects', label: 'Redirects', icon: ArrowRightLeft, requiredPermission: 'settings:manage' },
-  { path: '/admin/routes', label: 'Routes', icon: RouteIcon, requiredPermission: 'settings:manage' },
+  { path: '/admin/routes', label: 'Routes', icon: RouteIcon, requiredPermission: 'settings:manage', advanced: true },
   { path: '/admin/plugins', label: 'Plugins', icon: Plug, requiredPermission: 'plugins:manage' },
   { path: '/admin/marketplace', label: 'Marketplace', icon: Store, requiredPermission: 'plugins:manage' },
-  { path: '/admin/webhooks', label: 'Webhooks', icon: WebhookIcon, requiredPermission: 'settings:manage' },
+  { path: '/admin/webhooks', label: 'Webhooks', icon: WebhookIcon, requiredPermission: 'settings:manage', advanced: true },
   { path: '/admin/payments', label: 'Payments', icon: CreditCard, requiredPermission: 'payments:manage' },
   { path: '/admin/users', label: 'Users', icon: Users, title: 'Users & Roles', requiredPermission: 'users:manage' },
-  { path: '/admin/audit', label: 'Audit log', icon: ScrollText, requiredPermission: 'users:manage' },
+  { path: '/admin/audit', label: 'Audit log', icon: ScrollText, requiredPermission: 'users:manage', advanced: true },
   // Every signed-in user manages their own sign-in security here (scan B21).
   { path: '/admin/account', label: 'My account', icon: UserCog },
   { path: '/admin/tools', label: 'Tools', icon: Wrench, requiredPermission: 'settings:manage' },
   // Only a super-admin holds this permission: updating installs software and can replace the database.
   { path: '/admin/updates', label: 'Updates', icon: ArrowUpCircle, requiredPermission: 'system:update' },
-  { path: '/admin/schema', label: 'Post Types & Fields', icon: Layers, requiredPermission: 'schema:manage' },
-  { path: '/admin/models', label: 'Models', icon: Database, requiredPermission: 'schema:manage' },
-  { path: '/admin/ai/assistant', label: 'AI Assistant', icon: Bot, requiredPermission: 'posts:publish' },
-  { path: '/admin/ai/proposals', label: 'AI Proposals', icon: Sparkles, requiredPermission: 'settings:manage' },
-  { path: '/admin/ai/settings', label: 'AI Policy & Log', icon: ScrollText, requiredPermission: 'settings:manage' },
+  { path: '/admin/schema', label: 'Post Types & Fields', icon: Layers, requiredPermission: 'schema:manage', advanced: true },
+  { path: '/admin/models', label: 'Models', icon: Database, requiredPermission: 'schema:manage', advanced: true },
+  { path: '/admin/ai/assistant', label: 'AI Assistant', icon: Bot, requiredPermission: 'posts:publish', advanced: true },
+  { path: '/admin/ai/proposals', label: 'AI Proposals', icon: Sparkles, requiredPermission: 'settings:manage', advanced: true },
+  { path: '/admin/ai/settings', label: 'AI Policy & Log', icon: ScrollText, requiredPermission: 'settings:manage', advanced: true },
   {
     path: '/admin/settings',
     label: 'Settings',
@@ -163,6 +165,8 @@ export function AdminLayout({
   const pluginLinked = new Set(pluginMenus.flatMap((m) => m.items.map((i) => i.path)));
   const dataModels = models.filter((m) => !pluginLinked.has(`/admin/data/${m.slug}`));
   const visibleSystemNav = SYSTEM_NAV_ITEMS.filter((item) => isNavItemVisible(item, user));
+  const everydayNav = visibleSystemNav.filter((item) => !item.advanced);
+  const advancedNav = visibleSystemNav.filter((item) => item.advanced);
   const matchedPostType = postTypes.find((t) => `/admin/content/${t.slug}` === currentPath);
   const matchedModel = models.find((m) => `/admin/data/${m.slug}` === currentPath);
   const pageTitle = pageTitleOverride ?? (matchedPostType
@@ -293,8 +297,16 @@ export function AdminLayout({
           {visibleSystemNav.length > 0 && (
             <div className="space-y-1">
               <p className={`px-3.5 text-sm text-slate-400 ${labelCls}`}>Site</p>
-              {visibleSystemNav.map((item) => navButton(item.path, item.label, item.icon))}
+              {everydayNav.map((item) => navButton(item.path, item.label, item.icon))}
             </div>
+          )}
+
+          {advancedNav.length > 0 && (
+            // Developer tools stay folded until one of them is open.
+            <details open={advancedNav.some((item) => item.path === currentPath) || undefined} className="space-y-1">
+              <summary className={`px-3.5 text-sm text-slate-400 cursor-pointer ${labelCls}`}>Advanced</summary>
+              <div className="space-y-1 pt-1">{advancedNav.map((item) => navButton(item.path, item.label, item.icon))}</div>
+            </details>
           )}
         </nav>
 

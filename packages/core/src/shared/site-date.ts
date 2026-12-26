@@ -85,3 +85,9 @@ export function formatSiteDate(value: string | number | Date | null | undefined,
     }
   });
 }
+
+/** Like formatSiteDate, with the time (24 h, site time zone) after the date. */
+export function formatSiteDateTime(value: string | number | Date | null | undefined, settings: SiteDateSettings = {}): string {
+  const dateFormat = `${settings.dateFormat?.trim() ? settings.dateFormat.trim().slice(0, 30) : DEFAULT_DATE_FORMAT} HH:mm`;
+  return formatSiteDate(value, { ...settings, dateFormat });
+}
