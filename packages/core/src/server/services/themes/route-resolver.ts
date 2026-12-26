@@ -12,7 +12,7 @@ import {
   searchPublishedPosts,
   type PublicPostDTO,
 } from '../content/public-content-service.js';
-import { verifyPreviewToken } from '../content/preview-service.js';
+import { checkPreviewToken } from '../content/preview-service.js';
 import { getLocaleConfig } from '../content/i18n-service.js';
 import { getSessionCookieName, resolveSession } from '../auth/auth-service.js';
 import type { TemplateRouteKind } from './template-hierarchy.js';
@@ -22,7 +22,7 @@ import { levelLockedPostIds } from '../plugins/plugin-members.js';
 export type ThemeRoute = {
   kind: TemplateRouteKind;
   slugOrType?: string;
-  status: 200 | 404;
+  status: 200 | 404 | 410;
   locale: string;
   post?: PublicPostDTO;
   posts?: PublicPostDTO[];
@@ -101,7 +101,7 @@ export async function lockPostsForViewer(list: PublicPostDTO[], viewer: ThemeVie
 }
 
 export async function resolveRoute(url: URL, viewer: ThemeViewer = {}): Promise<ThemeRoute> {
-  const route = await resolveRouteData(url);
+  const route = await resolveRouteData(url, viewer);
   // Nothing of the site's own here: a plugin public page may answer (real content always wins).
   if (route.kind === '404' && !route.preview) {
     const page = await resolvePluginPage(url, await pluginPageUser(viewer), viewer.cookie ?? undefined);
@@ -117,7 +117,7 @@ export async function resolveRoute(url: URL, viewer: ThemeViewer = {}): Promise<
   };
 }
 
-async function resolveRouteData(url: URL): Promise<ThemeRoute> {
+async function resolveRouteData(url: URL, viewer: ThemeViewer = {}): Promise<ThemeRoute> {
   const rawSegments = url.pathname.split('/').filter(Boolean);
   const dbPath = process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db');
   const { db } = getDatabase(dbPath);
@@ -147,7 +147,22 @@ async function resolveRouteData(url: URL): Promise<ThemeRoute> {
   }
 
   if (segments.length === 1 && segments[0] === '__preview') {
-    const previewId = await verifyPreviewToken(db, url.searchParams.get('token') ?? '');
+    // Signed link (revocable) or, for a signed-in editor, `?id=<postId>` straight from the session.
+    const token = url.searchParams.get('token');
+    let previewId: string | null = null;
+    let revoked = false;
+    if (token) {
+      const checked = await checkPreviewToken(db, token);
+      if (checked.status === 'ok') previewId = checked.postId;
+      revoked = checked.status === 'revoked';
+    } else {
+      const wanted = url.searchParams.get('id');
+      const who = wanted ? await viewerUser(viewer) : null;
+      if (wanted && who?.permissions.includes('posts:update')) previewId = wanted;
+    }
+    if (revoked) {
+      return { kind: '404', status: 410, locale: activeLocale, preview: true };
+    }
     const post = previewId ? await getPostForPreview(previewId) : null;
     if (!post) {
       return {

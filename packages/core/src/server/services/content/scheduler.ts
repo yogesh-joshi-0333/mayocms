@@ -5,20 +5,68 @@
  */
 
 import { join } from 'node:path';
-import { and, eq, lte } from 'drizzle-orm';
+import { and, asc, eq, lte } from 'drizzle-orm';
 import { getDatabase, type MayoDB } from '../../db/client.js';
-import { backgroundJobs, posts } from '../../db/schema.js';
-import { execAll, execGet, execUpdateReturning } from '../../db/async-adapter.js';
+import { backgroundJobs, posts, siteSettings } from '../../db/schema.js';
+import { execAll, execGet, execRun, execUpdateReturning } from '../../db/async-adapter.js';
 import { publicRouteCache } from '../cache/route-cache.js';
 import { pluginEngine } from '../plugins/plugin-engine.js';
 import { scheduleNextRevocationJob } from '../marketplace/revocations.js';
-import { enqueueJob } from '../jobs/job-queue.js';
+import { enqueueJob, notifyDeadJob } from '../jobs/job-queue.js';
 import { syncPostToFts } from './search-service.js';
 import { getSiteDir } from '../../config/paths.js';
 import { createLogger } from '../../logger.js';
 import { holdsSingletonLease } from '../shared/shared-state.js';
 
 const schedulerLogger = createLogger();
+
+/** Catch-up batch: after downtime, at most this many due posts are published per tick (oldest due first). */
+export const SCHEDULE_BATCH_SIZE = 100;
+/** Retry delays after a failed publish; a fourth failure needs a human. */
+export const SCHEDULE_BACKOFF_MS = [60_000, 5 * 60_000, 15 * 60_000];
+
+export interface ScheduleFailureState {
+  attempts: number;
+  error: string;
+  nextAttemptAt: string | null;
+  needsAttention: boolean;
+}
+
+const stateKey = (postId: string) => `schedule_state:${postId}`;
+
+/** The failure state of a scheduled post (null when its last publish did not fail). */
+export async function getScheduleFailure(db: MayoDB, postId: string): Promise<ScheduleFailureState | null> {
+  const row = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, stateKey(postId))));
+  if (!row?.value) return null;
+  try {
+    return JSON.parse(row.value) as ScheduleFailureState;
+  } catch {
+    return null;
+  }
+}
+
+export async function clearScheduleFailure(db: MayoDB, postId: string): Promise<void> {
+  await execRun(db.delete(siteSettings).where(eq(siteSettings.key, stateKey(postId))));
+}
+
+async function recordScheduleFailure(db: MayoDB, postId: string, title: string, err: unknown, nowMs: number): Promise<void> {
+  const prev = await getScheduleFailure(db, postId);
+  const attempts = (prev?.attempts ?? 0) + 1;
+  const delay = SCHEDULE_BACKOFF_MS[attempts - 1];
+  const state: ScheduleFailureState = {
+    attempts,
+    error: (err instanceof Error ? err.message : String(err)).slice(0, 300),
+    nextAttemptAt: delay === undefined ? null : new Date(nowMs + delay).toISOString(),
+    needsAttention: delay === undefined,
+  };
+  const value = JSON.stringify(state);
+  await execRun(
+    db.insert(siteSettings).values({ key: stateKey(postId), value, isPublic: false })
+      .onConflictDoUpdate({ target: siteSettings.key, set: { value } })
+  );
+  schedulerLogger.error({ postId, attempts }, 'Scheduled publish failed');
+  if (state.needsAttention) void notifyDeadJob(db, 'post:publish', attempts, `"${title}": ${state.error}`);
+}
 
 export async function publishDueScheduledPosts(
   db: MayoDB,
@@ -27,13 +75,18 @@ export async function publishDueScheduledPosts(
   const due = await execAll(db
     .select({ id: posts.id })
     .from(posts)
-    .where(and(eq(posts.status, 'scheduled'), lte(posts.publishedAt, nowIso))));
+    .where(and(eq(posts.status, 'scheduled'), lte(posts.publishedAt, nowIso)))
+    .orderBy(asc(posts.publishedAt))
+    .limit(SCHEDULE_BATCH_SIZE));
 
   if (due.length === 0) return 0;
 
   const connection = getDatabase(process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db'));
   let published = 0;
+  const nowMs = Date.parse(nowIso);
   for (const item of due) {
+    const failure = await getScheduleFailure(db, item.id);
+    if (failure && (failure.needsAttention || (failure.nextAttemptAt !== null && failure.nextAttemptAt > nowIso))) continue;
     // The status guard skips posts someone changed since the select (e.g. back to draft).
     const row = await execUpdateReturning(
       db.update(posts)
@@ -42,39 +95,49 @@ export async function publishDueScheduledPosts(
       () => db.select().from(posts).where(eq(posts.id, item.id))
     );
     if (!row) continue;
-    published += 1;
+    try {
 
-    // PostgreSQL and MySQL search read the posts table directly; SQLite keeps a separate FTS index.
-    if (connection.dialect === 'sqlite') {
-      syncPostToFts(connection.sqlite!, {
-        id: row.id,
+      // PostgreSQL and MySQL search read the posts table directly; SQLite keeps a separate FTS index.
+      if (connection.dialect === 'sqlite') {
+        syncPostToFts(connection.sqlite!, {
+          id: row.id,
+          postTypeSlug: row.postTypeSlug,
+          slug: row.slug,
+          title: row.title,
+          excerpt: row.excerpt,
+          contentBlocks: row.contentBlocks,
+          status: row.status,
+          visibility: row.visibility,
+        });
+      }
+
+      await pluginEngine.hooks.emit('save_post', {
+        postId: row.id,
         postTypeSlug: row.postTypeSlug,
-        slug: row.slug,
         title: row.title,
-        excerpt: row.excerpt,
-        contentBlocks: row.contentBlocks,
         status: row.status,
-        visibility: row.visibility,
+        isNew: false,
+        actorId: null,
+        source: 'scheduler',
       });
+      await pluginEngine.hooks.emit('transition_post_status', {
+        postId: row.id,
+        postTypeSlug: row.postTypeSlug,
+        oldStatus: 'scheduled',
+        newStatus: 'published',
+        actorId: null,
+        source: 'scheduler',
+      });
+      await clearScheduleFailure(db, item.id);
+      published += 1;
+    } catch (err) {
+      // Keep the post scheduled (with a visible error) so the next tick can retry it.
+      await execRun(
+        db.update(posts).set({ status: 'scheduled', updatedAt: nowIso })
+          .where(and(eq(posts.id, item.id), eq(posts.status, 'published')))
+      );
+      await recordScheduleFailure(db, item.id, row.title, err, nowMs);
     }
-
-    await pluginEngine.hooks.emit('save_post', {
-      postId: row.id,
-      postTypeSlug: row.postTypeSlug,
-      title: row.title,
-      status: row.status,
-      isNew: false,
-      actorId: null,
-      source: 'scheduler',
-    });
-    await pluginEngine.hooks.emit('transition_post_status', {
-      postId: row.id,
-      postTypeSlug: row.postTypeSlug,
-      oldStatus: 'scheduled',
-      newStatus: 'published',
-      actorId: null,
-      source: 'scheduler',
-    });
   }
 
   if (published > 0) publicRouteCache.invalidateAll();

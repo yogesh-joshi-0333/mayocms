@@ -46,11 +46,11 @@ if (route.preview) {
 }
 
 if (route.redirect) return Astro.redirect(route.redirect, 302);
-if (route.status === 404) {
-  Astro.response.status = 404;
+if (route.status === 404 || route.status === 410) {
+  Astro.response.status = route.status;
 }
 // Search results and missing pages are not for search engines' indexes (links on them are still followed).
-if ((isSearch || route.status === 404) && !Astro.response.headers.has('X-Robots-Tag')) {
+if ((isSearch || route.status === 404 || route.status === 410) && !Astro.response.headers.has('X-Robots-Tag')) {
   Astro.response.headers.set('X-Robots-Tag', 'noindex, follow');
 }
 // Plugin public pages differ per viewer: never cached.
