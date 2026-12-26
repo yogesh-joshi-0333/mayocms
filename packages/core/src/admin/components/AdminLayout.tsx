@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ColorPalette } from './ColorPalette';
 import { AdminViewPicker } from './AdminViewPicker';
 import { ADMIN_PRESETS } from '../ui';
+import { helpUrlFor } from '../help-links';
 import { postTypeIcon } from '../post-type-icons';
 import {
   LayoutDashboard,
@@ -189,6 +190,8 @@ export function AdminLayout({
     ? matchedPostType.pluralName
     : matchedModel?.label ?? BREADCRUMB_LABELS[currentPath] ?? 'Dashboard');
 
+  const helpHref = helpUrlFor(currentPath, settings.helpUrl);
+
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem('mayo.sidebar') === 'collapsed';
@@ -348,6 +351,11 @@ export function AdminLayout({
               <ChevronRight className="w-4 h-4 text-slate-500" aria-hidden="true" />
               <span className="font-bold text-slate-100">{pageTitle}</span>
             </nav>
+            {helpHref ? (
+              <a href={helpHref} target="_blank" rel="noopener noreferrer" className="text-sm text-slate-400 hover:text-slate-100 underline">
+                Help
+              </a>
+            ) : null}
           </div>
 
           <div className="flex items-center gap-3">

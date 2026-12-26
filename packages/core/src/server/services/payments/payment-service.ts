@@ -115,6 +115,8 @@ export interface PaymentProvider {
   cancelSubscription(req: { subscriptionId: string; idempotencyKey: string }): Promise<void>;
   /** The PaymentIntent that paid a subscription invoice (events do not always carry it), or null. */
   invoicePaymentIntent(invoiceId: string): Promise<string | null>;
+  /** Current state of a checkout session at the provider (used to reconcile a lost webhook). Optional. */
+  retrieveSession?(sessionId: string): Promise<StripeCheckoutSession>;
 }
 
 class RazorpayProvider implements PaymentProvider {
@@ -232,6 +234,14 @@ class StripeProvider implements PaymentProvider {
   async invoicePaymentIntent(invoiceId: string) {
     try {
       return await this.client.invoicePaymentIntent(invoiceId);
+    } catch (err) {
+      throw toPaymentError(err);
+    }
+  }
+
+  async retrieveSession(sessionId: string) {
+    try {
+      return await this.client.retrieveCheckoutSession(sessionId);
     } catch (err) {
       throw toPaymentError(err);
     }
@@ -470,8 +480,62 @@ export async function retryPaymentHooksFor(conn: DatabaseConnection, plugin: str
 export async function paymentDeliveryTick(conn: DatabaseConnection, at: number = Date.now()): Promise<boolean> {
   if (!paymentsStatus().configured && listPaymentGateways().length === 0) return false;
   await applyUnmatchedRefunds(conn);
+  if (at - lastReconcileAt >= RECONCILE_INTERVAL_MS) {
+    lastReconcileAt = at;
+    await reconcilePendingOrders(conn, at).catch(() => undefined);
+  }
   await deliverPaymentHooks(conn, at);
   return true;
+}
+
+/** A webhook that never arrives (site down, wrong URL, provider outage) is found by asking the provider. */
+export const RECONCILE_INTERVAL_MS = 5 * 60_000;
+/** An order is only asked about after it had this long to be settled by its webhook. */
+export const RECONCILE_MIN_AGE_MS = 10 * 60_000;
+const RECONCILE_BATCH = 20;
+let lastReconcileAt = 0;
+
+/**
+ * Asks Stripe about pending orders older than {@link RECONCILE_MIN_AGE_MS} and settles the ones whose
+ * checkout was completed or expired, through the normal event path (so the same checks, audit trail and
+ * hooks apply; the synthetic event id makes it run once). Returns how many orders it settled.
+ */
+export async function reconcilePendingOrders(conn: DatabaseConnection, at: number = Date.now()): Promise<number> {
+  const sql = await ensurePaymentTables(conn);
+  let provider: PaymentProvider;
+  try {
+    provider = getPaymentProvider('stripe');
+  } catch {
+    return 0;
+  }
+  if (!provider.retrieveSession) return 0;
+  const cutoff = new Date(at - RECONCILE_MIN_AGE_MS).toISOString();
+  const rows = await sql.all(
+    "SELECT id, provider_session_id FROM mayo_payment_orders WHERE status = 'pending' AND provider_session_id IS NOT NULL AND (provider IS NULL OR provider = 'stripe') AND created_at < ? ORDER BY created_at LIMIT " +
+      RECONCILE_BATCH,
+    [cutoff]
+  );
+  let settled = 0;
+  for (const row of rows) {
+    try {
+      const session = await provider.retrieveSession(String(row.provider_session_id));
+      const type = session.status === 'complete' ? 'checkout.session.completed' : session.status === 'expired' ? 'checkout.session.expired' : null;
+      if (!type) continue;
+      const result = await handleStripeEvent(conn, {
+        id: `evt_recon_${createHash('sha256').update(`${session.id}:${type}`).digest('hex').slice(0, 40)}`,
+        type,
+        livemode: typeof session.livemode === 'boolean' ? session.livemode : undefined,
+        data: { object: { ...session, client_reference_id: session.client_reference_id ?? String(row.id) } },
+      } as StripeEvent);
+      if (result === 'processed') {
+        settled += 1;
+        await audit(sql, String(row.id), 'reconciled', 'system', { type });
+      }
+    } catch {
+      // Provider unreachable or the order is gone: try again next round.
+    }
+  }
+  return settled;
 }
 
 /** Retries undelivered payment hooks every 30 s. Returns a stop function. */

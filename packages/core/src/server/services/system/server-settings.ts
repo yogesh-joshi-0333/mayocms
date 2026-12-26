@@ -298,6 +298,10 @@ export async function testServerSettings(groupId: string, userEmail: string): Pr
   await refreshServerSettings(true);
   if (groupId === 'email') {
     const result = await sendMail({ to: userEmail, subject: 'Test email from your Mayo site', text: 'It works: this site can send email.' });
+    if (result.sent) {
+      const { markEmailTested } = await import('./first-steps.js');
+      await markEmailTested(getDatabase().db).catch(() => undefined);
+    }
     if (result.sent) return `Test email sent to ${userEmail}. Check the inbox and the spam folder.`;
     throw new ToolError('TEST_FAILED', result.reason === 'not_configured' ? 'Save the email settings first.' : `The email was not sent: ${result.error ?? 'unknown error'}`, 502);
   }

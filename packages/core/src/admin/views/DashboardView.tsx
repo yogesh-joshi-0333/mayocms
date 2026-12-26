@@ -2,6 +2,8 @@ import { brandStyle } from '../ui';
 import { BetaNotice } from '../BetaNotice';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowUpCircle, FileText, MessageSquare, Palette, Send, ShieldCheck, Users, X } from 'lucide-react';
+import { FirstStepsCard } from '../components/FirstStepsCard';
+import { fetchSiteHealth, type SiteHealthView } from '../components/SiteHealthCard';
 import type { AdminUser, SiteBrandingSettings } from '../types';
 
 interface DashboardStats {
@@ -43,6 +45,7 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
     canUpdateInPlace: boolean;
     supervised: boolean;
   } | null>(null);
+  const [health, setHealth] = useState<SiteHealthView | null>(null);
   const [lastUpdate, setLastUpdate] = useState<{ status: string; from?: string; to?: string; message?: string } | null>(null);
 
   useEffect(() => {
@@ -58,6 +61,7 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
       }
 
       if (user.role === 'super-admin' || user.permissions.includes('settings:manage')) {
+        void fetchSiteHealth().then(setHealth);
         try {
           const updRes = await fetch('/api/v1/tools/update-check');
           if (updRes.ok) {
@@ -191,6 +195,20 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
           <span className="text-slate-400">
             Password reset links, user invitations and form notifications are not sent. A Super Admin can set it up under Settings → Email.
           </span>
+        </div>
+      )}
+
+      <FirstStepsCard onNavigate={onNavigate} />
+
+      {health && health.problems > 0 && (
+        <div role="note" className="rounded-3xl glass p-4 border border-amber-500/40 flex items-center justify-between gap-4 flex-wrap text-sm text-slate-100">
+          <span>
+            <span className="font-semibold">Site health: {health.problems} {health.problems === 1 ? 'thing needs' : 'things need'} attention.</span>{' '}
+            <span className="text-slate-400">{health.checks.find((c) => c.status !== 'ok')?.message}</span>
+          </span>
+          <button type="button" onClick={() => onNavigate('/admin/tools')} className="text-blue-400 underline hover:text-blue-300">
+            Open Tools
+          </button>
         </div>
       )}
 

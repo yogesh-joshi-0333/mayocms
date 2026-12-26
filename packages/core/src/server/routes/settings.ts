@@ -38,6 +38,8 @@ const UpdateSettingsSchema = z.object({
   logoUrl: z.string().trim().max(500).optional().default(''),
   faviconUrl: z.string().trim().max(500).optional().default(''),
   footerText: z.string().trim().max(300, 'Footer text must be 300 characters or less').optional().default(''),
+  /** Help links in the admin: empty = Mayo docs, "off" = hidden, or an https address of your own docs. */
+  helpUrl: z.string().trim().max(300).refine((v) => v === '' || v.toLowerCase() === 'off' || /^https:\/\/\S+$/i.test(v), 'Use https://… , "off" or leave empty').optional().default(''),
   fontFamily: z.enum(FONT_FAMILY_KEYS).optional(),
   /** Colour of the admin's primary buttons; separate from the public site's primaryColor. */
   adminColor: z
@@ -101,6 +103,7 @@ export function settingsRouter(): Router {
         logoUrl: map.logo_url ?? '',
         faviconUrl: map.favicon_url ?? '',
         footerText: map.footer_text ?? '',
+        helpUrl: map.help_url ?? '',
         fontFamily: isFontFamilyKey(map.font_family) ? map.font_family : 'system',
         adminColor: map.admin_color ?? '#111113',
         postsPerPage: Number.parseInt(map.posts_per_page ?? '10', 10) || 10,
@@ -166,6 +169,7 @@ export function settingsRouter(): Router {
     if (data.logoUrl !== undefined) pairs.push(['logo_url', data.logoUrl, true]);
     if (data.faviconUrl !== undefined) pairs.push(['favicon_url', data.faviconUrl, true]);
     if (data.footerText !== undefined) pairs.push(['footer_text', data.footerText, true]);
+    if (data.helpUrl !== undefined) pairs.push(['help_url', data.helpUrl, true]);
     if (data.fontFamily !== undefined) pairs.push(['font_family', data.fontFamily, true]);
     // Public because the sign-in page (before login) uses it too.
     if (data.adminColor !== undefined) pairs.push(['admin_color', data.adminColor, true]);

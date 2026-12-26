@@ -21,6 +21,8 @@ export interface SiteBrandingSettings {
   logoUrl: string;
   faviconUrl?: string;
   footerText?: string;
+  /** '' = Mayo docs, 'off' = no help links, https address = own docs. */
+  helpUrl?: string;
   fontFamily?: FontFamilyKey;
   postsPerPage?: number;
   blogPublic?: boolean;
