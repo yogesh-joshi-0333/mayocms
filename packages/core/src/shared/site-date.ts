@@ -24,6 +24,21 @@ export function isValidTimeZone(tz: unknown): boolean {
   }
 }
 
+/** Every time zone name this runtime knows, for a search list (falls back to a short common list). */
+export function timeZoneNames(): string[] {
+  try {
+    const list = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.('timeZone');
+    if (list && list.length) {
+      // ICU lists some zones under old names (Asia/Calcutta); add the names people actually type.
+      const extra = ['UTC', 'Asia/Kolkata', 'Asia/Kathmandu', 'Asia/Ho_Chi_Minh', 'Europe/Kyiv'].filter((n) => !list.includes(n) && isValidTimeZone(n));
+      return [...extra, ...list];
+    }
+  } catch {
+    /* fall through */
+  }
+  return ['UTC', 'Europe/London', 'Europe/Berlin', 'America/New_York', 'America/Los_Angeles', 'Asia/Kolkata', 'Asia/Tokyo', 'Australia/Sydney'];
+}
+
 const TOKEN = /\[([^\]]*)\]|YYYY|YY|MMMM|MMM|MM|M|dddd|ddd|DD|D|HH|H|hh|h|mm|ss|A|a/g;
 
 const two = (n: number) => String(n).padStart(2, '0');

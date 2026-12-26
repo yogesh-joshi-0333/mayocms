@@ -8,6 +8,7 @@ import { StepAdminUser } from './StepAdminUser';
 import { StepBranding } from './StepBranding';
 import { InstallComplete } from './InstallComplete';
 import type { SetupFormData, SystemHealthReport } from './types';
+import { isValidTimeZone } from '../../shared/site-date';
 
 const STEPS = [
   { id: 1, label: 'Health' },
@@ -120,6 +121,9 @@ export function SetupWizard() {
     if (step === 3) {
       if (!formData.siteTitle.trim()) {
         nextErrors.siteTitle = 'Site title is required.';
+      }
+      if (formData.timezone.trim() && !isValidTimeZone(formData.timezone)) {
+        nextErrors.timezone = 'Unknown time zone. Start typing and pick one from the list, like Asia/Kolkata or Europe/Berlin.';
       }
     }
 
