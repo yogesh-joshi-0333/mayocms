@@ -38,6 +38,7 @@ export default defineConfig({
             { label: 'The admin', slug: 'basics/admin' },
             { label: 'Users and roles', slug: 'basics/users-and-roles' },
             { label: 'Import from WordPress', slug: 'guides/wordpress-import' },
+            { label: 'Edit your homepage, menu and footer', slug: 'guides/edit-your-site' },
             { label: 'Backups', slug: 'guides/backups' },
             { label: 'Payments', slug: 'guides/payments' },
             { label: 'Security', slug: 'basics/security' },
