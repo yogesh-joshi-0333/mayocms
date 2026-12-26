@@ -23,8 +23,8 @@ interface RiskError {
 /** Asks before unsigned compiled code runs on the server, with what the scanner found. */
 const confirmRisk = (error: RiskError, confirmText: string) =>
   confirmDialog({
-    title: 'This theme is not from the marketplace',
-    message: `${error.message}\n\nFound:\n${(error.details?.findings ?? []).map((f) => `• ${f}`).join('\n')}\n\nContinue only if you built this theme yourself or trust the person who did.`,
+    title: 'Mayo cannot verify this theme',
+    message: `${error.message}\n\nFound:\n${(error.details?.findings ?? []).map((f) => `• ${f}`).join('\n')}\n\nContinue only if you built this theme yourself, bought it in the Mayo marketplace, or trust the person who gave it to you.`,
     confirmText,
     danger: true,
   });

@@ -285,7 +285,7 @@ function needsConfirmation(name: string, security: SecurityScanReport, sha256?: 
   const findings = [...new Set(security.findings.filter((f) => f.severity === 'critical').map((f) => f.message))];
   return new ThemeError(
     'THEME_NEEDS_CONFIRMATION',
-    `"${name}" is a compiled theme that is not signed by the marketplace, and the security scanner found code that can read files or run programs on your server. A super-admin has to confirm it.`,
+    `"${name}" is a compiled theme. Mayo cannot check who made this copy, and the security scanner found code that can read files or run programs on your server. A super-admin has to confirm it.`,
     409,
     { findings, ...(sha256 ? { sha256 } : {}) }
   );
