@@ -237,4 +237,26 @@ describe('B7: media focal point, crop copy, and bulk actions (C18)', () => {
     expect((await send('DELETE', `/api/v1/media/${asset.id}?force=1`)).status).toBe(200);
     expect(await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, asset.id)))).toBeFalsy();
   });
+  it('filters the library by type/missing alt/date and reports stats', async () => {
+    const pngBuf = await sharp({ create: { width: 12, height: 12, channels: 3, background: { r: 9, g: 9, b: 9 } } }).png().toBuffer();
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(pngBuf)], { type: 'image/png' }), 'noalt.png');
+    expect((await fetch(`${baseUrl}/api/v1/media/upload`, { method: 'POST', headers: { Origin: baseUrl, Cookie: cookie }, body: form })).status).toBe(201);
+
+    const list = async (q: string) =>
+      ((await (await send('GET', `/api/v1/media?${q}`)).json()) as { data: { items: { originalName: string }[]; pagination: { total: number } } }).data;
+    const missing = await list('missingAlt=true');
+    expect(missing.items.some((i) => i.originalName === 'noalt.png')).toBe(true);
+    expect((await list('type=pdf')).pagination.total).toBe(0);
+    expect((await list('type=image')).pagination.total).toBeGreaterThan(0);
+    expect((await list('from=2999-01-01')).pagination.total).toBe(0);
+    expect((await list('to=2999-01-01')).pagination.total).toBeGreaterThan(0);
+
+    const stats = ((await (await send('GET', '/api/v1/media/stats')).json()) as {
+      data: { total: number; totalBytes: number; byType: { image: { count: number } }; missingAlt: number };
+    }).data;
+    expect(stats.total).toBeGreaterThan(0);
+    expect(stats.byType.image.count).toBe(stats.total);
+    expect(stats.missingAlt).toBeGreaterThan(0);
+  });
 });

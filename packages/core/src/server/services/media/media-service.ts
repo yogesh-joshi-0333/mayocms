@@ -381,7 +381,19 @@ async function storeAudio(
 
 export async function listMediaAssets(
   db: MayoDB,
-  options: { search?: string; page?: number; limit?: number } = {}
+  options: {
+    search?: string;
+    page?: number;
+    limit?: number;
+    /** image | pdf | audio, or an exact mime type. */
+    type?: string;
+    uploadedBy?: string;
+    /** ISO date (inclusive). */
+    from?: string;
+    to?: string;
+    /** Images with no alt text. */
+    missingAlt?: boolean;
+  } = {}
 ): Promise<{ items: MediaAssetDTO[]; pagination: { total: number; page: number; limit: number; totalPages: number } }> {
   const page = Math.max(1, options.page ?? 1);
   const limit = Math.min(100, Math.max(1, options.limit ?? 24));
@@ -393,8 +405,22 @@ export async function listMediaAssets(
     const cond = or(like(mediaAssets.originalName, pattern), like(mediaAssets.altText, pattern));
     if (cond) conditions.push(cond);
   }
+  if (options.type) {
+    const t = options.type.toLowerCase();
+    const cond = ['image', 'audio', 'pdf'].includes(t)
+      ? t === 'pdf' ? eq(mediaAssets.mimeType, 'application/pdf') : like(mediaAssets.mimeType, `${t}/%`)
+      : eq(mediaAssets.mimeType, t);
+    conditions.push(cond);
+  }
+  if (options.uploadedBy) conditions.push(eq(mediaAssets.uploadedBy, options.uploadedBy));
+  if (options.from) conditions.push(sql`${mediaAssets.createdAt} >= ${options.from}`);
+  if (options.to) conditions.push(sql`${mediaAssets.createdAt} <= ${options.to.length <= 10 ? `${options.to} 23:59:59` : options.to}`);
+  if (options.missingAlt) {
+    const cond = and(like(mediaAssets.mimeType, 'image/%'), or(sql`${mediaAssets.altText} IS NULL`, eq(mediaAssets.altText, '')));
+    if (cond) conditions.push(cond);
+  }
 
-  const whereClause = conditions.length > 0 ? conditions[0] : undefined;
+  const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
   const countRow = await execGet(db
     .select({ count: sql<number>`count(*)` })
     .from(mediaAssets)
@@ -415,6 +441,39 @@ export async function listMediaAssets(
     items: rows.map(toMediaDTO),
     pagination: { total, page, limit, totalPages },
   };
+}
+
+/** Counts and bytes per kind, plus how many images still lack alt text (GET /media/stats). */
+export async function getMediaStats(db: MayoDB): Promise<{
+  total: number;
+  totalBytes: number;
+  byType: Record<'image' | 'pdf' | 'audio' | 'other', { count: number; bytes: number }>;
+  missingAlt: number;
+}> {
+  const rows = await execAll(db
+    .select({ mime: mediaAssets.mimeType, count: sql<number>`count(*)`, bytes: sql<number>`coalesce(sum(${mediaAssets.fileSize}), 0)` })
+    .from(mediaAssets)
+    .groupBy(mediaAssets.mimeType));
+  const byType = {
+    image: { count: 0, bytes: 0 },
+    pdf: { count: 0, bytes: 0 },
+    audio: { count: 0, bytes: 0 },
+    other: { count: 0, bytes: 0 },
+  };
+  let total = 0;
+  let totalBytes = 0;
+  for (const r of rows) {
+    const kind = r.mime.startsWith('image/') ? 'image' : r.mime === 'application/pdf' ? 'pdf' : r.mime.startsWith('audio/') ? 'audio' : 'other';
+    byType[kind].count += Number(r.count);
+    byType[kind].bytes += Number(r.bytes);
+    total += Number(r.count);
+    totalBytes += Number(r.bytes);
+  }
+  const alt = await execGet(db
+    .select({ count: sql<number>`count(*)` })
+    .from(mediaAssets)
+    .where(and(like(mediaAssets.mimeType, 'image/%'), or(sql`${mediaAssets.altText} IS NULL`, eq(mediaAssets.altText, '')))));
+  return { total, totalBytes, byType, missingAlt: Number(alt?.count ?? 0) };
 }
 
 export async function updateMediaAltText(

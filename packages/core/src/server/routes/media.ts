@@ -19,6 +19,7 @@ import {
   cropMediaAsset,
   deleteMediaAsset,
   listMediaAssets,
+  getMediaStats,
   MediaError,
   processAndStoreMedia,
   updateMediaMetadata,
@@ -91,6 +92,16 @@ export function mediaRouter(): Router {
     void multer({ storage: multer.memoryStorage(), limits: { fileSize: maxBytes } }).single('file')(req, res, next);
   };
 
+  /** GET /api/v1/media/stats */
+  router.get('/stats', requirePermission('posts:read'), async (_req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    res.status(200).json({
+      success: true,
+      data: await getMediaStats(db),
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+    });
+  });
+
   /**
    * GET /api/v1/media
    */
@@ -100,7 +111,17 @@ export function mediaRouter(): Router {
     const search = typeof req.query.search === 'string' ? req.query.search : '';
 
     const { db } = getDatabase(getDbPath());
-    const result = await listMediaAssets(db, { search, page, limit });
+    const str = (k: string): string | undefined => (typeof req.query[k] === 'string' && req.query[k] !== '' ? (req.query[k] as string) : undefined);
+    const result = await listMediaAssets(db, {
+      search,
+      page,
+      limit,
+      type: str('type'),
+      uploadedBy: str('uploadedBy'),
+      from: str('from'),
+      to: str('to'),
+      missingAlt: req.query.missingAlt === 'true' || req.query.missingAlt === '1',
+    });
 
     res.status(200).json({
       success: true,
