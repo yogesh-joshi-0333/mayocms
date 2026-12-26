@@ -3250,3 +3250,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-31 Admin: skip link and editor toolbar semantics
 - Added a skip-to-main link, `role="toolbar"` on the editor toolbar and `aria-pressed` on its toggle buttons.
 - Verified by: `admin-a11y-landmarks.test.ts`; CI.
+
+## 2026-12-31 Theme build: reduced environment
+- The theme build process gets only the variables a build needs (`themeBuildEnv`), not the site settings.
+- Verified by: `theme-build-env.test.ts`; CI.

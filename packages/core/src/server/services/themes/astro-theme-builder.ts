@@ -132,6 +132,20 @@ interface BuildJob {
   themeComponentsDir: string;
 }
 
+const BUILD_ENV_KEYS = new Set([
+  'PATH', 'HOME', 'USER', 'LANG', 'LC_ALL', 'TZ', 'TMPDIR', 'TEMP', 'TMP', 'NODE_ENV', 'CI', 'NO_COLOR', 'FORCE_COLOR',
+  'SYSTEMROOT', 'SYSTEMDRIVE', 'COMSPEC', 'PATHEXT', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'HOMEDRIVE', 'HOMEPATH',
+]);
+
+/** The environment of the build process: what a build needs, never the site's secrets or settings. */
+export function themeBuildEnv(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(source)) {
+    if (value !== undefined && (BUILD_ENV_KEYS.has(key.toUpperCase()) || key.startsWith('ASTRO_'))) env[key] = value;
+  }
+  return env;
+}
+
 function runnerPath(): string {
   const file = join('server', 'services', 'themes', 'theme-build-runner.cjs');
   const built = join(PACKAGE_DIR, 'dist', file);
@@ -143,6 +157,7 @@ function runBuild(job: BuildJob, timeoutMs: number, memoryMb: number): Promise<v
   return new Promise((resolveBuild, rejectBuild) => {
     const child = fork(runnerPath(), [], {
       execArgv: [`--max-old-space-size=${memoryMb}`],
+      env: themeBuildEnv(),
       stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
     });
     let reply: { error: { code: string; message: string; log: string } | null } | undefined;
