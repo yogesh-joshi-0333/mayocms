@@ -4,7 +4,7 @@
  * Append-only: there is no update path, and deletion is limited to the retention purge of the
  * oldest rows. Works on SQLite, PostgreSQL and MySQL.
  */
-import { asc, desc, gt, lt } from 'drizzle-orm';
+import { asc, desc, gt, inArray, lt } from 'drizzle-orm';
 import type { MayoDB } from '../../db/client.js';
 import { schemaFor } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
@@ -68,12 +68,48 @@ export async function appendAudit(db: MayoDB, input: Omit<AuditEntryInput, 'at'>
   throw lastErr;
 }
 
-export async function listAudit(db: MayoDB, opts: { afterSeq?: number; limit?: number } = {}): Promise<ChainedAuditEntry[]> {
+/** Oldest first, or newest first with `newest` (then `beforeSeq` gives the next page). */
+export async function listAudit(db: MayoDB, opts: { afterSeq?: number; beforeSeq?: number; newest?: boolean; limit?: number } = {}): Promise<ChainedAuditEntry[]> {
   const { auditLog } = schemaFor(db) as unknown as { auditLog: any };
   let q = (db as any).select().from(auditLog);
   if (opts.afterSeq !== undefined) q = q.where(gt(auditLog.seq, opts.afterSeq));
-  const rows = await execAll<Row>(q.orderBy(asc(auditLog.seq)).limit(Math.min(opts.limit ?? 100, 1000)));
+  else if (opts.beforeSeq !== undefined) q = q.where(lt(auditLog.seq, opts.beforeSeq));
+  const rows = await execAll<Row>(q.orderBy(opts.newest ? desc(auditLog.seq) : asc(auditLog.seq)).limit(Math.min(opts.limit ?? 100, 1000)));
   return rows.map(toEntry);
+}
+
+/** Names of the people in these entries, by user id. Deleted users are not in it. */
+export async function auditActorNames(db: MayoDB, entries: ChainedAuditEntry[]): Promise<Record<string, string>> {
+  const ids = [...new Set(entries.flatMap((e) => [e.actorId, e.targetType === 'user' ? e.targetId : null]).filter((id): id is string => Boolean(id)))];
+  if (ids.length === 0) return {};
+  const { users } = schemaFor(db);
+  const rows = await execAll(db.select({ id: users.id, username: users.username, displayName: users.displayName }).from(users).where(inArray(users.id, ids)));
+  return Object.fromEntries(rows.map((u) => [u.id, u.displayName || u.username]));
+}
+
+/** The last entries, to be given back to a database that a restore puts in the place of this one. */
+const CARRY_LIMIT = 10_000;
+
+/**
+ * Runs a restore and puts back the entries that are newer than the backup. The hashes depend only on the
+ * entries, so they come out the same and the chain stays whole. A backup of another site is left as it is.
+ */
+export async function restoreKeepingAudit<T>(getDb: () => MayoDB, restore: () => Promise<T>): Promise<T> {
+  const before: ChainedAuditEntry[] = [];
+  while (before.length < CARRY_LIMIT) {
+    const page = await listAudit(getDb(), { newest: true, beforeSeq: before.at(-1)?.seq, limit: 1000 });
+    before.push(...page);
+    if (page.length < 1000) break;
+  }
+  const result = await restore();
+  try {
+    const [tail] = await listAudit(getDb(), { newest: true, limit: 1 });
+    const from = tail ? before.findIndex((e) => e.seq === tail.seq && e.hash === tail.hash) : before.at(-1)?.seq === 1 ? before.length : -1;
+    for (const { seq: _seq, prevHash: _prev, hash: _hash, ...entry } of before.slice(0, Math.max(0, from)).reverse()) await appendAudit(getDb(), entry);
+  } catch (err) {
+    console.error('[audit] keeping newer entries after the restore failed:', err instanceof Error ? err.message : err);
+  }
+  return result;
 }
 
 /** Verifies the stored chain page by page. After a retention purge the first row's `prevHash` is the anchor. */

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Laptop } from 'lucide-react';
+import { deviceName } from '../readable';
 
 interface SessionItem {
   id: string;
@@ -68,8 +69,8 @@ export function SessionsCard() {
           {items.map((s) => (
             <li key={s.id} className="py-2 flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-sm text-slate-100 truncate">
-                  {s.device} {s.current && <span className="text-emerald-300 text-xs">(this device)</span>}
+                <p className="text-sm text-slate-100 truncate" title={s.device}>
+                  {deviceName(s.device)} {s.current && <span className="text-emerald-300 text-xs">(this device)</span>}
                 </p>
                 <p className="text-xs text-slate-400">
                   {s.ip ?? 'Unknown IP'} · signed in {new Date(s.createdAt).toLocaleString()}

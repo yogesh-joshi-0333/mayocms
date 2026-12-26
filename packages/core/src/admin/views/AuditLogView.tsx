@@ -3,6 +3,7 @@ import { Download, Loader2, ScrollText, ShieldCheck } from 'lucide-react';
 import { brandStyle } from '../ui';
 import type { SiteBrandingSettings } from '../types';
 import { EmptyState } from '../components/EmptyState';
+import { auditAction, auditDetails } from '../readable';
 
 interface AuditItem {
   seq: number;
@@ -21,27 +22,29 @@ const PAGE = 50;
 /** Read-only view of the tamper-evident audit log, with chain verification and export. */
 export function AuditLogView({ settings }: { settings: SiteBrandingSettings }) {
   const [items, setItems] = useState<AuditItem[]>([]);
+  const [names, setNames] = useState<Record<string, string>>({});
   const [more, setMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [verifying, setVerifying] = useState(false);
   const [result, setResult] = useState<Verification | null>(null);
 
-  const load = useCallback(async (afterSeq?: number) => {
+  const load = useCallback(async (beforeSeq?: number) => {
     setLoading(true);
     setError(null);
     try {
-      const qs = new URLSearchParams({ limit: String(PAGE) });
-      if (afterSeq !== undefined) qs.set('afterSeq', String(afterSeq));
+      const qs = new URLSearchParams({ order: 'newest', limit: String(PAGE) });
+      if (beforeSeq !== undefined) qs.set('beforeSeq', String(beforeSeq));
       const res = await fetch(`/api/v1/audit?${qs}`);
       const json = (await res.json()) as {
         success: boolean;
-        data?: { items: AuditItem[]; nextAfterSeq: number | null };
+        data?: { items: AuditItem[]; names: Record<string, string>; nextBeforeSeq: number | null };
         error?: { message: string };
       };
       if (!res.ok || !json.success || !json.data) throw new Error(json.error?.message ?? 'Failed to load the audit log.');
-      setItems((prev) => (afterSeq === undefined ? json.data!.items : [...prev, ...json.data!.items]));
-      setMore(json.data.nextAfterSeq !== null);
+      setItems((prev) => (beforeSeq === undefined ? json.data!.items : [...prev, ...json.data!.items]));
+      setNames((prev) => ({ ...prev, ...json.data!.names }));
+      setMore(json.data.nextBeforeSeq !== null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load the audit log.');
     } finally {
@@ -68,6 +71,9 @@ export function AuditLogView({ settings }: { settings: SiteBrandingSettings }) {
     }
   }
 
+  const who = (e: AuditItem) =>
+    e.actorId ? (names[e.actorId] ?? 'A deleted user') : e.action === 'auth.login_failed' ? 'Someone not signed in' : 'Mayo';
+
   return (
     <div className="space-y-6">
       <div>
@@ -75,7 +81,7 @@ export function AuditLogView({ settings }: { settings: SiteBrandingSettings }) {
           <ScrollText className="w-6 h-6 text-blue-400" /> Audit log
         </h1>
         <p className="text-sm text-slate-400 mt-1">
-          Append-only record of sensitive admin actions. Each entry is chained to the one before it, so edits are detectable.
+          Who did what on this site, newest first. Entries cannot be edited here, and the check below shows if someone changed them in the database.
         </p>
       </div>
 
@@ -90,7 +96,7 @@ export function AuditLogView({ settings }: { settings: SiteBrandingSettings }) {
           style={brandStyle(settings.adminColor)}
         >
           {verifying ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
-          Verify chain
+          Check for changes
         </button>
         <a
           href="/api/v1/audit/export?format=csv"
@@ -107,8 +113,8 @@ export function AuditLogView({ settings }: { settings: SiteBrandingSettings }) {
         {result && (
           <span role="status" className={`text-sm ${result.ok ? 'text-emerald-300' : 'text-red-300'}`}>
             {result.ok
-              ? `Chain intact (${result.count} entries checked).`
-              : `Chain broken at entry ${result.brokenAtSeq}: ${result.reason}`}
+              ? `No entry was changed (${result.count} checked).`
+              : `Entry ${result.brokenAtSeq} was changed or removed: ${result.reason}`}
           </span>
         )}
       </div>
@@ -119,14 +125,14 @@ export function AuditLogView({ settings }: { settings: SiteBrandingSettings }) {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-left">
-              <caption className="sr-only">Audit log entries, oldest first</caption>
+              <caption className="sr-only">Audit log entries, newest first</caption>
               <thead className="text-slate-300">
                 <tr>
                   <th scope="col" className="py-2 pr-4">#</th>
                   <th scope="col" className="py-2 pr-4">Time</th>
-                  <th scope="col" className="py-2 pr-4">Actor</th>
-                  <th scope="col" className="py-2 pr-4">Action</th>
-                  <th scope="col" className="py-2 pr-4">Target</th>
+                  <th scope="col" className="py-2 pr-4">Who</th>
+                  <th scope="col" className="py-2 pr-4">What</th>
+                  <th scope="col" className="py-2 pr-4">On</th>
                   <th scope="col" className="py-2">Details</th>
                 </tr>
               </thead>
@@ -134,11 +140,11 @@ export function AuditLogView({ settings }: { settings: SiteBrandingSettings }) {
                 {items.map((e) => (
                   <tr key={e.seq} className="border-t border-slate-700/50 align-top">
                     <td className="py-2 pr-4 font-mono">{e.seq}</td>
-                    <td className="py-2 pr-4 whitespace-nowrap">{e.at}</td>
-                    <td className="py-2 pr-4 font-mono">{e.actorId ?? 'system'}</td>
-                    <td className="py-2 pr-4 font-mono">{e.action}</td>
-                    <td className="py-2 pr-4 font-mono">{[e.targetType, e.targetId].filter(Boolean).join(':') || '-'}</td>
-                    <td className="py-2 font-mono text-xs break-all">{e.details == null ? '' : JSON.stringify(e.details)}</td>
+                    <td className="py-2 pr-4 whitespace-nowrap" title={e.at}>{new Date(e.at).toLocaleString()}</td>
+                    <td className="py-2 pr-4" title={e.actorId ?? undefined}>{who(e)}</td>
+                    <td className="py-2 pr-4" title={e.action}>{auditAction(e.action)}</td>
+                    <td className="py-2 pr-4 break-all">{(e.targetId && names[e.targetId]) || e.targetId || '-'}</td>
+                    <td className="py-2 text-xs break-words">{auditDetails(e.details)}</td>
                   </tr>
                 ))}
               </tbody>
