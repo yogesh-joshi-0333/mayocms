@@ -14,7 +14,7 @@ import { Router, type Request, type Response } from 'express';
 import { and, desc, eq, like, or, sql, type SQL, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDatabase, schemaFor } from '../db/client.js';
-import { execAll, execGet, execRun, execTransaction } from '../db/async-adapter.js';
+import { execAll, execGet, execRun, execTransaction, execUpdateReturning } from '../db/async-adapter.js';
 import { type CustomFieldDefinitionRow } from '../db/schema.js';
 import { optionalAuth, requireAuth, requirePermission } from '../middleware/auth.js';
 import {
@@ -900,6 +900,8 @@ export function contentDynamicRouter(): Router {
       }
     }
 
+    const saveConflict = new Error('POST_CONFLICT');
+    try {
     await execTransaction(db, async (tx) => {
       // Archive snapshot if editing an already-published post (TASK-402)
       if (existing.status === 'published') {
@@ -911,7 +913,16 @@ export function contentDynamicRouter(): Router {
         });
       }
 
-      await execRun(tx.update(posts).set(updateValues).where(eq(posts.id, id)));
+      if (input.baseUpdatedAt !== undefined) {
+        // The version is checked in the write itself, so two saves at the same moment cannot both pass.
+        const saved = await execUpdateReturning<{ id: string }>(
+          tx.update(posts).set(updateValues).where(and(eq(posts.id, id), eq(posts.updatedAt, input.baseUpdatedAt))).returning({ id: posts.id }),
+          () => tx.select({ id: posts.id }).from(posts).where(eq(posts.id, id)),
+        );
+        if (!saved) throw saveConflict;
+      } else {
+        await execRun(tx.update(posts).set(updateValues).where(eq(posts.id, id)));
+      }
       if (validatedEntries && validatedEntries.valid) {
         await execRun(tx.delete(postCustomFields).where(eq(postCustomFields.postId, id)));
         for (const entry of validatedEntries.entries) {
@@ -931,6 +942,15 @@ export function contentDynamicRouter(): Router {
         }
       }
     });
+    } catch (err) {
+      if (err !== saveConflict) throw err;
+      res.status(409).json({
+        success: false,
+        error: { code: 'POST_CONFLICT', message: 'This was changed somewhere else after you opened it. Reload it to see the latest version.', httpStatus: 409 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
 
     const customFields = (await hydrateCustomFieldsForPosts([id], cpt.fields)).get(id) ?? {};
     const searchConnection = getDatabase(getDbPath());
