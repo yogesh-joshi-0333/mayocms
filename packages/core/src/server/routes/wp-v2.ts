@@ -1166,16 +1166,14 @@ export function wpJsonRouter(): Router {
 
   // Model Builder records, WordPress-shaped (read only). Registered last and never for a core WP name,
   // so they cannot shadow core routes; slugs that are WP names are refused when a model is created.
-  const toWpRecord = (model: ModelDefinition, r: ModelRecord) => {
+  const toWpRecord = (model: ModelDefinition, r: ModelRecord, timezone: string) => {
     const slugField = model.fields.find((f) => f.type === 'slug');
     const titleField = model.fields.find((f) => f.name === 'title') ?? model.fields.find((f) => f.name === 'name');
     const { id, created_at, updated_at, ...fields } = r;
     return {
       id,
-      date: created_at,
-      date_gmt: created_at,
-      modified: updated_at,
-      modified_gmt: updated_at,
+      ...wpDates('date', String(created_at), timezone),
+      ...wpDates('modified', String(updated_at), timezone),
       ...(slugField ? { slug: r[slugField.name] ?? '' } : {}),
       ...(titleField ? { title: { rendered: escapeHtml(String(r[titleField.name] ?? '')) } } : {}),
       type: model.slug,
@@ -1227,7 +1225,8 @@ export function wpJsonRouter(): Router {
       res.setHeader('X-WP-Total', String(result.total));
       res.setHeader('X-WP-TotalPages', String(Math.ceil(result.total / perPage)));
       if (!model.publicRead) res.setHeader('Cache-Control', 'private, no-store');
-      res.status(200).json(result.items.map((r) => toWpRecord(model, r)));
+      const timezone = await siteTimeZone();
+      res.status(200).json(result.items.map((r) => toWpRecord(model, r, timezone)));
     })
   );
 
@@ -1242,7 +1241,7 @@ export function wpJsonRouter(): Router {
         return;
       }
       if (!model.publicRead) res.setHeader('Cache-Control', 'private, no-store');
-      res.status(200).json(toWpRecord(model, record));
+      res.status(200).json(toWpRecord(model, record, await siteTimeZone()));
     })
   );
 

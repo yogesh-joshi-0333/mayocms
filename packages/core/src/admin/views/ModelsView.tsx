@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { AlertTriangle, Database, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { brandStyle } from '../ui';
 import type { SiteBrandingSettings } from '../types';
@@ -53,6 +53,17 @@ async function call(method: string, url: string, body?: unknown) {
 function errorText(error?: { message: string; details?: unknown }): string {
   const details = Array.isArray(error?.details) ? (error.details as Array<{ path: string; message: string }>) : [];
   return [error?.message ?? 'Request failed.', ...details.map((d) => `${d.path}: ${d.message}`)].join(' ');
+}
+
+/** Rarely needed limits of a field. Open at first only when one is set; clearing it does not close the group. */
+function AdvancedOptions({ startOpen, children }: { startOpen: boolean; children: ReactNode }) {
+  const [open] = useState(startOpen);
+  return (
+    <details className="col-span-2 sm:col-span-6" open={open}>
+      <summary className="text-xs text-slate-400 cursor-pointer">Advanced</summary>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-2">{children}</div>
+    </details>
+  );
 }
 
 export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsViewProps) {
@@ -252,7 +263,7 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
             </label>
             <label className="flex items-center gap-2 text-sm text-slate-200 sm:col-span-3">
               <input type="checkbox" checked={draft.publishable} onChange={(e) => setDraft({ ...draft, publishable: e.target.checked })} />
-              Drafts first: a record stays hidden until someone with the publish permission publishes them
+              Drafts first: a record stays hidden until someone with the publish permission publishes it
             </label>
             <label className="flex items-center gap-2 text-sm text-slate-200 sm:col-span-3">
               <input type="checkbox" checked={draft.ownerOnly} onChange={(e) => setDraft({ ...draft, ownerOnly: e.target.checked })} />
@@ -321,17 +332,6 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
                         className={`${inputCls} font-mono`}
                       />
                     </div>
-                  ) : TEXT_TYPES.includes(f.type) || f.type === 'number' || f.type === 'decimal' ? (
-                    <>
-                      <div>
-                        <label htmlFor={`${id}-min`} className="block text-xs text-slate-300 mb-1">{TEXT_TYPES.includes(f.type) ? 'Min length' : 'Min'}</label>
-                        <input id={`${id}-min`} type="number" value={f.min ?? ''} onChange={(e) => setField(i, { min: e.target.value === '' ? undefined : Number(e.target.value) })} className={inputCls} />
-                      </div>
-                      <div>
-                        <label htmlFor={`${id}-max`} className="block text-xs text-slate-300 mb-1">{TEXT_TYPES.includes(f.type) ? 'Max length' : 'Max'}</label>
-                        <input id={`${id}-max`} type="number" value={f.max ?? ''} onChange={(e) => setField(i, { max: e.target.value === '' ? undefined : Number(e.target.value) })} className={inputCls} />
-                      </div>
-                    </>
                   ) : (
                     <div className="hidden sm:block sm:col-span-2" />
                   )}
@@ -355,12 +355,23 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
                       <Trash2 className="w-4 h-4" aria-hidden="true" />
                     </button>
                   </div>
-                  {TEXT_TYPES.includes(f.type) && (
-                    <details className="col-span-2 sm:col-span-6" open={f.pattern ? true : undefined}>
-                      <summary className="text-xs text-slate-400 cursor-pointer">Advanced</summary>
-                      <label htmlFor={`${id}-pattern`} className="block text-xs text-slate-300 mt-2 mb-1">Pattern the text must match (regular expression, optional)</label>
-                      <input id={`${id}-pattern`} value={f.pattern ?? ''} onChange={(e) => setField(i, { pattern: e.target.value })} className={`${inputCls} font-mono`} />
-                    </details>
+                  {(TEXT_TYPES.includes(f.type) || f.type === 'number' || f.type === 'decimal') && (
+                    <AdvancedOptions startOpen={f.min !== undefined || f.max !== undefined || Boolean(f.pattern)}>
+                      <div>
+                        <label htmlFor={`${id}-min`} className="block text-xs text-slate-300 mb-1">{TEXT_TYPES.includes(f.type) ? 'Min length' : 'Min'}</label>
+                        <input id={`${id}-min`} type="number" value={f.min ?? ''} onChange={(e) => setField(i, { min: e.target.value === '' ? undefined : Number(e.target.value) })} className={inputCls} />
+                      </div>
+                      <div>
+                        <label htmlFor={`${id}-max`} className="block text-xs text-slate-300 mb-1">{TEXT_TYPES.includes(f.type) ? 'Max length' : 'Max'}</label>
+                        <input id={`${id}-max`} type="number" value={f.max ?? ''} onChange={(e) => setField(i, { max: e.target.value === '' ? undefined : Number(e.target.value) })} className={inputCls} />
+                      </div>
+                      {TEXT_TYPES.includes(f.type) && (
+                        <div className="col-span-2">
+                          <label htmlFor={`${id}-pattern`} className="block text-xs text-slate-300 mb-1">Pattern the text must match (regular expression)</label>
+                          <input id={`${id}-pattern`} value={f.pattern ?? ''} onChange={(e) => setField(i, { pattern: e.target.value })} className={`${inputCls} font-mono`} />
+                        </div>
+                      )}
+                    </AdvancedOptions>
                   )}
                 </div>
               );

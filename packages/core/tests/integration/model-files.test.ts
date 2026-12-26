@@ -129,6 +129,7 @@ describe('F10/F12: models/ files, hot reload and WordPress-style model endpoints
     expect(Object.keys(items[0]!)).toEqual(expect.arrayContaining(['id', 'date', 'modified', 'slug', 'title', 'fields']));
 
     const one = (await (await send('GET', '/wp-json/wp/v2/product/blue-hat', undefined, false)).json()) as Record<string, unknown>;
+    for (const k of ['date', 'date_gmt', 'modified', 'modified_gmt']) expect(one[k]).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/);
     expect(one.slug).toBe('blue-hat');
     expect(one.title).toEqual({ rendered: 'Blue &lt;Hat&gt;' });
     expect(one.fields).toMatchObject({ name: 'Blue <Hat>', handle: 'blue-hat', price: 5 });
