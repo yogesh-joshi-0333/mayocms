@@ -68,6 +68,8 @@ export const MarketplaceItemSchema = z.object({
   tags: z.array(z.string().max(30)).max(10).optional().default([]),
   /** Optional preview image (https) shown on the card. */
   screenshotUrl: z.string().url().optional(),
+  /** Optional live demo (https only). Covered by the entry signature like every other field. */
+  demoUrl: z.string().url().startsWith('https://').max(300).optional(),
   /** Mayo versions this release runs on, e.g. ">=0.2.0" (same syntax as plugin.json/theme.json "mayo"). */
   mayo: z.string().max(60).optional(),
   /** Versions the publisher or reviewers withdrew (security or data-loss bug). The listed `version` may be one. */
