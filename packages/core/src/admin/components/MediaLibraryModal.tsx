@@ -1,7 +1,7 @@
 import { brandStyle, failureMessage } from '../ui';
-import { confirmDialog } from './Dialog';
+import { confirmDialog, promptDialog } from './Dialog';
 import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
-import { Check, Image as ImageIcon, Loader2, Search, Trash2, Upload, X } from 'lucide-react';
+import { Check, FolderPlus, Image as ImageIcon, Loader2, Search, Trash2, Upload, X } from 'lucide-react';
 import type { MediaAsset, SiteBrandingSettings } from '../types';
 
 interface MediaManagerProps {
@@ -57,6 +57,9 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
   const [bulkIds, setBulkIds] = useState<string[]>([]);
   const [bulkAlt, setBulkAlt] = useState('');
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [folders, setFolders] = useState<Array<{ id: string; name: string; parentId: string | null; fileCount: number }>>([]);
+  /** '' = every file, 'root' = files in no folder, otherwise a folder id. */
+  const [folder, setFolder] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadMedia = useCallback(async () => {
@@ -65,6 +68,7 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
     try {
       const params = new URLSearchParams({ limit: '48' });
       if (search.trim()) params.set('search', search.trim());
+      if (folder) params.set('folder', folder);
 
       const res = await fetch(`/api/v1/media?${params.toString()}`);
       const json = (await res.json()) as {
@@ -81,11 +85,74 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
     } finally {
       setLoading(false);
     }
-  }, [search]);
+  }, [search, folder]);
 
   useEffect(() => {
     void loadMedia();
   }, [loadMedia]);
+
+  const loadFolders = useCallback(async () => {
+    try {
+      const res = await fetch('/api/v1/media/folders');
+      const json = (await res.json()) as { success: boolean; data?: { folders: typeof folders } };
+      if (res.ok && json.success && json.data) setFolders(json.data.folders);
+    } catch {
+      // The library still works without the folder list.
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadFolders();
+  }, [loadFolders]);
+
+  /** "Parent / Child" labels, so nested folders read as a path in the dropdown. */
+  const folderLabel = (id: string): string => {
+    const f = folders.find((x) => x.id === id);
+    if (!f) return '';
+    return f.parentId && f.parentId !== id ? `${folderLabel(f.parentId)} / ${f.name}` : f.name;
+  };
+
+  const createFolder = async () => {
+    const name = await promptDialog({ title: 'New folder', label: 'Folder name', confirmText: 'Create' });
+    if (!name?.trim()) return;
+    const parentId = folder && folder !== 'root' ? folder : null;
+    const res = await fetch('/api/v1/media/folders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, parentId }) });
+    const json = (await res.json()) as { success: boolean; data?: { folder: { id: string } }; error?: { message: string } };
+    if (!res.ok || !json.success || !json.data) {
+      setError(json.error?.message ?? 'Could not create the folder.');
+      return;
+    }
+    await loadFolders();
+    setFolder(json.data.folder.id);
+  };
+
+  const deleteFolder = async () => {
+    if (!folder || folder === 'root') return;
+    if (!(await confirmDialog({ title: 'Delete this folder?', message: 'Its files and subfolders move up one level. No file is deleted.', confirmText: 'Delete folder', danger: true }))) return;
+    const res = await fetch(`/api/v1/media/folders/${folder}`, { method: 'DELETE' });
+    if (!res.ok) {
+      setError('Could not delete the folder.');
+      return;
+    }
+    setFolder('');
+    await loadFolders();
+  };
+
+  const moveBulk = async (target: string) => {
+    if (bulkIds.length === 0 || !target) return;
+    setBulkBusy(true);
+    try {
+      const res = await fetch('/api/v1/media/move', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: bulkIds, folderId: target === 'root' ? null : target }) });
+      if (res.ok) {
+        setBulkIds([]);
+        await Promise.all([loadMedia(), loadFolders()]);
+      } else {
+        setError('Could not move the files.');
+      }
+    } finally {
+      setBulkBusy(false);
+    }
+  };
 
   const uploadFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -95,6 +162,7 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
       for (const file of Array.from(files)) {
         const form = new FormData();
         form.append('file', file);
+        if (folder && folder !== 'root') form.append('folderId', folder);
         const res = await fetch('/api/v1/media/upload', {
           method: 'POST',
           body: form,
@@ -110,7 +178,7 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
         setSelected(json.data);
         setAltDraft(json.data.altText ?? '');
       }
-      await loadMedia();
+      await Promise.all([loadMedia(), loadFolders()]);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Upload failed.');
     } finally {
@@ -143,6 +211,19 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
     } finally {
       setSavingAlt(false);
     }
+  };
+
+  const handleDecorative = async (decorative: boolean) => {
+    if (!selected) return;
+    setError(null);
+    const result = await patchMediaAsset(selected.id, { decorative }, 'Failed to update the picture.');
+    if ('error' in result) {
+      setError(result.error);
+      return;
+    }
+    setSelected(result.asset);
+    setAltDraft(result.asset.altText ?? '');
+    await loadMedia();
   };
 
   const handleDelete = async (id: string) => {
@@ -274,7 +355,7 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
           ref={fileInputRef}
           type="file"
           multiple
-          accept="image/jpeg,image/png,image/webp,image/gif,application/pdf,audio/mpeg,audio/mp4,.mp3,.m4a"
+          accept="image/jpeg,image/png,image/webp,image/gif,image/avif,application/pdf,audio/mpeg,audio/mp4,.mp3,.m4a"
           onChange={handleFileChange}
           className="hidden"
         />
@@ -295,7 +376,31 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
         onDrop={handleDrop}
         className="border-2 border-dashed border-slate-800 hover:border-slate-700 rounded-md p-4 text-center text-xs text-slate-400 bg-slate-900/40"
       >
-        Drag and drop images (JPEG, PNG, WebP, GIF) or PDFs here — images are automatically converted to responsive WebP variants.
+        Drag and drop images (JPEG, PNG, WebP, GIF, AVIF) or PDFs here — images are automatically converted to responsive WebP variants.
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <label htmlFor="media-folder" className="text-xs font-medium text-slate-300">Folder</label>
+        <select
+          id="media-folder"
+          value={folder}
+          onChange={(e) => { setFolder(e.target.value); setBulkIds([]); }}
+          className="px-2.5 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs"
+        >
+          <option value="">All files</option>
+          <option value="root">Not in a folder</option>
+          {folders.map((f) => (
+            <option key={f.id} value={f.id}>{folderLabel(f.id)} ({f.fileCount})</option>
+          ))}
+        </select>
+        <button type="button" onClick={() => void createFolder()} className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-100">
+          <FolderPlus className="w-3.5 h-3.5" aria-hidden="true" /> New folder
+        </button>
+        {folder && folder !== 'root' && (
+          <button type="button" onClick={() => void deleteFolder()} className="px-3 py-1.5 rounded bg-red-600/20 hover:bg-red-600/30 text-xs text-red-300">
+            Delete folder
+          </button>
+        )}
       </div>
 
       {error && (
@@ -391,6 +496,19 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
               >
                 Apply ALT
               </button>
+              <select
+                aria-label="Move selected to folder"
+                value=""
+                disabled={bulkBusy}
+                onChange={(e) => void moveBulk(e.target.value)}
+                className="px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs"
+              >
+                <option value="">Move to…</option>
+                <option value="root">Not in a folder</option>
+                {folders.map((f) => (
+                  <option key={f.id} value={f.id}>{folderLabel(f.id)}</option>
+                ))}
+              </select>
               <button
                 type="button"
                 disabled={bulkBusy}
@@ -489,6 +607,17 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
                 saving={savingAlt}
                 onSave={() => void handleSaveAlt()}
               />
+              {selected.mimeType.startsWith('image/') && (
+                <label className="flex items-start gap-2 text-xs text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={selected.decorative === true}
+                    onChange={(e) => void handleDecorative(e.target.checked)}
+                    className="mt-0.5"
+                  />
+                  <span>Decorative picture: needs no description (it is shown with empty alt text and is not listed as missing).</span>
+                </label>
+              )}
 
               {selectable && onSelect && (
                 <button

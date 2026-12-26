@@ -24,9 +24,23 @@ import {
   processAndStoreMedia,
   updateMediaMetadata,
 } from '../services/media/media-service.js';
+import { createMediaFolder, deleteMediaFolder, listMediaFolders, moveMediaToFolder, updateMediaFolder } from '../services/media/media-folders.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
 import { getSiteDir, getUploadsDir } from '../config/paths.js';
 import { API_VERSION } from '../http/api-version.js';
+
+const FolderSchema = z.object({
+  name: z.string().min(1).max(200),
+  parentId: z.string().min(1).nullable().optional(),
+});
+const FolderPatchSchema = z.object({
+  name: z.string().min(1).max(200).optional(),
+  parentId: z.string().min(1).nullable().optional(),
+});
+const MoveSchema = z.object({
+  ids: z.array(z.string().min(1)).min(1).max(100),
+  folderId: z.string().min(1).nullable(),
+});
 
 const UpdateMediaSchema = z.object({
   altText: z.string().trim().max(300).optional(),
@@ -37,6 +51,7 @@ const UpdateMediaSchema = z.object({
     })
     .nullable()
     .optional(),
+  decorative: z.boolean().optional(),
 });
 
 const CropMediaSchema = z.object({
@@ -92,6 +107,71 @@ export function mediaRouter(): Router {
     void multer({ storage: multer.memoryStorage(), limits: { fileSize: maxBytes } }).single('file')(req, res, next);
   };
 
+  /** GET /api/v1/media/folders */
+  router.get('/folders', requirePermission('posts:read'), async (_req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    res.status(200).json({ success: true, data: { folders: await listMediaFolders(db) }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+  });
+
+  /** POST /api/v1/media/folders */
+  router.post('/folders', requirePermission('media:upload'), async (req: Request, res: Response, next: NextFunction) => {
+    const parsed = FolderSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid folder payload.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      return;
+    }
+    try {
+      const { db } = getDatabase(getDbPath());
+      const folder = await createMediaFolder(db, parsed.data);
+      res.status(201).json({ success: true, data: { folder }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+    } catch (err) {
+      handleMediaError(err, res, next);
+    }
+  });
+
+  /** PATCH /api/v1/media/folders/:id (rename or move) */
+  router.patch('/folders/:id', requirePermission('media:upload'), async (req: Request, res: Response, next: NextFunction) => {
+    const parsed = FolderPatchSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid folder payload.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      return;
+    }
+    try {
+      const { db } = getDatabase(getDbPath());
+      await updateMediaFolder(db, String(req.params.id), parsed.data);
+      res.status(200).json({ success: true, data: { updatedId: String(req.params.id) }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+    } catch (err) {
+      handleMediaError(err, res, next);
+    }
+  });
+
+  /** DELETE /api/v1/media/folders/:id: files and subfolders move up one level; nothing is deleted. */
+  router.delete('/folders/:id', requirePermission('media:delete'), async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { db } = getDatabase(getDbPath());
+      const moved = await deleteMediaFolder(db, String(req.params.id));
+      res.status(200).json({ success: true, data: { deletedId: String(req.params.id), ...moved }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+    } catch (err) {
+      handleMediaError(err, res, next);
+    }
+  });
+
+  /** POST /api/v1/media/move: put files in a folder (folderId null = top level). */
+  router.post('/move', requirePermission('media:upload'), async (req: Request, res: Response, next: NextFunction) => {
+    const parsed = MoveSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid move payload.', httpStatus: 400 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+      return;
+    }
+    try {
+      const { db } = getDatabase(getDbPath());
+      const moved = await moveMediaToFolder(db, parsed.data.ids, parsed.data.folderId, editableOwnerId(req));
+      res.status(200).json({ success: true, data: { moved }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+    } catch (err) {
+      handleMediaError(err, res, next);
+    }
+  });
+
   /** GET /api/v1/media/stats */
   router.get('/stats', requirePermission('posts:read'), async (_req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
@@ -121,6 +201,7 @@ export function mediaRouter(): Router {
       from: str('from'),
       to: str('to'),
       missingAlt: req.query.missingAlt === 'true' || req.query.missingAlt === '1',
+      folder: str('folder'),
     });
 
     res.status(200).json({
@@ -161,6 +242,7 @@ export function mediaRouter(): Router {
           originalName: req.file.originalname,
           declaredMime: req.file.mimetype,
           altText,
+          folderId: typeof req.body?.folderId === 'string' && req.body.folderId ? req.body.folderId : null,
           uploadedBy: req.userSession!.user.id,
           uploadsDir: getUploadsDir(),
         });

@@ -147,10 +147,18 @@ export const myMediaAssets = mysqlTable(
     uploadedBy: id('uploaded_by')
       .notNull()
       .references(() => myUsers.id, { onDelete: 'restrict' }),
+    folderId: id('folder_id'),
     createdAt: createdAt(),
   },
   (table) => [index('idx_media_uploaded_by').on(table.uploadedBy), uniqueIndex('idx_media_assets_wp_id').on(table.wpId)]
 );
+
+export const myMediaFolders = mysqlTable('media_folders', {
+  id: id('id').primaryKey(),
+  name: str('name').notNull(),
+  parentId: id('parent_id'),
+  createdAt: createdAt(),
+});
 
 export const myPosts = mysqlTable(
   'posts',

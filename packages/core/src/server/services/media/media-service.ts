@@ -15,6 +15,7 @@ import type { MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import { mediaAssets } from '../../db/schema.js';
 import { getStorageProvider, mediaPublicUrl, type StorageProvider } from './storage-provider.js';
+import { assertFolderExists } from './media-folders.js';
 import { findMediaReferrers } from './media-usage.js';
 import { scanBuffer } from './av-scan.js';
 import { checkDeclaredUpload, findPdfActions } from './upload-validator.js';
@@ -25,6 +26,7 @@ export type AllowedMimeType =
   | 'image/png'
   | 'image/webp'
   | 'image/gif'
+  | 'image/avif'
   | 'application/pdf';
 
 export interface MediaFocalPoint {
@@ -39,6 +41,8 @@ export interface MediaAssetVariants {
   /** The file as uploaded (images only), kept for re-processing and downloads. */
   original?: string;
   focalPoint?: MediaFocalPoint | null;
+  /** Marked "decorative": it needs no description, so it is never listed as missing alt text and renders alt="". */
+  decorative?: boolean;
 }
 
 export interface MediaAssetDTO {
@@ -53,7 +57,10 @@ export interface MediaAssetDTO {
   url: string;
   variants: MediaAssetVariants;
   focalPoint?: MediaFocalPoint | null;
+  decorative: boolean;
   uploadedBy: string;
+  /** media_folders.id, or null at the top level. */
+  folderId: string | null;
   createdAt: string;
 }
 
@@ -114,6 +121,12 @@ export function detectMimeFromMagicBytes(buffer: Buffer): AllowedMimeType | null
     return 'image/webp';
   }
 
+  // AVIF: ISO-BMFF box "ftyp" with the brand "avif" or "avis" (an image sequence)
+  if (buffer.subarray(4, 8).toString('ascii') === 'ftyp') {
+    const brand = buffer.subarray(8, 12).toString('ascii');
+    if (brand === 'avif' || brand === 'avis') return 'image/avif';
+  }
+
   // PDF: "%PDF"
   if (buffer.subarray(0, 4).toString('ascii') === '%PDF') {
     return 'application/pdf';
@@ -139,7 +152,9 @@ function toMediaDTO(row: typeof mediaAssets.$inferSelect): MediaAssetDTO {
     url: mediaPublicUrl(row.fileName),
     variants,
     focalPoint: variants.focalPoint ?? null,
+    decorative: variants.decorative === true,
     uploadedBy: row.uploadedBy,
+    folderId: row.folderId ?? null,
     createdAt: row.createdAt,
   };
 }
@@ -151,6 +166,7 @@ async function withoutMetadata(buffer: Buffer, mime: string, opts: { limitInputP
     if (mime === 'image/jpeg') return await image.jpeg({ quality: 95 }).toBuffer();
     if (mime === 'image/png') return await image.png().toBuffer();
     if (mime === 'image/webp') return await image.webp({ quality: 95 }).toBuffer();
+    if (mime === 'image/avif') return await image.avif({ quality: 80 }).toBuffer();
   } catch {
     throw new MediaError('INVALID_IMAGE', 'The image file is damaged or could not be read.', 400);
   }
@@ -178,10 +194,13 @@ export async function processAndStoreMedia(
     uploadedBy: string;
     uploadsDir: string;
     storage?: StorageProvider;
+    /** Put the file in this folder (must exist). */
+    folderId?: string | null;
     /** The type the client declared (multipart part type or Content-Type); audio must match its content. */
     declaredMime?: string;
   }
 ): Promise<MediaAssetDTO> {
+  if (params.folderId) await assertFolderExists(db, params.folderId);
   const detectedMime = detectMimeFromMagicBytes(params.buffer);
   if (!detectedMime && sniffAudio(params.buffer)) {
     return storeAudio(db, params);
@@ -189,7 +208,7 @@ export async function processAndStoreMedia(
   if (!detectedMime) {
     throw new MediaError(
       'INVALID_FILE_TYPE',
-      'Unsupported or invalid file format. Allowed types: JPEG, PNG, WebP, GIF, PDF, MP3, M4A.',
+      'Unsupported or invalid file format. Allowed types: JPEG, PNG, WebP, GIF, AVIF, PDF, MP3, M4A.',
       400
     );
   }
@@ -244,6 +263,7 @@ export async function processAndStoreMedia(
           altText: params.altText ?? null,
           variantsJson: JSON.stringify({}),
           uploadedBy: params.uploadedBy,
+          folderId: params.folderId ?? null,
           createdAt: nowIso,
         }));
 
@@ -295,7 +315,7 @@ export async function processAndStoreMedia(
     const largeUrl = await storage.putObject(largeFileName, largeBuf, 'image/webp');
     uploadedKeys.push(largeFileName);
 
-    const originalExt = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' }[detectedMime];
+    const originalExt = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/avif': 'avif' }[detectedMime];
     const originalFileName = `${relDir}/${id}-original.${originalExt}`;
     // The original is a public file: re-encode it in its own format so camera data (EXIF, above all the GPS position)
     // is not published with it. The picture is turned upright first, since the orientation tag goes with the metadata.
@@ -322,6 +342,7 @@ export async function processAndStoreMedia(
         altText: params.altText ?? null,
         variantsJson: JSON.stringify(variants),
         uploadedBy: params.uploadedBy,
+          folderId: params.folderId ?? null,
         createdAt: nowIso,
       }));
 
@@ -339,7 +360,7 @@ export async function processAndStoreMedia(
  */
 async function storeAudio(
   db: MayoDB,
-  params: { buffer: Buffer; originalName: string; altText?: string; uploadedBy: string; uploadsDir: string; storage?: StorageProvider; declaredMime?: string }
+  params: { buffer: Buffer; originalName: string; altText?: string; uploadedBy: string; uploadsDir: string; storage?: StorageProvider; declaredMime?: string; folderId?: string | null }
 ): Promise<MediaAssetDTO> {
   const limitMb = getEnvConfig().MAX_AUDIO_UPLOAD_SIZE_MB;
   if (params.buffer.length > limitMb * 1024 * 1024) {
@@ -369,6 +390,7 @@ async function storeAudio(
       altText: params.altText ?? null,
       variantsJson: JSON.stringify({}),
       uploadedBy: params.uploadedBy,
+          folderId: params.folderId ?? null,
       createdAt: now.toISOString(),
     }));
   } catch (err) {
@@ -378,6 +400,9 @@ async function storeAudio(
   const row = (await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, id))))!;
   return toMediaDTO(row);
 }
+
+/** Pictures not marked decorative (the flag lives in variants_json, so no migration is needed). */
+const NOT_DECORATIVE = sql`coalesce(${mediaAssets.variantsJson}, '') NOT LIKE '%"decorative":true%'`;
 
 export async function listMediaAssets(
   db: MayoDB,
@@ -393,6 +418,8 @@ export async function listMediaAssets(
     to?: string;
     /** Images with no alt text. */
     missingAlt?: boolean;
+    /** A folder id, or 'root' for files not in any folder. */
+    folder?: string;
   } = {}
 ): Promise<{ items: MediaAssetDTO[]; pagination: { total: number; page: number; limit: number; totalPages: number } }> {
   const page = Math.max(1, options.page ?? 1);
@@ -413,10 +440,11 @@ export async function listMediaAssets(
     conditions.push(cond);
   }
   if (options.uploadedBy) conditions.push(eq(mediaAssets.uploadedBy, options.uploadedBy));
+  if (options.folder) conditions.push(options.folder === 'root' ? sql`${mediaAssets.folderId} IS NULL` : eq(mediaAssets.folderId, options.folder));
   if (options.from) conditions.push(sql`${mediaAssets.createdAt} >= ${options.from}`);
   if (options.to) conditions.push(sql`${mediaAssets.createdAt} <= ${options.to.length <= 10 ? `${options.to} 23:59:59` : options.to}`);
   if (options.missingAlt) {
-    const cond = and(like(mediaAssets.mimeType, 'image/%'), or(sql`${mediaAssets.altText} IS NULL`, eq(mediaAssets.altText, '')));
+    const cond = and(like(mediaAssets.mimeType, 'image/%'), or(sql`${mediaAssets.altText} IS NULL`, eq(mediaAssets.altText, '')), NOT_DECORATIVE);
     if (cond) conditions.push(cond);
   }
 
@@ -472,7 +500,7 @@ export async function getMediaStats(db: MayoDB): Promise<{
   const alt = await execGet(db
     .select({ count: sql<number>`count(*)` })
     .from(mediaAssets)
-    .where(and(like(mediaAssets.mimeType, 'image/%'), or(sql`${mediaAssets.altText} IS NULL`, eq(mediaAssets.altText, '')))));
+    .where(and(like(mediaAssets.mimeType, 'image/%'), or(sql`${mediaAssets.altText} IS NULL`, eq(mediaAssets.altText, '')), NOT_DECORATIVE)));
   return { total, totalBytes, byType, missingAlt: Number(alt?.count ?? 0) };
 }
 
@@ -487,7 +515,7 @@ export async function updateMediaAltText(
 export async function updateMediaMetadata(
   db: MayoDB,
   id: string,
-  patch: { altText?: string; focalPoint?: MediaFocalPoint | null },
+  patch: { altText?: string; focalPoint?: MediaFocalPoint | null; decorative?: boolean },
   /** When set, only this user's own uploads may be changed. */
   ownerId?: string
 ): Promise<MediaAssetDTO> {
@@ -510,13 +538,18 @@ export async function updateMediaMetadata(
   if (patch.focalPoint !== undefined) {
     variants.focalPoint = patch.focalPoint;
   }
+  if (patch.decorative !== undefined) {
+    if (patch.decorative) variants.decorative = true;
+    else delete variants.decorative;
+  }
 
   await execRun(
     db
       .update(mediaAssets)
       .set({
-        ...(patch.altText !== undefined ? { altText: patch.altText } : {}),
-        ...(patch.focalPoint !== undefined ? { variantsJson: JSON.stringify(variants) } : {}),
+        // A decorative picture has an empty description on purpose.
+        ...(patch.altText !== undefined ? { altText: patch.altText } : patch.decorative ? { altText: '' } : {}),
+        ...(patch.focalPoint !== undefined || patch.decorative !== undefined ? { variantsJson: JSON.stringify(variants) } : {}),
       })
       .where(eq(mediaAssets.id, id))
   );
