@@ -200,7 +200,7 @@ export function pinnedRequest(
   url: URL,
   pinned: PinnedAddress,
   opts: PinnedRequestOptions = {}
-): Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: string }> {
+): Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: string; raw: Buffer }> {
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const deadlineMs = opts.deadlineMs ?? DEFAULT_DEADLINE_MS;
   const maxBytes = opts.maxBytes ?? DEFAULT_MAX_BYTES;
@@ -259,7 +259,8 @@ export function pinnedRequest(
               settled = true;
               if (active.deadline) clearTimeout(active.deadline);
               chunks.push(buf.subarray(0, Math.max(0, buf.length - (total - maxBytes))));
-              resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') });
+              const raw = Buffer.concat(chunks);
+              resolve({ status: res.statusCode ?? 0, headers: res.headers, body: raw.toString('utf8'), raw });
               active.req?.destroy();
               return;
             }
@@ -272,7 +273,8 @@ export function pinnedRequest(
           if (settled) return;
           settled = true;
           if (active.deadline) clearTimeout(active.deadline);
-          resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') });
+          const raw = Buffer.concat(chunks);
+          resolve({ status: res.statusCode ?? 0, headers: res.headers, body: raw.toString('utf8'), raw });
         });
         res.on('error', fail);
       }

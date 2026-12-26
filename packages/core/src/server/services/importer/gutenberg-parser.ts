@@ -41,7 +41,8 @@ function pairedTags(html: string, names: string, selfClosing = false): RegExpMat
   for (let m = open.exec(html); m; m = open.exec(html)) {
     const tag = m[1]!.toLowerCase();
     const end = m.index + m[0].length;
-    if (selfClosing && m[3]) {
+    // `<img>` and `<hr>` never have a closer, with or without the slash.
+    if (selfClosing && (m[3] || tag === 'img' || tag === 'hr')) {
       add(m.index, m[0], m[1]!, m[2], undefined);
       continue;
     }
@@ -276,6 +277,8 @@ function parseHtmlFragmentToNodes(html: string): TipTapNode[] {
       if (inline.length > 0) {
         nodes.push({ type: 'paragraph', content: inline });
       }
+      // A picture is a block here, so one inside the paragraph follows it.
+      for (const [img] of inner.matchAll(/<img\s[^<>]*>/gi)) nodes.push(...parseHtmlFragmentToNodes(img));
     } else if (tag === 'blockquote') {
       const text = stripTags(inner);
       if (text) {

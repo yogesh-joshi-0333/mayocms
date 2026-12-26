@@ -11,9 +11,10 @@ import { schemaFor, type MayoDB } from '../../db/client.js';
 import { execGet, execRun, execTransaction } from '../../db/async-adapter.js';
 import type { posts as postsTable, terms as termsTable } from '../../db/schema.js';
 import { publicRouteCache } from '../cache/route-cache.js';
-import { createRedirect } from '../content/redirect-service.js';
+import { createRedirect, invalidateRedirectCache, RedirectError } from '../content/redirect-service.js';
 import { syncPostToFts } from '../content/search-service.js';
 import { parseGutenbergToTipTap } from './gutenberg-parser.js';
+import { convertShortcodes, oldSiteLinks, PictureCopier, rewriteAddresses, type WpAttachment } from './wxr-content.js';
 import { slugifyText } from '../slugify.js';
 
 export interface ImportReport {
@@ -30,6 +31,14 @@ export interface ImportReport {
   renamed?: number;
   /** What was skipped, by WordPress type (attachments, menu items, custom types). */
   skippedTypes?: Record<string, number>;
+  /** Pictures now in this site's media library. */
+  pictures?: number;
+  /** Pictures that still load from the old site. */
+  picturesFailed?: Array<{ url: string; error: string }>;
+  /** Links in the text that still point to the old site. */
+  oldLinks?: number;
+  /** Shortcodes left as text, by name. */
+  shortcodes?: Record<string, number>;
 }
 
 export interface ImportOptions {
@@ -38,6 +47,11 @@ export interface ImportOptions {
   redirects?: boolean;
   /** The SQLite handle, when the site runs on SQLite: imported posts are added to the search index (scan B15). */
   sqlite?: Database.Database;
+  /** Copy the pictures of the old site into the media library. */
+  pictures?: boolean;
+  /** Replaces the download in tests. */
+  fetchPicture?: (url: string) => Promise<Buffer>;
+  onProgress?: (done: number, total: number) => void;
 }
 
 /** The path of an item's old address, or null for `?p=1` style links and the home page. */
@@ -134,151 +148,157 @@ export async function importWxrXml(
     redirects: 0,
     renamed: 0,
     skippedTypes: {},
+    pictures: 0,
+    picturesFailed: [],
+    oldLinks: 0,
+    shortcodes: {},
   };
 
   const nowIso = new Date().toISOString();
 
+  /** Term ids by `taxonomy/slug`, so a term is looked up or made once. */
+  const termIds = new Map<string, string>();
+  const ensureTerm = async (taxonomySlug: string, slug: string, name: string): Promise<string> => {
+    const key = `${taxonomySlug}/${slug}`;
+    const known = termIds.get(key);
+    if (known) return known;
+    const existing = await execGet(db
+      .select({ id: terms.id })
+      .from(terms)
+      .where(and(eq(terms.taxonomySlug, taxonomySlug), eq(terms.slug, slug))));
+    const id = existing?.id ?? randomUUID();
+    if (!existing) {
+      if (!options.preview) await execRun(db.insert(terms).values({ id, taxonomySlug, name, slug, createdAt: nowIso }));
+      report.importedTerms += 1;
+    }
+    termIds.set(key, id);
+    return id;
+  };
+
   // Pass 1: Categories & Tags
-  const catMatches = xmlContent.match(/<wp:category>[\s\S]*?<\/wp:category>/gi) ?? [];
-  for (const catXml of catMatches) {
-    const slug = extractTag(catXml, 'wp:category_nicename') || slugify(extractTag(catXml, 'wp:cat_name'));
-    const name = extractTag(catXml, 'wp:cat_name') || slug;
-    if (!slug) continue;
-
-    const existing = await execGet(db
-      .select({ id: terms.id })
-      .from(terms)
-      .where(and(eq(terms.taxonomySlug, 'category'), eq(terms.slug, slug))));
-
-    if (!existing) {
-      if (!options.preview) await execRun(db.insert(terms)
-        .values({
-          id: randomUUID(),
-          taxonomySlug: 'category',
-          name,
-          slug,
-          createdAt: nowIso,
-        }));
-      report.importedTerms += 1;
+  for (const [block, taxonomy, slugTag, nameTag] of [
+    ['wp:category', 'category', 'wp:category_nicename', 'wp:cat_name'],
+    ['wp:tag', 'post_tag', 'wp:tag_slug', 'wp:tag_name'],
+  ] as const) {
+    for (const xml of xmlContent.match(new RegExp(`<${block}>[\\s\\S]*?</${block}>`, 'gi')) ?? []) {
+      const slug = extractTag(xml, slugTag) || slugify(extractTag(xml, nameTag));
+      if (slug) await ensureTerm(taxonomy, slug, extractTag(xml, nameTag) || slug);
     }
   }
 
-  const tagMatches = xmlContent.match(/<wp:tag>[\s\S]*?<\/wp:tag>/gi) ?? [];
-  for (const tagXml of tagMatches) {
-    const slug = extractTag(tagXml, 'wp:tag_slug') || slugify(extractTag(tagXml, 'wp:tag_name'));
-    const name = extractTag(tagXml, 'wp:tag_name') || slug;
-    if (!slug) continue;
-
-    const existing = await execGet(db
-      .select({ id: terms.id })
-      .from(terms)
-      .where(and(eq(terms.taxonomySlug, 'post_tag'), eq(terms.slug, slug))));
-
-    if (!existing) {
-      if (!options.preview) await execRun(db.insert(terms)
-        .values({
-          id: randomUUID(),
-          taxonomySlug: 'post_tag',
-          name,
-          slug,
-          createdAt: nowIso,
-        }));
-      report.importedTerms += 1;
-    }
-  }
-
-  // Pass 2: Posts & Pages
+  // Pass 2: the new address of every item, so that links between them can be set in one go
   const itemMatches = xmlContent.match(/<item>[\s\S]*?<\/item>/gi) ?? [];
+  const attachments = new Map<string, WpAttachment>();
+  const byPath = new Map<string, string>();
+  const byId = new Map<string, string>();
+  const usedSlugs = new Set<string>();
+  const plans: Array<{ itemXml: string; title: string; wpId: string; wpType: 'post' | 'page'; status: MayoStatus; slug: string; from: string | null; to: string }> = [];
   for (const itemXml of itemMatches) {
+    const wpType = extractTag(itemXml, 'wp:post_type') || 'post';
+    const wpId = extractTag(itemXml, 'wp:post_id');
+    if (wpType !== 'post' && wpType !== 'page') {
+      const url = wpType === 'attachment' ? extractTag(itemXml, 'wp:attachment_url') : '';
+      if (url) attachments.set(wpId, { id: wpId, url, alt: postMeta(itemXml, '_wp_attachment_image_alt'), parent: extractTag(itemXml, 'wp:post_parent') });
+      report.skipped += 1;
+      report.skippedTypes![wpType] = (report.skippedTypes![wpType] ?? 0) + 1;
+      continue;
+    }
     const title = extractTag(itemXml, 'title') || 'Untitled';
+    const mayoStatus = postMeta(itemXml, '_mayo_status');
+    const status: MayoStatus = MAYO_STATUSES.has(mayoStatus)
+      ? (mayoStatus as MayoStatus)
+      : WP_TO_MAYO_STATUS[extractTag(itemXml, 'wp:status')] ?? 'draft';
+
+    const addressOf = (s: string) => (wpType === 'page' ? `/${s}` : `/${wpType}/${s}`);
+    let slug = extractTag(itemXml, 'wp:post_name') || slugify(title);
+    const dup = usedSlugs.has(addressOf(slug)) || (await execGet(db
+      .select({ id: posts.id })
+      .from(posts)
+      .where(and(eq(posts.postTypeSlug, wpType), eq(posts.slug, slug)))));
+    // An address this site already serves must keep showing what it shows now.
+    const taken = dup ? addressOf(slug) : null;
+    if (dup) {
+      const base = `${slug}-${Date.now().toString(36)}`;
+      slug = base;
+      for (let n = 2; usedSlugs.has(addressOf(slug)); n++) slug = `${base}-${n}`;
+      report.renamed! += 1;
+    }
+    const to = addressOf(slug);
+    usedSlugs.add(to);
+
+    const link = extractTag(itemXml, 'link');
+    const old = oldPath(link);
+    if (old) byPath.set(old, to);
+    if (wpId) byId.set(wpId, to);
+    const from = options.redirects && status === 'published' && old !== taken && old !== to ? old : null;
+    plans.push({ itemXml, title, wpId, wpType, status, slug, from, to });
+    if (plans.length % 50 === 0) await new Promise(setImmediate);
+  }
+
+  const { isOld, target } = oldSiteLinks(
+    [extractTag(xmlContent, 'wp:base_blog_url'), extractTag(xmlContent, 'wp:base_site_url'), extractTag(xmlContent.slice(0, xmlContent.indexOf('<item>') >>> 0), 'link')],
+    byPath,
+    byId
+  );
+  const copier = new PictureCopier(db, actorUserId, new Map([...attachments.values()].filter((a) => a.alt).map((a) => [a.url, a.alt])), options.fetchPicture);
+  const ownPictures = new Set([...attachments.values()].map((a) => a.url));
+  /** The copy of a picture, or its old address. Pictures of other websites stay where they are. */
+  const picture = async (src: string): Promise<string> =>
+    options.pictures && (isOld(src) || ownPictures.has(src)) ? (await copier.copy(src))?.url ?? src : src;
+  const newLink = async (href: string): Promise<string> => {
+    const url = isOld(href);
+    if (!url) return href;
+    const to = target(url);
+    if (to) return to;
+    if (/\.(jpe?g|png|gif|webp|avif|pdf)$/i.test(url.pathname)) {
+      const copy = await picture(href);
+      if (copy !== href) return copy;
+    }
+    report.oldLinks! += 1;
+    return href;
+  };
+
+  // Pass 3: Posts & Pages
+  let done = 0;
+  for (const { itemXml, title, wpId, wpType, status, slug, from, to } of plans) {
     try {
-      const wpType = extractTag(itemXml, 'wp:post_type') || 'post';
-      if (wpType !== 'post' && wpType !== 'page') {
-        report.skipped += 1;
-        report.skippedTypes![wpType] = (report.skippedTypes![wpType] ?? 0) + 1;
-        continue;
+      const rawHtml = extractTag(itemXml, 'content:encoded').replace(/\[\/?caption[^[\]]*\]/gi, '');
+      const contentBlocks = convertShortcodes(parseGutenbergToTipTap(rawHtml), wpId, attachments, report.shortcodes!);
+      const itemTerms: string[] = [];
+      for (const [, taxonomy, termSlug, label] of itemXml.matchAll(/<category\s+[^>]*domain="(category|post_tag)"[^>]*nicename="([^"]+)"[^>]*>([\s\S]*?)<\/category>/gi)) {
+        itemTerms.push(await ensureTerm(taxonomy!, termSlug!, decodeXmlText(label!.trim()) || termSlug!));
       }
-
-      const mayoStatus = postMeta(itemXml, '_mayo_status');
-      const status: MayoStatus = MAYO_STATUSES.has(mayoStatus)
-        ? (mayoStatus as MayoStatus)
-        : WP_TO_MAYO_STATUS[extractTag(itemXml, 'wp:status')] ?? 'draft';
-      const visibility = postMeta(itemXml, '_mayo_visibility') === 'members' ? 'members' : 'public';
-      const postDate = Date.parse(extractTag(itemXml, 'wp:post_date'));
-      const publishedAt =
-        status === 'published' || status === 'scheduled'
-          ? Number.isFinite(postDate) ? new Date(postDate).toISOString() : nowIso
-          : null;
-
-      let slug = extractTag(itemXml, 'wp:post_name') || slugify(title);
-      const dup = await execGet(db
-        .select({ id: posts.id })
-        .from(posts)
-        .where(and(eq(posts.postTypeSlug, wpType), eq(posts.slug, slug))));
-      // An address this site already serves must keep showing what it shows now.
-      const taken = dup ? (wpType === 'page' ? `/${slug}` : `/${wpType}/${slug}`) : null;
-      if (dup) {
-        slug = `${slug}-${Date.now().toString(36)}`;
-        report.renamed! += 1;
-      }
-
-      const old = options.redirects && status === 'published' ? oldPath(extractTag(itemXml, 'link')) : null;
-      const from = old === taken ? null : old;
-      const to = wpType === 'page' ? `/${slug}` : `/${wpType}/${slug}`;
       if (options.preview) {
-        if (from && from !== to) report.redirects! += 1;
-        if (wpType === 'page') report.importedPages += 1;
-        else report.importedPosts += 1;
-        continue;
+        if (from) report.redirects! += 1;
+      } else {
+        await rewriteAddresses(contentBlocks, picture, newLink);
+        const thumbnail = options.pictures ? attachments.get(postMeta(itemXml, '_thumbnail_id')) : undefined;
+        const featuredImageId = thumbnail ? (await copier.copy(thumbnail.url))?.id ?? null : null;
+
+        const visibility = postMeta(itemXml, '_mayo_visibility') === 'members' ? 'members' : 'public';
+        const postDate = Date.parse(extractTag(itemXml, 'wp:post_date'));
+        const publishedAt =
+          status === 'published' || status === 'scheduled'
+            ? Number.isFinite(postDate) ? new Date(postDate).toISOString() : nowIso
+            : null;
+        const excerpt = extractTag(itemXml, 'excerpt:encoded') || stripHtmlTags(rawHtml.replace(/\[[^[\]]*\]/g, ' ')).slice(0, 160) || null;
+        const row = { id: randomUUID(), postTypeSlug: wpType, title, slug, excerpt, contentBlocks: JSON.stringify(contentBlocks), status, visibility } as const;
+        // One item is written whole or not at all, and one transaction is much faster than many writes.
+        await execTransaction(db, async (tx) => {
+          await execRun(tx.insert(posts).values({ ...row, authorId: actorUserId, featuredImageId, publishedAt, createdAt: nowIso, updatedAt: nowIso }));
+          for (const termId of itemTerms) await execRun(tx.insert(postTerms).values({ postId: row.id, termId }).onConflictDoNothing());
+          if (options.sqlite) syncPostToFts(options.sqlite, row);
+          if (from) {
+            // A reserved or already redirected address is left as it is (refused before anything is written).
+            await createRedirect(tx, { fromPath: from, toUrl: to, statusCode: 301 }).then(
+              () => (report.redirects! += 1),
+              (err: unknown) => {
+                if (!(err instanceof RedirectError)) throw err;
+              }
+            );
+          }
+        });
       }
-
-      const rawHtml = extractTag(itemXml, 'content:encoded');
-      const plainText = stripHtmlTags(rawHtml);
-      const excerpt = extractTag(itemXml, 'excerpt:encoded') || plainText.slice(0, 160);
-      const contentBlocks = parseGutenbergToTipTap(rawHtml);
-
-      const postId = randomUUID();
-      await execRun(db.insert(posts)
-        .values({
-          id: postId,
-          postTypeSlug: wpType,
-          title,
-          slug,
-          excerpt: excerpt || null,
-          contentBlocks: JSON.stringify(contentBlocks),
-          authorId: actorUserId,
-          status,
-          visibility,
-          publishedAt,
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        }));
-      if (options.sqlite) {
-        syncPostToFts(options.sqlite, { id: postId, postTypeSlug: wpType, slug, title, excerpt: excerpt || null, contentBlocks: JSON.stringify(contentBlocks), status, visibility });
-      }
-
-      // Attach matching category/tag terms from <category domain="..." nicename="...">
-      const termRefs = [...itemXml.matchAll(/<category\s+[^>]*domain="(category|post_tag)"[^>]*nicename="([^"]+)"[^>]*>/gi)];
-      for (const match of termRefs) {
-        const taxSlug = match[1]!;
-        const termSlug = match[2]!;
-        const termRow = await execGet(db
-          .select({ id: terms.id })
-          .from(terms)
-          .where(and(eq(terms.taxonomySlug, taxSlug), eq(terms.slug, termSlug))));
-        if (termRow) {
-          await execRun(db.insert(postTerms).values({ postId, termId: termRow.id }).onConflictDoNothing());
-        }
-      }
-
-      if (from && from !== to) {
-        // A reserved or already redirected address is left as it is.
-        await createRedirect(db, { fromPath: from, toUrl: to, statusCode: 301 }).then(
-          () => (report.redirects! += 1),
-          () => undefined
-        );
-      }
-
       if (wpType === 'page') report.importedPages += 1;
       else report.importedPosts += 1;
     } catch (err) {
@@ -287,9 +307,17 @@ export async function importWxrXml(
         error: err instanceof Error ? err.message : 'Unknown import error',
       });
     }
+    options.onProgress?.(++done, plans.length);
+    // SQLite answers without waiting, so without this no visitor is served until the import ends.
+    await new Promise(setImmediate);
   }
+  report.pictures = copier.copied;
+  report.picturesFailed = copier.failed;
 
-  if (!options.preview) publicRouteCache.invalidateAll();
+  if (!options.preview) {
+    invalidateRedirectCache();
+    publicRouteCache.invalidateAll();
+  }
   return report;
 }
 

@@ -23,13 +23,32 @@ interface ImportReport {
   redirects?: number;
   renamed?: number;
   skippedTypes?: Record<string, number>;
+  pictures?: number;
+  picturesFailed?: Array<{ url: string; error: string }>;
+  oldLinks?: number;
+  shortcodes?: Record<string, number>;
 }
+
+interface ImportState {
+  running: boolean;
+  done: number;
+  total: number;
+  report?: ImportReport;
+  error?: string;
+}
+
+const readImportState = async (): Promise<ImportState | null> => {
+  const res = await fetch('/api/v1/tools/import/status').catch(() => null);
+  return res?.ok ? ((await res.json()) as { data: ImportState }).data : null;
+};
 
 export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [previewOnly, setPreviewOnly] = useState(true);
   const [keepLinks, setKeepLinks] = useState(true);
+  const [copyPictures, setCopyPictures] = useState(true);
+  const [progress, setProgress] = useState<ImportState | null>(null);
   const [importReport, setImportReport] = useState<ImportReport | null>(null);
 
   // MCP Test state
@@ -124,16 +143,30 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
     setImporting(true);
     setImportError(null);
     setImportReport(null);
+    setProgress(null);
+    const timer = window.setInterval(() => void readImportState().then((s) => s?.running && setProgress(s)), 1000);
 
     try {
       const formData = new FormData();
       formData.append('file', file);
       formData.append('preview', String(previewOnly));
       formData.append('redirects', String(keepLinks));
+      formData.append('pictures', String(copyPictures));
       const res = await fetch('/api/v1/tools/import', {
         method: 'POST',
         body: formData,
       });
+      if (res.status === 502 || res.status === 504 || res.status === 524) {
+        // A proxy stopped waiting, but the import goes on: follow it until it is finished.
+        let state = await readImportState();
+        while (state?.running) {
+          await new Promise((r) => setTimeout(r, 2000));
+          state = await readImportState();
+        }
+        if (!state?.report) throw new Error(state?.error ?? 'The connection was lost. Check your posts before you import again.');
+        setImportReport(state.report);
+        return;
+      }
       const json = (await res.json()) as {
         success: boolean;
         data?: ImportReport;
@@ -146,6 +179,7 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
     } catch (err) {
       setImportError(err instanceof Error ? err.message : 'Unable to import file.');
     } finally {
+      window.clearInterval(timer);
       setImporting(false);
       e.target.value = '';
     }
@@ -286,11 +320,15 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
             <input type="checkbox" checked={keepLinks} onChange={(e) => setKeepLinks(e.target.checked)} />
             Redirect old WordPress addresses to the new ones
           </label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={copyPictures} onChange={(e) => setCopyPictures(e.target.checked)} />
+            Copy pictures from the old site to your Media Library (the old site must still be online)
+          </label>
         </div>
 
         <label className="inline-flex items-center gap-2 px-5 py-2.5 rounded text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 cursor-pointer">
           {importing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-          <span>{importing ? 'Importing...' : 'Choose WXR (.xml) or JSON File'}</span>
+          <span>{importing ? (progress?.total ? `Importing ${progress.done} of ${progress.total}...` : 'Importing...') : 'Choose WXR (.xml) or JSON File'}</span>
           <input
             type="file"
             accept=".xml,.json,text/xml,application/json"
@@ -318,6 +356,21 @@ export function ToolsView({ settings, isSuperAdmin = false }: ToolsViewProps) {
             {importReport.skippedTypes && Object.keys(importReport.skippedTypes).length > 0 && (
               <p className="text-xs">
                 Not imported: {Object.entries(importReport.skippedTypes).map(([type, n]) => `${n} ${type}`).join(', ')}
+              </p>
+            )}
+            {importReport.pictures ? <p>Pictures copied: {importReport.pictures}</p> : null}
+            {(importReport.picturesFailed?.length ?? 0) > 0 && (
+              <details className="text-xs text-amber-300">
+                <summary>{importReport.picturesFailed!.length} pictures could not be copied and still load from the old site</summary>
+                <ul className="mt-1 space-y-0.5 break-all">
+                  {importReport.picturesFailed!.map((p) => <li key={p.url}>{p.url}: {p.error}</li>)}
+                </ul>
+              </details>
+            )}
+            {importReport.oldLinks ? <p className="text-xs text-amber-300">{importReport.oldLinks} links still point to the old site, because their page was not in the file.</p> : null}
+            {Object.keys(importReport.shortcodes ?? {}).length > 0 && (
+              <p className="text-xs text-amber-300">
+                Left as text, because they belong to a WordPress plugin: {Object.entries(importReport.shortcodes!).map(([name, n]) => `[${name}] (${n})`).join(', ')}
               </p>
             )}
             {importReport.errors.length > 0 && (
