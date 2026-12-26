@@ -3121,3 +3121,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - `getComments(postId, viewer?)` of the theme API gives the comments of a protected post only to a viewer who may read it; the default theme and the free themes pass the visitor's cookie. Comments on a password post work for a reader who gave the right password.
 - The sitemap and the feed leave out members-only and password posts. A WordPress import keeps the password of a protected post (as a Mayo password) and builds no summary from its text.
 - Verified by: `protected-post-access.test.ts` (fails without the change).
+## 2026-12-26 themes in the catalogue: MAC 1.1.0, Business, Landing, Magazine and Portfolio 1.0.2, Volt 2.0.2
+- `docs/site/marketplace/catalog.json`: versions, checksums, signatures and demo links. The five free themes also have a ready-built ZIP (`compiled`) for hosts that cannot build themes. New pictures and demo links on the themes page. Already live.
+- Verified by: signatures against the built-in publisher key, checksums on the server, both ZIPs of the five free themes installed on a fresh site, the five installed again from the live marketplace, the six demos built without a problem (accessibility, width, broken pictures), marketplace tests, `site-links.mjs`.
+- Not checked: Volt with a real buyer's key, an update from the older versions on a site with content.
