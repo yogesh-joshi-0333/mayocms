@@ -935,13 +935,13 @@ export async function activatePluginRuntime(
         onFailure: (pluginSlug) => {
           recordPluginFailure(pluginSlug);
         },
-        onCrashAutoDeactivate: (slug, reason) => {
+        onCrashCooldown: (slug, restMs) => {
+          const reason = `Plugin '${slug}' stopped answering 3 times within 60 seconds. It rests ${Math.round(restMs / 1000)} s and then starts again by itself.`;
           try {
             // Crash handler uses sync DB calls intentionally: it runs in a sync callback
             // from the child-process 'exit' event and must not await.
             // These will be awaited by the async-adapter's foreign-tx wait if a transaction
             // is active, but that is acceptable for a crash path.
-            void execRun(db.update(plugins).set({ isActive: false }).where(eq(plugins.slug, slug)));
             const nowIso = new Date().toISOString();
             void (async () => {
               const existing = await execGet(
@@ -964,7 +964,6 @@ export async function activatePluginRuntime(
           } catch {
             // DB may already be closed during test/server teardown
           }
-          void deactivatePluginRuntime(slug);
         },
       }
     ).catch((err: unknown) => {

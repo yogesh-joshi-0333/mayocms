@@ -123,6 +123,25 @@ describe('Password-protected posts (CMS-VIS-001)', () => {
     expect(await (await send('GET', `/api/v1/content/post/${post.id}`, undefined, unlockCookie)).text()).not.toContain('TOPSECRETBODY');
   });
 
+  it('a plain form post (theme lock box) goes back to the page: wrong password -> ?pw=wrong, right one -> cookie', async () => {
+    const made = await create({ visibility: 'password', password: 'formpass1' });
+    const post = (JSON.parse(await made.text()) as { data: { post: { id: string; slug: string } } }).data.post;
+    const form = (password: string) =>
+      fetch(`${baseUrl}/api/v1/content/post/${post.id}/unlock`, {
+        method: 'POST',
+        redirect: 'manual',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: baseUrl, 'X-Forwarded-For': '10.9.9.9' },
+        body: new URLSearchParams({ password, next: '/secret-page' }).toString(),
+      });
+    const bad = await form('wrong');
+    expect(bad.status).toBe(303);
+    expect(bad.headers.get('location')).toBe('/secret-page?pw=wrong');
+    const good = await form('formpass1');
+    expect(good.status).toBe(303);
+    expect(good.headers.get('location')).toBe('/secret-page');
+    expect(good.headers.get('set-cookie') ?? '').toMatch(/mayo_pw_/);
+  });
+
   it('keeps protected posts out of search and shows only the excerpt in the feed', async () => {
     const made = await create({ visibility: 'password', password: 'letmein1', title: 'Zebrafinch guarded', excerpt: 'just a teaser' });
     expect(made.status).toBe(201);

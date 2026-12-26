@@ -5,6 +5,8 @@ declare namespace App {
     /** Language of the page being rendered (from the /:locale/ prefix or the default locale). */
     mayoLang?: string;
     /** Published translations of the current post, for <link rel="alternate" hreflang>. */
+    /** The locked post (members-only or password) the lock box belongs to; never its body. */
+    mayoLock?: { id: string; postType: string; visibility?: string };
     mayoAlternates?: Array<{ locale: string; href: string }>;
     /** Breadcrumb trail of the current post (Home › category › post), printed as a BreadcrumbList. */
     mayoBreadcrumbs?: Array<{ name: string; url: string }>;

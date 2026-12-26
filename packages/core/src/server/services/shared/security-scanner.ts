@@ -197,6 +197,10 @@ export interface SandboxOptions {
   onFailure?: (pluginSlug: string, kind: 'crash' | 'timeout') => void;
   crashBackoffMs?: readonly number[];
   crashWindowMs?: number;
+  /** Fixed rest after 3 crashes in the window (default 15 s, doubling per round, max 5 min). */
+  crashCooldownMs?: number;
+  /** Called when the plugin is resting after repeated crashes; it restarts by itself. */
+  onCrashCooldown?: (pluginSlug: string, restMs: number) => void;
   /** Site language for ctx.i18n (e.g. 'en', 'fr'). */
   locale?: string;
 }
@@ -267,6 +271,8 @@ export async function activatePluginInWorkerSandbox(
   let currentChild: ChildProcess | null = null;
   let intentionallyStopped = false;
   const crashTimestamps: number[] = [];
+  let cooldownRounds = 0;
+  let lastCrashAt = 0;
 
   // Shared by every (re)spawned child: hooks and actions registered by the first child call the
   // current one, so its replies must land in the same table.
@@ -707,10 +713,11 @@ export async function activatePluginInWorkerSandbox(
                   }
                   res.status(out?.status ?? 200).json(out?.body ?? null);
                 } catch (err) {
-                  res.status(500).json({
+                  const down = err instanceof Error && /not running|exited unexpectedly|timed out/.test(err.message);
+                  res.status(down ? 503 : 500).json({
                     success: false,
                     error: {
-                      code: 'PLUGIN_SANDBOX_ERROR',
+                      code: down ? 'PLUGIN_UNAVAILABLE' : 'PLUGIN_SANDBOX_ERROR',
                       message: err instanceof Error ? err.message : 'Plugin route failed',
                     },
                   });
@@ -808,17 +815,27 @@ export async function activatePluginInWorkerSandbox(
   function handleCrash(): void {
     const now = Date.now();
     options?.onFailure?.(pluginSlug, 'crash');
+    if (now - lastCrashAt > 600_000) cooldownRounds = 0; // a quiet 10 minutes: start the rests over
+    lastCrashAt = now;
     crashTimestamps.push(now);
     while (crashTimestamps.length > 0 && now - crashTimestamps[0]! > crashWindowMs) {
       crashTimestamps.shift();
     }
 
     if (crashTimestamps.length >= 3) {
-      intentionallyStopped = true;
-      options?.onCrashAutoDeactivate?.(
-        pluginSlug,
-        `Plugin '${pluginSlug}' crashed 3 times within 60 seconds and was automatically deactivated.`
-      );
+      // Never switch off for good: a loaded host makes healthy plugins time out too. Rest, then try again,
+      // resting longer each round (15 s up to 5 min). Calls meanwhile fail fast ("not running" -> 503).
+      crashTimestamps.length = 0;
+      cooldownRounds += 1;
+      const rest = Math.min(options?.crashCooldownMs ?? 15_000 * 2 ** (cooldownRounds - 1), 300_000);
+      options?.onCrashCooldown?.(pluginSlug, rest);
+      setTimeout(() => {
+        if (!intentionallyStopped) {
+          void spawnSupervisedChild(true).catch(() => {
+            // The exit/error handler of that child counts the failure and escalates.
+          });
+        }
+      }, rest);
       return;
     }
 

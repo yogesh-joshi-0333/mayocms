@@ -38,7 +38,7 @@ if (route.redirect) return Astro.redirect(route.redirect, 302);
 const site = await getSite();
 Astro.response.status = route.status;
 // Plugin public pages (and members-only posts) differ per viewer: never cached.
-if (route.pluginPage || route.post?.visibility === 'members') {
+if (route.pluginPage || route.post?.visibility === 'members' || route.post?.visibility === 'password') {
   Astro.response.headers.set('Cache-Control', 'private, no-store');
 }
 // Draft previews are private: never cached, never indexed.
@@ -47,6 +47,10 @@ if (route.preview) {
   Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
 }
 const isMembersLocked = route.post?.locked === true;
+// Tells the theme's lock box which post to unlock (password posts get a form); never the body.
+if (route.post?.locked === true) {
+  Astro.locals.mayoLock = { id: route.post.id, postType: route.post.postTypeSlug, visibility: route.post.visibility };
+}
 // <MayoHead /> prints these as <link rel="alternate" hreflang>; themes read mayoLang for <html lang>.
 Astro.locals.mayoLang = route.locale;
 if (route.post) {

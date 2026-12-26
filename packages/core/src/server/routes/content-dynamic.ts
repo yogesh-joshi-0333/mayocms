@@ -1008,7 +1008,16 @@ export function contentDynamicRouter(): Router {
     const { postType, id } = req.params as { postType: string; id: string };
     const body = (req.body ?? {}) as { password?: unknown; next?: unknown };
     const wantsHtml = req.is('application/x-www-form-urlencoded') !== false && req.is('application/x-www-form-urlencoded') !== null;
+    const nextUrl = typeof body.next === 'string' && /^\/(?![/\\])/.test(body.next) ? body.next : null;
     const fail = (status: number, code: string, message: string) => {
+      if (wantsHtml && nextUrl && (status === 403 || status === 429)) {
+        // A plain form post: back to the page with a note, not a wall of JSON.
+        const u = new URL(nextUrl, 'http://x');
+        u.searchParams.set('pw', status === 429 ? 'slow' : 'wrong');
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.redirect(303, u.pathname + u.search + u.hash);
+        return;
+      }
       res.status(status).json({
         success: false,
         error: { code, message, httpStatus: status },

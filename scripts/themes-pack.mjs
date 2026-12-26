@@ -9,7 +9,7 @@
 // <themes>/dist/<slug>-<version>.zip. Run `npm run build` first.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 
@@ -32,6 +32,22 @@ function fail(message) {
 
 if (!themesDir || !existsSync(themesDir)) fail('set MAYO_PREMIUM_DIR to the themes folder of the mayo-premium repository.');
 if (!existsSync(cli)) fail('packages/core/dist is missing: run `npm run build` first.');
+// An old dist packs old code. Stop when any source file is newer than the built CLI.
+{
+  const builtAt = statSync(cli).mtimeMs;
+  const newest = (dir) => {
+    let m = 0;
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, e.name);
+      m = Math.max(m, e.isDirectory() ? newest(p) : statSync(p).mtimeMs);
+    }
+    return m;
+  };
+  const srcDir = join(root, 'packages', 'core', 'src');
+  if (!process.env.MAYO_PACK_SKIP_DIST_CHECK && existsSync(srcDir) && newest(srcDir) > builtAt + 1000) {
+    fail('packages/core/dist is older than packages/core/src: run `npm install` and `npm run build` first (or set MAYO_PACK_SKIP_DIST_CHECK=1).');
+  }
+}
 if (keyFile && !existsSync(resolve(keyFile))) fail(`key file not found: ${keyFile}`);
 
 const slugs = readdirSync(themesDir, { withFileTypes: true })

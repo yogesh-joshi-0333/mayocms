@@ -272,7 +272,7 @@ ctx.site.render('head', () => '<meta name="example-verification" content="abc123
 
 - **Handler:** `(context: { slot, path, url, consent, post? }) => string | Promise<string>`. `consent` is the visitor's cookie choice: `'accepted'`, `'declined'` or `null` (not chosen yet; see **Cookie consent** below). `post` is `{ id, type, slug, title }` on single posts/pages; plugins never receive the body. For a members-only post the visitor cannot read, `post:after-content` is not called.
 - **Sanitising:** each plugin's output is sanitised on its own on the server, then joined in activation order. Scripts, event handlers, `style`, `iframe`, `img`, `form` etc. are removed (CSP stays `script-src 'self'`).
-- **Failures:** the same rules as other hooks: 1 s per call (the process is killed and the failure counted), a thrown error is logged and skipped, crash backoff and auto-deactivation after 3 crashes in 60 s. The page always renders.
+- **Failures:** the same rules as other hooks: 1 s per call (the process is killed and the failure counted), a thrown error is logged and skipped, crash backoff, and after 3 crashes in 60 s a rest (15 s, doubling to 5 min) before it starts again; the plugin is never switched off for good, and its routes answer 503 meanwhile. The page always renders.
 - **Where it renders:** the default theme, HTML-template themes (injected before `</head>`, after `<body…>`, before `</body>`, and after the post article) and Astro themes through `getSlot()` (2.4); `<MayoHead />` renders `head` and `<MayoFooter />` renders `body:end` for you.
 - Activating or deactivating a plugin clears the page cache.
 

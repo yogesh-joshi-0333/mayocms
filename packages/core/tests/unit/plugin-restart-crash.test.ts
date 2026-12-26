@@ -16,13 +16,13 @@ describe('plugin restart crash supervision', () => {
     for (const d of dirs) rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
 
-  it('auto-deactivates a plugin that keeps dying during restart', async () => {
+  it('rests (never switches off) a plugin that keeps dying during restart, then starts it again', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'mayo-restart-'));
     dirs.push(dir);
     const entry = join(dir, 'index.cjs');
     writeFileSync(entry, GOOD);
     const crashes: string[] = [];
-    let deactivated: string | null = null;
+    let rested: string | null = null;
     const handle = await activatePluginInWorkerSandbox(
       entry,
       'restart-crash',
@@ -33,17 +33,23 @@ describe('plugin restart crash supervision', () => {
         pluginDir: dir,
         crashBackoffMs: [20, 20, 20],
         onFailure: (_slug, kind) => crashes.push(kind),
-        onCrashAutoDeactivate: (slug) => { deactivated = slug; },
+        crashCooldownMs: 300,
+        onCrashCooldown: (slug) => { rested = slug; },
       }
     );
     try {
-      // From now on every start dies; then the running process crashes.
+      // From now on every start dies (until the plugin is fixed below); then the running process crashes.
       writeFileSync(entry, DIES_ON_START);
       process.kill(handle.getPid()!, 'SIGKILL');
       const until = Date.now() + 15_000;
-      while (deactivated === null && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
-      expect(deactivated).toBe('restart-crash');
+      while (rested === null && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
+      expect(rested).toBe('restart-crash');
       expect(crashes.filter((k) => k === 'crash').length).toBeGreaterThanOrEqual(3);
+      // The plugin is fixed; after the rest it must come back by itself.
+      writeFileSync(entry, GOOD);
+      await new Promise((r) => setTimeout(r, 3000));
+      expect(handle.getPid()).toBeTruthy();
+      expect(() => process.kill(handle.getPid()!, 0)).not.toThrow();
     } finally {
       await handle.terminate();
     }
