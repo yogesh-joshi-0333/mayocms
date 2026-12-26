@@ -26,6 +26,7 @@ import { duplicateTheme } from '../services/themes/theme-duplicate.js';
 import { themeZip } from '../services/themes/theme-download.js';
 import { listThemeFileBackups, listThemeFiles, readThemeFile, restoreThemeFileBackup, saveThemeFile } from '../services/themes/theme-file-editor.js';
 import { pluginEngine } from '../services/plugins/plugin-engine.js';
+import { recordAudit } from '../services/audit/audit-log-service.js';
 import { getSiteDir } from '../config/paths.js';
 import { API_VERSION } from '../http/api-version.js';
 
@@ -45,6 +46,7 @@ function handleThemeError(err: unknown, res: Response, next: NextFunction): void
         code: err.code,
         message: err.message,
         ...(err instanceof ThemeBuildError && err.log ? { log: err.log } : {}),
+        ...(err instanceof ThemeError && err.details ? { details: err.details } : {}),
         httpStatus: err.httpStatus,
       },
       meta: { timestamp: new Date().toISOString(), version: API_VERSION },
@@ -116,7 +118,11 @@ export function themesRouter(): Router {
         const user = req.userSession!.user;
         // Astro themes run server code: refused before extraction for everyone but a super-admin.
         const allowServerCode = user.roleId === 'super-admin';
-        const theme = await installThemeFromZip(db, req.file.buffer, getBaseDir(), { allowServerCode });
+        const confirmedSha256 = allowServerCode && typeof req.body?.confirmSha256 === 'string' ? (req.body.confirmSha256 as string) : undefined;
+        const theme = await installThemeFromZip(db, req.file.buffer, getBaseDir(), { allowServerCode, confirmedSha256 });
+        if (confirmedSha256 && theme.security?.status === 'blocked') {
+          await recordAudit(db, { actorId: user.id, action: 'theme.risk_confirmed', targetType: 'theme', targetId: theme.slug, details: { version: theme.version, sha256: confirmedSha256 } });
+        }
         res.status(201).json({
           success: true,
           data: { theme },
@@ -155,7 +161,11 @@ export function themesRouter(): Router {
           });
           return;
         }
-        const theme = await activateTheme(db, slug, getBaseDir());
+        const confirmRisk = user.roleId === 'super-admin' && req.body?.confirmRisk === true;
+        const theme = await activateTheme(db, slug, getBaseDir(), { confirmRisk });
+        if (confirmRisk && theme.security?.status === 'blocked') {
+          await recordAudit(db, { actorId: user.id, action: 'theme.risk_confirmed', targetType: 'theme', targetId: slug, details: { version: theme.version } });
+        }
         void pluginEngine.hooks.emit('switch_theme', {
           slug: theme.slug,
           name: theme.name,

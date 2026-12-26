@@ -45,6 +45,10 @@ Super-admins can edit an uploaded theme's files in **Admin → Themes → Edit f
 
 Built-in, bundled and prebuilt (`astro-ssr`) themes cannot be edited. On production sites that deploy themes from Git, turn the editor off with `MAYO_DISABLE_FILE_EDIT=1` in `.env`.
 
+## Install a compiled theme from a ZIP
+
+A prebuilt (`astro-ssr`) theme runs its own code on your server. Themes from the marketplace are signed and install directly. When you upload any other compiled theme, Mayo shows what the security scanner found and asks a super-admin to confirm. Continue only if you built the theme yourself or trust the person who did.
+
 ## Template hierarchy
 
 Like WordPress, Mayo picks the most specific template that exists:

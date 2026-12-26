@@ -83,14 +83,20 @@ describe('CLI scaffold:theme --astro and theme:build', () => {
     expect(manifest.entry).toBe('server/entry.mjs');
     expect(zip.getEntry('shop/server/entry.mjs')).toBeTruthy();
 
-    const form = new FormData();
-    form.append('file', new Blob([new Uint8Array(readFileSync(outZip))], { type: 'application/zip' }), 'shop-prebuilt.zip');
-    const uploadRes = await fetch(`${baseUrl}/api/v1/themes/upload`, {
-      method: 'POST',
-      headers: { Origin: baseUrl, Cookie: adminCookie },
-      body: form,
-    });
-    expect(uploadRes.status).toBe(201);
+    const upload = (confirmSha256?: string) => {
+      const form = new FormData();
+      if (confirmSha256) form.append('confirmSha256', confirmSha256);
+      form.append('file', new Blob([new Uint8Array(readFileSync(outZip))], { type: 'application/zip' }), 'shop-prebuilt.zip');
+      return fetch(`${baseUrl}/api/v1/themes/upload`, { method: 'POST', headers: { Origin: baseUrl, Cookie: adminCookie }, body: form });
+    };
+    // Unsigned compiled code: the first upload explains the risk, the second one accepts exactly that file.
+    const refused = await upload();
+    expect(refused.status).toBe(409);
+    const { error } = (await refused.json()) as { error: { code: string; details: { sha256: string; findings: string[] } } };
+    expect(error.code).toBe('THEME_NEEDS_CONFIRMATION');
+    expect(error.details.findings.length).toBeGreaterThan(0);
+    expect((await upload('0'.repeat(64))).status).toBe(409);
+    expect((await upload(error.details.sha256)).status).toBe(201);
 
     const actRes = await post('/api/v1/themes/shop/activate', {});
     expect(actRes.status).toBe(200);

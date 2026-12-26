@@ -3043,3 +3043,9 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Tests: `diagnostics.test.ts` no longer fails on Windows; `compression.test.ts` and `plugin-live-reload.test.ts` no longer depend on the speed of the computer.
 - Verified in a browser: passkey registration and sign-in with a virtual security key; sign-in with a recovery code, and the same code refused the second time.
 - Open: a QR code for the two-factor set-up (needs a decision about a package); a real passkey device.
+
+## 2026-12-26 compiled themes: signature or confirmation
+- A compiled (`astro-ssr`) theme that the scanner blocks was installed without a word. Now a trusted marketplace signature lets it in; any other one needs a super-admin who has read the findings, for exactly that ZIP (`confirmSha256`), or once on activation (`confirmRisk`). Written to the audit log as `theme.risk_confirmed`. Refusing them all is not possible: Astro's own runtime trips the scanner.
+- Trust is kept in the setting `theme_trusted:<slug>`, written anew on every install and cleared on delete. The active theme is not touched.
+- Verified by: `theme-compiled-trust.test.ts`, `marketplace.test.ts` (signed theme), `theme-build-cli.test.ts` (upload, refuse, confirm, activate).
+- Open: an unsigned compiled theme from a custom catalogue cannot be confirmed in the marketplace screen; download its ZIP and upload it.
