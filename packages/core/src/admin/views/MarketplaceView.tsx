@@ -18,6 +18,7 @@ interface CatalogItem {
   tags?: string[];
   screenshotUrl?: string;
   buyUrl?: string;
+  demoUrl?: string;
   /** A licence key for this item is stored on the server. */
   licensed?: boolean;
 }
@@ -169,6 +170,11 @@ export function MarketplaceView({ settings }: { settings: SiteBrandingSettings }
                   </div>
                   {item.screenshotUrl && (
                     <img src={item.screenshotUrl} alt={`${item.name} preview`} loading="lazy" className="mt-2 w-full max-h-40 object-cover rounded border border-slate-800" />
+                  )}
+                  {item.demoUrl && /^https:\/\//i.test(item.demoUrl) && (
+                    <a href={item.demoUrl} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-xs underline text-sky-300">
+                      View demo
+                    </a>
                   )}
                   {item.tags && item.tags.filter((t) => t.toLowerCase() !== 'free').length > 0 && (
                     <div className="mt-1 flex flex-wrap gap-1">

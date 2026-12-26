@@ -5,7 +5,7 @@
  * in `site_settings`, and renders active custom themes (compiled Astro SSR or HTML templates).
  */
 
-import { incompatibility, isMayoRange } from '../shared/mayo-range.js';
+import { incompatibility, isMayoRange, satisfiesMayo } from '../shared/mayo-range.js';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -50,6 +50,16 @@ export const ThemeManifestSchema = z.object({
   version: z.string().min(1).max(30),
   /** Which Mayo versions this works on, e.g. ">=0.1.0 <2". Checked on install and activation. */
   mayo: z.string().max(60).refine(isMayoRange, 'mayo must be a version range such as ">=0.1.0".').optional(),
+  /** Plugins this theme looks best with (e.g. a shop theme and Mayo Shop). Only shown as a hint; never installed by itself. */
+  recommends: z
+    .array(
+      z.object({
+        slug: z.string().regex(/^[a-z0-9-]+$/).max(60),
+        version: z.string().max(60).refine(isMayoRange, 'version must be a range such as ">=1.0.0".').optional(),
+      }),
+    )
+    .max(10)
+    .optional(),
   description: z.string().optional().default(''),
   author: z.string().optional().default('Community'),
   type: z.enum(['builtin', 'astro', 'astro-ssr', 'template']).default('template'),
@@ -59,11 +69,34 @@ export const ThemeManifestSchema = z.object({
 
 export type ThemeManifest = z.infer<typeof ThemeManifestSchema>;
 
+export interface UnmetRecommendation {
+  slug: string;
+  version?: string;
+  reason: 'missing' | 'too-old';
+}
+
+/** Recommended plugins that are not installed, or are older than the range the theme asks for. Empty when all is fine. */
+export function unmetRecommendations(
+  recommends: ThemeManifest['recommends'],
+  installed: ReadonlyMap<string, string>,
+): UnmetRecommendation[] {
+  const out: UnmetRecommendation[] = [];
+  for (const r of recommends ?? []) {
+    const have = installed.get(r.slug);
+    if (have === undefined) out.push({ slug: r.slug, ...(r.version ? { version: r.version } : {}), reason: 'missing' });
+    else if (r.version && !satisfiesMayo(r.version, have)) out.push({ slug: r.slug, version: r.version, reason: 'too-old' });
+  }
+  return out;
+}
+
 export interface InstalledTheme {
   slug: string;
   name: string;
   version: string;
   mayo?: string;
+  recommends?: ThemeManifest['recommends'];
+  /** Filled by the list route: recommended plugins that are missing or too old. */
+  unmetRecommends?: UnmetRecommendation[];
   description: string;
   author: string;
   type: 'builtin' | 'astro' | 'astro-ssr' | 'template';

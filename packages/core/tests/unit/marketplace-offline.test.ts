@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fetchMarketplaceCatalog, MarketplaceError } from '../../src/server/services/marketplace/marketplace-service.js';
+import { fetchMarketplaceCatalog, MarketplaceError, MarketplaceItemSchema } from '../../src/server/services/marketplace/marketplace-service.js';
 
 // An unreachable or broken marketplace must give a clear 502 MarketplaceError, never a generic 500.
 describe('marketplace catalog when the registry is unreachable or broken', () => {
@@ -70,5 +70,15 @@ describe('paid marketplace items', () => {
       })) as typeof fetch;
     const err = await installOrUpdateFromMarketplace({} as never, 'pro', 'theme', 'unused', { registryUrl: 'https://example.test/catalog.json', fetchFn }).catch((e: unknown) => e);
     expect(err).toMatchObject({ code: 'LICENCE_REQUIRED', httpStatus: 402 });
+  });
+});
+
+describe('marketplace demoUrl', () => {
+  it('accepts https and refuses http and javascript addresses', () => {
+    const base = { slug: 'a', kind: 'theme', name: 'A', version: '1.0.0', description: 'd', author: 'x', downloadUrl: 'https://example.test/a.zip' };
+    expect(MarketplaceItemSchema.safeParse({ ...base, demoUrl: 'https://demo.example.test/' }).success).toBe(true);
+    expect(MarketplaceItemSchema.safeParse({ ...base, demoUrl: 'http://demo.example.test/' }).success).toBe(false);
+    expect(MarketplaceItemSchema.safeParse({ ...base, demoUrl: 'javascript:alert(1)' }).success).toBe(false);
+    expect(MarketplaceItemSchema.safeParse(base).success).toBe(true);
   });
 });
