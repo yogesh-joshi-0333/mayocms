@@ -98,7 +98,7 @@ export async function requestPasswordReset(
 export async function createInvite(
   db: MayoDB,
   user: { id: string; email: string; displayName: string },
-  options: { siteUrl: string; siteName?: string; invitedBy?: string; now?: Date }
+  options: { siteUrl: string; siteName?: string; invitedBy?: string; now?: Date; signup?: boolean }
 ): Promise<{ emailed: boolean; link: string }> {
   const now = options.now ?? new Date();
   const token = randomBytes(32).toString('base64url');
@@ -119,12 +119,14 @@ export async function createInvite(
   const site = options.siteName ?? 'Mayo';
   const result = await sendMail({
     to: user.email,
-    subject: `You're invited to ${site}`,
+    subject: options.signup ? `Finish your sign-up on ${site}` : `You're invited to ${site}`,
     text: [
       `Hi ${user.displayName},`,
       '',
-      `${options.invitedBy ?? 'An administrator'} invited you to ${site}.`,
-      'Open this link within 7 days to choose your password and sign in:',
+      options.signup ? `Somebody signed up on ${site} with this email address.` : `${options.invitedBy ?? 'An administrator'} invited you to ${site}.`,
+      options.signup
+        ? 'If that was you, open this link within 7 days to choose your password and activate the account. If not, ignore this email; nothing is activated.'
+        : 'Open this link within 7 days to choose your password and sign in:',
       '',
       link,
     ].join('\n'),

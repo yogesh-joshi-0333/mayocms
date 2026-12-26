@@ -10,13 +10,14 @@ import { recordAudit } from '../services/audit/audit-log-service.js';
 import { createLogger } from '../logger.js';
 import { isEmailConfigured } from '../services/email/mailer.js';
 import { notifyCredentialChange } from '../services/auth/credential-notice.js';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { secureCookie } from '../config/secure-cookie.js';
 import { confirmCurrentPassword, signedInOnly } from '../middleware/credential-guards.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
 import {
   changeEmail,
   confirmPasswordReset,
+  createInvite,
   NewPasswordSchema,
   requestEmailChange,
   requestPasswordReset,
@@ -851,7 +852,7 @@ export function authRouter(): Router {
       const normalizedEmail = parsed.data.email.toLowerCase();
       const nowIso = new Date().toISOString();
       // Hash up front so every branch costs about the same.
-      const passwordHash = await hashPassword(parsed.data.password);
+      let passwordHash = await hashPassword(parsed.data.password);
       const sameEmail = await execGet(db.select().from(users).where(eq(users.email, normalizedEmail)));
       const sameUsername = await execGet(
         db.select({ id: users.id }).from(users).where(eq(users.username, parsed.data.username))
@@ -867,6 +868,8 @@ export function authRouter(): Router {
         return;
       }
 
+      // A takeover keeps no password chosen by the sign-up: whoever opens the mailed link sets a new one.
+      if (sameEmail) passwordHash = await hashPassword(randomBytes(32).toString('base64url'));
       const id = sameEmail?.id ?? randomUUID();
       const fields = {
         username: parsed.data.username,
@@ -893,10 +896,9 @@ export function authRouter(): Router {
       )?.value;
       // Issues a fresh token and voids any earlier one for this account. Not awaited: waiting for the mail server only
       // for new accounts would show which addresses are already registered.
-      void sendEmailVerification(
-        db,
-        { id, email: normalizedEmail, displayName: parsed.data.displayName },
-        { siteUrl: getEnvConfig().SITE_URL, siteName: siteTitle }
+      void (sameEmail
+        ? createInvite(db, { id, email: normalizedEmail, displayName: parsed.data.displayName }, { siteUrl: getEnvConfig().SITE_URL, siteName: siteTitle, signup: true })
+        : sendEmailVerification(db, { id, email: normalizedEmail, displayName: parsed.data.displayName }, { siteUrl: getEnvConfig().SITE_URL, siteName: siteTitle })
       ).catch((err: unknown) => authLogger.error({ err }, 'Sending a verification email failed'));
       accepted();
     }
