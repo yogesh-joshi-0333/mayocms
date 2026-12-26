@@ -435,7 +435,7 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
 
       {showNewTypeModal && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-          <div role="dialog" aria-modal="true" aria-labelledby="new-type-title" className="max-w-md w-full rounded-3xl glass-strong p-6 shadow-2xl">
+          <div role="dialog" aria-modal="true" aria-labelledby="new-type-title" className="max-w-md w-full max-h-full overflow-y-auto rounded-3xl glass-strong p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-4">
               <h2 id="new-type-title" className="text-lg font-bold text-slate-100">New post type</h2>
               <button type="button" aria-label="Close" onClick={() => setShowNewTypeModal(false)} className="text-slate-400 hover:text-slate-50">

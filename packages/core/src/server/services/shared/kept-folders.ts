@@ -117,7 +117,7 @@ export async function forgetThemeBuilds(db: MayoDB, slug: string, baseDir: strin
 }
 
 /** Compiled themes import "mayocms/theme"; a site folder outside any install (such as /tmp) cannot find it. */
-function linkMayo(baseDir: string): void {
+export function linkMayo(baseDir: string = getSiteDir()): void {
   try {
     createRequire(join(baseDir, 'themes', 'x.js')).resolve('mayocms/theme');
   } catch {

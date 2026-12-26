@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import AdmZip from 'adm-zip';
 import sharp from 'sharp';
 import { ADMIN, waitForAdmin } from './helpers';
 
@@ -88,4 +89,23 @@ test('change the site colour in Customise and see it on the site', async ({ page
   await expect(page.getByText('Published. Visitors now see these changes.')).toBeVisible();
   const html = await (await page.request.get('/')).text();
   expect(html.toLowerCase()).toContain(colour);
+});
+
+test('switch on a plugin with a long permission list on a small screen', async ({ page }) => {
+  const zip = new AdmZip();
+  zip.addFile('e2e-long/plugin.json', Buffer.from(JSON.stringify({
+    name: 'Long list', slug: 'e2e-long', version: '1.0.0', description: 'Asks for a lot.', author: 'Test', entry: 'index.cjs',
+    permissions: [...Array.from({ length: 25 }, (_, i) => `http:fetch:api${i}.example.com`)],
+  })));
+  zip.addFile('e2e-long/index.cjs', Buffer.from('module.exports = { register() {} };'));
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.goto('/admin/plugins');
+  await page.locator('input[type="file"]').setInputFiles({ name: 'e2e-long.zip', mimeType: 'application/zip', buffer: zip.toBuffer() });
+  await page.getByRole('button', { name: 'Activate Long list' }).click();
+  const dialog = page.getByRole('dialog', { name: /Long list/ });
+  await expect(dialog.getByRole('heading')).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeInViewport({ ratio: 1 });
+  await dialog.getByRole('button', { name: 'Approve & Activate' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Deactivate Long list' })).toBeVisible();
 });

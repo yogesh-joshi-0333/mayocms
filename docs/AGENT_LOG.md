@@ -3093,3 +3093,9 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Measured with the Business theme on Windows: about 7 s, also with 192 MB, 12 s with 96 MB; the longest pause of the site was a quarter of a second.
 - A new file next to a server file that is not TypeScript must be copied in `build:assets` (`package.json`).
 - Verified by: `astro-theme-build.test.ts` (limit, timeout, clean-up, no long pause), `theme-build-cli`, `theme-update-rebuild` and `docs-build-theme` tests.
+
+## 2026-12-26 themes outside the installation, and permission windows that scroll
+- A ready-built theme answered 500 on every page when the site folder was outside the installation, because its `mayocms/theme` import found nothing. `linkMayo()` now runs before a theme is loaded, not only when folders are restored from the database.
+- The permission window of a plugin with many permissions was taller than the screen and did not scroll, so it could not be approved. The list scrolls now, the heading and buttons stay in view, Escape closes it. The other small windows in the admin scroll too.
+- The on/off switch of a plugin has a name for screen readers ("Activate <plugin>").
+- Verified by: `ready-built-theme-link.test.ts`, and a new browser test in `flows.e2e.ts` with 25 permissions at 390x700.

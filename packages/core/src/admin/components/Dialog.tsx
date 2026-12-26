@@ -188,7 +188,7 @@ export function DialogView({ req, onDone }: { req: Request; onDone: () => void }
         aria-labelledby={titleId}
         aria-describedby={req.opts.message ? descId : undefined}
         onSubmit={submit}
-        className="w-full max-w-md rounded-3xl glass-strong border border-slate-700 shadow-2xl p-6"
+        className="w-full max-w-md max-h-full overflow-y-auto rounded-3xl glass-strong border border-slate-700 shadow-2xl p-6"
       >
         <div className="flex items-start gap-3">
           <span className={`shrink-0 rounded-full p-2 ${danger ? 'bg-red-500/15 text-red-400' : 'bg-slate-800 text-slate-300'}`}>
