@@ -8,7 +8,7 @@ import { Router, type Request, type Response } from 'express';
 import { getDatabase } from '../db/client.js';
 import { getSiteDir } from '../config/paths.js';
 import { requirePermission } from '../middleware/auth.js';
-import { listAudit, verifyAuditLog } from '../services/audit/audit-log-service.js';
+import { auditActorNames, listAudit, verifyAuditLog } from '../services/audit/audit-log-service.js';
 import { API_VERSION } from '../http/api-version.js';
 
 function getDbPath(): string {
@@ -27,15 +27,20 @@ export function csvCell(value: unknown): string {
 export function auditRouter(): Router {
   const router = Router();
 
-  /** GET /api/v1/audit?afterSeq=&limit= — entries oldest first (limit 1-500, default 100). */
+  /** GET /api/v1/audit?afterSeq=&limit= — entries oldest first (limit 1-500, default 100).
+   *  With ?order=newest the newest come first and &beforeSeq= gives the next page. `names` has the people by user id. */
   router.get('/', requirePermission('users:manage'), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const afterRaw = Number(req.query.afterSeq);
     const afterSeq = Number.isFinite(afterRaw) && afterRaw >= 0 ? Math.trunc(afterRaw) : undefined;
     const limit = Math.min(500, Math.max(1, Math.trunc(Number(req.query.limit)) || 100));
-    const items = await listAudit(db as never, { afterSeq, limit });
-    const nextAfterSeq = items.length === limit ? items[items.length - 1]!.seq : null;
-    res.status(200).json({ success: true, data: { items, nextAfterSeq }, meta: meta() });
+    const newest = req.query.order === 'newest';
+    const beforeRaw = Number(req.query.beforeSeq);
+    const beforeSeq = newest && Number.isFinite(beforeRaw) && beforeRaw > 0 ? Math.trunc(beforeRaw) : undefined;
+    const items = await listAudit(db as never, newest ? { newest, beforeSeq, limit } : { afterSeq, limit });
+    const next = items.length === limit ? items[items.length - 1]!.seq : null;
+    const names = await auditActorNames(db, items);
+    res.status(200).json({ success: true, data: { items, names, ...(newest ? { nextBeforeSeq: next } : { nextAfterSeq: next }) }, meta: meta() });
   });
 
   /** GET /api/v1/audit/verify — re-computes the whole hash chain. */

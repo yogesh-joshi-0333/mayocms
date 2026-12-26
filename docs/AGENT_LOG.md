@@ -3064,3 +3064,10 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Found on the way: `<img ...>` without `/>`, and pictures inside a paragraph, were lost without a word.
 - Verified by: `wp-import-content.test.ts`, and an import of 1500 posts in a browser. Not tried with a real old WordPress site online.
 - Open: the progress is kept in one process only.
+
+## 2026-12-26 audit log: all sensitive actions, a restore that keeps the log, plain words
+- One table (`middleware/audit-actions.ts`) records server settings, users and invitations, application passwords, passkeys, sessions, models, content types, fields, routes, webhooks, plugins, themes, marketplace, import, export, backups, updates and refunds. **A new sensitive route needs a line there** and a label in `admin/readable.ts`; a test checks both, and that every address in the table exists. Names of fields only, never values. Failed requests are not recorded.
+- A restore wrote the old log over the new one. Now the entries newer than the backup are put back (same hashes, the chain stays whole; at most the last 10,000), followed by "Restored a backup". A backup of another site keeps its own log.
+- The screen shows the newest first, local time, names of people and plain words; the session list says "Chrome on Windows". `GET /api/v1/audit` has `order=newest`, `beforeSeq` and `names`; the old order stays the default.
+- Verified by: `audit-actions-table.test.ts`, `audit-admin-actions.test.ts`, and a backup, change and restore in a browser.
+- The command `backup:restore` does the same.

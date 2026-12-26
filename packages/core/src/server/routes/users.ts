@@ -860,7 +860,7 @@ export function usersRouter(): Router {
 
     const { db } = getDatabase(getDbPath());
     const existing = await execGet(
-      db.select({ id: users.id, roleId: users.roleId }).from(users).where(eq(users.id, userId))
+      db.select({ id: users.id, username: users.username, roleId: users.roleId }).from(users).where(eq(users.id, userId))
     );
     if (!existing) {
       res.status(404).json({
@@ -926,7 +926,7 @@ export function usersRouter(): Router {
     publicRouteCache.invalidateAll();
     await deleteMemberLevels(userId).catch(() => undefined);
     fireHook('delete_user', { userId, roleId: existing.roleId });
-    await recordAudit(db, { actorId: req.userSession!.user.id, action: 'user.deleted', targetType: 'user', targetId: userId, details: { roleId: existing.roleId } });
+    await recordAudit(db, { actorId: req.userSession!.user.id, action: 'user.deleted', targetType: 'user', targetId: userId, details: { username: existing.username, roleId: existing.roleId } });
     res.status(200).json({
       success: true,
       data: { deletedId: userId },

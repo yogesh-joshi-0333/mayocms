@@ -25,6 +25,7 @@ import {
 import { isSecretSettingKey } from '../services/shared/secret-settings.js';
 import { requirePermission, requireSuperAdmin } from '../middleware/auth.js';
 import { runAccessibilityAudit } from '../services/ai/a11y-audit.js';
+import { restoreKeepingAudit } from '../services/audit/audit-log-service.js';
 import { enqueueJob } from '../services/jobs/job-queue.js';
 import { getLinkReport, replaceLinkEverywhere } from '../services/content/link-checker.js';
 import { canViewWholeSite } from './mcp.js';
@@ -569,12 +570,9 @@ export function toolsRouter(): Router {
     async (req: Request, res: Response, next: NextFunction) => {
       try {
         const fileName = String(req.params.fileName ?? '');
-        const result = await restoreSiteBackup(getDatabase(getDbPath()), {
-          fileName,
-          dbPath: getDbPath(),
-          backupsDir: getBackupsDir(getBaseDir()),
-          dryRun: req.query.dryRun === 'true' || req.body?.dryRun === true,
-        });
+        const dryRun = req.query.dryRun === 'true' || req.body?.dryRun === true;
+        const run = () => restoreSiteBackup(getDatabase(getDbPath()), { fileName, dbPath: getDbPath(), backupsDir: getBackupsDir(getBaseDir()), dryRun });
+        const result = dryRun ? await run() : await restoreKeepingAudit(() => getDatabase(getDbPath()).db, run);
         res.status(200).json({
           success: true,
           data: result,

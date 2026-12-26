@@ -932,11 +932,10 @@ export async function runCli(
     const { getDatabase } = await database();
     const { getBackupsDir } = await import('./services/db/backup-service.js');
     const { restoreSiteBackup } = await import('./services/db/logical-backup.js');
-    const result = await restoreSiteBackup(getDatabase(dbPath), {
-      fileName,
-      dbPath,
-      backupsDir: getBackupsDir(baseDir),
-    });
+    const { recordAudit, restoreKeepingAudit } = await import('./services/audit/audit-log-service.js');
+    const db = () => getDatabase(dbPath).db;
+    const result = await restoreKeepingAudit(db, () => restoreSiteBackup(getDatabase(dbPath), { fileName, dbPath, backupsDir: getBackupsDir(baseDir) }));
+    await recordAudit(db(), { actorId: null, action: 'backup.restored', targetType: 'backup', targetId: result.restoredFrom, details: { via: 'command line' } });
     return `Restored database from ${result.restoredFrom}`;
   }
 

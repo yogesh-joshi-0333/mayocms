@@ -7,7 +7,8 @@ import { join } from 'node:path';
 import pino from 'pino';
 import { createApp } from '../../src/server/app.js';
 import { runCli } from '../../src/server/cli.js';
-import { closeDatabase } from '../../src/server/db/client.js';
+import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
+import { listAudit } from '../../src/server/services/audit/audit-log-service.js';
 import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
 import { publicRouteCache } from '../../src/server/services/cache/route-cache.js';
 import { getBackupsDir, listDatabaseBackups, pruneOldBackups } from '../../src/server/services/db/backup-service.js';
@@ -243,5 +244,6 @@ describe('Feature 1: Automated Database Backup & Restoration', () => {
     const outList = await runCli(['backup:list'], { baseDir: tempBaseDir, dbPath });
     expect(outList).toContain(name);
     expect(await runCli(['backup:restore', name], { baseDir: tempBaseDir, dbPath })).toBe(`Restored database from ${name}`);
+    expect((await listAudit(getDatabase(dbPath).db, { newest: true, limit: 1 }))[0]).toMatchObject({ action: 'backup.restored', targetId: name, actorId: null });
   });
 });

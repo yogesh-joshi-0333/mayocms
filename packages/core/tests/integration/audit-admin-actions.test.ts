@@ -96,24 +96,31 @@ describe('Audit log records admin role/user changes', () => {
 
     const db = getDatabase().db as never;
     const entries = await listAudit(db);
-    expect(entries.map((e) => e.action)).toEqual(['auth.login', 'user.role_changed', 'user.deleted']);
-    expect(entries[1]).toMatchObject({ targetType: 'user', targetId: id, details: { from: 'author', to: 'editor' } });
-    expect(await verifyAuditLog(db)).toEqual({ ok: true, count: 3 });
+    expect(entries.map((e) => e.action)).toEqual(['auth.login', 'user.created', 'user.role_changed', 'user.deleted']);
+    expect(entries[1]).toMatchObject({ targetType: 'user', targetId: 'writer1', details: { fields: ['displayName', 'email', 'password', 'roleId', 'username'] } });
+    expect(JSON.stringify(entries)).not.toContain('AuthorPass123');
+    expect(entries[2]).toMatchObject({ targetType: 'user', targetId: id, details: { from: 'author', to: 'editor' } });
+    expect(await verifyAuditLog(db)).toEqual({ ok: true, count: 4 });
 
     const cookieH = { Cookie: cookie };
     const listed = (await (await fetch(`${baseUrl}/api/v1/audit?limit=1`, { headers: cookieH })).json()) as { data: { items: { action: string }[]; nextAfterSeq: number | null } };
     expect(listed.data.items.map((e) => e.action)).toEqual(['auth.login']);
     expect(listed.data.nextAfterSeq).toBe(1);
     const verified = (await (await fetch(`${baseUrl}/api/v1/audit/verify`, { headers: cookieH })).json()) as { data: { ok: boolean; count: number } };
-    expect(verified.data).toEqual({ ok: true, count: 3 });
+    expect(verified.data).toEqual({ ok: true, count: 4 });
+    const newest = (await (await fetch(`${baseUrl}/api/v1/audit?order=newest&limit=2`, { headers: cookieH })).json()) as { data: { items: { action: string; actorId: string }[]; names: Record<string, string>; nextBeforeSeq: number } };
+    expect(newest.data.items.map((e) => e.action)).toEqual(['user.deleted', 'user.role_changed']);
+    expect(newest.data.names[newest.data.items[0]!.actorId]).toBeTruthy();
+    const older = (await (await fetch(`${baseUrl}/api/v1/audit?order=newest&limit=2&beforeSeq=${newest.data.nextBeforeSeq}`, { headers: cookieH })).json()) as typeof newest;
+    expect(older.data.items.map((e) => e.action)).toEqual(['user.created', 'auth.login']);
     const csv = await (await fetch(`${baseUrl}/api/v1/audit/export`, { headers: cookieH })).text();
     expect(csv.split('\n')[0]).toBe('seq,at,actorId,action,targetType,targetId,details,prevHash,hash');
     expect(csv).toContain('user.deleted');
     const nd = await (await fetch(`${baseUrl}/api/v1/audit/export?format=ndjson`, { headers: cookieH })).text();
-    expect(nd.trim().split('\n').map((l) => JSON.parse(l).action)).toEqual(['auth.login', 'user.role_changed', 'user.deleted']);
+    expect(nd.trim().split('\n').map((l) => JSON.parse(l).action)).toEqual(['auth.login', 'user.created', 'user.role_changed', 'user.deleted', 'audit.exported']);
     expect((await fetch(`${baseUrl}/api/v1/audit`)).status).toBe(401);
     await fetch(`${baseUrl}/api/v1/audit`, { method: 'DELETE', headers: cookieH });
-    expect(await verifyAuditLog(db)).toEqual({ ok: true, count: 3 });
+    expect(await verifyAuditLog(db)).toEqual({ ok: true, count: 6 });
   });
 
   it('records failed sign-ins (no password) and settings changes (keys only)', async () => {
