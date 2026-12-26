@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { Router, type Request, type Response } from 'express';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDatabase } from '../db/client.js';
 import { execAll, execGet, execRun } from '../db/async-adapter.js';
@@ -16,6 +16,28 @@ import { publicRouteCache } from '../services/cache/route-cache.js';
 import { fireHook } from '../services/plugins/core-hooks.js';
 import { getSiteDir } from '../config/paths.js';
 import { API_VERSION } from '../http/api-version.js';
+import { ensureTermsPermission, mergeTerms, wouldCreateTermCycle } from '../services/content/term-service.js';
+import { getDatabase as getConn } from '../db/client.js';
+
+const UpdateTermSchema = z
+  .object({
+    name: z.string().trim().min(1).max(100),
+    slug: z.string().trim().regex(/^[a-z0-9-]+$/),
+    description: z.string().trim().max(300).nullable(),
+    parentId: z.string().nullable(),
+  })
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, { message: 'Nothing to change.' });
+
+const MergeTermSchema = z.object({ targetId: z.string().min(1) });
+
+function fail(res: Response, httpStatus: number, code: string, message: string): void {
+  res.status(httpStatus).json({
+    success: false,
+    error: { code, message, httpStatus },
+    meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+  });
+}
 
 const CreateTermSchema = z.object({
   name: z.string().trim().min(1).max(100),
@@ -44,6 +66,11 @@ function slugify(name: string): string {
 
 export function taxonomiesRouter(): Router {
   const router = Router();
+  // Sites installed before terms:manage existed get the permission on the first term change.
+  router.use((req, _res, next) => {
+    if (req.method === 'GET') return next();
+    ensureTermsPermission(getConn(getDbPath())).then(() => next(), next);
+  });
 
   router.get('/', async (_req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
@@ -133,12 +160,71 @@ export function taxonomiesRouter(): Router {
     });
   });
 
-  router.delete('/terms/:termId', requirePermission('posts:delete'), async (req: Request, res: Response) => {
+  router.patch('/terms/:termId', requirePermission('terms:manage'), async (req: Request, res: Response) => {
+    const termId = String(req.params.termId);
+    const { db } = getDatabase(getDbPath());
+    const term = await execGet(db.select().from(terms).where(eq(terms.id, termId)));
+    if (!term) return fail(res, 404, 'TERM_NOT_FOUND', 'Term not found.');
+    const parsed = UpdateTermSchema.safeParse(req.body);
+    if (!parsed.success) return fail(res, 400, 'VALIDATION_ERROR', 'Invalid term input.');
+    const patch = parsed.data;
+    if (patch.slug !== undefined && patch.slug !== term.slug) {
+      const dup = await execGet(db
+        .select({ id: terms.id })
+        .from(terms)
+        .where(and(eq(terms.taxonomySlug, term.taxonomySlug), eq(terms.slug, patch.slug), ne(terms.id, termId))));
+      if (dup) return fail(res, 409, 'TERM_EXISTS', `Term '${patch.slug}' already exists.`);
+    }
+    if (patch.parentId !== undefined && patch.parentId !== null) {
+      const tax = await execGet(db.select().from(taxonomies).where(eq(taxonomies.slug, term.taxonomySlug)));
+      if (!tax?.hierarchical) return fail(res, 422, 'NOT_HIERARCHICAL', 'This taxonomy has no parent terms.');
+      const parent = await execGet(db.select().from(terms).where(eq(terms.id, patch.parentId)));
+      if (!parent || parent.taxonomySlug !== term.taxonomySlug) return fail(res, 422, 'PARENT_INVALID', 'Parent term not found in this taxonomy.');
+      if (await wouldCreateTermCycle(getConn(getDbPath()), termId, patch.parentId)) {
+        return fail(res, 422, 'PARENT_CYCLE', 'A term cannot be its own ancestor.');
+      }
+    }
+    await execRun(db.update(terms).set(patch).where(eq(terms.id, termId)));
+    publicRouteCache.invalidateAll();
+    const updated = await execGet(db.select().from(terms).where(eq(terms.id, termId)));
+    res.status(200).json({ success: true, data: { term: updated }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+  });
+
+  // Merge: every post tagged with the source gets the target once, then the source goes away.
+  router.post('/terms/:termId/merge', requirePermission('terms:manage'), async (req: Request, res: Response) => {
+    const termId = String(req.params.termId);
+    const parsed = MergeTermSchema.safeParse(req.body);
+    if (!parsed.success) return fail(res, 400, 'VALIDATION_ERROR', 'targetId is required.');
+    const { db } = getDatabase(getDbPath());
+    const source = await execGet(db.select().from(terms).where(eq(terms.id, termId)));
+    const target = await execGet(db.select().from(terms).where(eq(terms.id, parsed.data.targetId)));
+    if (!source || !target) return fail(res, 404, 'TERM_NOT_FOUND', 'Term not found.');
+    if (source.id === target.id) return fail(res, 422, 'MERGE_SAME', 'Pick a different term to merge into.');
+    if (source.taxonomySlug !== target.taxonomySlug) return fail(res, 422, 'TAXONOMY_MISMATCH', 'Terms must be in the same taxonomy.');
+    await mergeTerms(getConn(getDbPath()), source.id, target.id);
+    fireHook('delete_term', { termId, taxonomy: source.taxonomySlug, slug: source.slug });
+    publicRouteCache.invalidateAll();
+    res.status(200).json({ success: true, data: { mergedInto: target.id }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+  });
+
+  // Deleting a term keeps its children (they move up one level). ?reassignTo=<id> moves its posts to another term first.
+  router.delete('/terms/:termId', requirePermission('terms:manage'), async (req: Request, res: Response) => {
     const termId = String(req.params.termId);
     const { db } = getDatabase(getDbPath());
     const gone = await execGet(db.select().from(terms).where(eq(terms.id, termId)));
-    await execRun(db.delete(terms).where(eq(terms.id, termId)));
-    if (gone) fireHook('delete_term', { termId, taxonomy: gone.taxonomySlug, slug: gone.slug });
+    if (!gone) return fail(res, 404, 'TERM_NOT_FOUND', 'Term not found.');
+    const reassignTo = typeof req.query.reassignTo === 'string' ? req.query.reassignTo : '';
+    if (reassignTo) {
+      const target = await execGet(db.select().from(terms).where(eq(terms.id, reassignTo)));
+      if (!target || target.taxonomySlug !== gone.taxonomySlug || target.id === gone.id) {
+        return fail(res, 422, 'REASSIGN_INVALID', 'reassignTo must be another term of the same taxonomy.');
+      }
+      await mergeTerms(getConn(getDbPath()), gone.id, target.id);
+    } else {
+      await execRun(db.update(terms).set({ parentId: gone.parentId }).where(eq(terms.parentId, termId)));
+      await execRun(db.delete(terms).where(eq(terms.id, termId)));
+    }
+    fireHook('delete_term', { termId, taxonomy: gone.taxonomySlug, slug: gone.slug });
     publicRouteCache.invalidateAll();
     res.status(200).json({
       success: true,
