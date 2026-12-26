@@ -39,6 +39,10 @@ export type ThemeRoute = {
   preview?: boolean;
   /** A plugin public page (P1-8): never cache the response. */
   pluginPage?: boolean;
+  /** The `view` type of a plugin page (`product`, `cart`, ...): the router offers a theme template `plugin-<type>.astro` first. */
+  pluginViewType?: string;
+  /** That view itself (already checked), handed to the theme template as `view`. */
+  pluginView?: unknown;
   /** Go here instead (same-site path): a plugin page asked for it, or the post has its address in another language. */
   redirect?: string;
 };
@@ -163,6 +167,15 @@ export async function lockPostsForViewer(list: PublicPostDTO[], viewer: ThemeVie
   return out.map((p) => (levelLocked.has(p.id) ? { ...p, contentBlocks: [], customFields: {}, locked: true } : p));
 }
 
+/** The `view` a plugin page carries and its type, only when it is a plain template name (a file name part). */
+export function pluginViewOf(post: PublicPostDTO): { type: string; view: unknown } | null {
+  for (const block of post.contentBlocks as Array<{ type?: unknown; attrs?: { view?: { type?: unknown } } }>) {
+    const view = block?.type === 'pluginForm' ? block.attrs?.view : undefined;
+    if (typeof view?.type === 'string' && /^[a-z][a-z0-9-]{0,40}$/.test(view.type)) return { type: view.type, view };
+  }
+  return null;
+}
+
 export async function resolveRoute(url: URL, viewer: ThemeViewer = {}): Promise<ThemeRoute> {
   const route = await resolveRouteData(url, viewer);
   // Nothing of the site's own here: a plugin public page may answer (real content always wins).
@@ -170,7 +183,8 @@ export async function resolveRoute(url: URL, viewer: ThemeViewer = {}): Promise<
     const page = await resolvePluginPage(url, await pluginPageUser(viewer), viewer.cookie ?? undefined);
     if (page?.kind === 'redirect') return { ...route, status: 200, pluginPage: true, redirect: page.location };
     if (page?.kind === 'page') {
-      return { kind: 'page', slugOrType: page.post.slug, status: page.status, locale: route.locale, post: page.post, pluginPage: true };
+      const found = pluginViewOf(page.post);
+      return { kind: 'page', slugOrType: page.post.slug, status: page.status, locale: route.locale, post: page.post, pluginPage: true, ...(found ? { pluginViewType: found.type, pluginView: found.view } : {}) };
     }
   }
   return {

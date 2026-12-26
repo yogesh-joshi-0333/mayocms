@@ -11,3 +11,12 @@ describe('astro-router-template', () => {
     expect(src).not.toContain('\\');
   });
 });
+
+describe('theme template for a plugin view', () => {
+  it('tries plugin-<type> before the page templates and hands the view over', () => {
+    const src = routerPageSource({ defaultTemplatesDir: '/site/themes/default/templates' });
+    expect(src).toContain('plugin-${route.pluginViewType}');
+    expect(src.indexOf('plugin-${route.pluginViewType}')).toBeLessThan(src.indexOf('...getCandidates(route.kind'));
+    expect(src).toContain('view={route.pluginView}');
+  });
+});
