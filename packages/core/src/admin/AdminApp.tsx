@@ -9,7 +9,8 @@ import type { PluginAdminData } from './components/AdminLayout';
 import { setDialogAccent } from './components/Dialog';
 import { VisualDesignPage } from './views/VisualDesignPage';
 import { ThemeBuilderView } from './views/ThemeBuilderView';
-import { confirmLeave } from './editor/unsaved-guard';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { allowBackNavigation, confirmLeave } from './editor/unsaved-guard';
 import { resolveAdminRoute, rememberReturnPath, takeReturnPath } from './route-access';
 import { NotFoundView, AccessDeniedView } from './views/RouteErrorViews';
 
@@ -107,15 +108,31 @@ export function AdminApp() {
       if (window.location.pathname !== path && !(await confirmLeave())) return;
       if (window.location.pathname !== path) {
         window.history.pushState({}, '', path);
+        window.dispatchEvent(new Event('mayo:navigated'));
       }
       setCurrentPath(path);
     })();
   }, []);
 
   useEffect(() => {
-    const onPopState = () => setCurrentPath(window.location.pathname);
+    let shown = window.location.pathname + window.location.search;
+    const onPopState = () => {
+      const target = window.location.pathname;
+      const back = shown;
+      // Unsaved editor changes: ask before the Back button leaves the page, and put the address back when refused.
+      void allowBackNavigation(() => window.history.pushState({}, '', back)).then((ok) => {
+        if (!ok) return;
+        shown = window.location.pathname + window.location.search;
+        setCurrentPath(target);
+      });
+    };
+    const onPush = () => { shown = window.location.pathname + window.location.search; };
+    window.addEventListener('mayo:navigated', onPush);
     window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('mayo:navigated', onPush);
+    };
   }, []);
 
   // Signed out, the API returns only the public settings; reload after sign-in to get the rest.
@@ -256,6 +273,7 @@ export function AdminApp() {
       onLogout={handleLogout}
       onAdminColorChange={handleAdminColorChange}
     >
+      <ErrorBoundary key={currentPath}>
       <Suspense
         fallback={
           <div className="flex justify-center py-16">
@@ -364,6 +382,7 @@ export function AdminApp() {
         <DashboardView user={user} settings={settings} onNavigate={navigate} />
       )}
       </Suspense>
+      </ErrorBoundary>
     </AdminLayout>
   );
 }
