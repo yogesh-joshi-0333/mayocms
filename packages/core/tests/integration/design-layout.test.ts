@@ -7,6 +7,7 @@ import pino from 'pino';
 import { createApp } from '../../src/server/app.js';
 import { closeDatabase } from '../../src/server/db/client.js';
 import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
+import { getDesignLayout } from '../../src/server/theme-api.js';
 import { publicRouteCache } from '../../src/server/services/cache/route-cache.js';
 
 // Visual editor Theme Builder: one design for all posts of a type, a post's own design overrides it,
@@ -155,5 +156,19 @@ describe('visual design layouts (Theme Builder)', () => {
     // The content API's single-post read follows the same rule (no reading other people's drafts by id).
     expect((await call('writer', 'GET', `/api/v1/content/post/${id}`)).status).toBe(403);
     expect((await call('owner', 'GET', `/api/v1/content/post/${id}`)).status).toBe(200);
+  });
+
+  it('a page template keeps the contact form (U32)', async () => {
+    const PAGE_TPL = { enabled: true, html: '<section><h1 data-mayo-widget="post-title"></h1><div data-mayo-widget="post-content"></div></section>', css: '', project: null };
+    const before = await page('/contact');
+    expect(before).toContain('name="message"');
+    expect((await call('owner', 'PUT', '/api/v1/design/templates/page', PAGE_TPL)).status).toBe(200);
+    const withTemplate = await page('/contact');
+    expect(withTemplate).toContain('mayo-designed');
+    expect(withTemplate).toContain('name="message"');
+    // Themes that print the content as HTML (free and compiled themes) keep the form too.
+    const html = await getDesignLayout({ id: 'p1', postTypeSlug: 'page', title: 'Contact', contentBlocks: [{ type: 'form', attrs: { formSlug: 'contact-us' } }] } as never);
+    expect(html).toContain('name="message"');
+    expect((await call('owner', 'PUT', '/api/v1/design/templates/page', { ...PAGE_TPL, enabled: false })).status).toBe(200);
   });
 });

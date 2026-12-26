@@ -1,6 +1,6 @@
 import { renderPluginForm } from './services/plugins/plugin-forms.js';
 import { expandShortcodes } from './services/plugins/shortcodes.js';
-import { resolveArchiveLayout, resolveDesignLayout, resolveDesignPart } from './services/content/design-layout.js';
+import { resolveArchiveLayout, resolveDesignLayout, resolveDesignPart, withFormsRendered } from './services/content/design-layout.js';
 import { renderDesignBlock, type DesignBlockAttrs } from './services/content/design-sanitizer.js';
 import { join } from 'node:path';
 import { getSiteDir } from './config/paths.js';
@@ -182,7 +182,7 @@ async function toThemePost(source: PublicPostDTO, isMember: boolean, withLayout 
   if (withLayout && !locked && typeof filtered !== 'string') {
     const layout = await resolveDesignLayout({ ...dto, contentBlocks: (Array.isArray(filtered) ? filtered : dto.contentBlocks) as Array<Record<string, unknown>> });
     if (layout) {
-      finalHtml = `${layout.before}${layout.hasContentSlot ? blocksToThemeHtml(layout.contentBlocks as TipTapNode[]) : ''}${layout.after}`;
+      finalHtml = `${layout.before}${layout.hasContentSlot ? blocksToThemeHtml((await withFormsRendered(layout.contentBlocks)) as TipTapNode[]) : ''}${layout.after}`;
       designLayout = true;
     }
   }
@@ -365,7 +365,7 @@ export async function getDesignLayout(post: { id: string } & Partial<PublicPostD
   } as PublicPostDTO;
   const layout = await resolveDesignLayout(dto);
   if (!layout) return null;
-  return `${layout.before}${layout.hasContentSlot ? blocksToThemeHtml(layout.contentBlocks as TipTapNode[]) : ''}${layout.after}`;
+  return `${layout.before}${layout.hasContentSlot ? blocksToThemeHtml((await withFormsRendered(layout.contentBlocks)) as TipTapNode[]) : ''}${layout.after}`;
 }
 
 /** The Theme Builder's site header or footer (finished, sanitised HTML), or null to use the theme's own. */

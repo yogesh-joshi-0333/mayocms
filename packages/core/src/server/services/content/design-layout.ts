@@ -23,7 +23,7 @@ import { decodeEntities, renderDesignBlock } from './design-sanitizer.js';
 import { MAX_SHORTCODES_PER_POST, renderShortcodeText } from '../plugins/shortcodes.js';
 import { sanitizePluginHtml } from './html-sanitizer.js';
 import { getFormByIdOrSlug, type FormDTO } from '../../../plugins/form-builder/form-service.js';
-import { blocksToHtml, type TipTapNode } from './tiptap-html.js';
+import { blocksToHtml, serverRenderedBlock, type TipTapNode } from './tiptap-html.js';
 import { formatSiteDate } from '../../../shared/site-date.js';
 import {
   getPublicNavigation,
@@ -206,6 +206,26 @@ export function formHtml(form: FormDTO): string {
     })
     .join('');
   return `<form class="mayo-form" method="post" action="/api/v1/forms/${esc(form.id)}/submit"><p class="mayo-form-hp" aria-hidden="true" style="position:absolute;left:-9999px"><label>Leave this empty<input type="text" name="_hp" tabindex="-1" autocomplete="off"></label></p>${fields}<p><button type="submit" class="m-btn">Send</button></p></form>`;
+}
+
+/**
+ * The post's `form` blocks as finished form HTML, for themes that print content as HTML
+ * (the Theme Builder layout would otherwise drop them). Other blocks pass through.
+ */
+export async function withFormsRendered(blocks: Array<Record<string, unknown>>): Promise<Array<Record<string, unknown>>> {
+  if (!blocks.some((b) => b?.type === 'form')) return blocks;
+  const database = db();
+  const out: Array<Record<string, unknown>> = [];
+  for (const b of blocks) {
+    if (b?.type !== 'form') {
+      out.push(b);
+      continue;
+    }
+    const slug = String((b.attrs as { formSlug?: unknown } | undefined)?.formSlug ?? '');
+    const form = slug ? await getFormByIdOrSlug(database, slug).catch(() => null) : null;
+    if (form) out.push(serverRenderedBlock(formHtml(form)) as Record<string, unknown>);
+  }
+  return out;
 }
 
 /** Loads the forms a design's `form` widgets refer to. */
