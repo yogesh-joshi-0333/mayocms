@@ -16,6 +16,17 @@ import {
   signWebhookPayload,
 } from '../../src/server/services/webhooks/webhook-service.js';
 
+// The tests use example.com as a public host. Answer it locally, so the suite does not depend on
+// the DNS of the machine it runs on (some networks map public names into reserved ranges).
+vi.mock('node:dns/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:dns/promises')>();
+  const lookup = (async (host: string, ...rest: unknown[]) =>
+    host === 'example.com'
+      ? [{ address: '93.184.216.34', family: 4 }]
+      : (actual.lookup as (...a: unknown[]) => Promise<unknown>)(host, ...rest)) as unknown as typeof actual.lookup;
+  return { ...actual, default: { ...actual, lookup }, lookup };
+});
+
 function extractCookie(setCookieHeader: string | null): string {
   if (!setCookieHeader) return '';
   return setCookieHeader.split(';')[0] ?? '';
