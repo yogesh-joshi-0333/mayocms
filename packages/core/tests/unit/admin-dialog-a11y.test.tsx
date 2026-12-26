@@ -29,4 +29,14 @@ describe('admin dialogs: accessible names and required fields', () => {
     expect(html).toMatch(/<select[^>]*id="mayo-dialog-kind"[^>]*aria-required="true"/);
     expect(html).not.toMatch(/<input[^>]*id="mayo-dialog-note"[^>]*aria-required/);
   });
+
+  it('a secret form field hides what is typed (U33: set a new password window)', () => {
+    const html = render({
+      kind: 'form',
+      opts: { title: 'Edit', fields: [{ name: 'displayName', label: 'Name' }, { name: 'password', label: 'Set a new password', secret: true }] },
+      resolve: noop,
+    });
+    expect(html).toMatch(/<input[^>]*id="mayo-dialog-password"[^>]*type="password"/);
+    expect(html).not.toMatch(/<input[^>]*id="mayo-dialog-displayName"[^>]*type="password"/);
+  });
 });

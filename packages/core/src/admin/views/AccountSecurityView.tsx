@@ -46,6 +46,97 @@ function askCurrentPassword(): Promise<string | null> {
   });
 }
 
+/** Own name and password. Needs the current password to set a new one; other browsers are signed out. */
+function ProfileCard({ user, settings }: { user: AdminUser; settings: SiteBrandingSettings }) {
+  const [name, setName] = useState(user.displayName || '');
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [again, setAgain] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMessage(null);
+    const wantsPassword = next.length > 0 || current.length > 0 || again.length > 0;
+    if (wantsPassword) {
+      if (!current) return setMessage({ ok: false, text: 'Enter your current password.' });
+      if (next !== again) return setMessage({ ok: false, text: 'The new password and the repeat do not match.' });
+    }
+    const body: Record<string, string> = {};
+    if (name.trim() && name.trim() !== user.displayName) body.displayName = name.trim();
+    if (wantsPassword) {
+      body.currentPassword = current;
+      body.newPassword = next;
+    }
+    if (Object.keys(body).length === 0) return setMessage({ ok: false, text: 'Nothing to save yet.' });
+    setBusy(true);
+    try {
+      const res = await fetch('/api/v1/auth/profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const json = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+      if (!res.ok) throw new Error(json.error?.message ?? 'Could not save.');
+      setCurrent('');
+      setNext('');
+      setAgain('');
+      setMessage({
+        ok: true,
+        text: wantsPassword
+          ? 'Saved. Your password is changed and you are signed out on other devices.'
+          : 'Saved. Your new name shows after the page is reloaded.',
+      });
+    } catch (err) {
+      setMessage({ ok: false, text: err instanceof Error ? err.message : 'Could not save.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const input = 'w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm';
+  return (
+    <form onSubmit={submit} className="rounded-3xl glass p-6 space-y-4">
+      <div>
+        <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
+          <UserCog className="w-4 h-4 text-emerald-400" aria-hidden="true" /> Your name and password
+        </h2>
+        <p className="text-xs text-slate-400 mt-0.5">
+          Your email is {user.email}. To change your email, ask a site administrator. Leave the password boxes empty to keep your password.
+        </p>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block text-xs text-slate-300 sm:col-span-2">
+          Name
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} className={`${input} mt-1`} />
+        </label>
+        <label className="block text-xs text-slate-300 sm:col-span-2">
+          Current password
+          <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} className={`${input} mt-1`} />
+        </label>
+        <label className="block text-xs text-slate-300">
+          New password
+          <input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} className={`${input} mt-1`} />
+          <span className="text-slate-500">At least 8 characters with a capital letter, a small letter and a number.</span>
+        </label>
+        <label className="block text-xs text-slate-300">
+          Repeat new password
+          <input type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} className={`${input} mt-1`} />
+        </label>
+      </div>
+      {message && (
+        <p role={message.ok ? 'status' : 'alert'} className={`text-sm ${message.ok ? 'text-emerald-300' : 'text-red-300'}`}>
+          {message.text}
+        </p>
+      )}
+      <button type="submit" disabled={busy} className="px-4 py-2 rounded text-sm font-semibold text-white disabled:opacity-50" style={brandStyle(settings.adminColor)}>
+        {busy ? 'Saving...' : 'Save'}
+      </button>
+    </form>
+  );
+}
+
 interface AccountSecurityViewProps {
   user: AdminUser;
   settings: SiteBrandingSettings;
@@ -101,6 +192,8 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
           {error}
         </div>
       )}
+
+      <ProfileCard user={user} settings={settings} />
 
       {/* Application Passwords (Basic Auth REST API Tokens) */}
       <div className="rounded-3xl glass p-6 space-y-4">
