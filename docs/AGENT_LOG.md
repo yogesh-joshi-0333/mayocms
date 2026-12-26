@@ -3225,3 +3225,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-29 Customise: font
 - Admin → Customise has a Font choice from the fixed list already used in Settings (system, serif, rounded, mono). It shows in the live preview first; Publish saves it as the site font, the same value Settings changes.
 - Verified by: `customizer-preview.test.ts`; CI.
+
+## 2026-12-30 Theme Builder: sidebar and area below a post
+- Two new Theme Builder areas, Sidebar and Below a post, stored like the header and footer. The default theme shows them only when switched on and not empty, so an empty area leaves no gap.
+- Verified by: `design-layout.test.ts` (new case); CI. Open: the same areas in the other free themes.
