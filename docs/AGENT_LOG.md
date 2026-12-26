@@ -3098,4 +3098,4 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - A ready-built theme answered 500 on every page when the site folder was outside the installation, because its `mayocms/theme` import found nothing. `linkMayo()` now runs before a theme is loaded, not only when folders are restored from the database.
 - The permission window of a plugin with many permissions was taller than the screen and did not scroll, so it could not be approved. The list scrolls now, the heading and buttons stay in view, Escape closes it. The other small windows in the admin scroll too.
 - The on/off switch of a plugin has a name for screen readers ("Activate <plugin>").
-- Verified by: `astro-theme-serving` and `astro-theme-activation` tests (they no longer make the link themselves), and a new browser test in `flows.e2e.ts` with 25 permissions at 390x700.
+- Verified by: `ready-built-theme-link.test.ts`, and a new browser test in `flows.e2e.ts` with 25 permissions at 390x700.
