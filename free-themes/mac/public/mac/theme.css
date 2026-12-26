@@ -10,7 +10,6 @@
 .mac-logo-img { height: 2.25rem; width: auto; }
 .mac-stat-label { color: #5c5d5f; }
 .mac-progress-bar { width: 67%; }
-.mac-avatars { display: flex; list-style: none; }
 .mac-case-placeholder { display: block; background-size: cover; }
 .mac-initials { display: grid; place-items: center; background: var(--color-primary); color: var(--mac-on-primary); font-weight: 600; }
 .mac-badge { display: inline-block; margin: 0 .5rem; padding: 0 .5rem; border: 1px solid currentColor; border-radius: 999px; font-size: .75rem; font-weight: 600; text-transform: uppercase; }
@@ -75,6 +74,7 @@ html:not(.mac-js) .dropdown:is(:hover, :focus-within) > .mega-menu { display: bl
 .form-status:empty { display: none; }
 .form-status { margin-top: .75rem; font-weight: 600; }
 .mac-search { display: flex; gap: .5rem; align-items: center; }
+.mac-search .btn { flex: none; }
 .mac-newsletter-input { border: 1px solid #6b7075; }
 .comments { margin-top: 3rem; padding-top: 2rem; border-top: 1px solid var(--border-color-muted); }
 .comments h2 { font-size: 1.5rem; font-weight: 500; margin-bottom: 1rem; }
@@ -85,7 +85,21 @@ html:not(.mac-js) .dropdown:is(:hover, :focus-within) > .mega-menu { display: bl
 .members-lock { margin: 2rem 0; padding: 2rem; color: #fff; background-color: var(--color-night); background-size: cover; }
 .members-lock h2 { font-size: 1.75rem; margin: 0 0 .5rem; }
 .members-lock-actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.5rem; }
-.pagination { display: flex; justify-content: space-between; margin-top: 2rem; }
+.members-lock-form { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-top: 1.5rem; }
+.members-lock-form label { font-weight: 600; }
+.members-lock-form input[type='password'] { min-width: 12rem; min-height: 44px; padding: .6rem 1rem; border: 1px solid #fff; border-radius: 1rem; background: transparent; color: #fff; }
+/* the parts of the landing page that are there fill the row */
+.mac-hero-media:not(:has(.mac-stat)) > * { grid-column: 1 / -1; min-height: 17rem; }
+.mac-hero-media:not(:has(.mac-hero-card)) > .mac-stat { grid-column: 2 / -1; }
+.mac-hero-media > :only-child { grid-row: 1 / -1; }
+.mac-about-panels > :only-child { grid-column: 1 / -1; }
+/* archives and search */
+.mac-list { padding-block: 3rem 5rem; }
+.mac-list-note { margin-bottom: 2rem; font-size: 1.125rem; }
+.mac-search-page { max-width: 32rem; margin-top: 2rem; }
+.mac-search-page input { color: #010205; }
+.pager { display: flex; justify-content: space-between; gap: 1rem; margin-top: 2.5rem; }
+.pager a { padding: .5rem 0; color: inherit; font-weight: 600; text-underline-offset: .2em; }
 /* Cookie banner Mayo builds for a consent plugin (free-plugins/mayo-cookie-consent). At the end of the page
    (body:end, after <main>) it stays in view at the bottom until the visitor chooses; at the top it is a plain bar.
    Accept is filled with the accent (lime by default, so the text uses --mac-on-primary); Decline is outlined in ink. */
@@ -100,5 +114,4 @@ main ~ .mayo-consent { position: sticky; bottom: 0; border-bottom: 0; border-top
 .mayo-consent button:hover { filter: brightness(1.08); }
 .mayo-consent-settings { margin: 0; padding: .5rem 1rem 1.25rem; text-align: center; }
 .mayo-consent-settings button { padding: .25rem; border: 0; background: none; color: var(--text-color-subtle); font-size: .85rem; text-decoration: underline; cursor: pointer; }
-/* The row of team pictures must fit the narrowest phones. */
-@media (max-width: 379px) { .mac-avatars .avatar { --avatar-size: 2.75rem; } }
+

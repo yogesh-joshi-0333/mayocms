@@ -4,7 +4,7 @@ import Base from '../layouts/Base.astro';
 import Blocks from './Blocks.astro';
 import Comments from './Comments.astro';
 import MembersLock from './MembersLock.astro';
-import { coverOf, formatDate, fromRoute, readingMinutes, withoutCover, type RoutePost } from './lib';
+import { coverOf, fromRoute, readingMinutes, siteDate, withoutCover, type RoutePost } from './lib';
 import { getDesignLayout, getSite, getSlot } from 'mayocms/theme';
 
 interface Props {
@@ -24,7 +24,7 @@ const designed = await getDesignLayout(Astro.props.post);
     <article class="mac-designed">
       <Fragment set:html={designed} />
       {after && <div class="slot-after-content" set:html={after} />}
-      {isPost && <div class="mac-prose"><Comments postId={post.id} locale={site.locale} /></div>}
+      {isPost && <div class="mac-prose"><Comments postId={post.id} /></div>}
     </article>
   ) : (
   <article aria-labelledby="post-title">
@@ -32,8 +32,8 @@ const designed = await getDesignLayout(Astro.props.post);
       <div class="mac-post-head panel-dark mx-auto max-w-(--container-panel) rounded-[2rem] bg-[url(/images/bg-2.png)]">
         {isPost && (
           <p class="mac-post-meta">
-            {formatDate(post.publishedAt, site.locale)} · {post.author}{!post.locked && ` · ${readingMinutes(post.blocks)} min read`}
-            {post.visibility === 'members' && <span class="mac-badge">Members</span>}
+            {siteDate(post.publishedAt, site)} · {post.author}{!post.locked && ` · ${readingMinutes(post.blocks)} min read`}
+            {post.visibility !== 'public' && <span class="mac-badge">{post.visibility === 'members' ? 'Members' : 'Password'}</span>}
           </p>
         )}
         <h1 id="post-title" class="heading">{post.title}</h1>
@@ -44,7 +44,7 @@ const designed = await getDesignLayout(Astro.props.post);
       {cover && !post.locked && <img class="mac-cover" src={cover.src} alt={cover.alt} fetchpriority="high" />}
       {post.locked ? <MembersLock /> : <Blocks blocks={withoutCover(post.blocks, cover)} />}
       {after && <div class="slot-after-content" set:html={after} />}
-      {isPost && <Comments postId={post.id} locale={site.locale} />}
+      {isPost && <Comments postId={post.id} />}
     </div>
   </article>
   )}

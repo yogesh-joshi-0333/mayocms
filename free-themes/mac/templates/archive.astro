@@ -1,0 +1,53 @@
+---
+// Category, tag and post-type archives, and search results: a dark title panel, the cards, newer / older links.
+import Base from '../layouts/Base.astro';
+import Icon from '../components/Icon.astro';
+import PostCard from '../components/PostCard.astro';
+import Pager from '../components/shared/Pager.astro';
+import { fromRoute, siteDate, type RoutePost } from '../components/lib';
+import { getSite, getTerms } from 'mayocms/theme';
+
+const { route, posts = [], archive, term, query = '', page = 1, hasNextPage = false } = Astro.props as {
+  route: { kind: string };
+  posts?: RoutePost[];
+  archive?: { slug: string; pluralName: string; description: string | null };
+  term?: { taxonomy: string; slug: string; name: string };
+  query?: string;
+  page?: number;
+  hasNextPage?: boolean;
+};
+const site = await getSite();
+const search = route.kind === 'search';
+const q = query.trim();
+const list = posts.map(fromRoute);
+const title = search ? 'Search' : term ? term.name : (archive?.pluralName ?? 'Blog');
+const description = search ? null : term?.taxonomy === 'category' ? ((await getTerms('category')).find((t) => t.slug === term.slug)?.description ?? null) : term ? null : (archive?.description ?? null);
+const count = `${list.length} ${list.length === 1 ? 'result' : 'results'}`;
+---
+
+<Base title={search && q ? `Search: ${q}` : title} description={description ?? undefined}>
+  <header class="px-2 sm:px-4">
+    <div class="mac-post-head panel-dark mx-auto max-w-(--container-panel) rounded-[2rem] bg-[url(/images/bg-2.png)]">
+      {term && <p class="mac-post-meta">{term.taxonomy === 'category' ? 'Category' : 'Tag'}</p>}
+      <h1 class="heading">{title}</h1>
+      {description && <p class="mac-post-lede">{description}</p>}
+      {search && (
+        <form class="mac-search mac-search-page" action="/search" method="get" role="search">
+          <label class="sr-only" for="search-q">Search the site</label>
+          <input id="search-q" type="search" name="q" value={q} required />
+          <button type="submit" class="btn btn-circle btn-light" aria-label="Search"><Icon name="search" size={18} /></button>
+        </form>
+      )}
+    </div>
+  </header>
+  <section class="mac-list mx-auto max-w-(--container-page) px-5 md:px-10 xl:px-20" aria-label={search ? 'Search results' : title}>
+    {search && q && <p class="mac-list-note" role="status">{list.length === 0 ? `No results for “${q}”.` : `${count} for “${q}”`}</p>}
+    {!search && list.length === 0 && <p class="mac-list-note">Nothing here yet.</p>}
+    {list.length > 0 && (
+      <div class="mac-blog-grid grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+        {list.map((p, i) => <PostCard title={p.title} excerpt={p.excerpt ?? ''} meta={siteDate(p.publishedAt, site)} href={p.url} index={i} members={p.visibility === 'members'} level={2} />)}
+      </div>
+    )}
+    <Pager page={page} hasNextPage={hasNextPage} />
+  </section>
+</Base>
