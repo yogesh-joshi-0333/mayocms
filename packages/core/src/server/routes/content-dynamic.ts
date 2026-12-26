@@ -23,6 +23,7 @@ import {
 import { getPostTypeBySlug } from '../services/schema/schema-service.js';
 import {
   archivePostRevision,
+  diffBlocks,
   getPostRevision,
   listPostRevisions,
 } from '../services/content/revision-service.js';
@@ -1205,6 +1206,48 @@ export function contentDynamicRouter(): Router {
       success: true,
       data: { items },
       meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+    });
+  });
+
+  /**
+   * GET /api/v1/content/:postType/:id/revisions/:a/compare/:b
+   * Block-by-block comparison of two revisions. `b` may be `current` for the live post.
+   */
+  router.get('/:postType/:id/revisions/:a/compare/:b', requirePermission('posts:update'), async (req: Request, res: Response) => {
+    const postTypeSlug = String(req.params.postType);
+    const id = String(req.params.id);
+    const { db } = getDatabase(getDbPath());
+    const { posts } = schemaFor(db);
+    const meta = { timestamp: new Date().toISOString(), version: API_VERSION };
+    const existing = await execGet(
+      db
+        .select({ id: posts.id, authorId: posts.authorId, title: posts.title, contentBlocks: posts.contentBlocks })
+        .from(posts)
+        .where(and(eq(posts.id, id), eq(posts.postTypeSlug, postTypeSlug)))
+    );
+    if (!existing) {
+      res.status(404).json({ success: false, error: { code: 'POST_NOT_FOUND', message: 'Post not found.', httpStatus: 404 }, meta });
+      return;
+    }
+    if (!canMutatePost(req, existing.authorId)) {
+      res.status(403).json({ success: false, error: { code: 'AUTH_FORBIDDEN', message: 'You can only edit your own content.', httpStatus: 403 }, meta });
+      return;
+    }
+    const load = async (ref: string): Promise<{ title: string; blocks: Array<Record<string, unknown>> } | null> => {
+      if (ref === 'current') return { title: existing.title, blocks: JSON.parse(existing.contentBlocks) as Array<Record<string, unknown>> };
+      const rev = await getPostRevision(db, id, ref);
+      return rev ? { title: rev.title, blocks: JSON.parse(rev.contentBlocks) as Array<Record<string, unknown>> } : null;
+    };
+    const [left, right] = [await load(String(req.params.a)), await load(String(req.params.b))];
+    if (!left || !right) {
+      res.status(404).json({ success: false, error: { code: 'REVISION_NOT_FOUND', message: 'Revision not found.', httpStatus: 404 }, meta });
+      return;
+    }
+    const blocks = diffBlocks(left.blocks, right.blocks);
+    res.status(200).json({
+      success: true,
+      data: { titleChanged: left.title !== right.title, before: { title: left.title }, after: { title: right.title }, blocks, changedCount: blocks.filter((x) => x.status !== 'unchanged').length },
+      meta,
     });
   });
 

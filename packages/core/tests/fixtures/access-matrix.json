@@ -35,6 +35,7 @@
     "DELETE /content/:postType/:id/preview-link": "deny,allow,allow",
     "POST /content/:postType/:id/preview-link": "deny,allow,allow",
     "GET /content/:postType/:id/revisions": "deny,deny,allow",
+    "GET /content/:postType/:id/revisions/:a/compare/:b": "deny,deny,allow",
     "POST /content/:postType/:id/revisions/:revisionId/restore": "deny,deny,allow",
     "POST /content/:postType/:id/schedule-retry": "deny,allow,allow",
     "GET /content/:postType/:id/schedule-status": "deny,allow,allow",

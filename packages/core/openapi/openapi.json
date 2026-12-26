@@ -1783,6 +1783,67 @@
         ]
       }
     },
+    "/api/v1/content/{postType}/{id}/revisions/{a}/compare/{b}": {
+      "get": {
+        "operationId": "get_api_v1_content_postType_id_revisions_a_compare_b",
+        "tags": [
+          "content"
+        ],
+        "parameters": [
+          {
+            "name": "postType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "a",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "b",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "posts:update"
+        ]
+      }
+    },
     "/api/v1/content/{postType}/{id}/revisions/{revisionId}/restore": {
       "post": {
         "operationId": "post_api_v1_content_postType_id_revisions_revisionId_restore",
