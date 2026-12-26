@@ -12,6 +12,7 @@ Permissions seeded on install, and which built-in role holds each. Custom roles 
 | `posts:delete` | Delete posts and pages | yes | yes | yes |  |  |  |
 | `posts:publish` | Publish or unpublish content | yes | yes | yes | yes |  |  |
 | `posts:edit-others` | Edit, publish-manage and see every user's posts, not just your own | yes | yes | yes |  |  |  |
+| `terms:manage` | Rename, merge, reorder and delete categories, tags and other terms | yes | yes | yes |  |  |  |
 | `media:upload` | Upload and manage media assets | yes | yes | yes | yes |  |  |
 | `media:delete` | Delete media assets | yes | yes | yes |  |  |  |
 | `schema:manage` | Create and modify Custom Post Types and Fields | yes | yes |  |  |  |  |
