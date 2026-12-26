@@ -350,6 +350,9 @@ export async function installThemeFromZip(
     if (parsed.data.slug === 'default') {
       throw new ThemeError('RESERVED_THEME_SLUG', "Theme slug 'default' is reserved.");
     }
+    if (parsed.data.type === 'builtin') {
+      throw new ThemeError('INVALID_THEME_MANIFEST', 'Invalid theme.json: type "builtin" is only for the theme that ships with Mayo.');
+    }
     if (parsed.data.type === 'astro' && !canBuild) {
       throw new ThemeError(
         'THEME_BUILD_UNAVAILABLE',
