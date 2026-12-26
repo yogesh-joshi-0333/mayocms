@@ -1,6 +1,7 @@
 import { cpSync, existsSync, mkdirSync, symlinkSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { test, expect, request, type APIRequestContext } from '@playwright/test';
+import { expectAccessible } from './helpers';
 
 // The free MAC theme (free-themes/mac in the repo, offered as a source ZIP in the marketplace) installs
 // into the site's themes folder like an upload, builds on activation, and renders home, a post, a page and 404.
@@ -14,7 +15,9 @@ async function ok(res: Awaited<ReturnType<APIRequestContext['post']>>, what: str
 
 const text = (t: string) => ({ type: 'paragraph', content: [{ type: 'text', text: t }] });
 
-test.describe.configure({ mode: 'serial' });
+test.describe.configure({ mode: 'default' });
+
+let category = '';
 
 test.beforeAll(async () => {
   test.setTimeout(180_000);
@@ -27,7 +30,10 @@ test.beforeAll(async () => {
   }
   const baseURL = process.env.MAYO_E2E_URL!;
   api = await request.newContext({ baseURL, storageState: process.env.MAYO_E2E_STATE, extraHTTPHeaders: { Origin: baseURL } });
-  await ok(await api.post('/api/v1/content/post', { data: { title: 'MAC test post', slug: 'mac-test-post', excerpt: 'A post.', status: 'published', contentBlocks: [text('MAC-POST-BODY')] } }), 'post');
+  const cat = (await ok(await api.post('/api/v1/taxonomies/category/terms', { data: { name: 'MAC news', slug: 'mac-news' } }), 'category')) as { data: { term: { id: string } } };
+  category = cat.data.term.id;
+  await ok(await api.post('/api/v1/content/post', { data: { title: 'MAC locked post', slug: 'mac-locked-post', status: 'published', visibility: 'password', password: 'mac-open', contentBlocks: [text('MAC-LOCKED-BODY')] } }), 'locked post');
+  await ok(await api.post('/api/v1/content/post', { data: { title: 'MAC test post', slug: 'mac-test-post', excerpt: 'A post.', status: 'published', contentBlocks: [text('MAC-POST-BODY')], termIds: [category] } }), 'post');
   await ok(await api.post('/api/v1/content/page', { data: { title: 'MAC test page', slug: 'mac-test-page', status: 'published', contentBlocks: [text('MAC-PAGE-BODY'), { type: 'columns', attrs: { columns: 2, items: ['One', 'Two'] } }] } }), 'page');
 
   // Install the theme source into the site's themes folder (what a marketplace install of the source ZIP does).
@@ -46,9 +52,11 @@ test.afterAll(async () => {
 test.use({ storageState: { cookies: [], origins: [] } });
 
 for (const [name, path, status, body] of [
-  ['home', '/', 200, 'How we work'],
+  ['home', '/', 200, 'MAC test post'],
   ['post', '/post/mac-test-post', 200, 'MAC-POST-BODY'],
   ['page', '/mac-test-page', 200, 'MAC-PAGE-BODY'],
+  ['category', '/category/mac-news', 200, 'MAC test post'],
+  ['search', '/search?q=MAC', 200, 'for “MAC”'],
   ['404', '/no-such-page-mac', 404, 'This page went off the curve'],
 ] as const) {
   test(`MAC ${name} renders`, async ({ page }) => {
@@ -58,5 +66,29 @@ for (const [name, path, status, body] of [
     await expect(page.locator('h1')).toHaveCount(1);
     await expect(page.locator('link[href="/mac/template.css"]')).toHaveCount(1);
     expect(await page.locator('script:not([src]):not([type="application/ld+json"])').count(), 'inline scripts').toBe(0);
+  });
+}
+
+test('MAC home shows no section without content, and nothing invented', async ({ page }) => {
+  await page.goto('/');
+  for (const id of ['testimonials', 'faq', 'work']) await expect(page.locator(`#${id}`)).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText(/Trusted by|230\+|920/);
+});
+
+test('MAC opens a password post with its password', async ({ page }) => {
+  const res = await page.goto('/post/mac-locked-post');
+  expect(res?.headers()['cache-control']).toContain('no-store');
+  await expect(page.locator('main')).not.toContainText('MAC-LOCKED-BODY');
+  await page.getByRole('textbox', { name: 'Password' }).fill('mac-open');
+  await page.getByRole('button', { name: 'Unlock' }).click();
+  await expect(page.locator('main')).toContainText('MAC-LOCKED-BODY');
+});
+
+for (const path of ['/', '/post/mac-locked-post', '/category/mac-news', '/search?q=MAC']) {
+  test(`MAC ${path} has no serious accessibility problem and no sideways scroll on a phone`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    await page.goto(path);
+    await expectAccessible(page, testInfo);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   });
 }

@@ -9,12 +9,7 @@ import Logo from './Logo.astro';
 import { contactHref } from './lib';
 import type { IconName } from './icons';
 
-interface Props {
-  home?: boolean;
-}
-const { home = false } = Astro.props;
-const [nav, contact] = await Promise.all([getMenu('header'), contactHref()]);
-const cta = contact ?? (home ? '#contact' : null);
+const [nav, cta] = await Promise.all([getMenu('header'), contactHref()]);
 const here = Astro.url.pathname.replace(/\/+$/, '') || '/';
 const current = (href: string) => ((href.replace(/\/+$/, '') || '/') === here ? 'page' : undefined);
 const icons: IconName[] = ['layout-template', 'chart-no-axes-combined', 'palette', 'book-open', 'users', 'route', 'megaphone', 'pen-line', 'circle-help', 'search'];

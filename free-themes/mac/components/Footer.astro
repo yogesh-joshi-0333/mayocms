@@ -5,7 +5,6 @@
 import { getDefaultSettings, getFormForBlock, getMenu, getSite } from 'mayocms/theme';
 import Logo from './Logo.astro';
 import Icon from './Icon.astro';
-import { demo } from './demo';
 
 const [site, settings, footerMenu, headerMenu, newsletter] = await Promise.all([
   getSite(),
@@ -29,7 +28,7 @@ const year = new Date().getFullYear();
     <div class="md:max-xl:grid md:max-xl:grid-cols-2 md:max-xl:gap-x-12">
       <div>
         <Logo size="lg" />
-        <p class="mt-6 mb-0 text-[0.9375rem] leading-[1.6] text-subtle">{site.tagline || demo.footerAbout}</p>
+        {site.tagline && <p class="mt-6 mb-0 text-[0.9375rem] leading-[1.6] text-subtle">{site.tagline}</p>}
       </div>
       {newsletter && emailField && (
         <form class="relative mt-7 max-w-[22.5rem] md:max-xl:mt-0 md:max-xl:max-w-none" data-mayo-form={newsletter.slug}>
