@@ -1437,6 +1437,50 @@
         "x-request-schema": "CreatePostSchema"
       }
     },
+    "/api/v1/content/{postType}/bulk": {
+      "post": {
+        "operationId": "post_api_v1_content_postType_bulk",
+        "tags": [
+          "content"
+        ],
+        "parameters": [
+          {
+            "name": "postType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "x-request-schema": "BulkSchema"
+      }
+    },
     "/api/v1/content/{postType}/{id}": {
       "get": {
         "operationId": "get_api_v1_content_postType_id",
@@ -1564,6 +1608,51 @@
         ],
         "x-permissions": [
           "posts:delete"
+        ]
+      }
+    },
+    "/api/v1/content/{postType}/{id}/duplicate": {
+      "post": {
+        "operationId": "post_api_v1_content_postType_id_duplicate",
+        "tags": [
+          "content"
+        ],
+        "parameters": [
+          {
+            "name": "postType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "posts:create"
         ]
       }
     },
