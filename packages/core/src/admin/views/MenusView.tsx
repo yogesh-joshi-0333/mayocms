@@ -1,6 +1,7 @@
 import { brandStyle } from '../ui';
 import { dropBefore, moveItem, setParent, treeOrder } from '../../shared/menu-tree';
 import { useCallback, useEffect, useState } from 'react';
+import { useUnsavedGuard } from '../editor/unsaved-guard';
 import { ArrowDown, ArrowUp, GripVertical, Loader2, Menu as MenuIcon, Plus, Save, Trash2 } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
 import { EmptyState } from '../components/EmptyState';
@@ -55,12 +56,16 @@ export function MenusView({ settings }: MenusViewProps) {
   const [newUrl, setNewUrl] = useState('');
   const [newRef, setNewRef] = useState('');
 
+  // Leaving with edits that were not saved asks first (QA U8); a fresh load from the server is the new saved state.
+  const guard = useUnsavedGuard(JSON.stringify(menus), !loading);
+
   const loadMenus = useCallback(async () => {
     setLoading(true);
     try {
       const res = await fetch('/api/v1/menus');
       const json = (await res.json()) as { success: boolean; data?: { items: MenuRecord[] } };
       if (res.ok && json.success && json.data) {
+        guard.forget();
         setMenus(json.data.items.map((m) => ({ ...m, items: treeOrder(m.items) })));
         setSelectedId((cur) => cur || json.data!.items[0]?.id || '');
       } else {
@@ -71,7 +76,7 @@ export function MenusView({ settings }: MenusViewProps) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [guard]);
 
   useEffect(() => {
     void loadMenus();
@@ -143,6 +148,7 @@ export function MenusView({ settings }: MenusViewProps) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: activeMenu.name, location: activeMenu.location, items }),
       });
+      if (res.ok) guard.markSaved();
       setNotice(
         res.ok
           ? { ok: true, text: 'Menu saved and live navigation updated.' }
