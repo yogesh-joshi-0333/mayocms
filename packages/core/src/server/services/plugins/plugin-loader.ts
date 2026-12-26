@@ -100,7 +100,40 @@ const FORBIDDEN_SETTING_KEYS = new Set(['__proto__', 'constructor', 'prototype']
 
 const SECRET_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 /** Where a plugin's secret is stored. No plugin API reads it back; only ctx.http.fetch fills it in. */
-export const pluginSecretKey = (slug: string, name: string) => `plugin_${slug.replace(/-/g, '_')}_secret_${name.replace(/-/g, '_')}`;
+/** A ':' cannot be part of a plugin slug, so no plugin option (`plugin_<slug>_<name>`) can ever be this key. */
+export const pluginSecretKey = (slug: string, name: string) => `plugin_secret:${slug}:${name}`;
+/** The key secrets had before: for the plugin `my-shop` it was also the key of the option `shop_secret_x` of the plugin `my`. */
+const legacyPluginSecretKey = (slug: string, name: string) => `plugin_${slug.replace(/-/g, '_')}_secret_${name.replace(/-/g, '_')}`;
+
+/**
+ * The value of one of the plugin's secrets, or null. A secret stored under the old key is moved to the new one on
+ * the first read (never lost, and no plugin option can reach it any more).
+ */
+export async function readPluginSecret(db: MayoDB, slug: string, name: string): Promise<string | null> {
+  const { siteSettings } = schemaFor(db);
+  const current = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, pluginSecretKey(slug, name))));
+  if (current) return current.value;
+  const legacyKey = legacyPluginSecretKey(slug, name);
+  const old = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, legacyKey)));
+  if (!old) return null;
+  const nowIso = new Date().toISOString();
+  await execRun(db.insert(siteSettings).values({ key: pluginSecretKey(slug, name), value: old.value, isPublic: false, updatedAt: nowIso }).onConflictDoNothing());
+  await execRun(db.delete(siteSettings).where(eq(siteSettings.key, legacyKey)));
+  return old.value;
+}
+
+/** Stores a secret and drops its old-key copy. */
+export async function writePluginSecret(db: MayoDB, slug: string, name: string, value: string): Promise<void> {
+  const { siteSettings } = schemaFor(db);
+  const nowIso = new Date().toISOString();
+  await execRun(
+    db
+      .insert(siteSettings)
+      .values({ key: pluginSecretKey(slug, name), value, isPublic: false, updatedAt: nowIso })
+      .onConflictDoUpdate({ target: siteSettings.key, set: { value, updatedAt: nowIso } })
+  );
+  await execRun(db.delete(siteSettings).where(eq(siteSettings.key, legacyPluginSecretKey(slug, name))));
+}
 
 export const PluginSettingFieldSchema = z
   .object({
@@ -900,9 +933,8 @@ export async function activatePluginRuntime(
           }
           if (method === 'http.fetch') {
             const urlStr = String(args.url ?? '');
-            // {{secret:name}} resolves to this plugin's own setting `plugin_<slug>_secret_<name>` (never readable by the plugin).
-            const resolveSecret = async (name: string): Promise<string | null> =>
-              (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, pluginSecretKey(slug, name)))))?.value ?? null;
+            // {{secret:name}} resolves to this plugin's own secret (`pluginSecretKey`) (never readable by the plugin).
+            const resolveSecret = (name: string): Promise<string | null> => readPluginSecret(db, slug, name);
             return await safePluginFetch(urlStr, requirePerm, { resolveSecret }, args.init);
           }
           if (method === 'services.call') {
