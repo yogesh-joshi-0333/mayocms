@@ -32,6 +32,9 @@ export const EnvSchema = z.object({
   S3_ACCESS_KEY_ID: z.string().trim().default(''),
   S3_SECRET_ACCESS_KEY: z.string().trim().default(''),
   S3_PUBLIC_URL: z.string().trim().default(''),
+  // Folder inside the bucket all media goes under (e.g. `site-a/`), and a CDN/base address that overrides every media link.
+  S3_KEY_PREFIX: z.string().trim().default(''),
+  MEDIA_BASE_URL: z.string().trim().default(''),
   // Off-site copy of each scheduled backup: a private bucket reached with the S3_* endpoint and keys.
   BACKUP_S3_BUCKET: z.string().trim().default(''),
   BACKUP_S3_PREFIX: z.string().trim().default('mayo-backups/'),
