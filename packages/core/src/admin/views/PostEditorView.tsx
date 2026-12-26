@@ -7,6 +7,7 @@ import { ArrowLeft, Eye, History, Loader2, Palette, RotateCcw, Save } from 'luci
 import { TipTapEditor } from '../editor/TipTapEditor';
 import { isoToLocalInput, tomorrowLocalInput } from '../../shared/local-datetime';
 import { useUnsavedGuard } from '../editor/unsaved-guard';
+import { classifySaveProblem, draftDiffers, draftKey, dropDraft, keepDraft, readDraft, saveProblemMessage, type LocalDraft } from '../editor/local-draft';
 import { MediaLibraryModal } from '../components/MediaLibraryModal';
 import { CustomFieldInput } from '../components/CustomFieldInput';
 import { LanguageCard } from '../components/LanguageCard';
@@ -91,6 +92,50 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
     JSON.stringify([title, slug, excerpt, seoTitle, seoDescription, ogImage, featuredImage?.id ?? null, status, visibility, isSticky, publishedAt, parentId, contentBlocks, customFields, selectedTermIds, locale]),
     !loading,
   );
+
+  // U7: the text is also kept in this browser until it is saved, so a lost sign-in, a lost connection or a reload
+  // does not lose it. It is offered again when the post is opened.
+  const localKey = draftKey(postType.slug, postId);
+  const [keptDraft, setKeptDraft] = useState<LocalDraft | null>(null);
+  const [signedOut, setSignedOut] = useState(false);
+  const draftChecked = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (loading || loadError) return;
+    if (draftChecked.current === localKey) return;
+    draftChecked.current = localKey;
+    const found = readDraft(localKey);
+    if (found && draftDiffers(found, { title, slug, excerpt, seoTitle, seoDescription, contentBlocks, customFields })) setKeptDraft(found);
+    else if (found) dropDraft(localKey);
+    // Only on opening: later edits must not bring the banner back.
+  }, [loading, loadError, localKey]);
+
+  useEffect(() => {
+    if (loading || keptDraft) return;
+    const timer = setTimeout(() => {
+      if (!guard.isDirty()) return;
+      keepDraft(localKey, { title, slug, excerpt, seoTitle, seoDescription, contentBlocks, customFields, savedAt: Date.now() });
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [loading, keptDraft, localKey, guard, title, slug, excerpt, seoTitle, seoDescription, contentBlocks, customFields]);
+
+  const restoreKeptDraft = () => {
+    if (!keptDraft) return;
+    setTitle(keptDraft.title);
+    setSlug(keptDraft.slug);
+    setExcerpt(keptDraft.excerpt);
+    setSeoTitle(keptDraft.seoTitle);
+    setSeoDescription(keptDraft.seoDescription);
+    setContentBlocks(keptDraft.contentBlocks);
+    setCustomFields(keptDraft.customFields);
+    setEditorKey((k) => k + 1);
+    setKeptDraft(null);
+  };
+
+  const discardKeptDraft = () => {
+    dropDraft(localKey);
+    setKeptDraft(null);
+  };
 
   // The version of the post this page was loaded from. The server refuses a save based on an older one.
   const baseUpdatedAt = useRef<string | undefined>(undefined);
@@ -321,6 +366,9 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
     setSavedMessage(null);
     // "Publish" saves with the status Published, whatever the drop-down says.
     const saveStatus = publishNow ? 'published' : status;
+    let failCode: string | undefined;
+    let failStatus: number | undefined;
+    setSignedOut(false);
 
     try {
       const url = isEditing
@@ -372,6 +420,8 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
       }
 
       if (!res.ok || !json.success || !json.data) {
+        failCode = json.error?.code;
+        failStatus = res.status;
         throw new Error(json.error?.message ?? 'Failed to save.');
       }
 
@@ -380,6 +430,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
       if (publishNow) setStatus('published');
       // Saved: leaving the page afterwards must not ask about unsaved changes.
       guard.markSaved();
+      dropDraft(localKey);
       if (!isEditing) {
         // Stay on the new item (U10): open it in the editor with the same message.
         const newId = json.data.post?.id;
@@ -394,7 +445,9 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
       }
       return true;
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Save failed.');
+      const problem = classifySaveProblem(err, failCode, failStatus);
+      setSignedOut(problem === 'signed-out');
+      setError(saveProblemMessage(problem, err instanceof Error ? err.message : 'Save failed.'));
       return false;
     } finally {
       setSaving(false);
@@ -588,6 +641,20 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
       {error && (
         <div className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
           {error}
+          {signedOut && (
+            <>
+              {' '}
+              <a href="/admin/login" target="_blank" rel="noopener noreferrer" className="underline font-medium">Sign in (opens in a new tab)</a>
+            </>
+          )}
+        </div>
+      )}
+
+      {keptDraft && (
+        <div role="status" className="p-3.5 rounded border border-amber-500/40 bg-amber-500/10 text-amber-200 text-sm flex flex-wrap items-center gap-3">
+          <span>We kept text you had not saved ({new Date(keptDraft.savedAt).toLocaleString()}). Do you want it back?</span>
+          <button type="button" onClick={restoreKeptDraft} className="underline font-medium">Get my text back</button>
+          <button type="button" onClick={discardKeptDraft} className="underline">No, throw it away</button>
         </div>
       )}
 
