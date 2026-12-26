@@ -176,7 +176,7 @@ export function DesignEditor({ value, adminColor, title = 'Visual design', toolb
     let cancelled = false;
     void (async () => {
       try {
-        const [{ default: grapesjs }] = await Promise.all([import('grapesjs'), import('grapesjs/dist/css/grapes.min.css')]);
+        const [{ default: grapesjs }] = await Promise.all([import('grapesjs'), import('grapesjs/dist/css/grapes.min.css'), import('./grapes-icons.css')]);
         if (cancelled || !holderRef.current) return;
         let assets: Array<{ src: string; name: string }> = [];
         try {
@@ -257,6 +257,7 @@ export function DesignEditor({ value, adminColor, title = 'Visual design', toolb
           width: 'auto',
           fromElement: false,
           storageManager: false,
+          cssIcons: '', // no Font Awesome from a CDN (CSP); own icons in grapes-icons.css
           plugins: [widgetPlugin],
           assetManager: { assets, upload: false },
           deviceManager: {

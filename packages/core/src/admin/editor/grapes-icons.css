@@ -1,0 +1,31 @@
+/* Own toolbar icons for the visual editor. GrapesJS would load Font Awesome from a CDN,
+   which our Content-Security-Policy (rightly) refuses. Plain Unicode symbols, no outside file. */
+.gjs-editor .fa { font-style: normal; font-weight: 700; font-family: system-ui, sans-serif; line-height: 1; display: inline-block; }
+.gjs-editor .fa-square-o::before { content: '\25A1'; }
+.gjs-editor .fa-bars::before { content: '\2630'; }
+.gjs-editor .fa-th-large::before { content: '\25A6'; }
+.gjs-editor .fa-paint-brush::before { content: '\270E'; }
+.gjs-editor .fa-cog::before { content: '\2699'; }
+.gjs-editor .fa-code::before { content: '</>'; font-size: 0.8em; }
+.gjs-editor .fa-eye::before { content: '\25C9'; }
+.gjs-editor .fa-eye-slash::before { content: '\25CE'; }
+.gjs-editor .fa-arrows::before,
+.gjs-editor .fa-arrows-alt::before { content: '\2725'; }
+.gjs-editor .fa-pencil::before { content: '\270F'; }
+.gjs-editor .fa-caret-right::before { content: '\25B8'; }
+.gjs-editor .fa-caret-down::before { content: '\25BE'; }
+.gjs-editor .fa-arrow-up::before { content: '\2191'; }
+.gjs-editor .fa-arrow-down::before { content: '\2193'; }
+.gjs-editor .fa-clone::before { content: '\29C9'; }
+.gjs-editor .fa-trash::before,
+.gjs-editor .fa-trash-o::before { content: '\2715'; }
+.gjs-editor .fa-undo::before { content: '\21B6'; }
+.gjs-editor .fa-repeat::before { content: '\21B7'; }
+.gjs-editor .fa-desktop::before { content: '\25AD'; }
+.gjs-editor .fa-tablet::before { content: '\25AF'; }
+.gjs-editor .fa-mobile::before { content: '\25AE'; }
+.gjs-editor .fa-download::before { content: '\21E9'; }
+.gjs-editor .fa-expand::before { content: '\26F6'; }
+.gjs-editor .fa-plus::before { content: '+'; }
+.gjs-editor .fa-minus::before { content: '\2212'; }
+.gjs-editor .fa-times::before { content: '\00D7'; }
