@@ -80,6 +80,11 @@ export interface NavItem {
 }
 
 /** Whether the menu shows this item to someone with this role and these permissions. */
+/** Models listed under "Data": not the ones a plugin links from its own menu, and not a plugin's helper tables. */
+export function dataMenuModels<T extends { slug: string; file?: string }>(models: T[], pluginLinked: Set<string>): T[] {
+  return models.filter((m) => !pluginLinked.has(`/admin/data/${m.slug}`) && !m.file?.startsWith('plugin:'));
+}
+
 export function isNavItemVisible(item: NavItem, user: { role: string; permissions: string[] }): boolean {
   return !item.requiredPermission || (user.role === 'super-admin' || user.permissions.includes(item.requiredPermission));
 }
@@ -163,7 +168,7 @@ export function AdminLayout({
 
   // Models a plugin menu already links to are listed there, not again under Data.
   const pluginLinked = new Set(pluginMenus.flatMap((m) => m.items.map((i) => i.path)));
-  const dataModels = models.filter((m) => !pluginLinked.has(`/admin/data/${m.slug}`));
+  const dataModels = dataMenuModels(models, pluginLinked);
   const visibleSystemNav = SYSTEM_NAV_ITEMS.filter((item) => isNavItemVisible(item, user));
   const everydayNav = visibleSystemNav.filter((item) => !item.advanced);
   const advancedNav = visibleSystemNav.filter((item) => item.advanced);
