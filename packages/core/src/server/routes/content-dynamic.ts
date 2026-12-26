@@ -42,8 +42,14 @@ import { lockedPostIds } from '../services/content/post-access.js';
 import { createPreviewToken } from '../services/content/preview-service.js';
 import { canMutatePost as canMutatePostRule, canPublish, canSavePostStatus, checkStatusChange, PUBLISH_STATUSES } from '../services/content/content-rules.js';
 import { can } from '../services/auth/policy.js';
+import { recordAudit } from '../services/audit/audit-log-service.js';
 import { API_VERSION } from '../http/api-version.js';
 
+
+const BulkSchema = z.object({
+  action: z.enum(['publish', 'unpublish', 'trash', 'restore', 'delete']),
+  ids: z.array(z.string().min(1).max(64)).min(1).max(200),
+});
 
 const STATUS = z.enum(['draft', 'pending', 'published', 'private', 'scheduled', 'archived', 'trash']);
 
@@ -100,6 +106,15 @@ const UpdatePostSchema = PostFieldsSchema.partial().extend({
 function getDbPath(): string {
   const baseDir = getSiteDir();
   return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
+}
+
+/** Re-index one post in the SQLite full-text table from its stored row. */
+async function ftsSyncById(conn: ReturnType<typeof getDatabase>, posts: any, id: string): Promise<void> {
+  const r = await execGet(
+    conn.db.select({ id: posts.id, postTypeSlug: posts.postTypeSlug, slug: posts.slug, title: posts.title, excerpt: posts.excerpt, contentBlocks: posts.contentBlocks, status: posts.status, visibility: posts.visibility })
+      .from(posts).where(eq(posts.id, id))
+  );
+  if (r) syncPostToFts(conn.sqlite!, r);
 }
 
 function slugifyTitle(title: string): string {
@@ -1093,6 +1108,137 @@ export function contentDynamicRouter(): Router {
       });
     }
   );
+
+  /**
+   * POST /api/v1/content/:postType/bulk  { action, ids[] }
+   * Each id is checked and applied on its own; one forbidden or invalid item never blocks the rest.
+   */
+  router.post('/:postType/bulk', requireAuth(), async (req: Request, res: Response) => {
+    const postTypeSlug = String(req.params.postType);
+    const parsed = BulkSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Invalid bulk request.', httpStatus: 400, details: parsed.error.flatten() },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
+    const { action } = parsed.data;
+    const ids = [...new Set(parsed.data.ids)];
+    const user = req.userSession!.user;
+    const needed = action === 'delete' || action === 'trash' ? 'posts:delete' : 'posts:update';
+    if (!can(user, needed)) {
+      res.status(403).json({
+        success: false,
+        error: { code: 'AUTH_FORBIDDEN', message: 'Your role cannot do this.', httpStatus: 403 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
+    const { db } = getDatabase(getDbPath());
+    const { posts } = schemaFor(db);
+    const target: Record<string, string> = { publish: 'published', unpublish: 'draft', trash: 'trash', restore: 'draft' };
+    const results: Array<{ id: string; ok: boolean; error?: string }> = [];
+    for (const id of ids) {
+      try {
+        const row = await execGet(
+          db.select({ id: posts.id, authorId: posts.authorId, status: posts.status, publishedAt: posts.publishedAt })
+            .from(posts)
+            .where(and(eq(posts.id, id), eq(posts.postTypeSlug, postTypeSlug)))
+        );
+        if (!row) { results.push({ id, ok: false, error: 'Not found.' }); continue; }
+        if (!canMutatePost(req, row.authorId)) { results.push({ id, ok: false, error: 'You can only change your own content.' }); continue; }
+        if (action === 'delete') {
+          if (row.status !== 'trash') { results.push({ id, ok: false, error: 'Move to trash first.' }); continue; }
+          if (!canSavePostStatus(user, row.status)) { results.push({ id, ok: false, error: 'Your role cannot delete this.' }); continue; }
+          await pluginEngine.hooks.emit('before_delete_post', { postId: id, postTypeSlug });
+          await execRun(db.delete(posts).where(eq(posts.id, id)));
+          const conn = getDatabase(getDbPath());
+          if (conn.dialect === 'sqlite') deletePostFromFts(conn.sqlite!, id);
+          void pluginEngine.hooks.emit('deleted_post', { postId: id, postTypeSlug });
+          results.push({ id, ok: true });
+          continue;
+        }
+        const next = target[action]!;
+        if (action === 'restore' && row.status !== 'trash') { results.push({ id, ok: false, error: 'Not in the trash.' }); continue; }
+        if (action === 'unpublish' && !['published', 'private', 'scheduled'].includes(row.status)) { results.push({ id, ok: false, error: 'Not published.' }); continue; }
+        const denial = row.status === next ? null : checkStatusChange(user, row.status, next);
+        if (denial) { results.push({ id, ok: false, error: denial.code === 'FORBIDDEN' ? 'Your role cannot do this.' : `Cannot move from ${row.status} to ${next}.` }); continue; }
+        const nowIso = new Date().toISOString();
+        const values: Record<string, unknown> = { status: next, updatedAt: nowIso };
+        if (next === 'published' && !row.publishedAt) values.publishedAt = nowIso;
+        await execRun(db.update(posts).set(values).where(eq(posts.id, id)));
+        const conn = getDatabase(getDbPath());
+        if (conn.dialect === 'sqlite') {
+          if (next === 'trash') deletePostFromFts(conn.sqlite!, id);
+          else await ftsSyncById(conn, posts, id);
+        }
+        void pluginEngine.hooks.emit('save_post', { postId: id, postTypeSlug, status: next, isNew: false, actorId: user.id, source: 'rest' });
+        results.push({ id, ok: true });
+      } catch (err) {
+        results.push({ id, ok: false, error: err instanceof Error ? err.message : 'Failed.' });
+      }
+    }
+    publicRouteCache.invalidateAll();
+    const okCount = results.filter((r) => r.ok).length;
+    await recordAudit(db, { actorId: user.id, action: `content.bulk.${action}`, targetType: postTypeSlug, targetId: null, details: { requested: ids.length, ok: okCount, failed: ids.length - okCount, ids: ids.slice(0, 200) } });
+    res.status(200).json({
+      success: true,
+      data: { action, ok: okCount, failed: ids.length - okCount, results },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+    });
+  });
+
+  /**
+   * POST /api/v1/content/:postType/:id/duplicate - a draft copy (new slug, same blocks, terms and fields).
+   */
+  router.post('/:postType/:id/duplicate', requirePermission('posts:create'), async (req: Request, res: Response) => {
+    const postTypeSlug = String(req.params.postType);
+    const id = String(req.params.id);
+    const { db } = getDatabase(getDbPath());
+    const { posts, postTerms, postCustomFields } = schemaFor(db);
+    const src = await execGet(db.select().from(posts).where(and(eq(posts.id, id), eq(posts.postTypeSlug, postTypeSlug))));
+    if (!src) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'POST_NOT_FOUND', message: 'Post not found.', httpStatus: 404 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
+    const newId = randomUUID();
+    const nowIso = new Date().toISOString();
+    const slug = `${src.slug}-copy-${newId.slice(0, 6)}`;
+    const termRows = await execAll(db.select().from(postTerms).where(eq(postTerms.postId, id)));
+    const fieldRows = await execAll(db.select().from(postCustomFields).where(eq(postCustomFields.postId, id)));
+    await execTransaction(db, async (tx) => {
+      await execRun(
+        tx.insert(posts).values({
+          ...src,
+          id: newId,
+          wpId: null,
+          title: `${src.title} (Copy)`,
+          slug,
+          status: 'draft',
+          publishedAt: null,
+          authorId: req.userSession!.user.id,
+          translationGroupId: null,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        } as typeof src)
+      );
+      for (const t of termRows) await execRun(tx.insert(postTerms).values({ postId: newId, termId: t.termId }));
+      for (const f of fieldRows) await execRun(tx.insert(postCustomFields).values({ postId: newId, fieldDefinitionId: f.fieldDefinitionId, fieldValue: f.fieldValue }));
+    });
+    const conn = getDatabase(getDbPath());
+    if (conn.dialect === 'sqlite') await ftsSyncById(conn, posts, newId);
+    res.status(201).json({
+      success: true,
+      data: { id: newId, slug, status: 'draft' },
+      meta: { timestamp: nowIso, version: API_VERSION },
+    });
+  });
 
   /**
    * DELETE /api/v1/content/:postType/:id
