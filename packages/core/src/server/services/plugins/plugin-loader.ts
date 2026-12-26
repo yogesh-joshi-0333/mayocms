@@ -367,7 +367,8 @@ export async function syncPluginsWithDatabase(
           slug: item.manifest.slug,
           name: item.manifest.name,
           version: item.manifest.version,
-          isActive: item.manifest.defaultActive,
+          // defaultActive counts for built-in plugins only: a folder copied in by hand needs the permission screen.
+          isActive: item.isBuiltin ? item.manifest.defaultActive : false,
           configJson: JSON.stringify({}),
           installedAt: nowIso,
         }));

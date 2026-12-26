@@ -39,6 +39,8 @@ interface PluginItem {
   /** What activating it creates besides permissions (consent screen v2). */
   declarations?: Array<{ kind: string; title: string; items: string[] }>;
   failureCount?: number;
+  /** Why the plugin was switched off (it asks for more permissions than were approved). */
+  notice?: string | null;
 }
 
 interface PluginsViewProps {
@@ -165,14 +167,13 @@ export function PluginsView({ settings }: PluginsViewProps) {
     const models = [...(plugin.dataModels ?? []), ...(plugin.dataContent ?? [])];
     // Its own tables are kept unless the admin explicitly chooses to delete them too.
     const deleteData =
-      models.length > 0 &&
-      (await confirmDialog({
+      await confirmDialog({
         title: 'Also delete its data?',
-        message: `${plugin.name} stores records in: ${models.join(', ')}. Keep them to find them again if you reinstall, or delete them for good (a full backup is taken first).`,
+        message: `${plugin.name} may keep ${models.length > 0 ? `records in: ${models.join(', ')}, and ` : ''}its secrets, options, stored values and private files. Keep them to find them again if you reinstall, or delete them for good (${models.length > 0 ? 'a full backup is taken first' : 'this cannot be undone'}).`,
         confirmText: 'Delete data too',
         cancelText: 'Keep data',
         danger: true,
-      }));
+      });
     setError(null);
     const res = await fetch(`/api/v1/plugins/${plugin.slug}${deleteData ? '?deleteData=true' : ''}`, { method: 'DELETE' }).catch(() => null);
     if (!res) {
@@ -184,7 +185,9 @@ export function PluginsView({ settings }: PluginsViewProps) {
       setError(json.error?.message ?? 'Failed to delete plugin.');
       return;
     }
+    const done = (await res.json().catch(() => ({}))) as { data?: { note?: string } };
     await loadPlugins();
+    if (done.data?.note) setError(`Plugin deleted. ${done.data.note}`);
     window.dispatchEvent(new Event('mayo:plugins-changed'));
   };
 
@@ -308,6 +311,9 @@ export function PluginsView({ settings }: PluginsViewProps) {
                   </span>
                 </div>
                 <p className="text-xs text-slate-400 mt-1">{plugin.description}</p>
+                {plugin.notice && !plugin.isActive && (
+                  <p role="alert" className="text-xs text-amber-300 mt-1">{plugin.notice}</p>
+                )}
                 <div className="flex flex-wrap items-center gap-2 mt-2">
                   {plugin.security?.status === 'warning' ? (
                     <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
