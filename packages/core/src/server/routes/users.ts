@@ -24,7 +24,7 @@ import {
   checkAddedPermissions,
 } from '../services/auth/role-rules.js';
 import { hashPassword } from '../services/auth/password.js';
-import { createInvite, NewPasswordSchema } from '../services/auth/password-reset.js';
+import { changeEmail, createInvite, NewPasswordSchema } from '../services/auth/password-reset.js';
 import { notifyCredentialChange } from '../services/auth/credential-notice.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import { getEnvConfig } from '../config/env.js';
@@ -62,6 +62,7 @@ const CreateUserSchema = z.object({
 });
 
 const UpdateUserSchema = z.object({
+  email: z.string().trim().max(254).email().optional(),
   displayName: z.string().trim().min(1).max(100).optional(),
   roleId: z.string().min(1).optional(),
   status: z.enum(['active', 'suspended', 'pending']).optional(),
@@ -725,6 +726,21 @@ export function usersRouter(): Router {
       return;
     }
 
+    if (parsed.data.email !== undefined && parsed.data.email.toLowerCase() !== existing.email) {
+      const ownAccount = req.userSession!.user.id === userId;
+      const taken = await execGet(db.select({ id: users.id }).from(users).where(eq(users.email, parsed.data.email.toLowerCase())));
+      if (ownAccount || taken) {
+        res.status(ownAccount ? 400 : 409).json({
+          success: false,
+          error: ownAccount
+            ? { code: 'USE_OWN_ACCOUNT', message: 'Change your own email under My account.', httpStatus: 400 }
+            : { code: 'USER_ALREADY_EXISTS', message: 'Another account already uses this email address.', httpStatus: 409 },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+        });
+        return;
+      }
+    }
+
     // A site must keep someone who can manage it: nobody else can give the super-admin role back.
     const losesOwner =
       existing.roleId === 'super-admin' &&
@@ -784,6 +800,7 @@ export function usersRouter(): Router {
     }
 
     await execRun(db.update(users).set(updateValues).where(eq(users.id, userId)));
+    if (parsed.data.email !== undefined) await changeEmail(db, userId, parsed.data.email);
     if (updateValues.passwordHash) {
       // Tell the address on file before this update (an email change in the same request must not hide it).
       notifyCredentialChange(existing, 'password');

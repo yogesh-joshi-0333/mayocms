@@ -178,9 +178,10 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
     const isSelf = u.id === currentUser.id;
     const values = await formDialog({
       title: `Edit ${u.displayName || u.username}`,
-      message: `Email: ${u.email}. Sign-in name: @${u.username}.`,
+      message: isSelf ? `Sign-in name: @${u.username}. Change your own email and password under My account.` : `Sign-in name: @${u.username}.`,
       fields: [
         { name: 'displayName', label: 'Name', defaultValue: u.displayName, required: true },
+        ...(isSelf ? [] : [{ name: 'email', label: 'Email', defaultValue: u.email, required: true }]),
         ...(isSelf
           ? []
           : [{
@@ -202,6 +203,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
     if (!values) return;
     const body: Record<string, string> = {};
     if (values.displayName.trim() !== u.displayName) body.displayName = values.displayName.trim();
+    if (values.email && values.email.trim().toLowerCase() !== u.email) body.email = values.email.trim();
     if (values.status && values.status !== u.status) body.status = values.status;
     if (values.password) body.password = values.password;
     if (Object.keys(body).length === 0) return;

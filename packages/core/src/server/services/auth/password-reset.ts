@@ -9,7 +9,7 @@
  */
 
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { and, eq, isNull, or } from 'drizzle-orm';
+import { and, eq, isNull, ne, or } from 'drizzle-orm';
 import { z } from 'zod';
 import type { MayoDB } from '../../db/client.js';
 import { passwordResetTokens, sessions, users } from '../../db/schema.js';
@@ -17,6 +17,7 @@ import { execGet, execRun, execTransaction } from '../../db/async-adapter.js';
 import { AuthError } from './auth-service.js';
 import { hashPassword } from './password.js';
 import { sendMail } from '../email/mailer.js';
+import { notifyCredentialChange } from './credential-notice.js';
 
 export const RESET_TOKEN_TTL_MS = 60 * 60 * 1000;
 /** Invitation links stay valid for 7 days. */
@@ -212,16 +213,79 @@ export async function sendEmailVerification(
   return { emailed: result.sent, link };
 }
 
+/** Sets the address and drops links that were mailed to the old one. The caller has checked who is asking. */
+export async function changeEmail(db: MayoDB, userId: string, newEmail: string, now: Date = new Date()): Promise<void> {
+  const email = newEmail.toLowerCase();
+  const user = await execGet(db.select().from(users).where(eq(users.id, userId)));
+  if (!user || user.email === email) return;
+  await execTransaction(db, async (tx) => {
+    if (await execGet(tx.select({ id: users.id }).from(users).where(and(eq(users.email, email), ne(users.id, userId))))) {
+      throw new AuthError('EMAIL_TAKEN', 'Another account already uses this email address.', 409);
+    }
+    await execRun(tx.update(users).set({ email, updatedAt: now.toISOString() }).where(eq(users.id, userId)));
+    await execRun(tx.delete(passwordResetTokens).where(and(eq(passwordResetTokens.userId, userId), isNull(passwordResetTokens.usedAt))));
+  });
+  notifyCredentialChange(user, 'email');
+}
+
+/** Mails a link to the new address; the account changes only when it is opened. The token carries the address, its hash protects both. */
+export async function requestEmailChange(
+  db: MayoDB,
+  user: { id: string; displayName: string },
+  newEmail: string,
+  options: { siteUrl: string; siteName: string }
+): Promise<void> {
+  const email = newEmail.toLowerCase();
+  const token = `${randomBytes(32).toString('base64url')}.${Buffer.from(email).toString('base64url')}`;
+  await execTransaction(db, async (tx) => {
+    await execRun(
+      tx
+        .delete(passwordResetTokens)
+        .where(and(eq(passwordResetTokens.userId, user.id), eq(passwordResetTokens.purpose, 'email_verification'), isNull(passwordResetTokens.usedAt)))
+    );
+    await execRun(
+      tx.insert(passwordResetTokens).values({
+        id: randomUUID(),
+        userId: user.id,
+        tokenHash: hashToken(token),
+        purpose: 'email_verification',
+        expiresAt: new Date(Date.now() + RESET_TOKEN_TTL_MS).toISOString(),
+      })
+    );
+  });
+  const result = await sendMail({
+    to: email,
+    subject: `Confirm your new email for ${options.siteName}`,
+    text: [
+      `Hi ${user.displayName},`,
+      '',
+      `Open this link within one hour to use this address for your account on ${options.siteName}:`,
+      '',
+      `${options.siteUrl.replace(/\/+$/, '')}/login?verify=1&token=${encodeURIComponent(token)}`,
+      '',
+      'If you did not ask for this, ignore this email. Nothing changes.',
+    ].join('\n'),
+  });
+  if (!result.sent) throw new AuthError('EMAIL_NOT_SENT', 'The email could not be sent. Check the address or try again later.', 502);
+}
+
 export async function verifyEmailToken(
   db: MayoDB,
   token: string,
   now: Date = new Date()
-): Promise<{ userId: string }> {
+): Promise<{ userId: string; newEmail?: string }> {
   const row = await execGet(
     db.select().from(passwordResetTokens).where(eq(passwordResetTokens.tokenHash, hashToken(token)))
   );
   if (!row || row.purpose !== 'email_verification' || row.usedAt || new Date(row.expiresAt).getTime() <= now.getTime()) {
     throw new AuthError('INVALID_VERIFICATION_TOKEN', 'This verification link is invalid or has expired.', 400);
+  }
+
+  const encodedEmail = token.split('.')[1];
+  if (encodedEmail) {
+    const newEmail = Buffer.from(encodedEmail, 'base64url').toString();
+    await changeEmail(db, row.userId, newEmail, now); // also removes this token
+    return { userId: row.userId, newEmail };
   }
 
   await execTransaction(db, async (tx) => {

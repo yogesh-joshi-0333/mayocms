@@ -3044,6 +3044,13 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Verified in a browser: passkey registration and sign-in with a virtual security key; sign-in with a recovery code, and the same code refused the second time.
 - Open: a QR code for the two-factor set-up (needs a decision about a package); a real passkey device.
 
+## 2026-12-26 QR code for two-factor sign-in; changing an email address
+- New package `uqr` 0.1.3 (MIT, no dependencies, approved by the owner). The QR code is drawn as SVG in the browser; the secret goes nowhere. The key as text stays for apps that cannot scan.
+- `POST /api/v1/auth/email` (own account, password needed): a link goes to the new address and the account changes when it is opened; the old address is told. A taken address gets the same answer. Without a mail setup only a super-admin can change their own address, at once.
+- `PATCH /api/v1/users/:id` takes `email` for other accounts; Users > Edit has the field.
+- No migration: the token carries the new address and only its hash is stored.
+- Verified by: `email-change.test.ts`, `admin-totp-qr.test.tsx`.
+
 ## 2026-12-26 compiled themes: signature or confirmation
 - A compiled (`astro-ssr`) theme that the scanner blocks was installed without a word. Now a trusted marketplace signature lets it in; any other one needs a super-admin who has read the findings, for exactly that ZIP (`confirmSha256`), or once on activation (`confirmRisk`). Written to the audit log as `theme.risk_confirmed`. Refusing them all is not possible: Astro's own runtime trips the scanner.
 - Trust is kept in the setting `theme_trusted:<slug>`, written anew on every install and cleared on delete. The active theme is not touched.

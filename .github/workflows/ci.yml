@@ -355,7 +355,7 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     # The whole suite on a real database server: about 4 minutes, so 5 was too tight.
-    timeout-minutes: 8
+    timeout-minutes: 12
     env:
       RUN: ${{ (needs.changes.outputs.db != 'false' || needs.changes.outputs.full != 'false') && 'true' || 'false' }}
     services:

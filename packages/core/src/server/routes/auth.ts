@@ -15,8 +15,10 @@ import { secureCookie } from '../config/secure-cookie.js';
 import { confirmCurrentPassword, signedInOnly } from '../middleware/credential-guards.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
 import {
+  changeEmail,
   confirmPasswordReset,
   NewPasswordSchema,
+  requestEmailChange,
   requestPasswordReset,
   sendEmailVerification,
   verifyEmailToken,
@@ -906,10 +908,10 @@ export function authRouter(): Router {
 
     try {
       const { db } = getDatabase(getDbPath());
-      await verifyEmailToken(db, token);
+      const { newEmail } = await verifyEmailToken(db, token);
       res.status(200).json({
         success: true,
-        data: { message: 'Email verified. You can now sign in.' },
+        data: { message: newEmail ? `Your email is now ${newEmail}.` : 'Email verified. You can now sign in.' },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
     } catch (err) {
@@ -922,6 +924,39 @@ export function authRouter(): Router {
         return;
       }
       throw err;
+    }
+  });
+
+  /**
+   * POST /api/v1/auth/email
+   * Changes the caller's own email: password first, then a link sent to the new address.
+   */
+  const emailChangeLimiter = createRateLimiter({ name: 'email-change', max: () => Math.min(10, getEnvConfig().PUBLIC_RATE_LIMIT_MAX), windowMs: 60_000 });
+  router.post('/email', requireAuth(), signedInOnly, emailChangeLimiter, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = z.object({ email: z.string().trim().max(254).email() }).safeParse(req.body);
+      if (!parsed.success) throw new AuthError('VALIDATION_ERROR', 'Enter a valid email address.', 400);
+      await confirmCurrentPassword(req);
+      const { db } = getDatabase(getDbPath());
+      const { users } = schemaFor(db);
+      const { user } = req.userSession!;
+      const email = parsed.data.email.toLowerCase();
+      if (email === user.email) throw new AuthError('EMAIL_UNCHANGED', 'This is already your email address.', 400);
+      if (!isEmailConfigured()) {
+        // Without email nothing can be verified. Only the owner may change it directly, or a new site could never correct it.
+        if (user.roleId !== 'super-admin') throw new AuthError('EMAIL_NOT_CONFIGURED', 'This site cannot send email yet. Ask a site administrator to change your email.', 409);
+        await changeEmail(db, user.id, email);
+        ok(res, { changed: true, message: `Your email is now ${email}.` });
+        return;
+      }
+      // The same answer when the address is taken, so nobody can look up who has an account.
+      if (!(await execGet(db.select({ id: users.id }).from(users).where(eq(users.email, email))))) {
+        const settings = await getPublicSiteSettings().catch(() => null);
+        await requestEmailChange(db, user, email, { siteUrl: getEnvConfig().SITE_URL, siteName: settings?.siteTitle || 'Mayo' });
+      }
+      ok(res, { changed: false, message: `We sent a link to ${email}. Your email changes when you open it.` });
+    } catch (err) {
+      fail(res, err, next);
     }
   });
 
