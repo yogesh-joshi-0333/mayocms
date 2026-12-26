@@ -196,7 +196,7 @@ async function resolveRouteData(url: URL, viewer: ThemeViewer = {}): Promise<The
     } else {
       const wanted = url.searchParams.get('id');
       const who = wanted ? await viewerUser(viewer) : null;
-      if (wanted && who?.permissions.includes('posts:edit-others')) previewId = wanted;
+      if (wanted && who?.permissions.includes('posts:update')) previewId = wanted;
     }
     if (revoked) {
       return { kind: '404', status: 410, locale: activeLocale, preview: true };

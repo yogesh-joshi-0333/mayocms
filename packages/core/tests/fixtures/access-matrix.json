@@ -40,6 +40,7 @@
     "GET /content/:postType/:id/schedule-status": "deny,allow,allow",
     "GET /content/:postType/:id/translations": "allow,allow,allow",
     "POST /content/:postType/:id/translations/link": "deny,deny,allow",
+    "POST /content/:postType/:id/unlock": "allow,allow,allow",
     "POST /content/:postType/bulk": "deny,allow,allow",
     "DELETE /customizer/draft": "deny,deny,deny",
     "GET /customizer/draft": "deny,deny,deny",

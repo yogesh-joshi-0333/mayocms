@@ -64,7 +64,11 @@ describe('upgrade from the previous release (CI gate for a broken migration)', (
   itSqliteOnly('a database made by the previous schema keeps its content and reaches the latest schema', async () => {
     const { sqlite, db } = open('old.db');
     runMigrations(db, migrationsUpTo(total - 1));
+    // The seeder writes with today's schema, so give the old posts table the newest column while seeding, then take it away
+    // again so the real last migration still has to add it.
+    sqlite.exec('ALTER TABLE posts ADD COLUMN post_password_hash text');
     await seedInitialDatabase(db, SEED);
+    sqlite.exec('ALTER TABLE posts DROP COLUMN post_password_hash');
     const before = sqlite.prepare('SELECT count(*) AS n FROM posts').get() as { n: number };
     const settingsBefore = sqlite.prepare("SELECT value FROM site_settings WHERE key = 'site_title'").get() as { value: string };
 

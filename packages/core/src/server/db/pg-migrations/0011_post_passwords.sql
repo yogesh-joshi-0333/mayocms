@@ -1,1 +1,1 @@
-ALTER TABLE "posts" ADD "post_password_hash" text;
+ALTER TABLE "posts" ADD COLUMN "post_password_hash" text;
