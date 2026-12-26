@@ -25,6 +25,8 @@ import {
 import { isSecretSettingKey } from '../services/shared/secret-settings.js';
 import { requirePermission, requireSuperAdmin } from '../middleware/auth.js';
 import { runAccessibilityAudit } from '../services/ai/a11y-audit.js';
+import { enqueueJob } from '../services/jobs/job-queue.js';
+import { getLinkReport, replaceLinkEverywhere } from '../services/content/link-checker.js';
 import { canViewWholeSite } from './mcp.js';
 import { checkSystemHealth } from '../services/installer/health-check.js';
 import { importJsonExport, importWxrXml } from '../services/importer/wxr-importer.js';
@@ -90,6 +92,40 @@ export function toolsRouter(): Router {
   router.get('/accessibility-audit', requirePermission('posts:update'), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const data = await runAccessibilityAudit(db, { id: req.userSession!.user.id, wholeSite: canViewWholeSite(req) }, req.query);
+    res.json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+  });
+
+  /** GET /api/v1/tools/broken-links: last weekly outside-link report. */
+  router.get('/broken-links', requirePermission('posts:update'), async (_req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const report = await getLinkReport(db);
+    res.json({ success: true, data: report ?? { checkedAt: null, checked: 0, truncated: false, broken: [] }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+  });
+
+  /** POST /api/v1/tools/broken-links/run: queue a check now (runs in the job queue, slowly). */
+  router.post('/broken-links/run', requirePermission('posts:update'), async (_req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    await enqueueJob(db, { type: 'links:check' });
+    res.status(202).json({ success: true, data: { queued: true }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+  });
+
+  /**
+   * POST /api/v1/tools/broken-links/replace { from, to, apply? }: without apply=true only lists the
+   * pages that would change.
+   */
+  router.post('/broken-links/replace', requirePermission('posts:update'), async (req: Request, res: Response) => {
+    const parsed = z.object({ from: z.string().min(1).max(2000), to: z.string().min(1).max(2000), apply: z.boolean().optional() }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'from and to are required.' } });
+      return;
+    }
+    const { to, from, apply } = parsed.data;
+    if (!/^(https?:\/\/|\/|mailto:|tel:)/i.test(to)) {
+      res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'to must be an http(s) address, a site path, mailto: or tel:.' } });
+      return;
+    }
+    const { db } = getDatabase(getDbPath());
+    const data = await replaceLinkEverywhere(db, from, to, apply === true);
     res.json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
   });
 

@@ -6187,6 +6187,90 @@
         ]
       }
     },
+    "/api/v1/tools/broken-links": {
+      "get": {
+        "operationId": "get_api_v1_tools_broken_links",
+        "tags": [
+          "tools"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "posts:update"
+        ]
+      }
+    },
+    "/api/v1/tools/broken-links/replace": {
+      "post": {
+        "operationId": "post_api_v1_tools_broken_links_replace",
+        "tags": [
+          "tools"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "posts:update"
+        ]
+      }
+    },
+    "/api/v1/tools/broken-links/run": {
+      "post": {
+        "operationId": "post_api_v1_tools_broken_links_run",
+        "tags": [
+          "tools"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "posts:update"
+        ]
+      }
+    },
     "/api/v1/tools/dashboard-stats": {
       "get": {
         "operationId": "get_api_v1_tools_dashboard_stats",

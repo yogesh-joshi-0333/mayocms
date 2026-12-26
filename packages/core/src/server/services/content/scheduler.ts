@@ -11,6 +11,7 @@ import { backgroundJobs, posts, siteSettings } from '../../db/schema.js';
 import { execAll, execGet, execRun, execUpdateReturning } from '../../db/async-adapter.js';
 import { publicRouteCache } from '../cache/route-cache.js';
 import { pluginEngine } from '../plugins/plugin-engine.js';
+import { scheduleNextLinkCheck } from './link-checker.js';
 import { scheduleNextRevocationJob } from '../marketplace/revocations.js';
 import { enqueueJob, notifyDeadJob } from '../jobs/job-queue.js';
 import { syncPostToFts } from './search-service.js';
@@ -174,6 +175,7 @@ export function startPostScheduler(intervalMs: number = 60_000): () => void {
         if (!leader) return;
         await scheduleNextPublishJob(db, intervalMs, Date.now());
         await scheduleNextRevocationJob(db, Date.now() + 60_000);
+        await scheduleNextLinkCheck(db, Date.now() + 6 * 60 * 60 * 1000);
       })
       .catch((err: unknown) => {
         schedulerLogger.error({ err }, 'Failed to enqueue recurring scheduled-post job');
