@@ -59,6 +59,7 @@ export const WIDGETS = [
   'posts-grid',
   'form',
   'shortcode',
+  'cart',
 ] as const;
 export type WidgetName = (typeof WIDGETS)[number];
 
@@ -281,6 +282,8 @@ export function widgetHtml(name: string, ctx: WidgetContext): string {
       return ctx.menu.map((m) => `<a href="${safeHref(m.href)}">${esc(m.label)}</a>`).join(' ');
     case 'recent-posts':
       return `<ul>${ctx.recent.map((r) => `<li><a href="${safeHref(r.url)}">${esc(r.title)}</a></li>`).join('')}</ul>`;
+    case 'cart':
+      return '<a href="/cart">Cart</a>';
     case 'post-content':
       return CONTENT_MARK;
     case 'archive-title':
