@@ -3239,3 +3239,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-31 Sidebar area in the free themes
 - The Theme Builder sidebar area shows in the footer part of all 18 free themes (empty = no gap).
 - Verified by: `free-themes.test.ts` (failed before the change); CI.
+
+## 2026-12-31 Docs match the code
+- README: free theme and plugin lines match the folders and the catalogue; the audit sentence says when it runs. Developer guide: `ctx.models` can also write. `.nvmrc` is 26.13.0 (fits `engines`).
+- Verified by: review (docs only); CI.
