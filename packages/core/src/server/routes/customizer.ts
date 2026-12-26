@@ -6,10 +6,10 @@
  */
 
 import { Router, type Request, type Response } from 'express';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDatabase } from '../db/client.js';
-import { execGet, execRun, execTransaction } from '../db/async-adapter.js';
+import { execAll, execGet, execRun, execTransaction } from '../db/async-adapter.js';
 import { menus, siteSettings } from '../db/schema.js';
 import { requirePermission } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
@@ -20,6 +20,7 @@ import {
   saveDraft,
 } from '../services/themes/customizer-preview.js';
 import { API_VERSION } from '../http/api-version.js';
+import { UI_BUTTONS, UI_CORNERS, readUiTokens } from '../../shared/ui-tokens.js';
 import { isValidLogoUrl, LOGO_URL_MESSAGE } from '../../shared/logo-url.js';
 
 // Same limits as PUT /api/v1/settings and the menus API.
@@ -30,6 +31,8 @@ const DraftSchema = z
     primaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Site colour must be a hex colour (e.g. #3b82f6)'),
     logoUrl: z.string().trim().max(500).refine(isValidLogoUrl, LOGO_URL_MESSAGE),
     headerMenuId: z.string().max(64).nullable(),
+    uiCorners: z.enum(Object.keys(UI_CORNERS) as [keyof typeof UI_CORNERS]),
+    uiButtons: z.enum(Object.keys(UI_BUTTONS) as [keyof typeof UI_BUTTONS]),
   })
   .partial()
   .strict();
@@ -44,8 +47,11 @@ export function customizerRouter(): Router {
   const router = Router();
   router.use(requirePermission('settings:manage'));
 
-  router.get('/draft', (req: Request, res: Response) => {
-    res.status(200).json({ success: true, data: { draft: readDraft(draftKeyFor(req.userSession!)) }, meta: meta() });
+  router.get('/draft', async (req: Request, res: Response) => {
+    const { db } = getDatabase();
+    const rows = await execAll(db.select().from(siteSettings).where(inArray(siteSettings.key, ['ui_corners', 'ui_buttons'])));
+    const saved = readUiTokens(Object.fromEntries(rows.map((r) => [r.key, r.value])));
+    res.status(200).json({ success: true, data: { draft: readDraft(draftKeyFor(req.userSession!)), saved: { uiCorners: saved.corners, uiButtons: saved.buttons } }, meta: meta() });
   });
 
   router.put('/draft', async (req: Request, res: Response) => {
@@ -85,6 +91,8 @@ export function customizerRouter(): Router {
       ['site_tagline', draft.siteTagline],
       ['primary_color', draft.primaryColor],
       ['logo_url', draft.logoUrl],
+      ['ui_corners', draft.uiCorners],
+      ['ui_buttons', draft.uiButtons],
     ];
     if (draft.headerMenuId) {
       if (!(await execGet(db.select({ id: menus.id }).from(menus).where(eq(menus.id, draft.headerMenuId))))) {

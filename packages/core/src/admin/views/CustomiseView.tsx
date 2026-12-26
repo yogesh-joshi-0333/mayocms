@@ -5,6 +5,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useUnsavedGuard } from '../editor/unsaved-guard';
 import { Image as ImageIcon, Loader2, RotateCcw, Send, SlidersHorizontal, X } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
+import { DEFAULT_UI_BUTTONS, DEFAULT_UI_CORNERS, type UiButtons, type UiCorners } from '../../shared/ui-tokens';
+
+const CORNER_CHOICES: Array<[UiCorners, string]> = [['sharp', 'Square'], ['soft', 'Soft'], ['round', 'Round']];
+const BUTTON_CHOICES: Array<[UiButtons, string]> = [['square', 'Square'], ['rounded', 'Rounded'], ['pill', 'Pill']];
 
 interface Draft {
   siteTitle: string;
@@ -12,6 +16,8 @@ interface Draft {
   primaryColor: string;
   logoUrl: string;
   headerMenuId: string | null;
+  uiCorners: UiCorners;
+  uiButtons: UiButtons;
 }
 
 interface MenuSummary {
@@ -23,6 +29,22 @@ interface MenuSummary {
 interface CustomiseViewProps {
   settings: SiteBrandingSettings;
   onSettingsUpdated: (next: SiteBrandingSettings) => void;
+}
+
+function LookChoice<T extends string>({ legend, name, choices, current, onPick }: { legend: string; name: string; choices: Array<[T, string]>; current: T; onPick: (v: T) => void }) {
+  return (
+    <fieldset>
+      <legend className="block text-sm font-medium text-slate-200 mb-1.5">{legend}</legend>
+      <div className="flex gap-2">
+        {choices.map(([value, label]) => (
+          <label key={value} className="flex-1 text-center text-xs font-medium px-2 py-2 rounded border border-slate-700 text-slate-200 cursor-pointer has-[:checked]:bg-slate-700 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-slate-300">
+            <input type="radio" className="sr-only" name={name} value={value} checked={current === value} onChange={() => onPick(value)} />
+            {label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
 }
 
 const inputClass = 'w-full px-3.5 py-2.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm';
@@ -69,13 +91,16 @@ export function CustomiseView({ settings, onSettingsUpdated }: CustomiseViewProp
         primaryColor: settings.primaryColor,
         logoUrl: settings.logoUrl,
         headerMenuId: items.find((m) => m.location === 'header')?.id ?? null,
+        uiCorners: DEFAULT_UI_CORNERS,
+        uiButtons: DEFAULT_UI_BUTTONS,
       };
-      setSaved(current);
       // Pick up an unpublished draft from earlier in this session.
       const draftJson = (await (await fetch('/api/v1/customizer/draft')).json().catch(() => null)) as {
-        data?: { draft: Partial<Draft> | null };
+        data?: { draft: Partial<Draft> | null; saved?: Pick<Draft, 'uiCorners' | 'uiButtons'> };
       } | null;
-      setForm({ ...current, ...(draftJson?.data?.draft ?? {}) });
+      const published: Draft = { ...current, ...(draftJson?.data?.saved ?? {}) };
+      setSaved(published);
+      setForm({ ...published, ...(draftJson?.data?.draft ?? {}) });
     })();
     // Initial values only: later settings changes come from Publish here.
   }, []);
@@ -164,7 +189,7 @@ export function CustomiseView({ settings, onSettingsUpdated }: CustomiseViewProp
           <SlidersHorizontal className="w-6 h-6" aria-hidden="true" /> Customise
         </h1>
         <p className="text-sm text-slate-400 mt-1">
-          Try colours, logo, title and menu on your live site. Only you see the preview until you publish.
+          Try colours, logo, title, corners, buttons and menu on your live site. Only you see the preview until you publish.
         </p>
       </div>
 
@@ -246,6 +271,8 @@ export function CustomiseView({ settings, onSettingsUpdated }: CustomiseViewProp
                 className={inputClass}
               />
             </div>
+            <LookChoice legend="Corners" name="customise-corners" choices={CORNER_CHOICES} current={form.uiCorners} onPick={(v) => update({ uiCorners: v })} />
+            <LookChoice legend="Buttons" name="customise-buttons" choices={BUTTON_CHOICES} current={form.uiButtons} onPick={(v) => update({ uiButtons: v })} />
             {menus.length > 0 && (
               <div>
                 <label htmlFor="customise-header-menu" className="block text-sm font-medium text-slate-200 mb-1.5">Header menu</label>

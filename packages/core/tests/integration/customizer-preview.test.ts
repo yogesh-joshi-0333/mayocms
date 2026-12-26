@@ -182,4 +182,17 @@ describe('C17: live theme customiser preview', () => {
     const draft = (await (await send('GET', '/api/v1/customizer/draft', admin)).json()) as { data: { draft: unknown } };
     expect(draft.data.draft).toBeNull();
   });
+
+  it('U92: corners and buttons are a fixed list, shown in the preview first and for everyone after publish', async () => {
+    expect((await send('PUT', '/api/v1/customizer/draft', admin, { uiCorners: '8px}</style>' })).status).toBe(400);
+    expect((await send('PUT', '/api/v1/customizer/draft', admin, { uiButtons: 'constructor' })).status).toBe(400);
+    expect((await send('PUT', '/api/v1/customizer/draft', admin, { uiCorners: 'round', uiButtons: 'pill' })).status).toBe(200);
+    const css = ':root{--mayo-radius:16px;--mayo-radius-button:999px}';
+    expect((await page('/?mayo_preview=1', admin)).html).toContain(css);
+    expect((await page('/')).html).not.toContain('mayo-ui-tokens');
+    expect((await send('POST', '/api/v1/customizer/publish', admin)).status).toBe(200);
+    expect((await page('/')).html).toContain(css);
+    const saved = (await (await send('GET', '/api/v1/customizer/draft', admin)).json()) as { data: { saved: { uiCorners: string; uiButtons: string } } };
+    expect(saved.data.saved).toEqual({ uiCorners: 'round', uiButtons: 'pill' });
+  });
 });
