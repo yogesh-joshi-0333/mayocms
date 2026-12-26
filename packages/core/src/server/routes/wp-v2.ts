@@ -177,7 +177,8 @@ async function formatWpPost(
     .filter((t) => t.taxonomySlug === 'post_tag')
     .map((t) => t.wpId ?? 0);
 
-  const isMembersLocked = row.visibility === 'members' && options.context !== 'edit';
+  // Members-only and password posts give no body here; the edit context needs a sign-in and is limited to the owner's own posts.
+  const isMembersLocked = (row.visibility === 'members' || row.visibility === 'password') && options.context !== 'edit';
   let renderedTitle = row.title;
   // Published posts: [shortcodes] become plugin HTML (sanitised), like the public site.
   let renderedContent = isMembersLocked

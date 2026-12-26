@@ -171,4 +171,19 @@ describe('Password-protected posts (CMS-VIS-001)', () => {
     const feed = await (await fetch(`${baseUrl}/feed.xml`)).text();
     expect(feed).not.toContain('TOPSECRETBODY');
   });
+
+  it('the compatibility API gives no body for a protected post, in the list or on its own, until the owner asks for the edit view', async () => {
+    const made = await create({ visibility: 'password', password: 'letmein1', title: 'Compat guarded', excerpt: 'compat teaser' });
+    const post = ((await made.json()) as { data: { post: { id: string; slug: string } } }).data.post;
+    const list = await (await fetch(`${baseUrl}/wp-json/wp/v2/posts?per_page=100`)).text();
+    expect(list).toContain('Compat guarded');
+    expect(list).not.toContain('TOPSECRETBODY');
+    const wpIdRow = JSON.parse(list).find((p: { slug: string }) => p.slug === post.slug) as { id: number; content: { rendered: string; protected: boolean } };
+    expect(wpIdRow.content).toEqual({ rendered: '', protected: true });
+    const single = await (await fetch(`${baseUrl}/wp-json/wp/v2/posts/${wpIdRow.id}`)).text();
+    expect(single).not.toContain('TOPSECRETBODY');
+    // The signed-in owner still edits the text.
+    const edit = await send('GET', `/wp-json/wp/v2/posts/${wpIdRow.id}?context=edit`);
+    expect(await edit.text()).toContain('TOPSECRETBODY');
+  });
 });
