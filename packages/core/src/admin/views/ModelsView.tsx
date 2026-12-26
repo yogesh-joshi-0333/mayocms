@@ -401,7 +401,7 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
 
       {pending && (
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-          <div role="alertdialog" aria-modal="true" aria-labelledby="impact-title" className="max-w-md w-full rounded-3xl glass-strong p-6 space-y-4">
+          <div role="alertdialog" aria-modal="true" aria-labelledby="impact-title" className="max-w-md w-full max-h-full overflow-y-auto rounded-3xl glass-strong p-6 space-y-4">
             <h3 id="impact-title" className="text-lg font-bold text-slate-100 flex items-center gap-2">
               <AlertTriangle className="w-5 h-5 text-amber-400" aria-hidden="true" /> Confirm data change
             </h3>

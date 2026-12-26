@@ -243,7 +243,7 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
 
       {editing && (
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-          <div className="max-w-md w-full rounded-3xl glass-strong p-6 space-y-4">
+          <div className="max-w-md w-full max-h-full overflow-y-auto rounded-3xl glass-strong p-6 space-y-4">
             <div className="flex items-center justify-between pb-2 border-b border-slate-800">
               <h3 className="text-lg font-bold text-slate-100">Edit Redirect</h3>
               <button

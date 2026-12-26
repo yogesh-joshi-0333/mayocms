@@ -32,7 +32,7 @@ import {
   type PublicPostDTO,
 } from '../content/public-content-service.js';
 import { extractPackageZip } from '../shared/zip-utils.js';
-import { forgetFolders, forgetThemeBuilds, keepFolders, keepThemeBuild, packagesInDatabase } from '../shared/kept-folders.js';
+import { forgetFolders, forgetThemeBuilds, keepFolders, keepThemeBuild, packagesInDatabase, linkMayo } from '../shared/kept-folders.js';
 import { scanPackageSecurity, type SecurityScanReport } from '../shared/security-scanner.js';
 import { formatSiteDate } from '../../../shared/site-date.js';
 import { blocksToHtml, type TipTapNode } from '../content/tiptap-html.js';
@@ -888,6 +888,7 @@ export async function handleCustomThemeRequest(
       if (existsSync(entryPath)) {
         let handler = astroHandlerCache.get(entryPath);
         if (!handler) {
+          linkMayo();
           const mod = (await import(`${pathToFileURL(entryPath).href}?t=${statSync(entryPath).mtimeMs}`)) as {
             handler?: AstroRequestHandler;
           };
@@ -921,6 +922,7 @@ export async function handleCustomThemeRequest(
     const entryPath = resolve(themeRoot, theme.entry ?? 'server/entry.mjs');
     if (entryPath.startsWith(themeRoot + sep) && existsSync(entryPath)) {
       // The time makes Node load an updated theme instead of the version it has in memory.
+      linkMayo();
       const mod = (await import(`${pathToFileURL(entryPath).href}?t=${statSync(entryPath).ctimeMs}`)) as {
         handler?: (rq: Request, rs: Response, nx: NextFunction) => void;
       };
