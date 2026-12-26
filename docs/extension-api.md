@@ -680,6 +680,7 @@ my-theme/
 
 - **Entry requirement:** At least one of `templates/index.astro` or `pages/index.astro` must exist.
 - **Routing & fallback:** If `pages/[...slug].astro` is absent, Mayo generates a router that calls `resolveRoute(Astro.url)`, matches `templates/<candidate>.astro`, and falls back to the built-in default theme's template when a route template is missing.
+- **Plugin page templates:** when a plugin page returns a `view` (§1.14), the router first looks for `templates/plugin-<type>.astro` (for example `plugin-cart.astro`). The template gets the usual props and `view`, the checked view (`{ type, data }`). Without that file Mayo's own part for the view is printed, as before. `<type>` is one of the view types, lower case.
 - **Build limits & import guard:** One build runs at a time (`409 THEME_BUILD_BUSY`), in its own process, with a 120 s timeout (`504 THEME_BUILD_TIMEOUT`) and a memory limit (`507 THEME_BUILD_MEMORY`, `THEME_BUILD_MEMORY_MB`, default 512), keeping the newest 2 builds per theme. A failed build leaves the previous active theme live. Bare imports are restricted to `astro`, `astro:*`, `mayocms/theme`, and `mayocms/theme/components/*` (`THEME_IMPORT_FORBIDDEN` otherwise).
 - **Trust:** Astro themes run server code in the main Mayo process without the plugin sandbox. Only install and activate Astro themes from authors you trust (`super-admin` required to upload, activate, rebuild or duplicate; `plugins:manage` is not enough).
 

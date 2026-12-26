@@ -65,7 +65,8 @@ if (route.post) {
 Object.assign(Astro.locals, await getRouteSeo(route, Astro.url));
 
 const templateModules = import.meta.glob('../templates/*.astro');
-const candidates = [...getCandidates(route.kind, route.slugOrType), 'index'];
+// A plugin page with a `view` first looks for the theme's own template `plugin-<type>.astro`; without one, Mayo's part is printed.
+const candidates = [...(route.pluginViewType ? [\`plugin-\${route.pluginViewType}\`] : []), ...getCandidates(route.kind, route.slugOrType), 'index'];
 
 let matchedName: string | null = null;
 let MatchedTemplate: ((props: Record<string, unknown>) => unknown) | null = null;
@@ -120,6 +121,7 @@ const fallbackSettings = {
       archive={route.archive}
       term={route.term}
       query={route.query ?? ''}
+      view={route.pluginView}
     />
   ) : route.kind === 'index' ? (
     <HomeTemplate settings={fallbackSettings} recentPosts={route.posts ?? []} page={route.page} hasNextPage={route.hasNextPage} />

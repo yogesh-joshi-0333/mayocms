@@ -3197,3 +3197,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Writes to the schema, models and media renew the kept pages.
 - The delete dialog starts on Cancel and Tab stays inside it. The content list hides buttons a role cannot use and ignores old search answers.
 - Verified by: `editing-safety`, `term-management`, `menu-builder`, `revision-restore-cache`, `pg-indexes`, `admin-dialog-a11y`, `content-list-pages`; CI.
+
+## 2026-12-28 Theme template for a plugin page view
+- A plugin page with a `view` now first looks for the theme's `templates/plugin-<type>.astro` (the router adds it before the page candidates and passes `view`). Without it, the page shows Mayo's own part as before.
+- The type must be a plain lower-case name, so it cannot point at a path.
+- Verified by: `plugin-view-of.test.ts`, `astro-router-template.test.ts`; CI.
