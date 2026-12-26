@@ -15,6 +15,7 @@ import type { MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import { mediaAssets } from '../../db/schema.js';
 import { getStorageProvider, mediaPublicUrl, type StorageProvider } from './storage-provider.js';
+import { findMediaReferrers } from './media-usage.js';
 import { scanBuffer } from './av-scan.js';
 import { checkDeclaredUpload, findPdfActions } from './upload-validator.js';
 import { checkAudioFileName, checkDeclaredAudioType, sniffAudio, validateAudio } from './audio-validator.js';
@@ -59,9 +60,11 @@ export interface MediaAssetDTO {
 export class MediaError extends Error {
   public readonly httpStatus: number;
   public readonly code: string;
+  public readonly details?: unknown;
 
-  constructor(code: string, message: string, httpStatus: number = 400) {
+  constructor(code: string, message: string, httpStatus: number = 400, details?: unknown) {
     super(message);
+    this.details = details;
     this.name = 'MediaError';
     this.code = code;
     this.httpStatus = httpStatus;
@@ -542,15 +545,17 @@ export async function bulkDeleteMediaAssets(
   db: MayoDB,
   ids: string[],
   uploadsDir: string,
-  storage: StorageProvider = getStorageProvider(uploadsDir)
+  storage: StorageProvider = getStorageProvider(uploadsDir),
+  options: { force?: boolean } = {}
 ): Promise<number> {
   let deleted = 0;
   for (const id of ids) {
     try {
-      await deleteMediaAsset(db, id, uploadsDir, storage);
+      await deleteMediaAsset(db, id, uploadsDir, storage, options);
       deleted += 1;
     } catch (err) {
-      if (!(err instanceof MediaError && err.code === 'MEDIA_NOT_FOUND')) throw err;
+      // In-use files are skipped (not deleted); the caller sees a lower count.
+      if (!(err instanceof MediaError && (err.code === 'MEDIA_NOT_FOUND' || err.code === 'MEDIA_IN_USE'))) throw err;
     }
   }
   return deleted;
@@ -595,11 +600,21 @@ export async function deleteMediaAsset(
   db: MayoDB,
   id: string,
   uploadsDir: string,
-  storage: StorageProvider = getStorageProvider(uploadsDir)
+  storage: StorageProvider = getStorageProvider(uploadsDir),
+  options: { force?: boolean } = {}
 ): Promise<void> {
   const existing = await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, id)));
   if (!existing) {
     throw new MediaError('MEDIA_NOT_FOUND', 'Media asset not found.', 404);
+  }
+
+  if (!options.force) {
+    const referrers = await findMediaReferrers(db, id);
+    if (referrers.length > 0) {
+      throw new MediaError('MEDIA_IN_USE', 'This file is still used. Remove it from the content first, or delete anyway.', 409, {
+        referrers,
+      });
+    }
   }
 
   // Keys live next to the main file: <dir>/<id>.webp, <id>-thumb.webp, … and <id>-original.<ext>.

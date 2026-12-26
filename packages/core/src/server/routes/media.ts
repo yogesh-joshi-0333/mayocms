@@ -73,6 +73,7 @@ function handleMediaError(err: unknown, res: Response, next: NextFunction): void
         code: err.code,
         message: err.message,
         httpStatus: err.httpStatus,
+        ...(err.details !== undefined ? { details: err.details } : {}),
       },
       meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
@@ -304,7 +305,7 @@ export function mediaRouter(): Router {
       try {
         const { db } = getDatabase(getDbPath());
         const id = String(req.params.id);
-        await deleteMediaAsset(db, id, getUploadsDir());
+        await deleteMediaAsset(db, id, getUploadsDir(), undefined, { force: req.query.force === '1' });
         fireHook('delete_attachment', { mediaId: id });
         res.status(200).json({
           success: true,
