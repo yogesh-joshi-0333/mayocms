@@ -142,7 +142,8 @@ function sanitizeFtsQuery(raw: string): string {
   const tokens = raw
     .trim()
     .split(/\s+/)
-    .map((t) => t.replace(/[^a-zA-Z0-9_-]/g, ''))
+    // Letters, vowel signs (marks) and digits of every script; the marks are needed or Gujarati and Hindi words find nothing.
+    .map((t) => t.replace(/[^\p{L}\p{M}\p{N}_-]/gu, ''))
     .filter(Boolean);
   if (tokens.length === 0) return '';
   return tokens.map((t) => `"${t}"*`).join(' ');
