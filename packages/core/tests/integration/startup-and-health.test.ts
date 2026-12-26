@@ -222,7 +222,7 @@ describe('item 13: health and update check', () => {
 
       const missing = await checkForUpdate(`http://127.0.0.1:${port}/missing`);
       expect(missing).toMatchObject({ latest: null, updateAvailable: false });
-      expect(missing.note).toContain('not published');
+      expect(missing.note).toContain('not available yet');
     } finally {
       registry.close();
     }
