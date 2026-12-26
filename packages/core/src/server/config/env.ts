@@ -49,6 +49,8 @@ export const EnvSchema = z.object({
     }
   }),
   MAX_UPLOAD_SIZE_MB: z.coerce.number().int().min(1).max(100).default(10),
+  /** Most JavaScript memory the build of a source theme may use; it runs in its own process. */
+  THEME_BUILD_MEMORY_MB: z.coerce.number().int().min(64).max(16384).default(512),
   // W13: size cap for MP3/M4A uploads (separate, since an episode is bigger than a photo; the same default).
   MAX_AUDIO_UPLOAD_SIZE_MB: z.coerce.number().int().min(1).max(100).default(10),
   SESSION_COOKIE_NAME: z.string().trim().min(1).default('mayo_session'),

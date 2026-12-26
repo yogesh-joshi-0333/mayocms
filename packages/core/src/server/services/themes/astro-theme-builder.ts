@@ -1,3 +1,4 @@
+import { fork } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   cpSync,
@@ -10,7 +11,8 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { basename, dirname, join, relative, resolve } from 'node:path';
+import { basename, join } from 'node:path';
+import { getEnvConfig } from '../../config/env.js';
 import { getSiteDir, PACKAGE_DIR } from '../../config/paths.js';
 import { routerPageSource } from './astro-router-template.js';
 import { ThemeError } from './theme-error.js';
@@ -78,15 +80,6 @@ function hashThemeFiles(dir: string): string {
   return hash.digest('hex').slice(0, 8);
 }
 
-function isAllowedImport(id: string): boolean {
-  if (id.startsWith('\0') || id.startsWith('/@')) return true;
-  if (id.startsWith('./') || id.startsWith('../') || id.startsWith('/')) return true;
-  if (/^[a-zA-Z]:[\\/]/.test(id)) return true;
-  if (id === 'astro' || id.startsWith('astro/') || id.startsWith('astro:')) return true;
-  if (id === 'mayocms/theme' || id.startsWith('mayocms/theme/components/')) return true;
-  return false;
-}
-
 function getMayoVersion(): string {
   try {
     const pkg = JSON.parse(readFileSync(join(PACKAGE_DIR, 'package.json'), 'utf8')) as { version?: string };
@@ -125,19 +118,75 @@ export function pruneThemeBuilds(slug: string, keep = 2, siteDir: string = getSi
   }
 }
 
-const loadAstroToolchain = () => Promise.all([import('astro'), import('@astrojs/node')]);
-
 /** False on hosts that ship Mayo without its build tools (a Vercel Function): they only run compiled themes. */
 export const canBuildThemes = (): Promise<boolean> =>
-  loadAstroToolchain().then(
+  Promise.all([import('astro'), import('@astrojs/node')]).then(
     () => true,
     () => false
   );
 
+interface BuildJob {
+  buildDir: string;
+  packageDir: string;
+  defaultThemeDir: string;
+  themeComponentsDir: string;
+}
+
+function runnerPath(): string {
+  const file = join('server', 'services', 'themes', 'theme-build-runner.cjs');
+  const built = join(PACKAGE_DIR, 'dist', file);
+  return existsSync(built) ? built : join(PACKAGE_DIR, 'src', file);
+}
+
+/** Runs the build in its own process; resolves once that process has ended, so its files can be removed. */
+function runBuild(job: BuildJob, timeoutMs: number, memoryMb: number): Promise<void> {
+  return new Promise((resolveBuild, rejectBuild) => {
+    const child = fork(runnerPath(), [], {
+      execArgv: [`--max-old-space-size=${memoryMb}`],
+      stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
+    });
+    let reply: { error: { code: string; message: string; log: string } | null } | undefined;
+    let timedOut = false;
+    let stderr = '';
+    child.stderr!.setEncoding('utf8').on('data', (text: string) => (stderr = (stderr + text).slice(-8000)));
+    child.on('message', (message) => (reply = message as typeof reply));
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill('SIGKILL');
+    }, timeoutMs);
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      rejectBuild(err);
+    });
+    child.on('close', (code, signal) => {
+      clearTimeout(timer);
+      if (reply && !reply.error) return resolveBuild();
+      if (reply?.error) return rejectBuild(new ThemeBuildError(reply.error.code, reply.error.message, 422, reply.error.log));
+      if (timedOut) {
+        const seconds = Math.round(timeoutMs / 1000);
+        return rejectBuild(new ThemeBuildError('THEME_BUILD_TIMEOUT', `Theme build timed out after ${seconds}s.`, 504, `Build timed out after ${timeoutMs}ms`));
+      }
+      // SIGKILL that is not ours: the system ran out of memory and stopped the build.
+      if (/heap out of memory|allocation failed/i.test(stderr) || signal === 'SIGKILL') {
+        return rejectBuild(
+          new ThemeBuildError(
+            'THEME_BUILD_MEMORY',
+            `The theme needs more memory to build than it may use (${memoryMb} MB). Install the theme ready-built (\`mayocms theme:build\` on your own computer), or raise THEME_BUILD_MEMORY_MB if the server has room.`,
+            507,
+            stderr
+          )
+        );
+      }
+      rejectBuild(new ThemeBuildError('THEME_BUILD_FAILED', `The theme build stopped unexpectedly (${signal ?? `exit code ${code}`}).`, 422, stderr));
+    });
+    child.send(job, () => undefined); // a child that is already gone is reported by 'close'
+  });
+}
+
 export async function buildAstroTheme(
   themeDir: string,
   slug: string,
-  opts?: { siteDir?: string; timeoutMs?: number }
+  opts?: { siteDir?: string; timeoutMs?: number; memoryMb?: number }
 ): Promise<AstroThemeBuild> {
   if (buildRunning) {
     throw new ThemeBuildError('THEME_BUILD_BUSY', 'Another theme build is already running.', 409);
@@ -153,7 +202,6 @@ export async function buildAstroTheme(
   const buildDir = join(buildsRoot, buildId);
   const srcDir = join(buildDir, 'src');
   const distDir = join(buildDir, 'dist');
-  let forbiddenImportError: ThemeBuildError | null = null;
 
   try {
     mkdirSync(srcDir, { recursive: true });
@@ -179,124 +227,12 @@ export async function buildAstroTheme(
     const themeComponentsDir = existsSync(themeComponentsDist) ? themeComponentsDist : themeComponentsSrc;
 
     // Vite reports real long paths (C:/Users/runneradmin/...) while tmpdir() may be an 8.3 short
-    // path (C:\Users\RUNNER~1\...) on Windows; compare real, case-folded paths or nothing matches.
-    const normPath = (p: string) => (process.platform === 'win32' ? resolve(p).toLowerCase() : resolve(p));
-    const realBuildDir = realpathSync.native(buildDir);
-    const resolvedSrcDir = normPath(join(realBuildDir, 'src'));
-    const resolvedDefaultCopyDir = normPath(join(realBuildDir, '_default'));
-
-    const importGuardPlugin = {
-      name: 'mayo-theme-import-guard',
-      enforce: 'pre' as const,
-      async resolveId(this: { resolve: (source: string, importer?: string, opts?: { skipSelf?: boolean }) => Promise<unknown> }, id: string, importer?: string) {
-        const isAstroRuntime =
-          id === 'astro' ||
-          id.startsWith('astro/') ||
-          id === '@astrojs/node' ||
-          id.startsWith('@astrojs/node/');
-
-        if (!importer) {
-          if (isAstroRuntime) {
-            return this.resolve(id, join(PACKAGE_DIR, 'package.json'), { skipSelf: true });
-          }
-          return null;
-        }
-        const rawImporter = resolve(importer.split('?')[0]!);
-        const cleanImporter = normPath(rawImporter);
-        if (cleanImporter.startsWith(resolvedDefaultCopyDir) && (id.startsWith('./') || id.startsWith('../'))) {
-          const targetInCopy = resolve(dirname(rawImporter), id);
-          if (!normPath(targetInCopy).startsWith(resolvedDefaultCopyDir)) {
-            const rel = relative(join(realBuildDir, '_default'), targetInCopy);
-            return this.resolve(resolve(packageDefaultThemeDir, rel), importer, { skipSelf: true });
-          }
-        }
-        if (id === 'mayocms/theme') {
-          return { id, external: true };
-        }
-        if (cleanImporter.startsWith(resolvedSrcDir) && !isAllowedImport(id)) {
-          forbiddenImportError = new ThemeBuildError(
-            'THEME_IMPORT_FORBIDDEN',
-            `Theme imports "${id}" — themes may only import relative files, "astro" and "mayocms/theme".`,
-            422,
-            `Forbidden import "${id}" in ${cleanImporter}`
-          );
-          throw forbiddenImportError;
-        }
-        if (isAstroRuntime) {
-          const direct = await this.resolve(id, importer, { skipSelf: true });
-          if (direct) return direct;
-          return this.resolve(id, join(PACKAGE_DIR, 'package.json'), { skipSelf: true });
-        }
-        return null;
-      },
-    };
-
-    // Loaded only now: the Astro build toolchain is large and not needed unless a source theme is built.
-    const [{ build: astroBuild }, { default: node }] = await loadAstroToolchain();
-    const buildPromise = astroBuild({
-      root: buildDir,
-      srcDir: './src',
-      publicDir: './src/public',
-      outDir: './dist',
-      output: 'server',
-      adapter: node({ mode: 'middleware' }),
-      base: '/',
-      logLevel: 'silent',
-      vite: {
-        ssr: {
-          external: [
-            'mayocms',
-            'mayocms/theme',
-            'better-sqlite3',
-            'pg',
-            'argon2',
-            'sharp',
-            'pino',
-            'pino-pretty',
-            'thread-stream',
-          ],
-        },
-        build: {
-          assetsInlineLimit: 0,
-        },
-        resolve: {
-          alias: {
-            'mayocms/theme/components': themeComponentsDir,
-          },
-        },
-        plugins: [importGuardPlugin],
-      },
-    });
-
-    let timer: NodeJS.Timeout | undefined;
-    const timeoutPromise = new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => {
-        reject(
-          new ThemeBuildError(
-            'THEME_BUILD_TIMEOUT',
-            `Theme build timed out after ${Math.round(timeoutMs / 1000)}s.`,
-            504,
-            `Build timed out after ${timeoutMs}ms`
-          )
-        );
-      }, timeoutMs);
-    });
-
-    try {
-      await Promise.race([buildPromise, timeoutPromise]);
-    } finally {
-      if (timer) clearTimeout(timer);
-    }
-
-    const capturedForbidden = forbiddenImportError as ThemeBuildError | null;
-    if (capturedForbidden) {
-      throw new ThemeBuildError(
-        'THEME_IMPORT_FORBIDDEN',
-        capturedForbidden.message,
-        422,
-        capturedForbidden.log
-      );
-    }
+    // path (C:\Users\RUNNER~1\...) on Windows; the runner compares paths, so it gets the real one.
+    await runBuild(
+      { buildDir: realpathSync.native(buildDir), packageDir: PACKAGE_DIR, defaultThemeDir: packageDefaultThemeDir, themeComponentsDir },
+      timeoutMs,
+      opts?.memoryMb ?? getEnvConfig().THEME_BUILD_MEMORY_MB
+    );
 
     const entry = join(distDir, 'server', 'entry.mjs');
     const clientDir = join(distDir, 'client');
@@ -318,25 +254,13 @@ export async function buildAstroTheme(
 
     return { buildId, dir: buildDir, entry, clientDir };
   } catch (err) {
-    rmSync(buildDir, { recursive: true, force: true });
-    const capturedForbidden = forbiddenImportError as ThemeBuildError | null;
-    if (capturedForbidden) {
-      throw new ThemeBuildError(
-        'THEME_IMPORT_FORBIDDEN',
-        capturedForbidden.message,
-        422,
-        capturedForbidden.log
-      );
-    }
-    if (err instanceof ThemeBuildError) {
-      throw err;
-    }
-    const msg = err instanceof Error ? err.stack || err.message : String(err);
+    rmSync(buildDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    if (err instanceof ThemeBuildError) throw err;
     throw new ThemeBuildError(
       'THEME_BUILD_FAILED',
       err instanceof Error ? err.message : 'Theme build failed.',
       422,
-      msg
+      err instanceof Error ? err.stack || err.message : String(err)
     );
   } finally {
     buildRunning = false;

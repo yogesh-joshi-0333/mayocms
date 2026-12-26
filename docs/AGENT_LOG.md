@@ -3086,3 +3086,10 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - AI and MCP tools refuse an argument they do not know and name the known ones; before, it was dropped in silence.
 - Plain words: failed test email, model events in webhooks, empty category and tag pages, answer of "Check for updates", field types in the model form (common first; limits and pattern under "Advanced"). "Publishable" is called "Drafts first" there; the API name is unchanged.
 - Verified by: `wp-v2-writes`, `model-files`, `mcp-errors`, `forms-and-invites`, `password-reset`, `server-settings`, `archive-paging`, `site-date` tests, and the admin screens and an invitation in a browser.
+
+## 2026-12-26 theme builds run in their own process, with a memory limit (#72)
+- `theme-build-runner.cjs` does the Astro build; `astro-theme-builder.ts` prepares the files, starts it and waits. The site keeps answering, a timeout really stops the build, and running out of memory ends the build instead of the site.
+- New setting `THEME_BUILD_MEMORY_MB` (default 512) and error `507 THEME_BUILD_MEMORY`, which says to install the theme ready-built. The limit is for JavaScript memory; the bundler's native part comes on top.
+- Measured with the Business theme on Windows: about 7 s, also with 192 MB, 12 s with 96 MB; the longest pause of the site was a quarter of a second.
+- A new file next to a server file that is not TypeScript must be copied in `build:assets` (`package.json`).
+- Verified by: `astro-theme-build.test.ts` (limit, timeout, clean-up, no long pause), `theme-build-cli`, `theme-update-rebuild` and `docs-build-theme` tests.

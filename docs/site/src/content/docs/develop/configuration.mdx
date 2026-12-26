@@ -69,6 +69,7 @@ All of them are optional. `packages/core/.env.example` has most of them with com
 | `UPLOADS_DIR` | `./uploads` | Folder for media |
 | `MAX_UPLOAD_SIZE_MB` | `10` | Largest image or PDF upload, 1 to 100 |
 | `MAX_AUDIO_UPLOAD_SIZE_MB` | `10` | Largest MP3 or M4A audio upload, 1 to 100 |
+| `THEME_BUILD_MEMORY_MB` | `512` | Most JavaScript memory the build of a source Astro theme may use, 64 to 16384 |
 | `AV_SCANNER_PATH` | unset | Optional. Absolute path of a `clamscan` or `clamdscan` program; by default Mayo looks for one on `PATH` and scans audio uploads with it (a missing scanner is skipped, a scanner that fails never blocks an upload, a "virus found" answer refuses the file) |
 | `MEDIA_REQUIRE_AV` | unset | Set to `1` to refuse every upload (503 `AV_UNAVAILABLE`) when no working antivirus scanner is available. Default: skip the scan when none exists |
 | `AUDIT_RETENTION_DAYS` | `365` | Days to keep audit log entries before the purge job removes them. `0` keeps entries forever |
