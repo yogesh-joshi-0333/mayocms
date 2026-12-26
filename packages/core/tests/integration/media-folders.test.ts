@@ -134,4 +134,15 @@ describe('media folders and AVIF', () => {
     expect(await missing()).toContain(a.id);
     expect(((await api('GET', '/stats')).json.data.missingAlt as number)).toBe(stats + 1);
   });
+  it('keeps a Gujarati or Hindi file name as typed (U38)', async () => {
+    const gu = await upload(await png(), 'બ્રેડ ફોટો.png', 'image/png');
+    const hi = await upload(await png(), 'रोटी.png', 'image/png');
+    const list = await api('GET', '?limit=100');
+    const names = JSON.stringify(list.json.data);
+    expect(names).toContain('બ્રેડ ફોટો.png');
+    expect(names).toContain('रोटी.png');
+    expect(gu.id).not.toBe(hi.id);
+    const found = await api('GET', '?search=' + encodeURIComponent('બ્રેડ'));
+    expect(JSON.stringify(found.json.data)).toContain('બ્રેડ ફોટો.png');
+  });
 });

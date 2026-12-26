@@ -2,6 +2,7 @@ import { brandStyle, SITE_PRESETS } from '../ui';
 import { ColorPalette } from '../components/ColorPalette';
 import { MediaLibraryModal } from '../components/MediaLibraryModal';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useUnsavedGuard } from '../editor/unsaved-guard';
 import { Image as ImageIcon, Loader2, RotateCcw, Send, SlidersHorizontal, X } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
 
@@ -39,6 +40,8 @@ export function CustomiseView({ settings, onSettingsUpdated }: CustomiseViewProp
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pickLogo, setPickLogo] = useState(false);
+  // Leaving with changes that are not published asks first (U40). Ready once the saved values have loaded.
+  const guard = useUnsavedGuard(JSON.stringify(form), saved !== null && form !== null);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const timer = useRef<number | undefined>(undefined);
   const pending = useRef<Promise<boolean> | null>(null);
@@ -118,6 +121,7 @@ export function CustomiseView({ settings, onSettingsUpdated }: CustomiseViewProp
       const json = (await res.json().catch(() => null)) as { error?: { message: string } } | null;
       if (!res.ok) throw new Error(json?.error?.message ?? 'Publishing failed.');
       setSaved(form);
+      guard.markSaved(JSON.stringify(form));
       onSettingsUpdated({
         ...settings,
         siteTitle: form.siteTitle,
@@ -142,6 +146,7 @@ export function CustomiseView({ settings, onSettingsUpdated }: CustomiseViewProp
     try {
       await fetch('/api/v1/customizer/draft', { method: 'DELETE' });
       setForm(saved);
+      guard.markSaved(JSON.stringify(saved));
       setError(null);
       setNotice('Changes discarded.');
       reloadPreview();

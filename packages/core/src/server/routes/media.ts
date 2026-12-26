@@ -5,6 +5,7 @@
  * Related: TASK-404, FR-MEDIA-001, FR-MEDIA-002, architecture/api-design.md
  */
 
+import { fixUploadFileName } from '../services/media/upload-name.js';
 import { fireHook } from '../services/plugins/core-hooks.js';
 import { join } from 'node:path';
 import { Router, type NextFunction, type Request, type Response } from 'express';
@@ -104,7 +105,10 @@ export function mediaRouter(): Router {
   // Read for each upload: Settings → Upload limits can change them while Mayo runs.
   const uploadFile = (req: Request, res: Response, next: NextFunction): void => {
     const maxBytes = Math.max(getEnvConfig().MAX_UPLOAD_SIZE_MB, getEnvConfig().MAX_AUDIO_UPLOAD_SIZE_MB) * 1024 * 1024;
-    void multer({ storage: multer.memoryStorage(), limits: { fileSize: maxBytes } }).single('file')(req, res, next);
+    void multer({ storage: multer.memoryStorage(), limits: { fileSize: maxBytes } }).single('file')(req, res, (err?: unknown) => {
+      if (!err && req.file) req.file.originalname = fixUploadFileName(req.file.originalname);
+      next(err);
+    });
   };
 
   /** GET /api/v1/media/folders */

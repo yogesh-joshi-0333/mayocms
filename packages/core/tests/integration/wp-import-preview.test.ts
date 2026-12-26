@@ -74,4 +74,21 @@ describe('WordPress import preview and redirects', () => {
     expect((await fetch(`${baseUrl}/about`, { redirect: 'manual' })).status).toBe(200);
     expect((await fetch(`${baseUrl}/company`, { redirect: 'manual' })).status).toBe(200);
   });
+  it('says in plain words when the file is wrong or cut off (400, not 500)', async () => {
+    const send = async (text: string, name: string) => {
+      const form = new FormData();
+      form.append('file', new Blob([text], { type: 'text/plain' }), name);
+      const res = await fetch(`${baseUrl}/api/v1/tools/import`, { method: 'POST', headers: { Origin: baseUrl, Cookie: cookie }, body: form });
+      return { status: res.status, message: ((await res.json()) as { error?: { message: string } }).error?.message ?? '' };
+    };
+    const txt = await send('just some words', 'notes.txt');
+    expect(txt.status).toBe(400);
+    expect(txt.message).toContain('not a WordPress export');
+    const cutXml = await send(WXR.slice(0, WXR.length - 40), 'cut.xml');
+    expect(cutXml.status).toBe(400);
+    expect(cutXml.message).toContain('damaged');
+    const cutJson = await send('{\n"data": {\n"posts": [\n{"a":', 'cut.json');
+    expect(cutJson.status).toBe(400);
+    expect(cutJson.message).toContain('damaged near line');
+  });
 });
