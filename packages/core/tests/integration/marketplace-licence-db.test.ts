@@ -49,11 +49,11 @@ describe('licence keys in the database', () => {
   const rows = () => execAll(getDatabase(process.env.DATABASE_PATH).db.select().from(licences));
 
   beforeAll(async () => {
+    const zip = themeZip(); // once: a ZIP holds the time it was made, so a second one can have another checksum
     store = createServer((req, res) => {
       let raw = '';
       req.on('data', (c) => (raw += c));
       req.on('end', () => {
-        const zip = themeZip();
         if (req.url === '/catalog.json') {
           res.end(JSON.stringify({ items: [{ slug: 'paid-theme', kind: 'theme', name: 'Paid Theme', version: '1.0.0', price: '$39', buyUrl: 'https://shop.example/buy', downloadUrl: `${storeUrl}/store/download.php`, sha256: createHash('sha256').update(zip).digest('hex') }] }));
           return;
