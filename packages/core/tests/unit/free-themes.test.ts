@@ -54,6 +54,16 @@ describe('free themes collection', () => {
     expect(res.status).toBe(0);
   });
 
+  it('the kit router keeps what the core router does for locked posts and SEO (U34)', () => {
+    const kit = readFileSync(join(SHARED, 'pages', '[...slug].astro'), 'utf8');
+    const core = readFileSync(resolve(import.meta.dirname, '../../src/server/services/themes/astro-router-template.ts'), 'utf8');
+    for (const [name, src] of [['kit router', kit], ['core router', core]] as const) {
+      expect(src, `${name}: mayoLock`).toContain('mayoLock');
+      expect(src, `${name}: password in the cache rule`).toMatch(/visibility === 'password'/);
+      expect(src, `${name}: getRouteSeo`).toContain('getRouteSeo');
+    }
+  });
+
   for (const slug of COLLECTION) {
     describe(slug, () => {
       const dir = join(freeThemes, slug);
