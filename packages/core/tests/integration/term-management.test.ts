@@ -80,6 +80,23 @@ describe('term management', () => {
     expect(await sql.all('SELECT 1 FROM terms WHERE id = ?', [a])).toHaveLength(0);
   });
 
+  it('merge is all or nothing: when the last step fails nothing was moved', async () => {
+    const a = await mk('Atomic A');
+    const c = await mk('Atomic C');
+    const conn = getDatabase(process.env.DATABASE_PATH!);
+    const sql = sqlFor(conn);
+    const now = new Date().toISOString();
+    await sql.run("INSERT INTO posts (id, post_type_slug, title, slug, status, author_id, content_blocks, created_at, updated_at) VALUES ('p-atomic', 'post', 'p', 'p-atomic', 'draft', (SELECT id FROM users LIMIT 1), '[]', ?, ?)", [now, now]);
+    await sql.run('INSERT INTO post_terms (post_id, term_id) VALUES (?, ?)', ['p-atomic', a]);
+    conn.sqlite!.exec(`CREATE TRIGGER block_atomic_merge BEFORE DELETE ON terms WHEN OLD.id = '${a}' BEGIN SELECT RAISE(ABORT, 'blocked'); END`);
+    try {
+      expect((await send('POST', `/api/v1/taxonomies/terms/${a}/merge`, { targetId: c })).status).toBe(500);
+    } finally {
+      conn.sqlite!.exec('DROP TRIGGER block_atomic_merge');
+    }
+    expect(await sql.all('SELECT term_id FROM post_terms WHERE post_id = ?', ['p-atomic'])).toEqual([{ term_id: a }]);
+  });
+
   it('deleting a parent moves its children up', async () => {
     const top = await mk('Del Top');
     const mid = await mk('Del Mid', top);
