@@ -110,13 +110,13 @@ export function StepDatabase({
         >
           <div>
             <div className="flex items-center gap-2">
-              <span className="font-medium text-slate-100">Embedded SQLite (WAL Mode)</span>
+              <span className="font-medium text-slate-100">Built-in database (SQLite)</span>
               <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400">
-                Recommended • Zero Config
+                Recommended • nothing to set up
               </span>
             </div>
             <p className="text-xs text-slate-400 mt-1">
-              Single-file high-concurrency database stored in <code className="text-slate-300">data/mayo.db</code>.
+              A single file stored in <code className="text-slate-300">data/mayo.db</code>.
               No external database server required.
             </p>
           </div>

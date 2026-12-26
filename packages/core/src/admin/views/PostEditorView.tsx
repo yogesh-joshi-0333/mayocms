@@ -450,7 +450,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
             <h1 className="text-xl font-bold text-slate-100">
               {isEditing ? `Edit ${postType.singularName}` : `New ${postType.singularName}`}
             </h1>
-            <p className="text-xs text-slate-400">TipTap Block Editor • Structured JSON output</p>
+            <p className="text-xs text-slate-400">Type / to add a block. Ctrl+K adds a link.</p>
           </div>
         </div>
 

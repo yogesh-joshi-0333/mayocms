@@ -316,7 +316,7 @@ export function AdminLayout({
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top bar: translucent over the page. */}
         <header className="sticky top-0 z-20 h-20 px-4 sm:px-8 flex items-center justify-between gap-4 bg-white/40 backdrop-blur-md">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
@@ -325,10 +325,10 @@ export function AdminLayout({
             >
               <Menu className="w-5 h-5" aria-hidden="true" />
             </button>
-            <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-base">
-              <span className="text-slate-400">{settings.brandName}</span>
-              <ChevronRight className="w-4 h-4 text-slate-500" aria-hidden="true" />
-              <span className="font-bold text-slate-100">{pageTitle}</span>
+            <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-base min-w-0">
+              <span className="text-slate-400 hidden sm:inline truncate">{settings.brandName}</span>
+              <ChevronRight className="w-4 h-4 text-slate-500 hidden sm:block shrink-0" aria-hidden="true" />
+              <span className="font-bold text-slate-100 truncate">{pageTitle}</span>
             </nav>
             {helpHref ? (
               <a href={helpHref} target="_blank" rel="noopener noreferrer" className="text-sm text-slate-400 hover:text-slate-100 underline">
@@ -372,7 +372,7 @@ export function AdminLayout({
             <button
               type="button"
               onClick={() => void onLogout()}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-semibold text-slate-100 bg-slate-800"
+              className="inline-flex items-center gap-2 px-3 sm:px-4 py-2 rounded-full text-sm font-semibold text-slate-100 bg-slate-800 shrink-0"
             >
               <LogOut className="w-4 h-4" aria-hidden="true" />
               <span>Sign Out</span>

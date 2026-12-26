@@ -194,7 +194,7 @@ export async function listInstalledThemes(
       slug: 'default',
       name: 'Mayo Default',
       version: '1.0.0',
-      description: 'Built-in zero-JS Astro SSR theme with OpenGraph, Schema.org JSON-LD, and block components.',
+      description: 'Built-in theme, fast because it sends almost no JavaScript, with OpenGraph, Schema.org JSON-LD, and block components.',
       author: 'mayo',
       type: 'builtin',
       isActive: activeSlug === 'default',

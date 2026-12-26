@@ -44,7 +44,7 @@ export function StepHealth({ health, loading, error, onRetry, setupCode, onSetup
     },
     {
       label: 'Data Directory Writable (data/)',
-      description: 'Required for SQLite WAL database and install lockfile',
+      description: 'Mayo keeps the database and the "already set up" marker here',
       ok: health.permissions.dataDirectoryWritable,
     },
     {

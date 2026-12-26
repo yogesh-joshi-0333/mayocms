@@ -34,6 +34,14 @@ function FixHint({ fix }: { fix: string }) {
       </a>
     );
   }
+  if (['SMTP_HOST', 'SITE_URL'].includes(fix)) {
+    return (
+      <span className="text-slate-400">
+        Fix: open <a href="/admin/settings" className="text-blue-400 underline hover:text-blue-300">Settings</a>
+        {fix === 'SMTP_HOST' ? ' and fill in the email (SMTP) server.' : ' and enter the site address.'}
+      </span>
+    );
+  }
   return (
     <span className="text-slate-400">
       Fix: set <code className="text-slate-200">{fix}</code>
