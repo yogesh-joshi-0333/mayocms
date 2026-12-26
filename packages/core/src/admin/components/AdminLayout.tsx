@@ -73,6 +73,8 @@ export interface NavItem {
   label: string;
   icon: typeof LayoutDashboard;
   requiredPermission?: string;
+  /** Page heading when it differs from the menu label. */
+  title?: string;
 }
 
 /** Whether the menu shows this item to someone with this role and these permissions. */
@@ -83,9 +85,9 @@ export function isNavItemVisible(item: NavItem, user: { role: string; permission
 export const SYSTEM_NAV_ITEMS: NavItem[] = [
   { path: '/admin/taxonomies/category', label: 'Categories', icon: FolderTree, requiredPermission: 'posts:create' },
   { path: '/admin/taxonomies/post_tag', label: 'Tags', icon: Tag, requiredPermission: 'posts:create' },
-  { path: '/admin/media', label: 'Media', icon: ImageIcon, requiredPermission: 'posts:read' },
+  { path: '/admin/media', label: 'Media', icon: ImageIcon, title: 'Media Library', requiredPermission: 'posts:read' },
   { path: '/admin/comments', label: 'Comments', icon: MessageSquare, requiredPermission: 'comments:moderate' },
-  { path: '/admin/forms', label: 'Forms', icon: ClipboardList, requiredPermission: 'forms:manage' },
+  { path: '/admin/forms', label: 'Forms', icon: ClipboardList, title: 'Form Builder', requiredPermission: 'forms:manage' },
   { path: '/admin/themes', label: 'Themes', icon: Paintbrush, requiredPermission: 'settings:manage' },
   { path: '/admin/theme-builder', label: 'Theme Builder', icon: LayoutTemplate, requiredPermission: 'settings:manage' },
   { path: '/admin/customise', label: 'Customise', icon: SlidersHorizontal, requiredPermission: 'settings:manage' },
@@ -96,7 +98,7 @@ export const SYSTEM_NAV_ITEMS: NavItem[] = [
   { path: '/admin/marketplace', label: 'Marketplace', icon: Store, requiredPermission: 'plugins:manage' },
   { path: '/admin/webhooks', label: 'Webhooks', icon: WebhookIcon, requiredPermission: 'settings:manage' },
   { path: '/admin/payments', label: 'Payments', icon: CreditCard, requiredPermission: 'payments:manage' },
-  { path: '/admin/users', label: 'Users', icon: Users, requiredPermission: 'users:manage' },
+  { path: '/admin/users', label: 'Users', icon: Users, title: 'Users & Roles', requiredPermission: 'users:manage' },
   { path: '/admin/audit', label: 'Audit log', icon: ScrollText, requiredPermission: 'users:manage' },
   // Every signed-in user manages their own sign-in security here (scan B21).
   { path: '/admin/account', label: 'My account', icon: UserCog },
@@ -116,35 +118,12 @@ export const SYSTEM_NAV_ITEMS: NavItem[] = [
   },
 ];
 
-const BREADCRUMB_LABELS: Record<string, string> = {
-  '/admin': 'Dashboard',
-  '/admin/taxonomies/category': 'Categories',
-  '/admin/taxonomies/post_tag': 'Tags',
-  '/admin/media': 'Media Library',
-  '/admin/comments': 'Comments',
-  '/admin/forms': 'Form Builder',
-  '/admin/themes': 'Themes',
-  '/admin/theme-builder': 'Theme Builder',
-  '/admin/customise': 'Customise',
-  '/admin/menus': 'Menus',
-  '/admin/redirects': 'Redirects',
-  '/admin/routes': 'Routes',
-  '/admin/plugins': 'Plugins',
-  '/admin/marketplace': 'Marketplace',
-  '/admin/webhooks': 'Webhooks',
-  '/admin/payments': 'Payments',
-  '/admin/users': 'Users & Roles',
-  '/admin/audit': 'Audit log',
-  '/admin/account': 'My account',
-  '/admin/tools': 'Tools',
-  '/admin/updates': 'Updates',
-  '/admin/schema': 'Post Types & Fields',
-  '/admin/models': 'Models',
-  '/admin/ai/assistant': 'AI Assistant',
-  '/admin/ai/proposals': 'AI Proposals',
-  '/admin/ai/settings': 'AI Policy & Log',
-  '/admin/settings': 'Settings',
-};
+/** Heading for each fixed admin page; derived from the menu so the two cannot drift. */
+export function adminPageTitle(path: string): string | undefined {
+  if (path === '/admin') return 'Dashboard';
+  const item = SYSTEM_NAV_ITEMS.find((i) => i.path === path);
+  return item ? item.title ?? item.label : undefined;
+}
 
 export function AdminLayout({
   user,
@@ -188,7 +167,7 @@ export function AdminLayout({
   const matchedModel = models.find((m) => `/admin/data/${m.slug}` === currentPath);
   const pageTitle = pageTitleOverride ?? (matchedPostType
     ? matchedPostType.pluralName
-    : matchedModel?.label ?? BREADCRUMB_LABELS[currentPath] ?? 'Dashboard');
+    : matchedModel?.label ?? adminPageTitle(currentPath) ?? 'Dashboard');
 
   const helpHref = helpUrlFor(currentPath, settings.helpUrl);
 
