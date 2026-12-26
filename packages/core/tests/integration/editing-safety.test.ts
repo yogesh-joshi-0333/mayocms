@@ -92,6 +92,18 @@ describe('editing and managing never loses work', () => {
     expect((await patch(post.id, { title: 'No version sent' })).status).toBe(200); // scripts keep working
   });
 
+  it('lets only one of two saves made at the same moment on the same version through', async () => {
+    const post = await create({ title: 'Race', slug: 'race', status: 'draft' });
+    await new Promise((r) => setTimeout(r, 5));
+    const results = await Promise.all([
+      patch(post.id, { title: 'Race A', baseUpdatedAt: post.updatedAt }),
+      patch(post.id, { title: 'Race B', baseUpdatedAt: post.updatedAt }),
+      patch(post.id, { title: 'Race C', baseUpdatedAt: post.updatedAt }),
+    ]);
+    expect(results.filter((r) => r.status === 200)).toHaveLength(1);
+    expect(results.filter((r) => r.status === 409)).toHaveLength(2);
+  });
+
   it('clears texts, explains a taken address and needs a real date to schedule', async () => {
     const post = await create({ title: 'Fields', slug: 'fields', status: 'draft', excerpt: 'Old', seoTitle: 'Old' });
     expect((await patch(post.id, { excerpt: null, seoTitle: null })).status).toBe(200);
