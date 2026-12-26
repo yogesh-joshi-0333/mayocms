@@ -12,6 +12,8 @@ import type { MayoDB } from '../../server/db/client.js';
 import { execAll, execGet, execRun } from '../../server/db/async-adapter.js';
 import { forms, formSubmissions } from '../../server/db/schema.js';
 import { pluginEngine } from '../../server/services/plugins/plugin-engine.js';
+import { getPublicSiteSettings } from '../../server/services/content/public-content-service.js';
+import { formatSiteDateTime } from '../../shared/site-date.js';
 import { sendMail } from '../../server/services/email/mailer.js';
 
 export interface FormFieldConfig {
@@ -251,10 +253,11 @@ export async function submitForm(
   if (form.notifyEmail) {
     // Never let mail delay or fail the visitor's submission.
     const lines = form.fields.map((f) => `${f.label}: ${sanitizedData[f.key] ?? ''}`);
+    const site = await getPublicSiteSettings().catch(() => ({}));
     void sendMail({
       to: form.notifyEmail,
       subject: `New submission: ${form.name}`,
-      text: [`A new response was submitted to "${form.name}".`, '', ...lines, '', `Received: ${nowIso}`].join('\n'),
+      text: [`A new response was submitted to "${form.name}".`, '', ...lines, '', `Received: ${formatSiteDateTime(nowIso, site)}`].join('\n'),
     }).catch(() => undefined);
   }
 

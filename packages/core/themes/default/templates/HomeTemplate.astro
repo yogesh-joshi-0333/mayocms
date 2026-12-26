@@ -1,5 +1,6 @@
 ---
 import ThemeLayout from '../layouts/ThemeLayout.astro';
+import FeaturedImage from '../components/FeaturedImage.astro';
 import type {
   PublicPostDTO,
   PublicSiteSettings,
@@ -43,6 +44,7 @@ const { settings, recentPosts, page = 1, hasNextPage = false } = Astro.props;
             class="ap-card"
             style="text-decoration: none; display: block;"
           >
+            <FeaturedImage post={item} card />
             <span
               style={`font-size: 0.72rem; font-weight: 700; text-transform: uppercase; color: var(--mayo-accent-text, ${settings.primaryColor});`}
             >
@@ -65,7 +67,7 @@ const { settings, recentPosts, page = 1, hasNextPage = false } = Astro.props;
 
   {(page > 1 || hasNextPage) && (
     <nav aria-label="More posts" style="display: flex; justify-content: space-between; margin-top: 2rem;">
-      <span>{page > 1 && <a href={page === 2 ? '/' : `?page=${page - 1}`} rel="prev">Newer posts</a>}</span>
+      <span>{page > 1 && <a href={page === 2 ? Astro.url.pathname : `?page=${page - 1}`} rel="prev">Newer posts</a>}</span>
       <span>{hasNextPage && <a href={`?page=${page + 1}`} rel="next">Older posts</a>}</span>
     </nav>
   )}

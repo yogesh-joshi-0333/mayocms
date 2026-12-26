@@ -100,7 +100,7 @@ describe('comment emails, translation links and hreflang tags (batch B)', () => 
 
     const enHtml = await (await fetch(`${baseUrl}/about-us`)).text();
     expect(enHtml).toMatch(/<html[^>]*lang="en"/);
-    expect(enHtml).toMatch(/<link[^>]*rel="alternate"[^>]*hreflang="fr"[^>]*href="[^"]*\/fr\/about-us-fr"/);
+    expect(enHtml).toMatch(/<link[^>]*rel="alternate"[^>]*hreflang="fr"[^>]*href="[^"]*\/fr\/about-us"/);
     expect(enHtml).toMatch(/<link[^>]*rel="alternate"[^>]*hreflang="en"/);
     const frHtml = await (await fetch(`${baseUrl}/fr/about-us-fr`)).text();
     expect(frHtml).toMatch(/<html[^>]*lang="fr"/);

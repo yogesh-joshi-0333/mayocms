@@ -16,7 +16,7 @@ import {
   type PublicPostDTO,
 } from '../content/public-content-service.js';
 import { checkPreviewToken } from '../content/preview-service.js';
-import { getLocaleConfig } from '../content/i18n-service.js';
+import { getLocaleConfig, getPostTranslations, publicSlug, translationPath } from '../content/i18n-service.js';
 import { getSessionCookieName, resolveSession } from '../auth/auth-service.js';
 import type { TemplateRouteKind } from './template-hierarchy.js';
 import { resolvePluginPage, type PluginPageViewer } from '../plugins/plugin-pages.js';
@@ -38,7 +38,7 @@ export type ThemeRoute = {
   preview?: boolean;
   /** A plugin public page (P1-8): never cache the response. */
   pluginPage?: boolean;
-  /** A plugin page asked to redirect here (same-site path). */
+  /** Go here instead (same-site path): a plugin page asked for it, or the post has its address in another language. */
   redirect?: string;
 };
 
@@ -236,9 +236,31 @@ async function resolveRouteData(url: URL, viewer: ThemeViewer = {}): Promise<The
   const page = Math.min(Math.max(Math.floor(Number(url.searchParams.get('page')) || 1), 1), 10_000);
   const offset = (page - 1) * perPage;
 
+  /**
+   * The post at this address, in the language of the address. `/gu/<English slug>` leads to the translation,
+   * or to the post in its own language when there is none, so that each page has one address.
+   */
+  const findPost = async (type: string, slug: string): Promise<{ post: PublicPostDTO | null; redirect?: string }> => {
+    const post = await getPublishedPostBySlug(type, slug);
+    if (!post || localeConfig.supportedLocales.length < 2) return { post };
+    const group = await getPostTranslations(db, post.id);
+    const own = group.find((t) => t.id === post.id);
+    // A post in a language the site no longer lists stays where it is, in the default language.
+    if (!own || !localeConfig.supportedLocales.includes(own.locale)) return { post };
+    // Without a language in the address it names this post: themes link to `/post/<slug>` in every language.
+    const wanted = activeLocale === localeConfig.defaultLocale ? undefined : group.find((t) => t.locale === activeLocale && t.status === 'published');
+    const target = wanted ?? own;
+    if (target.locale !== activeLocale || publicSlug(target, group, localeConfig.defaultLocale) !== slug) {
+      return { post: null, redirect: encodeURI(translationPath(target, group, localeConfig.defaultLocale)) + url.search };
+    }
+    return { post: target === own ? post : await getPublishedPostBySlug(target.postTypeSlug, target.slug) };
+  };
+  const moved = (redirect: string): ThemeRoute => ({ kind: 'page', status: 200, locale: activeLocale, redirect });
+
   if (segments.length === 1) {
     const seg = segments[0]!;
-    const pagePost = await getPublishedPostBySlug('page', seg);
+    const { post: pagePost, redirect } = await findPost('page', seg);
+    if (redirect) return moved(redirect);
     if (pagePost) {
       return {
         kind: 'page',
@@ -248,7 +270,8 @@ async function resolveRouteData(url: URL, viewer: ThemeViewer = {}): Promise<The
         post: pagePost,
       };
     }
-    const postItem = await getPublishedPostBySlug('post', seg);
+    const { post: postItem, redirect: postRedirect } = await findPost('post', seg);
+    if (postRedirect) return moved(postRedirect);
     if (postItem) {
       return {
         kind: 'single',
@@ -300,7 +323,8 @@ async function resolveRouteData(url: URL, viewer: ThemeViewer = {}): Promise<The
     }
   } else if (segments.length === 2) {
     const [postTypeSlug, itemSlug] = segments;
-    const singlePost = await getPublishedPostBySlug(postTypeSlug!, itemSlug!);
+    const { post: singlePost, redirect } = await findPost(postTypeSlug!, itemSlug!);
+    if (redirect) return moved(redirect);
     if (singlePost) {
       return {
         kind: singlePost.postTypeSlug === 'page' ? 'page' : 'single',

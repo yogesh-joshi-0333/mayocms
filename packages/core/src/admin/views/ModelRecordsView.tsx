@@ -44,6 +44,7 @@ function recordLabel(rec: Rec): string {
 function cellText(f: ModelField, v: unknown): string {
   if (v === null || v === undefined) return '';
   if (f.type === 'boolean') return v ? 'Yes' : 'No';
+  if (f.type === 'datetime') return new Date(String(v)).toLocaleString();
   if (Array.isArray(v)) return `${v.length} linked`;
   if (typeof v === 'object') return JSON.stringify(v);
   const s = String(v).replace(/<[^>]*>/g, '');

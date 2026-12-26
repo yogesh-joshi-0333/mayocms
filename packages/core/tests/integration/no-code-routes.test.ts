@@ -128,11 +128,12 @@ describe(`F13 no-code routes (${serverEngine ?? 'sqlite'})`, () => {
         { name: 'slug', label: 'Slug', type: 'slug', required: true, unique: true },
         { name: 'price', label: 'Price', type: 'decimal' },
         { name: 'body', label: 'Description', type: 'richtext' },
+        { name: 'arrives_at', label: 'Arrives', type: 'datetime' },
       ],
     });
     expect(model.status, JSON.stringify(model.json)).toBe(201);
     for (const p of [
-      { name: 'Blue <script>alert(1)</script> Mug', slug: 'blue-mug', price: '12.75', body: '<p>Nice <strong>mug</strong></p><script>alert(2)</script><img src=x onerror="alert(3)">' },
+      { name: 'Blue <script>alert(1)</script> Mug', slug: 'blue-mug', price: '12.75', arrives_at: '2027-02-01T04:30:00.000Z', body: '<p>Nice <strong>mug</strong></p><script>alert(2)</script><img src=x onerror="alert(3)">' },
       { name: 'Red Cup', slug: 'red-cup', price: '9.99', body: '<p>Red</p>' },
     ]) {
       expect((await send('POST', '/api/v1/models/product', p)).status).toBe(201);
@@ -159,6 +160,9 @@ describe(`F13 no-code routes (${serverEngine ?? 'sqlite'})`, () => {
     const anonDetail = await get('/products/blue-mug');
     expect(anonDetail.status).toBe(200);
     expect(anonDetail.text).toContain('<strong>mug</strong>');
+    // Dates read like the site's other dates; the JSON API keeps the stored time.
+    expect(anonDetail.text).toContain('<dd>2027-02-01 04:30</dd>');
+    expect((await send('GET', '/api/v1/models/product?slug=blue-mug')).json.data.items[0].arrives_at).toBe('2027-02-01T04:30:00.000Z');
     expect(anonDetail.text).not.toMatch(/<script>alert|onerror/);
     expect(anonDetail.text).not.toContain('12.75');
 

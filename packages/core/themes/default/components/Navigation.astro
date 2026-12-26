@@ -4,10 +4,11 @@ import type { PublicNavLink } from '../../../src/server/services/content/public-
 interface Props {
   links: PublicNavLink[];
   currentPath: string;
+  home?: string;
 }
 
-const { links, currentPath } = Astro.props;
-const isActive = (href: string) => (href === '/' ? currentPath === '/' : currentPath.startsWith(href));
+const { links, currentPath, home = '/' } = Astro.props;
+const isActive = (href: string) => (href === home || href === '/' ? currentPath === href : currentPath.startsWith(href));
 ---
 
 <nav aria-label="Primary Navigation" class="ap-nav">

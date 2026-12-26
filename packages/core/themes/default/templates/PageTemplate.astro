@@ -1,5 +1,6 @@
 ---
 import ThemeLayout from '../layouts/ThemeLayout.astro';
+import FeaturedImage from '../components/FeaturedImage.astro';
 import LockBox from '../components/LockBox.astro';
 import BlockRenderer from '../components/blocks/BlockRenderer.astro';
 import { getSlot } from 'mayocms/theme';
@@ -38,6 +39,7 @@ const afterContentHtml = await getSlot('post:after-content', { path: Astro.url.p
     <header style="margin-bottom: 1.5rem;">
       <h1 style="font-size: 2.2rem; font-weight: 800; color: #0f172a;">{page.title}</h1>
     </header>
+    <FeaturedImage post={page} />
 
     {isMembersLocked ? (
       <LockBox settings={settings} excerpt={page.excerpt} what="page" />

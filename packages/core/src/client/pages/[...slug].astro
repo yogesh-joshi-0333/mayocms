@@ -1,5 +1,6 @@
 ---
 import { expandShortcodes } from '../../server/services/plugins/shortcodes';
+import HomeTemplate from '../../../themes/default/templates/HomeTemplate.astro';
 import SinglePostTemplate from '../../../themes/default/templates/SinglePostTemplate.astro';
 import PageTemplate from '../../../themes/default/templates/PageTemplate.astro';
 import ArchiveTemplate from '../../../themes/default/templates/ArchiveTemplate.astro';
@@ -121,7 +122,9 @@ const design = singlePost && !isMembersLocked ? await resolveDesignLayout(single
 ---
 
 {
-  isSearch ? (
+  route.kind === 'index' ? (
+    <HomeTemplate settings={settings} recentPosts={archiveItems} page={route.page} hasNextPage={route.hasNextPage} />
+  ) : isSearch ? (
     <SearchTemplate query={searchQuery} items={archiveItems} settings={settings} />
   ) : singlePost && singlePost.postTypeSlug === 'page' ? (
     <PageTemplate page={singlePost} settings={settings} isMembersLocked={isMembersLocked} design={design} />

@@ -1,5 +1,6 @@
 ---
 import ThemeLayout from '../layouts/ThemeLayout.astro';
+import FeaturedImage from '../components/FeaturedImage.astro';
 import { getArchiveLayout } from 'mayocms/theme';
 import type {
   PublicPostDTO,
@@ -47,6 +48,7 @@ const designed = await getArchiveLayout(items, archive.pluralName);
             class="ap-card"
             style="text-decoration: none; display: block;"
           >
+            <FeaturedImage post={item} card />
             <h2 style="font-size: 1.15rem; font-weight: 700; color: #0f172a;">{item.title}</h2>
             {item.excerpt && (
               <p style="font-size: 0.9rem; color: #475569; margin-top: 0.4rem;">{item.excerpt}</p>

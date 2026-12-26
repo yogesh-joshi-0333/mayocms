@@ -5,6 +5,15 @@
 import { useEffect, useState } from 'react';
 import { Languages, Plus } from 'lucide-react';
 
+/** "Gujarati" for `gu`. */
+const languageName = (code: string): string => {
+  try {
+    return new Intl.DisplayNames(['en'], { type: 'language' }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+};
+
 interface Translation {
   id: string;
   locale: string;
@@ -52,8 +61,8 @@ export function LanguageCard({ postTypeSlug, postId, locale, onLocaleChange, sou
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          title: `${source.title} (${code})`,
-          // Slugs are unique per post type across languages, so the copy gets a suffix.
+          title: `${source.title} (${languageName(code)})`,
+          // Slugs are unique per post type across languages, so the copy gets a suffix; its address goes without.
           slug: `${source.slug}-${code}`,
           excerpt: source.excerpt || undefined,
           contentBlocks: source.contentBlocks,
@@ -85,7 +94,7 @@ export function LanguageCard({ postTypeSlug, postId, locale, onLocaleChange, sou
         <label htmlFor="post-locale" className="block text-xs font-medium text-slate-300 mb-1">This post is in</label>
         <select id="post-locale" value={locale} onChange={(e) => onLocaleChange(e.target.value)} className="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs">
           {supported.map((c) => (
-            <option key={c} value={c}>{c}</option>
+            <option key={c} value={c}>{languageName(c)}</option>
           ))}
         </select>
       </div>
@@ -98,7 +107,7 @@ export function LanguageCard({ postTypeSlug, postId, locale, onLocaleChange, sou
                 .map((t) => (
                   <li key={t.id}>
                     <a href={`/admin/content/${postTypeSlug}/edit/${t.id}`} className="text-blue-400 hover:text-blue-300 underline">
-                      {t.locale}: {t.title}
+                      {languageName(t.locale)}: {t.title}
                     </a>{' '}
                     <span className="text-slate-400">({t.status})</span>
                   </li>
@@ -113,7 +122,7 @@ export function LanguageCard({ postTypeSlug, postId, locale, onLocaleChange, sou
               onClick={() => void addTranslation(code)}
               className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-100 disabled:opacity-50"
             >
-              <Plus className="w-3.5 h-3.5" aria-hidden="true" /> {busy === code ? 'Creating...' : `Add ${code} translation`}
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" /> {busy === code ? 'Creating...' : `Add ${languageName(code)} translation`}
             </button>
           ))}
           {error && <p role="alert" className="text-xs text-red-300">{error}</p>}

@@ -29,7 +29,7 @@ A route publishes data on purpose, so the model does not need public read. To sa
 
 ## Views
 
-Without a view, Mayo generates a template from the model's fields. Copy it to `views/<name>.html` to customise it. `{{field}}` is escaped; `{{{field}}}` prints raw HTML only for rich-text fields.
+Without a view, Mayo generates a template from the model's fields. Copy it to `views/<name>.html` to customise it. `{{field}}` is escaped; `{{{field}}}` prints raw HTML only for rich-text fields. Dates come in the site's time zone and date format; `{{starts_at_iso}}` gives the stored UTC time of a field `starts_at`, for `<time datetime>`.
 
 ## Rules
 

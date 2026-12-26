@@ -57,6 +57,12 @@ test('create and publish a post with a table (keyboard), then see it on the site
 
   await page.goto('/post/published-from-the-browser');
   await expect(page.getByText('Written in an end-to-end test.')).toBeVisible();
+  // On a phone the comment form fits: nothing makes the page wider than the screen.
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(page.getByPlaceholder('Your Email *')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  if (size) await page.setViewportSize(size);
   const region = page.getByRole('region', { name: 'Table 1: Column A' });
   await expect(region).toBeVisible();
   await expect(region.getByRole('columnheader', { name: 'Column A' })).toBeVisible();

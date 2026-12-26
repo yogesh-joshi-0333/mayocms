@@ -85,3 +85,10 @@ export function formatSiteDate(value: string | number | Date | null | undefined,
     }
   });
 }
+
+/** Date and time for visitors: the site's date format, with ` HH:mm` when that format has no time of its own. */
+export function formatSiteDateTime(value: string | number | Date | null | undefined, settings: SiteDateSettings = {}): string {
+  const format = settings.dateFormat?.trim() || DEFAULT_DATE_FORMAT;
+  const hasTime = /[Hh]/.test(format.replace(/\[[^\]]*\]/g, ''));
+  return formatSiteDate(value, { ...settings, dateFormat: hasTime ? format : `${format.slice(0, 34)} HH:mm` });
+}

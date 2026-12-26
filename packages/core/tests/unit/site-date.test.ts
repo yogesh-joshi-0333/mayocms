@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatSiteDate, isValidTimeZone } from '../../src/shared/site-date';
+import { formatSiteDate, formatSiteDateTime, isValidTimeZone } from '../../src/shared/site-date';
 
 // 2026-03-01 20:30:05 UTC = 2026-03-02 02:00:05 in India (UTC+5:30).
 const ISO = '2026-03-01T20:30:05.000Z';
@@ -27,6 +27,13 @@ describe('formatSiteDate (scan B8: timezone + date format)', () => {
     expect(formatSiteDate(null)).toBe('');
     expect(formatSiteDate('not a date')).toBe('');
     expect(formatSiteDate(new Date(ISO), { timezone: 'Asia/Kolkata', dateFormat: 'YYYY' })).toBe('2026');
+  });
+
+  it('adds the time to a format without one', () => {
+    const at = '2027-02-01T04:30:00.000Z';
+    expect(formatSiteDateTime(at, { timezone: 'Asia/Kolkata', dateFormat: 'D MMMM YYYY' })).toBe('1 February 2027 10:00');
+    expect(formatSiteDateTime(at, { dateFormat: 'DD/MM/YYYY h:mm A' })).toBe('01/02/2027 4:30 AM');
+    expect(formatSiteDateTime(null)).toBe('');
   });
 
   it('checks time zone names', () => {
