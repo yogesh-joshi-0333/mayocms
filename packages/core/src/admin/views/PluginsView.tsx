@@ -355,6 +355,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
                 <button
                   type="button"
                   onClick={() => void handleToggle(plugin)}
+                  aria-label={`${plugin.isActive ? 'Deactivate' : 'Activate'} ${plugin.name}`}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded text-xs font-semibold text-white"
                   style={plugin.isActive ? { backgroundColor: '#3f3f46', color: '#ffffff' } : brandStyle(settings.adminColor)}
                 >
@@ -379,14 +380,22 @@ export function PluginsView({ settings }: PluginsViewProps) {
 
       {consentPlugin && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-          <div className="max-w-md w-full rounded-3xl glass-strong p-6 shadow-2xl space-y-4">
-            <h2 className="text-lg font-bold text-slate-100">
+          {/* A long list scrolls inside the dialog; the title and the buttons stay on the screen. */}
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="consent-title"
+            onKeyDown={(e) => e.key === 'Escape' && setConsentPlugin(null)}
+            className="max-w-md w-full max-h-full flex flex-col rounded-3xl glass-strong p-6 shadow-2xl gap-4"
+          >
+            <h2 id="consent-title" className="text-lg font-bold text-slate-100">
               Approve Permissions for {consentPlugin.name}
             </h2>
             <p className="text-xs text-slate-400">
               This third-party plugin runs in an isolated process and requests the following
               capabilities:
             </p>
+            <div className="min-h-0 overflow-y-auto space-y-4" tabIndex={0} role="group" aria-label="Requested permissions">
             {(consentPlugin.permissionDescriptions ?? []).length === 0 ? (
               <p className="text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded p-3">
                 No special permissions requested.
@@ -414,9 +423,11 @@ export function PluginsView({ settings }: PluginsViewProps) {
                 </ul>
               </div>
             ))}
+            </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
+                autoFocus
                 onClick={() => setConsentPlugin(null)}
                 className="px-4 py-2 rounded text-xs text-slate-300 hover:bg-slate-800"
               >

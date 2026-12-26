@@ -51,8 +51,7 @@ describe('Astro theme install, activation, permissions, and rebuild', () => {
 
   beforeAll(async () => {
     tempBaseDir = mkdtempSync(join(tmpdir(), 'mayo-astro-act-'));
-    mkdirSync(join(tempBaseDir, 'node_modules'), { recursive: true });
-    symlinkSync(PACKAGE_DIR, join(tempBaseDir, 'node_modules', 'mayocms'), process.platform === 'win32' ? 'junction' : 'dir');
+    // Nothing in this folder leads to mayocms: Mayo has to make the link for the theme itself.
 
     process.env.MAYO_SITE_DIR = tempBaseDir;
     process.env.DATABASE_PATH = join(tempBaseDir, 'data', 'mayo.db');
