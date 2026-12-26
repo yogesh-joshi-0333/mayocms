@@ -35,6 +35,11 @@ interface ThemeBuildStatus {
   lastError: string | null;
 }
 
+/** "mayo-shop" -> "Mayo Shop" for plain-language messages. */
+function prettyName(slug: string): string {
+  return slug.split('-').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+}
+
 function getTypeBadgeLabel(type: ThemeItem['type']): string {
   switch (type) {
     case 'astro':
@@ -380,14 +385,14 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
                 <p className="text-xs text-slate-400 mt-1.5">{theme.description}</p>
                 {theme.unmetRecommends?.map((r) => (
                   <p key={r.slug} className="text-xs text-amber-300 mt-1.5">
-                    Works best with {r.slug}{r.reason === 'too-old' ? ` ${r.version ?? ''} (your version is older)` : ''}.{' '}
+                    Works best with {prettyName(r.slug)}{r.reason === 'too-old' ? ` ${r.version ?? ''} (your version is older)` : ''}.{' '}
                     <a href={`/admin/marketplace`} className="underline">
                       {r.reason === 'too-old' ? 'Update it' : 'Install it'}
                     </a>
                   </p>
                 ))}
                 <p className="text-[11px] text-slate-400 mt-2 font-mono">
-                  slug: {theme.slug} • type: {theme.type} • folder: {theme.bundled ? "ships with Mayo" : `themes/${theme.slug}/`} • by {theme.author}
+                  {theme.bundled ? 'Ships with Mayo • ' : ''}by {theme.author}
                 </p>
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {(theme.type === 'astro' || theme.type === 'astro-ssr') && (
