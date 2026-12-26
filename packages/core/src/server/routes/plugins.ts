@@ -13,6 +13,7 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import multer from 'multer';
 import { eq } from 'drizzle-orm';
 import { getDatabase, schemaFor, type MayoDB } from '../db/client.js';
+import { deletePluginData, describePluginData, dropApprovalRecords } from '../services/plugins/plugin-data.js';
 import { checkApprovedPermissions, getPermissionNotice, rememberApprovedPermissions } from '../services/plugins/plugin-approvals.js';
 import { execGet, execRun } from '../db/async-adapter.js';
 import { plugins, siteSettings } from '../db/schema.js';
@@ -751,13 +752,27 @@ export function pluginsRouter(): Router {
         // they are kept, so reinstalling the plugin finds its records again.
         const deletedModels = req.query.deleteData === 'true' ? await deletePluginModels(getDatabase(getDbPath()), slug) : [];
         const deletedContent = req.query.deleteData === 'true' ? await deletePluginContent(db, slug) : [];
+        // What the plugin stored itself: removed with ?deleteData=true, otherwise kept and named in the answer.
+        const dataDeleted = req.query.deleteData === 'true';
+        const storedData = dataDeleted ? await deletePluginData(db, slug) : await describePluginData(db, slug);
+        await dropApprovalRecords(db, slug);
         await deleteCustomPlugin(db, slug, getBaseDir());
         // Users of its roles become subscribers; then its roles and capabilities go.
         await removePluginRoles(db, slug);
         await removePluginCapabilities(db, slug);
         res.status(200).json({
           success: true,
-          data: { deletedSlug: slug, deletedModels, deletedContent },
+          data: {
+            deletedSlug: slug,
+            deletedModels,
+            deletedContent,
+            ...(dataDeleted
+              ? { deletedData: storedData }
+              : {
+                  keptData: storedData,
+                  note: `Kept: ${[`${storedData.secrets} secrets`, `${storedData.options} options`, `${storedData.storage} stored values`, `${storedData.files} private files`].join(', ')}. A plugin installed later with the same name finds them again. Delete the plugin with its data to remove them.`,
+                }),
+          },
           meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } catch (err) {
