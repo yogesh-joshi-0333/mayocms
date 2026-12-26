@@ -2,6 +2,7 @@ import { brandStyle } from '../ui';
 import { useState, type FormEvent } from 'react';
 import { ArrowRight, Fingerprint, Loader2, Lock } from 'lucide-react';
 import type { AdminUser, SiteBrandingSettings } from '../types';
+import { passkeyErrorText } from '../passkey-error';
 
 function toBase64Url(buf: ArrayBuffer): string {
   const bytes = new Uint8Array(buf);
@@ -31,6 +32,7 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
   // Set when the account has two-factor login on: the password was right, now ask for the code.
   const [mfaTicket, setMfaTicket] = useState<string | null>(null);
   const [totpCode, setTotpCode] = useState('');
+  const [useRecovery, setUseRecovery] = useState(false);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -55,6 +57,7 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
         if (json.error?.code === 'MFA_TICKET_INVALID') {
           setMfaTicket(null);
           setTotpCode('');
+          setUseRecovery(false);
         }
         throw new Error(json.error?.message ?? 'Invalid credentials.');
       }
@@ -103,22 +106,37 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
           {mfaTicket ? (
             <div>
               <label htmlFor="login-totp" className="block text-sm font-medium text-slate-200 mb-1.5">
-                Authentication code
+                {useRecovery ? 'Recovery code' : 'Authentication code'}
               </label>
               <input
+                key={useRecovery ? 'recovery' : 'totp'}
                 id="login-totp"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                pattern="\d{6}"
-                maxLength={6}
+                {...(useRecovery
+                  ? { autoComplete: 'off', autoCapitalize: 'none', spellCheck: false, maxLength: 20 }
+                  : { inputMode: 'numeric' as const, autoComplete: 'one-time-code', pattern: '\\d{6}', maxLength: 6 })}
                 required
                 autoFocus
                 value={totpCode}
                 onChange={(e) => setTotpCode(e.target.value)}
-                placeholder="123456"
+                placeholder={useRecovery ? 'xxxx-xxxx-xxxx' : '123456'}
                 className="w-full px-3.5 py-2.5 rounded bg-slate-950 border border-slate-700 text-slate-100 placeholder-slate-500 text-sm font-mono tracking-widest focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
-              <p className="text-xs text-slate-400 mt-1.5">Enter the 6-digit code from your authenticator app.</p>
+              <p className="text-xs text-slate-400 mt-1.5">
+                {useRecovery
+                  ? 'Enter one of the recovery codes you saved when you turned on two-factor login. Each code works once.'
+                  : 'Enter the 6-digit code from your authenticator app.'}
+              </p>
+              <button
+                type="button"
+                className="mt-1.5 text-xs text-slate-300 underline hover:text-slate-100"
+                onClick={() => {
+                  setUseRecovery(!useRecovery);
+                  setTotpCode('');
+                  setError(null);
+                }}
+              >
+                {useRecovery ? 'Use the authenticator app instead' : 'No phone? Use a recovery code'}
+              </button>
             </div>
           ) : (
           <>
@@ -239,7 +257,7 @@ export function LoginView({ settings, onLoginSuccess }: LoginViewProps) {
                 }
                 onLoginSuccess(verifyJson.data.user);
               } catch (err) {
-                setError(err instanceof Error ? err.message : 'Passkey login failed.');
+                setError(passkeyErrorText(err, 'Passkey login failed.'));
               } finally {
                 setLoading(false);
               }

@@ -612,7 +612,8 @@ export function authRouter(): Router {
           { type: 'public-key', alg: -8 },
           { type: 'public-key', alg: -257 },
         ],
-        authenticatorSelection: { userVerification: getPasskeyUserVerification() },
+        // Sign-in asks for no name first, so the key must be stored on the device (discoverable).
+        authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: getPasskeyUserVerification() },
         attestation: 'none',
         timeout: 60000,
       },
