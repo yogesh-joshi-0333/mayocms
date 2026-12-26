@@ -8,13 +8,14 @@ import pino from 'pino';
 import sharp from 'sharp';
 import { createApp } from '../../src/server/app.js';
 import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
-import { execGet } from '../../src/server/db/async-adapter.js';
-import { mediaAssets } from '../../src/server/db/schema.js';
+import { execGet, execRun } from '../../src/server/db/async-adapter.js';
+import { mediaAssets, siteSettings } from '../../src/server/db/schema.js';
 import { eq } from 'drizzle-orm';
 import {
   deleteMediaAsset,
   getFocalPointsForUrls,
 } from '../../src/server/services/media/media-service.js';
+import { findMediaReferrers } from '../../src/server/services/media/media-usage.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 
 describe('B7: media focal point, crop copy, and bulk actions (C18)', () => {
@@ -210,5 +211,52 @@ describe('B7: media focal point, crop copy, and bulk actions (C18)', () => {
       },
     });
     expect(rowPresentDuringFileDelete).toBe(false);
+  });
+
+  it('refuses to delete a file that is still used (409 MEDIA_IN_USE) unless forced', async () => {
+    const pngBuf = await sharp({ create: { width: 20, height: 20, channels: 3, background: { r: 1, g: 2, b: 3 } } }).png().toBuffer();
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(pngBuf)], { type: 'image/png' }), 'used.png');
+    const up = await fetch(`${baseUrl}/api/v1/media/upload`, { method: 'POST', headers: { Origin: baseUrl, Cookie: cookie }, body: form });
+    const asset = ((await up.json()) as { data: { id: string } }).data;
+    const { db } = getDatabase();
+    await execRun(db.insert(siteSettings).values({ key: 'test_logo_ref', value: `/uploads/${asset.id}.webp` }));
+
+    const blocked = await send('DELETE', `/api/v1/media/${asset.id}`);
+    expect(blocked.status).toBe(409);
+    const body = (await blocked.json()) as { error: { code: string; details: { referrers: { kind: string; id: string }[] } } };
+    expect(body.error.code).toBe('MEDIA_IN_USE');
+    expect(body.error.details.referrers).toEqual([expect.objectContaining({ kind: 'setting', id: 'test_logo_ref' })]);
+    expect(await findMediaReferrers(db, asset.id)).toHaveLength(1);
+    expect(await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, asset.id)))).toBeTruthy();
+
+    // bulk delete skips in-use files
+    const bulk = await send('POST', '/api/v1/media/bulk-delete', { ids: [asset.id] });
+    expect(((await bulk.json()) as { data: { deleted: number } }).data.deleted).toBe(0);
+
+    expect((await send('DELETE', `/api/v1/media/${asset.id}?force=1`)).status).toBe(200);
+    expect(await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, asset.id)))).toBeFalsy();
+  });
+  it('filters the library by type/missing alt/date and reports stats', async () => {
+    const pngBuf = await sharp({ create: { width: 12, height: 12, channels: 3, background: { r: 9, g: 9, b: 9 } } }).png().toBuffer();
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(pngBuf)], { type: 'image/png' }), 'noalt.png');
+    expect((await fetch(`${baseUrl}/api/v1/media/upload`, { method: 'POST', headers: { Origin: baseUrl, Cookie: cookie }, body: form })).status).toBe(201);
+
+    const list = async (q: string) =>
+      ((await (await send('GET', `/api/v1/media?${q}`)).json()) as { data: { items: { originalName: string }[]; pagination: { total: number } } }).data;
+    const missing = await list('missingAlt=true');
+    expect(missing.items.some((i) => i.originalName === 'noalt.png')).toBe(true);
+    expect((await list('type=pdf')).pagination.total).toBe(0);
+    expect((await list('type=image')).pagination.total).toBeGreaterThan(0);
+    expect((await list('from=2999-01-01')).pagination.total).toBe(0);
+    expect((await list('to=2999-01-01')).pagination.total).toBeGreaterThan(0);
+
+    const stats = ((await (await send('GET', '/api/v1/media/stats')).json()) as {
+      data: { total: number; totalBytes: number; byType: { image: { count: number } }; missingAlt: number };
+    }).data;
+    expect(stats.total).toBeGreaterThan(0);
+    expect(stats.byType.image.count).toBe(stats.total);
+    expect(stats.missingAlt).toBeGreaterThan(0);
   });
 });

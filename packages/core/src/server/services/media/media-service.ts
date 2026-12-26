@@ -15,6 +15,7 @@ import type { MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import { mediaAssets } from '../../db/schema.js';
 import { getStorageProvider, mediaPublicUrl, type StorageProvider } from './storage-provider.js';
+import { findMediaReferrers } from './media-usage.js';
 import { scanBuffer } from './av-scan.js';
 import { checkDeclaredUpload, findPdfActions } from './upload-validator.js';
 import { checkAudioFileName, checkDeclaredAudioType, sniffAudio, validateAudio } from './audio-validator.js';
@@ -59,9 +60,11 @@ export interface MediaAssetDTO {
 export class MediaError extends Error {
   public readonly httpStatus: number;
   public readonly code: string;
+  public readonly details?: unknown;
 
-  constructor(code: string, message: string, httpStatus: number = 400) {
+  constructor(code: string, message: string, httpStatus: number = 400, details?: unknown) {
     super(message);
+    this.details = details;
     this.name = 'MediaError';
     this.code = code;
     this.httpStatus = httpStatus;
@@ -378,7 +381,19 @@ async function storeAudio(
 
 export async function listMediaAssets(
   db: MayoDB,
-  options: { search?: string; page?: number; limit?: number } = {}
+  options: {
+    search?: string;
+    page?: number;
+    limit?: number;
+    /** image | pdf | audio, or an exact mime type. */
+    type?: string;
+    uploadedBy?: string;
+    /** ISO date (inclusive). */
+    from?: string;
+    to?: string;
+    /** Images with no alt text. */
+    missingAlt?: boolean;
+  } = {}
 ): Promise<{ items: MediaAssetDTO[]; pagination: { total: number; page: number; limit: number; totalPages: number } }> {
   const page = Math.max(1, options.page ?? 1);
   const limit = Math.min(100, Math.max(1, options.limit ?? 24));
@@ -390,8 +405,22 @@ export async function listMediaAssets(
     const cond = or(like(mediaAssets.originalName, pattern), like(mediaAssets.altText, pattern));
     if (cond) conditions.push(cond);
   }
+  if (options.type) {
+    const t = options.type.toLowerCase();
+    const cond = ['image', 'audio', 'pdf'].includes(t)
+      ? t === 'pdf' ? eq(mediaAssets.mimeType, 'application/pdf') : like(mediaAssets.mimeType, `${t}/%`)
+      : eq(mediaAssets.mimeType, t);
+    conditions.push(cond);
+  }
+  if (options.uploadedBy) conditions.push(eq(mediaAssets.uploadedBy, options.uploadedBy));
+  if (options.from) conditions.push(sql`${mediaAssets.createdAt} >= ${options.from}`);
+  if (options.to) conditions.push(sql`${mediaAssets.createdAt} <= ${options.to.length <= 10 ? `${options.to} 23:59:59` : options.to}`);
+  if (options.missingAlt) {
+    const cond = and(like(mediaAssets.mimeType, 'image/%'), or(sql`${mediaAssets.altText} IS NULL`, eq(mediaAssets.altText, '')));
+    if (cond) conditions.push(cond);
+  }
 
-  const whereClause = conditions.length > 0 ? conditions[0] : undefined;
+  const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
   const countRow = await execGet(db
     .select({ count: sql<number>`count(*)` })
     .from(mediaAssets)
@@ -412,6 +441,39 @@ export async function listMediaAssets(
     items: rows.map(toMediaDTO),
     pagination: { total, page, limit, totalPages },
   };
+}
+
+/** Counts and bytes per kind, plus how many images still lack alt text (GET /media/stats). */
+export async function getMediaStats(db: MayoDB): Promise<{
+  total: number;
+  totalBytes: number;
+  byType: Record<'image' | 'pdf' | 'audio' | 'other', { count: number; bytes: number }>;
+  missingAlt: number;
+}> {
+  const rows = await execAll(db
+    .select({ mime: mediaAssets.mimeType, count: sql<number>`count(*)`, bytes: sql<number>`coalesce(sum(${mediaAssets.fileSize}), 0)` })
+    .from(mediaAssets)
+    .groupBy(mediaAssets.mimeType));
+  const byType = {
+    image: { count: 0, bytes: 0 },
+    pdf: { count: 0, bytes: 0 },
+    audio: { count: 0, bytes: 0 },
+    other: { count: 0, bytes: 0 },
+  };
+  let total = 0;
+  let totalBytes = 0;
+  for (const r of rows) {
+    const kind = r.mime.startsWith('image/') ? 'image' : r.mime === 'application/pdf' ? 'pdf' : r.mime.startsWith('audio/') ? 'audio' : 'other';
+    byType[kind].count += Number(r.count);
+    byType[kind].bytes += Number(r.bytes);
+    total += Number(r.count);
+    totalBytes += Number(r.bytes);
+  }
+  const alt = await execGet(db
+    .select({ count: sql<number>`count(*)` })
+    .from(mediaAssets)
+    .where(and(like(mediaAssets.mimeType, 'image/%'), or(sql`${mediaAssets.altText} IS NULL`, eq(mediaAssets.altText, '')))));
+  return { total, totalBytes, byType, missingAlt: Number(alt?.count ?? 0) };
 }
 
 export async function updateMediaAltText(
@@ -542,15 +604,17 @@ export async function bulkDeleteMediaAssets(
   db: MayoDB,
   ids: string[],
   uploadsDir: string,
-  storage: StorageProvider = getStorageProvider(uploadsDir)
+  storage: StorageProvider = getStorageProvider(uploadsDir),
+  options: { force?: boolean } = {}
 ): Promise<number> {
   let deleted = 0;
   for (const id of ids) {
     try {
-      await deleteMediaAsset(db, id, uploadsDir, storage);
+      await deleteMediaAsset(db, id, uploadsDir, storage, options);
       deleted += 1;
     } catch (err) {
-      if (!(err instanceof MediaError && err.code === 'MEDIA_NOT_FOUND')) throw err;
+      // In-use files are skipped (not deleted); the caller sees a lower count.
+      if (!(err instanceof MediaError && (err.code === 'MEDIA_NOT_FOUND' || err.code === 'MEDIA_IN_USE'))) throw err;
     }
   }
   return deleted;
@@ -595,11 +659,21 @@ export async function deleteMediaAsset(
   db: MayoDB,
   id: string,
   uploadsDir: string,
-  storage: StorageProvider = getStorageProvider(uploadsDir)
+  storage: StorageProvider = getStorageProvider(uploadsDir),
+  options: { force?: boolean } = {}
 ): Promise<void> {
   const existing = await execGet(db.select().from(mediaAssets).where(eq(mediaAssets.id, id)));
   if (!existing) {
     throw new MediaError('MEDIA_NOT_FOUND', 'Media asset not found.', 404);
+  }
+
+  if (!options.force) {
+    const referrers = await findMediaReferrers(db, id);
+    if (referrers.length > 0) {
+      throw new MediaError('MEDIA_IN_USE', 'This file is still used. Remove it from the content first, or delete anyway.', 409, {
+        referrers,
+      });
+    }
   }
 
   // Keys live next to the main file: <dir>/<id>.webp, <id>-thumb.webp, … and <id>-original.<ext>.
