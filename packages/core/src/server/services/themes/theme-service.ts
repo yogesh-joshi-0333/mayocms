@@ -6,6 +6,7 @@
  */
 
 import { incompatibility, isMayoRange, satisfiesMayo } from '../shared/mayo-range.js';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -274,6 +275,22 @@ export function findServedTheme(slug: string, baseDir: string = getSiteDir()): I
   return existsSync(bundledRoot) ? fromDir(join(bundledRoot, slug), true) : null;
 }
 
+const themeTrustKey = (slug: string) => `theme_trusted:${slug}`;
+
+/**
+ * A compiled theme always holds code the scanner refuses (Astro's own runtime reads files), so it cannot be told apart
+ * from a harmful one. It is accepted when a trusted publisher signed it, or when a super-admin accepts the findings.
+ */
+function needsConfirmation(name: string, security: SecurityScanReport, sha256?: string): ThemeError {
+  const findings = [...new Set(security.findings.filter((f) => f.severity === 'critical').map((f) => f.message))];
+  return new ThemeError(
+    'THEME_NEEDS_CONFIRMATION',
+    `"${name}" is a compiled theme that is not signed by the marketplace, and the security scanner found code that can read files or run programs on your server. A super-admin has to confirm it.`,
+    409,
+    { findings, ...(sha256 ? { sha256 } : {}) }
+  );
+}
+
 /** Files served as JavaScript (express: .js .mjs .ecma), plus .cjs; Windows drops trailing dots and spaces. */
 const SCRIPT_FILE = /\.(?:[cm]?js|ecma)[\s.]*$/i;
 
@@ -289,6 +306,10 @@ export async function installThemeFromZip(
      * written to disk, so a refused upload can never replace an existing (possibly active) theme's files.
      */
     allowServerCode?: boolean;
+    /** The caller verified the package's signature against a trusted publisher key. */
+    signedBy?: string | null;
+    /** SHA-256 of the ZIP whose scan findings a super-admin has read and accepted. */
+    confirmedSha256?: string;
   } = { allowServerCode: true }
 ): Promise<InstalledTheme> {
   const root = getThemesRootDir(baseDir);
@@ -296,6 +317,8 @@ export async function installThemeFromZip(
 
   let parsedManifest: ThemeManifest | null = null;
 
+  const sha256 = createHash('sha256').update(zipBuffer).digest('hex');
+  const trust = options.signedBy ? 'signed' : options.confirmedSha256?.toLowerCase() === sha256 ? 'confirmed' : null;
   let security!: SecurityScanReport;
   const canBuild = !packagesInDatabase() || (await canBuildThemes());
   const { targetDir } = extractPackageZip(zipBuffer, 'theme.json', (manifestRaw) => {
@@ -343,6 +366,9 @@ export async function installThemeFromZip(
     return join(root, parsed.data.slug);
   }, (stagingDir) => {
     security = scanPackageSecurity(stagingDir, 'theme');
+    if (security.status === 'blocked' && parsedManifest!.type === 'astro-ssr' && !trust) {
+      throw needsConfirmation(parsedManifest!.name, security, sha256);
+    }
     if (security.status === 'blocked' && parsedManifest!.type !== 'astro-ssr') {
       const reasons = security.findings
         .filter((f) => f.severity === 'critical')
@@ -373,6 +399,8 @@ export async function installThemeFromZip(
   });
 
   await keepFolders(db, [`themes/${parsedManifest!.slug}`], baseDir);
+  // Belongs to exactly these files: every install writes it anew.
+  await upsertSetting(db, themeTrustKey(parsedManifest!.slug), trust ?? '', false);
   const activeSlug = await getActiveThemeSlug(db);
   const warnings = themeCompatibilityWarnings(targetDir, parsedManifest!.type ?? 'template');
   // A warning only: published themes exist whose range was written too strictly to enforce.
@@ -559,7 +587,8 @@ export function invalidateThemeHandlerCache(entryPath?: string): void {
 export async function activateTheme(
   db: MayoDB,
   slug: string,
-  baseDir: string = getSiteDir()
+  baseDir: string = getSiteDir(),
+  options: { confirmRisk?: boolean } = {}
 ): Promise<InstalledTheme> {
   const installed = await listInstalledThemes(db, baseDir);
   const target = installed.find((t) => t.slug === slug);
@@ -572,6 +601,11 @@ export async function activateTheme(
       `Theme '${slug}' failed security scan and cannot be activated.`,
       403
     );
+  }
+  // Compiled themes copied into the folder by hand, or installed before this check, are confirmed here once.
+  if (target.security?.status === 'blocked' && !(await getSettingValue(db, themeTrustKey(slug)))) {
+    if (!options.confirmRisk) throw needsConfirmation(target.name, target.security);
+    await upsertSetting(db, themeTrustKey(slug), 'confirmed', false);
   }
 
   const nowIso = new Date().toISOString();
@@ -751,6 +785,7 @@ export async function deleteTheme(
   rmSync(themeDir, { recursive: true, force: true });
   await forgetFolders(db, [`themes/${slug}`], baseDir);
   await forgetThemeBuilds(db, slug, baseDir);
+  await upsertSetting(db, themeTrustKey(slug), '', false);
 }
 
 function escapeHtml(input: string): string {
