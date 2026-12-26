@@ -97,4 +97,13 @@ describe('feedback #2: menu builder (submenus, page/post links)', () => {
     expect(html).toContain('href="/post/launch-day"');
     expect(html).not.toContain('Hidden');
   });
+  it('saving a menu that does not exist answers 404 and leaves the place of the other menu alone', async () => {
+    const list = async () =>
+      ((await (await fetch(`${baseUrl}/api/v1/menus`, { headers: { Cookie: cookie } })).json()) as { data: { items: Array<{ id: string; location: string }> } }).data.items;
+    const before = (await list()).find((m) => m.location === 'header');
+    expect(before).toBeTruthy();
+    const res = await send('PUT', '/api/v1/menus/does-not-exist', { name: 'Ghost', location: 'header', items: [] });
+    expect(res.status).toBe(404);
+    expect((await list()).find((m) => m.location === 'header')?.id).toBe(before!.id);
+  });
 });

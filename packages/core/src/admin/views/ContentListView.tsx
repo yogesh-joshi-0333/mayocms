@@ -1,6 +1,6 @@
 import { brandStyle, failureMessage } from '../ui';
 import { formatSiteDate } from '../../shared/site-date';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Edit3, Eye, FileText, Loader2, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
 import type { ContentPostItem, CustomPostType, SiteBrandingSettings } from '../types';
 import { confirmDialog } from '../components/Dialog';
@@ -13,6 +13,10 @@ interface ContentListViewProps {
   onEditItem: (postId: string) => void;
   /** False for roles that may not write (e.g. subscriber): no "New" button. */
   canCreate?: boolean;
+  /** False for roles that may not edit or restore: no Edit or Restore button. */
+  canEdit?: boolean;
+  /** False for roles that may not trash or delete: no Trash or Delete button. */
+  canDelete?: boolean;
 }
 
 const PAGE_SIZE = 50;
@@ -22,6 +26,17 @@ export function contentListQuery(status: string, search: string, page: number): 
   const params = new URLSearchParams({ status, limit: String(PAGE_SIZE), page: String(Math.max(1, page)) });
   if (search.trim()) params.set('search', search.trim());
   return params.toString();
+}
+
+/** Which row buttons a role is offered; the API refuses the rest, so they are not drawn. */
+export function contentRowActions(status: string, perms: { canEdit: boolean; canDelete: boolean }): { edit: boolean; restore: boolean; remove: boolean } {
+  return { edit: perms.canEdit && status !== 'trash', restore: perms.canEdit && status === 'trash', remove: perms.canDelete };
+}
+
+/** Answers arrive in any order: only the newest request may change the list. */
+export function createLatestGate(): { start: () => number; isLatest: (ticket: number) => boolean } {
+  let latest = 0;
+  return { start: () => ++latest, isLatest: (ticket) => ticket === latest };
 }
 
 interface ContentListPagerProps {
@@ -78,7 +93,10 @@ export function ContentListView({
   onCreateNew,
   onEditItem,
   canCreate = true,
+  canEdit = true,
+  canDelete = true,
 }: ContentListViewProps) {
+  const gate = useRef(createLatestGate());
   const [items, setItems] = useState<ContentPostItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [undoItem, setUndoItem] = useState<ContentPostItem | null>(null);
@@ -91,6 +109,7 @@ export function ContentListView({
   const [pagination, setPagination] = useState({ total: 0, totalPages: 1 });
 
   const loadPosts = useCallback(async () => {
+    const ticket = gate.current.start();
     setLoading(true);
     setError(null);
     setLoadFailed(false);
@@ -101,6 +120,7 @@ export function ContentListView({
         data?: { items: ContentPostItem[]; pagination?: { total: number; totalPages: number } };
         error?: { message: string };
       };
+      if (!gate.current.isLatest(ticket)) return; // an older answer must not replace a newer one
       if (!res.ok || !json.success || !json.data) {
         throw new Error(json.error?.message ?? 'Failed to load content.');
       }
@@ -113,10 +133,11 @@ export function ContentListView({
       setItems(json.data.items);
       setPagination({ total: json.data.pagination?.total ?? json.data.items.length, totalPages });
     } catch {
+      if (!gate.current.isLatest(ticket)) return;
       setLoadFailed(true);
       setItems([]);
     } finally {
-      setLoading(false);
+      if (gate.current.isLatest(ticket)) setLoading(false);
     }
   }, [postType.slug, statusFilter, search, page]);
 
@@ -124,6 +145,7 @@ export function ContentListView({
     void loadPosts();
   }, [loadPosts]);
 
+  const actions = (item: ContentPostItem) => contentRowActions(item.status, { canEdit, canDelete });
   const state = contentListState({ loading, loadFailed, count: items.length });
 
   const getPublicUrl = (item: ContentPostItem): string => {
@@ -283,7 +305,7 @@ export function ContentListView({
               {items.map((item) => (
                 <tr key={item.id} className="hover:bg-slate-800/30">
                   <td className="px-5 py-3.5">
-                    {item.status === 'trash' ? (
+                    {item.status === 'trash' || !canEdit ? (
                       <p className="font-medium text-slate-100">{item.title}</p>
                     ) : (
                       <button
@@ -325,7 +347,7 @@ export function ContentListView({
                           <Eye className="w-4 h-4" />
                         </a>
                       )}
-                      {item.status === 'trash' && (
+                      {actions(item).restore && (
                         <button
                           type="button"
                           onClick={() => void handleRestore(item)}
@@ -336,6 +358,7 @@ export function ContentListView({
                           <RotateCcw className="w-4 h-4" />
                         </button>
                       )}
+                      {canEdit && (
                       <button
                         type="button"
                         onClick={() => onEditItem(item.id)}
@@ -345,6 +368,8 @@ export function ContentListView({
                       >
                         <Edit3 className="w-4 h-4" />
                       </button>
+                      )}
+                      {actions(item).remove && (
                       <button
                         type="button"
                         onClick={() => void handleTrashOrDelete(item)}
@@ -358,6 +383,7 @@ export function ContentListView({
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
+                      )}
                     </div>
                   </td>
                 </tr>

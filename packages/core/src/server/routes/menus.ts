@@ -10,7 +10,7 @@ import { Router, type Request, type Response } from 'express';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDatabase } from '../db/client.js';
-import { execAll, execRun } from '../db/async-adapter.js';
+import { execAll, execGet, execRun, execTransaction } from '../db/async-adapter.js';
 import { menus } from '../db/schema.js';
 import { requirePermission } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
@@ -96,21 +96,23 @@ export function menusRouter(): Router {
       slugifyText(parsed.data.name, 200) || `menu-${Date.now()}`;
     const nowIso = new Date().toISOString();
 
-    if (parsed.data.location !== 'none') {
-      await execRun(db.update(menus)
-        .set({ location: 'none' })
-        .where(eq(menus.location, parsed.data.location)));
-    }
+    await execTransaction(db, async (tx) => {
+      if (parsed.data.location !== 'none') {
+        await execRun(tx.update(menus)
+          .set({ location: 'none' })
+          .where(eq(menus.location, parsed.data.location)));
+      }
 
-    await execRun(db.insert(menus)
-      .values({
-        id,
-        name: parsed.data.name,
-        slug: `${slug}-${Date.now().toString(36)}`,
-        location: parsed.data.location,
-        itemsJson: JSON.stringify(parsed.data.items),
-        updatedAt: nowIso,
-      }));
+      await execRun(tx.insert(menus)
+        .values({
+          id,
+          name: parsed.data.name,
+          slug: `${slug}-${Date.now().toString(36)}`,
+          location: parsed.data.location,
+          itemsJson: JSON.stringify(parsed.data.items),
+          updatedAt: nowIso,
+        }));
+    });
 
     publicRouteCache.invalidateAll();
     res.status(201).json({
@@ -135,20 +137,32 @@ export function menusRouter(): Router {
     const { db } = getDatabase(getDbPath());
     const nowIso = new Date().toISOString();
 
-    if (parsed.data.location !== 'none') {
-      await execRun(db.update(menus)
-        .set({ location: 'none' })
-        .where(eq(menus.location, parsed.data.location)));
-    }
+    const found = await execTransaction(db, async (tx) => {
+      if (!(await execGet(tx.select({ id: menus.id }).from(menus).where(eq(menus.id, id))))) return false;
+      if (parsed.data.location !== 'none') {
+        await execRun(tx.update(menus)
+          .set({ location: 'none' })
+          .where(eq(menus.location, parsed.data.location)));
+      }
 
-    await execRun(db.update(menus)
-      .set({
-        name: parsed.data.name,
-        location: parsed.data.location,
-        itemsJson: JSON.stringify(parsed.data.items),
-        updatedAt: nowIso,
-      })
-      .where(eq(menus.id, id)));
+      await execRun(tx.update(menus)
+        .set({
+          name: parsed.data.name,
+          location: parsed.data.location,
+          itemsJson: JSON.stringify(parsed.data.items),
+          updatedAt: nowIso,
+        })
+        .where(eq(menus.id, id)));
+      return true;
+    });
+    if (!found) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'MENU_NOT_FOUND', message: 'This menu does not exist.', httpStatus: 404 },
+        meta: { timestamp: nowIso, version: API_VERSION },
+      });
+      return;
+    }
 
     publicRouteCache.invalidateAll();
     res.status(200).json({

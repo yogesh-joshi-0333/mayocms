@@ -4,7 +4,7 @@
  */
 
 import type { DatabaseConnection } from '../../db/client.js';
-import { sqlFor } from '../schema/model-service.js';
+import { inTransaction, sqlFor } from '../schema/model-service.js';
 
 const permissionReady = new WeakSet<DatabaseConnection>();
 const MAX_DEPTH = 50;
@@ -23,16 +23,17 @@ export async function wouldCreateTermCycle(conn: DatabaseConnection, termId: str
 
 /** Moves every post of `sourceId` to `targetId` (once each), re-parents children, then deletes the source. */
 export async function mergeTerms(conn: DatabaseConnection, sourceId: string, targetId: string): Promise<void> {
-  const sql = sqlFor(conn);
-  await sql.run(
-    'INSERT INTO post_terms (post_id, term_id) SELECT post_id, ? FROM post_terms WHERE term_id = ? AND post_id NOT IN (SELECT post_id FROM post_terms WHERE term_id = ?)',
-    [targetId, sourceId, targetId]
-  );
-  await sql.run('DELETE FROM post_terms WHERE term_id = ?', [sourceId]);
-  const src: Array<{ parent_id: string | null }> = (await sql.all('SELECT parent_id FROM terms WHERE id = ?', [sourceId])) as Array<{ parent_id: string | null }>;
-  const newParent = src[0]?.parent_id === targetId ? null : (src[0]?.parent_id ?? null);
-  await sql.run('UPDATE terms SET parent_id = ? WHERE parent_id = ? AND id <> ?', [newParent, sourceId, targetId]);
-  await sql.run('DELETE FROM terms WHERE id = ?', [sourceId]);
+  await inTransaction(conn, async (sql) => {
+    await sql.run(
+      'INSERT INTO post_terms (post_id, term_id) SELECT post_id, ? FROM post_terms WHERE term_id = ? AND post_id NOT IN (SELECT post_id FROM post_terms WHERE term_id = ?)',
+      [targetId, sourceId, targetId]
+    );
+    await sql.run('DELETE FROM post_terms WHERE term_id = ?', [sourceId]);
+    const src: Array<{ parent_id: string | null }> = (await sql.all('SELECT parent_id FROM terms WHERE id = ?', [sourceId])) as Array<{ parent_id: string | null }>;
+    const newParent = src[0]?.parent_id === targetId ? null : (src[0]?.parent_id ?? null);
+    await sql.run('UPDATE terms SET parent_id = ? WHERE parent_id = ? AND id <> ?', [newParent, sourceId, targetId]);
+    await sql.run('DELETE FROM terms WHERE id = ?', [sourceId]);
+  });
 }
 
 /** Sites installed before terms:manage existed: add the permission and give it to admin and editor. */

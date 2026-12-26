@@ -13,7 +13,7 @@ import { getPostTypeBySlug, listPostTypes } from '../services/schema/schema-serv
 import { and, desc, eq, inArray, like, or, sql } from 'drizzle-orm';
 import { getEnvConfig } from '../config/env.js';
 import { getDatabase } from '../db/client.js';
-import { execAll, execGet, execRun } from '../db/async-adapter.js';
+import { execAll, execGet, execRun, execTransaction } from '../db/async-adapter.js';
 import { mediaAssets, posts, postTerms, siteSettings, terms, users } from '../db/schema.js';
 import { optionalAuth, requireAuth, requirePermission } from '../middleware/auth.js';
 import {
@@ -1024,16 +1024,17 @@ export function wpJsonRouter(): Router {
       const id = randomUUID();
       const nowIso = new Date().toISOString();
 
+      await execTransaction(db, async (tx) => {
       await execRun(
-        db.insert(posts).values({
+        tx.insert(posts).values({
           id,
           postTypeSlug,
           title,
-          slug: await freeSlug(db, slugify(wpText(body.slug) ?? '') || slugify(title)),
+          slug: await freeSlug(tx, slugify(wpText(body.slug) ?? '') || slugify(title)),
           excerpt: wpText(body.excerpt) ?? null,
           contentBlocks,
           featuredImageId,
-          parentId: await parentIdOf(db, body.parent),
+          parentId: await parentIdOf(tx, body.parent),
           isSticky: Boolean(body.sticky),
           authorId: user.id,
           status,
@@ -1042,8 +1043,9 @@ export function wpJsonRouter(): Router {
           updatedAt: nowIso,
         })
       );
-      await setTerms(db, id, 'category', body.categories);
-      await setTerms(db, id, 'post_tag', body.tags);
+      await setTerms(tx, id, 'category', body.categories);
+      await setTerms(tx, id, 'post_tag', body.tags);
+      });
 
       const created = (await execGet(db.select().from(posts).where(eq(posts.id, id))))!;
       if (sqlite) syncPostToFts(sqlite, created);
@@ -1102,16 +1104,17 @@ export function wpJsonRouter(): Router {
         await archivePostRevision(db, { postId: id, authorId: user.id, title: existing.title, contentBlocksJson: existing.contentBlocks });
       }
 
+      await execTransaction(db, async (tx) => {
       await execRun(
-        db
+        tx
           .update(posts)
           .set({
             title: nextTitle,
             contentBlocks: nextBlocks,
-            slug: wantedSlug && wantedSlug !== existing.slug ? await freeSlug(db, wantedSlug, id) : existing.slug,
+            slug: wantedSlug && wantedSlug !== existing.slug ? await freeSlug(tx, wantedSlug, id) : existing.slug,
             excerpt: wpText(body.excerpt) ?? existing.excerpt,
             featuredImageId,
-            parentId: body.parent === undefined ? existing.parentId : await parentIdOf(db, body.parent),
+            parentId: body.parent === undefined ? existing.parentId : await parentIdOf(tx, body.parent),
             status: nextStatus,
             isSticky: body.sticky !== undefined ? Boolean(body.sticky) : existing.isSticky,
             publishedAt: (await wpDate(body)) ?? (nextStatus === 'published' && !existing.publishedAt ? nowIso : existing.publishedAt),
@@ -1119,8 +1122,9 @@ export function wpJsonRouter(): Router {
           })
           .where(eq(posts.id, id))
       );
-      await setTerms(db, id, 'category', body.categories);
-      await setTerms(db, id, 'post_tag', body.tags);
+      await setTerms(tx, id, 'category', body.categories);
+      await setTerms(tx, id, 'post_tag', body.tags);
+      });
 
       const updated = (await execGet(db.select().from(posts).where(eq(posts.id, id))))!;
       if (sqlite) syncPostToFts(sqlite, updated);
