@@ -114,6 +114,8 @@
     "POST /redirects": "deny,deny,deny",
     "DELETE /redirects/:id": "deny,deny,deny",
     "PATCH /redirects/:id": "deny,deny,deny",
+    "GET /redirects/export.csv": "deny,deny,deny",
+    "POST /redirects/import": "deny,deny,deny",
     "GET /routes": "deny,deny,deny",
     "POST /routes": "deny,deny,deny",
     "DELETE /routes/:id": "deny,deny,deny",
