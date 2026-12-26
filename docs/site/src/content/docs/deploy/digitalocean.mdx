@@ -17,7 +17,7 @@ import { Steps } from '@astrojs/starlight/components';
 
 2. **Set up the site on your computer against it.** Clone Mayo as in [Install Mayo](/docs/install/), add the connection string to the site's `.env` (see [Databases](/docs/develop/databases/)) and finish the `/setup` wizard.
 
-3. **Deploy.** Change `github.repo` in `.do/app.yaml` to your fork, then create the app with `doctl apps create --spec .do/app.yaml` (or in the dashboard). Fill in `DATABASE_URL`, `MAYO_SETUP_TOKEN` and `SITE_URL` in the app's settings.
+3. **Deploy.** Change `github.repo` in `.do/app.yaml` to your fork, then create the app with `doctl apps create --spec .do/app.yaml` (or in the dashboard). Fill in `DATABASE_URL`, `MAYO_SETUP_TOKEN`, `MAYO_SECRET_KEY` (a long random value, 32 characters or more; keep a copy, saved passwords cannot be read without it) and `SITE_URL` in the app's settings.
 
 4. **Open your site.** It is already installed. Sign in at `/admin`.
 

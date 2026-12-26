@@ -23,5 +23,9 @@ services:
         value: "1"
       - key: MAYO_SETUP_TOKEN
         generateValue: true # shown in the Render dashboard; the setup page asks for it
+      - key: MAYO_SECRET_KEY
+        generateValue: true # made once by Render and kept; saved passwords and keys cannot be read without it
+      - key: TRUST_PROXY
+        value: "1" # Render's proxy is the only way in, so visitors keep their own address
       - key: SITE_URL
         sync: false # your site's address, e.g. https://mayo.onrender.com

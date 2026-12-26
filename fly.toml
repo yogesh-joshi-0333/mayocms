@@ -1,6 +1,7 @@
 # Mayo on Fly.io (https://fly.io), built from the Dockerfile. Uses a hosted Postgres or MySQL database: do the
 # one-time setup on your own computer against it first, then deploy with the same DATABASE_URL (docs: Deploy on Fly.io).
-# Secrets are never written here: `fly secrets set DATABASE_URL=... MAYO_SETUP_TOKEN=... SITE_URL=...`.
+# Secrets are never written here: `fly secrets set DATABASE_URL=... MAYO_SETUP_TOKEN=... MAYO_SECRET_KEY=... SITE_URL=...`
+# (MAYO_SECRET_KEY: a long random value of 32 characters or more; keep a copy)..
 # Written, not tested on a live Fly app yet.
 app = "my-mayo-site" # change to your own app name
 primary_region = "ams"
@@ -13,6 +14,7 @@ primary_region = "ams"
   HOST = "0.0.0.0"
   PORT = "4444"
   MAYO_SITE_DIR = "/data"
+  TRUST_PROXY = "1"
   MAYO_EXPERIMENTAL_POSTGRES = "1"
   MAYO_EXPERIMENTAL_MYSQL = "1"
 

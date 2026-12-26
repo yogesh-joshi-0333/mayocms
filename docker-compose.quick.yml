@@ -4,14 +4,15 @@
 # then open http://localhost:4444/setup. The keys are made on first start and kept in the mayo-data volume.
 # Set MAYO_IMAGE to a ready image (for example one from your registry) to skip the build on a small server.
 # Optional HTTPS: `docker compose -f docker-compose.quick.yml --profile https up -d` with SITE_ADDRESS=example.com
-# (a name that points to this server) puts Caddy in front and gets the certificate by itself.
+# (a name that points to this server) puts Caddy in front and gets the certificate by itself. With HTTPS also set
+# MAYO_BIND=127.0.0.1 (only Caddy may reach Mayo), TRUST_PROXY=1 and SITE_URL=https://example.com.
 services:
   mayo:
     image: ${MAYO_IMAGE:-mayo:local}
     build: .
     restart: unless-stopped
     ports:
-      - "4444:4444"
+      - "${MAYO_BIND:-0.0.0.0}:4444:4444"
     environment:
       SITE_URL: ${SITE_URL:-http://localhost:4444}
       TRUST_PROXY: ${TRUST_PROXY:-0}
