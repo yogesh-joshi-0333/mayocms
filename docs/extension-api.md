@@ -472,6 +472,11 @@ ctx.site.page('/shop', () => ({ title: 'Shop', view: {
 | `checkout` | one form in groups beside the order | `steps`, `form: { action, submit, groups }`, `lines`, `sums`, `notes`, `back` |
 | `order` | status, progress, items, addresses | `status`, `facts`, `steps`, `lines`, `sums`, `blocks`, `forms`, `links` |
 | `account` | a menu with rows, cards and forms | `menu`, `rows`, `cards`, `forms`, `empty` |
+| `plan-list` | plans side by side | `plans: [{ title, price, period, note, features, badge, current, link \| buy: { action, label, values } }]`, `intro`, `notes`, `facts`, `empty` |
+| `course-list` | course cards with meta and progress | `items` (cards plus `meta: [text]` and `progress: 0-100`), `count`, `intro`, `pages`, `empty` |
+| `course` | cover, price, progress, lessons | `title`, `crumbs`, `image`, `lead`, `meta`, `price`, `progress: { percent, label }`, `link` or `enroll: { action, label, values }`, `lessons: [{ title, url, note, done, locked }]`, `about`, `related` |
+| `lesson` | text, files, forms, side list, next lesson | `title`, `crumbs`, `body` (text), `files`, `forms`, `side: { title, progress, lessons }`, `prev`, `next` |
+| `booking` | services, days, times and one form | `title`, `intro`, `steps`, `services`, `days: { title, links }`, `slots: { title, links: [{ label, url, disabled }] }`, `form`, `sums`, `empty` |
 
 The exact fields are the type `MayoPageView` in `mayocms/plugin`. Rules:
 

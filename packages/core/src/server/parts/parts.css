@@ -238,6 +238,23 @@ dialog.mv-drawer::backdrop { background: rgb(0 0 0 / 0.5); }
 .mv .mv-drawer-foot { display: grid; gap: 0.75rem; padding: 0.25rem 1.5rem max(1.5rem, env(safe-area-inset-bottom)); background: var(--_surface); }
 .mv [aria-busy='true'] { opacity: 0.6; transition: opacity 0.2s 0.15s; }
 
+/* Plans, courses, lessons and booking */
+.mv .mv-plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 1.25rem; align-items: stretch; }
+.mv .mv-plan { display: flex; flex-direction: column; gap: 1rem; padding: clamp(1.25rem, 3vw, 2rem); border: 1px solid var(--_line); border-radius: var(--_panel); background: var(--_surface); }
+.mv .mv-plan-current { border-color: var(--_accent); box-shadow: inset 0 0 0 1px var(--_accent); }
+.mv .mv-plan .mv-btn, .mv .mv-plan form { margin-top: auto; }
+.mv .mv-ticks li { display: flex; gap: 0.6rem; align-items: flex-start; padding: 0.2rem 0; }
+.mv .mv-meta-line { margin-top: 0.2rem; color: var(--_muted); font-size: 0.95rem; }
+.mv .mv-progress { margin-top: 0.6rem; }
+.mv .mv-progress progress { display: block; width: 100%; height: 0.5rem; border: 0; border-radius: 99px; overflow: hidden; background: var(--_line); accent-color: var(--_accent); appearance: none; }
+.mv .mv-progress progress::-webkit-progress-bar { background: var(--_line); }
+.mv .mv-progress progress::-webkit-progress-value { background: var(--_accent); border-radius: 99px; }
+.mv .mv-progress progress::-moz-progress-bar { background: var(--_accent); border-radius: 99px; }
+.mv .mv-slots { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-bottom: 1.5rem; }
+.mv .mv-slots a, .mv .mv-slots span { display: inline-flex; align-items: center; min-height: 3rem; padding: 0.5rem 1.15rem; border: 1px solid var(--_edge); border-radius: var(--_button); }
+.mv .mv-slots a[aria-current] { border-color: var(--_fg); box-shadow: inset 0 0 0 1px var(--_fg); font-weight: 600; }
+.mv .mv-slots span[aria-disabled] { color: var(--_muted); text-decoration: line-through; border-style: dashed; }
+.mv .mv-lesson-list a[aria-current] { font-weight: 600; }
 @media (hover: hover) and (pointer: fine) {
   .mv .mv-btn:hover { background: color-mix(in srgb, var(--_accent) 86%, var(--_fg)); }
   .mv .mv-btn-alt:hover { background: color-mix(in srgb, var(--_fg) 8%, transparent); }
