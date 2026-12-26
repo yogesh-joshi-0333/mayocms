@@ -13,7 +13,7 @@ The first time you start Mayo, every page sends you to **`/setup`**. The wizard 
 
 2. **Database.** SQLite is selected and needs no settings. PostgreSQL and MySQL / MariaDB appear here only when you start Mayo with `MAYO_EXPERIMENTAL_POSTGRES=1` or `MAYO_EXPERIMENTAL_MYSQL=1`. See [Databases](/docs/develop/databases/).
 
-3. **Site info.** Your site title and tagline. You can change them later in the admin.
+3. **Site info.** Your site title, tagline and time zone (guessed from your browser; it sets when scheduled posts go out). You can change them later in the admin.
 
 4. **Admin.** The first user: username, email and password. This user is the **super-admin**. Passwords are hashed with Argon2id.
 

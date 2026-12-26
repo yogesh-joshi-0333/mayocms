@@ -14,6 +14,8 @@ import { hashPassword } from '../auth/password.js';
 export interface SeedInstallOptions {
   siteTitle: string;
   tagline?: string;
+  /** IANA time zone for the site; UTC when omitted. */
+  timezone?: string;
   adminUsername: string;
   adminEmail: string;
   adminPassword: string;
@@ -200,7 +202,7 @@ export async function seedInitialDatabase(
       { key: 'comments_enabled', value: 'true', isPublic: true },
       { key: 'comment_moderation', value: 'true', isPublic: false },
       { key: 'permalink_structure', value: '/:postType/:slug', isPublic: true },
-      { key: 'timezone', value: 'UTC', isPublic: true },
+      { key: 'timezone', value: options.timezone ?? 'UTC', isPublic: true },
       { key: 'date_format', value: 'YYYY-MM-DD', isPublic: true },
     ];
 

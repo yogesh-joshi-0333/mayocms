@@ -23,6 +23,15 @@ export function InstallComplete({ redirectUrl, siteUrl }: InstallCompleteProps) 
             address your visitors use, so links, feeds and emails are right.
           </p>
         </div>
+        <div className="text-left mb-6 rounded-xl border border-slate-700 bg-slate-900/60 p-4">
+          <p className="text-sm font-medium text-slate-100 mb-2">Your first steps</p>
+          <ol className="list-decimal list-inside space-y-1 text-sm text-slate-300">
+            <li>Log in and check Settings → Email, so password resets and notices can be sent.</li>
+            <li>Pick a look in Themes.</li>
+            <li>Write and publish your first post or page.</li>
+            <li>Open your site and see it live.</li>
+          </ol>
+        </div>
         <a
           href={redirectUrl}
           className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold transition"
