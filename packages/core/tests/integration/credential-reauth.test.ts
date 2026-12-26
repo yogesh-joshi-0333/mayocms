@@ -77,4 +77,22 @@ describe('adding a way to sign in needs the current password', () => {
       expect([200, 201], `${path} with the right password`).toContain(res.status);
     }
   });
+
+  it('changes the password only from a signed-in browser, and limits wrong guesses of the current one', async () => {
+    const made = await post('/api/v1/auth/app-passwords', { name: 'script', password: 'Password123' });
+    const token = ((await made.json()) as { data: { token: string } }).data.token;
+    const basic = `Basic ${Buffer.from(`owner:${token}`).toString('base64')}`;
+    const viaApp = await fetch(`${baseUrl}/api/v1/auth/profile`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: basic }, body: JSON.stringify({ currentPassword: 'Password123', newPassword: 'AnotherPass456!' }) });
+    expect(viaApp.status).toBe(403);
+    expect(await code(viaApp)).toBe('SIGN_IN_REQUIRED');
+    // A name change still works with the application password.
+    const name = await fetch(`${baseUrl}/api/v1/auth/profile`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: basic }, body: JSON.stringify({ displayName: 'Owner' }) });
+    expect(name.status).toBe(200);
+    const patch = (currentPassword: string) =>
+      fetch(`${baseUrl}/api/v1/auth/profile`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Origin: baseUrl, Cookie: cookie }, body: JSON.stringify({ currentPassword, newPassword: 'AnotherPass456!' }) });
+    const statuses: number[] = [];
+    for (let i = 0; i < 14; i++) statuses.push((await patch(`wrong-${i}`)).status);
+    expect(statuses[0]).toBe(403);
+    expect(statuses).toContain(429);
+  });
 });

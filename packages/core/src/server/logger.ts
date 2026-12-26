@@ -10,6 +10,8 @@ import pino, { type Logger } from 'pino';
 export const REDACT_PATHS = [
   'password', 'newPassword', 'currentPassword', 'token', 'secret', 'apiKey', 'api_key', 'authorization', 'cookie',
   '*.password', '*.newPassword', '*.currentPassword', '*.token', '*.secret', '*.apiKey', '*.api_key', '*.authorization', '*.cookie',
+  'databaseUrl', 'DATABASE_URL', 'smtpPass', 'SMTP_PASS', 'secretKey', 'MAYO_SECRET_KEY', 'accessKey', 'secretAccessKey', 'totpSecret', 'clientSecret', 'webhookSecret',
+  '*.databaseUrl', '*.DATABASE_URL', '*.smtpPass', '*.SMTP_PASS', '*.secretKey', '*.MAYO_SECRET_KEY', '*.accessKey', '*.secretAccessKey', '*.totpSecret', '*.clientSecret', '*.webhookSecret',
   'req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]',
 ];
 

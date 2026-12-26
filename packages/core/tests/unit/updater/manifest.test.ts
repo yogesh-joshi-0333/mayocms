@@ -104,4 +104,13 @@ describe('fetching the manifest', () => {
     await expect(fetchReleaseManifest('https://example.test/x', { fetchFn: ok('x'.repeat(200_000)) })).rejects.toMatchObject({ code: 'BAD_MANIFEST' });
     await expect(fetchReleaseManifest('https://example.test/x', { fetchFn: ok('<html>') })).rejects.toMatchObject({ code: 'BAD_MANIFEST' });
   });
+
+  it('stops reading an endless answer at the size limit', async () => {
+    let chunksRead = 0;
+    const endless = (async () => new Response(new ReadableStream({
+      pull(controller) { chunksRead += 1; controller.enqueue(new Uint8Array(16_384)); },
+    }))) as unknown as typeof fetch;
+    await expect(fetchReleaseManifest('https://example.test/x', { fetchFn: endless })).rejects.toMatchObject({ code: 'BAD_MANIFEST' });
+    expect(chunksRead).toBeLessThan(20);
+  });
 });

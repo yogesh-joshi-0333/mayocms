@@ -27,6 +27,7 @@ import { requirePermission, requireSuperAdmin } from '../middleware/auth.js';
 import { runAccessibilityAudit } from '../services/ai/a11y-audit.js';
 import { restoreKeepingAudit } from '../services/audit/audit-log-service.js';
 import { enqueueJob } from '../services/jobs/job-queue.js';
+import { publicRouteCache } from '../services/cache/route-cache.js';
 import { getLinkReport, replaceLinkEverywhere } from '../services/content/link-checker.js';
 import { canViewWholeSite } from './mcp.js';
 import { checkSystemHealth } from '../services/installer/health-check.js';
@@ -127,6 +128,8 @@ export function toolsRouter(): Router {
     }
     const { db } = getDatabase(getDbPath());
     const data = await replaceLinkEverywhere(db, from, to, apply === true);
+    // Pages already kept for visitors still show the old address.
+    if (data.applied && data.links > 0) publicRouteCache.invalidateAll();
     res.json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
   });
 

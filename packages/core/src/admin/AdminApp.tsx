@@ -11,6 +11,7 @@ import { VisualDesignPage } from './views/VisualDesignPage';
 import { ThemeBuilderView } from './views/ThemeBuilderView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { allowBackNavigation, confirmLeave } from './editor/unsaved-guard';
+import { dropAllDrafts } from './editor/local-draft';
 import { resolveAdminRoute, rememberReturnPath, takeReturnPath } from './route-access';
 import { NotFoundView, AccessDeniedView } from './views/RouteErrorViews';
 
@@ -195,6 +196,7 @@ export function AdminApp() {
 
   const handleLogout = async () => {
     await fetch('/api/v1/auth/logout', { method: 'POST' });
+    dropAllDrafts();
     setUser(null);
     navigate('/admin/login');
   };
