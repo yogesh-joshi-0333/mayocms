@@ -1,7 +1,6 @@
 /**
  * @module services/plugins/plugin-permissions.ts
- * @description Plugin capability catalogue, manifest validator, and plain-English descriptions
- * per /var/www/html/plan/inkastra/knowledge/security-standards.md §6.
+ * @description Plugin capability catalogue, manifest validator, and plain-English descriptions.
  */
 
 import { isSecretSettingKey } from '../shared/secret-settings.js';

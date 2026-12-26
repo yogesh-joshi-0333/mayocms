@@ -2,8 +2,6 @@
  * @module server.ts
  * @description Primary entry point for the mayo unified server.
  * Instantiates Express + Astro SSR middleware in a single Node.js process.
- *
- * Related: TASK-101 in /var/www/html/plan/mayo/implementation/phases.md
  */
 
 import { createServer, type Server } from 'node:http';
