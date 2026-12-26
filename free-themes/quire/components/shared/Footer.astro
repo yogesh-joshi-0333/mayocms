@@ -1,9 +1,9 @@
 ---
 // Footer: the footer menu (or nothing), Settings → footer text, the site's newsletter form when it has
 // a form with the slug `newsletter`, and the copyright line.
-import { getDefaultSettings, getFormForBlock, getMenu, getSite } from 'mayocms/theme';
+import { getDefaultSettings, getDesignPart, getFormForBlock, getMenu, getSite } from 'mayocms/theme';
 
-const [site, settings, menu, newsletter] = await Promise.all([getSite(), getDefaultSettings(), getMenu('footer'), getFormForBlock('newsletter')]);
+const [site, settings, menu, newsletter, sidebarArea] = await Promise.all([getSite(), getDefaultSettings(), getMenu('footer'), getFormForBlock('newsletter'), getDesignPart('sidebar')]);
 const links = menu.flatMap((i) => (i.children?.length ? [i, ...i.children] : [i])).filter((l) => l.href && l.href !== '#');
 const emailField = newsletter?.fields.find((f) => f.type === 'email');
 const year = new Date().getFullYear();
@@ -11,6 +11,8 @@ const year = new Date().getFullYear();
 
 <footer class="site-footer">
   <div class="wrap">
+    {/* Theme Builder sidebar area; empty or off leaves no gap. */}
+    {sidebarArea && <aside class="sidebar-area" aria-label="Sidebar" set:html={sidebarArea} />}
     {newsletter && emailField && (
       <form class="footer-signup" data-mayo-form={newsletter.slug}>
         <label for="newsletter-email">{newsletter.name}</label>
