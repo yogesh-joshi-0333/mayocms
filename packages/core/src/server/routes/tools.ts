@@ -114,7 +114,7 @@ export function toolsRouter(): Router {
    * POST /api/v1/tools/broken-links/replace { from, to, apply? }: without apply=true only lists the
    * pages that would change.
    */
-  router.post('/broken-links/replace', requirePermission('posts:update'), async (req: Request, res: Response) => {
+  router.post('/broken-links/replace', requirePermission('posts:edit-others'), async (req: Request, res: Response) => {
     const parsed = z.object({ from: z.string().min(1).max(2000), to: z.string().min(1).max(2000), apply: z.boolean().optional() }).safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'from and to are required.' } });
