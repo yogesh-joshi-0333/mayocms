@@ -29,6 +29,8 @@ export function escapeHtml(raw: string): string {
 export function sanitizeHref(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return '#';
+  // `//host` and `/\host` point to another site; only a single `/` is inside.
+  if (trimmed.startsWith('//') || trimmed.startsWith('/\\')) return '#';
   if (trimmed.startsWith('/') || trimmed.startsWith('#')) return trimmed;
   try {
     const parsed = new URL(trimmed);
