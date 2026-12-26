@@ -165,6 +165,82 @@ const VIEWS = {
     forms: z.array(FormSchema).max(5).default([]),
     links: z.array(button).max(6).default([]),
   }),
+  'plan-list': z.object({
+    type: z.literal('plan-list'),
+    intro: z.string().max(1000).optional(),
+    notes,
+    plans: z.array(z.object({
+      title: text,
+      price: text.optional(),
+      period: text.optional(),
+      note: text.optional(),
+      features: z.array(text).max(20).default([]),
+      badge: soft(BadgeSchema),
+      current: z.boolean().optional(),
+      /** A link (sign-in, contact) or a button that posts to the plugin's own route. */
+      link: soft(button),
+      buy: soft(z.object({ action, label: text.default('Choose'), values: values.default({}) })),
+    })).max(12),
+    facts,
+    empty: soft(z.object({ text, link: button.optional() })),
+  }),
+  'course-list': z.object({
+    type: z.literal('course-list'),
+    intro: z.string().max(1000).optional(),
+    count: text.optional(),
+    items: z.array(CardSchema.omit({ add: true, soldOut: true }).extend({ meta: z.array(text).max(4).default([]), progress: soft(z.number().min(0).max(100)) })).max(100),
+    pages: links.default([]),
+    empty: soft(z.object({ text, link: button.optional() })),
+  }),
+  course: z.object({
+    type: z.literal('course'),
+    title: text,
+    crumbs: links.default([]),
+    image: soft(image),
+    lead: z.string().max(2000).optional(),
+    meta: z.array(text).max(6).default([]),
+    price: text.optional(),
+    was: text.optional(),
+    notes,
+    progress: soft(z.object({ percent: z.number().min(0).max(100), label: text })),
+    /** The button: a link (sign in, continue) or a post to the plugin's own route (enroll, buy). */
+    link: soft(button),
+    enroll: soft(z.object({ action, label: text.default('Enroll'), values: values.default({}) })),
+    lessons: z.array(z.object({ title: text, url: soft(href), note: text.optional(), done: z.boolean().optional(), locked: z.boolean().optional() })).max(300).default([]),
+    lessonsTitle: text.default('Lessons'),
+    about: soft(z.object({ title: text, text: long })),
+    facts,
+    related: more,
+  }),
+  lesson: z.object({
+    type: z.literal('lesson'),
+    title: text,
+    crumbs: links.default([]),
+    notes,
+    body: soft(long),
+    files: z.array(z.object({ label: text, url: href })).max(20).default([]),
+    forms: z.array(FormSchema).max(5).default([]),
+    side: soft(z.object({
+      title: text,
+      progress: soft(z.object({ percent: z.number().min(0).max(100), label: text })),
+      lessons: z.array(z.object({ title: text, url: soft(href), done: z.boolean().optional(), current: z.boolean().optional(), locked: z.boolean().optional() })).max(300),
+    })),
+    prev: soft(button),
+    next: soft(button),
+  }),
+  booking: z.object({
+    type: z.literal('booking'),
+    title: text.optional(),
+    intro: z.string().max(1000).optional(),
+    notes,
+    steps: z.array(z.object({ label: text, current: z.boolean().optional() })).max(6).default([]),
+    services: z.array(CardSchema.omit({ add: true, soldOut: true }).extend({ current: z.boolean().optional() })).max(60).default([]),
+    days: z.object({ title: text, links }).optional().catch(undefined),
+    slots: z.object({ title: text, links: z.array(z.object({ label: text, url: href, disabled: z.boolean().optional() })).max(100) }).optional().catch(undefined),
+    form: soft(FormSchema),
+    sums: z.array(SumSchema).max(10).default([]),
+    empty: soft(z.object({ text, link: button.optional() })),
+  }),
   account: z.object({
     type: z.literal('account'),
     menu: links.default([]),
@@ -271,16 +347,21 @@ class Printer {
     return `<form class="mv-form ${cls}" ${this.post(f.action)}>${f.title ? `<h2 class="mv-h3">${esc(f.title)}</h2>` : ''}${f.text ? `<p class="mv-muted">${esc(f.text)}</p>` : ''}<div class="mv-fields">${f.fields.map((x) => field(x, uid)).join('')}<button class="mv-btn mv-btn-alt" type="submit">${esc(f.submit)}</button></div></form>`;
   }
 
-  card(c: Card, tag = 'h2'): string {
+  card(c: Card, tag = 'h2', extra = ''): string {
     const badge = c.soldOut ? `<span class="mv-tag">Sold out</span>` : c.badge ? `<span class="mv-tag mv-tag-${c.badge.tone}">${esc(c.badge.text)}</span>` : '';
     const add = c.add && !c.soldOut
       ? `<form class="mv-add" data-mayo-cart ${this.post(c.add.action)}>${hidden(c.add.values)}<button type="submit" aria-label="${esc(`${c.add.label}: ${c.title}`)}">${icon('plus')}</button></form>`
       : '';
-    return `<article class="mv-card${c.soldOut ? ' mv-out' : ''}"><div class="mv-pic">${pic(c.image, c.title)}${badge}</div><div class="mv-card-text"><${tag} class="mv-card-title"><a href="${esc(c.url)}"${ext(c.url)}>${esc(c.title)}</a></${tag}>${c.note ? `<p class="mv-muted">${esc(c.note)}</p>` : ''}${c.price ? `<p class="mv-card-price">${price(c.price, c.was)}</p>` : ''}</div>${add}</article>`;
+    return `<article class="mv-card${c.soldOut ? ' mv-out' : ''}"><div class="mv-pic">${pic(c.image, c.title)}${badge}</div><div class="mv-card-text"><${tag} class="mv-card-title"><a href="${esc(c.url)}"${ext(c.url)}>${esc(c.title)}</a></${tag}>${c.note ? `<p class="mv-muted">${esc(c.note)}</p>` : ''}${c.price ? `<p class="mv-card-price">${price(c.price, c.was)}</p>` : ''}${extra}</div>${add}</article>`;
   }
 
   more(m: { title: string; items: Card[] } | undefined): string {
     return m?.items.length ? `<section class="mv-more"><h2 class="mv-h2">${esc(m.title)}</h2>${list('mv-grid mv-grid-4', m.items.map((c) => this.card(c, 'h3')))}</section>` : '';
+  }
+
+  /** A progress bar: the width is a number we print, never text from the plugin. */
+  bar(percent: number, label: string): string {
+    return `${label ? `<p class="mv-muted">${esc(label)}</p>` : ''}<p class="mv-progress" role="img" aria-label="${Math.round(percent)}%"><progress max="100" value="${Math.round(percent)}"></progress></p>`;
   }
 
   stepper(input: string, max: number, title: string): string {
@@ -341,6 +422,22 @@ class Printer {
       }
       case 'order':
         return `${v.status ? `<div class="mv-status">${icon('check')}<div><h2 class="mv-h2">${esc(v.status.title)}</h2>${v.status.text ? `<p>${esc(v.status.text)}</p>` : ''}</div></div>` : ''}${noteList(v.notes)}${v.facts.length ? `<dl class="mv-meta">${v.facts.map((f) => `<div><dt>${esc(f.label)}</dt><dd>${esc(f.value)}</dd></div>`).join('')}</dl>` : ''}<div class="mv-two"><div>${v.steps.length ? `<h2 class="mv-h3">Progress</h2><ol class="mv-timeline">${v.steps.map((s) => `<li><b>${esc(s.title)}</b>${s.text ? `<span>${esc(s.text)}</span>` : ''}</li>`).join('')}</ol>` : ''}${v.blocks.map((b) => `<section><h2 class="mv-h3">${esc(b.title)}</h2>${list('mv-plain', b.lines.map((l) => (l.url ? a('mv-link', { label: l.text, url: l.url }) : esc(l.text))))}</section>`).join('')}${v.forms.map((f) => this.form(f)).join('')}${v.links.length ? `<p class="mv-actions">${v.links.map((l) => a('mv-btn mv-btn-alt', l)).join('')}</p>` : ''}</div>${v.lines.length || v.sums.length ? `<aside class="mv-panel" aria-label="Items"><h2 class="mv-h3">Items</h2>${this.lines(v.lines)}${sumList(v.sums)}</aside>` : ''}</div>`;
+      case 'plan-list':
+        return `${v.intro ? `<p class="mv-intro">${esc(v.intro)}</p>` : ''}${noteList(v.notes)}${v.plans.length ? list('mv-plans', v.plans.map((p) => `<article class="mv-plan${p.current ? ' mv-plan-current' : ''}"><h2 class="mv-h3">${esc(p.title)}${p.badge ? ` <span class="mv-tag mv-tag-${p.badge.tone}">${esc(p.badge.text)}</span>` : ''}</h2>${p.price ? `<p class="mv-big"><span class="mv-price">${esc(p.price)}</span>${p.period ? ` <span class="mv-muted">${esc(p.period)}</span>` : ''}</p>` : ''}${p.note ? `<p class="mv-muted">${esc(p.note)}</p>` : ''}${list('mv-ticks', p.features.map((f) => `${icon('check')}<span>${esc(f)}</span>`))}${p.current ? `<p class="mv-state">Your plan</p>` : p.buy ? `<form data-mayo-cart ${this.post(p.buy.action)}>${hidden(p.buy.values)}<button class="mv-btn" type="submit">${esc(p.buy.label)}</button></form>` : p.link ? a('mv-btn', p.link) : ''}</article>`)) : this.empty(v.empty, 'No plans yet.')}${factList(v.facts)}`;
+      case 'course-list':
+        return `${v.intro ? `<p class="mv-intro">${esc(v.intro)}</p>` : ''}<div class="mv-main">${v.count ? `<p class="mv-muted" role="status">${esc(v.count)}</p>` : ''}${v.items.length ? list('mv-grid', v.items.map((c) => this.card({ ...c, soldOut: false, add: undefined }, 'h2', `${c.meta.length ? `<p class="mv-meta-line">${c.meta.map(esc).join(' · ')}</p>` : ''}${c.progress === undefined ? '' : this.bar(c.progress, '')}`))) : this.empty(v.empty, 'No courses yet.')}${v.pages.length > 1 ? `<nav class="mv-pages" aria-label="Pages">${v.pages.map((p) => `<a href="${esc(p.url)}"${p.current ? ' aria-current="page"' : ''}>${esc(p.label)}</a>`).join('')}</nav>` : ''}</div>`;
+      case 'course': {
+        const crumbs = v.crumbs.length ? `<nav class="mv-crumbs" aria-label="Breadcrumb"><ol>${v.crumbs.map((c) => `<li><a href="${esc(c.url)}">${esc(c.label)}</a></li>`).join('')}</ol></nav>` : '';
+        const action = v.enroll ? `<form data-mayo-cart ${this.post(v.enroll.action)}>${hidden(v.enroll.values)}<button class="mv-btn" type="submit">${esc(v.enroll.label)}</button></form>` : v.link ? a('mv-btn', v.link) : '';
+        return `${crumbs}<div class="mv-product"><div class="mv-gallery"><div class="mv-pic">${pic(v.image, v.title, true)}</div></div><div class="mv-info"><h1 class="mv-title">${esc(v.title)}</h1>${v.meta.length ? `<p class="mv-meta-line">${v.meta.map(esc).join(' · ')}</p>` : ''}${v.price ? `<p class="mv-big">${price(v.price, v.was)}</p>` : ''}${v.lead ? `<p class="mv-lead">${esc(v.lead)}</p>` : ''}${noteList(v.notes)}${v.progress ? this.bar(v.progress.percent, v.progress.label) : ''}${action}${factList(v.facts)}</div></div>${v.about ? `<section class="mv-about"><h2 class="mv-h2">${esc(v.about.title)}</h2><p>${esc(v.about.text).replace(/\n/g, '<br>')}</p></section>` : ''}${v.lessons.length ? `<section><h2 class="mv-h2">${esc(v.lessonsTitle)}</h2>${list('mv-rows', v.lessons.map((l) => `<span><b>${l.url && !l.locked ? `<a href="${esc(l.url)}"${ext(l.url)}>${esc(l.title)}</a>` : esc(l.title)}</b>${l.note ? `<span class="mv-muted">${esc(l.note)}</span>` : ''}</span>${l.done ? `<span class="mv-state">Done</span>` : l.locked ? `<span class="mv-state">Locked</span>` : ''}`))}</section>` : ''}${this.more(v.related)}`;
+      }
+      case 'lesson': {
+        const crumbs = v.crumbs.length ? `<nav class="mv-crumbs" aria-label="Breadcrumb"><ol>${v.crumbs.map((c) => `<li><a href="${esc(c.url)}">${esc(c.label)}</a></li>`).join('')}</ol></nav>` : '';
+        const side = v.side ? `<aside class="mv-panel" aria-label="${esc(v.side.title)}"><h2 class="mv-h3">${esc(v.side.title)}</h2>${v.side.progress ? this.bar(v.side.progress.percent, v.side.progress.label) : ''}${list('mv-filter-links', v.side.lessons.map((l) => (l.url && !l.locked ? `<a href="${esc(l.url)}"${l.current ? ' aria-current="page"' : ''}>${l.done ? '✓ ' : ''}${esc(l.title)}</a>` : `<span class="mv-muted">${esc(l.title)}</span>`)))}</aside>` : '';
+        return `${crumbs}<h1 class="mv-title">${esc(v.title)}</h1><div class="mv-two"><div>${noteList(v.notes)}${v.body ? `<div class="mv-about"><p>${esc(v.body).replace(/\n/g, '<br>')}</p></div>` : ''}${v.files.length ? `<section><h2 class="mv-h3">Files</h2>${list('mv-plain', v.files.map((f) => a('mv-link', f)))}</section>` : ''}${v.forms.map((f) => this.form(f)).join('')}<p class="mv-actions">${v.prev ? a('mv-btn mv-btn-alt', v.prev) : ''}${v.next ? a('mv-btn', v.next) : ''}</p></div>${side}</div>`;
+      }
+      case 'booking':
+        return `${v.title ? `<h1 class="mv-title">${esc(v.title)}</h1>` : ''}${v.intro ? `<p class="mv-intro">${esc(v.intro)}</p>` : ''}${v.steps.length ? `<ol class="mv-steps">${v.steps.map((s) => `<li${s.current ? ' aria-current="step"' : ''}>${esc(s.label)}</li>`).join('')}</ol>` : ''}${noteList(v.notes)}${v.services.length ? list('mv-grid', v.services.map((c) => this.card({ ...c, soldOut: false, add: undefined }, 'h2'))) : ''}${v.days ? `<nav aria-label="${esc(v.days.title)}"><p class="mv-h3">${esc(v.days.title)}</p><p class="mv-slots">${v.days.links.map((l) => `<a href="${esc(l.url)}"${l.current ? ' aria-current="page"' : ''}>${esc(l.label)}</a>`).join('')}</p></nav>` : ''}${v.slots ? `<nav aria-label="${esc(v.slots.title)}"><p class="mv-h3">${esc(v.slots.title)}</p><p class="mv-slots">${v.slots.links.map((l) => (l.disabled ? `<span aria-disabled="true">${esc(l.label)}</span>` : `<a href="${esc(l.url)}">${esc(l.label)}</a>`)).join('')}</p></nav>` : ''}${v.sums.length ? `<div class="mv-panel">${sumList(v.sums)}</div>` : ''}${v.form ? this.form(v.form, 'mv-panel') : ''}${!v.services.length && !v.days && !v.slots && !v.form ? this.empty(v.empty, 'Nothing to book yet.') : ''}`;
       case 'account':
         return `<div class="mv-shop${v.menu.length ? '' : ' mv-shop-wide'}">${v.menu.length ? `<nav class="mv-side" aria-label="Account">${list('mv-filter-links', v.menu.map((l) => `<a href="${esc(l.url)}"${l.current ? ' aria-current="page"' : ''}>${esc(l.label)}</a>`))}</nav>` : ''}<div class="mv-main">${noteList(v.notes)}${list('mv-rows', v.rows.map((r) => `<span><b>${r.url ? `<a href="${esc(r.url)}"${ext(r.url)}>${esc(r.title)}</a>` : esc(r.title)}</b>${r.text ? `<span class="mv-muted">${esc(r.text)}</span>` : ''}</span>${r.badge ? `<span class="mv-state">${esc(r.badge)}</span>` : ''}${r.value ? `<span class="mv-price">${esc(r.value)}</span>` : ''}`))}${list('mv-cards', v.cards.map((c) => `<p class="mv-h3">${esc(c.title)}</p><p>${c.lines.map((l) => esc(l)).join('<br>')}</p>${c.form ? this.form(c.form) : ''}`))}${v.empty && !v.rows.length && !v.cards.length ? this.empty({ text: v.empty }, '') : ''}${v.forms.map((f) => this.form(f, 'mv-panel')).join('')}</div></div>`;
     }

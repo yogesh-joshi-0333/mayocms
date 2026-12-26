@@ -22,6 +22,11 @@ const SHOP = `module.exports = { register(ctx) {
       { title: 'Hat', url: '/shop/hat', price: '$9', was: '$12', image: { src: '/uploads/hat.png', alt: 'A "hat"' }, soldOut: true, add: { action: '/../../auth/logout', values: {} } } ] } }));
   ctx.site.page('/shop/:item', ({ params }) => ({ title: 'Mug', html: '<p>OLD PRODUCT</p>', view: { type: 'product', title: 'Mug', images: params.item === 'bad' ? 'x' : [{ src: '/uploads/../secret.png' }, { src: '/uploads/mug.png' }], buy: { action: '/add', values: { handle: 'mug' }, options: [{ name: 'variant', label: 'Size', choices: [{ value: 'S', label: 'Small', disabled: true }, { value: 'M', label: 'Medium' }] }], quantity: { name: 'quantity', max: 3 } }, link: params.item === 'js' ? { label: 'x', url: 'javascript:alert(1)' } : undefined } }));
   ctx.site.page('/cart/checkout', () => ({ title: 'Checkout', view: { type: 'checkout', steps: [{ label: 'Cart', url: '/cart' }, { label: 'Details', current: true }, { label: 'Done' }], form: { action: '/pay', submit: 'Pay $5', groups: [{ title: 'Contact', fields: [{ name: 'email', label: 'Email', type: 'email', required: true, autocomplete: 'email', error: 'Please add your email.' }] }] }, lines: [], sums: [] } }));
+  ctx.site.page('/plans', () => ({ title: 'Plans', html: 'OLD PLANS', view: { type: 'plan-list', plans: [{ title: 'Gold <i>', price: '$9', period: 'a month', features: ['One', '<b>Two</b>'], buy: { action: '/add', label: 'Join', values: { plan: 'gold' } } }, { title: 'Free', current: true, link: { label: 'x', url: '/x' } }] } }));
+  ctx.site.page('/courses', () => ({ title: 'Courses', html: 'OLD COURSES', view: { type: 'course-list', items: [{ title: 'Bread', url: '/courses/bread', meta: ['Anna', '3 h'], progress: 40, price: '$5' }] } }));
+  ctx.site.page('/courses/:slug', ({ params }) => ({ title: 'Course', html: 'OLD COURSE', view: params.slug === 'bad' ? { type: 'course', title: 5 } : { type: 'course', title: 'Bread', enroll: { action: '/add', label: 'Enroll now' }, progress: { percent: 40, label: '2 of 5' }, lessons: [{ title: 'One', url: '/courses/bread/one', done: true }, { title: 'Two <u>', url: 'javascript:1', locked: true }] } }));
+  ctx.site.page('/lesson', () => ({ title: 'Lesson', html: 'OLD LESSON', view: { type: 'lesson', title: 'One', body: 'Hello <script>x</script>', side: { title: 'Lessons', progress: { percent: 20, label: '1 of 5' }, lessons: [{ title: 'One', url: '/lesson', current: true }] }, next: { label: 'Next', url: '/lesson2' } } }));
+  ctx.site.page('/book', () => ({ title: 'Book', html: 'OLD BOOK', view: { type: 'booking', services: [{ title: 'Cut', url: '/book?s=cut', price: '$20' }], days: { title: 'Day', links: [{ label: 'Mon', url: '/book?d=1', current: true }] }, slots: { title: 'Time', links: [{ label: '10:00', url: '/book?t=10' }, { label: '11:00', url: '/book?t=11', disabled: true }] }, form: { action: '/add', submit: 'Book', fields: [{ name: 'email', label: 'Email', type: 'email' }] } } }));
   const routes = ctx.createRouter();
   routes.post('/add', async (req, res) => { carts.set(req.visitor, (carts.get(req.visitor) || 0) + 1); return res.redirect('/cart'); }, { auth: 'public' });
   ctx.mountApiRouter('/', routes);
@@ -124,6 +129,36 @@ describe('plugin page views', () => {
     const js = (await get('/shop/js')).text;
     expect(js).toContain('mv-product');
     expect(js).not.toContain('javascript:');
+  });
+
+  it('prints plans, courses, a lesson and a booking from data, escaped, with own routes only', async () => {
+    const get = visitor();
+    const plans = (await get('/plans')).text;
+    expect(plans).toContain('mv-plan-list');
+    expect(plans).not.toContain('OLD PLANS');
+    expect(plans).toContain('Gold &lt;i&gt;');
+    expect(plans).not.toContain('<b>Two</b>');
+    expect(plans).toContain('action="/api/v1/shopkit/add"');
+    expect(plans).toContain('Your plan');
+    const list = (await get('/courses')).text;
+    expect(list).toContain('mv-course-list');
+    expect(list).toContain('Anna · 3 h');
+    expect(list).toContain('<progress max="100" value="40">');
+    const course = (await get('/courses/bread')).text;
+    expect(course).toContain('Enroll now');
+    expect(course).toContain('Two &lt;u&gt;');
+    expect(course).not.toContain('javascript:');
+    expect(course).toContain('href="/courses/bread/one"');
+    expect((await get('/courses/bad')).text).toContain('OLD COURSE');
+    const lesson = (await get('/lesson')).text;
+    expect(lesson).toContain('mv-lesson');
+    expect(lesson).toContain('Hello &lt;script&gt;x&lt;/script&gt;');
+    expect(lesson).toContain('aria-current="page"');
+    const book = (await get('/book')).text;
+    expect(book).toContain('mv-booking');
+    expect(book).toContain('aria-disabled="true">11:00');
+    expect(book).toContain('href="/book?t=10"');
+    expect(book).toContain('action="/api/v1/shopkit/add"');
   });
 
   it('puts a refusal at its field', async () => {
