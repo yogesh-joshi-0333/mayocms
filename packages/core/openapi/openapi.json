@@ -2853,6 +2853,34 @@
         "x-request-schema": "BulkDeleteSchema"
       }
     },
+    "/api/v1/media/stats": {
+      "get": {
+        "operationId": "get_api_v1_media_stats",
+        "tags": [
+          "media"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "posts:read"
+        ]
+      }
+    },
     "/api/v1/media/upload": {
       "post": {
         "operationId": "post_api_v1_media_upload",

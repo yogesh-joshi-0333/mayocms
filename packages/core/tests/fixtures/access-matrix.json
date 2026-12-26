@@ -71,6 +71,7 @@
     "POST /media/:id/crop": "deny,deny,deny",
     "POST /media/bulk-alt": "deny,deny,deny",
     "POST /media/bulk-delete": "deny,deny,deny",
+    "GET /media/stats": "deny,allow,deny",
     "POST /media/upload": "deny,deny,deny",
     "GET /menus": "deny,allow,deny",
     "POST /menus": "deny,deny,deny",
