@@ -3013,3 +3013,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Decorative pictures (D6): `PATCH /media/:id {decorative}` stores the flag in `variants_json`, sets empty alt text, and such pictures no longer count as missing alt in the list filter and `/media/stats`.
 - Test: `tests/integration/media-folders.test.ts`.
 - Open: showing the missing-alt list in the post editor before publishing; AI alt suggestion; folder-aware crop.
+
+## 2026-12-26 — Broken link check (task 68)
+- Weekly `links:check` job checks outside links in post content: public addresses only (private/loopback/link-local never requested), one at a time with a 1 s pause, HEAD then GET, 3 redirects, max 300 links per run. Report kept in `site_settings.link_check_report`.
+- `GET /tools/broken-links`, `POST /tools/broken-links/run`, `POST /tools/broken-links/replace` (lists the pages first; changes them only with `apply: true`). Needs `posts:update`.
+- Left: admin screen in ToolsView.

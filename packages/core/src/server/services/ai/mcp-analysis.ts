@@ -151,7 +151,7 @@ export async function runUnusedMedia(db: MayoDB) {
   return { count: items.length, items };
 }
 
-function collectInternalHrefs(node: unknown, out: string[]): void {
+export function collectInternalHrefs(node: unknown, out: string[]): void {
   if (!node || typeof node !== 'object') return;
   if (Array.isArray(node)) {
     for (const item of node) collectInternalHrefs(item, out);

@@ -14,6 +14,7 @@ import { getUploadsDir } from '../../config/paths.js';
 import { publishDueScheduledPosts, scheduleNextPublishJob } from '../content/scheduler.js';
 import { deliverWebhookJob } from '../webhooks/webhook-service.js';
 import { runRevocationCheck, scheduleNextRevocationJob } from '../marketplace/revocations.js';
+import { runExternalLinkCheck, scheduleNextLinkCheck } from '../content/link-checker.js';
 import { registerJobHandler, setJobRetryPolicy } from './job-queue.js';
 
 /** Webhook delivery retry delays: 1m, 5m, 30m, 2h, 12h (6 attempts total). */
@@ -39,6 +40,14 @@ export function registerBuiltinJobHandlers(): void {
       await runRevocationCheck(db);
     } finally {
       await scheduleNextRevocationJob(db);
+    }
+  });
+
+  registerJobHandler('links:check', async (_payload, db) => {
+    try {
+      await runExternalLinkCheck(db);
+    } finally {
+      await scheduleNextLinkCheck(db);
     }
   });
 
