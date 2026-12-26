@@ -249,6 +249,36 @@ export function toolsRouter(): Router {
           ? 'json'
           : 'wxr';
 
+      // A wrong or cut-off file is the user's mistake, not a server fault: say so in plain words (400).
+      const badFile = (message: string): void => {
+        res.status(400).json({
+          success: false,
+          error: { code: 'VALIDATION_ERROR', message, httpStatus: 400 },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+        });
+      };
+      if (format === 'json') {
+        try {
+          JSON.parse(rawContent);
+        } catch (err) {
+          const pos = /position (\d+)/.exec(err instanceof Error ? err.message : '');
+          // No position means the text simply ended too early: point at its last line.
+          const line = (pos ? rawContent.slice(0, Number(pos[1])) : rawContent.trimEnd()).split('\n').length;
+          badFile(
+            trimmed.startsWith('{') || trimmed.startsWith('[')
+              ? `The file is damaged near line ${line}. Export it again and retry.`
+              : 'This is not a WordPress export (.xml) or a Mayo export (.json).'
+          );
+          return;
+        }
+      } else if (!rawContent.includes('<rss') || !rawContent.includes('wordpress.org/export')) {
+        badFile('This is not a WordPress export (.xml) or a Mayo export (.json).');
+        return;
+      } else if (!/<\/rss>\s*$/.test(rawContent)) {
+        badFile('The file is damaged: it ends too early. Export it from WordPress again and retry.');
+        return;
+      }
+
       const { db, sqlite } = getDatabase(getDbPath());
       const actorId = req.userSession!.user.id;
       const report =
