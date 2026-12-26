@@ -172,6 +172,7 @@ export const pgPosts = pgTable(
       .references(() => pgUsers.id, { onDelete: 'restrict' }),
     status: text('status').notNull().default('draft'),
     visibility: text('visibility').notNull().default('public'),
+    postPasswordHash: text('post_password_hash'),
     isSticky: boolean('is_sticky').notNull().default(false),
     publishedAt: text('published_at'),
     seoTitle: text('seo_title'),

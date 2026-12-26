@@ -706,7 +706,9 @@ export async function createApp(config: AppConfig): Promise<Express> {
       // Tier 1 In-Memory LRU Route Cache for public GET HTML pages (TASK-505)
       app.use((req: Request, res: Response, next: NextFunction) => {
         const sessionCookie = (req.cookies as Record<string, string> | undefined)?.[getSessionCookieName()];
-        if (req.method !== 'GET' || req.path.startsWith('/_astro') || Boolean(sessionCookie)) {
+        // A visitor holding a post-unlock cookie may be shown a body nobody else may see: never read or store the cache for them.
+        const hasPostUnlock = (req.headers.cookie ?? '').includes('mayo_pw_');
+        if (req.method !== 'GET' || req.path.startsWith('/_astro') || Boolean(sessionCookie) || hasPostUnlock) {
           next();
           return;
         }

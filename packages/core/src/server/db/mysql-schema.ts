@@ -170,6 +170,7 @@ export const myPosts = mysqlTable(
       .references(() => myUsers.id, { onDelete: 'restrict' }),
     status: str('status').notNull().default('draft'),
     visibility: str('visibility').notNull().default('public'),
+    postPasswordHash: longtext('post_password_hash'),
     isSticky: boolean('is_sticky').notNull().default(false),
     publishedAt: str('published_at'),
     seoTitle: longtext('seo_title'),

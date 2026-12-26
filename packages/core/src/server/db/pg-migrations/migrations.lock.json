@@ -9,5 +9,6 @@
   "0007_totp_recovery_codes.sql": "d855ca37ba042cfb4f823c640b19a13f9faa227c711ac308947f936d7c6b4c80",
   "0008_audit_log.sql": "6f924dbf2c712742a227b7e802ba26de7a7be3d8a01e6ebce095038c96893169",
   "0009_kept_folders.sql": "6e1a1706a2bc1d5476a2fd8fbdb24348999e183b91aa90b4bbd7b031293d9183",
-  "0010_licences.sql": "19b8cb5a155958049eda594cac72a1b5f1e91ae9f7bf9e75cc53f0c635c83eea"
+  "0010_licences.sql": "19b8cb5a155958049eda594cac72a1b5f1e91ae9f7bf9e75cc53f0c635c83eea",
+  "0011_post_passwords.sql": "9ad093bc0ddfddbe58ca03c5d6990813a3be56bed7cc6fb50d005e669f28bbc2"
 }

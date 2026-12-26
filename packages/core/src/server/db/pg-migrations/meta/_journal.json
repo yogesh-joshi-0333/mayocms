@@ -78,6 +78,13 @@
       "when": 1798588800000,
       "tag": "0010_licences",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798675200000,
+      "tag": "0011_post_passwords",
+      "breakpoints": true
     }
   ]
 }

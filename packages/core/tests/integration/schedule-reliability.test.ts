@@ -80,8 +80,9 @@ describe('scheduling reliability and revocable previews', () => {
       await create('late-b', new Date(base + 2000).toISOString()),
     ];
     const order: string[] = [];
-    pluginEngine.hooks.on<{ postId: string; newStatus: string }>('transition_post_status', (p) => {
-      order.push(p.postId);
+    pluginEngine.hooks.on<{ postId: string; newStatus: string; source?: string }>('transition_post_status', (p) => {
+      // Create requests may still be emitting their own transition; only count the scheduler's.
+      if (p.source === 'scheduler') order.push(p.postId);
     }, 10, 'order-test');
     expect(await publishDueScheduledPosts(db(), new Date(base + 10_000).toISOString())).toBe(3);
     expect(order).toEqual([ids[1], ids[2], ids[0]]);

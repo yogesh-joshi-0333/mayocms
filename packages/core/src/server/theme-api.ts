@@ -99,7 +99,7 @@ export interface ThemePost {
   seoTitle: string | null;
   seoDescription: string | null;
   fields: Record<string, unknown>;
-  visibility: 'public' | 'members';
+  visibility: 'public' | 'members' | 'password';
   /** Featured image (or OG image) URL; only single-post lookups know the featured image. */
   featuredImageUrl: string | null;
   /** Stored TipTap blocks ([] when locked), for themes that render blocks themselves. */

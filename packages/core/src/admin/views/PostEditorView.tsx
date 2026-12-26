@@ -47,7 +47,9 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
   const [status, setStatus] = useState<
     'draft' | 'pending' | 'published' | 'private' | 'scheduled' | 'archived'
   >('draft');
-  const [visibility, setVisibility] = useState<'public' | 'members'>('public');
+  const [visibility, setVisibility] = useState<'public' | 'members' | 'password'>('public');
+  /** Only sent when the author types one; the stored hash never comes back. */
+  const [postPassword, setPostPassword] = useState('');
   const [isSticky, setIsSticky] = useState(false);
   const [publishedAt, setPublishedAt] = useState('');
   const [parentId, setParentId] = useState<string>('');
@@ -148,7 +150,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
         publishedAt?: string | null;
         terms?: TermOption[];
         locale?: string;
-        visibility?: 'public' | 'members';
+        visibility?: 'public' | 'members' | 'password';
         ogImage?: string | null;
         featuredImageId?: string | null;
         featuredImageUrl?: string | null;
@@ -162,7 +164,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
       setSeoDescription(p.seoDescription ?? '');
       setOgImage(p.ogImage ?? '');
       setFeaturedImage(p.featuredImageId ? { id: p.featuredImageId, url: p.featuredImageUrl ?? '' } : null);
-      setVisibility(p.visibility === 'members' ? 'members' : 'public');
+      setVisibility(p.visibility === 'members' || p.visibility === 'password' ? p.visibility : 'public');
       setParentId(p.parentId ?? '');
       setIsSticky(Boolean(p.isSticky));
       setPublishedAt(isoToLocalInput(p.publishedAt));
@@ -292,6 +294,7 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
               : undefined,
           status,
           visibility,
+          ...(visibility === 'password' && postPassword ? { password: postPassword } : {}),
           contentBlocks,
           customFields,
           termIds: selectedTermIds,
@@ -566,12 +569,25 @@ export function PostEditorView({ postType, postId, settings, onBack }: PostEdito
               <select
                 id="post-editor-visibility"
                 value={visibility}
-                onChange={(e) => setVisibility(e.target.value === 'members' ? 'members' : 'public')}
+                onChange={(e) => setVisibility(e.target.value === 'members' || e.target.value === 'password' ? e.target.value : 'public')}
                 className="w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs"
               >
                 <option value="public">Public (everyone)</option>
                 <option value="members">Members only (signed-in users)</option>
+                <option value="password">Password protected</option>
               </select>
+              {visibility === 'password' && (
+                <input
+                  type="password"
+                  aria-label="Post password"
+                  autoComplete="new-password"
+                  minLength={4}
+                  placeholder="Set or change the password (leave empty to keep it)"
+                  value={postPassword}
+                  onChange={(e) => setPostPassword(e.target.value)}
+                  className="mt-2 w-full px-3 py-1.5 rounded bg-slate-950 border border-slate-700 text-slate-100 text-xs"
+                />
+              )}
             </div>
             {status === 'scheduled' && (
               <div>
