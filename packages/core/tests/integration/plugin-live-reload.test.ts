@@ -99,7 +99,8 @@ describe('item 12: plugin live reload in development', () => {
     manifest.permissions.push('storage');
     writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
     await waitFor(async () => (await hello()) === null);
-    expect(messages.some((m) => m.includes('changed its permissions'))).toBe(true);
+    // The message follows the switch-off; on a busy computer a moment later.
+    await waitFor(async () => messages.some((m) => m.includes('changed its permissions')));
     const list = (await (await fetch(`${baseUrl}/api/v1/plugins`, { headers: { Cookie: cookie } })).json()) as {
       data: { items: Array<{ slug: string; isActive: boolean }> };
     };

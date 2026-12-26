@@ -51,8 +51,8 @@ export function buildJsonLd(page: PageSeo): Record<string, unknown> {
     '@context': 'https://schema.org',
     '@type': 'WebSite',
     name: page.siteTitle,
-    description: page.description || undefined,
-    url: page.url,
+    // The website is the same thing on every page: its address is the home page, not the page shown.
+    url: origin ? `${origin}/` : page.url,
     potentialAction: origin
       ? { '@type': 'SearchAction', target: `${origin}/search?q={search_term_string}`, 'query-input': 'required name=search_term_string' }
       : undefined,

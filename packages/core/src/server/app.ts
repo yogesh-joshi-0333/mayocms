@@ -474,6 +474,17 @@ export async function createApp(config: AppConfig): Promise<Express> {
   });
   app.use('/api/v1', apiRouter());
   app.use('/wp-json', wpJsonRouter());
+  // An unknown API address answers in the API's own format, not with the site's HTML 404 page.
+  app.use('/api/v1', (_req, res) => {
+    res.status(404).json({
+      success: false,
+      error: { code: 'NOT_FOUND', message: 'There is no API endpoint at this address.', httpStatus: 404 },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+    });
+  });
+  app.use('/wp-json', (_req, res) => {
+    res.status(404).json({ code: 'rest_no_route', message: 'No route was found matching the URL and request method.', data: { status: 404 } });
+  });
   await activateInstalledPlugins((slug, err) =>
     config.logger.error({ err, slug }, `Plugin '${slug}' failed to start; it stays marked active.`)
   );

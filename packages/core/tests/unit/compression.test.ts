@@ -21,7 +21,7 @@ describe('response compression', () => {
     // A large body piped in (as static files are) must not stall when the compressor's buffer fills.
     app.get('/large-piped', (_q, r) => {
       r.type('application/javascript');
-      Readable.from(Array.from({ length: 40000 }, (_, i) => Buffer.from(`function f${i}(){return ${i}*${i};}\n`))).pipe(r);
+      Readable.from(Array.from({ length: 4000 }, (_, i) => Buffer.from(`function f${i}(){return ${i}*${i};}\n`.repeat(10)))).pipe(r);
     });
     app.get('/small', (_q, r) => void r.type('application/json').send('{"ok":true}'));
     app.get('/image', (_q, r) => void r.type('image/png').send(Buffer.alloc(5000, 1)));

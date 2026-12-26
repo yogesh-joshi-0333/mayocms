@@ -63,6 +63,15 @@ describe('sign-in and account endpoints refuse cross-site requests, even without
     expect((await post('/api/v1/auth/login', {})).status, 'no Origin at all (curl, apps)').toBe(200);
   });
 
+  it('answers an unknown API address in JSON, not with an HTML page', async () => {
+    const own = await fetch(`${baseUrl}/api/v1/nope`);
+    expect(own.status).toBe(404);
+    expect(await own.json()).toMatchObject({ success: false, error: { code: 'NOT_FOUND', httpStatus: 404 } });
+    const wp = await fetch(`${baseUrl}/wp-json/wp/v2/nope`);
+    expect(wp.status).toBe(404);
+    expect(await wp.json()).toMatchObject({ code: 'rest_no_route', data: { status: 404 } });
+  });
+
   it('does not widen the check to public reads', async () => {
     const res = await fetch(`${baseUrl}/api/v1/auth/me`, { headers: { Origin: 'https://evil.example' } });
     expect(res.status).toBe(401); // refused for lack of a session, not for its origin
