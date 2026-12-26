@@ -3035,3 +3035,11 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - H1: after 3 crashes/timeouts in 60 s a plugin rests (15 s, doubling to 5 min, `crashCooldownMs`) and starts again by itself; it is no longer set inactive. Routes answer 503 `PLUGIN_UNAVAILABLE` meanwhile. Test: `plugin-restart-crash.test.ts`.
 - H2: router sets `Astro.locals.mayoLock`; the shared `MembersLock` of free themes (synced to 18) shows a password form; `POST .../unlock` as a form redirects back (`?pw=wrong|slow`). Password posts are `private, no-store`. Test in `post-password.test.ts`.
 - H9: `themes:pack` stops when `packages/core/src` is newer than `dist` (`MAYO_PACK_SKIP_DIST_CHECK=1` skips).
+
+## 2026-12-26 sign-in: recovery codes and passkeys; API 404 in JSON
+- The two-factor step of the sign-in screen has "No phone? Use a recovery code". Before, the box took 6 digits only, so a recovery code could not be typed.
+- Passkeys are registered with `residentKey: 'required'`, because sign-in asks for no name first. Keys made earlier that were not stored on the device must be registered again. A cancelled or unknown passkey is explained in plain words.
+- Unknown addresses below `/api/v1` and `/wp-json` answer in the format of that API. `WebSite` structured data has the home page address on every page.
+- Tests: `diagnostics.test.ts` no longer fails on Windows; `compression.test.ts` and `plugin-live-reload.test.ts` no longer depend on the speed of the computer.
+- Verified in a browser: passkey registration and sign-in with a virtual security key; sign-in with a recovery code, and the same code refused the second time.
+- Open: a QR code for the two-factor set-up (needs a decision about a package); a real passkey device.

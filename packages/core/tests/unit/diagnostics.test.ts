@@ -13,6 +13,8 @@ describe('diagnostics', () => {
       const checks = getSecurityChecks(dir, { MAYO_SECRET_KEY: 'short', NODE_ENV: 'production' }, 'linux');
       expect(checks.find((c) => c.name === 'secret key')?.status).toBe('fail');
       expect(checks.find((c) => c.name === 'permissions .env')?.status).toBe('warn');
+      // Windows has no owner-only file mode: chmod changes nothing there, so the rest cannot be tested.
+      if (process.platform === 'win32') return;
       chmodSync(join(dir, '.env'), 0o600);
       expect(getSecurityChecks(dir, { MAYO_SECRET_KEY: 'x'.repeat(40) }, 'linux').find((c) => c.name === 'permissions .env')?.status).toBe('ok');
     } finally {

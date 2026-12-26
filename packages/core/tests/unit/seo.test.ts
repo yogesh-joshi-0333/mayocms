@@ -39,6 +39,10 @@ describe('structured data', () => {
     });
   });
 
+  it('gives the website the same address on every page', () => {
+    expect(buildJsonLd({ ...base, type: 'website', url: 'https://example.com/about' })).toMatchObject({ url: 'https://example.com/' });
+  });
+
   it('can never end its script tag', () => {
     expect(jsonLdScript({ headline: '</script><script>alert(1)</script>' })).not.toContain('</script>');
   });

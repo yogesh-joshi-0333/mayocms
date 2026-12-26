@@ -1,5 +1,6 @@
 import { brandStyle } from '../ui';
 import { useCallback, useEffect, useState } from 'react';
+import { passkeyErrorText } from '../passkey-error';
 import { Fingerprint, KeyRound, UserCog } from 'lucide-react';
 import { TwoFactorCard } from '../components/TwoFactorCard';
 import { SessionsCard } from '../components/SessionsCard';
@@ -377,7 +378,7 @@ export function AccountSecurityView({ user, settings }: AccountSecurityViewProps
               setPasskeyName('');
               await loadData();
             } catch (err) {
-              setError(err instanceof Error ? err.message : 'Unable to register passkey.');
+              setError(passkeyErrorText(err, 'Unable to register passkey.'));
             } finally {
               setCreatingPasskey(false);
             }
