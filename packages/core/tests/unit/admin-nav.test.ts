@@ -54,3 +54,15 @@ describe('admin menu: developer items are grouped under Advanced', () => {
     for (const everyday of ['Themes', 'Menus', 'Media', 'Settings', 'Plugins', 'Users', 'Comments']) expect(adv).not.toContain(everyday);
   });
 });
+
+// Helper tables of a plugin must not fill the "Data" menu; models the plugin links from its own menu, and models of the site, stay as they are.
+describe('Data menu list', () => {
+  const m = (slug: string, file?: string) => ({ slug, label: slug, file }) as never;
+
+  it('leaves out plugin-owned models the plugin does not link, keeps site models', async () => {
+    const { dataMenuModels } = await import('../../src/admin/components/AdminLayout.js');
+    const models = [m('notes'), m('shop_orders_log', 'plugin:shop'), m('forms_sent', 'plugin:forms'), m('team', 'models/team.json')];
+    const shown = dataMenuModels(models, new Set(['/admin/data/forms_sent'])).map((x: { slug: string }) => x.slug);
+    expect(shown).toEqual(['notes', 'team']);
+  });
+});
