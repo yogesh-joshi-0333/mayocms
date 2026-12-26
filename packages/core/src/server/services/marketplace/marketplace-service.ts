@@ -361,6 +361,31 @@ export async function checkInstalledUpdates(
 
 const MAX_PACKAGE_BYTES = 25 * 1024 * 1024;
 
+/** The body of a download, read only up to the limit: a long body or a false length does not fill the memory. */
+async function readCapped(res: Response): Promise<Buffer> {
+  const tooLarge = () => new MarketplaceError('PACKAGE_TOO_LARGE', 'Downloaded package exceeds 25 MB limit.', 400);
+  const declared = Number(res.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > MAX_PACKAGE_BYTES) {
+    await res.body?.cancel().catch(() => undefined);
+    throw tooLarge();
+  }
+  if (!res.body) return Buffer.alloc(0);
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > MAX_PACKAGE_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      throw tooLarge();
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks);
+}
+
 const isPaid = (item: MarketplaceItem) => (item.price ?? 'free').trim().toLowerCase() !== 'free';
 /** What the store knows a site by: the host of SITE_URL. */
 const siteName = () => new URL(getEnvConfig().SITE_URL).host;
@@ -508,10 +533,7 @@ export async function installOrUpdateFromMarketplace(
   // The store has counted this site now, so keep the key even if the checks below fail.
   if (licence) await saveLicence(db, baseDir, kind, slug, { key: licence, origin: new URL(registryUrl).origin, site: siteName() });
 
-  const buf = Buffer.from(await res.arrayBuffer());
-  if (buf.length > MAX_PACKAGE_BYTES) {
-    throw new MarketplaceError('PACKAGE_TOO_LARGE', 'Downloaded package exceeds 25 MB limit.', 400);
-  }
+  const buf = await readCapped(res);
 
   if (item.sha256) {
     const actualHash = createHash('sha256').update(buf).digest('hex');
