@@ -39,7 +39,8 @@ import {
 import { getSiteDir } from '../config/paths.js';
 import { mediaPublicUrl } from '../services/media/storage-provider.js';
 import { lockedPostIds } from '../services/content/post-access.js';
-import { createPreviewToken } from '../services/content/preview-service.js';
+import { clearScheduleFailure, getScheduleFailure } from '../services/content/scheduler.js';
+import { clampPreviewTtl, createPreviewToken, revokePreviewLinks } from '../services/content/preview-service.js';
 import { canMutatePost as canMutatePostRule, canPublish, canSavePostStatus, checkStatusChange, PUBLISH_STATUSES } from '../services/content/content-rules.js';
 import { can } from '../services/auth/policy.js';
 import { recordAudit } from '../services/audit/audit-log-service.js';
@@ -959,12 +960,102 @@ export function contentDynamicRouter(): Router {
       });
       return;
     }
-    const token = await createPreviewToken(db, row.id);
+    // Optional lifetime in hours (clamped to 15 min .. 7 days).
+    const hours = Number((req.body as { ttlHours?: unknown } | undefined)?.ttlHours);
+    const ttlMs = Number.isFinite(hours) && hours > 0 ? hours * 3_600_000 : undefined;
+    const token = await createPreviewToken(db, row.id, Date.now(), ttlMs);
     res.status(200).json({
       success: true,
-      data: { url: `/__preview?token=${encodeURIComponent(token)}`, expiresInSeconds: 3600 },
+      data: { url: `/__preview?token=${encodeURIComponent(token)}`, expiresInSeconds: Math.round(clampPreviewTtl(ttlMs) / 1000) },
       meta: { timestamp: new Date().toISOString(), version: API_VERSION },
     });
+  });
+
+  /**
+   * DELETE /api/v1/content/:postType/:id/preview-link
+   * Revokes every preview link issued so far for this post (they answer 410 afterwards).
+   */
+  router.delete('/:postType/:id/preview-link', requireAuth(), async (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const { posts } = schemaFor(db);
+    const row = await execGet(
+      db
+        .select({ id: posts.id, authorId: posts.authorId })
+        .from(posts)
+        .where(and(eq(posts.id, String(req.params.id)), eq(posts.postTypeSlug, String(req.params.postType))))
+    );
+    if (!row) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'POST_NOT_FOUND', message: 'Content item not found.', httpStatus: 404 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
+    if (!canMutatePost(req, row.authorId)) {
+      res.status(403).json({
+        success: false,
+        error: { code: 'AUTH_FORBIDDEN', message: 'You can only revoke previews of content you can edit.', httpStatus: 403 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
+    await revokePreviewLinks(db, row.id);
+    res.status(200).json({ success: true, data: { revoked: true }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+  });
+
+  /**
+   * GET /api/v1/content/:postType/:id/schedule-status
+   * Shows why a scheduled post did not publish (attempts, last error, next retry).
+   */
+  router.get('/:postType/:id/schedule-status', requireAuth(), async (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const { posts } = schemaFor(db);
+    const row = await execGet(
+      db
+        .select({ id: posts.id, authorId: posts.authorId, status: posts.status, publishedAt: posts.publishedAt })
+        .from(posts)
+        .where(and(eq(posts.id, String(req.params.id)), eq(posts.postTypeSlug, String(req.params.postType))))
+    );
+    if (!row || !canMutatePost(req, row.authorId)) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'POST_NOT_FOUND', message: 'Content item not found.', httpStatus: 404 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
+    const failure = await getScheduleFailure(db, row.id);
+    res.status(200).json({
+      success: true,
+      data: { status: row.status, publishAt: row.publishedAt, failure },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+    });
+  });
+
+  /**
+   * POST /api/v1/content/:postType/:id/schedule-retry
+   * Clears the failure state so the next scheduler tick tries the post again.
+   */
+  router.post('/:postType/:id/schedule-retry', requireAuth(), async (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const { posts } = schemaFor(db);
+    const row = await execGet(
+      db
+        .select({ id: posts.id, authorId: posts.authorId })
+        .from(posts)
+        .where(and(eq(posts.id, String(req.params.id)), eq(posts.postTypeSlug, String(req.params.postType))))
+    );
+    if (!row || !canMutatePost(req, row.authorId)) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'POST_NOT_FOUND', message: 'Content item not found.', httpStatus: 404 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
+    await clearScheduleFailure(db, row.id);
+    res.status(200).json({ success: true, data: { retrying: true }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
   });
 
   router.get('/:postType/:id/revisions', requirePermission('posts:update'), async (req: Request, res: Response) => {

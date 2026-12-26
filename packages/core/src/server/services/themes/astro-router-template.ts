@@ -41,6 +41,11 @@ Astro.response.status = route.status;
 if (route.pluginPage || route.post?.visibility === 'members') {
   Astro.response.headers.set('Cache-Control', 'private, no-store');
 }
+// Draft previews are private: never cached, never indexed.
+if (route.preview) {
+  Astro.response.headers.set('Cache-Control', 'private, no-store');
+  Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+}
 const isMembersLocked = route.post?.locked === true;
 // <MayoHead /> prints these as <link rel="alternate" hreflang>; themes read mayoLang for <html lang>.
 Astro.locals.mayoLang = route.locale;
