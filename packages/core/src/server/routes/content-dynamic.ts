@@ -916,7 +916,7 @@ export function contentDynamicRouter(): Router {
       if (input.baseUpdatedAt !== undefined) {
         // The version is checked in the write itself, so two saves at the same moment cannot both pass.
         const saved = await execUpdateReturning<{ id: string }>(
-          tx.update(posts).set(updateValues).where(and(eq(posts.id, id), eq(posts.updatedAt, input.baseUpdatedAt))).returning({ id: posts.id }),
+          tx.update(posts).set(updateValues).where(and(eq(posts.id, id), eq(posts.updatedAt, input.baseUpdatedAt))),
           () => tx.select({ id: posts.id }).from(posts).where(eq(posts.id, id)),
         );
         if (!saved) throw saveConflict;

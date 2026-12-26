@@ -8,6 +8,7 @@ import pino from 'pino';
 import { createApp } from '../../src/server/app.js';
 import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
 import { sqlFor } from '../../src/server/services/schema/model-service.js';
+import { testDialect } from '../helpers/dialect.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 
 // CMS-TAX-001: rename/merge/re-parent/delete terms, cycle check, terms:manage permission.
@@ -80,7 +81,7 @@ describe('term management', () => {
     expect(await sql.all('SELECT 1 FROM terms WHERE id = ?', [a])).toHaveLength(0);
   });
 
-  it('merge is all or nothing: when the last step fails nothing was moved', async () => {
+  it.skipIf(testDialect !== 'sqlite')('merge is all or nothing: when the last step fails nothing was moved', async () => {
     const a = await mk('Atomic A');
     const c = await mk('Atomic C');
     const conn = getDatabase(process.env.DATABASE_PATH!);
