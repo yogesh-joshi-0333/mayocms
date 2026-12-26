@@ -4,11 +4,11 @@
       "slug": "mac",
       "kind": "theme",
       "name": "MAC",
-      "version": "1.0.0",
-      "description": "Free agency landing-page theme: hero, case-study slider, testimonials, FAQ, blog cards and dark panels. Based on the MIT-licensed MAC template by Hummingbird UI.",
+      "version": "1.1.0",
+      "description": "Free agency theme: hero, case studies, customer quotes, FAQ, blog and dark panels, filled only from your own content. Based on the MIT-licensed MAC template by Hummingbird UI.",
       "author": "Mayo (design: Shahab Aslam Paracha, Hummingbird UI)",
-      "downloadUrl": "https://mayo.devyogesh.com/marketplace/themes/mac-1.0.0-src.zip",
-      "sha256": "b2bba2cb5bb4570238e0731dd8d5ca93e3fb7670d6745f2d9edb669a59ef3e1a",
+      "downloadUrl": "https://mayo.devyogesh.com/marketplace/themes/mac-1.1.0-src.zip",
+      "sha256": "d59fe6e31c351d1447e70ffeba3ff3ec9852ce38bf94f9a40659a3d0f7f3b63c",
       "permissions": [],
       "price": "free",
       "tags": [
@@ -17,19 +17,24 @@
         "editable",
         "signed"
       ],
-      "signature": "psvZzpG3Opullc/qw3K2DRJ2P0r0tVQCNzKF5o0iDEpWciNoihZiVtYEZHdkV2YXDIDr6+gxjAtQ5ZQm3UP7Ag==",
+      "signature": "J45teWEYlekw/Bh1BwvDcbjT5Db0WVPckW3gQuWGkyE5JCn8DpRJ2zJ6Kn+fWMuQiNuQSQGxfOamWiiWH2VYAQ==",
       "publisherKeyId": "mayo-2026",
-      "demoUrl": "https://mayo.devyogesh.com/theme/mac-1.0.0/"
+      "demoUrl": "https://mayo.devyogesh.com/theme/mac-1.1.0/",
+      "compiled": {
+        "downloadUrl": "https://mayo.devyogesh.com/marketplace/themes/mac-1.1.0.zip",
+        "sha256": "5e38e8553b9cf5b1917fe023d10168ec7823970c4b798672466c5d5cc2f432ae",
+        "signature": "FAKSIxHYM8VJ3ncCALRPDgXTkzO/hvWMxok6I4p5fe3SGwoYxFnYId9eRNC+Fryoic+/+cyXx0sX+BodefbLCA=="
+      }
     },
     {
       "slug": "business",
       "kind": "theme",
       "name": "Business",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "description": "Company and agency Astro theme with hero, services, testimonials, and blog.",
       "author": "Mayo",
-      "downloadUrl": "https://mayo.devyogesh.com/marketplace/themes/business-1.0.1-src.zip",
-      "sha256": "7f75a5f049366dff242ca66125b3d14db565c58f140cde525cb068db0d551440",
+      "downloadUrl": "https://mayo.devyogesh.com/marketplace/themes/business-1.0.2-src.zip",
+      "sha256": "70453557167f3e5c7c5b4406b3c8461a9f8bbd4df7b2eb6fb14a68c7e41ad4d1",
       "permissions": [],
       "price": "free",
       "tags": [
@@ -38,19 +43,24 @@
         "editable",
         "signed"
       ],
-      "signature": "apf1wPp0cLHKAunIazltsl9iQ8CJO/64UoRcqAx9yu2lKwkYZUyy3dRBiG4kXe/zcg4WglluDP4KiAtawMMYDw==",
+      "signature": "7umxmcnvYVRDjLAo8trr567PSmKfRJKPjmb3dFH/N2WkUvO4kw1J2q353kp2AiIAZyaJYi1mlN8FtJ60nMuiBQ==",
       "publisherKeyId": "mayo-2026",
-      "demoUrl": "https://mayo.devyogesh.com/theme/business-1.0.1/"
+      "demoUrl": "https://mayo.devyogesh.com/theme/business-1.0.2/",
+      "compiled": {
+        "downloadUrl": "https://mayo.devyogesh.com/marketplace/themes/business-1.0.2.zip",
+        "sha256": "ac5f5dd0ec8440868e759ba09859cba7e342a23f44ec8e989a52b408c443ef3d",
+        "signature": "E8tYV77j2t2q7XQeLq7wFUNTox6n4FFTKvNNXScjU+MZt7KAGQuzbfGe6CylIOcHYP2+Rpyx5/w5gmCWwcT5Dg=="
+      }
     },
     {
       "slug": "landing",
       "kind": "theme",
       "name": "Store-ready Landing",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "description": "High-converting product landing Astro theme with features, pricing tiers, accessible FAQ, and CTA.",
       "author": "Mayo",
-      "downloadUrl": "https://mayo.devyogesh.com/marketplace/themes/landing-1.0.1-src.zip",
-      "sha256": "4ee8868b432004cf580cae95f57d9f3c4902eda81f245c0b31cf328bb0ba6a07",
+      "downloadUrl": "https://mayo.devyogesh.com/marketplace/themes/landing-1.0.2-src.zip",
+      "sha256": "3a78e802f4e0657635fc7023807995c0f776213e94c31602f6bb92952125424e",
       "permissions": [],
       "price": "free",
       "tags": [
@@ -59,19 +69,24 @@
         "editable",
         "signed"
       ],
-      "signature": "Q6Xqn351AdVEuxkzyKNBXMVSOBWw9z40RYCgGG8FZzcLN9gMvC0Y3gmm4xKN0TH8dxcmMYBAw+q5RgeP5kirBQ==",
+      "signature": "C3vzRWZYMBuP1Cl3xpsmP9kuhRTyhOwwtaagzK8PCoqZ4+wdiUspngG+jUYW+EQbajg/IxlgQEyRDcUMUnZoAg==",
       "publisherKeyId": "mayo-2026",
-      "demoUrl": "https://mayo.devyogesh.com/theme/landing-1.0.1/"
+      "demoUrl": "https://mayo.devyogesh.com/theme/landing-1.0.2/",
+      "compiled": {
+        "downloadUrl": "https://mayo.devyogesh.com/marketplace/themes/landing-1.0.2.zip",
+        "sha256": "de2270c0cce3f5603fb33cc6802f36f5173114e8f510521dd0e6b199e9b9102d",
+        "signature": "LuG4Si6DZkV13xlXF3x/Dz/9nHBcQ4Lf+jHIwl7BA9G44L6gCEei0BY/zKrLd4juhokbeo6afmLjJcy1funHAQ=="
+      }
     },
     {
       "slug": "magazine",
       "kind": "theme",
       "name": "Magazine",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "description": "Editorial news and blog Astro theme with featured grid, category sections, and author pages.",
       "author": "Mayo",
-      "downloadUrl": "https://mayo.devyogesh.com/marketplace/themes/magazine-1.0.1-src.zip",
-      "sha256": "d92917c1cba05b421899e189c8551c2e05c9d82b4d452ad399c2a1bc346a23b1",
+      "downloadUrl": "https://mayo.devyogesh.com/marketplace/themes/magazine-1.0.2-src.zip",
+      "sha256": "288cc704fdd64e1a47c30ffe0c70da43f033c50ab8eb724dd9f5c78ebf13fe34",
       "permissions": [],
       "price": "free",
       "tags": [
@@ -80,19 +95,24 @@
         "editable",
         "signed"
       ],
-      "signature": "ABGxVPMAexmxEZuLn+3LLYtZ8SmqqpZ4+v4kFtgYEujGjIwkvF4jNrzLt2FKiX+8sGvKWNApdkQTnJ39nkJYAw==",
+      "signature": "vNf4ZfH30kfOjWO5l+k2hv2BTwYKv58FHcHzizgPhidaL5diP+JbHS+jV2vn+Odn5uPIRN2/5KGwaoonh+xlDg==",
       "publisherKeyId": "mayo-2026",
-      "demoUrl": "https://mayo.devyogesh.com/theme/magazine-1.0.1/"
+      "demoUrl": "https://mayo.devyogesh.com/theme/magazine-1.0.2/",
+      "compiled": {
+        "downloadUrl": "https://mayo.devyogesh.com/marketplace/themes/magazine-1.0.2.zip",
+        "sha256": "8295bbb5db5def6646ce191a95f44883b592ee90457f907542d0214bf2509006",
+        "signature": "BwDZmTRkERK5P/FNlp8XP/lW3eQ+BeE3ng2v5/4U6gHn5JrGFCTQoies8rFkbXk7XqCa0ccd3HSlw0jSfzg+CA=="
+      }
     },
     {
       "slug": "portfolio",
       "kind": "theme",
       "name": "Portfolio",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "description": "Minimalist creative portfolio Astro theme with project grid, case-study single view, and contact section.",
       "author": "Mayo",
-      "downloadUrl": "https://mayo.devyogesh.com/marketplace/themes/portfolio-1.0.1-src.zip",
-      "sha256": "b9504731f864b45e14aceaebeb47d85a1b459fb8ca21a5cba293f3c00414b1e3",
+      "downloadUrl": "https://mayo.devyogesh.com/marketplace/themes/portfolio-1.0.2-src.zip",
+      "sha256": "5b2626881f0368db80644649528bd36f6a5a393ef45e9bc99c5f26a60e9e1935",
       "permissions": [],
       "price": "free",
       "tags": [
@@ -101,9 +121,14 @@
         "editable",
         "signed"
       ],
-      "signature": "rNART2dgKGqd8mgc9+a2tAzDrsd7QZQb+JpqrbwNY+WWfNT+qqEG0O9qYAfmIKRQZOvnqv7k5X8XpnWqGOjBAw==",
+      "signature": "UX67lO2Pl74zudl6i7nfthlMhNyUKZTCDCXrYimCwv8BLPM4y2Nx/FK0nh3OtDRCkvUuN5HnFet+G1FOZ5keDg==",
       "publisherKeyId": "mayo-2026",
-      "demoUrl": "https://mayo.devyogesh.com/theme/portfolio-1.0.1/"
+      "demoUrl": "https://mayo.devyogesh.com/theme/portfolio-1.0.2/",
+      "compiled": {
+        "downloadUrl": "https://mayo.devyogesh.com/marketplace/themes/portfolio-1.0.2.zip",
+        "sha256": "16f571168d9af4dc748e091358bff98c6d84c515e5dc5d83eb75f810b7de1fdc",
+        "signature": "u2cynP5utCLRyVUQ/badATzFl2RCSd+NA7S/slEZuIjOcL8AiL+dQ/SvLn4o4dkyXZPh+Xq7jm6esOQFRJlsBg=="
+      }
     },
     {
       "slug": "mayo-seo",
@@ -381,12 +406,12 @@
       "slug": "volt",
       "kind": "theme",
       "name": "Volt",
-      "version": "2.0.1",
+      "version": "2.0.2",
       "description": "For audio shops, gadget stores and repairers: a loudspeaker that opens part by part while you scroll, a hearing test with real tones, a side-by-side comparison, and four colour sets.",
       "author": "Mayo",
       "downloadUrl": "https://mayo.devyogesh.com/store/download.php",
-      "sha256": "ef7550d0eea18a0755ebea6352bde59dc48af23de02a7d229d7817dfcb0df578",
-      "signature": "LAAOje8jpLfTOgV2rUL7QDtvE9dMODpzBZSrBb4AtDwsuZKloSDS42fBbJJr+g4hUGAUTsl2xhql5M4jguziBg==",
+      "sha256": "328919b461cc60cef4e0abf8adc3ba9c034cf801e5677f0bccef8ece20afadd9",
+      "signature": "pcwubvKW0zu6fMU58hqCDuyYYFV1jREHUCrSB3OwrzEGg2C/AcSJcRRGB1LUkrXk9ZG47pFxIVZMkA339kNBCg==",
       "publisherKeyId": "mayo-2026",
       "permissions": [],
       "price": "$5",
@@ -401,7 +426,7 @@
         "accessible"
       ],
       "screenshotUrl": "https://mayo.devyogesh.com/img/theme-volt.webp",
-      "demoUrl": "https://mayo.devyogesh.com/theme/volt-2.0.0/"
+      "demoUrl": "https://mayo.devyogesh.com/theme/volt-2.0.2/"
     },
     {
       "slug": "botanica",

@@ -3113,3 +3113,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Password box on locked posts, shortcodes, dates in the site's format. The router, `kit.ts`, `quotes.ts` and the pager now come from `free-themes/_shared` (`MAC_PARTS` in `scripts/free-themes-sync.mjs`), so plugin redirects and private caching follow the other themes.
 - Verified by: `free-themes.test.ts`, `theme-mac.e2e.ts` (12 tests, with accessibility at 360 px) and screenshots. Not looked at: a home page with every field filled in.
 - Open: sign and publish 1.1.0; the version on the website's theme list follows then.
+
+## 2026-12-26 themes in the catalogue: MAC 1.1.0, Business, Landing, Magazine and Portfolio 1.0.2, Volt 2.0.2
+- `docs/site/marketplace/catalog.json`: versions, checksums, signatures and demo links. The five free themes also have a ready-built ZIP (`compiled`) for hosts that cannot build themes. New pictures and demo links on the themes page. Already live.
+- Verified by: signatures against the built-in publisher key, checksums on the server, both ZIPs of the five free themes installed on a fresh site, the five installed again from the live marketplace, the six demos built without a problem (accessibility, width, broken pictures), marketplace tests, `site-links.mjs`.
+- Not checked: Volt with a real buyer's key, an update from the older versions on a site with content.
