@@ -1,7 +1,9 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import express from 'express';
 import { activatePluginInWorkerSandbox } from '../../src/server/services/shared/security-scanner.js';
 import {
   listPaymentGateways,
@@ -54,6 +56,36 @@ describe('R2 payment gateway plugins', () => {
   it('refuses a gateway without the permission', async () => {
     await expect(start('no-perm', GATEWAY_PLUGIN, ['payments:checkout'])).rejects.toThrow(/lacks permission "payments:gateway"/);
     expect(listPaymentGateways()).toEqual([]);
+  }, 30_000);
+
+  it("sends the buyer to the gateway's page that checkout returned, and to no other page of that host", async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mayo-gateway-'));
+    dirs.push(dir);
+    writeFileSync(join(dir, 'index.cjs'), `module.exports = { register(ctx) {
+      const r = ctx.createRouter();
+      r.post('/guess', (_req, res) => res.redirect('https://pay.example/session/o1'), { auth: 'public' });
+      r.post('/buy', async (_req, res) => res.redirect((await ctx.payments.checkout({})).url), { auth: 'public' });
+      r.post('/other', (_req, res) => res.redirect('https://pay.example/session/o2'), { auth: 'public' });
+      ctx.mountApiRouter('/', r);
+    } };`);
+    const app = express();
+    const worker = await activatePluginInWorkerSandbox(join(dir, 'index.cjs'), 'tiny-shop', noHooks, noHooks, (_prefix, router) => { app.use(router); }, {
+      pluginDir: dir,
+      grantedPermissions: ['rest:register', 'payments:checkout'],
+      apiHandler: async () => ({ orderId: 'o1', url: 'https://pay.example/session/o1' }),
+    });
+    workers.push(worker);
+    const server = app.listen(0);
+    const post = (path: string) => fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`, { method: 'POST' });
+    try {
+      expect((await post('/guess')).status).toBe(500); // before any checkout
+      const page = await post('/buy');
+      expect(page.status).toBe(200);
+      expect(await page.text()).toContain('href="https://pay.example/session/o1"');
+      expect((await post('/other')).status).toBe(500);
+    } finally {
+      server.close();
+    }
   }, 30_000);
 
   it('validates gateway info and knows the permission', () => {

@@ -226,9 +226,9 @@ function resolveRunnerPath(): string {
  * after 3 crashes within 60s.
  */
 /** `res.redirect()` from a plugin route. */
-function sendPluginRedirect(res: Response, url: unknown): void {
-  const target = redirectTarget(url, getEnvConfig().STRIPE_CHECKOUT_HOST);
-  if (!target) throw new Error('A plugin may only redirect to a page of this site or to Stripe checkout.');
+function sendPluginRedirect(res: Response, url: unknown, startedCheckouts: ReadonlySet<string>): void {
+  const target = redirectTarget(url, getEnvConfig().STRIPE_CHECKOUT_HOST, startedCheckouts);
+  if (!target) throw new Error('A plugin may only redirect to a page of this site or to a checkout it started.');
   if (target.kind === 'local') {
     res.redirect(303, target.url);
     return;
@@ -292,6 +292,8 @@ export async function activatePluginInWorkerSandbox(
     arm: (ms: number) => void;
   }
   const pending = new Map<number, PendingCall>();
+  // Addresses of checkouts this plugin started, oldest first: the only outside pages besides the built-in providers' it may send a buyer to.
+  const startedCheckouts = new Set<string>();
   /** When the plugin last answered anything: a queued request is only "hung" if nothing gets done. */
   let lastReply = 0;
   /** However busy the plugin is, one request may not take longer than this. */
@@ -708,7 +710,7 @@ export async function activatePluginInWorkerSandbox(
                     },
                   }, { ip: req.ip, userId: user?.id })) as { status?: number; body?: unknown; redirect?: unknown };
                   if (out && 'redirect' in out) {
-                    sendPluginRedirect(res, out.redirect);
+                    sendPluginRedirect(res, out.redirect, startedCheckouts);
                     return;
                   }
                   res.status(out?.status ?? 200).json(out?.body ?? null);
@@ -752,7 +754,13 @@ export async function activatePluginInWorkerSandbox(
                 parent.arm(parent.budget);
               }
             })
-            .then((result) => child.send({ type: 'api_res', id: apiId, result }))
+            .then((result) => {
+              if (method === 'payments.checkout') {
+                startedCheckouts.add(String((result as { url?: unknown } | null)?.url));
+                if (startedCheckouts.size > 1000) startedCheckouts.delete([...startedCheckouts][0]!);
+              }
+              child.send({ type: 'api_res', id: apiId, result });
+            })
             .catch((err) =>
               child.send({
                 type: 'api_res',
