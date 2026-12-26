@@ -3231,3 +3231,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Verified by: `design-layout.test.ts` (new case); CI. Open: the same areas in the other free themes.
 
 - Free themes: the "below a post" Theme Builder area shows in all 18 free themes (shared comments part, empty = no gap).
+
+## 2026-12-31 Package download read up to the size limit
+- A package download is now read in pieces and stopped at 25 MB; a declared length over the limit is refused before the body is read. Before, the whole body was held in memory first and checked afterwards.
+- Verified by: `marketplace-download-cap.test.ts` (failed before the change); CI.
