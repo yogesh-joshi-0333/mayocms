@@ -4348,6 +4348,63 @@
         "x-request-schema": "CreateRedirectSchema"
       }
     },
+    "/api/v1/redirects/export.csv": {
+      "get": {
+        "operationId": "get_api_v1_redirects_export_csv",
+        "tags": [
+          "redirects"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ]
+      }
+    },
+    "/api/v1/redirects/import": {
+      "post": {
+        "operationId": "post_api_v1_redirects_import",
+        "tags": [
+          "redirects"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "summary": "Body: { csv, dryRun? }. Dry run (the default) reports every row without writing anything.",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ]
+      }
+    },
     "/api/v1/redirects/{id}": {
       "patch": {
         "operationId": "patch_api_v1_redirects_id",

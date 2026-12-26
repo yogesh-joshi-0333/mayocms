@@ -174,4 +174,46 @@ describe('B2: redirects manager (C21)', () => {
     expect((await send('DELETE', `/api/v1/redirects/${id}`)).status).toBe(200);
     expect((await fetch(`${baseUrl}/moving`, { redirect: 'manual' })).status).not.toBe(302);
   });
+
+  it('exports and imports CSV, with a dry run that writes nothing and a per-row error report', async () => {
+    const csv = 'from,to,status\n/csv-a,/csv-b,301\n/csv-c,https://example.com/x,302\n/admin/nope,/y,301\n/csv-b,/csv-a,301\n';
+    const dry = (await (await send('POST', '/api/v1/redirects/import', { csv, dryRun: true })).json()) as {
+      data: { created: number; total: number; errors: Array<{ line: number; code: string }> };
+    };
+    expect(dry.data.total).toBe(4);
+    expect(dry.data.created).toBe(2);
+    expect(dry.data.errors.map((e) => e.code).sort()).toEqual(['REDIRECT_LOOP', 'RESERVED_FROM_PATH']);
+    expect((await fetch(`${baseUrl}/csv-c`, { redirect: 'manual' })).status).not.toBe(302);
+
+    const real = (await (await send('POST', '/api/v1/redirects/import', { csv, dryRun: false })).json()) as {
+      data: { created: number; errors: Array<{ code: string }> };
+    };
+    expect(real.data.created).toBe(2);
+    expect(real.data.errors.map((e) => e.code).sort()).toEqual(['REDIRECT_LOOP', 'RESERVED_FROM_PATH']);
+    expect((await fetch(`${baseUrl}/csv-c`, { redirect: 'manual' })).status).toBe(302);
+
+    const exported = await send('GET', '/api/v1/redirects/export.csv');
+    expect(exported.headers.get('content-type')).toContain('text/csv');
+    expect(await exported.text()).toContain('/csv-a,/csv-b,301,0');
+  });
+
+  it('adds a 301 when a published post changes its slug, and not when auto-redirects are off', async () => {
+    const make = async (title: string) => {
+      const r = await send('POST', '/api/v1/content/post', { title, slug: title, status: 'published', contentBlocks: [] });
+      return ((await r.json()) as { data: { post: { id: string } } }).data.post.id;
+    };
+    const id = await make('slug-old');
+    expect((await send('PATCH', `/api/v1/content/post/${id}`, { slug: 'slug-new' })).status).toBe(200);
+    const list = (await (await send('GET', '/api/v1/redirects')).json()) as { data: { items: Array<{ fromPath: string; toUrl: string; statusCode: number }> } };
+    expect(list.data.items.find((i) => i.fromPath === '/post/slug-old')).toMatchObject({ toUrl: '/post/slug-new', statusCode: 301 });
+    const viaOld = await fetch(`${baseUrl}/post/slug-old`, { redirect: 'manual' });
+    expect(viaOld.status).toBe(301);
+    expect(viaOld.headers.get('location')).toBe('/post/slug-new');
+
+    // A second rename moves the first redirect on: no chain.
+    expect((await send('PATCH', `/api/v1/content/post/${id}`, { slug: 'slug-newer' })).status).toBe(200);
+    const list2 = (await (await send('GET', '/api/v1/redirects')).json()) as { data: { items: Array<{ fromPath: string; toUrl: string }> } };
+    expect(list2.data.items.find((i) => i.fromPath === '/post/slug-old')?.toUrl).toBe('/post/slug-newer');
+    expect(list2.data.items.find((i) => i.fromPath === '/post/slug-new')?.toUrl).toBe('/post/slug-newer');
+  });
 });

@@ -64,6 +64,28 @@ export interface S3StorageConfig {
   accessKeyId: string;
   secretAccessKey: string;
   publicUrl?: string;
+  /** Folder inside the bucket, e.g. `site-a/`. */
+  keyPrefix?: string;
+}
+
+function normalizePrefix(prefix?: string): string {
+  const p = (prefix ?? '').replace(/^\/+|\/+$/g, '');
+  return p ? `${p}/` : '';
+}
+
+const RETRY_DELAYS_MS = [200, 600];
+
+/** Send a request again after a network error or a 5xx/429 answer (twice, short pauses). */
+async function fetchWithRetry(fetchFn: typeof fetch, url: string, init: RequestInit, sign: () => RequestInit): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const res = await fetchFn(url, { ...init, ...sign() });
+      if ((res.status < 500 && res.status !== 429) || attempt >= RETRY_DELAYS_MS.length) return res;
+    } catch (err) {
+      if (attempt >= RETRY_DELAYS_MS.length) throw err;
+    }
+    await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt]));
+  }
 }
 
 function sha256Hex(data: Buffer | string): string {
@@ -88,7 +110,7 @@ export class S3StorageProvider implements StorageProvider {
 
   private buildObjectUrl(key: string): URL {
     const base = this.config.endpoint.replace(/\/+$/, '');
-    const cleanKey = key.replace(/^\/+/, '');
+    const cleanKey = normalizePrefix(this.config.keyPrefix) + key.replace(/^\/+/, '');
     return new URL(`${base}/${this.config.bucket}/${cleanKey}`);
   }
 
@@ -143,12 +165,9 @@ export class S3StorageProvider implements StorageProvider {
   async putObject(key: string, body: Buffer, contentType: string): Promise<string> {
     const url = this.buildObjectUrl(key);
     const payloadHash = sha256Hex(body);
-    const headers = this.signHeaders('PUT', url, payloadHash, { 'content-type': contentType });
-    const res = await this.fetchFn(url.toString(), {
-      method: 'PUT',
-      headers,
-      body: new Uint8Array(body),
-    });
+    const res = await fetchWithRetry(this.fetchFn, url.toString(), { method: 'PUT', body: new Uint8Array(body) }, () => ({
+      headers: this.signHeaders('PUT', url, payloadHash, { 'content-type': contentType }),
+    }));
     if (!res.ok) {
       throw new Error(`S3 PUT failed (${res.status}): ${await res.text()}`);
     }
@@ -157,8 +176,9 @@ export class S3StorageProvider implements StorageProvider {
 
   async getObject(key: string): Promise<Buffer> {
     const url = this.buildObjectUrl(key);
-    const headers = this.signHeaders('GET', url, sha256Hex(''));
-    const res = await this.fetchFn(url.toString(), { method: 'GET', headers });
+    const res = await fetchWithRetry(this.fetchFn, url.toString(), { method: 'GET' }, () => ({
+      headers: this.signHeaders('GET', url, sha256Hex('')),
+    }));
     if (res.status === 404) throw new Error(`Storage object '${key}' not found.`);
     if (!res.ok) {
       throw new Error(`S3 GET failed (${res.status}): ${await res.text()}`);
@@ -168,9 +188,9 @@ export class S3StorageProvider implements StorageProvider {
 
   async deleteObject(key: string): Promise<void> {
     const url = this.buildObjectUrl(key);
-    const payloadHash = sha256Hex('');
-    const headers = this.signHeaders('DELETE', url, payloadHash);
-    const res = await this.fetchFn(url.toString(), { method: 'DELETE', headers });
+    const res = await fetchWithRetry(this.fetchFn, url.toString(), { method: 'DELETE' }, () => ({
+      headers: this.signHeaders('DELETE', url, sha256Hex('')),
+    }));
     if (!res.ok && res.status !== 404) {
       throw new Error(`S3 DELETE failed (${res.status}): ${await res.text()}`);
     }
@@ -225,8 +245,8 @@ function blobPublicUrl(storeId: string, key: string): string {
   return `https://${host}.public.blob.vercel-storage.com/${key.replace(/^\/+/, '')}`;
 }
 
-function s3PublicUrl(config: Pick<S3StorageConfig, 'endpoint' | 'bucket' | 'publicUrl'>, key: string): string {
-  const cleanKey = key.replace(/^\/+/, '');
+function s3PublicUrl(config: Pick<S3StorageConfig, 'endpoint' | 'bucket' | 'publicUrl' | 'keyPrefix'>, key: string): string {
+  const cleanKey = normalizePrefix(config.keyPrefix) + key.replace(/^\/+/, '');
   if (config.publicUrl) {
     return `${config.publicUrl.replace(/\/+$/, '')}/${cleanKey}`;
   }
@@ -241,10 +261,11 @@ function s3PublicUrl(config: Pick<S3StorageConfig, 'endpoint' | 'bucket' | 'publ
  */
 export function mediaPublicUrl(key: string): string {
   const env = getEnvConfig();
+  if (env.MEDIA_BASE_URL) return `${env.MEDIA_BASE_URL.replace(/\/+$/, '')}/${key.replace(/^\/+/, '')}`;
   if (env.STORAGE_PROVIDER === 'vercel-blob' && env.BLOB_STORE_ID) return blobPublicUrl(env.BLOB_STORE_ID, key);
   if (env.STORAGE_PROVIDER === 's3' && (env.S3_PUBLIC_URL || (env.S3_ENDPOINT && env.S3_BUCKET))) {
     try {
-      return s3PublicUrl({ endpoint: env.S3_ENDPOINT, bucket: env.S3_BUCKET, publicUrl: env.S3_PUBLIC_URL || undefined }, key);
+      return s3PublicUrl({ endpoint: env.S3_ENDPOINT, bucket: env.S3_BUCKET, publicUrl: env.S3_PUBLIC_URL || undefined, keyPrefix: env.S3_KEY_PREFIX }, key);
     } catch {
       // A malformed S3_ENDPOINT: fall back to the local address rather than break every page.
     }
@@ -269,6 +290,7 @@ export function getStorageProvider(uploadsDir: string): StorageProvider {
       accessKeyId: env.S3_ACCESS_KEY_ID,
       secretAccessKey: env.S3_SECRET_ACCESS_KEY,
       publicUrl: env.S3_PUBLIC_URL || undefined,
+      keyPrefix: env.S3_KEY_PREFIX,
     });
   }
   return new LocalStorageProvider(uploadsDir);

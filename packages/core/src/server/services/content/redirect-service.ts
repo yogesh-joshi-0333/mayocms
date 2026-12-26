@@ -113,7 +113,8 @@ async function assertNoLoop(
   db: MayoDB,
   fromPath: string,
   toUrl: string,
-  excludeId?: string
+  excludeId?: string,
+  pending?: Map<string, string>
 ): Promise<void> {
   const { redirects } = schemaFor(db);
   const directTarget = extractComparablePath(toUrl);
@@ -128,6 +129,7 @@ async function assertNoLoop(
     if (excludeId && row.id === excludeId) continue;
     byFrom.set(normalizeRedirectPath(row.fromPath), row.toUrl);
   }
+  if (pending) for (const [k, v] of pending) byFrom.set(k, v);
   byFrom.set(fromPath, toUrl);
 
   const visited = new Set<string>([fromPath]);
@@ -273,4 +275,143 @@ export async function matchAndRecordRedirect(
   ).catch(onHitError);
 
   return { toUrl: match.toUrl, statusCode: match.statusCode };
+}
+
+/** The public path of a post: pages live at the root, other types under their slug. */
+export function postPublicPath(postTypeSlug: string, slug: string): string {
+  return postTypeSlug === 'page' ? `/${slug}` : `/${postTypeSlug}/${slug}`;
+}
+
+/**
+ * Keeps old links alive when a published post gets a new slug: adds a 301 from the old address to the
+ * new one. Redirects that already pointed at the old address are moved on to the new one (no chains),
+ * and a stale redirect from the new address is dropped (it would loop). Owners can switch it off with the
+ * site setting `auto_redirect_on_slug_change` = `false`. Returns true when a redirect was created.
+ */
+export async function redirectOnSlugChange(
+  db: MayoDB,
+  input: { postTypeSlug: string; oldSlug: string; newSlug: string; wasPublic: boolean }
+): Promise<boolean> {
+  if (!input.wasPublic || input.oldSlug === input.newSlug) return false;
+  const { redirects, siteSettings } = schemaFor(db);
+  const flag = await execGet(db.select({ value: siteSettings.value }).from(siteSettings).where(eq(siteSettings.key, 'auto_redirect_on_slug_change')));
+  if (flag?.value === 'false') return false;
+
+  const from = postPublicPath(input.postTypeSlug, input.oldSlug);
+  const to = postPublicPath(input.postTypeSlug, input.newSlug);
+  if (isReservedPath(from)) return false;
+
+  const all = await execAll(db.select().from(redirects));
+  for (const row of all) {
+    const rowFrom = normalizeRedirectPath(row.fromPath);
+    if (rowFrom === to) {
+      await execRun(db.delete(redirects).where(eq(redirects.id, row.id)));
+    } else if (row.toUrl === from) {
+      await execRun(db.update(redirects).set({ toUrl: to }).where(eq(redirects.id, row.id)));
+    }
+  }
+  const taken = all.some((r) => normalizeRedirectPath(r.fromPath) === from);
+  if (taken) {
+    invalidateRedirectCache();
+    return false;
+  }
+  await execRun(
+    db.insert(redirects).values({ id: randomUUID(), fromPath: from, toUrl: to, statusCode: 301, hits: 0, createdAt: new Date().toISOString() })
+  );
+  invalidateRedirectCache();
+  return true;
+}
+
+export const MAX_REDIRECT_CSV_ROWS = 10_000;
+
+function csvCell(value: string | number): string {
+  let text = String(value);
+  // Spreadsheet formula injection: a cell that starts with these is read as a formula.
+  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+/** All redirects as CSV (`from,to,status,hits`). */
+export async function exportRedirectsCsv(db: MayoDB): Promise<string> {
+  const rows = await execAll(db.select().from(schemaFor(db).redirects).orderBy(desc(schemaFor(db).redirects.createdAt)));
+  const lines = rows.map((r) => [r.fromPath, r.toUrl, r.statusCode, r.hits].map(csvCell).join(','));
+  return ['from,to,status,hits', ...lines].join('\n') + '\n';
+}
+
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (quoted) {
+      if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+      else if (ch === '"') quoted = false;
+      else cell += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ',') { row.push(cell); cell = ''; }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(cell); cell = '';
+      if (row.some((c) => c.trim() !== '')) rows.push(row);
+      row = [];
+    } else cell += ch;
+  }
+  row.push(cell);
+  if (row.some((c) => c.trim() !== '')) rows.push(row);
+  return rows;
+}
+
+export interface RedirectImportReport {
+  dryRun: boolean;
+  total: number;
+  created: number;
+  errors: Array<{ line: number; fromPath: string; code: string; message: string }>;
+}
+
+/**
+ * Imports redirects from CSV (`from,to[,status]`, header optional). Every row goes through the same checks as
+ * a single create (reserved paths, unsafe targets, loops, duplicates). With `dryRun` nothing is written.
+ */
+export async function importRedirectsCsv(db: MayoDB, csv: string, dryRun: boolean): Promise<RedirectImportReport> {
+  let rows = parseCsv(csv.replace(/^\uFEFF/, ''));
+  let firstLine = 1;
+  if (rows[0] && rows[0][0]?.trim().toLowerCase() === 'from') {
+    rows = rows.slice(1);
+    firstLine = 2;
+  }
+  if (rows.length > MAX_REDIRECT_CSV_ROWS) {
+    throw new RedirectError('CSV_TOO_LARGE', `A file can hold at most ${MAX_REDIRECT_CSV_ROWS} redirects.`, 413);
+  }
+  const report: RedirectImportReport = { dryRun, total: rows.length, created: 0, errors: [] };
+  const seen = new Set<string>();
+  const pending = new Map<string, string>();
+  for (let i = 0; i < rows.length; i++) {
+    const [from = '', to = '', code = ''] = rows[i]!.map((c) => c.trim());
+    const line = i + firstLine;
+    try {
+      const status = code === '' ? 301 : Number(code);
+      if (status !== 301 && status !== 302) throw new RedirectError('INVALID_STATUS', 'Status must be 301 or 302.', 400);
+      const key = normalizeSourcePath(from);
+      if (seen.has(key)) throw new RedirectError('REDIRECT_EXISTS', `'${key}' appears twice in the file.`, 409);
+      if (dryRun) {
+        const target = validateRedirectTarget(to);
+        const { redirects } = schemaFor(db);
+        if (await execGet(db.select({ id: redirects.id }).from(redirects).where(eq(redirects.fromPath, key)))) {
+          throw new RedirectError('REDIRECT_EXISTS', `A redirect from '${key}' already exists.`, 409);
+        }
+        await assertNoLoop(db, key, target, undefined, pending);
+        pending.set(key, target);
+      } else {
+        await createRedirect(db, { fromPath: from, toUrl: to, statusCode: status });
+      }
+      seen.add(key);
+      report.created += 1;
+    } catch (err) {
+      if (!(err instanceof RedirectError)) throw err;
+      report.errors.push({ line, fromPath: from, code: err.code, message: err.message });
+    }
+  }
+  return report;
 }
