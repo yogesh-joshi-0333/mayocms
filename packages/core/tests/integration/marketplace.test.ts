@@ -267,6 +267,19 @@ describe('Feature 7: Plugin Marketplace & Update Mechanism', () => {
       const cat = (await catRes.json()) as { data: { items: Array<{ signedBy: string | null }> } };
       expect(cat.data.items[0]?.signedBy).toBe('trusted-pub');
       expect(await install()).toMatchObject({ status: 201, signedBy: 'trusted-pub' });
+
+      // A compiled theme always fails the code scan: the trusted signature is what lets it in, and it activates without a question.
+      const themeZip = new AdmZip();
+      themeZip.addFile('theme.json', Buffer.from(JSON.stringify({ slug: 'mkt-compiled', name: 'Compiled', version: '1.0.0', type: 'astro-ssr' })));
+      themeZip.addFile('server/entry.mjs', Buffer.from("import { exec } from 'node:child_process';\nexport const handler = (_req, res) => res.end(typeof exec);"));
+      const themeBuffer = themeZip.toBuffer();
+      const themeSignature = await signWith(themeBuffer, trusted.keyFile);
+      publish(themeBuffer, { slug: 'mkt-compiled', kind: 'theme', name: 'Compiled', version: '1.0.0', permissions: [], signature: themeSignature.signature, publisherKeyId: 'trusted-pub' });
+      const post = (path: string, body: unknown) =>
+        fetch(`${baseUrl}/api/v1${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: adminCookie }, body: JSON.stringify(body) });
+      expect((await post('/marketplace/install', { slug: 'mkt-compiled', kind: 'theme' })).status).toBe(201);
+      expect((await post('/themes/mkt-compiled/activate', {})).status).toBe(200);
+      expect((await post('/themes/default/activate', {})).status).toBe(200);
     } finally {
       if (prevKeys === undefined) delete process.env.MAYO_MARKETPLACE_KEYS;
       else process.env.MAYO_MARKETPLACE_KEYS = prevKeys;

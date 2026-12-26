@@ -699,6 +699,7 @@ All functions are read-only and return published content only (or a valid signed
 - **Starter:** Download from Admin → Themes (**Download starter Astro theme**, `GET /api/v1/themes/starter.zip?kind=astro`) or scaffold with `npm run cli -- scaffold:theme my-theme --astro`.
 - **Live reload (`NODE_ENV=development`):** Saving a file inside the active `astro` theme debounces (300 ms), rebuilds, and reloads connected browsers via `/__mayo/live` (SSE) and `/__mayo/live.js`.
 - **Prebuilt export:** Run `npm run cli -- theme:build <dir> [--out <file.zip>]` to compile an `astro` theme into a prebuilt `astro-ssr` ZIP (`entry: "server/entry.mjs"`) for hosts that should not run builds at activation time.
+- **Compiled themes and the scanner:** the scan of an `astro-ssr` theme is always `blocked`, because Astro's own runtime reads files. Such a theme is accepted when its marketplace signature is from a trusted publisher. For any other one `POST /api/v1/themes/upload` answers 409 `THEME_NEEDS_CONFIRMATION` with `details.findings` and `details.sha256`; a super-admin accepts exactly that ZIP by sending it again with the form field `confirmSha256` **before** `file`. A compiled theme without such a record (copied into `themes/` by hand) is asked about once on activation: `{ "confirmRisk": true }`. The active theme keeps working.
 
 ### 2.6 Theme file editor
 

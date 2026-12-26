@@ -14,6 +14,21 @@ interface SecurityReport {
   findings: Array<{ file: string; severity: string; rule: string; message: string }>;
 }
 
+interface RiskError {
+  message: string;
+  code?: string;
+  details?: { sha256?: string; findings?: string[] };
+}
+
+/** Asks before unsigned compiled code runs on the server, with what the scanner found. */
+const confirmRisk = (error: RiskError, confirmText: string) =>
+  confirmDialog({
+    title: 'Mayo cannot verify this theme',
+    message: `${error.message}\n\nFound:\n${(error.details?.findings ?? []).map((f) => `• ${f}`).join('\n')}\n\nContinue only if you built this theme yourself, bought it in the Mayo marketplace, or trust the person who gave it to you.`,
+    confirmText,
+    danger: true,
+  });
+
 interface ThemeItem {
   slug: string;
   name: string;
@@ -119,17 +134,23 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
     setError(null);
     setUploadWarnings(null);
     try {
-      const form = new FormData();
-      form.append('file', file);
-      const res = await fetch('/api/v1/themes/upload', {
-        method: 'POST',
-        body: form,
-      });
-      const json = (await res.json()) as {
-        success: boolean;
-        data?: { theme?: { name: string; warnings?: string[] } };
-        error?: { message: string };
+      const send = async (confirmSha256?: string) => {
+        const form = new FormData();
+        if (confirmSha256) form.append('confirmSha256', confirmSha256);
+        form.append('file', file);
+        const r = await fetch('/api/v1/themes/upload', { method: 'POST', body: form });
+        const body = (await r.json()) as {
+          success: boolean;
+          data?: { theme?: { name: string; warnings?: string[] } };
+          error?: RiskError;
+        };
+        return { res: r, json: body };
       };
+      let { res, json } = await send();
+      if (json.error?.code === 'THEME_NEEDS_CONFIRMATION' && json.error.details?.sha256) {
+        if (!(await confirmRisk(json.error, 'Install anyway'))) return;
+        ({ res, json } = await send(json.error.details.sha256));
+      }
       if (!res.ok || !json.success) {
         throw new Error(json.error?.message ?? 'Theme upload failed.');
       }
@@ -220,11 +241,19 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
       startBuildPolling(slug);
     }
     try {
-      const res = await fetch(`/api/v1/themes/${slug}/activate`, { method: 'POST' });
-      const json = (await res.json()) as {
-        success: boolean;
-        error?: { message: string; log?: string };
+      const send = async (accepted: boolean) => {
+        const r = await fetch(`/api/v1/themes/${slug}/activate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(accepted ? { confirmRisk: true } : {}),
+        });
+        return { res: r, json: (await r.json()) as { success: boolean; error?: RiskError & { log?: string } } };
       };
+      let { res, json } = await send(false);
+      if (json.error?.code === 'THEME_NEEDS_CONFIRMATION') {
+        if (!(await confirmRisk(json.error, 'Activate anyway'))) return;
+        ({ res, json } = await send(true));
+      }
       if (!res.ok || !json.success) {
         if (theme?.type === 'astro') {
           setBuildError({ slug, message: json.error?.log ?? json.error?.message ?? 'Failed to build theme.' });

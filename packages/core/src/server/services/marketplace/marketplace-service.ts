@@ -557,7 +557,7 @@ export async function installOrUpdateFromMarketplace(
     };
   }
 
-  const theme = await installThemeFromZip(db, buf, baseDir);
+  const theme = await installThemeFromZip(db, buf, baseDir, { allowServerCode: true, signedBy });
   return {
     slug: theme.slug,
     kind: 'theme',

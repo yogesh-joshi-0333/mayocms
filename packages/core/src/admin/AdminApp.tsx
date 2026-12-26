@@ -348,6 +348,7 @@ export function AdminApp() {
           postId={editPostId}
           settings={settings}
           onBack={() => navigate(`/admin/content/${activePostType.slug}`)}
+          onCreated={(id) => navigate(`/admin/content/${activePostType.slug}/edit/${id}`)}
         />
       ) : activePostType ? (
         <ContentListView

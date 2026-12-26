@@ -38,6 +38,7 @@ import { getSiteDir, getUploadsDir } from '../config/paths.js';
 import { setTelemetryEnabled, telemetryForcedOff } from '../services/system/telemetry.js';
 import { API_VERSION } from '../http/api-version.js';
 import { explainDatabaseError, hostKeepsNoFiles, SQLITE_NOT_HERE } from '../db/database-url.js';
+import { plainValidationMessage } from '../http/validation-message.js';
 
 const InstallInputSchema = z.object({
   siteTitle: z.string().trim().min(1, 'Site title is required').max(100),
@@ -324,7 +325,7 @@ export function setupRouter(): Router {
         success: false,
         error: {
           code: 'VALIDATION_ERROR',
-          message: 'Invalid installation configuration provided.',
+          message: plainValidationMessage(parsed.error.issues, 'Invalid installation configuration provided.'),
           details: parsed.error.issues.map((issue) => ({
             path: issue.path.join('.'),
             message: issue.message,

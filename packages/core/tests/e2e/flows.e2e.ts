@@ -51,9 +51,9 @@ test('create and publish a post with a table (keyboard), then see it on the site
 
   await page.getByLabel('Publication status').selectOption('published');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  // A new post returns to the list once saved.
-  await expect(page).toHaveURL(/\/admin\/content\/post$/);
-  await expect(page.getByText('Published from the browser')).toBeVisible();
+  // A new post stays open in the editor once saved, and says so.
+  await expect(page).toHaveURL(/\/admin\/content\/post\/edit\/[^/]+$/);
+  await expect(page.getByText('Published.', { exact: true })).toBeVisible();
 
   await page.goto('/post/published-from-the-browser');
   await expect(page.getByText('Written in an end-to-end test.')).toBeVisible();

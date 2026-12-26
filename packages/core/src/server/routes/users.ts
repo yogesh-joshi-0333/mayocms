@@ -33,6 +33,7 @@ import { pluginEngine } from '../services/plugins/plugin-engine.js';
 import { deleteMemberLevels } from '../services/plugins/plugin-members.js';
 import { getSiteDir } from '../config/paths.js';
 import { API_VERSION } from '../http/api-version.js';
+import { plainValidationMessage } from '../http/validation-message.js';
 
 const InviteUserSchema = z.object({
   email: z.string().trim().email(),
@@ -575,7 +576,7 @@ export function usersRouter(): Router {
         success: false,
         error: {
           code: 'VALIDATION_ERROR',
-          message: 'Invalid user input.',
+          message: plainValidationMessage(parsed.error.issues, 'Invalid user input.'),
           details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
           httpStatus: 400,
         },

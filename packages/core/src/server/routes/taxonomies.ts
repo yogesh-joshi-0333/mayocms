@@ -18,6 +18,7 @@ import { getSiteDir } from '../config/paths.js';
 import { API_VERSION } from '../http/api-version.js';
 import { ensureTermsPermission, mergeTerms, wouldCreateTermCycle } from '../services/content/term-service.js';
 import { getDatabase as getConn } from '../db/client.js';
+import { slugifyText } from '../services/slugify.js';
 
 const UpdateTermSchema = z
   .object({
@@ -57,10 +58,7 @@ function getDbPath(): string {
 
 function slugify(name: string): string {
   return (
-    name
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '') || `term-${Date.now()}`
+    slugifyText(name, 200) || `term-${Date.now()}`
   );
 }
 

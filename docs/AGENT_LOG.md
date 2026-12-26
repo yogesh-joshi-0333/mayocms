@@ -3050,3 +3050,9 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - `PATCH /api/v1/users/:id` takes `email` for other accounts; Users > Edit has the field.
 - No migration: the token carries the new address and only its hash is stored.
 - Verified by: `email-change.test.ts`, `admin-totp-qr.test.tsx`.
+
+## 2026-12-26 compiled themes: signature or confirmation
+- A compiled (`astro-ssr`) theme that the scanner blocks was installed without a word. Now a trusted marketplace signature lets it in; any other one needs a super-admin who has read the findings, for exactly that ZIP (`confirmSha256`), or once on activation (`confirmRisk`). Written to the audit log as `theme.risk_confirmed`. Refusing them all is not possible: Astro's own runtime trips the scanner.
+- Trust is kept in the setting `theme_trusted:<slug>`, written anew on every install and cleared on delete. The active theme is not touched.
+- Verified by: `theme-compiled-trust.test.ts`, `marketplace.test.ts` (signed theme), `theme-build-cli.test.ts` (upload, refuse, confirm, activate).
+- Open: an unsigned compiled theme from a custom catalogue cannot be confirmed in the marketplace screen; download its ZIP and upload it.

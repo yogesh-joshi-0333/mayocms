@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -240,7 +241,7 @@ for (const slug of slugs) {
       test.setTimeout(120_000);
       const version = JSON.parse(readFileSync(join(themesDir, slug, 'theme.json'), 'utf8')).version as string;
       const zip = readFileSync(join(themesDir, 'dist', `${slug}-${version}.zip`));
-      const up = await api.post('/api/v1/themes/upload', { multipart: { file: { name: `${slug}.zip`, mimeType: 'application/zip', buffer: zip } } });
+      const up = await api.post('/api/v1/themes/upload', { multipart: { confirmSha256: createHash('sha256').update(zip).digest('hex'), file: { name: `${slug}.zip`, mimeType: 'application/zip', buffer: zip } } });
       expect([201, 409]).toContain(up.status());
       await ok(await api.post(`/api/v1/themes/${slug}/activate`, { data: {} }), `activate ${slug}`);
     });

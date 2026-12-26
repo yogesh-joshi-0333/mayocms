@@ -435,7 +435,7 @@ export function authRouter(): Router {
           // The same words for every account. Without a mail setup nothing is sent, and saying so beats a silent wait.
           message: isEmailConfigured()
             ? 'If an account matches, we sent a password reset link. Check your email.'
-            : 'This site cannot send email yet, so no reset link was sent. Ask the site administrator to reset your password, or on the server run: mayo user:reset-password <username>',
+            : 'This site cannot send email yet, so no reset link was sent. Ask the site administrator to reset your password, or on the server run: npm run cli -- user:reset-password <username> (or `mayo user:reset-password <username>` if Mayo was installed with npm -g)',
         },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
