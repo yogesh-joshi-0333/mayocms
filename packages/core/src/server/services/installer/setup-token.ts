@@ -94,3 +94,20 @@ export function acquireInstallLock(baseDir: string): (() => void) | null {
 export function isInstallRunning(baseDir: string): boolean {
   return existsSync(join(baseDir, 'data', 'install.lock.tmp'));
 }
+
+/**
+ * A short, plain block for the terminal on first start (the JSON log lines bury the code). The address uses the
+ * site's own URL, or localhost when that is a wildcard such as 0.0.0.0, which does not open on Windows.
+ */
+export function formatSetupBanner(siteUrl: string, port: number, code: string): string {
+  const url = /\/\/(0\.0\.0\.0|\[::\])(:|\/|$)/.test(siteUrl) ? `http://localhost:${port}` : siteUrl.replace(/\/+$/, '');
+  return [
+    '',
+    '  ┌──────────────────────────────────────────────┐',
+    '  │  Welcome to Mayo. Finish the setup:          │',
+    '  └──────────────────────────────────────────────┘',
+    `   1. Open   ${url}/setup`,
+    `   2. Enter this setup code:   ${code}`,
+    '',
+  ].join('\n');
+}

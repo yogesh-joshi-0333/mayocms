@@ -154,7 +154,7 @@ export function PaymentsView({ settings }: { settings: SiteBrandingSettings }) {
       {status && (!status.configured || !status.webhookConfigured) && (
         <div role="status" className="p-3.5 rounded border border-amber-500/40 bg-amber-500/10 text-sm text-slate-100">
           No payment gateway is set up yet, so no payments can be taken. Add the Stripe or Razorpay keys and webhook secret to the site&apos;s{' '}
-          <code>.env</code> file and restart. See docs/payments.md.
+          <code>.env</code> file and restart. See the <a href="https://github.com/yogesh-joshi-0333/mayocms/blob/main/docs/payments.md" target="_blank" rel="noopener noreferrer" className="underline">payments guide</a>.
         </div>
       )}
       {status?.configured && status.mode === 'test' && (

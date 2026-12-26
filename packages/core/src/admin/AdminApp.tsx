@@ -250,7 +250,7 @@ export function AdminApp() {
       postTypes={postTypes}
       models={models}
       pluginMenus={pluginAdmin.menus}
-      pageTitleOverride={activePluginPage?.title}
+      pageTitleOverride={access === 'forbidden' ? 'Access denied' : access === 'not-found' ? 'Page not found' : activePluginPage?.title}
       currentPath={contentSlug ? `/admin/content/${contentSlug}` : activeModel ? `/admin/data/${activeModel.slug}` : currentPath}
       onNavigate={navigate}
       onLogout={handleLogout}

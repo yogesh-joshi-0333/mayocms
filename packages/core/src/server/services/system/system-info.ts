@@ -83,7 +83,7 @@ async function fetchUpdateCheck(registryUrl: string): Promise<UpdateCheck> {
   try {
     const res = await fetch(registryUrl, { signal: AbortSignal.timeout(5000), redirect: 'error' });
     if (res.status === 404) {
-      result = { current, latest: null, updateAvailable: false, note: 'mayocms is not published on npm yet.' };
+      result = { current, latest: null, updateAvailable: false, note: 'Update checks are not available yet. Check the Mayo website for new versions.' };
     } else if (!res.ok) {
       result = { current, latest: null, updateAvailable: false, note: `Registry answered ${res.status}.` };
     } else {

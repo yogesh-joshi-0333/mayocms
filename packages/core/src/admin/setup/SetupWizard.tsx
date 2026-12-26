@@ -138,7 +138,7 @@ export function SetupWizard() {
         !/[0-9]/.test(formData.adminPassword)
       ) {
         nextErrors.adminPassword =
-          'Password must be 8+ chars with lowercase,, and a number.';
+          'Password must be 8+ chars with a lowercase letter, a capital letter and a number.';
       }
       if (formData.adminPassword !== formData.confirmPassword) {
         nextErrors.confirmPassword = 'Passwords do not match.';

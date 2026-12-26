@@ -15,7 +15,7 @@ export function StepAdminUser({ formData, onChange, errors }: StepAdminUserProps
         <h2 className="text-lg font-semibold">Super Administrator Account</h2>
       </div>
       <p className="text-sm text-slate-400">
-        Create the primary administrator account. Passwords are hashed with Argon2id.
+        Create the primary administrator account. Your password is stored in a safe, scrambled form.
       </p>
 
       <div className="space-y-4 mt-4">

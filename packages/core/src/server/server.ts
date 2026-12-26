@@ -24,7 +24,7 @@ import { startJobWorker } from './services/jobs/job-queue.js';
 import { startAuditRetention } from './services/audit/audit-log-service.js';
 import { startSessionCleanup } from './services/auth/auth-service.js';
 import { isSystemInstalled } from './services/installer/health-check.js';
-import { ensureSetupToken } from './services/installer/setup-token.js';
+import { ensureSetupToken, formatSetupBanner } from './services/installer/setup-token.js';
 import { shutdownServer } from './shutdown.js';
 import { resolveProcessMode } from './process-mode.js';
 import { isOfficialMarketplace } from './services/marketplace/package-signing.js';
@@ -83,7 +83,9 @@ export async function startServer(): Promise<Server> {
       logger.warn('SITE_URL is still a local address. Set SITE_URL in .env to the address visitors use (https://example.com): it goes into canonical links, the sitemap, the feed and emails.');
     }
     if (!isSystemInstalled(siteDir)) {
-      logger.info(`   Setup code: ${ensureSetupToken(siteDir)} (open ${env.SITE_URL}/setup; also in ${join(siteDir, 'data', 'setup-token')})`);
+      const code = ensureSetupToken(siteDir);
+      logger.info(`   Setup code: ${code} (also in ${join(siteDir, 'data', 'setup-token')})`);
+      process.stdout.write(`${formatSetupBanner(env.SITE_URL, actualPort, code)}\n`);
     }
     if (actualPort !== PORT) {
       logger.warn(`Using port ${actualPort} for this run. To keep it, set PORT=${actualPort} in ${join(siteDir, '.env')} (and update SITE_URL).`);

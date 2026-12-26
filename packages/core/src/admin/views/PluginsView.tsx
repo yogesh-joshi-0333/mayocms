@@ -241,7 +241,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
             <Plug className="w-6 h-6 text-blue-400" /> Plugins & Extensions
           </h1>
           <p className="text-sm text-slate-400 mt-1">
-            Upload custom JavaScript plugin packages (`.zip` with `plugin.json`) and toggle them live.
+            Upload custom JavaScript plugin packages (a .zip file with a plugin.json inside) and toggle them live.
           </p>
           <ScanAdvisoryNote />
         </div>

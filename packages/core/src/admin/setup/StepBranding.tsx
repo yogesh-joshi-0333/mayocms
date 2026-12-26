@@ -44,10 +44,10 @@ export function StepBranding({ formData, onChange, errors, telemetryAvailable }:
     <div className="space-y-4">
       <div className="flex items-center gap-2 text-slate-200">
         <Palette className="w-5 h-5 text-blue-400" />
-        <h2 className="text-lg font-semibold">White-Label Branding</h2>
+        <h2 className="text-lg font-semibold">Your site's look</h2>
       </div>
       <p className="text-sm text-slate-400">
-        Customize your admin dashboard identity. Leave defaults or enter your agency/client branding.
+        The name shown at the top of this admin, and the main colour of your public site (buttons and links). You can change both later in Settings.
       </p>
 
       <div className="space-y-4 mt-4">
@@ -69,7 +69,7 @@ export function StepBranding({ formData, onChange, errors, telemetryAvailable }:
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label htmlFor="primaryColor" className="block text-sm font-medium text-slate-200 mb-1.5">
-              Primary Accent Color
+              Main colour of your site
             </label>
             <div className="flex items-center gap-2">
               <input

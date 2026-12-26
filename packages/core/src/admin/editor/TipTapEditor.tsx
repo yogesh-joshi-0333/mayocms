@@ -24,6 +24,9 @@ import {
   LayoutTemplate,
   Link2,
   List,
+  ListOrdered,
+  Redo2,
+  Undo2,
   MessageSquareWarning,
   MousePointerClick,
   Quote,
@@ -57,6 +60,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
   const [slashOpen, setSlashOpen] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
   const tableToolsRef = useRef<HTMLDivElement>(null);
+  const askLinkRef = useRef<() => void>(() => {});
   // Blocks from active plugins (each inserts one of the plugin's shortcodes).
   const [pluginBlocks, setPluginBlocks] = useState<PluginBlockItem[]>([]);
   useEffect(() => {
@@ -133,6 +137,11 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
           'prose prose-invert max-w-none min-h-[280px] p-4 focus:outline-none text-slate-100 text-sm leading-relaxed',
       },
       handleKeyDown: (view, event) => {
+        if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'k') {
+          event.preventDefault();
+          askLinkRef.current();
+          return true;
+        }
         // Tab moves between table cells, so Escape is the keyboard way out of a table: to its tools.
         if (!slashOpen && event.key === 'Escape') {
           const { $from } = view.state.selection;
@@ -377,6 +386,12 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
     }
   };
 
+  askLinkRef.current = async () => {
+    if (!editor) return;
+    const href = await promptDialog({ title: 'Add a link', label: 'Link (URL or page path)', defaultValue: editor.getAttributes('link').href ?? 'https://', confirmText: 'Add link' });
+    if (href?.trim()) editor.chain().focus().extendMarkRange('link').setLink({ href: href.trim() }).run();
+  };
+
   const btnClass = (active: boolean) =>
     `p-1.5 rounded-md text-xs transition ${
       active
@@ -393,6 +408,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
           onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
           className={btnClass(editor.isActive('heading', { level: 1 }))}
           title="Heading 1"
+          aria-label="Heading 1"
         >
           <Heading1 className="w-4 h-4" />
         </button>
@@ -401,6 +417,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
           onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
           className={btnClass(editor.isActive('heading', { level: 2 }))}
           title="Heading 2"
+          aria-label="Heading 2"
         >
           <Heading2 className="w-4 h-4" />
         </button>
@@ -409,6 +426,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
           onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
           className={btnClass(editor.isActive('heading', { level: 3 }))}
           title="Heading 3"
+          aria-label="Heading 3"
         >
           <Heading3 className="w-4 h-4" />
         </button>
@@ -420,6 +438,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
           onClick={() => editor.chain().focus().toggleBold().run()}
           className={btnClass(editor.isActive('bold'))}
           title="Bold"
+          aria-label="Bold"
         >
           <Bold className="w-4 h-4" />
         </button>
@@ -428,6 +447,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
           onClick={() => editor.chain().focus().toggleItalic().run()}
           className={btnClass(editor.isActive('italic'))}
           title="Italic"
+          aria-label="Italic"
         >
           <Italic className="w-4 h-4" />
         </button>
@@ -436,16 +456,59 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
           onClick={() => editor.chain().focus().toggleBulletList().run()}
           className={btnClass(editor.isActive('bulletList'))}
           title="Bullet List"
+          aria-label="Bullet list"
         >
           <List className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => editor.chain().focus().toggleOrderedList().run()}
+          className={btnClass(editor.isActive('orderedList'))}
+          title="Numbered list"
+          aria-label="Numbered list"
+        >
+          <ListOrdered className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => askLinkRef.current()}
+          className={btnClass(editor.isActive('link'))}
+          title="Link (Ctrl+K)"
+          aria-label="Link"
+        >
+          <Link2 className="w-4 h-4" />
         </button>
         <button
           type="button"
           onClick={() => editor.chain().focus().toggleBlockquote().run()}
           className={btnClass(editor.isActive('blockquote'))}
           title="Quote"
+          aria-label="Quote"
         >
           <Quote className="w-4 h-4" />
+        </button>
+
+        <span className="w-px h-5 bg-slate-800 mx-1" />
+
+        <button
+          type="button"
+          onClick={() => editor.chain().focus().undo().run()}
+          disabled={!editor.can().undo()}
+          className={`${btnClass(false)} disabled:opacity-40`}
+          title="Undo (Ctrl+Z)"
+          aria-label="Undo"
+        >
+          <Undo2 className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => editor.chain().focus().redo().run()}
+          disabled={!editor.can().redo()}
+          className={`${btnClass(false)} disabled:opacity-40`}
+          title="Redo (Ctrl+Shift+Z)"
+          aria-label="Redo"
+        >
+          <Redo2 className="w-4 h-4" />
         </button>
 
         <span className="w-px h-5 bg-slate-800 mx-1" />
