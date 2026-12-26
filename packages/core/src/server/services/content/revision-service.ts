@@ -12,6 +12,62 @@ import { schemaFor, type MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import { type PostRevisionRow } from '../../db/schema.js';
 
+/** Reads the revisions_per_post setting (0 to 500). Missing or invalid means the default of 50. */
+export function parseRevisionsPerPost(raw: string | null | undefined): number {
+  if (raw === null || raw === undefined || raw.trim() === '') return 50;
+  const n = Number.parseInt(raw, 10);
+  if (!Number.isFinite(n) || n < 0) return 50;
+  return Math.min(n, 500);
+}
+
+export type BlockDiffStatus = 'unchanged' | 'changed' | 'added' | 'removed';
+
+export interface BlockDiffEntry {
+  status: BlockDiffStatus;
+  index: number;
+  before?: Record<string, unknown>;
+  after?: Record<string, unknown>;
+}
+
+/** Block-by-block comparison of two block lists (matched by id when both have one, else by position). */
+export function diffBlocks(a: Array<Record<string, unknown>>, b: Array<Record<string, unknown>>): BlockDiffEntry[] {
+  const ids = (list: Array<Record<string, unknown>>) => list.every((x) => typeof x.id === 'string');
+  const out: BlockDiffEntry[] = [];
+  const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
+  if (ids(a) && ids(b) && a.length + b.length > 0) {
+    const bById = new Map(b.map((x) => [x.id as string, x]));
+    const seen = new Set<string>();
+    a.forEach((before, index) => {
+      const after = bById.get(before.id as string);
+      if (!after) out.push({ status: 'removed', index, before });
+      else {
+        seen.add(before.id as string);
+        out.push({ status: same(before, after) ? 'unchanged' : 'changed', index, before, after });
+      }
+    });
+    b.forEach((after, i) => {
+      if (!seen.has(after.id as string)) out.push({ status: 'added', index: a.length + i, after });
+    });
+    return out;
+  }
+  const max = Math.max(a.length, b.length);
+  for (let index = 0; index < max; index++) {
+    const before = a[index];
+    const after = b[index];
+    if (before && !after) out.push({ status: 'removed', index, before });
+    else if (!before && after) out.push({ status: 'added', index, after });
+    else out.push({ status: same(before, after) ? 'unchanged' : 'changed', index, before, after });
+  }
+  return out;
+}
+
+/** Reads the per-post revision cap from site settings. */
+export async function getRevisionLimit(db: MayoDB): Promise<number> {
+  const { siteSettings } = schemaFor(db);
+  const row = await execGet(db.select({ value: siteSettings.value }).from(siteSettings).where(eq(siteSettings.key, 'revisions_per_post')));
+  return parseRevisionsPerPost(row?.value);
+}
+
 export interface PostRevisionSummary {
   id: string;
   postId: string;
@@ -55,7 +111,7 @@ export async function archivePostRevision(
   );
 
   const created = (await execGet(db.select().from(postRevisions).where(eq(postRevisions.id, id))))!;
-  await pruneOldRevisions(db, params.postId);
+  await pruneOldRevisions(db, params.postId, await getRevisionLimit(db));
   return created;
 }
 

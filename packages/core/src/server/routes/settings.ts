@@ -5,6 +5,7 @@
  * Related: TASK-204, Rule 2
  */
 
+import { parseRevisionsPerPost } from '../services/content/revision-service.js';
 import { resetIndexingCache } from '../services/content/search-visibility.js';
 import { fireHook } from '../services/plugins/core-hooks.js';
 import { recordAudit } from '../services/audit/audit-log-service.js';
@@ -51,6 +52,7 @@ const UpdateSettingsSchema = z.object({
   registrationOpen: z.boolean().optional(),
   commentsEnabled: z.boolean().optional(),
   commentModeration: z.boolean().optional(),
+  revisionsPerPost: z.coerce.number().int().min(0).max(500).optional(),
   permalinkStructure: z.string().trim().max(100).optional(),
   timezone: z
     .string()
@@ -111,6 +113,7 @@ export function settingsRouter(): Router {
         registrationOpen: (map.registration_open ?? 'false') === 'true',
         commentsEnabled: (map.comments_enabled ?? 'true') === 'true',
         commentModeration: (map.comment_moderation ?? 'true') === 'true',
+        revisionsPerPost: parseRevisionsPerPost(map.revisions_per_post),
         permalinkStructure: map.permalink_structure ?? '/:postType/:slug',
         timezone: map.timezone ?? 'UTC',
         dateFormat: map.date_format ?? 'YYYY-MM-DD',
@@ -178,6 +181,7 @@ export function settingsRouter(): Router {
     if (data.registrationOpen !== undefined) pairs.push(['registration_open', String(data.registrationOpen), true]);
     if (data.commentsEnabled !== undefined) pairs.push(['comments_enabled', String(data.commentsEnabled), true]);
     if (data.commentModeration !== undefined) pairs.push(['comment_moderation', String(data.commentModeration), false]);
+    if (data.revisionsPerPost !== undefined) pairs.push(['revisions_per_post', String(data.revisionsPerPost), false]);
     if (data.permalinkStructure !== undefined) pairs.push(['permalink_structure', data.permalinkStructure, true]);
     if (data.timezone !== undefined) pairs.push(['timezone', data.timezone, true]);
     if (data.dateFormat !== undefined) pairs.push(['date_format', data.dateFormat, true]);
