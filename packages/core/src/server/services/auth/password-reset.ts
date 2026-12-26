@@ -12,8 +12,8 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { and, eq, isNull, ne, or } from 'drizzle-orm';
 import { z } from 'zod';
 import type { MayoDB } from '../../db/client.js';
-import { passwordResetTokens, sessions, users } from '../../db/schema.js';
-import { execGet, execRun, execTransaction } from '../../db/async-adapter.js';
+import { applicationPasswords, passwordResetTokens, sessions, users } from '../../db/schema.js';
+import { execAll, execGet, execRun, execTransaction } from '../../db/async-adapter.js';
 import { AuthError } from './auth-service.js';
 import { hashPassword } from './password.js';
 import { sendMail } from '../email/mailer.js';
@@ -98,7 +98,7 @@ export async function requestPasswordReset(
 export async function createInvite(
   db: MayoDB,
   user: { id: string; email: string; displayName: string },
-  options: { siteUrl: string; siteName?: string; invitedBy?: string; now?: Date }
+  options: { siteUrl: string; siteName?: string; invitedBy?: string; now?: Date; signup?: boolean }
 ): Promise<{ emailed: boolean; link: string }> {
   const now = options.now ?? new Date();
   const token = randomBytes(32).toString('base64url');
@@ -119,12 +119,14 @@ export async function createInvite(
   const site = options.siteName ?? 'Mayo';
   const result = await sendMail({
     to: user.email,
-    subject: `You're invited to ${site}`,
+    subject: options.signup ? `Finish your sign-up on ${site}` : `You're invited to ${site}`,
     text: [
       `Hi ${user.displayName},`,
       '',
-      `${options.invitedBy ?? 'An administrator'} invited you to ${site}.`,
-      'Open this link within 7 days to choose your password and sign in:',
+      options.signup ? `Somebody signed up on ${site} with this email address.` : `${options.invitedBy ?? 'An administrator'} invited you to ${site}.`,
+      options.signup
+        ? 'If that was you, open this link within 7 days to choose your password and activate the account. If not, ignore this email; nothing is activated.'
+        : 'Open this link within 7 days to choose your password and sign in:',
       '',
       link,
     ].join('\n'),
@@ -137,7 +139,7 @@ export async function confirmPasswordReset(
   token: string,
   newPassword: string,
   now: Date = new Date()
-): Promise<{ userId: string; activated: boolean }> {
+): Promise<{ userId: string; activated: boolean; endedAppPasswords: number }> {
   const parsed = NewPasswordSchema.safeParse(newPassword);
   if (!parsed.success) {
     throw new AuthError('WEAK_PASSWORD', parsed.error.issues[0]?.message ?? 'Password is too weak.', 400);
@@ -152,6 +154,7 @@ export async function confirmPasswordReset(
 
   const passwordHash = await hashPassword(parsed.data);
   const before = await execGet(db.select({ status: users.status }).from(users).where(eq(users.id, row.userId)));
+  let endedAppPasswords = 0;
   await execTransaction(db, async (tx) => {
     // Re-check inside the (serialised) transaction so a token can't be used twice in parallel.
     const fresh = await execGet(tx.select().from(passwordResetTokens).where(eq(passwordResetTokens.id, row.id)));
@@ -169,8 +172,12 @@ export async function confirmPasswordReset(
       tx.update(users).set({ status: 'active' }).where(and(eq(users.id, row.userId), eq(users.status, 'pending')))
     );
     await execRun(tx.delete(sessions).where(eq(sessions.userId, row.userId)));
+    // A reset is what a person does when somebody else may hold a secret: application passwords end too.
+    const apps = await execAll(tx.select({ id: applicationPasswords.id }).from(applicationPasswords).where(eq(applicationPasswords.userId, row.userId)));
+    endedAppPasswords = apps.length;
+    if (apps.length > 0) await execRun(tx.delete(applicationPasswords).where(eq(applicationPasswords.userId, row.userId)));
   });
-  return { userId: row.userId, activated: before?.status === 'pending' };
+  return { userId: row.userId, activated: before?.status === 'pending', endedAppPasswords };
 }
 
 export async function sendEmailVerification(

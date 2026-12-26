@@ -3167,3 +3167,10 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - The default theme has a cart link while a plugin has a cart. New for themes: `hasPluginPage()` and the `--mayo-*` names in the theme and plugin standard.
 - Verified by: `plugin-views.test.ts` (escaping, pictures, routes, fallback, two visitors, no cache), the full test suite in CI, and a browser walk at 1440 and 390 px in the default theme and one more theme: list, product, options, drawer, cart, refused checkout, order; no sideways scrolling, one visible h1, focus returns when the drawer closes.
 - Open: views for plans, courses, lessons and booking; a screen reader walk.
+
+## 2026-12-27 Account safety points
+- A password reset now also ends the application passwords and says so, and tells the person to check the passkeys list. A password change in the account page can end them too (a box next to the new password).
+- The request log no longer holds the tokens of reset, invite, verify, preview and download addresses, nor the setup code header.
+- A sign-up that takes over an old unverified one keeps no password from the sign-up; the mailed link asks for a new one.
+- Optional sign-in treats a role that must still set up two-factor as a visitor. Passkey sign-in uses the same session function as the password (limit of 20) and writes an audit line.
+- Verified by: tests added to `password-reset`, `register-enumeration`, `mfa-required-roles`, `passkey-registration` and `log-address-redaction`; CI.

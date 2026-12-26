@@ -12,8 +12,8 @@ import { confirmPasswordReset, requestPasswordReset } from '../../src/server/ser
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 import { pluginEngine } from '../../src/server/services/plugins/plugin-engine.js';
 import { eq } from 'drizzle-orm';
-import { users } from '../../src/server/db/schema.js';
-import { execRun } from '../../src/server/db/async-adapter.js';
+import { applicationPasswords, users } from '../../src/server/db/schema.js';
+import { execAll, execRun } from '../../src/server/db/async-adapter.js';
 
 const cookieOf = (h: string | null) => (h ?? '').split(';')[0] ?? '';
 
@@ -204,5 +204,21 @@ describe('C15: password reset by email', () => {
     } finally {
       await execRun(db.update(users).set({ username: 'admin' }).where(eq(users.username, 'AdminUser')));
     }
+  });
+
+  it('a reset also ends the application passwords and the answer says so', async () => {
+    const { db } = getDatabase(dbPath);
+    const { createApplicationPassword } = await import('../../src/server/services/auth/app-passwords.js');
+    const admin = (await execAll(db.select({ id: users.id }).from(users)))[0]!;
+    await createApplicationPassword(db, admin.id, 'phone');
+    outbox.length = 0;
+    await requestPasswordReset(db, 'admin', { siteUrl: baseUrl });
+    const res = await post('/api/v1/auth/password-reset/confirm', { token: tokenFrom(outbox[0]!), newPassword: 'Fresh12345!' });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { data: { message: string } };
+    expect(body.data.message).toMatch(/application passwords/i);
+    expect(body.data.message).toMatch(/passkeys/i);
+    const left = await execAll(db.select().from(applicationPasswords).where(eq(applicationPasswords.userId, admin.id)));
+    expect(left).toHaveLength(0);
   });
 });

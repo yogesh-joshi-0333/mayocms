@@ -53,6 +53,7 @@ function ProfileCard({ user, settings }: { user: AdminUser; settings: SiteBrandi
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [again, setAgain] = useState('');
+  const [endApps, setEndApps] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -64,11 +65,12 @@ function ProfileCard({ user, settings }: { user: AdminUser; settings: SiteBrandi
       if (!current) return setMessage({ ok: false, text: 'Enter your current password.' });
       if (next !== again) return setMessage({ ok: false, text: 'The new password and the repeat do not match.' });
     }
-    const body: Record<string, string> = {};
+    const body: Record<string, string | boolean> = {};
     if (name.trim() && name.trim() !== user.displayName) body.displayName = name.trim();
     if (wantsPassword) {
       body.currentPassword = current;
       body.newPassword = next;
+      if (endApps) body.endApplicationPasswords = true;
     }
     if (Object.keys(body).length === 0) return setMessage({ ok: false, text: 'Nothing to save yet.' });
     setBusy(true);
@@ -83,6 +85,7 @@ function ProfileCard({ user, settings }: { user: AdminUser; settings: SiteBrandi
       setCurrent('');
       setNext('');
       setAgain('');
+      setEndApps(false);
       setMessage({
         ok: true,
         text: wantsPassword
@@ -157,6 +160,10 @@ function ProfileCard({ user, settings }: { user: AdminUser; settings: SiteBrandi
         <label className="block text-xs text-slate-300">
           Repeat new password
           <input type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} className={`${input} mt-1`} />
+        </label>
+        <label className="flex items-start gap-2 text-xs text-slate-300 sm:col-span-2">
+          <input type="checkbox" checked={endApps} onChange={(e) => setEndApps(e.target.checked)} className="mt-0.5" />
+          <span>Also end my application passwords (apps and scripts that use them must be given a new one).</span>
         </label>
       </div>
       {message && (

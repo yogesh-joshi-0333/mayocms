@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
+import { rawQuery } from '../helpers/dialect.js';
 import { createApp } from '../../src/server/app.js';
 import { closeDatabase } from '../../src/server/db/client.js';
 import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
@@ -93,6 +94,22 @@ describe('passkey registration verification (B21)', () => {
       expect(await login(auth, 1)).toBe(200);
     });
   }
+
+  it('a passkey sign-in keeps the limit of 20 sessions and writes a line in the audit log', async () => {
+    const auth = createAuthenticator();
+    expect((await register(registrationPayload(auth, { challenge: await newChallenge(), origin: baseUrl, rpId }))).status).toBe(201);
+    const [admin] = await rawQuery('SELECT id FROM users WHERE username = ?', ['admin']);
+    const future = new Date(Date.now() + 3600_000).toISOString();
+    for (let i = 0; i < 25; i++) {
+      await rawQuery('INSERT INTO sessions (id, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)', [`old-${i}`.padEnd(20, 'x'), admin!.id, future, new Date(Date.now() - (100 - i) * 1000).toISOString()]);
+    }
+    const before = (await rawQuery("SELECT count(*) AS n FROM audit_log WHERE action = 'auth.login'"))[0]!.n;
+    expect(await login(auth, 1)).toBe(200);
+    const count = Number((await rawQuery('SELECT count(*) AS n FROM sessions WHERE user_id = ?', [admin!.id]))[0]!.n);
+    expect(count).toBeLessThanOrEqual(20);
+    const after = (await rawQuery("SELECT count(*) AS n FROM audit_log WHERE action = 'auth.login'"))[0]!.n;
+    expect(Number(after)).toBe(Number(before) + 1);
+  });
 
   it('ignores a client-supplied public key and credential id', async () => {
     const auth = createAuthenticator();

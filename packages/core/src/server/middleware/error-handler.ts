@@ -10,6 +10,7 @@
 import type { Request, Response, NextFunction, ErrorRequestHandler } from 'express';
 import type { Logger } from 'pino';
 import { API_VERSION } from '../http/api-version.js';
+import { redactUrl } from '../logger.js';
 
 export interface AppError extends Error {
   httpStatus?: number;
@@ -78,7 +79,7 @@ export function globalErrorHandler(logger: Logger): ErrorRequestHandler {
     const clientError = err.httpStatus === undefined ? toClientError(err) : null;
     if (clientError) {
       logger.warn(
-        { method: req.method, url: req.originalUrl, statusCode: clientError.httpStatus, code: clientError.code },
+        { method: req.method, url: redactUrl(req.originalUrl), statusCode: clientError.httpStatus, code: clientError.code },
         `Client error: ${clientError.message}`
       );
       res.status(clientError.httpStatus).json({
@@ -97,7 +98,7 @@ export function globalErrorHandler(logger: Logger): ErrorRequestHandler {
       {
         err,
         method: req.method,
-        url: req.originalUrl,
+        url: redactUrl(req.originalUrl),
         statusCode: httpStatus,
         code,
       },
