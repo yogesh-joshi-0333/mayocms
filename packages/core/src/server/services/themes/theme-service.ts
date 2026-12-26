@@ -170,6 +170,16 @@ import { ThemeError } from './theme-error.js';
 import { isMemberViewer, lockPostsForViewer, pluginPageUser } from './route-resolver.js';
 import { resolvePluginPage } from '../plugins/plugin-pages.js';
 import { renderSlot } from '../plugins/site-slots.js';
+
+/** True when the real place of a file (links followed) is still inside the folder: a link must not lead out of it. */
+function staysInside(filePath: string, folder: string): boolean {
+  try {
+    return realpathSync.native(filePath).startsWith(realpathSync.native(folder) + sep);
+  } catch {
+    return false;
+  }
+}
+
 export { ThemeError };
 
 export function getThemesRootDir(baseDir: string = getSiteDir()): string {
@@ -878,7 +888,7 @@ export async function handleCustomThemeRequest(
       if ((req.method === 'GET' || req.method === 'HEAD') && req.path !== '/' && existsSync(clientDir)) {
         const rel = req.path.replace(/^\/+/, '');
         const filePath = resolve(clientDir, rel);
-        if (filePath.startsWith(clientDir + sep) && existsSync(filePath) && statSync(filePath).isFile()) {
+        if (filePath.startsWith(clientDir + sep) && existsSync(filePath) && statSync(filePath).isFile() && staysInside(filePath, clientDir)) {
           res.sendFile(rel, { root: clientDir });
           return;
         }
@@ -914,7 +924,7 @@ export async function handleCustomThemeRequest(
     if ((req.method === 'GET' || req.method === 'HEAD') && req.path !== '/' && existsSync(clientDir)) {
       const rel = req.path.replace(/^\/+/, '');
       const filePath = resolve(clientDir, rel);
-      if (filePath.startsWith(clientDir + sep) && existsSync(filePath) && statSync(filePath).isFile()) {
+      if (filePath.startsWith(clientDir + sep) && existsSync(filePath) && statSync(filePath).isFile() && staysInside(filePath, clientDir)) {
         res.sendFile(rel, { root: clientDir });
         return;
       }
