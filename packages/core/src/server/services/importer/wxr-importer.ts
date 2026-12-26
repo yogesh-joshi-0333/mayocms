@@ -14,6 +14,7 @@ import { publicRouteCache } from '../cache/route-cache.js';
 import { createRedirect } from '../content/redirect-service.js';
 import { syncPostToFts } from '../content/search-service.js';
 import { parseGutenbergToTipTap } from './gutenberg-parser.js';
+import { slugifyText } from '../slugify.js';
 
 export interface ImportReport {
   importedTerms: number;
@@ -105,11 +106,7 @@ function stripHtmlTags(html: string): string {
 
 function slugify(input: string): string {
   return (
-    input
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 120) || `imported-${Date.now()}`
+    slugifyText(input) || `imported-${Date.now()}`
   );
 }
 

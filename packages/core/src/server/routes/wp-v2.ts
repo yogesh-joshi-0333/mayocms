@@ -40,6 +40,7 @@ import { notifyCredentialChange } from '../services/auth/credential-notice.js';
 import { canAccessModel, getModel, getRecord, listRecords, publishedOnlyFor, WP_RESERVED_SLUGS, type ModelDefinition, type ModelRecord } from '../services/schema/model-service.js';
 import { SchemaError } from '../services/schema/schema-service.js';
 import { can } from '../services/auth/policy.js';
+import { slugifyText } from '../services/slugify.js';
 
 /** A URL-safe name for an author made from the display name only. */
 export function publicAuthorSlug(displayName: string): string {
@@ -102,7 +103,7 @@ function wpText(value: unknown): string | undefined {
   return String(value);
 }
 
-const slugify = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 200);
+const slugify = (text: string) => slugifyText(text, 200);
 
 function wpDate(value: unknown): string | null {
   const time = typeof value === 'string' ? Date.parse(value) : NaN;
@@ -548,7 +549,7 @@ export function wpJsonRouter(): Router {
       const slug =
         typeof req.body?.slug === 'string' && req.body.slug.trim()
           ? req.body.slug.trim()
-          : name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || `term-${Date.now()}`;
+          : slugifyText(name, 200) || `term-${Date.now()}`;
       const { db } = getDatabase(getDbPath());
       let resolvedParentId: string | null = null;
       if (typeof req.body?.parent === 'number' && req.body.parent > 0) {
