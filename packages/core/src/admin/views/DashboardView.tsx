@@ -32,11 +32,15 @@ function readDismissed(key: string): string | null {
 }
 
 export function DashboardView({ user, settings, onNavigate }: DashboardViewProps) {
+  const can = (perm: string): boolean => user.role === 'super-admin' || user.permissions.includes(perm);
+  const canManageSite = can('settings:manage');
+  const canSeeUsers = can('users:manage');
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [draftTitle, setDraftTitle] = useState('');
   const [draftBody, setDraftBody] = useState('');
   const [savingDraft, setSavingDraft] = useState(false);
   const [draftSaved, setDraftSaved] = useState(false);
+  const [draftError, setDraftError] = useState<string | null>(null);
   const [updateInfo, setUpdateInfo] = useState<{
     current: string;
     latest: string;
@@ -107,6 +111,7 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
     if (!draftTitle.trim()) return;
     setSavingDraft(true);
     setDraftSaved(false);
+    setDraftError(null);
     try {
       const res = await fetch('/api/v1/content/post', {
         method: 'POST',
@@ -123,7 +128,11 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
         setDraftTitle('');
         setDraftBody('');
         setDraftSaved(true);
+      } else {
+        setDraftError('The draft could not be saved. Please try again, or use Posts → New.');
       }
+    } catch {
+      setDraftError('The draft could not be saved. Check your connection and try again.');
     } finally {
       setSavingDraft(false);
     }
@@ -292,15 +301,16 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
 
         <div className="rounded-3xl glass p-5">
           <div className="flex items-center gap-2.5 text-slate-100 text-base font-bold">
-            <Users className="w-5 h-5" aria-hidden="true" /> Users & Media
+            <Users className="w-5 h-5" aria-hidden="true" /> {canSeeUsers ? 'Users & Media' : 'Media'}
           </div>
-          <p className="text-4xl font-extrabold text-slate-50 mt-3">{stats?.users ?? '—'}</p>
-          <p className="text-sm text-slate-300 mt-2">{stats?.media ?? 0} media files</p>
+          <p className="text-4xl font-extrabold text-slate-50 mt-3">{canSeeUsers ? (stats?.users ?? '—') : (stats?.media ?? '—')}</p>
+          <p className="text-sm text-slate-300 mt-2">{canSeeUsers ? `${stats?.media ?? 0} media files` : 'files in the library'}</p>
         </div>
       </div>
 
       {/* Quick Draft + Quick Actions */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {can('posts:create') && (
         <form
           onSubmit={(e) => void handleQuickDraft(e)}
           className="rounded-3xl glass p-6 space-y-4"
@@ -308,6 +318,9 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
           <h2 className="text-2xl font-extrabold text-slate-50">Quick Draft</h2>
           {draftSaved && (
             <p className="text-xs text-emerald-400">Draft saved! View it in Posts.</p>
+          )}
+          {draftError && (
+            <p role="alert" className="text-xs text-red-400">{draftError}</p>
           )}
           <input
             type="text"
@@ -335,6 +348,7 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
             <Send className="w-3.5 h-3.5" /> {savingDraft ? 'Saving...' : 'Save Draft'}
           </button>
         </form>
+        )}
 
         <div className="rounded-3xl glass p-6 space-y-3">
           <h2 className="text-2xl font-extrabold text-slate-50">Platform Status</h2>
@@ -348,6 +362,7 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
               White-label Brand: <strong>{settings.brandName}</strong>
             </p>
           </div>
+          {canManageSite && (
           <div className="pt-3 flex flex-wrap gap-2">
             <button
               type="button"
@@ -371,6 +386,7 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
               Site Settings
             </button>
           </div>
+          )}
         </div>
       </div>
     </div>
