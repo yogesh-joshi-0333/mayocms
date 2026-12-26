@@ -18,7 +18,8 @@
         "signed"
       ],
       "signature": "psvZzpG3Opullc/qw3K2DRJ2P0r0tVQCNzKF5o0iDEpWciNoihZiVtYEZHdkV2YXDIDr6+gxjAtQ5ZQm3UP7Ag==",
-      "publisherKeyId": "mayo-2026"
+      "publisherKeyId": "mayo-2026",
+      "demoUrl": "https://mayo.devyogesh.com/theme/mac-1.0.0/"
     },
     {
       "slug": "business",
@@ -38,7 +39,8 @@
         "signed"
       ],
       "signature": "apf1wPp0cLHKAunIazltsl9iQ8CJO/64UoRcqAx9yu2lKwkYZUyy3dRBiG4kXe/zcg4WglluDP4KiAtawMMYDw==",
-      "publisherKeyId": "mayo-2026"
+      "publisherKeyId": "mayo-2026",
+      "demoUrl": "https://mayo.devyogesh.com/theme/business-1.0.1/"
     },
     {
       "slug": "landing",
@@ -58,7 +60,8 @@
         "signed"
       ],
       "signature": "Q6Xqn351AdVEuxkzyKNBXMVSOBWw9z40RYCgGG8FZzcLN9gMvC0Y3gmm4xKN0TH8dxcmMYBAw+q5RgeP5kirBQ==",
-      "publisherKeyId": "mayo-2026"
+      "publisherKeyId": "mayo-2026",
+      "demoUrl": "https://mayo.devyogesh.com/theme/landing-1.0.1/"
     },
     {
       "slug": "magazine",
@@ -78,7 +81,8 @@
         "signed"
       ],
       "signature": "ABGxVPMAexmxEZuLn+3LLYtZ8SmqqpZ4+v4kFtgYEujGjIwkvF4jNrzLt2FKiX+8sGvKWNApdkQTnJ39nkJYAw==",
-      "publisherKeyId": "mayo-2026"
+      "publisherKeyId": "mayo-2026",
+      "demoUrl": "https://mayo.devyogesh.com/theme/magazine-1.0.1/"
     },
     {
       "slug": "portfolio",
@@ -98,7 +102,8 @@
         "signed"
       ],
       "signature": "rNART2dgKGqd8mgc9+a2tAzDrsd7QZQb+JpqrbwNY+WWfNT+qqEG0O9qYAfmIKRQZOvnqv7k5X8XpnWqGOjBAw==",
-      "publisherKeyId": "mayo-2026"
+      "publisherKeyId": "mayo-2026",
+      "demoUrl": "https://mayo.devyogesh.com/theme/portfolio-1.0.1/"
     },
     {
       "slug": "mayo-seo",
@@ -191,7 +196,8 @@
         "dark-mode",
         "accessible"
       ],
-      "screenshotUrl": "https://mayo.devyogesh.com/marketplace/screenshots/studio.png"
+      "screenshotUrl": "https://mayo.devyogesh.com/marketplace/screenshots/studio.png",
+      "demoUrl": "https://mayo.devyogesh.com/theme/studio-2.0.0/"
     },
     {
       "slug": "journal",
@@ -214,7 +220,8 @@
         "newsletter",
         "members"
       ],
-      "screenshotUrl": "https://mayo.devyogesh.com/marketplace/screenshots/journal.png"
+      "screenshotUrl": "https://mayo.devyogesh.com/marketplace/screenshots/journal.png",
+      "demoUrl": "https://mayo.devyogesh.com/theme/journal-2.0.0/"
     },
     {
       "slug": "launch",
@@ -237,7 +244,8 @@
         "pricing",
         "startup"
       ],
-      "screenshotUrl": "https://mayo.devyogesh.com/marketplace/screenshots/launch.png"
+      "screenshotUrl": "https://mayo.devyogesh.com/marketplace/screenshots/launch.png",
+      "demoUrl": "https://mayo.devyogesh.com/theme/launch-2.0.0/"
     },
     {
       "slug": "bistro",
@@ -260,7 +268,8 @@
         "menu",
         "dark-mode"
       ],
-      "screenshotUrl": "https://mayo.devyogesh.com/marketplace/screenshots/bistro.png"
+      "screenshotUrl": "https://mayo.devyogesh.com/marketplace/screenshots/bistro.png",
+      "demoUrl": "https://mayo.devyogesh.com/theme/bistro-2.0.0/"
     },
     {
       "slug": "practice",
@@ -283,7 +292,8 @@
         "law",
         "clinic"
       ],
-      "screenshotUrl": "https://mayo.devyogesh.com/marketplace/screenshots/practice.png"
+      "screenshotUrl": "https://mayo.devyogesh.com/marketplace/screenshots/practice.png",
+      "demoUrl": "https://mayo.devyogesh.com/theme/practice-2.0.0/"
     },
     {
       "slug": "atelier",
@@ -310,7 +320,8 @@
         "dark-mode",
         "accessible"
       ],
-      "screenshotUrl": "https://mayo.devyogesh.com/img/theme-atelier.webp"
+      "screenshotUrl": "https://mayo.devyogesh.com/img/theme-atelier.webp",
+      "demoUrl": "https://mayo.devyogesh.com/theme/atelier-2.0.0/"
     },
     {
       "slug": "verbena",
@@ -337,7 +348,8 @@
         "dark-mode",
         "accessible"
       ],
-      "screenshotUrl": "https://mayo.devyogesh.com/img/theme-verbena.webp"
+      "screenshotUrl": "https://mayo.devyogesh.com/img/theme-verbena.webp",
+      "demoUrl": "https://mayo.devyogesh.com/theme/verbena-1.0.0/"
     },
     {
       "slug": "loom",
@@ -362,7 +374,8 @@
         "dark-mode",
         "accessible"
       ],
-      "screenshotUrl": "https://mayo.devyogesh.com/img/theme-loom.webp"
+      "screenshotUrl": "https://mayo.devyogesh.com/img/theme-loom.webp",
+      "demoUrl": "https://mayo.devyogesh.com/theme/loom-2.0.0/"
     },
     {
       "slug": "volt",
@@ -387,7 +400,8 @@
         "dark-mode",
         "accessible"
       ],
-      "screenshotUrl": "https://mayo.devyogesh.com/img/theme-volt.webp"
+      "screenshotUrl": "https://mayo.devyogesh.com/img/theme-volt.webp",
+      "demoUrl": "https://mayo.devyogesh.com/theme/volt-2.0.0/"
     },
     {
       "slug": "botanica",
@@ -412,7 +426,8 @@
         "dark-mode",
         "accessible"
       ],
-      "screenshotUrl": "https://mayo.devyogesh.com/img/theme-botanica.webp"
+      "screenshotUrl": "https://mayo.devyogesh.com/img/theme-botanica.webp",
+      "demoUrl": "https://mayo.devyogesh.com/theme/botanica-2.0.0/"
     },
     {
       "slug": "carved",
@@ -437,7 +452,8 @@
         "dark-mode",
         "accessible"
       ],
-      "screenshotUrl": "https://mayo.devyogesh.com/img/theme-carved.webp"
+      "screenshotUrl": "https://mayo.devyogesh.com/img/theme-carved.webp",
+      "demoUrl": "https://mayo.devyogesh.com/theme/carved-2.0.0/"
     },
     {
       "slug": "gilt",
@@ -462,7 +478,8 @@
         "dark-mode",
         "accessible"
       ],
-      "screenshotUrl": "https://mayo.devyogesh.com/img/theme-gilt.webp"
+      "screenshotUrl": "https://mayo.devyogesh.com/img/theme-gilt.webp",
+      "demoUrl": "https://mayo.devyogesh.com/theme/gilt-2.0.0/"
     },
     {
       "slug": "pantry",
@@ -487,7 +504,8 @@
         "dark-mode",
         "accessible"
       ],
-      "screenshotUrl": "https://mayo.devyogesh.com/img/theme-pantry.webp"
+      "screenshotUrl": "https://mayo.devyogesh.com/img/theme-pantry.webp",
+      "demoUrl": "https://mayo.devyogesh.com/theme/pantry-2.0.0/"
     },
     {
       "slug": "foundry",
@@ -512,7 +530,8 @@
         "dark-mode",
         "accessible"
       ],
-      "screenshotUrl": "https://mayo.devyogesh.com/img/theme-foundry.webp"
+      "screenshotUrl": "https://mayo.devyogesh.com/img/theme-foundry.webp",
+      "demoUrl": "https://mayo.devyogesh.com/theme/foundry-2.0.0/"
     },
     {
       "slug": "stride",
@@ -537,7 +556,8 @@
         "dark-mode",
         "accessible"
       ],
-      "screenshotUrl": "https://mayo.devyogesh.com/img/theme-stride.webp"
+      "screenshotUrl": "https://mayo.devyogesh.com/img/theme-stride.webp",
+      "demoUrl": "https://mayo.devyogesh.com/theme/stride-2.0.0/"
     },
     {
       "slug": "kindling",
@@ -563,7 +583,8 @@
         "dark-mode",
         "accessible"
       ],
-      "screenshotUrl": "https://mayo.devyogesh.com/img/theme-kindling.webp"
+      "screenshotUrl": "https://mayo.devyogesh.com/img/theme-kindling.webp",
+      "demoUrl": "https://mayo.devyogesh.com/theme/kindling-2.0.0/"
     },
     {
       "slug": "mayo-shop",
