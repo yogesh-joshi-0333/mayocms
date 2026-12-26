@@ -95,6 +95,21 @@ describe.skipIf(!onSqlite)('Mayo JSON import (scan A9)', () => {
     expect(kid.parent_id).toBe('here-1');
   });
 
+  it('checks every post of the file, and keeps a password only on a password post', async () => {
+    const bad = { data: { posts: [post('old-a', 'ok-one'), post('old-b', 'bad-one', { status: 'launched' })] } };
+    await expect(importJsonExport(conn.db, JSON.stringify(bad), 'u1')).rejects.toThrow(/Post 2 of the file is not valid/);
+    expect((raw.prepare("SELECT COUNT(*) AS n FROM posts WHERE slug IN ('ok-one', 'bad-one')").get() as { n: number }).n).toBe(0);
+
+    const noPassword = { data: { posts: [post('old-c', 'locked', { visibility: 'password' })] } };
+    await expect(importJsonExport(conn.db, JSON.stringify(noPassword), 'u1')).rejects.toThrow(/no password/);
+
+    const stray = { data: { posts: [post('old-d', 'plain', { postPasswordHash: 'left-over' }), post('old-e', 'secret', { visibility: 'password', postPasswordHash: 'kept' })] } };
+    await importJsonExport(conn.db, JSON.stringify(stray), 'u1');
+    const hash = (slug: string) => (raw.prepare('SELECT post_password_hash AS h FROM posts WHERE slug = ?').get(slug) as { h: string | null }).h;
+    expect(hash('plain')).toBeNull();
+    expect(hash('secret')).toBe('kept');
+  });
+
   it('writes nothing when one item cannot be imported', async () => {
     const bundle = {
       data: {

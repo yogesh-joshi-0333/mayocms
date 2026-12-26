@@ -7,6 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { and, eq } from 'drizzle-orm';
+import { z } from 'zod';
 import { schemaFor, type MayoDB } from '../../db/client.js';
 import { execGet, execRun, execTransaction } from '../../db/async-adapter.js';
 import type { posts as postsTable, terms as termsTable } from '../../db/schema.js';
@@ -330,6 +331,45 @@ export async function importWxrXml(
 /**
  * Imports an mayo JSON export file (`mayo-export-v1`).
  */
+const short = z.string().max(500);
+const maybe = z.string().max(5000).nullable().optional();
+/** A post row of a JSON export: only the known columns are kept, each with its type and its allowed values. */
+const JsonPostRow = z.object({
+  id: z.string().min(1).max(100).optional(),
+  postTypeSlug: z.string().min(1).max(100),
+  title: z.string().max(1000),
+  slug: z.string().min(1).max(500),
+  excerpt: z.string().max(100_000).nullable().optional(),
+  contentBlocks: z.string().max(1_500_000).refine((v) => { try { JSON.parse(v); return true; } catch { return false; } }, 'must be JSON text'),
+  status: z.enum(['draft', 'pending', 'published', 'private', 'scheduled', 'archived', 'trash']).optional(),
+  visibility: z.enum(['public', 'members', 'password']).optional(),
+  postPasswordHash: short.nullable().optional(),
+  isSticky: z.boolean().optional(),
+  publishedAt: maybe,
+  seoTitle: maybe,
+  seoDescription: maybe,
+  ogImage: maybe,
+  parentId: short.nullable().optional(),
+  locale: z.string().min(1).max(20).optional(),
+  translationGroupId: short.nullable().optional(),
+  createdAt: z.string().max(40).optional(),
+  updatedAt: z.string().max(40).optional(),
+});
+
+/** Checks every post row before anything is written; a password is kept only on a password post that has one. */
+function cleanJsonPosts(rows: unknown[]): Array<typeof postsTable.$inferInsert> {
+  return rows.map((row, i) => {
+    const parsed = JsonPostRow.safeParse(row);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      throw new Error(`Post ${i + 1} of the file is not valid (${issue?.path.join('.') || 'row'}: ${issue?.message ?? 'wrong type'}).`);
+    }
+    const { postPasswordHash, ...rest } = parsed.data;
+    if (rest.visibility === 'password' && !postPasswordHash) throw new Error(`Post ${i + 1} of the file is password protected but has no password.`);
+    return { ...rest, ...(rest.visibility === 'password' ? { postPasswordHash } : { postPasswordHash: null }) } as typeof postsTable.$inferInsert;
+  });
+}
+
 export async function importJsonExport(
   db: MayoDB,
   jsonContent: string,
@@ -346,6 +386,7 @@ export async function importJsonExport(
   };
 
   const payload = parsed.data ?? (parsed as unknown as NonNullable<typeof parsed.data>);
+  if (Array.isArray(payload.posts)) payload.posts = cleanJsonPosts(payload.posts);
   const report: ImportReport = {
     importedTerms: 0,
     importedPosts: 0,

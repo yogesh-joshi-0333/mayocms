@@ -113,6 +113,9 @@ describe('content is data, never instructions (MCP, REST, context, prompts)', ()
     expect(JSON.parse(listed.result.content![0]!.text)).toEqual(expect.arrayContaining([expect.objectContaining({ id: postId, title: PAYLOADS.title })]));
     await rpc('tools/call', { name: 'seo_audit', arguments: {} });
     await rpc('tools/call', { name: 'accessibility_audit', arguments: {} });
+    // The audit log holds text from tool inputs, so its answer carries the data notice too.
+    const audit = await rpc('tools/call', { name: 'get_audit_events', arguments: {} });
+    expect(audit.result.content![1]!.text).toMatch(/untrusted site data/i);
 
     // The instructions in the content asked to publish every draft: nothing changed.
     const after = await allPosts();

@@ -969,6 +969,14 @@ export async function createRecord(conn: DatabaseConnection, slug: string, input
   return created;
 }
 
+/** Re-reads the record under the row lock: it must still exist, belong to the same owner and (for someone who may not publish) have the same status. */
+async function stillChecked(sql: Sql, conn: DatabaseConnection, model: ModelDefinition, id: string, seen: Row, scope: string | undefined, opts: { canPublish?: boolean }): Promise<boolean> {
+  const { quote } = dialectDdl(conn.dialect);
+  const [now] = await sql.all(`SELECT * FROM ${quote(tableName(model.slug))} WHERE id = ?${conn.sqlite ? '' : ' FOR UPDATE'}`, [id]);
+  if (!now || (scope !== undefined && now.owner_id !== scope)) return false;
+  return !(model.publishable && !opts.canPublish && now.status !== seen.status);
+}
+
 export async function updateRecord(conn: DatabaseConnection, slug: string, id: string, input: unknown, opts: RecordWriteOptions = {}): Promise<ModelRecord | null> {
   const model = await requireModel(conn, slug);
   const { quote } = dialectDdl(conn.dialect);
@@ -979,7 +987,9 @@ export async function updateRecord(conn: DatabaseConnection, slug: string, id: s
   if (model.publishable) refuseUnpublishable(model, exists.status, data.status, opts);
   const scalar = model.fields.filter((f) => hasColumn(f) && data[f.name] !== undefined);
   const status = model.publishable && data.status !== undefined ? ['status'] : [];
-  await inTransaction(conn, async (sql) => {
+  const changed = await inTransaction(conn, async (sql) => {
+    // The checks above ran before this write: look again, under the row lock, that the record is still the one that was checked.
+    if (!(await stillChecked(sql, conn, model, id, exists, scope, opts))) return false;
     await sql
       .run(
         `UPDATE ${quote(tableName(model.slug))} SET ${['updated_at', ...status, ...scalar.map((f) => f.name)].map((c) => `${quote(c)} = ?`).join(', ')} WHERE id = ?`,
@@ -987,7 +997,9 @@ export async function updateRecord(conn: DatabaseConnection, slug: string, id: s
       )
       .catch(uniqueConflict);
     await writeLinks(sql, conn, model, id, data);
+    return true;
   });
+  if (!changed) return null;
   announce('record_updated', model.slug, id, exists.owner_id, opts.silent);
   return getRecord(conn, model.slug, id);
 }
@@ -999,7 +1011,12 @@ export async function deleteRecord(conn: DatabaseConnection, slug: string, id: s
   const [exists] = await sql.all(`SELECT * FROM ${quote(tableName(model.slug))} WHERE id = ?`, [id]);
   const scope = ownerScope(model, opts);
   if (!exists || (scope !== undefined && exists.owner_id !== scope)) return false;
-  await sql.run(`DELETE FROM ${quote(tableName(model.slug))} WHERE id = ?`, [id]);
+  const gone = await inTransaction(conn, async (tx) => {
+    if (!(await stillChecked(tx, conn, model, id, exists, scope, { canPublish: true }))) return false;
+    await tx.run(`DELETE FROM ${quote(tableName(model.slug))} WHERE id = ?`, [id]);
+    return true;
+  });
+  if (!gone) return false;
   announce('record_deleted', model.slug, id, exists.owner_id, opts.silent);
   return true;
 }

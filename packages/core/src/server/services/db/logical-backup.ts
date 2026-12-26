@@ -22,6 +22,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { pipeline } from 'node:stream/promises';
+import { Transform } from 'node:stream';
 import { createGunzip, createGzip } from 'node:zlib';
 import { and, eq, getTableName } from 'drizzle-orm';
 import { isEmailConfigured, sendMail } from '../email/mailer.js';
@@ -195,6 +196,24 @@ function checkCounts(manifest: LogicalBackupManifest, found: Map<string, number>
   }
 }
 
+/** What a restore accepts after unpacking: a small gzip file must not be able to fill the memory or the disk. */
+export const RESTORE_LIMITS = { bytes: 4 * 1024 ** 3, line: 256 * 1024 ** 2 };
+
+/** Passes the unpacked bytes on and stops with an error once the total, or one line, is bigger than the limits. */
+function limitUnpacked(): Transform {
+  let total = 0;
+  let line = 0;
+  return new Transform({
+    transform(chunk: Buffer, _enc, done) {
+      total += chunk.length;
+      const lastBreak = chunk.lastIndexOf(10);
+      line = lastBreak === -1 ? line + chunk.length : chunk.length - lastBreak - 1;
+      if (total > RESTORE_LIMITS.bytes || line > RESTORE_LIMITS.line) done(new BackupError('BACKUP_CORRUPT', 'This backup is larger than a restore accepts.', 400));
+      else done(null, chunk);
+    },
+  });
+}
+
 /** Format 1: the whole document is one line and is already in memory. */
 function openSingleDocument(parsed: { manifest?: LogicalBackupManifest; data?: BackupData }): OpenBackup {
   const { manifest, data } = parsed;
@@ -230,11 +249,19 @@ async function openBackup(path: string): Promise<OpenBackup> {
   const source = createReadStream(path);
   const gunzip = createGunzip();
   let readError: unknown;
+  const limit = limitUnpacked();
   source.on('error', (err) => gunzip.destroy(err));
-  gunzip.on('error', (err) => (readError = err));
+  gunzip.on('error', (err) => {
+    readError = err;
+    limit.destroy(err); // the reader listens to `limit`: it must end too
+  });
   const unreadable = () => new BackupError('BACKUP_CORRUPT', 'Backup file is not a readable gzip JSON backup.', 400);
   try {
-    const lines = createInterface({ input: source.pipe(gunzip), crlfDelay: Infinity });
+    const lines = createInterface({ input: source.pipe(gunzip).pipe(limit), crlfDelay: Infinity });
+    limit.on('error', (err) => {
+      readError = err;
+      lines.close(); // a stream that stopped with an error does not end the reader by itself
+    });
     const hash = createHash('sha256');
     // Table names from the file never become paths: the spool files are numbered.
     const files = new Map<string, string>();
@@ -277,7 +304,7 @@ async function openBackup(path: string): Promise<OpenBackup> {
       }
       hash.update(`${line}\n`);
     }
-    if (readError) throw unreadable();
+    if (readError) throw readError instanceof BackupError ? readError : unreadable();
     if (!header) throw unreadable();
     if (!manifest) throw corrupt('Backup is incomplete: its last line is missing.');
     checkCounts(manifest, found);
