@@ -484,7 +484,7 @@ export function SchemaBuilderView({ postTypes, settings, onSchemaChanged }: Sche
                     id="schema-builder-slug-lowercase-hyphens"
                     type="text"
                     required
-                    pattern="[a-z0-9-]{2,40}"
+                    pattern="[a-z0-9\-]{2,40}"
                     value={slug}
                     onChange={(e) => {
                       setTouched((t) => ({ ...t, slug: true }));

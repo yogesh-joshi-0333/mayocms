@@ -228,6 +228,14 @@ export function MediaManager({ settings, selectable = false, onSelect }: MediaMa
   };
 
   const handleDelete = async (id: string) => {
+    const asset = selected?.id === id ? selected : items.find((m) => m.id === id);
+    const sure = await confirmDialog({
+      title: `Delete "${asset?.originalName ?? 'this file'}"?`,
+      message: 'It is removed from the media library and from any posts that use it. This cannot be undone.',
+      confirmText: 'Delete',
+      danger: true,
+    });
+    if (!sure) return;
     setError(null);
     const failure = await deleteMediaAsset(id);
     if (failure) {

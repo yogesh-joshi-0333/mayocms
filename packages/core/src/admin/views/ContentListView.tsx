@@ -2,6 +2,7 @@ import { brandStyle, failureMessage } from '../ui';
 import { useCallback, useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Edit3, Eye, FileText, Loader2, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
 import type { ContentPostItem, CustomPostType, SiteBrandingSettings } from '../types';
+import { confirmDialog } from '../components/Dialog';
 import { EmptyState } from '../components/EmptyState';
 
 interface ContentListViewProps {
@@ -28,6 +29,25 @@ interface ContentListPagerProps {
 }
 
 /** Previous / next buttons under the list; hidden when everything fits on one page. */
+/** What the list shows. A failed load must never look like "nothing here yet" (U41). */
+export function contentListState(s: { loading: boolean; loadFailed: boolean; count: number }): 'loading' | 'unreachable' | 'empty' | 'table' {
+  if (s.loading) return 'loading';
+  if (s.loadFailed) return 'unreachable';
+  return s.count === 0 ? 'empty' : 'table';
+}
+
+export function ContentListUnreachable({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div role="alert" className="p-6 rounded-3xl border border-amber-500/40 bg-amber-500/10 text-amber-200 text-sm space-y-3">
+      <p className="font-medium">Mayo cannot be reached. Your content is safe.</p>
+      <p className="text-amber-200/80">Check your connection or wait a moment, then try again.</p>
+      <button type="button" onClick={onRetry} className="px-3 py-1.5 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-100">
+        Try again
+      </button>
+    </div>
+  );
+}
+
 export function ContentListPager({ page, totalPages, total, onPage }: ContentListPagerProps) {
   if (totalPages <= 1) return null;
   const buttonClass =
@@ -57,7 +77,10 @@ export function ContentListView({
 }: ContentListViewProps) {
   const [items, setItems] = useState<ContentPostItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [undoItem, setUndoItem] = useState<ContentPostItem | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // True when the list itself could not be loaded: then "No posts yet" would be a lie.
+  const [loadFailed, setLoadFailed] = useState(false);
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [search, setSearch] = useState<string>('');
   const [page, setPage] = useState(1);
@@ -66,6 +89,7 @@ export function ContentListView({
   const loadPosts = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setLoadFailed(false);
     try {
       const res = await fetch(`/api/v1/content/${postType.slug}?${contentListQuery(statusFilter, search, page)}`);
       const json = (await res.json()) as {
@@ -84,8 +108,9 @@ export function ContentListView({
       }
       setItems(json.data.items);
       setPagination({ total: json.data.pagination?.total ?? json.data.items.length, totalPages });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to fetch items.');
+    } catch {
+      setLoadFailed(true);
+      setItems([]);
     } finally {
       setLoading(false);
     }
@@ -94,6 +119,8 @@ export function ContentListView({
   useEffect(() => {
     void loadPosts();
   }, [loadPosts]);
+
+  const state = contentListState({ loading, loadFailed, count: items.length });
 
   const getPublicUrl = (item: ContentPostItem): string => {
     return item.postTypeSlug === 'page' ? `/${item.slug}` : `/${item.postTypeSlug}/${item.slug}`;
@@ -110,10 +137,19 @@ export function ContentListView({
         setError(await failureMessage(res, 'Failed to move to trash.'));
         return;
       }
+      setError(null);
+      setUndoItem(item);
       await loadPosts();
       return;
     }
 
+    const sure = await confirmDialog({
+      title: `Delete "${item.title}" for good?`,
+      message: 'It cannot be restored after this.',
+      confirmText: 'Delete for good',
+      danger: true,
+    });
+    if (!sure) return;
     const res = await fetch(`/api/v1/content/${postType.slug}/${item.id}`, { method: 'DELETE' });
     if (!res.ok) {
       setError(await failureMessage(res, 'Delete failed.'));
@@ -122,11 +158,18 @@ export function ContentListView({
     await loadPosts();
   };
 
-  const handleRestore = async (item: ContentPostItem) => {
+  const handleUndo = async () => {
+    if (!undoItem) return;
+    const item = undoItem;
+    setUndoItem(null);
+    await handleRestore(item, item.status);
+  };
+
+  const handleRestore = async (item: ContentPostItem, status: string = 'draft') => {
     const res = await fetch(`/api/v1/content/${postType.slug}/${item.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: 'draft' }),
+      body: JSON.stringify({ status }),
     });
     if (res.ok) {
       setError(null);
@@ -189,17 +232,29 @@ export function ContentListView({
         </select>
       </div>
 
+      {undoItem && !error && (
+        <div role="status" className="p-3.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm flex items-center justify-between gap-3">
+          <span>Moved &quot;{undoItem.title}&quot; to Trash.</span>
+          <span className="flex gap-3">
+            <button type="button" onClick={() => void handleUndo()} className="underline font-medium">Undo</button>
+            <button type="button" onClick={() => setUndoItem(null)} className="underline text-emerald-400/70">Dismiss</button>
+          </span>
+        </div>
+      )}
+
       {error && (
         <div className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
           {error}
         </div>
       )}
 
-      {loading ? (
+      {state === 'loading' ? (
         <div className="flex items-center justify-center py-12 text-slate-400">
           <Loader2 className="w-6 h-6 animate-spin mr-2" /> Loading {postType.pluralName.toLowerCase()}...
         </div>
-      ) : items.length === 0 ? (
+      ) : state === 'unreachable' ? (
+        <ContentListUnreachable onRetry={() => void loadPosts()} />
+      ) : state === 'empty' ? (
         <EmptyState
           title={`No ${postType.pluralName.toLowerCase()} yet.`}
           purpose={`Your ${postType.pluralName.toLowerCase()} will be listed here.`}
