@@ -1037,15 +1037,21 @@ export function contentDynamicRouter(): Router {
       return;
     }
     const now = Date.now();
-    const { count, resetAt } = await getSharedState().hit(`pwtry:${id}`, req.ip ?? req.socket.remoteAddress ?? 'unknown', POST_UNLOCK_WINDOW_MS, now);
-    if (count > POST_UNLOCK_MAX_TRIES) {
-      const retryAfter = Math.max(1, Math.ceil((resetAt - now) / 1000));
+    // Only wrong passwords count: readers behind one address (an office, a class) can all open the post.
+    const tryKey = req.ip ?? req.socket.remoteAddress ?? 'unknown';
+    const blockedUntil = Number(await getSharedState().peek(`pwlock:${id}`, tryKey, now));
+    if (blockedUntil) {
+      const retryAfter = Math.max(1, Math.ceil((blockedUntil - now) / 1000));
       res.setHeader('Retry-After', String(retryAfter));
       fail(429, 'RATE_LIMITED', `Too many tries. Please try again in ${retryAfter} seconds.`);
       return;
     }
     const password = typeof body.password === 'string' ? body.password : '';
     if (!password || password.length > POST_PASSWORD_MAX || !(await checkPostPassword(row.postPasswordHash, password))) {
+      const { count, resetAt } = await getSharedState().hit(`pwtry:${id}`, tryKey, POST_UNLOCK_WINDOW_MS, now);
+      if (count >= POST_UNLOCK_MAX_TRIES) {
+        await getSharedState().put(`pwlock:${id}`, tryKey, String(resetAt), Math.max(1000, resetAt - now), now);
+      }
       fail(403, 'WRONG_POST_PASSWORD', 'That password is not right.');
       return;
     }
