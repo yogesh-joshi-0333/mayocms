@@ -6,6 +6,7 @@
  * Related: TASK-304, FR-CPT-001, FR-CPT-002, architecture/api-design.md
  */
 
+import { redirectOnSlugChange } from '../services/content/redirect-service.js';
 import { expandShortcodes } from '../services/plugins/shortcodes.js';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
@@ -946,6 +947,14 @@ export function contentDynamicRouter(): Router {
       status: updateValues.status ?? existing.status,
       visibility: updateValues.visibility ?? existing.visibility,
     });
+    if (input.slug !== undefined && input.slug !== existing.slug) {
+      await redirectOnSlugChange(db, {
+        postTypeSlug,
+        oldSlug: existing.slug,
+        newSlug: input.slug,
+        wasPublic: existing.status === 'published' && existing.visibility === 'public',
+      }).catch(() => false);
+    }
     publicRouteCache.invalidateAll();
     void pluginEngine.hooks.emit('save_post', {
       postId: id,

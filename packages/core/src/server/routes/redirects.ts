@@ -8,6 +8,8 @@ import { publicRouteCache } from '../services/cache/route-cache.js';
 import {
   createRedirect,
   deleteRedirect,
+  exportRedirectsCsv,
+  importRedirectsCsv,
   listRedirects,
   RedirectError,
   updateRedirect,
@@ -40,6 +42,30 @@ export function redirectsRouter(): Router {
     const { db } = getDatabase(getDbPath());
     const items = await listRedirects(db);
     sendOk(res, { items });
+  });
+
+  router.get('/export.csv', requirePermission('settings:manage'), async (_req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="redirects.csv"');
+    res.send(await exportRedirectsCsv(db));
+  });
+
+  // Body: { csv, dryRun? }. Dry run (the default) reports every row without writing anything.
+  router.post('/import', requirePermission('settings:manage'), async (req: Request, res: Response, next: NextFunction) => {
+    const parsed = z.object({ csv: z.string().max(2_000_000), dryRun: z.boolean().default(true) }).safeParse(req.body);
+    if (!parsed.success) {
+      sendError(res, 400, 'VALIDATION_ERROR', 'Send { csv, dryRun }.');
+      return;
+    }
+    try {
+      const { db } = getDatabase(getDbPath());
+      const report = await importRedirectsCsv(db, parsed.data.csv, parsed.data.dryRun);
+      if (!parsed.data.dryRun) publicRouteCache.invalidateAll();
+      sendOk(res, report);
+    } catch (err) {
+      handleError(err, res, next);
+    }
   });
 
   router.post('/', requirePermission('settings:manage'), async (req: Request, res: Response, next: NextFunction) => {

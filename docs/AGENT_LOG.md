@@ -3018,3 +3018,9 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Weekly `links:check` job checks outside links in post content: public addresses only (private/loopback/link-local never requested), one at a time with a 1 s pause, HEAD then GET, 3 redirects, max 300 links per run. Report kept in `site_settings.link_check_report`.
 - `GET /tools/broken-links`, `POST /tools/broken-links/run`, `POST /tools/broken-links/replace` (lists the pages first; changes them only with `apply: true`). Needs `posts:update`.
 - Left: admin screen in ToolsView.
+
+## 2026-12-26 — Redirect manager v2 slice (task 118)
+- A published, public post that gets a new slug now gets a 301 from its old address. Older redirects to the old address move on to the new one (no chains); a stale redirect from the new address is dropped. Turn off with site setting `auto_redirect_on_slug_change` = `false`.
+- `GET /redirects/export.csv` and `POST /redirects/import {csv, dryRun}` (dry run is the default): same checks as a single create, per-row error report, loops inside the file found, max 10,000 rows, formula-safe cells.
+- Test: `tests/integration/redirects.test.ts`.
+- Left: 404 log with a create-redirect action, 307/308/410 types, regex limits, admin screen for import/export.
