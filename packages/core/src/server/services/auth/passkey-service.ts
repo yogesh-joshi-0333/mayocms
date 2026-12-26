@@ -7,8 +7,8 @@ import { createHash, createPublicKey, randomBytes, randomUUID, verify, type Json
 import { and, desc, eq } from 'drizzle-orm';
 import type { MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
-import { passkeys, roles, rolePermissions, sessions, users } from '../../db/schema.js';
-import { AuthError, getSessionTtlMs, hashSessionToken, type UserSession } from './auth-service.js';
+import { passkeys, users } from '../../db/schema.js';
+import { AuthError, createUserSession, type UserSession } from './auth-service.js';
 import { getEnvConfig, getSavedSetting } from '../../config/env.js';
 import { getSharedState, MAX_ENTRIES_PER_SPACE, memorySharedState, SharedStateFullError } from '../shared/shared-state.js';
 import { CborError, decodeCbor, decodeCborItem, type CborValue } from './cbor.js';
@@ -307,38 +307,6 @@ export async function verifyPasskeyLogin(
     .set({ counter: signCount })
     .where(eq(passkeys.id, passkeyRow.id)));
 
-  const sessionId = randomBytes(32).toString('hex');
-  const sessionIdHash = hashSessionToken(sessionId);
-  const expiresAt = new Date(Date.now() + getSessionTtlMs());
-  await execRun(db.insert(sessions)
-    .values({
-      id: sessionIdHash,
-      userId: user.id,
-      ipAddress: input.ipAddress ?? null,
-      userAgent: input.userAgent ?? null,
-      expiresAt: expiresAt.toISOString(),
-    }));
-
-  const perms = (await execAll(db
-    .select({ permissionId: rolePermissions.permissionId })
-    .from(rolePermissions)
-    .where(eq(rolePermissions.roleId, user.roleId))))
-    .map((r) => r.permissionId);
-
-  // Ensure role exists
-  await execGet(db.select().from(roles).where(eq(roles.id, user.roleId)));
-
-  return {
-    sessionId,
-    expiresAt,
-    user: {
-      id: user.id,
-      username: user.username,
-      email: user.email,
-      displayName: user.displayName,
-      avatarUrl: user.avatarUrl ?? null,
-      roleId: user.roleId,
-      permissions: perms,
-    },
-  };
+  // The same session function as the password sign-in: the limit of 20 sessions applies.
+  return createUserSession(db, user, { ipAddress: input.ipAddress, userAgent: input.userAgent });
 }

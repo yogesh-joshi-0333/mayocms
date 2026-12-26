@@ -740,6 +740,7 @@ export function authRouter(): Router {
         path: '/',
       });
 
+      await recordAudit(db, { actorId: session.user.id, action: 'auth.login', targetType: 'user', targetId: session.user.id, details: { ip: req.ip ?? req.socket.remoteAddress ?? 'unknown', method: 'passkey' } });
       void pluginEngine.hooks.emit('wp_login', {
         userId: session.user.id,
         username: session.user.username,
