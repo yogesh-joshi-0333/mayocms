@@ -22,7 +22,7 @@ const navLinks = await getMenu();
 const languages = await getLanguages();
 const currentPath = Astro.url.pathname;
 // Theme Builder header / footer (Admin → Theme Builder), when switched on.
-const [designHeader, designFooter] = await Promise.all([getDesignPart('header'), getDesignPart('footer')]);
+const [designHeader, designFooter, designSidebar] = await Promise.all([getDesignPart('header'), getDesignPart('footer'), getDesignPart('sidebar')]);
 const wpHeadHtml = await applyThemeFilter('wp_head', '', { path: currentPath });
 const wpFooterHtml = await applyThemeFilter('wp_footer', '', { path: currentPath });
 const [slotHead, slotBodyStart, slotBodyEnd] = await Promise.all(
@@ -84,8 +84,11 @@ const fontStack = FONT_STACKS[settings.fontFamily] ?? FONT_STACKS.system;
     {slotBodyStart && <Fragment set:html={slotBodyStart} />}
     {designHeader ? <Fragment set:html={designHeader} /> : <Header settings={settings} navLinks={navLinks} currentPath={currentPath} languages={languages} />}
     <main class="ap-main">
-      <div class="ap-container">
-        <slot />
+      <div class={designSidebar ? 'ap-container ap-with-sidebar' : 'ap-container'}>
+        <div class="ap-content">
+          <slot />
+        </div>
+        {designSidebar && <aside class="ap-sidebar" aria-label="Sidebar"><Fragment set:html={designSidebar} /></aside>}
       </div>
     </main>
     {designFooter ? <Fragment set:html={designFooter} /> : <Footer settings={settings} />}

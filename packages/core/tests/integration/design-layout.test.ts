@@ -144,6 +144,23 @@ describe('visual design layouts (Theme Builder)', () => {
     expect(await page('/')).not.toContain('HDR-DESIGN');
   });
 
+  it('widget areas: a sidebar and a band below a post show when on, and leave no gap when off', async () => {
+    const put = (key: string, html: string, enabled = true) => call('owner', 'PUT', `/api/v1/design/templates/${key}`, { enabled, html, css: '', project: null });
+    expect((await put('_sidebar', '<aside><p>SIDEBAR-AREA</p></aside>')).status).toBe(200);
+    expect((await put('_after-post', '<section><p>AFTER-POST-AREA</p></section>')).status).toBe(200);
+    const post = await page('/post/first-post');
+    expect(post).toContain('SIDEBAR-AREA');
+    expect(post).toContain('AFTER-POST-AREA');
+    expect(await page('/')).toContain('SIDEBAR-AREA');
+    expect(await page('/')).not.toContain('AFTER-POST-AREA');
+    for (const key of ['_sidebar', '_after-post']) expect((await put(key, '', false)).status).toBe(200);
+    const off = await page('/post/first-post');
+    expect(off).not.toContain('SIDEBAR-AREA');
+    expect(off).not.toContain('AFTER-POST-AREA');
+    expect(off).not.toContain('<aside class="ap-sidebar"');
+    expect(off).not.toContain('class="ap-after-post"');
+  });
+
   it("the editor preview never shows another user's draft to an author", async () => {
     const draft = await call('owner', 'POST', '/api/v1/content/post', { title: 'OWNER-SECRET-DRAFT', slug: 'owner-draft', status: 'draft', contentBlocks: [] });
     expect(draft.status).toBe(201);
