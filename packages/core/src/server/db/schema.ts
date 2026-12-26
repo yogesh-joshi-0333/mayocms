@@ -209,9 +209,10 @@ export const posts = sqliteTable(
     })
       .notNull()
       .default('draft'),
-    visibility: text('visibility', { enum: ['public', 'members'] })
+    visibility: text('visibility', { enum: ['public', 'members', 'password'] })
       .notNull()
       .default('public'),
+    postPasswordHash: text('post_password_hash'),
     isSticky: integer('is_sticky', { mode: 'boolean' }).notNull().default(false),
     publishedAt: text('published_at'),
     seoTitle: text('seo_title'),

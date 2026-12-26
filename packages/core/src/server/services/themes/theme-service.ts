@@ -921,6 +921,13 @@ export async function handleCustomThemeRequest(
         return `<article>${title}<p>${escapeHtml(post.excerpt ?? '')}</p><p>Your membership does not include this content.</p></article>`;
       }
     }
+    if (post.visibility === 'password') {
+      res.setHeader('Cache-Control', 'private, no-store');
+      if (post.locked !== false) {
+        const action = `/api/v1/content/${encodeURIComponent(post.postTypeSlug)}/${encodeURIComponent(post.id)}/unlock`;
+        return `<article>${title}<p>${escapeHtml(post.excerpt ?? '')}</p><form method="post" action="${escapeHtml(action)}"><input type="hidden" name="next" value="${escapeHtml(req.path)}"><label>Password <input type="password" name="password" required autocomplete="off"></label> <button type="submit">Unlock</button></form></article>`;
+      }
+    }
     const after = await renderSlot('post:after-content', { path: req.path, post });
     // Visual-editor layout (Theme Builder template or the post's own design) replaces the article.
     const layout = await resolveDesignLayout(post);

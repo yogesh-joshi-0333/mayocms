@@ -1,6 +1,9 @@
 import { join } from 'node:path';
 import { getSiteDir } from '../../config/paths.js';
-import { getDatabase } from '../../db/client.js';
+import { getDatabase, schemaFor } from '../../db/client.js';
+import { execAll } from '../../db/async-adapter.js';
+import { inArray } from 'drizzle-orm';
+import { POST_UNLOCK_COOKIE_PREFIX, unlockedPostIds } from '../content/post-password.js';
 import {
   getArchivePostType,
   getPostForPreview,
@@ -89,10 +92,45 @@ export function lockForViewer(post: PublicPostDTO, isMember: boolean): PublicPos
   return { ...post, contentBlocks: [], customFields: {}, locked: true };
 }
 
+/** Password-protected posts in `list` that the viewer's unlock cookies open, or whom the viewer may edit. */
+async function viewerUnlockedPasswordPosts(list: PublicPostDTO[], viewer: ThemeViewer): Promise<Set<string>> {
+  const ids = list.filter((p) => p.visibility === 'password').map((p) => p.id);
+  if (ids.length === 0) return new Set();
+  const dbPath = process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db');
+  const { db } = getDatabase(dbPath);
+  const { posts } = schemaFor(db);
+  const rows = await execAll(
+    db.select({ id: posts.id, visibility: posts.visibility, postPasswordHash: posts.postPasswordHash, authorId: posts.authorId }).from(posts).where(inArray(posts.id, ids))
+  );
+  const cookies: Record<string, string> = {};
+  for (const c of (viewer.cookie ?? '').split(';')) {
+    const i = c.indexOf('=');
+    if (i < 1) continue;
+    const k = c.slice(0, i).trim();
+    if (!k.startsWith(POST_UNLOCK_COOKIE_PREFIX)) continue;
+    try {
+      cookies[k] = decodeURIComponent(c.slice(i + 1).trim());
+    } catch {
+      cookies[k] = c.slice(i + 1).trim();
+    }
+  }
+  const open = await unlockedPostIds(db, rows, cookies);
+  const who = viewer.user !== undefined ? viewer.user : ((await viewerSession(viewer))?.user ?? null);
+  if (who && (who as { permissions?: string[] }).permissions?.includes('posts:edit-others')) for (const id of ids) open.add(id);
+  return open;
+}
+
 /** lockForViewer for a list, plus member levels: a members-only post restricted to levels the viewer lacks is locked too. */
 export async function lockPostsForViewer(list: PublicPostDTO[], viewer: ThemeViewer = {}): Promise<PublicPostDTO[]> {
   const member = await isMemberViewer(viewer);
-  const out = list.map((p) => lockForViewer(p, member));
+  const unlocked = await viewerUnlockedPasswordPosts(list, viewer);
+  const out = list.map((p) =>
+    p.visibility === 'password'
+      ? unlocked.has(p.id) || p.locked === false
+        ? { ...p, locked: false }
+        : { ...p, contentBlocks: [], customFields: {}, locked: true }
+      : lockForViewer(p, member)
+  );
   const open = out.filter((p) => p.visibility === 'members' && !p.locked).map((p) => p.id);
   if (open.length === 0) return out;
   const who = viewer.user !== undefined ? viewer.user : ((await viewerSession(viewer))?.user ?? null);
@@ -158,7 +196,7 @@ async function resolveRouteData(url: URL, viewer: ThemeViewer = {}): Promise<The
     } else {
       const wanted = url.searchParams.get('id');
       const who = wanted ? await viewerUser(viewer) : null;
-      if (wanted && who?.permissions.includes('posts:update')) previewId = wanted;
+      if (wanted && who?.permissions.includes('posts:edit-others')) previewId = wanted;
     }
     if (revoked) {
       return { kind: '404', status: 410, locale: activeLocale, preview: true };

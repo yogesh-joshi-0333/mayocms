@@ -38,7 +38,7 @@ export async function revokePreviewLinks(db: MayoDB, postId: string): Promise<nu
   return next;
 }
 
-async function getPreviewSecret(db: MayoDB): Promise<string> {
+export async function getPreviewSecret(db: MayoDB): Promise<string> {
   const row = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'preview_secret')));
   if (row?.value) return row.value;
   const secret = randomBytes(32).toString('hex');

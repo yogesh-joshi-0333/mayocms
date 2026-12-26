@@ -39,6 +39,19 @@ import {
 import { getSiteDir } from '../config/paths.js';
 import { mediaPublicUrl } from '../services/media/storage-provider.js';
 import { lockedPostIds } from '../services/content/post-access.js';
+import {
+  POST_PASSWORD_MAX,
+  POST_PASSWORD_MIN,
+  POST_UNLOCK_MAX_TRIES,
+  POST_UNLOCK_TTL_MS,
+  POST_UNLOCK_WINDOW_MS,
+  checkPostPassword,
+  createPostUnlockToken,
+  hashPostPassword,
+  postUnlockCookieName,
+} from '../services/content/post-password.js';
+import { getSharedState } from '../services/shared/shared-state.js';
+import { secureCookie } from '../config/secure-cookie.js';
 import { clearScheduleFailure, getScheduleFailure } from '../services/content/scheduler.js';
 import { clampPreviewTtl, createPreviewToken, revokePreviewLinks } from '../services/content/preview-service.js';
 import { canMutatePost as canMutatePostRule, canPublish, canSavePostStatus, checkStatusChange, PUBLISH_STATUSES } from '../services/content/content-rules.js';
@@ -76,7 +89,9 @@ const PostFieldsSchema = z.object({
     .nullable(),
   isSticky: z.boolean().optional(),
   status: STATUS.optional(),
-  visibility: z.enum(['public', 'members']).optional(),
+  visibility: z.enum(['public', 'members', 'password']).optional(),
+  /** Needed when visibility is `password` and no password is set yet; `null` clears it. */
+  password: z.string().min(POST_PASSWORD_MIN).max(POST_PASSWORD_MAX).optional().nullable(),
   seoTitle: z.string().trim().max(160).optional().nullable(),
   seoDescription: z.string().trim().max(320).optional().nullable(),
   ogImage: z.string().trim().max(500).optional().nullable(),
@@ -91,7 +106,7 @@ const CreatePostSchema = PostFieldsSchema.extend({
   contentBlocks: PostFieldsSchema.shape.contentBlocks.default([]),
   isSticky: PostFieldsSchema.shape.isSticky.default(false),
   status: STATUS.optional().default('draft'),
-  visibility: z.enum(['public', 'members']).optional().default('public'),
+  visibility: z.enum(['public', 'members', 'password']).optional().default('public'),
   locale: PostFieldsSchema.shape.locale.default('en'),
 });
 
@@ -284,7 +299,7 @@ export function contentDynamicRouter(): Router {
       cpt.fields
     );
 
-    const lockedIds = await lockedPostIds(rows, req.userSession?.user);
+    const lockedIds = await lockedPostIds(rows, req.userSession?.user, req.cookies as Record<string, string | undefined>);
     const items = rows.map((row) => {
       const locked = lockedIds.has(row.id);
       return {
@@ -417,6 +432,24 @@ export function contentDynamicRouter(): Router {
       return;
     }
 
+    if (input.password && input.visibility !== 'password') {
+      res.status(422).json({
+        success: false,
+        error: { code: 'PASSWORD_VISIBILITY_CONFLICT', message: 'A password can only be set when visibility is "password" (it cannot be combined with members-only).', httpStatus: 422 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
+    if (input.visibility === 'password' && !input.password) {
+      res.status(422).json({
+        success: false,
+        error: { code: 'PASSWORD_REQUIRED', message: 'Enter a password for this protected post.', httpStatus: 422 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
+    const postPasswordHash = input.visibility === 'password' && input.password ? await hashPostPassword(input.password) : null;
+
     const postId = randomUUID();
     const nowIso = new Date().toISOString();
     const publishedAt =
@@ -441,6 +474,7 @@ export function contentDynamicRouter(): Router {
           authorId: req.userSession!.user.id,
           status: input.status,
           visibility: input.visibility ?? 'public',
+          postPasswordHash,
           publishedAt,
           seoTitle: input.seoTitle ?? null,
           seoDescription: input.seoDescription ?? null,
@@ -608,7 +642,7 @@ export function contentDynamicRouter(): Router {
 
     let finalTitle = row.title;
     let finalExcerpt = row.excerpt;
-    const isMembersLocked = (await lockedPostIds([row], req.userSession?.user)).has(row.id);
+    const isMembersLocked = (await lockedPostIds([row], req.userSession?.user, req.cookies as Record<string, string | undefined>)).has(row.id);
     let finalContentBlocks = isMembersLocked ? [] : (JSON.parse(row.contentBlocks) as unknown[]);
 
     if (row.status === 'published' && !isMembersLocked && !forEditing) {
@@ -801,7 +835,27 @@ export function contentDynamicRouter(): Router {
       return;
     }
 
+    const nextVisibility = input.visibility ?? existing.visibility;
+    if (nextVisibility !== 'password' && input.password) {
+      res.status(422).json({
+        success: false,
+        error: { code: 'PASSWORD_VISIBILITY_CONFLICT', message: 'A password can only be set when visibility is "password" (it cannot be combined with members-only).', httpStatus: 422 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
+    if (nextVisibility === 'password' && !input.password && !existing.postPasswordHash) {
+      res.status(422).json({
+        success: false,
+        error: { code: 'PASSWORD_REQUIRED', message: 'Enter a password for this protected post.', httpStatus: 422 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
+
     const updateValues: Partial<typeof posts.$inferInsert> = { updatedAt: nowIso };
+    if (nextVisibility !== 'password') updateValues.postPasswordHash = null;
+    else if (input.password) updateValues.postPasswordHash = await hashPostPassword(input.password);
     if (input.title !== undefined) updateValues.title = input.title;
     if (input.slug !== undefined) updateValues.slug = input.slug;
     if (input.excerpt !== undefined) updateValues.excerpt = input.excerpt;
@@ -935,6 +989,63 @@ export function contentDynamicRouter(): Router {
    * POST /api/v1/content/:postType/:id/preview-link
    * Signed 1-hour link to view a draft on the real theme. Same access rule as editing.
    */
+  /**
+   * POST /api/v1/content/:postType/:id/unlock  { password, next? }
+   * Opens a password-protected post for this browser for 24 hours (signed HttpOnly cookie). Five tries per client
+   * and post per 15 minutes; the sixth answers 429. A plain HTML form post is redirected back to `next`.
+   */
+  router.post('/:postType/:id/unlock', async (req: Request, res: Response) => {
+    const { postType, id } = req.params as { postType: string; id: string };
+    const body = (req.body ?? {}) as { password?: unknown; next?: unknown };
+    const wantsHtml = req.is('application/x-www-form-urlencoded') !== false && req.is('application/x-www-form-urlencoded') !== null;
+    const fail = (status: number, code: string, message: string) => {
+      res.status(status).json({
+        success: false,
+        error: { code, message, httpStatus: status },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+    };
+    const { db } = getDatabase(getDbPath());
+    const { posts } = schemaFor(db);
+    const row = await execGet(
+      db
+        .select({ id: posts.id, status: posts.status, visibility: posts.visibility, postPasswordHash: posts.postPasswordHash })
+        .from(posts)
+        .where(and(eq(posts.id, id), eq(posts.postTypeSlug, postType)))
+    );
+    if (!row || row.status !== 'published' || row.visibility !== 'password' || !row.postPasswordHash) {
+      fail(404, 'POST_NOT_FOUND', 'Post not found.');
+      return;
+    }
+    const now = Date.now();
+    const { count, resetAt } = await getSharedState().hit(`pwtry:${id}`, req.ip ?? req.socket.remoteAddress ?? 'unknown', POST_UNLOCK_WINDOW_MS, now);
+    if (count > POST_UNLOCK_MAX_TRIES) {
+      const retryAfter = Math.max(1, Math.ceil((resetAt - now) / 1000));
+      res.setHeader('Retry-After', String(retryAfter));
+      fail(429, 'RATE_LIMITED', `Too many tries. Please try again in ${retryAfter} seconds.`);
+      return;
+    }
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (!password || password.length > POST_PASSWORD_MAX || !(await checkPostPassword(row.postPasswordHash, password))) {
+      fail(403, 'WRONG_POST_PASSWORD', 'That password is not right.');
+      return;
+    }
+    res.cookie(postUnlockCookieName(id), await createPostUnlockToken(db, id, row.postPasswordHash, now), {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: secureCookie(req),
+      maxAge: POST_UNLOCK_TTL_MS,
+      path: '/',
+    });
+    res.setHeader('Cache-Control', 'private, no-store');
+    const next = typeof body.next === 'string' && /^\/(?![/\\])/.test(body.next) ? body.next : null;
+    if (wantsHtml && next) {
+      res.redirect(303, next);
+      return;
+    }
+    res.status(200).json({ success: true, data: { unlocked: true, expiresInSeconds: POST_UNLOCK_TTL_MS / 1000 }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+  });
+
   router.post('/:postType/:id/preview-link', requireAuth(), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const { posts } = schemaFor(db);

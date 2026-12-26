@@ -101,11 +101,16 @@ export interface PublicPostDTO {
   seoTitle: string | null;
   seoDescription: string | null;
   ogImage?: string | null;
-  visibility?: 'public' | 'members';
+  visibility?: 'public' | 'members' | 'password';
   /** Set by theme routing: true when a members-only body/fields were stripped for this viewer. */
   locked?: boolean;
   featuredImageUrl?: string | null;
   customFields: Record<string, unknown>;
+}
+
+/** The visibility a reader sees: anything unknown is public; `password` must survive so themes can lock the body. */
+export function toVisibility(v: string | null | undefined): 'public' | 'members' | 'password' {
+  return v === 'members' || v === 'password' ? v : 'public';
 }
 
 function getDbPath(): string {
@@ -316,7 +321,7 @@ export async function getPublishedPostsByTerm(
       seoTitle: r.seoTitle,
       seoDescription: r.seoDescription,
       featuredImageUrl: r.featuredImageFileName ? mediaPublicUrl(r.featuredImageFileName) : null,
-      visibility: (r.visibility === 'members' ? 'members' : 'public') as 'public' | 'members',
+      visibility: toVisibility(r.visibility),
       customFields: fields.get(r.id) ?? {},
     }))
   );
@@ -459,7 +464,7 @@ export async function searchPublishedPosts(query: string, options: { locale?: st
       seoTitle: r.seoTitle,
       seoDescription: r.seoDescription,
       featuredImageUrl: r.featuredImageFileName ? mediaPublicUrl(r.featuredImageFileName) : null,
-      visibility: (r.visibility === 'members' ? 'members' : 'public') as 'public' | 'members',
+      visibility: toVisibility(r.visibility),
       customFields: fields.get(r.id) ?? {},
     }))
   );
@@ -645,7 +650,7 @@ export async function getPublishedPosts(
       seoTitle: r.seoTitle,
       seoDescription: r.seoDescription,
       featuredImageUrl: r.featuredImageFileName ? mediaPublicUrl(r.featuredImageFileName) : null,
-      visibility: (r.visibility === 'members' ? 'members' : 'public') as 'public' | 'members',
+      visibility: toVisibility(r.visibility),
       customFields: fields.get(r.id) ?? {},
     }))
   );
@@ -693,7 +698,7 @@ async function loadPostDTO(where: SQL | undefined): Promise<PublicPostDTO | null
     seoTitle: row.seoTitle,
     seoDescription: row.seoDescription,
     ogImage: row.ogImage ?? null,
-    visibility: (row.visibility === 'members' ? 'members' : 'public') as 'public' | 'members',
+    visibility: toVisibility(row.visibility),
     featuredImageUrl: row.featuredImageFileName ? mediaPublicUrl(row.featuredImageFileName) : null,
     customFields: (await customFieldsFor([row])).get(row.id) ?? {},
   };
