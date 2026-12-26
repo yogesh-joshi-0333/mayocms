@@ -23,6 +23,14 @@ function isPrivateIpv4(ip: string): boolean {
   if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
   if (a === 192 && b === 168) return true; // 192.168.0.0/16
   if (a === 198 && (b === 18 || b === 19)) return true; // 198.18.0.0/15 (benchmarking)
+  const c = parts[2];
+  if (a === 192 && b === 0 && (c === 0 || c === 2)) return true; // 192.0.0.0/24 (protocol), 192.0.2.0/24 (documentation)
+  if (a === 192 && b === 31 && c === 196) return true; // 192.31.196.0/24 (AS112)
+  if (a === 192 && b === 52 && c === 193) return true; // 192.52.193.0/24 (AMT)
+  if (a === 192 && b === 88 && c === 99) return true; // 192.88.99.0/24 (6to4 relay)
+  if (a === 192 && b === 175 && c === 48) return true; // 192.175.48.0/24 (AS112)
+  if (a === 198 && b === 51 && c === 100) return true; // 198.51.100.0/24 (documentation)
+  if (a === 203 && b === 0 && c === 113) return true; // 203.0.113.0/24 (documentation)
   if (a >= 224) return true; // 224.0.0.0/4 (multicast), 240.0.0.0/4 (reserved), 255.255.255.255 (broadcast)
   return false;
 }
