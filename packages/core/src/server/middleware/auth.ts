@@ -76,6 +76,11 @@ export function optionalAuth(): RequestHandler {
       if (token) {
         const { db } = getDatabase(getDbPath());
         const session = await resolveSession(db, token);
+        // Somebody who must still set up two-factor is a visitor here, as they are for the routes that require a sign-in.
+        if (session && !req.originalUrl.startsWith('/api/v1/auth/') && (await mustEnrolMfa(db, session.user))) {
+          next();
+          return;
+        }
         if (session) {
           req.userSession = aiHeader(req) ? { ...session, aiClient: true } : session;
           // Routes behind optionalAuth check permissions themselves; the AI policy applies to them too.
