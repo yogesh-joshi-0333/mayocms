@@ -524,7 +524,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated }
               type="button"
               disabled={saving}
               onClick={() => void handleSave({ preventDefault() {} } as FormEvent, true)}
-              className="inline-flex items-center gap-2 px-5 py-2 rounded text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50"
+              className="inline-flex items-center gap-2 px-5 py-2 rounded text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50"
               title="Make it live on your site now"
             >
               Publish
