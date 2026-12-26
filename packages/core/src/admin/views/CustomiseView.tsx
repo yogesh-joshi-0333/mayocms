@@ -5,9 +5,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useUnsavedGuard } from '../editor/unsaved-guard';
 import { Image as ImageIcon, Loader2, RotateCcw, Send, SlidersHorizontal, X } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
-import { DEFAULT_UI_BUTTONS, DEFAULT_UI_CORNERS, type UiButtons, type UiCorners } from '../../shared/ui-tokens';
+import { DEFAULT_UI_BUTTONS, DEFAULT_UI_CORNERS, DEFAULT_UI_SPACING, type UiButtons, type UiCorners, type UiSpacing } from '../../shared/ui-tokens';
 
 const CORNER_CHOICES: Array<[UiCorners, string]> = [['sharp', 'Square'], ['soft', 'Soft'], ['round', 'Round']];
+const SPACING_CHOICES: Array<[UiSpacing, string]> = [['compact', 'Compact'], ['normal', 'Normal'], ['roomy', 'Roomy']];
 const BUTTON_CHOICES: Array<[UiButtons, string]> = [['square', 'Square'], ['rounded', 'Rounded'], ['pill', 'Pill']];
 
 interface Draft {
@@ -18,6 +19,7 @@ interface Draft {
   headerMenuId: string | null;
   uiCorners: UiCorners;
   uiButtons: UiButtons;
+  uiSpacing: UiSpacing;
 }
 
 interface MenuSummary {
@@ -93,10 +95,11 @@ export function CustomiseView({ settings, onSettingsUpdated }: CustomiseViewProp
         headerMenuId: items.find((m) => m.location === 'header')?.id ?? null,
         uiCorners: DEFAULT_UI_CORNERS,
         uiButtons: DEFAULT_UI_BUTTONS,
+        uiSpacing: DEFAULT_UI_SPACING,
       };
       // Pick up an unpublished draft from earlier in this session.
       const draftJson = (await (await fetch('/api/v1/customizer/draft')).json().catch(() => null)) as {
-        data?: { draft: Partial<Draft> | null; saved?: Pick<Draft, 'uiCorners' | 'uiButtons'> };
+        data?: { draft: Partial<Draft> | null; saved?: Pick<Draft, 'uiCorners' | 'uiButtons' | 'uiSpacing'> };
       } | null;
       const published: Draft = { ...current, ...(draftJson?.data?.saved ?? {}) };
       setSaved(published);
@@ -189,7 +192,7 @@ export function CustomiseView({ settings, onSettingsUpdated }: CustomiseViewProp
           <SlidersHorizontal className="w-6 h-6" aria-hidden="true" /> Customise
         </h1>
         <p className="text-sm text-slate-400 mt-1">
-          Try colours, logo, title, corners, buttons and menu on your live site. Only you see the preview until you publish.
+          Try colours, logo, title, corners, buttons, spacing and menu on your live site. Only you see the preview until you publish.
         </p>
       </div>
 
@@ -273,6 +276,7 @@ export function CustomiseView({ settings, onSettingsUpdated }: CustomiseViewProp
             </div>
             <LookChoice legend="Corners" name="customise-corners" choices={CORNER_CHOICES} current={form.uiCorners} onPick={(v) => update({ uiCorners: v })} />
             <LookChoice legend="Buttons" name="customise-buttons" choices={BUTTON_CHOICES} current={form.uiButtons} onPick={(v) => update({ uiButtons: v })} />
+            <LookChoice legend="Spacing" name="customise-spacing" choices={SPACING_CHOICES} current={form.uiSpacing} onPick={(v) => update({ uiSpacing: v })} />
             {menus.length > 0 && (
               <div>
                 <label htmlFor="customise-header-menu" className="block text-sm font-medium text-slate-200 mb-1.5">Header menu</label>

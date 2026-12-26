@@ -13,9 +13,15 @@ describe('U92: Customise look choices (corners, buttons)', () => {
     expect(uiTokenStyleTag(readUiTokens({ ui_buttons: 'square' }))).toBe('<style id="mayo-ui-tokens">:root{--mayo-radius-button:0}</style>');
   });
 
+  it('spacing becomes --mayo-space; normal gives nothing', () => {
+    expect(uiTokenCss(readUiTokens({ ui_spacing: 'compact' }))).toBe(':root{--mayo-space:0.75}');
+    expect(uiTokenCss(readUiTokens({ ui_spacing: 'normal' }))).toBe('');
+    expect(readUiTokens({ ui_spacing: 'huge' }).spacing).toBe('normal');
+  });
+
   it('a value that is not on the list is ignored, so nothing is injected', () => {
     const bad = readUiTokens({ ui_corners: '8px}</style><script>alert(1)</script>', ui_buttons: 'constructor' });
-    expect(bad).toEqual({ corners: 'soft', buttons: 'rounded' });
+    expect(bad).toEqual({ corners: 'soft', buttons: 'rounded', spacing: 'normal' });
     expect(uiTokenCss(bad)).toBe('');
   });
 });

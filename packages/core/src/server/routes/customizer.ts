@@ -20,7 +20,7 @@ import {
   saveDraft,
 } from '../services/themes/customizer-preview.js';
 import { API_VERSION } from '../http/api-version.js';
-import { UI_BUTTONS, UI_CORNERS, readUiTokens } from '../../shared/ui-tokens.js';
+import { UI_BUTTONS, UI_CORNERS, UI_SPACING, readUiTokens } from '../../shared/ui-tokens.js';
 import { isValidLogoUrl, LOGO_URL_MESSAGE } from '../../shared/logo-url.js';
 
 // Same limits as PUT /api/v1/settings and the menus API.
@@ -33,6 +33,7 @@ const DraftSchema = z
     headerMenuId: z.string().max(64).nullable(),
     uiCorners: z.enum(Object.keys(UI_CORNERS) as [keyof typeof UI_CORNERS]),
     uiButtons: z.enum(Object.keys(UI_BUTTONS) as [keyof typeof UI_BUTTONS]),
+    uiSpacing: z.enum(Object.keys(UI_SPACING) as [keyof typeof UI_SPACING]),
   })
   .partial()
   .strict();
@@ -49,9 +50,9 @@ export function customizerRouter(): Router {
 
   router.get('/draft', async (req: Request, res: Response) => {
     const { db } = getDatabase();
-    const rows = await execAll(db.select().from(siteSettings).where(inArray(siteSettings.key, ['ui_corners', 'ui_buttons'])));
+    const rows = await execAll(db.select().from(siteSettings).where(inArray(siteSettings.key, ['ui_corners', 'ui_buttons', 'ui_spacing'])));
     const saved = readUiTokens(Object.fromEntries(rows.map((r) => [r.key, r.value])));
-    res.status(200).json({ success: true, data: { draft: readDraft(draftKeyFor(req.userSession!)), saved: { uiCorners: saved.corners, uiButtons: saved.buttons } }, meta: meta() });
+    res.status(200).json({ success: true, data: { draft: readDraft(draftKeyFor(req.userSession!)), saved: { uiCorners: saved.corners, uiButtons: saved.buttons, uiSpacing: saved.spacing } }, meta: meta() });
   });
 
   router.put('/draft', async (req: Request, res: Response) => {
@@ -93,6 +94,7 @@ export function customizerRouter(): Router {
       ['logo_url', draft.logoUrl],
       ['ui_corners', draft.uiCorners],
       ['ui_buttons', draft.uiButtons],
+      ['ui_spacing', draft.uiSpacing],
     ];
     if (draft.headerMenuId) {
       if (!(await execGet(db.select({ id: menus.id }).from(menus).where(eq(menus.id, draft.headerMenuId))))) {

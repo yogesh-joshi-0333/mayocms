@@ -51,8 +51,8 @@ main :has(> .mv.mv.mv) { max-width: none; }
 .mv .mv-error { color: color-mix(in srgb, #c81e1e 80%, var(--_fg)); font-weight: 600; }
 
 /* List */
-.mv .mv-intro { max-width: 40rem; margin-bottom: 2rem; color: var(--_muted); font-size: 1.1rem; }
-.mv .mv-shop { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 3rem; align-items: start; }
+.mv .mv-intro { max-width: 40rem; margin-bottom: calc(2rem * var(--mayo-space, 1)); color: var(--_muted); font-size: 1.1rem; }
+.mv .mv-shop { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: calc(3rem * var(--mayo-space, 1)); align-items: start; }
 .mv .mv-shop-wide { grid-template-columns: minmax(0, 1fr); }
 .mv .mv-side > summary { display: none; }
 .mv .mv-side nav + nav, .mv .mv-side nav + form { margin-top: 1.75rem; }
@@ -62,7 +62,7 @@ main :has(> .mv.mv.mv) { max-width: none; }
 .mv .mv-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.75rem 1.5rem; min-height: 3rem; margin-bottom: 1.5rem; }
 .mv .mv-bar .mv-field { display: flex; align-items: center; gap: 0.7rem; }
 .mv .mv-bar .mv-field label { margin: 0; white-space: nowrap; }
-.mv .mv-grid { display: grid; grid-template-columns: repeat(var(--_cols), minmax(0, 1fr)); gap: clamp(1.75rem, 3vw, 2.75rem) clamp(0.9rem, 1.8vw, 1.6rem); }
+.mv .mv-grid { display: grid; grid-template-columns: repeat(var(--_cols), minmax(0, 1fr)); gap: calc(clamp(1.75rem, 3vw, 2.75rem) * var(--mayo-space, 1)) calc(clamp(0.9rem, 1.8vw, 1.6rem) * var(--mayo-space, 1)); }
 .mv .mv-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .mv .mv-card { position: relative; height: 100%; }
 .mv .mv-pic { position: relative; overflow: hidden; aspect-ratio: var(--_ratio); border-radius: var(--_pic); background: var(--_surface); }
@@ -95,7 +95,7 @@ main:has(.mv-product) h1:not(.mv-title), main:has(.mv-product) :is(header, .page
 .mv .mv-crumbs a { display: inline-flex; align-items: center; min-height: 1.75rem; }
 .mv .mv-crumbs a:hover { text-decoration: underline; }
 .mv .mv-crumbs li + li::before { content: '/'; margin-inline-end: 0.5rem; }
-.mv .mv-product { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: clamp(2rem, 5vw, 4.5rem); align-items: start; }
+.mv .mv-product { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: calc(clamp(2rem, 5vw, 4.5rem) * var(--mayo-space, 1)); align-items: start; }
 .mv .mv-info { position: sticky; top: 6rem; }
 .mv .mv-gallery { display: grid; gap: 0.9rem; }
 .mv .mv-gallery a { display: block; height: 100%; }
@@ -132,15 +132,15 @@ main:has(.mv-product) h1:not(.mv-title), main:has(.mv-product) :is(header, .page
 .mv .mv-facts .mv-i { margin-top: 0.1rem; color: var(--_accent); }
 .mv .mv-facts b { display: block; font-weight: 600; }
 .mv .mv-facts span span { color: var(--_muted); }
-.mv .mv-about, .mv .mv-more { margin-top: clamp(3rem, 6vw, 5rem); padding-top: clamp(2rem, 4vw, 3rem); border-top: 1px solid var(--_line); }
+.mv .mv-about, .mv .mv-more { margin-top: calc(clamp(3rem, 6vw, 5rem) * var(--mayo-space, 1)); padding-top: calc(clamp(2rem, 4vw, 3rem) * var(--mayo-space, 1)); border-top: 1px solid var(--_line); }
 .mv .mv-about p { max-width: 44rem; font-size: 1.05rem; line-height: 1.7; }
 
 /* Cart, checkout, orders */
-.mv .mv-two { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(19rem, 1fr); gap: clamp(2rem, 5vw, 4.5rem); align-items: start; }
+.mv .mv-two { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(19rem, 1fr); gap: calc(clamp(2rem, 5vw, 4.5rem) * var(--mayo-space, 1)); align-items: start; }
 .mv .mv-two:not(:has(> aside)) { grid-template-columns: minmax(0, 1fr); }
 .mv .mv-lines { border-top: 1px solid var(--_line); }
 .mv .mv-lines > li { border-bottom: 1px solid var(--_line); }
-.mv .mv-line { display: grid; grid-template-columns: 7rem minmax(0, 1fr) auto; gap: 1.25rem; padding: 1.4rem 0; }
+.mv .mv-line { display: grid; grid-template-columns: 7rem minmax(0, 1fr) auto; gap: 1.25rem; padding: calc(1.4rem * var(--mayo-space, 1)) 0; }
 .mv .mv-line .mv-pic { aspect-ratio: 1; border-radius: min(var(--_radius), 12px); }
 .mv .mv-line-title { font-size: 1.08rem; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 .mv .mv-line-price { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }

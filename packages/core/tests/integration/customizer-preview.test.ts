@@ -192,7 +192,15 @@ describe('C17: live theme customiser preview', () => {
     expect((await page('/')).html).not.toContain('mayo-ui-tokens');
     expect((await send('POST', '/api/v1/customizer/publish', admin)).status).toBe(200);
     expect((await page('/')).html).toContain(css);
-    const saved = (await (await send('GET', '/api/v1/customizer/draft', admin)).json()) as { data: { saved: { uiCorners: string; uiButtons: string } } };
-    expect(saved.data.saved).toEqual({ uiCorners: 'round', uiButtons: 'pill' });
+    const saved = (await (await send('GET', '/api/v1/customizer/draft', admin)).json()) as { data: { saved: { uiCorners: string; uiButtons: string; uiSpacing: string } } };
+    expect(saved.data.saved).toEqual({ uiCorners: 'round', uiButtons: 'pill', uiSpacing: 'normal' });
+  });
+
+  it('U92: spacing is a fixed list and becomes --mayo-space after publish', async () => {
+    expect((await send('PUT', '/api/v1/customizer/draft', admin, { uiSpacing: '2;x' })).status).toBe(400);
+    expect((await send('PUT', '/api/v1/customizer/draft', admin, { uiSpacing: 'roomy' })).status).toBe(200);
+    expect((await page('/?mayo_preview=1', admin)).html).toContain('--mayo-space:1.3');
+    expect((await send('POST', '/api/v1/customizer/publish', admin)).status).toBe(200);
+    expect((await page('/')).html).toContain('--mayo-space:1.3');
   });
 });

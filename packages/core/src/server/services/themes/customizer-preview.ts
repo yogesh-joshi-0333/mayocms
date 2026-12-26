@@ -7,7 +7,7 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { UiButtons, UiCorners } from '../../../shared/ui-tokens.js';
+import type { UiButtons, UiCorners, UiSpacing } from '../../../shared/ui-tokens.js';
 
 export interface CustomizerDraft {
   siteTitle?: string;
@@ -19,6 +19,7 @@ export interface CustomizerDraft {
   /** Look choices (shared/ui-tokens.ts). */
   uiCorners?: UiCorners;
   uiButtons?: UiButtons;
+  uiSpacing?: UiSpacing;
 }
 
 // On globalThis because the Astro SSR bundles carry their own copy of this module.

@@ -3212,3 +3212,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Admin → Customise has two new choices from fixed lists: corners (square, soft, round) and buttons (square, rounded, pill). They show in the live preview first and go public with Publish.
 - A choice that differs from the default adds one `<style id="mayo-ui-tokens">` in the page head setting `--mayo-radius` and `--mayo-radius-button`, which Mayo's page parts and themes that use these names follow. Values are never free text.
 - Verified by: `ui-tokens.test.ts`, `customizer-preview.test.ts`; CI.
+
+## 2026-12-29 Customise: spacing
+- Admin → Customise has a third look choice, spacing (compact, normal, roomy), from a fixed list. A choice other than normal sets `--mayo-space` (0.75 or 1.3) in the same `mayo-ui-tokens` style tag.
+- Mayo's page parts multiply their larger gaps (shop layout, product grid, product and cart columns, sections below a product, cart rows, intro) by `--mayo-space`.
+- Verified by: `ui-tokens.test.ts`, `customizer-preview.test.ts`; CI.
