@@ -3141,3 +3141,9 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - The runner sends every message to Mayo as a plain data object with no inherited properties.
 - A plugin route must name who may call it (`auth: null` counts as not named), and only get, post, put, patch and delete are accepted as methods.
 - Verified by: `plugin-secret-keys.test.ts`, `plugin-runner-messages.test.ts`, `plugin-route-auth.test.ts` (each fails without the change).
+
+## 2026-12-26 Mayo Shop 1.22.2 in the catalogue
+- `docs/site/marketplace/catalog.json`: version, checksum and signature. The permissions are the same as in 1.21.0. Already live.
+- Verified by: the signature against the built-in publisher key, the checksum on the server, all Shop tests, an update from 1.21.0 with data on a fresh site (products, code, order, stock and settings stay). As after every update, the plugin is off until the owner turns it on again.
+- `shop-themedata.test.ts` in this repo fails when it is run with the paid plugin: it expects a price sort that the plugin does not have. CI skips it.
+- Not checked: an update with a real buyer's key.
