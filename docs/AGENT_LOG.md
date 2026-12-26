@@ -3193,3 +3193,10 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-28 Plugin pages: plan list, course list, course, lesson, booking views
 - `plugin-views.ts` knows five more view types, printed with the same parts (`mv-*`): plans side by side, course cards with meta and progress, a course page with lessons, a lesson page with side list and next/previous, and a booking page (services, days, times, one form). Progress uses a plain `<progress>` element, so no inline style is needed. Forms and buy buttons post only to the plugin's own routes; links, pictures and text are checked and escaped as before.
 - Docs: `docs/extension-api.md` section 1.14 table. Verified by: new case in `plugin-views.test.ts`; CI.
+## 2026-12-27 Small safe points, part 3
+- Saving content with a known version is checked in the write itself, so two saves at the same moment cannot both pass.
+- Merging terms runs in one transaction. Saving a menu and clearing its place run in one transaction; saving a menu that does not exist answers 404.
+- PostgreSQL gets the indexes the other databases already had (comments by post, revisions by post, jobs by status and time, posts by author) in a new migration.
+- Writes to the schema, models and media renew the kept pages.
+- The delete dialog starts on Cancel and Tab stays inside it. The content list hides buttons a role cannot use and ignores old search answers.
+- Verified by: `editing-safety`, `term-management`, `menu-builder`, `revision-restore-cache`, `pg-indexes`, `admin-dialog-a11y`, `content-list-pages`; CI.

@@ -92,6 +92,18 @@ describe('editing and managing never loses work', () => {
     expect((await patch(post.id, { title: 'No version sent' })).status).toBe(200); // scripts keep working
   });
 
+  it('lets only one of two saves made at the same moment on the same version through', async () => {
+    const post = await create({ title: 'Race', slug: 'race', status: 'draft' });
+    await new Promise((r) => setTimeout(r, 5));
+    const results = await Promise.all([
+      patch(post.id, { title: 'Race A', baseUpdatedAt: post.updatedAt }),
+      patch(post.id, { title: 'Race B', baseUpdatedAt: post.updatedAt }),
+      patch(post.id, { title: 'Race C', baseUpdatedAt: post.updatedAt }),
+    ]);
+    expect(results.filter((r) => r.status === 200)).toHaveLength(1);
+    expect(results.filter((r) => r.status === 409)).toHaveLength(2);
+  });
+
   it('clears texts, explains a taken address and needs a real date to schedule', async () => {
     const post = await create({ title: 'Fields', slug: 'fields', status: 'draft', excerpt: 'Old', seoTitle: 'Old' });
     expect((await patch(post.id, { excerpt: null, seoTitle: null })).status).toBe(200);
@@ -104,6 +116,15 @@ describe('editing and managing never loses work', () => {
     expect((await read(post.id)).post!.publishedAt).toBe('2099-01-01T04:30:00.000Z');
     expect((await send('owner', 'POST', '/wp-json/wp/v2/posts', { title: 'No date', status: 'future' })).status).toBe(400);
     expect((await send('owner', 'POST', '/api/v1/ai/tools/create_post', { title: 'No date', status: 'scheduled' })).status).toBe(400);
+  });
+
+  it('WordPress API create and update keep post and categories together', async () => {
+    const made = await send('owner', 'POST', '/wp-json/wp/v2/posts', { title: 'Wp tx', status: 'draft', categories: [] });
+    expect(made.status).toBe(201);
+    const id = ((await made.json()) as { id: string | number }).id;
+    const upd = await send('owner', 'POST', `/wp-json/wp/v2/posts/${id}`, { title: 'Wp tx 2', categories: [], tags: [] });
+    expect(upd.status).toBe(200);
+    expect(((await upd.json()) as { title: { raw?: string; rendered: string } }).title.rendered).toContain('Wp tx 2');
   });
 
   it('keeps at least one active super-admin', async () => {

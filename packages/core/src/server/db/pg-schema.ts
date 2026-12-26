@@ -195,6 +195,7 @@ export const pgPosts = pgTable(
   (table) => [
     uniqueIndex('uq_pg_posts_type_slug').on(table.postTypeSlug, table.slug),
     index('idx_pg_posts_status').on(table.status),
+    index('idx_posts_author').on(table.authorId),
     index('idx_posts_type_status_created').on(table.postTypeSlug, table.status, table.createdAt),
     index('idx_posts_type_created').on(table.postTypeSlug, table.createdAt),
     index('idx_posts_status_order').on(table.status, table.isSticky, table.publishedAt, table.createdAt),
@@ -230,7 +231,7 @@ export const pgPostRevisions = pgTable('post_revisions', {
   title: text('title').notNull(),
   contentBlocks: text('content_blocks').notNull(),
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
-});
+}, (table) => [index('idx_revisions_post_id').on(table.postId)]);
 
 export const pgTaxonomies = pgTable('taxonomies', {
   id: text('id').primaryKey(),
@@ -283,7 +284,7 @@ export const pgComments = pgTable('comments', {
   parentId: text('parent_id'),
   ipAddress: text('ip_address'),
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
-});
+}, (table) => [index('idx_comments_post_id').on(table.postId), index('idx_comments_status').on(table.status)]);
 
 export const pgMenus = pgTable('menus', {
   id: text('id').primaryKey(),
@@ -371,7 +372,7 @@ export const pgBackgroundJobs = pgTable('background_jobs', {
   lastError: text('last_error'),
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
   updatedAt: text('updated_at').notNull().default(sql`CURRENT_TIMESTAMP`),
-});
+}, (table) => [index('idx_background_jobs_status_run_at').on(table.status, table.runAt), index('idx_background_jobs_type').on(table.type)]);
 
 export const pgWebhooks = pgTable('webhooks', {
   id: text('id').primaryKey(),
