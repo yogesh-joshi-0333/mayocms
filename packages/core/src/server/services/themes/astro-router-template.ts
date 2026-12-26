@@ -65,7 +65,7 @@ if (route.post) {
 Object.assign(Astro.locals, await getRouteSeo(route, Astro.url));
 
 const templateModules = import.meta.glob('../templates/*.astro');
-// A plugin page with a `view` first looks for the theme's own template `plugin-<type>.astro`; without one, Mayo's part is printed.
+// A plugin page with a `view` first looks for the theme's own template plugin-<type>.astro; without one, Mayo's part is printed.
 const candidates = [...(route.pluginViewType ? [\`plugin-\${route.pluginViewType}\`] : []), ...getCandidates(route.kind, route.slugOrType), 'index'];
 
 let matchedName: string | null = null;
