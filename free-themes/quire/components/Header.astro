@@ -1,7 +1,7 @@
 ---
 // Header: logo or name, a link to the updates on the home page (when the site has posts) and a search box that works
 // without JavaScript (a GET form to /search). The header menu is the docs sidebar, so it is not repeated here.
-import { getPosts, getSite } from 'mayocms/theme';
+import { getPosts, getSite, hasPluginPage } from 'mayocms/theme';
 
 const [site, latest] = await Promise.all([getSite(), getPosts({ type: 'post', limit: 1 })]);
 const name = site.title || site.brandName;
@@ -16,6 +16,7 @@ const q = here === '/search' ? (Astro.url.searchParams.get('q') ?? '') : '';
     </a>
     <div class="bar-end">
       {latest.length > 0 && <a class="bar-link" href="/#updates">Updates</a>}
+      {hasPluginPage('/cart') && <a class="bar-link" href="/cart">Cart</a>}
       <form class="bar-search" action="/search" method="get" role="search">
         <label class="visually-hidden" for="bar-q">Search the docs</label>
         <input id="bar-q" type="search" name="q" value={q} placeholder="Search the docs" required />

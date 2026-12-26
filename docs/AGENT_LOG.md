@@ -3189,3 +3189,5 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Deleting a plugin: with "delete data" its secrets, options, stored values and private files go too (by exact slug); without it the answer names what stays. The approval record is always dropped.
 - A theme with server code or scripts installed from the Marketplace now needs a super-admin, as the upload does (`marketplace-theme-server-code.test.ts`).
 - Verified by: `plugin-approved-permissions.test.ts`, `plugin-data-delete.test.ts`; CI.
+## 2026-12-26 U86 cart link in free theme headers
+- Added a Cart link to the header of every free theme while a plugin serves /cart (shared CartLink.astro). Test: each header has it. Checked by CI.

@@ -3,6 +3,7 @@
 // bar with the site's header menu (items with children open as a disclosure, no JavaScript needed).
 // Without a header menu the bar lists the biggest categories, so a new magazine has sections at once.
 import { getMenu, getSite, getTerms } from 'mayocms/theme';
+import CartLink from './shared/CartLink.astro';
 import { topSections } from './lib';
 
 const [site, nav] = await Promise.all([getSite(), getMenu('header')]);
@@ -36,6 +37,7 @@ const current = (href: string) => ((href.replace(/\/+$/, '') || '/') === here ? 
           <li><a href={item.href} aria-current={current(item.href)}>{item.label}</a></li>
         ),
       )}
+      <CartLink />
       <li class="nav-end"><a class="nav-search" href="/search" aria-current={current('/search')}>Search</a></li>
     </ul>
   </nav>

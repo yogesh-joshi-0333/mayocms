@@ -3,6 +3,7 @@
 // JavaScript needed), a search link and a "Get tickets" button (the tickets page, else contact). Without a
 // header menu Mayo gives its own short one (Home, Posts).
 import { getMenu, getSite } from 'mayocms/theme';
+import CartLink from './shared/CartLink.astro';
 import { getTicketPage, viewerOf } from './lib';
 
 const [site, nav, tickets] = await Promise.all([getSite(), getMenu('header'), getTicketPage(viewerOf(Astro.request))]);
@@ -34,6 +35,7 @@ const current = (href: string) => ((href.replace(/\/+$/, '') || '/') === here ? 
           ),
         )}
         <li><a href="/search" aria-current={current('/search')}>Search</a></li>
+        <CartLink />
         {tickets && <li><a class="btn btn-solid nav-cta" href={tickets.url} aria-current={current(tickets.url)}>Get tickets</a></li>}
       </ul>
     </nav>
