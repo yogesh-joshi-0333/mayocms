@@ -16,6 +16,7 @@ import { deserializeFieldValue } from '../schema/field-validator.js';
 import { getSiteDir } from '../../config/paths.js';
 import { mediaPublicUrl } from '../media/storage-provider.js';
 import { isFontFamilyKey, type FontFamilyKey } from '../../../shared/fonts.js';
+import { readUiTokens, type UiTokens } from '../../../shared/ui-tokens.js';
 import { getActivePreviewDraft } from '../themes/customizer-preview.js';
 import { pluginEngine } from '../plugins/plugin-engine.js';
 import { stripAllTags } from './html-sanitizer.js';
@@ -37,6 +38,8 @@ export interface PublicSiteSettings {
   timezone: string;
   /** Settings → Reading: date format tokens (default `YYYY-MM-DD`), see `formatSiteDate`. */
   dateFormat: string;
+  /** Admin → Customise: corners and buttons (shared/ui-tokens.ts). */
+  uiTokens: UiTokens;
 }
 
 export interface PublicNavLink {
@@ -150,6 +153,8 @@ export async function getPublicSiteSettings(): Promise<PublicSiteSettings> {
     if (draft.siteTagline !== undefined) map.site_tagline = draft.siteTagline;
     if (draft.primaryColor !== undefined) map.primary_color = draft.primaryColor;
     if (draft.logoUrl !== undefined) map.logo_url = draft.logoUrl;
+    if (draft.uiCorners !== undefined) map.ui_corners = draft.uiCorners;
+    if (draft.uiButtons !== undefined) map.ui_buttons = draft.uiButtons;
   }
 
   return {
@@ -165,6 +170,7 @@ export async function getPublicSiteSettings(): Promise<PublicSiteSettings> {
     registrationOpen: (map.registration_open ?? 'false') === 'true',
     timezone: isValidTimeZone(map.timezone) ? map.timezone!.trim() : 'UTC',
     dateFormat: map.date_format?.trim() || DEFAULT_DATE_FORMAT,
+    uiTokens: readUiTokens(map),
   };
 }
 
