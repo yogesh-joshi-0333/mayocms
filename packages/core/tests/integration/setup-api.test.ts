@@ -78,6 +78,18 @@ describe('TASK-104: Visual Setup Wizard REST API', () => {
     expect(body.error.details.length).toBeGreaterThan(0);
   });
 
+  it('rejects an unknown time zone with 400', async () => {
+    const res = await fetch(`${baseUrl}/api/v1/setup/install`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        siteTitle: 'Tz', timezone: 'Mars/Olympus', adminUsername: 'superadmin',
+        adminEmail: 'admin@acme.test', adminPassword: 'Password123', databaseType: 'sqlite',
+      }),
+    });
+    expect(res.status).toBe(400);
+  });
+
   it('tests database connections via POST /api/v1/setup/test-db before install', async () => {
     const healthRes = await fetch(`${baseUrl}/api/v1/setup/health`);
     const healthBody = (await healthRes.json()) as { data: { experimentalPostgres: boolean } };
@@ -134,6 +146,7 @@ describe('TASK-104: Visual Setup Wizard REST API', () => {
       body: JSON.stringify({
         siteTitle: 'Acme White-Label CMS',
         tagline: 'Built with Astro + Express',
+        timezone: 'Asia/Kolkata',
         adminUsername: 'superadmin',
         adminEmail: 'admin@acme.test',
         adminPassword: 'Password123',
@@ -169,6 +182,8 @@ describe('TASK-104: Visual Setup Wizard REST API', () => {
 
     const brandSetting = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'brand_name')));
     expect(brandSetting?.value).toBe('Acme Studio');
+    const tzSetting = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'timezone')));
+    expect(tzSetting?.value).toBe('Asia/Kolkata');
 
     // Verify subsequent POST /install returns 403 SETUP_LOCKED
     const lockedRes = await fetch(`${baseUrl}/api/v1/setup/install`, {

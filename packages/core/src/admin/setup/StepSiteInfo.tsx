@@ -49,6 +49,22 @@ export function StepSiteInfo({ formData, onChange, errors }: StepSiteInfoProps) 
             className="w-full px-3.5 py-2.5 rounded bg-slate-900 border border-slate-700 text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
         </div>
+
+        <div>
+          <label htmlFor="timezone" className="block text-sm font-medium text-slate-200 mb-1.5">
+            Time zone
+          </label>
+          <input
+            id="timezone"
+            type="text"
+            value={formData.timezone}
+            onChange={(e) => onChange({ timezone: e.target.value })}
+            placeholder="e.g., Asia/Kolkata"
+            maxLength={60}
+            className="w-full px-3.5 py-2.5 rounded bg-slate-900 border border-slate-700 text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+          <p className="text-xs text-slate-500 mt-1">Used for scheduled posts and dates. We guessed it from your browser.</p>
+        </div>
       </div>
     </div>
   );

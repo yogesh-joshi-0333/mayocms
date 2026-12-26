@@ -17,11 +17,21 @@ const STEPS = [
   { id: 5, label: 'Branding' },
 ] as const;
 
+/** The visitor's own zone is the best first guess; the server rejects anything it does not know. */
+function browserTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    return 'UTC';
+  }
+}
+
 const INITIAL_FORM: SetupFormData = {
   databaseType: 'sqlite',
   databaseUrl: '',
   siteTitle: '',
   tagline: '',
+  timezone: browserTimeZone(),
   adminUsername: 'admin',
   adminEmail: '',
   adminPassword: '',
@@ -179,6 +189,7 @@ export function SetupWizard() {
         body: JSON.stringify({
           siteTitle: formData.siteTitle.trim(),
           tagline: formData.tagline.trim(),
+          timezone: formData.timezone.trim() || undefined,
           adminUsername: formData.adminUsername.trim(),
           adminEmail: formData.adminEmail.trim(),
           adminPassword: formData.adminPassword,

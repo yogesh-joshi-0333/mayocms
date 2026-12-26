@@ -6,6 +6,7 @@
  * Related: TASK-104, FR-INST-001, FR-INST-002, FR-INST-003, architecture/api-design.md
  */
 
+import { isValidTimeZone } from '../../shared/site-date.js';
 import { updateEnvFile } from '../config/env-file.js';
 import { createRateLimiter } from '../middleware/rate-limit.js';
 import { getEnvConfig } from '../config/env.js';
@@ -41,6 +42,12 @@ import { explainDatabaseError, hostKeepsNoFiles, SQLITE_NOT_HERE } from '../db/d
 const InstallInputSchema = z.object({
   siteTitle: z.string().trim().min(1, 'Site title is required').max(100),
   tagline: z.string().trim().max(200).optional().default(''),
+  timezone: z
+    .string()
+    .trim()
+    .max(60)
+    .refine((tz) => isValidTimeZone(tz), { message: 'Unknown time zone. Use a name like UTC, Europe/Berlin or Asia/Kolkata.' })
+    .optional(),
   adminUsername: z
     .string()
     .trim()
@@ -387,6 +394,7 @@ export function setupRouter(): Router {
         await seedInitialDatabase(conn.db, {
           siteTitle: input.siteTitle,
           tagline: input.tagline,
+          timezone: input.timezone,
           adminUsername: input.adminUsername,
           adminEmail: input.adminEmail,
           adminPassword: input.adminPassword,
@@ -399,6 +407,7 @@ export function setupRouter(): Router {
         await seedInitialDatabase(db, {
           siteTitle: input.siteTitle,
           tagline: input.tagline,
+          timezone: input.timezone,
           adminUsername: input.adminUsername,
           adminEmail: input.adminEmail,
           adminPassword: input.adminPassword,

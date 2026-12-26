@@ -19,6 +19,7 @@ export interface SetupFormData {
   databaseUrl: string;
   siteTitle: string;
   tagline: string;
+  timezone: string;
   adminUsername: string;
   adminEmail: string;
   adminPassword: string;
