@@ -15,7 +15,7 @@ export async function wouldCreateTermCycle(conn: DatabaseConnection, termId: str
   let cursor: string | null = parentId;
   for (let depth = 0; cursor && depth < MAX_DEPTH; depth++) {
     if (cursor === termId) return true;
-    const rows: Array<{ parent_id: string | null }> = await sql.all('SELECT parent_id FROM terms WHERE id = ?', [cursor]);
+    const rows: Array<{ parent_id: string | null }> = (await sql.all('SELECT parent_id FROM terms WHERE id = ?', [cursor])) as Array<{ parent_id: string | null }>;
     cursor = rows[0]?.parent_id ?? null;
   }
   return cursor !== null; // deeper than MAX_DEPTH: refuse
@@ -29,7 +29,7 @@ export async function mergeTerms(conn: DatabaseConnection, sourceId: string, tar
     [targetId, sourceId, targetId]
   );
   await sql.run('DELETE FROM post_terms WHERE term_id = ?', [sourceId]);
-  const src: Array<{ parent_id: string | null }> = await sql.all('SELECT parent_id FROM terms WHERE id = ?', [sourceId]);
+  const src: Array<{ parent_id: string | null }> = (await sql.all('SELECT parent_id FROM terms WHERE id = ?', [sourceId])) as Array<{ parent_id: string | null }>;
   const newParent = src[0]?.parent_id === targetId ? null : (src[0]?.parent_id ?? null);
   await sql.run('UPDATE terms SET parent_id = ? WHERE parent_id = ? AND id <> ?', [newParent, sourceId, targetId]);
   await sql.run('DELETE FROM terms WHERE id = ?', [sourceId]);
