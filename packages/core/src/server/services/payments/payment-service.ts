@@ -1051,7 +1051,7 @@ interface Prepared {
 
 /** An order made through Stripe: a Stripe event never settles an order of another provider. */
 function isStripeOrder(row: Record<string, unknown>): boolean {
-  return String(row.provider ?? 'stripe') === getPaymentProvider('stripe').name;
+  return !['razorpay', 'gateway'].includes(String(row.provider ?? 'stripe'));
 }
 
 async function applyEvent(conn: DatabaseConnection, sql: Sql, event: StripeEvent, prepared: Prepared): Promise<boolean> {
