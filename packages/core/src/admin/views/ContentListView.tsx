@@ -10,6 +10,8 @@ interface ContentListViewProps {
   settings: SiteBrandingSettings;
   onCreateNew: () => void;
   onEditItem: (postId: string) => void;
+  /** False for roles that may not write (e.g. subscriber): no "New" button. */
+  canCreate?: boolean;
 }
 
 const PAGE_SIZE = 50;
@@ -74,6 +76,7 @@ export function ContentListView({
   settings,
   onCreateNew,
   onEditItem,
+  canCreate = true,
 }: ContentListViewProps) {
   const [items, setItems] = useState<ContentPostItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -189,6 +192,7 @@ export function ContentListView({
           </p>
         </div>
 
+        {canCreate && (
         <button
           type="button"
           onClick={onCreateNew}
@@ -197,6 +201,7 @@ export function ContentListView({
         >
           <Plus className="w-4 h-4" /> New {postType.singularName}
         </button>
+        )}
       </div>
 
       {/* Filters */}
@@ -258,8 +263,8 @@ export function ContentListView({
         <EmptyState
           title={`No ${postType.pluralName.toLowerCase()} yet.`}
           purpose={`Your ${postType.pluralName.toLowerCase()} will be listed here.`}
-          actionLabel={`New ${postType.singularName}`}
-          onAction={onCreateNew}
+          actionLabel={canCreate ? `New ${postType.singularName}` : undefined}
+          onAction={canCreate ? onCreateNew : undefined}
         />
       ) : (
         <div className="rounded-3xl glass overflow-x-auto">
@@ -277,7 +282,17 @@ export function ContentListView({
               {items.map((item) => (
                 <tr key={item.id} className="hover:bg-slate-800/30">
                   <td className="px-5 py-3.5">
-                    <p className="font-medium text-slate-100">{item.title}</p>
+                    {item.status === 'trash' ? (
+                      <p className="font-medium text-slate-100">{item.title}</p>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onEditItem(item.id)}
+                        className="font-medium text-slate-100 text-left hover:underline"
+                      >
+                        {item.title}
+                      </button>
+                    )}
                     <p className="text-xs text-slate-400 font-mono">/{item.slug}</p>
                   </td>
                   <td className="px-5 py-3.5">

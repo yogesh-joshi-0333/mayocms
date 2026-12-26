@@ -30,13 +30,17 @@ interface PostEditorViewProps {
   onBack: () => void;
   /** Called with the new id after a first save, so the editor stays open on the saved item. */
   onCreated?: (id: string) => void;
+  /** Whether this person may make a post live. Without it the Publish button and the live statuses are hidden (U17). */
+  canPublish?: boolean;
 }
 
-export function PostEditorView({ postType, postId, settings, onBack, onCreated }: PostEditorViewProps) {
+export function PostEditorView({ postType, postId, settings, onBack, onCreated, canPublish = true }: PostEditorViewProps) {
   const isEditing = Boolean(postId);
   const [loading, setLoading] = useState(isEditing);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** An existing post that could not be opened (e.g. someone else's): show the reason, not an empty editor. */
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [savedMessage, setSavedMessage] = useState<string | null>(() => {
     // A first save opens the saved item in this editor and leaves its message here (U10).
     if (!postId) return null;
@@ -134,6 +138,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated }
     guard.forget();
     setLoading(true);
     setError(null);
+    setLoadError(null);
     try {
       const [postRes, revRes] = await Promise.all([
         fetch(`/api/v1/content/${postType.slug}/${postId}?context=edit`),
@@ -201,7 +206,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated }
         }
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load post.');
+      setLoadError(err instanceof Error ? err.message : 'Unable to load post.');
     } finally {
       setLoading(false);
     }
@@ -417,6 +422,18 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated }
     );
   }
 
+  if (loadError) {
+    return (
+      <div className="space-y-4" role="alert">
+        <p className="text-slate-100 font-semibold">This {postType.singularName.toLowerCase()} cannot be opened.</p>
+        <p className="text-sm text-slate-300">{loadError}</p>
+        <button type="button" onClick={onBack} className="px-4 py-2 rounded text-sm font-semibold text-white" style={brandStyle(settings.adminColor)}>
+          Back to the list
+        </button>
+      </div>
+    );
+  }
+
   return (
     <form onSubmit={(e) => void handleSave(e)} className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -470,9 +487,9 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated }
           >
             <option value="draft">Draft</option>
             <option value="pending">Pending Review</option>
-            <option value="published">Published</option>
-            <option value="private">Private</option>
-            <option value="scheduled">Scheduled</option>
+            {(canPublish || status === 'published') && <option value="published">Published</option>}
+            {(canPublish || status === 'private') && <option value="private">Private</option>}
+            {(canPublish || status === 'scheduled') && <option value="scheduled">Scheduled</option>}
             <option value="archived">Archived</option>
           </select>
 
@@ -519,7 +536,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated }
             {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
             <span>{saving ? 'Saving...' : status === 'draft' || status === 'pending' ? 'Save draft' : 'Save'}</span>
           </button>
-          {(status === 'draft' || status === 'pending') && (
+          {canPublish && (status === 'draft' || status === 'pending') && (
             <button
               type="button"
               disabled={saving}
