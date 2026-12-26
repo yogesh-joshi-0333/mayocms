@@ -120,4 +120,15 @@ describe('comments only on posts the visitor can read', () => {
     expect((await get('?perPage=100000')).data?.perPage).toBe(200);
     expect((await get('?page=-3&perPage=abc')).data).toMatchObject({ page: 1, perPage: 50 });
   });
+
+  it('answers 404, not 200, when a comment to change or delete does not exist (API-008)', async () => {
+    const patch = await call('owner', 'PATCH', '/api/v1/comments/does-not-exist', { status: 'approved' });
+    expect(patch.status).toBe(404);
+    expect(patch.json.error?.code).toBe('COMMENT_NOT_FOUND');
+    const del = await call('owner', 'DELETE', '/api/v1/comments/does-not-exist');
+    expect(del.status).toBe(404);
+    expect(del.json.error?.code).toBe('COMMENT_NOT_FOUND');
+    const real = await comment('', ids.open!);
+    expect((await call('owner', 'DELETE', `/api/v1/comments/${real.json.data!.id}`)).status).toBe(200);
+  });
 });
