@@ -32,6 +32,8 @@ describe('marketplace download size limit', () => {
     const { state, result } = run((s) => {
       const body = new ReadableStream<Uint8Array>({
         pull(controller) {
+          // finite (60 MB), so that the test ends also without the limit
+          if (s.pulled >= 60 * MB) return controller.close();
           s.pulled += MB;
           controller.enqueue(new Uint8Array(MB));
         },
@@ -46,6 +48,8 @@ describe('marketplace download size limit', () => {
     const { state, result } = run((s) => {
       const body = new ReadableStream<Uint8Array>({
         pull(controller) {
+          // finite (60 MB), so that the test ends also without the limit
+          if (s.pulled >= 60 * MB) return controller.close();
           s.pulled += MB;
           controller.enqueue(new Uint8Array(MB));
         },
