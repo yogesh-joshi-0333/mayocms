@@ -366,7 +366,7 @@ export function authRouter(): Router {
       const { db } = getDatabase(getDbPath());
       await enableTotp(db, req.userSession!.user.id, code);
       // A session stolen before 2FA was turned on must not outlive it: sign out everywhere else.
-      const { sessions } = schemaFor(db);
+      const { sessions, applicationPasswords } = schemaFor(db);
       const current = (req.cookies as Record<string, string | undefined> | undefined)?.[getSessionCookieName()] ?? '';
       await execRun(
         db.delete(sessions).where(and(eq(sessions.userId, req.userSession!.user.id), ne(sessions.id, hashSessionToken(current))))
@@ -469,7 +469,12 @@ export function authRouter(): Router {
       }
       res.status(200).json({
         success: true,
-        data: { message: 'Your password was changed. Sign in with your new password.' },
+        data: {
+          message:
+            'Your password was changed. Sign in with your new password.' +
+            ' Your application passwords were ended too.' +
+            ' Passkeys stay: check the list in your account and remove any you do not know.',
+        },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
     } catch (err) {
@@ -970,6 +975,8 @@ export function authRouter(): Router {
     displayName: z.string().trim().min(1).max(100).optional(),
     currentPassword: z.string().optional(),
     newPassword: NewPasswordSchema.optional(),
+    /** Also end the application passwords of this account (offered next to the new password). */
+    endApplicationPasswords: z.boolean().optional(),
   });
 
   /**
@@ -1033,11 +1040,14 @@ export function authRouter(): Router {
     if (updates.passwordHash) {
       notifyCredentialChange(existing, 'password');
       // Sign out everywhere else; keep this browser's session and the user's app passwords.
-      const { sessions } = schemaFor(db);
+      const { sessions, applicationPasswords } = schemaFor(db);
       const current = (req.cookies as Record<string, string | undefined> | undefined)?.[getSessionCookieName()] ?? '';
       await execRun(
         db.delete(sessions).where(and(eq(sessions.userId, userId), ne(sessions.id, hashSessionToken(current))))
       );
+      if (parsed.data.endApplicationPasswords) {
+        await execRun(db.delete(applicationPasswords).where(eq(applicationPasswords.userId, userId)));
+      }
     }
     const updated = await execGet(
       db
