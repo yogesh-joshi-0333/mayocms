@@ -639,7 +639,7 @@ An `astro` theme contains Astro source files that Mayo compiles on activation in
 
 ```
 my-theme/
-  theme.json            { "slug", "name", "version", "type": "astro", "mayo": ">=0.1.0" }
+  theme.json            { "slug", "name", "version", "type": "astro", "mayo": ">=0.1.0", "recommends": [{ "slug": "mayo-shop", "version": ">=1.0.0" }] }
   templates/            template hierarchy (index.astro, single.astro, page.astro, archive.astro, 404.astro, …)
   pages/                Optional Astro pages with full route control (e.g. pages/index.astro)
   layouts/              Shared layouts (e.g. layouts/Base.astro)

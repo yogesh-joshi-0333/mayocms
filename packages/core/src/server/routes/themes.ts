@@ -18,7 +18,9 @@ import {
   listInstalledThemes,
   rebuildAstroTheme,
   ThemeError,
+  unmetRecommendations,
 } from '../services/themes/theme-service.js';
+import { runningPlugins } from '../services/plugins/plugin-loader.js';
 import { ThemeBuildError } from '../services/themes/astro-theme-builder.js';
 import { duplicateTheme } from '../services/themes/theme-duplicate.js';
 import { themeZip } from '../services/themes/theme-download.js';
@@ -75,7 +77,11 @@ export function themesRouter(): Router {
 
   router.get('/', requirePermission('settings:manage'), async (_req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    const items = await listInstalledThemes(db, getBaseDir());
+    const installedPlugins = runningPlugins();
+    const items = (await listInstalledThemes(db, getBaseDir())).map((t) => {
+      const unmet = unmetRecommendations(t.recommends, installedPlugins);
+      return unmet.length > 0 ? { ...t, unmetRecommends: unmet } : t;
+    });
 
     res.status(200).json({
       success: true,
