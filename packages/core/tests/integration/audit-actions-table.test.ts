@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,6 +10,17 @@ import { AUDIT_RULES } from '../../src/server/middleware/audit-actions.js';
 import { listAudit, verifyAuditLog } from '../../src/server/services/audit/audit-log-service.js';
 import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
 import { AUDIT_ACTIONS, auditAction, auditDetails, deviceName } from '../../src/admin/readable.js';
+
+// The tests use example.com as a public host. Answer it locally, so the suite does not depend on
+// the DNS of the machine it runs on (some networks map public names into reserved ranges).
+vi.mock('node:dns/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:dns/promises')>();
+  const lookup = (async (host: string, ...rest: unknown[]) =>
+    host === 'example.com'
+      ? [{ address: '93.184.216.34', family: 4 }]
+      : (actual.lookup as (...a: unknown[]) => Promise<unknown>)(host, ...rest)) as unknown as typeof actual.lookup;
+  return { ...actual, default: { ...actual, lookup }, lookup };
+});
 
 describe('the table of audited actions', () => {
   it('has only addresses that exist, and plain words for each action', () => {
