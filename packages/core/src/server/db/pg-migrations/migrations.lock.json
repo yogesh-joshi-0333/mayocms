@@ -12,5 +12,6 @@
   "0010_licences.sql": "19b8cb5a155958049eda594cac72a1b5f1e91ae9f7bf9e75cc53f0c635c83eea",
   "0011_post_passwords.sql": "9ad093bc0ddfddbe58ca03c5d6990813a3be56bed7cc6fb50d005e669f28bbc2",
   "0012_media_folders.sql": "1689fd9ed9ca5138b109c469ec38b2a3301e9409c9f2aa6f16dcbfb37c78f64c",
-  "0013_posts_edit_others.sql": "3aec428142af0351dbf925cd03b06a4974146fd1565c38b30ef1a4849069be45"
+  "0013_posts_edit_others.sql": "3aec428142af0351dbf925cd03b06a4974146fd1565c38b30ef1a4849069be45",
+  "0014_missing_indexes.sql": "3f21392dd66ff3de37a730351c4ac1b9e6f1689d3fbaf415509b50d54d5b2675"
 }

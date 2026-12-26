@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { DialogView } from '../../src/admin/components/Dialog.js';
+import { DialogView, dialogStartsOnCancel, nextDialogFocus } from '../../src/admin/components/Dialog.js';
 
 const noop = () => {};
 const render = (req: Parameters<typeof DialogView>[0]['req']) => renderToStaticMarkup(createElement(DialogView, { req, onDone: noop }));
@@ -38,5 +38,20 @@ describe('admin dialogs: accessible names and required fields', () => {
     });
     expect(html).toMatch(/<input[^>]*id="mayo-dialog-password"[^>]*type="password"/);
     expect(html).not.toMatch(/<input[^>]*id="mayo-dialog-displayName"[^>]*type="password"/);
+  });
+
+  it('a destructive question starts on Cancel, an ordinary one on the main button', () => {
+    expect(dialogStartsOnCancel({ kind: 'confirm', opts: { title: 'Delete', danger: true }, resolve: noop })).toBe(true);
+    expect(dialogStartsOnCancel({ kind: 'confirm', opts: { title: 'Sure?' }, resolve: noop })).toBe(false);
+    expect(dialogStartsOnCancel({ kind: 'alert', opts: { title: 'Note' }, resolve: noop })).toBe(false);
+  });
+
+  it('Tab and Shift+Tab wrap inside the dialog', () => {
+    expect(nextDialogFocus(2, 1, false)).toBe(0);
+    expect(nextDialogFocus(2, 0, true)).toBe(1);
+    expect(nextDialogFocus(3, 0, false)).toBe(1);
+    expect(nextDialogFocus(3, -1, false)).toBe(0);
+    expect(nextDialogFocus(3, -1, true)).toBe(2);
+    expect(nextDialogFocus(0, -1, false)).toBe(-1);
   });
 });

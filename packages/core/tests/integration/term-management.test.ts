@@ -8,6 +8,7 @@ import pino from 'pino';
 import { createApp } from '../../src/server/app.js';
 import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
 import { sqlFor } from '../../src/server/services/schema/model-service.js';
+import { testDialect } from '../helpers/dialect.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 
 // CMS-TAX-001: rename/merge/re-parent/delete terms, cycle check, terms:manage permission.
@@ -78,6 +79,23 @@ describe('term management', () => {
     const rows = await sql.all('SELECT post_id, term_id FROM post_terms WHERE post_id IN (?, ?) ORDER BY post_id', ['p-both', 'p-a']);
     expect(rows).toEqual([{ post_id: 'p-a', term_id: c }, { post_id: 'p-both', term_id: c }]);
     expect(await sql.all('SELECT 1 FROM terms WHERE id = ?', [a])).toHaveLength(0);
+  });
+
+  it.skipIf(testDialect !== 'sqlite')('merge is all or nothing: when the last step fails nothing was moved', async () => {
+    const a = await mk('Atomic A');
+    const c = await mk('Atomic C');
+    const conn = getDatabase(process.env.DATABASE_PATH!);
+    const sql = sqlFor(conn);
+    const now = new Date().toISOString();
+    await sql.run("INSERT INTO posts (id, post_type_slug, title, slug, status, author_id, content_blocks, created_at, updated_at) VALUES ('p-atomic', 'post', 'p', 'p-atomic', 'draft', (SELECT id FROM users LIMIT 1), '[]', ?, ?)", [now, now]);
+    await sql.run('INSERT INTO post_terms (post_id, term_id) VALUES (?, ?)', ['p-atomic', a]);
+    conn.sqlite!.exec(`CREATE TRIGGER block_atomic_merge BEFORE DELETE ON terms WHEN OLD.id = '${a}' BEGIN SELECT RAISE(ABORT, 'blocked'); END`);
+    try {
+      expect((await send('POST', `/api/v1/taxonomies/terms/${a}/merge`, { targetId: c })).status).toBe(500);
+    } finally {
+      conn.sqlite!.exec('DROP TRIGGER block_atomic_merge');
+    }
+    expect(await sql.all('SELECT term_id FROM post_terms WHERE post_id = ?', ['p-atomic'])).toEqual([{ term_id: a }]);
   });
 
   it('deleting a parent moves its children up', async () => {

@@ -94,6 +94,18 @@ export function alertDialog(opts: AlertOptions): Promise<void> {
   return new Promise((resolve) => push({ kind: 'alert', opts, resolve }));
 }
 
+/** Which button gets the focus when a dialog opens: a destructive question starts on Cancel, so a stray Enter does no harm. */
+export function dialogStartsOnCancel(req: Request): boolean {
+  return req.kind === 'confirm' && req.opts.danger === true;
+}
+
+/** The index Tab or Shift+Tab moves to inside a dialog with `count` controls: it wraps instead of leaving the dialog. */
+export function nextDialogFocus(count: number, current: number, backwards: boolean): number {
+  if (count <= 0) return -1;
+  if (current < 0) return backwards ? count - 1 : 0;
+  return backwards ? (current - 1 + count) % count : (current + 1) % count;
+}
+
 export function DialogHost() {
   const [queue, setQueue] = useState<Request[]>([]);
 
@@ -121,6 +133,8 @@ export function DialogView({ req, onDone }: { req: Request; onDone: () => void }
   const firstFieldRef = useRef<HTMLInputElement | HTMLSelectElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const confirmRef = useRef<HTMLButtonElement | null>(null);
+  const cancelRef = useRef<HTMLButtonElement | null>(null);
+  const formRef = useRef<HTMLFormElement | null>(null);
   const previousFocus = useRef<Element | null>(null);
 
   const cancel = () => {
@@ -158,11 +172,22 @@ export function DialogView({ req, onDone }: { req: Request; onDone: () => void }
       inputRef.current?.focus();
       inputRef.current?.select();
     } else if (req.kind === 'form') firstFieldRef.current?.focus();
+    else if (dialogStartsOnCancel(req) && cancelRef.current) cancelRef.current.focus();
     else confirmRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
         cancel();
+      } else if (e.key === 'Tab' && formRef.current) {
+        // Keep the focus inside the dialog: wrap from the last control to the first and back.
+        const controls = Array.from(formRef.current.querySelectorAll<HTMLElement>('input, select, button, textarea, [tabindex]:not([tabindex="-1"])')).filter(
+          (el) => !(el as HTMLButtonElement).disabled
+        );
+        const next = nextDialogFocus(controls.length, controls.indexOf(document.activeElement as HTMLElement), e.shiftKey);
+        if (next >= 0) {
+          e.preventDefault();
+          controls[next]?.focus();
+        }
       }
     };
     document.addEventListener('keydown', onKey);
@@ -183,6 +208,7 @@ export function DialogView({ req, onDone }: { req: Request; onDone: () => void }
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onMouseDown={(e) => e.target === e.currentTarget && cancel()}>
       <form
+        ref={formRef}
         role={danger ? 'alertdialog' : 'dialog'}
         aria-modal="true"
         aria-labelledby={titleId}
@@ -288,7 +314,7 @@ export function DialogView({ req, onDone }: { req: Request; onDone: () => void }
         </div>
         <div className="mt-6 flex justify-end gap-2">
           {cancelText && (
-            <button type="button" onClick={cancel} className="px-4 py-2 rounded-xl text-sm font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700">
+            <button ref={cancelRef} type="button" onClick={cancel} className="px-4 py-2 rounded-xl text-sm font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700">
               {cancelText}
             </button>
           )}

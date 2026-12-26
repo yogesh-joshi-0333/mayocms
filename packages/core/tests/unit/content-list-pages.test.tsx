@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ContentListPager, ContentListUnreachable, contentListQuery, contentListState } from '../../src/admin/views/ContentListView.js';
+import { ContentListPager, ContentListUnreachable, contentListQuery, contentListState, contentRowActions, createLatestGate } from '../../src/admin/views/ContentListView.js';
 
 const noop = () => {};
 
@@ -45,5 +45,20 @@ describe('admin content list pages through every post (scan B20)', () => {
     expect(html).toContain('Your content is safe');
     expect(html).toContain('Try again');
     expect(html).not.toContain('No posts yet');
+  });
+
+  it('offers only the row buttons a role may use', () => {
+    expect(contentRowActions('published', { canEdit: true, canDelete: true })).toEqual({ edit: true, restore: false, remove: true });
+    expect(contentRowActions('trash', { canEdit: true, canDelete: true })).toEqual({ edit: false, restore: true, remove: true });
+    expect(contentRowActions('draft', { canEdit: false, canDelete: false })).toEqual({ edit: false, restore: false, remove: false });
+    expect(contentRowActions('trash', { canEdit: false, canDelete: true })).toEqual({ edit: false, restore: false, remove: true });
+  });
+
+  it('an old answer never wins over a newer request', () => {
+    const gate = createLatestGate();
+    const first = gate.start();
+    const second = gate.start();
+    expect(gate.isLatest(first)).toBe(false);
+    expect(gate.isLatest(second)).toBe(true);
   });
 });
