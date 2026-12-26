@@ -6,6 +6,7 @@ import { TelemetryPanel } from '../components/TelemetryPanel';
 import { MediaLibraryModal } from '../components/MediaLibraryModal';
 import { FONT_FAMILY_KEYS, FONT_FAMILY_LABELS, type FontFamilyKey } from '../../shared/fonts';
 import { useState, type FormEvent } from 'react';
+import { useUnsavedGuard } from '../editor/unsaved-guard';
 import { CheckCircle2, Image as ImageIcon, Loader2, Palette, Save, X } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
 
@@ -49,6 +50,8 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
+  // Leaving with edits that were not saved asks first (U40).
+  const guard = useUnsavedGuard(JSON.stringify(form), true);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -74,6 +77,7 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
       }
 
       onSettingsUpdated(json.data);
+      guard.markSaved(JSON.stringify(form));
       setSavedNotice(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unexpected error saving settings.');
