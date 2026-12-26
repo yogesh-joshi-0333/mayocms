@@ -3235,3 +3235,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-31 Package download read up to the size limit
 - A package download is now read in pieces and stopped at 25 MB; a declared length over the limit is refused before the body is read. Before, the whole body was held in memory first and checked afterwards.
 - Verified by: `marketplace-download-cap.test.ts` (failed before the change); CI.
+
+## 2026-12-31 Sidebar area in the free themes
+- The Theme Builder sidebar area shows in the footer part of all 18 free themes (empty = no gap).
+- Verified by: `free-themes.test.ts` (failed before the change); CI.

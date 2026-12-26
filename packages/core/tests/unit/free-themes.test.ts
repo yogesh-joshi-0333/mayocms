@@ -1422,3 +1422,17 @@ describe('free themes: Theme Builder "below a post" area', () => {
     }
   });
 });
+
+describe('free themes: Theme Builder sidebar area', () => {
+  const root = freeThemes;
+  const slugs = readdirSync(root).filter((d) => !d.startsWith('_') && existsSync(join(root, d, 'components', 'shared', 'Footer.astro')));
+
+  it('the footer part of every theme shows the sidebar area, and nothing when it is empty', () => {
+    expect(slugs.length).toBeGreaterThanOrEqual(18);
+    for (const slug of slugs) {
+      const src = readFileSync(join(root, slug, 'components', 'shared', 'Footer.astro'), 'utf8');
+      expect(src, slug).toContain("getDesignPart('sidebar')");
+      expect(src, slug).toMatch(/\{sidebarArea && <aside class="sidebar-area"/);
+    }
+  });
+});
