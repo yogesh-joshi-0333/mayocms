@@ -653,6 +653,35 @@
         "shop",
         "payments"
       ]
+    },
+    {
+      "slug": "mayo-booking-pro",
+      "kind": "plugin",
+      "name": "Mayo Booking Pro",
+      "version": "0.4.0",
+      "description": "Appointment booking with several staff members, services, buffer times and weekly working hours: a booking page at /book in your theme, and confirmation emails. Use it instead of the free Mayo Booking, not together with it. Subscription: $2 a month, cancel any time.",
+      "author": "Mayo",
+      "downloadUrl": "https://mayo.devyogesh.com/store/download.php",
+      "sha256": "c8c8ec112fb19e8aecea6139c7d439c81b0cd5123240863a01ae07eda262e169",
+      "signature": "BPFB7QgyUuAQ8byh5QpFw285DL/e7s2CmH97v10eLQGIDQ0HlnY9/xnwt8FLebbEs0vxx7Wf0fFrnBD7Kt5lAw==",
+      "publisherKeyId": "mayo-2026",
+      "permissions": [
+        "admin:page",
+        "hooks:record_created",
+        "hooks:record_updated",
+        "mail:send",
+        "models:own",
+        "options:own",
+        "rest:register",
+        "site:pages"
+      ],
+      "price": "$2/month",
+      "tags": [
+        "premium",
+        "booking",
+        "appointments",
+        "calendar"
+      ]
     }
   ]
 }

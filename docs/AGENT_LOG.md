@@ -3125,3 +3125,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - `docs/site/marketplace/catalog.json`: versions, checksums, signatures and demo links. The five free themes also have a ready-built ZIP (`compiled`) for hosts that cannot build themes. New pictures and demo links on the themes page. Already live.
 - Verified by: signatures against the built-in publisher key, checksums on the server, both ZIPs of the five free themes installed on a fresh site, the five installed again from the live marketplace, the six demos built without a problem (accessibility, width, broken pictures), marketplace tests, `site-links.mjs`.
 - Not checked: Volt with a real buyer's key, an update from the older versions on a site with content.
+
+## 2026-12-26 Mayo Booking Pro 0.4.0 in the catalogue
+- New entry in `docs/site/marketplace/catalog.json` and a card on the themes page, sold as a monthly subscription like Mayo Shop. Already live.
+- Verified by: the signature against the built-in publisher key, the checksum on the server, marketplace tests (56), `site-links.mjs`, live files equal to the repo, the checkout page opens from the card.
+- Not checked: a real purchase, and an install from the admin with a buyer's key.
