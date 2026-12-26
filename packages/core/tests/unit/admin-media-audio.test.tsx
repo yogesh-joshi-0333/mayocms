@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { AudioPreview, assetKindLabel, isAudioMime } from '../../src/admin/components/MediaLibraryModal.js';
@@ -23,5 +25,13 @@ describe('admin media library audio', () => {
     expect(html).toContain('src="/uploads/a.mp3"');
     expect(html).toContain('aria-label="Play ep1.mp3"');
     expect(html).toContain('Download ep1.mp3');
+  });
+
+  it('the Media Library window is rendered into <body> and closes on Escape (U31)', () => {
+    // No DOM here: guard the two parts that make the window clickable (a .glass card would trap a fixed child).
+    const src = readFileSync(resolve(import.meta.dirname, '../../src/admin/components/MediaLibraryModal.tsx'), 'utf8');
+    expect(src).toMatch(/createPortal\([\s\S]*document\.body\s*\)/);
+    expect(src).toContain("e.key === 'Escape'");
+    expect(src).toContain('role="dialog"');
   });
 });

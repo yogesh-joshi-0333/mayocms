@@ -114,7 +114,8 @@ describe('Password-protected posts (CMS-VIS-001)', () => {
     const forged = unlockCookie.replace(/.$/, (c) => (c === 'a' ? 'b' : 'a'));
     expect(await (await send('GET', `/api/v1/content/post/${post.id}`, undefined, forged)).text()).not.toContain('TOPSECRETBODY');
 
-    // 4 tries so far on this post and client: the 5th is allowed, the 6th is 429.
+    // 3 wrong tries so far (the right one does not count): the 4th and 5th wrong are allowed, the next is 429.
+    expect((await send('POST', `/api/v1/content/post/${post.id}/unlock`, { password: 'nope' }, '')).status).toBe(403);
     expect((await send('POST', `/api/v1/content/post/${post.id}/unlock`, { password: 'nope' }, '')).status).toBe(403);
     expect((await send('POST', `/api/v1/content/post/${post.id}/unlock`, { password: 'nope' }, '')).status).toBe(429);
 
@@ -141,6 +142,26 @@ describe('Password-protected posts (CMS-VIS-001)', () => {
     expect(good.headers.get('location')).toBe('/secret-page');
     expect(good.headers.get('set-cookie') ?? '').toMatch(/mayo_pw_/);
   });
+
+  it('right passwords never lock readers out (readers behind one address)', async () => {
+    const made = await create({ visibility: 'password', password: 'shared-pass' });
+    const post = (JSON.parse(await made.text()) as { data: { post: { id: string } } }).data.post;
+    for (let i = 0; i < 8; i++) {
+      expect((await send('POST', `/api/v1/content/post/${post.id}/unlock`, { password: 'shared-pass' }, '')).status).toBe(200);
+    }
+  });
+
+  it('the built-in theme shows a password form (not the body) on a protected post', async () => {
+    const made = await create({ visibility: 'password', password: 'formpass2', title: 'Guarded page', contentBlocks: [{ type: 'paragraph', content: [{ type: 'text', text: 'HIDDENBODYTEXT' }] }] });
+    const post = (JSON.parse(await made.text()) as { data: { post: { id: string; slug: string } } }).data.post;
+    const res = await fetch(`${baseUrl}/post/${post.slug}?pw=wrong`, { signal: AbortSignal.timeout(90_000) });
+    const html = await res.text();
+    expect(res.headers.get('cache-control')).toContain('no-store');
+    expect(html).not.toContain('HIDDENBODYTEXT');
+    expect(html).toContain(`/api/v1/content/post/${post.id}/unlock`);
+    expect(html).toContain('name="password"');
+    expect(html).toContain('That password is not right.');
+  }, 120_000);
 
   it('keeps protected posts out of search and shows only the excerpt in the feed', async () => {
     const made = await create({ visibility: 'password', password: 'letmein1', title: 'Zebrafinch guarded', excerpt: 'just a teaser' });

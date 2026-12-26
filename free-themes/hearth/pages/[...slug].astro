@@ -20,7 +20,12 @@ function candidates(kind: string, s?: string): string[] {
 const route = await resolveRoute(Astro.url, { cookie: Astro.request.headers.get('cookie') });
 if (route.redirect) return Astro.redirect(route.redirect, 302);
 Astro.response.status = route.status;
-if (route.post?.visibility === 'members' || route.pluginPage) Astro.response.headers.set('Cache-Control', 'private, no-store');
+// Members and password posts differ per visitor (a cookie opens them): never share a cached copy.
+if (route.post?.visibility === 'members' || route.post?.visibility === 'password' || route.pluginPage) Astro.response.headers.set('Cache-Control', 'private, no-store');
+// Tells the theme's lock box which post to unlock (password posts get a form); never the body.
+if (route.post?.locked === true) {
+  Astro.locals.mayoLock = { id: route.post.id, postType: route.post.postTypeSlug, visibility: route.post.visibility };
+}
 if (route.preview) {
   Astro.response.headers.set('Cache-Control', 'no-store');
   Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
