@@ -1,3 +1,4 @@
+import { confirmDialog } from '../components/Dialog';
 import { brandStyle, failureMessage } from '../ui';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { FolderTree, Loader2, Plus, Tag, Trash2 } from 'lucide-react';
@@ -87,6 +88,15 @@ export function TaxonomiesView({ taxonomySlug, label, settings }: TaxonomiesView
   };
 
   const handleDelete = async (id: string) => {
+    const term = terms.find((x) => x.id === id);
+    const label = term?.name ?? 'this item';
+    const sure = await confirmDialog({
+      title: `Delete "${label}"?`,
+      message: `${isCategory ? 'Posts in this category are not deleted; they lose the category.' : 'Posts with this tag are not deleted; they lose the tag.'} This cannot be undone.`,
+      confirmText: 'Delete',
+      danger: true,
+    });
+    if (!sure) return;
     const res = await fetch(`/api/v1/taxonomies/terms/${id}`, { method: 'DELETE' });
     if (res.ok) {
       setError(null);

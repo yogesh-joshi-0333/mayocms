@@ -2,6 +2,7 @@ import { brandStyle, failureMessage } from '../ui';
 import { useCallback, useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Edit3, Eye, FileText, Loader2, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
 import type { ContentPostItem, CustomPostType, SiteBrandingSettings } from '../types';
+import { confirmDialog } from '../components/Dialog';
 import { EmptyState } from '../components/EmptyState';
 
 interface ContentListViewProps {
@@ -76,6 +77,7 @@ export function ContentListView({
 }: ContentListViewProps) {
   const [items, setItems] = useState<ContentPostItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [undoItem, setUndoItem] = useState<ContentPostItem | null>(null);
   const [error, setError] = useState<string | null>(null);
   // True when the list itself could not be loaded: then "No posts yet" would be a lie.
   const [loadFailed, setLoadFailed] = useState(false);
@@ -135,10 +137,19 @@ export function ContentListView({
         setError(await failureMessage(res, 'Failed to move to trash.'));
         return;
       }
+      setError(null);
+      setUndoItem(item);
       await loadPosts();
       return;
     }
 
+    const sure = await confirmDialog({
+      title: `Delete "${item.title}" for good?`,
+      message: 'It cannot be restored after this.',
+      confirmText: 'Delete for good',
+      danger: true,
+    });
+    if (!sure) return;
     const res = await fetch(`/api/v1/content/${postType.slug}/${item.id}`, { method: 'DELETE' });
     if (!res.ok) {
       setError(await failureMessage(res, 'Delete failed.'));
@@ -147,11 +158,18 @@ export function ContentListView({
     await loadPosts();
   };
 
-  const handleRestore = async (item: ContentPostItem) => {
+  const handleUndo = async () => {
+    if (!undoItem) return;
+    const item = undoItem;
+    setUndoItem(null);
+    await handleRestore(item, item.status);
+  };
+
+  const handleRestore = async (item: ContentPostItem, status: string = 'draft') => {
     const res = await fetch(`/api/v1/content/${postType.slug}/${item.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: 'draft' }),
+      body: JSON.stringify({ status }),
     });
     if (res.ok) {
       setError(null);
@@ -213,6 +231,16 @@ export function ContentListView({
           <option value="trash">Trash</option>
         </select>
       </div>
+
+      {undoItem && !error && (
+        <div role="status" className="p-3.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm flex items-center justify-between gap-3">
+          <span>Moved &quot;{undoItem.title}&quot; to Trash.</span>
+          <span className="flex gap-3">
+            <button type="button" onClick={() => void handleUndo()} className="underline font-medium">Undo</button>
+            <button type="button" onClick={() => setUndoItem(null)} className="underline text-emerald-400/70">Dismiss</button>
+          </span>
+        </div>
+      )}
 
       {error && (
         <div className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">

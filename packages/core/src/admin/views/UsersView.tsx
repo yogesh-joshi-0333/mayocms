@@ -20,6 +20,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
   const [roles, setRoles] = useState<RoleOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
 
   // Create form state
@@ -144,6 +145,17 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
   };
 
   const handleRoleChange = async (userId: string, nextRoleId: string) => {
+    const user = users.find((x) => x.id === userId);
+    const nextName = roles.find((r) => r.id === nextRoleId)?.name ?? 'this role';
+    const sure = await confirmDialog({
+      title: `Change ${user?.displayName || user?.username || 'this user'} to ${nextName}?`,
+      message: 'Their permissions change the next time they load a page.',
+      confirmText: `Make ${nextName}`,
+    });
+    if (!sure) {
+      await loadData();
+      return;
+    }
     try {
       const res = await fetch(`/api/v1/users/${userId}`, {
         method: 'PATCH',
@@ -155,6 +167,7 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
         throw new Error(json.error?.message ?? 'Failed to update role.');
       }
       await loadData();
+      setNotice(`Role changed to ${nextName}.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update role.');
     }
@@ -279,6 +292,12 @@ export function UsersView({ currentUser, settings }: UsersViewProps) {
         </button>
         </div>
       </div>
+
+      {notice && !error && (
+        <div role="status" className="p-3.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">
+          {notice}
+        </div>
+      )}
 
       {error && (
         <div className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
