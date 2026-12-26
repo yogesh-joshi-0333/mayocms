@@ -212,6 +212,9 @@ function restoreSnapshotFiles(siteDir: string, id: string): void {
   if (existsSync(join(dir, 'package-lock.json'))) copyFileSync(join(dir, 'package-lock.json'), join(siteDir, 'package-lock.json'));
 }
 
+/** Packages with a native part that need their install script after an update (the list `create-mayo` allows too). */
+const NATIVE_PACKAGES = ['better-sqlite3', 'argon2'];
+
 /** What npm is asked to do after a rollback: make `node_modules` match the restored lock file again. */
 const RESTORE_PACKAGES_ARGS = ['install', '--prefer-offline', '--no-audit', '--no-fund'];
 
@@ -337,7 +340,8 @@ export async function applyUpdate(options: ApplyOptions): Promise<{ restartRequi
 
     let result: { code: number; output: string };
     try {
-      result = await runNpm(['install', `mayocms@${manifest.version}`, '--save-exact', '--no-audit', '--no-fund'], siteDir);
+      // No install scripts yet: the package is checked against the signed release first, and only then built.
+      result = await runNpm(['install', `mayocms@${manifest.version}`, '--save-exact', '--ignore-scripts', '--no-audit', '--no-fund'], siteDir);
     } catch {
       return await fail('npm could not be started', false);
     }
@@ -350,6 +354,13 @@ export async function applyUpdate(options: ApplyOptions): Promise<{ restartRequi
     }
     if (installed.version !== manifest.version) return await fail(`npm installed ${installed.version || 'nothing'} instead of ${manifest.version}`);
     if (installed.integrity !== manifest.integrity) return await fail('the installed package does not match the signed release');
+    // The signed package is in place: now build the native parts that the site needs (the same two a new site allows).
+    try {
+      const built = await runNpm(['rebuild', ...NATIVE_PACKAGES, '--no-audit', '--no-fund'], siteDir);
+      if (built.code !== 0) return await fail('the native packages could not be built');
+    } catch {
+      return await fail('the native packages could not be built');
+    }
 
     writeUpdateState(siteDir, {
       status: 'pending-health', deadline: now() + HEALTH_DEADLINE_MS, event: 'installed', detail: manifest.version, requested: undefined,

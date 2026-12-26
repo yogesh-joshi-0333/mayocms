@@ -43,10 +43,11 @@ function makeSite(): string {
 }
 
 /** What `npm install mayocms@x` does to the folder, without the network. */
-const fakeNpm = (opts: { integrity?: string; fail?: boolean; versionOnDisk?: string; restoreFails?: boolean } = {}): NpmRunner & { calls: string[][] } => {
+const fakeNpm = (opts: { integrity?: string; fail?: boolean; versionOnDisk?: string; restoreFails?: boolean; rebuildFails?: boolean } = {}): NpmRunner & { calls: string[][] } => {
   const calls: string[][] = [];
   const run: NpmRunner = async (args, cwd) => {
     calls.push(args);
+    if (args[0] === 'rebuild') return { code: opts.rebuildFails ? 1 : 0, output: 'rebuilt' };
     const target = args.find((a) => a.startsWith('mayocms@'));
     if (!target) {
       // `npm install` with no package: make node_modules match the lock file again (what a rollback asks for)
@@ -91,7 +92,9 @@ describe('applyUpdate', () => {
     const result = await applyUpdate({ siteDir: site, manifest: manifest(), currentVersion: '0.1.0', runNpm: npm, backupDatabase: backup });
     expect(result.restartRequired).toBe(true);
     expect(readJson('node_modules/mayocms/package.json').version).toBe('0.2.0');
-    expect(npm.calls[0]).toEqual(['install', 'mayocms@0.2.0', '--save-exact', '--no-audit', '--no-fund']);
+    // Install scripts run only after the package was checked against the signed release, never during the install.
+    expect(npm.calls[0]).toEqual(['install', 'mayocms@0.2.0', '--save-exact', '--ignore-scripts', '--no-audit', '--no-fund']);
+    expect(npm.calls[1]![0]).toBe('rebuild');
     const state = readUpdateState(site);
     expect(state).toMatchObject({ status: 'pending-health', from: '0.1.0', to: '0.2.0' });
     expect(state.deadline).toBeGreaterThan(Date.now());
@@ -113,6 +116,19 @@ describe('applyUpdate', () => {
   it('rolls back when the installed package is not the signed one', async () => {
     await expect(
       applyUpdate({ siteDir: site, manifest: manifest(), currentVersion: '0.1.0', runNpm: fakeNpm({ integrity: INTEGRITY_OLD }), backupDatabase: backup }),
+    ).rejects.toMatchObject({ code: 'ROLLED_BACK' });
+    expect(readFileSync(join(site, 'node_modules', 'mayocms', 'dist', 'app.js'), 'utf8')).toBe('OLD CODE');
+  });
+
+  it('builds nothing when the installed package is not the signed one', async () => {
+    const npm = fakeNpm({ integrity: INTEGRITY_OLD });
+    await expect(applyUpdate({ siteDir: site, manifest: manifest(), currentVersion: '0.1.0', runNpm: npm, backupDatabase: backup })).rejects.toMatchObject({ code: 'ROLLED_BACK' });
+    expect(npm.calls.some((c) => c[0] === 'rebuild')).toBe(false);
+  });
+
+  it('rolls back when the native packages cannot be built', async () => {
+    await expect(
+      applyUpdate({ siteDir: site, manifest: manifest(), currentVersion: '0.1.0', runNpm: fakeNpm({ rebuildFails: true }), backupDatabase: backup }),
     ).rejects.toMatchObject({ code: 'ROLLED_BACK' });
     expect(readFileSync(join(site, 'node_modules', 'mayocms', 'dist', 'app.js'), 'utf8')).toBe('OLD CODE');
   });
@@ -145,7 +161,7 @@ describe('applyUpdate', () => {
 
   it('refuses a second update while one is running', async () => {
     let release!: () => void;
-    const slow: NpmRunner = (args, cwd) => new Promise((res) => { release = () => void fakeNpm()(args, cwd).then(res); });
+    const slow: NpmRunner = (args, cwd) => args[0] === 'rebuild' ? fakeNpm()(args, cwd) : new Promise((res) => { release = () => void fakeNpm()(args, cwd).then(res); });
     const first = applyUpdate({ siteDir: site, manifest: manifest(), currentVersion: '0.1.0', runNpm: slow, backupDatabase: backup });
     await new Promise((r) => setTimeout(r, 100));
     await expect(
