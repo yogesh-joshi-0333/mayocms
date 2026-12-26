@@ -3,7 +3,7 @@
 // template's mega menus), search, "Get started" and the mobile menu. Without JavaScript the mega
 // menus open on hover/focus and the mobile menu opens as a #menu target; mac.js adds keyboard
 // support, focus handling and hover delays.
-import { getMenu } from 'mayocms/theme';
+import { getMenu, hasPluginPage } from 'mayocms/theme';
 import Icon from './Icon.astro';
 import Logo from './Logo.astro';
 import { contactHref } from './lib';
@@ -73,6 +73,9 @@ const usable = (href: string) => href && href !== '#';
       <a href={cta} class="btn btn-sm btn-outline-neutral hidden h-[2.8125rem] px-7 whitespace-nowrap sm:inline-flex">
         Get started
       </a>
+    )}
+    {hasPluginPage('/cart') && (
+      <a href="/cart" class="btn btn-sm btn-outline-neutral h-[2.8125rem] px-5 whitespace-nowrap">Cart</a>
     )}
     <a href="/search" class="btn btn-circle btn-neutral" aria-label="Search">
       <Icon name="search" size={22} />

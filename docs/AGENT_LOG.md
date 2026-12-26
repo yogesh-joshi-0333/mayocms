@@ -3189,6 +3189,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Deleting a plugin: with "delete data" its secrets, options, stored values and private files go too (by exact slug); without it the answer names what stays. The approval record is always dropped.
 - A theme with server code or scripts installed from the Marketplace now needs a super-admin, as the upload does (`marketplace-theme-server-code.test.ts`).
 - Verified by: `plugin-approved-permissions.test.ts`, `plugin-data-delete.test.ts`; CI.
+## 2026-12-26 U86 cart link in free theme headers
+- Added a Cart link to the header of every free theme while a plugin serves /cart (shared CartLink.astro). Test: each header has it. Checked by CI.
 
 ## 2026-12-28 Plugin pages: plan list, course list, course, lesson, booking views
 - `plugin-views.ts` knows five more view types, printed with the same parts (`mv-*`): plans side by side, course cards with meta and progress, a course page with lessons, a lesson page with side list and next/previous, and a booking page (services, days, times, one form). Progress uses a plain `<progress>` element, so no inline style is needed. Forms and buy buttons post only to the plugin's own routes; links, pictures and text are checked and escaped as before.

@@ -3,6 +3,7 @@
 // JavaScript needed), a search link and, when a published `reservations` page exists, a "Book a table" button.
 // Without a header menu it shows "Menu" (the `menu` page, when there is one).
 import { getMenu, getSite } from 'mayocms/theme';
+import CartLink from './shared/CartLink.astro';
 import { getMenuPage, reservationsHref, viewerOf } from './lib';
 
 const viewer = viewerOf(Astro.request);
@@ -36,6 +37,7 @@ const current = (href: string) => ((href.replace(/\/+$/, '') || '/') === here ? 
           ),
         )}
         <li><a href="/search" aria-current={current('/search')}>Search</a></li>
+        <CartLink />
         {book && <li><a class="btn btn-solid nav-cta" href={book} aria-current={current(book)}>Book a table</a></li>}
       </ul>
     </nav>

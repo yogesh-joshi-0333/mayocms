@@ -5,6 +5,7 @@
 // always shows; a signed-in member who follows it lands on their account. Without a header menu it shows
 // "Perks", "Membership" and "Blog" (the front-page posts) links when those exist.
 import { getMenu, getPost, getPosts, getSite } from 'mayocms/theme';
+import CartLink from './shared/CartLink.astro';
 import { getJoinTarget, getMembershipPage, signInHref, viewerOf } from './lib';
 
 const viewer = viewerOf(Astro.request);
@@ -49,6 +50,7 @@ const current = (href: string) => ((href.replace(/\/+$/, '') || '/') === here ? 
           ),
         )}
         <li><a href="/search" aria-current={current('/search')}>Search</a></li>
+        <CartLink />
         {here !== '/login' && <li><a href={signInHref(Astro.url.pathname)}>Sign in</a></li>}
         {join && <li><a class="btn btn-solid nav-cta" href={join.url} aria-current={current(join.url)}>Join</a></li>}
       </ul>

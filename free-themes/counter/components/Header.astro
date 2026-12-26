@@ -2,6 +2,7 @@
 // Header: logo or name on the left, the header menu (items with children open as a disclosure, no
 // JavaScript needed) and a search link. Without a header menu Mayo gives its own short one (Home, Posts).
 import { getMenu, getSite } from 'mayocms/theme';
+import CartLink from './shared/CartLink.astro';
 
 const [site, nav] = await Promise.all([getSite(), getMenu('header')]);
 const name = site.title || site.brandName;
@@ -32,6 +33,7 @@ const current = (href: string) => ((href.replace(/\/+$/, '') || '/') === here ? 
           ),
         )}
         <li><a href="/search" aria-current={current('/search')}>Search</a></li>
+        <CartLink />
       </ul>
     </nav>
   </div>

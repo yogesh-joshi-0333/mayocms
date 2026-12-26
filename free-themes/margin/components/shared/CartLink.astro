@@ -1,0 +1,9 @@
+---
+// A "Cart" link for the header menu, shown only while a plugin serves the page `/cart`.
+// It is a list item, so put it inside the header's menu list. It takes the menu's own link style.
+import { hasPluginPage } from 'mayocms/theme';
+
+const here = Astro.url.pathname.replace(/\/+$/, '') || '/';
+---
+
+{hasPluginPage('/cart') && <li class="nav-cart"><a href="/cart" aria-current={here === '/cart' ? 'page' : undefined}>Cart</a></li>}

@@ -70,6 +70,11 @@ describe('free themes collection', () => {
       const files = walk(dir);
       const source = files.filter((f) => ['.astro', '.ts'].includes(extname(f)));
 
+      it('links to the cart page while a plugin serves it', () => {
+        const header = readFileSync(join(dir, 'components', 'Header.astro'), 'utf8');
+        expect(header).toMatch(/CartLink|hasPluginPage\('\/cart'\)/);
+      });
+
       it('carries an unchanged copy of every free-themes/_shared file', () => {
         const pairs: Array<[string, string]> = [
           ...walk(join(SHARED, 'components')).map((f): [string, string] => [f, join(dir, 'components', 'shared', relative(join(SHARED, 'components'), f))]),
