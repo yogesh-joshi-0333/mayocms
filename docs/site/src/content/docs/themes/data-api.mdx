@@ -25,7 +25,7 @@ const posts = await getPosts({ limit: 6 });
 | `getPosts({ type?, limit?, offset?, term?, viewer? })` | Posts (`limit` 1–100) |
 | `getPost(type, slug, viewer?)` | One post, or `null` |
 | `search(query, limit?, viewer?)` | Search results |
-| `getComments(postId)` | Approved comments of a post |
+| `getComments(postId, viewer?)` | Approved comments of a post. On a members-only or password post, only for a viewer who may read it (pass `{ cookie }`) |
 | `resolveRoute(url, viewer?)` | What the URL points to: kind, post, posts, archive, term, locale, status |
 | `renderContent(post)` | Sanitised HTML of the post body (with the `the_content` filter) |
 | `getPluginData(plugin, name, query?)` | A plugin's read-only data (plain JSON), or `null` when the plugin is off; print its strings escaped |

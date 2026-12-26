@@ -671,7 +671,7 @@ All functions are read-only and return published content only (or a valid signed
 | `getPosts` | `(q?: { type?, limit?, offset?, term?, viewer? }) => Promise<ThemePost[]>` (`limit` clamped 1–100) | `const posts = await getPosts({ limit: 6 });` |
 | `getPost` | `(type: string, slug: string, viewer?: ThemeViewer) => Promise<ThemePost \| null>` | `const post = await getPost('post', routePost.slug);` |
 | `search` | `(query: string, limit?: number, viewer?: ThemeViewer) => Promise<ThemePost[]>` | `const hits = await search(query, 20);` |
-| `getComments` | `(postId: string) => Promise<ThemeComment[]>` | `const comments = await getComments(post.id);` |
+| `getComments` | `(postId: string, viewer?: { cookie?: string }) => Promise<ThemeComment[]>` | `const comments = await getComments(post.id, { cookie: Astro.request.headers.get("cookie") });` Members-only and password posts give no comments unless the viewer may read the post. |
 | `resolveRoute` | `(url: URL, viewer?: ThemeViewer) => Promise<ThemeRoute>` (locked posts come back with `contentBlocks: []`, `customFields: {}`, `locked: true`) | `const route = await resolveRoute(Astro.url);` |
 | `renderContent` | `(post: ThemePost) => string` (sanitised HTML + `the_content` filter) | `<div class="prose" set:html={renderContent(post)} />` |
 | `getPluginData` | `(plugin: string, name: string, query?: object) => Promise<unknown>` (plain JSON copy of a plugin's read-only data, see §1.20; `null` when not available) | `const shop = await getPluginData('shop', 'products', { limit: 6 });` |

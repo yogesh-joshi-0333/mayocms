@@ -137,7 +137,7 @@ export function commentsRouter(): Router {
     // Only a post this visitor could read may be commented on: published, and not locked for them.
     // Editors and above may also comment on posts they are still working on. One answer for every refusal, so the
     // existence of a draft is not revealed.
-    const readable = post && (isPrivileged || (post.status === 'published' && (await lockedPostIds([post], req.userSession?.user)).size === 0));
+    const readable = post && (isPrivileged || (post.status === 'published' && (await lockedPostIds([post], req.userSession?.user, req.cookies as Record<string, string | undefined>)).size === 0));
     if (!post || !readable) {
       res.status(404).json({
         success: false,

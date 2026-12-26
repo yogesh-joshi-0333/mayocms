@@ -19,6 +19,7 @@ import {
   saveDesignTemplate,
   widgetPreview,
 } from '../services/content/design-layout.js';
+import { lockedPostIds } from '../services/content/post-access.js';
 import { getPostForPreview, getPublishedPosts, type PublicPostDTO } from '../services/content/public-content-service.js';
 import { API_VERSION } from '../http/api-version.js';
 
@@ -98,11 +99,14 @@ export function designRouter(): Router {
       const editorLevel = can(user, 'posts:delete');
       const { db } = getDatabase(process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db'));
       const { posts } = schemaFor(db);
-      const row = await execGet(db.select({ authorId: posts.authorId, status: posts.status }).from(posts).where(eq(posts.id, id)));
-      if (row && (editorLevel || row.status === 'published' || row.authorId === user.id)) post = await getPostForPreview(id);
+      const row = await execGet(db.select({ id: posts.id, authorId: posts.authorId, status: posts.status, visibility: posts.visibility }).from(posts).where(eq(posts.id, id)));
+      // A members-only or password post shows its text only to those who may read it (the same rule as the content API).
+      const locked = row ? (await lockedPostIds([row], user, req.cookies as Record<string, string | undefined>)).has(row.id) : false;
+      if (row && !locked && (editorLevel || row.status === 'published' || row.authorId === user.id)) post = await getPostForPreview(id);
     }
     if (post && post.postTypeSlug !== type) post = null;
-    if (!post) post = (await getPublishedPosts(type, 1))[0] ?? null;
+    // The stand-in is the newest post anybody may read (never a members-only or password post).
+    if (!post) post = (await getPublishedPosts(type, 10)).find((p) => !p.visibility || p.visibility === 'public') ?? null;
     const used = post ?? SAMPLE_POST(type);
     res.json({
       success: true,

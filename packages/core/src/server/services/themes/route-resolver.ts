@@ -1,8 +1,9 @@
 import { join } from 'node:path';
 import { getSiteDir } from '../../config/paths.js';
 import { getDatabase, schemaFor } from '../../db/client.js';
-import { execAll } from '../../db/async-adapter.js';
-import { inArray } from 'drizzle-orm';
+import { execAll, execGet } from '../../db/async-adapter.js';
+import { eq, inArray } from 'drizzle-orm';
+import { lockedPostIds } from '../content/post-access.js';
 import { POST_UNLOCK_COOKIE_PREFIX, unlockedPostIds } from '../content/post-password.js';
 import {
   getArchivePostType,
@@ -92,16 +93,8 @@ export function lockForViewer(post: PublicPostDTO, isMember: boolean): PublicPos
   return { ...post, contentBlocks: [], customFields: {}, locked: true };
 }
 
-/** Password-protected posts in `list` that the viewer's unlock cookies open, or whom the viewer may edit. */
-async function viewerUnlockedPasswordPosts(list: PublicPostDTO[], viewer: ThemeViewer): Promise<Set<string>> {
-  const ids = list.filter((p) => p.visibility === 'password').map((p) => p.id);
-  if (ids.length === 0) return new Set();
-  const dbPath = process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db');
-  const { db } = getDatabase(dbPath);
-  const { posts } = schemaFor(db);
-  const rows = await execAll(
-    db.select({ id: posts.id, visibility: posts.visibility, postPasswordHash: posts.postPasswordHash, authorId: posts.authorId }).from(posts).where(inArray(posts.id, ids))
-  );
+/** The post-unlock cookies in the viewer's raw `cookie` header, by name. */
+function unlockCookiesOf(viewer: ThemeViewer): Record<string, string> {
   const cookies: Record<string, string> = {};
   for (const c of (viewer.cookie ?? '').split(';')) {
     const i = c.indexOf('=');
@@ -114,6 +107,38 @@ async function viewerUnlockedPasswordPosts(list: PublicPostDTO[], viewer: ThemeV
       cookies[k] = c.slice(i + 1).trim();
     }
   }
+  return cookies;
+}
+
+/**
+ * May this viewer read the text of the post? Public posts: yes. Members-only and password posts: only by the rule of
+ * `lockedPostIds`. Without a viewer, no. Used for what hangs on a post (its comments) so it follows the post.
+ */
+export async function viewerMayReadPost(postId: string, viewer?: ThemeViewer): Promise<boolean> {
+  const dbPath = process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db');
+  const { db } = getDatabase(dbPath);
+  const { posts } = schemaFor(db);
+  const row = await execGet(db.select({ id: posts.id, visibility: posts.visibility, authorId: posts.authorId }).from(posts).where(eq(posts.id, postId)));
+  if (!row) return false;
+  if (row.visibility !== 'members' && row.visibility !== 'password') return true;
+  if (!viewer) return false;
+  const session = await viewerSession(viewer);
+  const who = viewer.user !== undefined ? viewer.user : (session?.user ?? null);
+  const user = who ? { id: viewer.user?.id ?? session?.user.id ?? '', roleId: who.roleId, permissions: who.permissions } : null;
+  return (await lockedPostIds([row], user, unlockCookiesOf(viewer))).size === 0;
+}
+
+/** Password-protected posts in `list` that the viewer's unlock cookies open, or whom the viewer may edit. */
+async function viewerUnlockedPasswordPosts(list: PublicPostDTO[], viewer: ThemeViewer): Promise<Set<string>> {
+  const ids = list.filter((p) => p.visibility === 'password').map((p) => p.id);
+  if (ids.length === 0) return new Set();
+  const dbPath = process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db');
+  const { db } = getDatabase(dbPath);
+  const { posts } = schemaFor(db);
+  const rows = await execAll(
+    db.select({ id: posts.id, visibility: posts.visibility, postPasswordHash: posts.postPasswordHash, authorId: posts.authorId }).from(posts).where(inArray(posts.id, ids))
+  );
+  const cookies = unlockCookiesOf(viewer);
   const open = await unlockedPostIds(db, rows, cookies);
   const who = viewer.user !== undefined ? viewer.user : ((await viewerSession(viewer))?.user ?? null);
   if (who && (who as { permissions?: string[] }).permissions?.includes('posts:edit-others')) for (const id of ids) open.add(id);
