@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   buildAstroTheme,
+  isThemeBuildRunning,
   pruneThemeBuilds,
   ThemeBuildError,
 } from '../../src/server/services/themes/astro-theme-builder.js';
@@ -44,7 +45,16 @@ const label = 'OK';
 `,
     });
 
+    // The site keeps working during a build: no pause of this process longer than a moment.
+    let last = performance.now();
+    let longest = 0;
+    const beat = setInterval(() => {
+      longest = Math.max(longest, performance.now() - last);
+      last = performance.now();
+    }, 20);
     const built = await buildAstroTheme(okDir, 'ok-theme', { siteDir });
+    clearInterval(beat);
+    expect(longest).toBeLessThan(1000);
     expect(existsSync(built.entry)).toBe(true);
     const meta = JSON.parse(readFileSync(join(built.dir, 'build.json'), 'utf8')) as { slug: string; buildId: string };
     expect(meta.slug).toBe('ok-theme');
@@ -101,6 +111,17 @@ const x = fs.existsSync('.');
     const remaining = readdirSync(join(siteDir, '.mayo', 'theme-builds', 'ok-theme'));
     expect(remaining).toHaveLength(2);
   }, 180000);
+
+  it('ends a build that needs too much memory or time, and cleans up', async () => {
+    const dir = createThemeFixture(themesSrcDir, 'big', {
+      'theme.json': JSON.stringify({ name: 'Big', slug: 'big', version: '1.0.0', type: 'astro' }),
+      'pages/index.astro': '<h1>Big</h1>',
+    });
+    await expect(buildAstroTheme(dir, 'big', { siteDir, memoryMb: 24 })).rejects.toMatchObject({ code: 'THEME_BUILD_MEMORY', httpStatus: 507 });
+    await expect(buildAstroTheme(dir, 'big', { siteDir, timeoutMs: 300 })).rejects.toMatchObject({ code: 'THEME_BUILD_TIMEOUT' });
+    expect(readdirSync(join(siteDir, '.mayo', 'theme-builds', 'big'))).toEqual([]);
+    expect(isThemeBuildRunning()).toBe(false);
+  }, 120000);
 
   it('built theme server chunks do not import better-sqlite3, pino, or sharp, and theme:build works outside the repo', async () => {
     const cleanDir = createThemeFixture(themesSrcDir, 'clean-theme', {

@@ -95,6 +95,7 @@ Shipped components:
 ## Builds
 
 - One build runs at a time (`409 THEME_BUILD_BUSY`), with a 120-second limit.
+- The build runs in a process of its own, so the site keeps answering. It may use 512 MB of JavaScript memory (`THEME_BUILD_MEMORY_MB`); a build that needs more ends with `507 THEME_BUILD_MEMORY`. Then install the theme ready-built: `mayocms theme:build` on your own computer makes the ZIP.
 - A failed build leaves the previous theme live.
 - Mayo keeps the newest two builds of each theme.
 
