@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Download, Loader2, ScrollText, ShieldCheck } from 'lucide-react';
 import { brandStyle } from '../ui';
 import type { SiteBrandingSettings } from '../types';
+import { EmptyState } from '../components/EmptyState';
 
 interface AuditItem {
   seq: number;
@@ -114,7 +115,7 @@ export function AuditLogView({ settings }: { settings: SiteBrandingSettings }) {
 
       <div className="rounded-3xl glass p-6 space-y-4">
         {items.length === 0 && !loading ? (
-          <p className="text-sm text-slate-400">No audit entries yet.</p>
+          <EmptyState title="No audit entries yet." purpose="Sign-ins, changes to users and settings are recorded here." />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-left">

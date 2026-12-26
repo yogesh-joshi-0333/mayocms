@@ -9,6 +9,7 @@ import { alertDialog, confirmDialog, promptDialog } from '../components/Dialog';
 import { brandStyle } from '../ui';
 import { paidVia } from '../payment-labels';
 import type { SiteBrandingSettings } from '../types';
+import { EmptyState } from '../components/EmptyState';
 
 interface Order {
   id: string;
@@ -184,7 +185,7 @@ export function PaymentsView({ settings }: { settings: SiteBrandingSettings }) {
             <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> Loading…
           </div>
         ) : orders.length === 0 ? (
-          <p className="text-sm text-slate-400">No orders yet.</p>
+          <EmptyState title="No orders yet." purpose="Paid orders and their status appear here once a visitor pays." />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-left">

@@ -3,6 +3,7 @@ import { AlertTriangle, Database, Loader2, Pencil, Plus, Trash2, X } from 'lucid
 import { brandStyle } from '../ui';
 import type { SiteBrandingSettings } from '../types';
 import { MODEL_FIELD_TYPES, type ModelDefinition, type ModelField, type ModelFieldType } from './model-types';
+import { EmptyState } from '../components/EmptyState';
 
 interface ModelsViewProps {
   settings: SiteBrandingSettings;
@@ -185,7 +186,7 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
         {loading ? (
           <p className="text-sm text-slate-400">Loading models...</p>
         ) : models.length === 0 ? (
-          <p className="text-sm text-slate-400">No models yet.</p>
+          <EmptyState title="No models yet." purpose="A model is a custom table of your own data, such as events or products. Create the first one." />
         ) : (
           <ul className="divide-y divide-slate-800">
             {models.map((m) => (

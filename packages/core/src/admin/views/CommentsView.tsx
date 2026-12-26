@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { failureMessage } from '../ui';
 import { Check, Loader2, MessageSquare, ShieldAlert, Trash2 } from 'lucide-react';
+import { EmptyState } from '../components/EmptyState';
 
 interface CommentRow {
   id: string;
@@ -110,9 +111,7 @@ export function CommentsView() {
           <Loader2 className="w-6 h-6 animate-spin mr-2" /> Loading comments...
         </div>
       ) : items.length === 0 ? (
-        <div className="rounded-3xl glass p-10 text-center text-slate-400 text-sm">
-          No comments in this view.
-        </div>
+        <EmptyState title="No comments in this view." purpose="Comments left by visitors appear here so you can approve, reply to or remove them." />
       ) : (
         <div className="space-y-3">
           {items.map((c) => (

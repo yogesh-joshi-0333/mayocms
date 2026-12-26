@@ -2,6 +2,7 @@ import { brandStyle, failureMessage } from '../ui';
 import { useCallback, useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Edit3, Eye, FileText, Loader2, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
 import type { ContentPostItem, CustomPostType, SiteBrandingSettings } from '../types';
+import { EmptyState } from '../components/EmptyState';
 
 interface ContentListViewProps {
   postType: CustomPostType;
@@ -199,12 +200,12 @@ export function ContentListView({
           <Loader2 className="w-6 h-6 animate-spin mr-2" /> Loading {postType.pluralName.toLowerCase()}...
         </div>
       ) : items.length === 0 ? (
-        <div className="rounded-3xl glass p-10 text-center">
-          <p className="text-slate-300 font-medium">No {postType.pluralName.toLowerCase()} yet.</p>
-          <p className="text-xs text-slate-400 mt-1">
-            Click &ldquo;New {postType.singularName}&rdquo; to create your first entry.
-          </p>
-        </div>
+        <EmptyState
+          title={`No ${postType.pluralName.toLowerCase()} yet.`}
+          purpose={`Your ${postType.pluralName.toLowerCase()} will be listed here.`}
+          actionLabel={`New ${postType.singularName}`}
+          onAction={onCreateNew}
+        />
       ) : (
         <div className="rounded-3xl glass overflow-x-auto">
           <table className="w-full text-left text-sm">

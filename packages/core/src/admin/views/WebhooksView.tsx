@@ -3,6 +3,7 @@ import { confirmDialog } from '../components/Dialog';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Loader2, Plus, Send, Trash2, Webhook, X } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
+import { EmptyState } from '../components/EmptyState';
 
 interface WebhookRecord {
   id: string;
@@ -146,10 +147,7 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
       {loading ? (
         <Loader2 className="w-6 h-6 animate-spin text-slate-400" />
       ) : hooks.length === 0 ? (
-        <div className="rounded-3xl glass p-10 text-center">
-          <p className="text-slate-300 font-medium">No webhooks yet.</p>
-          <p className="text-xs text-slate-400 mt-1">Create one to notify another service when posts are saved, users sign up, and more.</p>
-        </div>
+        <EmptyState title="No webhooks yet." purpose="A webhook tells another service when posts are saved, users sign up, and more. Create the first one." />
       ) : (
         <ul className="space-y-3">
           {hooks.map((hook) => (

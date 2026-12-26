@@ -6,6 +6,7 @@ import { brandStyle } from '../ui';
 import type { SiteBrandingSettings } from '../types';
 import { MediaLibraryModal } from '../components/MediaLibraryModal';
 import type { AccessibleModel, ModelField } from './model-types';
+import { EmptyState } from '../components/EmptyState';
 
 type Rec = Record<string, unknown> & { id: string };
 
@@ -173,7 +174,7 @@ function RecordList({ model, settings, onNavigate, base }: { model: AccessibleMo
         {loading ? (
           <p className="text-sm text-slate-400 p-2">Loading...</p>
         ) : items.length === 0 ? (
-          <p className="text-sm text-slate-400 p-2">No records found.</p>
+          <EmptyState title="No records yet." purpose="Records you add to this model are listed here." />
         ) : (
           <table className="w-full text-sm">
             <thead>
