@@ -97,6 +97,7 @@ export const BLOCKS: BlockDef[] = [
   { id: 'w-logo', label: 'Site logo', category: 'Site', media: I.image, content: '<div data-mayo-widget="site-logo"></div>' },
   { id: 'w-menu', label: 'Menu', category: 'Site', media: I.list, content: '<nav class="m-menu" data-mayo-widget="site-menu"></nav>' },
   { id: 'w-recent', label: 'Recent posts', category: 'Site', media: I.list, content: '<div class="m-recent" data-mayo-widget="recent-posts"></div>' },
+  { id: 'w-cart', label: 'Cart link', category: 'Site', media: I.list, content: '<div class="m-cart" data-mayo-widget="cart"></div>' },
   { id: 'w-header', label: 'Header bar', category: 'Site', media: I.section, content: '<header class="m-header"><div data-mayo-widget="site-logo"></div><nav class="m-menu" data-mayo-widget="site-menu"></nav></header>' },
   { id: 'w-footer', label: 'Footer bar', category: 'Site', media: I.section, content: '<footer class="m-footer"><p data-mayo-widget="site-title"></p><nav class="m-menu" data-mayo-widget="site-menu"></nav><p>© Your company. All rights reserved.</p></footer>' },
   { id: 'w-form', label: 'Form', category: 'Basic', media: I.list, content: '<div class="m-form" data-mayo-widget="form" data-mayo-form=""></div>' },
