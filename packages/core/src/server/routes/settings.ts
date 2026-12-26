@@ -27,6 +27,7 @@ import { getSiteDir } from '../config/paths.js';
 import { buildTelemetryPayload, getTelemetryState, setTelemetryEnabled } from '../services/system/telemetry.js';
 import { FONT_FAMILY_KEYS, isFontFamilyKey } from '../../shared/fonts.js';
 import { isValidTimeZone } from '../../shared/site-date.js';
+import { plainValidationMessage } from '../http/validation-message.js';
 import { API_VERSION } from '../http/api-version.js';
 
 const UpdateSettingsSchema = z.object({
@@ -148,7 +149,7 @@ export function settingsRouter(): Router {
         success: false,
         error: {
           code: 'VALIDATION_ERROR',
-          message: 'Invalid settings payload.',
+          message: parsed.success ? 'Invalid settings payload.' : plainValidationMessage(parsed.error.issues, 'Invalid settings payload.'),
           details: parsed.success ? [] : parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
           httpStatus: 400,
         },

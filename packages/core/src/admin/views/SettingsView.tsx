@@ -9,6 +9,7 @@ import { useState, type FormEvent } from 'react';
 import { useUnsavedGuard } from '../editor/unsaved-guard';
 import { CheckCircle2, Image as ImageIcon, Loader2, Palette, Save, X } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
+import { isValidTimeZone, timeZoneNames } from '../../shared/site-date';
 
 interface SettingsViewProps {
   settings: SiteBrandingSettings;
@@ -58,6 +59,12 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
     setSaving(true);
     setError(null);
     setSavedNotice(false);
+
+    if (form.timezone && !isValidTimeZone(form.timezone)) {
+      setError('Timezone: unknown name. Start typing and pick one from the list, like Asia/Kolkata or Europe/Berlin.');
+      setSaving(false);
+      return;
+    }
 
     try {
       const res = await fetch('/api/v1/settings', {
@@ -390,11 +397,15 @@ export function SettingsView({ settings, onSettingsUpdated, isSuperAdmin = false
                 <label htmlFor="settings-timezone" className="block text-sm font-medium text-slate-200 mb-1.5">Timezone</label>
                 <input id="settings-timezone"
                   type="text"
+                  list="settings-timezone-list"
                   value={form.timezone ?? 'UTC'}
                   onChange={(e) => setForm({ ...form, timezone: e.target.value })}
                   className="w-full px-3.5 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm"
                 />
-                <p className="mt-1 text-xs text-slate-400">For example UTC, Europe/Berlin or Asia/Kolkata.</p>
+                <datalist id="settings-timezone-list">
+                  {timeZoneNames().map((tz) => <option key={tz} value={tz} />)}
+                </datalist>
+                <p className="mt-1 text-xs text-slate-400">Start typing and pick from the list. For example UTC, Europe/Berlin or Asia/Kolkata.</p>
               </div>
               <div>
                 <label htmlFor="settings-date-format" className="block text-sm font-medium text-slate-200 mb-1.5">

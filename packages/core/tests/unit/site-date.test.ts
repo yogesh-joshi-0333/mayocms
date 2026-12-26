@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatSiteDate, isValidTimeZone } from '../../src/shared/site-date';
+import { formatSiteDate, isValidTimeZone, timeZoneNames } from '../../src/shared/site-date';
 
 // 2026-03-01 20:30:05 UTC = 2026-03-02 02:00:05 in India (UTC+5:30).
 const ISO = '2026-03-01T20:30:05.000Z';
@@ -42,5 +42,15 @@ describe('admin lists show the site time zone and format (QA U29)', () => {
     const { formatSiteDateTime } = await import('../../src/shared/site-date');
     expect(formatSiteDateTime('2026-12-26T20:00:00.000Z', { timezone: 'Asia/Kolkata' })).toBe('2026-12-27 01:30');
     expect(formatSiteDateTime('2026-12-26T20:00:00.000Z', { timezone: 'UTC', dateFormat: 'D MMMM YYYY' })).toBe('26 December 2026 20:00');
+  });
+});
+
+describe('timeZoneNames (U6: searchable time zone list)', () => {
+  it('lists UTC and Asia/Kolkata, and every entry is accepted by the validator', () => {
+    const names = timeZoneNames();
+    expect(names).toContain('UTC');
+    expect(names).toContain('Asia/Kolkata');
+    expect(names.every((n) => isValidTimeZone(n))).toBe(true);
+    expect(isValidTimeZone('Rajkot')).toBe(false);
   });
 });
