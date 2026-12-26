@@ -35,7 +35,7 @@ my-plugin/
 | `author` | string | | |
 | `entry` | string | | Default `index.ts` (built-in) — third-party must be `.cjs`/`.js` |
 | `permissions` | string[] | | See 1.3. Undeclared capabilities are denied at runtime |
-| `settings` | `PluginSettingField[]` | | Declarative settings form rendered in Admin → Plugins → Settings (requires `admin:page`). Fields: `{ key, label, type: "text" \| "textarea" \| "number" \| "boolean" \| "select" \| "password", options?, default? }`. A `password` is write-only: the admin sees only that it is saved, `ctx.options.get` cannot read it, and the plugin uses it as `{{secret:<key>}}` in the headers or body of `ctx.http.fetch`. Saved in the plugin options store and read via `ctx.options.get(key)` (a key never saved reads as `undefined`, so fall back to the default yourself). Saving clears the public page cache. |
+| `settings` | `PluginSettingField[]` | | Declarative settings form rendered in Admin → Plugins → Settings (requires `admin:page`). Fields: `{ key, label, type: "text" \| "textarea" \| "number" \| "boolean" \| "select" \| "password", options?, default? }`. A `password` is write-only: the admin sees only that it is saved, `ctx.options.get` cannot read it, and the plugin uses it as `{{secret:<key>}}` in the headers or body of `ctx.http.fetch`. Saved in the plugin options store and read via `ctx.options.get(key)` (a key never saved reads as `null`, so fall back to the default yourself). Saving clears the public page cache. |
 | `defaultActive`, `apiPrefix`, `adminPath`, `adminLabel` | | | Built-in plugins only |
 
 ### 1.3 Permissions (admin must consent; re-upload ⇒ re-consent)
@@ -643,7 +643,7 @@ Start from a working starter: `npm run cli -- scaffold:theme my-theme` (HTML tem
 | `slug` | `^[a-z0-9-]+$` | |
 | `name`, `version` | string | |
 | `description`, `author` | string | optional |
-| `type` | `template` (default) \| `astro` \| `astro-ssr` | `astro` (source) and `astro-ssr` (prebuilt) run server code **unsandboxed** in the main process; upload/activation needs `plugins:manage` |
+| `type` | `template` (default) \| `astro` \| `astro-ssr` | `astro` (source) and `astro-ssr` (prebuilt) run server code **unsandboxed** in the main process; upload and activation need `super-admin` (`plugins:manage` is not enough) |
 | `mayo` | string | optional Mayo version range (e.g. `">=0.1.0 <2"`; `>=` `>` `<=` `<` `^` `~`). Outside it, a theme upload shows a warning. In `plugin.json` the same field is enforced: upload and activation are refused (`INCOMPATIBLE_MAYO`) |
 | `entry` | string | `astro-ssr` only, default `server/entry.mjs` (must stay inside the theme folder) |
 | `assetsDir` | string | default `assets`, served at `/theme-assets/*` |
