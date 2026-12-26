@@ -3093,3 +3093,9 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Measured with the Business theme on Windows: about 7 s, also with 192 MB, 12 s with 96 MB; the longest pause of the site was a quarter of a second.
 - A new file next to a server file that is not TypeScript must be copied in `build:assets` (`package.json`).
 - Verified by: `astro-theme-build.test.ts` (limit, timeout, clean-up, no long pause), `theme-build-cli`, `theme-update-rebuild` and `docs-build-theme` tests.
+
+## 2026-12-26 checkout through a gateway plugin reaches its payment page
+- A shop that took a payment through a gateway plugin answered 500, because a plugin route could redirect only to Stripe and Razorpay. It may now also send the buyer to exactly the address `ctx.payments.checkout` returned to that plugin; other pages of the same host stay refused.
+- The permission text of `payments:gateway` says that buyers are sent to the gateway's own page.
+- shortcut: the addresses are kept in memory (the last 1000 per plugin), so after a restart an old one is refused and the buyer starts the checkout again.
+- Verified by: `plugin-payment-gateways.test.ts` (fails without the change). Not tried with real PayPal or Dodo.

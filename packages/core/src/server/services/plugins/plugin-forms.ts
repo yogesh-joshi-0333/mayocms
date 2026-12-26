@@ -70,14 +70,17 @@ export function renderPluginForm(attrs: unknown): string {
   );
 }
 
-/** Where a plugin route may send the browser: a page of this site, or a payment gateway's checkout. */
-export function redirectTarget(url: unknown, checkoutHost: string): { kind: 'local' | 'checkout'; url: string } | null {
+/**
+ * Where a plugin route may send the browser: a page of this site, or a payment gateway's checkout.
+ * `started`: the exact addresses `ctx.payments.checkout` gave this plugin, for gateways that are plugins themselves.
+ */
+export function redirectTarget(url: unknown, checkoutHost: string, started?: ReadonlySet<string>): { kind: 'local' | 'checkout'; url: string } | null {
   if (typeof url !== 'string' || url.length > 2000 || /[\s\\]/.test(url)) return null;
   if (/^\/(?!\/)/.test(url)) return { kind: 'local', url };
   try {
     const parsed = new URL(url);
     const host = parsed.hostname;
-    const allowed = host === 'checkout.stripe.com' || isRazorpayCheckoutHost(host) || (Boolean(checkoutHost) && host === checkoutHost.toLowerCase());
+    const allowed = host === 'checkout.stripe.com' || isRazorpayCheckoutHost(host) || (Boolean(checkoutHost) && host === checkoutHost.toLowerCase()) || started?.has(url);
     return parsed.protocol === 'https:' && allowed ? { kind: 'checkout', url: parsed.href } : null;
   } catch {
     return null;

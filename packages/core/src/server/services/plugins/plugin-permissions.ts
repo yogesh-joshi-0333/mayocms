@@ -122,7 +122,7 @@ export function describePermissionPlainEnglish(perm: string): string {
   if (perm === 'payments:checkout') return 'Take payments through your Stripe account (hosted Stripe checkout; the plugin never sees card details) and read its own orders';
   if (perm === 'files:private') return 'Keep private files outside the public uploads folder and give visitors short-lived download links to them';
   if (perm === 'payments:refund') return 'Refund its own orders and cancel its own subscriptions';
-  if (perm === 'payments:gateway') return 'Be a payment gateway other plugins can take payments through (its own provider account and webhooks)';
+  if (perm === 'payments:gateway') return 'Be a payment gateway other plugins can take payments through (its own provider account and webhooks), and send buyers to its own payment page';
   if (perm === 'cli:commands') return 'Provide commands the site owner can run with "mayo plugin:run"';
   if (perm === 'admin:notices') return 'Show short text notices at the top of the admin';
   if (perm === 'site:session') return 'Recognise a returning visitor with a cookie, for example to keep a shopping cart';
