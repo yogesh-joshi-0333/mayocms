@@ -45,11 +45,11 @@ export function evaluateSiteHealth(i: SiteHealthInput): SiteHealthCheck[] {
   else if (!/^https:\/\//i.test(url)) add('site-url', i.env.NODE_ENV === 'production' ? 'warn' : 'ok', 'SITE_URL does not start with https://, so visitors may see "not secure".', 'SITE_URL');
   else add('site-url', 'ok', 'SITE_URL uses HTTPS.');
 
-  add('storage', i.diskless && !i.env.S3_ENDPOINT && !i.env.BLOB_READ_WRITE_TOKEN ? 'fail' : 'ok',
-    i.diskless && !i.env.S3_ENDPOINT && !i.env.BLOB_READ_WRITE_TOKEN
+  add('storage', i.diskless && !i.env.S3_ENDPOINT && !i.env.BLOB_STORE_ID ? 'fail' : 'ok',
+    i.diskless && !i.env.S3_ENDPOINT && !i.env.BLOB_STORE_ID
       ? 'This host does not keep files between deployments, and no media storage is set. Uploads will be lost.'
       : 'Uploaded files are kept safely.',
-    i.diskless && !i.env.S3_ENDPOINT && !i.env.BLOB_READ_WRITE_TOKEN ? 'S3_ENDPOINT' : undefined);
+    i.diskless && !i.env.S3_ENDPOINT && !i.env.BLOB_STORE_ID ? 'S3_ENDPOINT' : undefined);
 
   if (!i.jobs) add('jobs', 'fail', 'The job queue cannot be read.', `${DOCS}deploy/`);
   else if (i.jobs.dead > 0 || i.jobs.failed > 0) add('jobs', 'warn', `${i.jobs.failed + i.jobs.dead} background job(s) failed. Scheduled posts or emails may not have gone out.`, `${DOCS}admin/tools/`);
