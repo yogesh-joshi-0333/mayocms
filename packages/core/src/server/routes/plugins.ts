@@ -38,7 +38,8 @@ import {
   runningPlugins,
   getPreviousPluginVersion,
   PluginError,
-  pluginSecretKey,
+  readPluginSecret,
+  writePluginSecret,
   syncPluginsWithDatabase,
   type DiscoveredPlugin,
 } from '../services/plugins/plugin-loader.js';
@@ -362,14 +363,12 @@ export function pluginsRouter(): Router {
     const passwordsSet: string[] = [];
     for (const field of fields) {
       const password = field.type === 'password';
-      const row = await execGet(
-        db.select().from(siteSettings).where(eq(siteSettings.key, password ? pluginSecretKey(slug, field.key) : `plugin_${slug}_${field.key}`))
-      );
       if (password) {
         values[field.key] = '';
-        if (row?.value) passwordsSet.push(field.key);
+        if (await readPluginSecret(db, slug, field.key)) passwordsSet.push(field.key);
         continue;
       }
+      const row = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, `plugin_${slug}_${field.key}`)));
       if (row) {
         if (field.type === 'number') values[field.key] = Number(row.value);
         else if (field.type === 'boolean') values[field.key] = row.value === 'true';
@@ -492,7 +491,11 @@ export function pluginsRouter(): Router {
 
     const nowIso = new Date().toISOString();
     for (const item of validated) {
-      const optionKey = fieldByKey.get(item.key)?.type === 'password' ? pluginSecretKey(slug, item.key) : `plugin_${slug}_${item.key}`;
+      if (fieldByKey.get(item.key)?.type === 'password') {
+        await writePluginSecret(db, slug, item.key, item.raw);
+        continue;
+      }
+      const optionKey = `plugin_${slug}_${item.key}`;
       const { siteSettings } = schemaFor(db); // dialect tables: PostgreSQL stores is_public as a real boolean
       await execRun(
         db

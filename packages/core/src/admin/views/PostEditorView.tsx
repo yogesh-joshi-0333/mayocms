@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowLeft, Eye, History, Loader2, Palette, RotateCcw, Save } from 'lucide-react';
 import { TipTapEditor } from '../editor/TipTapEditor';
 import { isoToLocalInput, tomorrowLocalInput } from '../../shared/local-datetime';
-import { useUnsavedGuard } from '../editor/unsaved-guard';
+import { AUTOSAVE_UNSENT_FIELDS, mergeSavedSnapshot, useUnsavedGuard } from '../editor/unsaved-guard';
 import { classifySaveProblem, draftDiffers, draftKey, dropDraft, keepDraft, readDraft, saveProblemMessage, type LocalDraft } from '../editor/local-draft';
 import { MediaLibraryModal } from '../components/MediaLibraryModal';
 import { CustomFieldInput } from '../components/CustomFieldInput';
@@ -296,13 +296,20 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
     void loadPost();
   }, [loadPost]);
 
-  // 30-second draft autosave for existing posts
+  // 30-second draft autosave for existing posts. The timer is set up once per post and reads the newest values
+  // from a ref, so steady typing does not start the 30 seconds again with every key press.
+  const autosaveState = useRef({ title, slug, excerpt, seoTitle, seoDescription, featuredImage, parentId, contentBlocks, customFields, selectedTermIds, locale, snapshot: '' });
+  autosaveState.current = {
+    title, slug, excerpt, seoTitle, seoDescription, featuredImage, parentId, contentBlocks, customFields, selectedTermIds, locale,
+    snapshot: JSON.stringify([title, slug, excerpt, seoTitle, seoDescription, ogImage, featuredImage?.id ?? null, status, visibility, isSticky, publishedAt, parentId, contentBlocks, customFields, selectedTermIds, locale]),
+  };
+  const canAutosave = isEditing && status === 'draft' && Boolean(title.trim());
   useEffect(() => {
-    if (!isEditing || status !== 'draft' || !title.trim()) return;
-    const autosaved = JSON.stringify([title, slug, excerpt, seoTitle, seoDescription, ogImage, featuredImage?.id ?? null, status, visibility, isSticky, publishedAt, parentId, contentBlocks, customFields, selectedTermIds, locale]);
+    if (!canAutosave) return;
     const timer = setInterval(async () => {
       // Nothing changed, or someone else saved meanwhile: leave the stored post alone.
       if (!guard.isDirty() || conflict.current) return;
+      const now = autosaveState.current;
       try {
         const res = await fetch(`/api/v1/content/${postType.slug}/${postId}`, {
           method: 'PATCH',
@@ -310,23 +317,24 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
           // No status: autosave keeps the text safe, it never publishes or unpublishes.
           body: JSON.stringify({
             baseUpdatedAt: baseUpdatedAt.current,
-            title,
-            slug: slug.trim() || undefined,
-            excerpt: excerpt.trim() || null,
-            seoTitle: seoTitle.trim() || null,
-            seoDescription: seoDescription.trim() || null,
-            featuredImageId: featuredImage?.id ?? null,
-            parentId: parentId || null,
-            contentBlocks,
-            customFields,
-            termIds: selectedTermIds,
-            locale,
+            title: now.title,
+            slug: now.slug.trim() || undefined,
+            excerpt: now.excerpt.trim() || null,
+            seoTitle: now.seoTitle.trim() || null,
+            seoDescription: now.seoDescription.trim() || null,
+            featuredImageId: now.featuredImage?.id ?? null,
+            parentId: now.parentId || null,
+            contentBlocks: now.contentBlocks,
+            customFields: now.customFields,
+            termIds: now.selectedTermIds,
+            locale: now.locale,
           }),
         });
         if (res.ok) {
           const json = (await res.json()) as { data?: { post?: { updatedAt?: string } } };
           baseUpdatedAt.current = json.data?.post?.updatedAt ?? baseUpdatedAt.current;
-          guard.markSaved(autosaved);
+          // Only the fields that were sent count as saved; the share image, status, visibility, sticky and date stay unsaved.
+          guard.markSaved(mergeSavedSnapshot(guard.baseline(), now.snapshot, AUTOSAVE_UNSENT_FIELDS));
           setSavedMessage(`Autosaved at ${new Date().toLocaleTimeString()}`);
         } else if (res.status === 409) {
           const json = (await res.json()) as { error?: { code?: string; message?: string } };
@@ -340,24 +348,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
       }
     }, 30_000);
     return () => clearInterval(timer);
-  }, [
-    isEditing,
-    postId,
-    postType.slug,
-    status,
-    title,
-    slug,
-    excerpt,
-    seoTitle,
-    seoDescription,
-    featuredImage,
-    parentId,
-    contentBlocks,
-    customFields,
-    selectedTermIds,
-    locale,
-    guard,
-  ]);
+  }, [canAutosave, postId, postType.slug, guard]);
 
   const handleSave = async (e: FormEvent, publishNow = false): Promise<boolean> => {
     e.preventDefault();
