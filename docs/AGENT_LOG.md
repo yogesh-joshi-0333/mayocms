@@ -3006,3 +3006,10 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Found a real bug: an install killed after the admin was written but before `installed.lock` failed on every retry (`UNIQUE users.email`). `seedInitialDatabase` now reuses the admin it already made.
 - Tests: `tests/integration/install-crash-upgrade.test.ts` (migrate twice, seed twice, one role set; a database one release old keeps its content and reaches the latest schema; every migration step chain).
 - Docker build and `docker run` health check with a `/data` volume already run in `.github/workflows/docker.yml`; the host table (HO6) already lists unsupported combinations.
+
+## 2026-12-26 - Media folders, AVIF, decorative pictures (branch `batch/2026-12-26-media2`)
+- Folders: migration 0025 (SQLite) / 0012 (Postgres) / 0011 (MySQL) adds `media_folders` and `media_assets.folder_id`. `services/media/media-folders.ts`: create, rename/move (no cycles, max 8 levels, unique names per level), delete (files and subfolders move up, nothing is deleted), move files. API: `GET/POST /media/folders`, `PATCH/DELETE /media/folders/:id`, `POST /media/move`, `?folder=<id|root>` on the list, `folderId` on upload. The admin library has a folder picker, New folder, Delete folder and "Move to…" for selected files.
+- AVIF: sniffed (`ftyp` avif/avis), checked against name and declared type, stored as WebP variants with an AVIF original without metadata.
+- Decorative pictures (D6): `PATCH /media/:id {decorative}` stores the flag in `variants_json`, sets empty alt text, and such pictures no longer count as missing alt in the list filter and `/media/stats`.
+- Test: `tests/integration/media-folders.test.ts`.
+- Open: showing the missing-alt list in the post editor before publishing; AI alt suggestion; folder-aware crop.

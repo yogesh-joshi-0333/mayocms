@@ -9,6 +9,7 @@ const EXTENSIONS: Record<string, string[]> = {
   'image/png': ['png'],
   'image/webp': ['webp'],
   'image/gif': ['gif'],
+  'image/avif': ['avif'],
   'application/pdf': ['pdf'],
 };
 
@@ -17,6 +18,7 @@ const DECLARED: Record<string, string[]> = {
   'image/png': ['image/png', 'image/x-png'],
   'image/webp': ['image/webp'],
   'image/gif': ['image/gif'],
+  'image/avif': ['image/avif'],
   'application/pdf': ['application/pdf', 'application/x-pdf'],
 };
 

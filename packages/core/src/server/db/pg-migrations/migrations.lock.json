@@ -10,5 +10,6 @@
   "0008_audit_log.sql": "6f924dbf2c712742a227b7e802ba26de7a7be3d8a01e6ebce095038c96893169",
   "0009_kept_folders.sql": "6e1a1706a2bc1d5476a2fd8fbdb24348999e183b91aa90b4bbd7b031293d9183",
   "0010_licences.sql": "19b8cb5a155958049eda594cac72a1b5f1e91ae9f7bf9e75cc53f0c635c83eea",
-  "0011_post_passwords.sql": "9ad093bc0ddfddbe58ca03c5d6990813a3be56bed7cc6fb50d005e669f28bbc2"
+  "0011_post_passwords.sql": "9ad093bc0ddfddbe58ca03c5d6990813a3be56bed7cc6fb50d005e669f28bbc2",
+  "0012_media_folders.sql": "1689fd9ed9ca5138b109c469ec38b2a3301e9409c9f2aa6f16dcbfb37c78f64c"
 }

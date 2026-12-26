@@ -149,6 +149,14 @@ export const pgMediaAssets = pgTable('media_assets', {
   uploadedBy: text('uploaded_by')
     .notNull()
     .references(() => pgUsers.id, { onDelete: 'restrict' }),
+  folderId: text('folder_id'),
+  createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+});
+
+export const pgMediaFolders = pgTable('media_folders', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  parentId: text('parent_id'),
   createdAt: text('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
 });
 

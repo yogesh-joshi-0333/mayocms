@@ -179,11 +179,26 @@ export const mediaAssets = sqliteTable(
     uploadedBy: text('uploaded_by')
       .notNull()
       .references(() => users.id, { onDelete: 'restrict' }),
+    /** media_folders.id; null = the top level (migrations/0025). */
+    folderId: text('folder_id'),
     createdAt: text('created_at')
       .notNull()
       .default(sql`CURRENT_TIMESTAMP`),
   },
-  (table) => [index('idx_media_uploaded_by').on(table.uploadedBy)]
+  (table) => [index('idx_media_uploaded_by').on(table.uploadedBy), index('idx_media_folder').on(table.folderId)]
+);
+
+export const mediaFolders = sqliteTable(
+  'media_folders',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    parentId: text('parent_id'),
+    createdAt: text('created_at')
+      .notNull()
+      .default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => [index('idx_media_folders_parent').on(table.parentId)]
 );
 
 export const posts = sqliteTable(

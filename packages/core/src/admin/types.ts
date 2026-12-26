@@ -128,6 +128,8 @@ export interface MediaAsset {
     large?: string;
   };
   focalPoint?: { x: number; y: number } | null;
+  folderId?: string | null;
+  decorative?: boolean;
   createdAt: string;
 }
 
