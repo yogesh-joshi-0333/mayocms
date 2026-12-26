@@ -99,6 +99,12 @@ describe('R2.1 plugin gateway webhooks', () => {
     expect(await status(orderId)).toBe('pending');
   });
 
+  it('flags a paid event that names no currency, even when the amount is right', async () => {
+    const { orderId, sessionId } = await checkout();
+    await send([{ id: 'evt_nocur', type: 'paid', sessionId, amount: 1500 }]);
+    expect(await status(orderId)).toBe('flagged');
+  });
+
   it('flags a wrong amount and handles expiry', async () => {
     const a = await checkout();
     const b = await checkout();

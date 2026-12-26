@@ -262,6 +262,37 @@ describe('payments (Stripe)', () => {
     for (const id of [wrongAmount, wrongCurrency, liveEvent, unpaid]) expect(log).not.toContain(id.json.orderId);
   });
 
+  it('a Stripe event cannot settle an order that another provider made', async () => {
+    const r = await buy({ items, currency: 'usd', ...paths });
+    const o = await order(r.json.orderId!);
+    // An order of another provider that has no stored session yet.
+    await sqlFor(getDatabase()).run("UPDATE mayo_payment_orders SET provider = 'razorpay', provider_session_id = NULL WHERE id = ?", [r.json.orderId!]);
+    await webhook(event('checkout.session.completed', session(o)));
+    expect((await order(r.json.orderId!)).status).toBe('pending');
+    await webhook(event('checkout.session.expired', session(o)));
+    expect((await order(r.json.orderId!)).status).toBe('pending');
+  });
+
+  it('a failed refund lifts only its own reservation, not one that another refund took after it ran out', async () => {
+    const r = await buy({ items, currency: 'usd', ...paths });
+    const o = await order(r.json.orderId!);
+    await webhook(event('checkout.session.completed', session(o)));
+    const real = provider.refund;
+    provider.refund = async () => {
+      // Our reservation ran out and a second refund took the charge while this request was waiting for the provider.
+      await sqlFor(getDatabase()).run('UPDATE mayo_payment_charges SET locked_until = 99999999999999 WHERE order_id = ?', [r.json.orderId!]);
+      throw new Error('provider down');
+    };
+    try {
+      expect((await send('admin', 'POST', `/api/v1/payments/orders/${r.json.orderId}/refund`, { amount: 100 })).status).toBeGreaterThanOrEqual(400);
+    } finally {
+      provider.refund = real;
+    }
+    const [charge] = await sqlFor(getDatabase()).all('SELECT locked_until FROM mayo_payment_charges WHERE order_id = ?', [r.json.orderId!]);
+    expect(Number(charge!.locked_until)).toBe(99999999999999);
+    await sqlFor(getDatabase()).run('UPDATE mayo_payment_charges SET locked_until = 0 WHERE order_id = ?', [r.json.orderId!]);
+  });
+
   it('expired and failed checkouts close the order and tell the plugin', async () => {
     const r = await buy({ items, currency: 'usd', ...paths });
     const o = await order(r.json.orderId!);

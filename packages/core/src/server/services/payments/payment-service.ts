@@ -933,8 +933,9 @@ export async function refundOrder(
     if (!Number.isInteger(refund) || refund < 1 || refund > left) {
       throw new PaymentError('INVALID_AMOUNT', `The refund must be between 1 and ${left} (what is left of the latest payment).`, 400);
     }
-    await sql.run('UPDATE mayo_payment_charges SET locked_until = ? WHERE payment_intent = ?', [Date.now() + REFUND_LOCK_MS, String(charge.payment_intent)]);
-    return { paymentIntent: String(charge.payment_intent), before: num(charge.refunded_amount), refund };
+    const lockedUntil = Date.now() + REFUND_LOCK_MS;
+    await sql.run('UPDATE mayo_payment_charges SET locked_until = ? WHERE payment_intent = ?', [lockedUntil, String(charge.payment_intent)]);
+    return { paymentIntent: String(charge.payment_intent), before: num(charge.refunded_amount), refund, lockedUntil };
   });
 
   // 2. Ask the provider. Same charge + same already-refunded total + same amount = same key, so a
@@ -944,7 +945,8 @@ export async function refundOrder(
   try {
     refundId = (await provider.refund({ paymentIntent: claim.paymentIntent, amount: claim.refund, orderId: order.id, idempotencyKey: key })).id;
   } catch (err) {
-    await sqlFor(conn).run('UPDATE mayo_payment_charges SET locked_until = 0 WHERE payment_intent = ?', [claim.paymentIntent]);
+    // Only our own reservation is lifted: if it ran out and another refund took the charge, that one stays.
+    await sqlFor(conn).run('UPDATE mayo_payment_charges SET locked_until = 0 WHERE payment_intent = ? AND locked_until = ?', [claim.paymentIntent, claim.lockedUntil]);
     throw err;
   }
 
@@ -953,7 +955,8 @@ export async function refundOrder(
     await lockOrder(conn, sql, order.id);
     const [charge] = await sql.all(`SELECT * FROM mayo_payment_charges WHERE payment_intent = ?${forUpdate(conn)}`, [claim.paymentIntent]);
     const total = Math.min(num(charge?.amount), Math.max(num(charge?.refunded_amount), claim.before + claim.refund));
-    await sql.run('UPDATE mayo_payment_charges SET refunded_amount = ?, locked_until = 0 WHERE payment_intent = ?', [total, claim.paymentIntent]);
+    // The total always counts (the money has moved); the reservation is lifted only when it is still ours.
+    await sql.run('UPDATE mayo_payment_charges SET refunded_amount = ?, locked_until = CASE WHEN locked_until = ? THEN 0 ELSE locked_until END WHERE payment_intent = ?', [total, claim.lockedUntil, claim.paymentIntent]);
     if (await applyRefundTotals(conn, sql, order.id)) await enqueueHook(sql, order.id, order.plugin, 'payment_refunded', await refundPayload(sql, order.id));
     await audit(sql, order.id, 'refund', actor, { amount: claim.refund, refundId });
   });
@@ -1046,6 +1049,11 @@ interface Prepared {
   invoicePaymentIntent?: string | null;
 }
 
+/** An order made through Stripe: a Stripe event never settles an order of another provider. */
+function isStripeOrder(row: Record<string, unknown>): boolean {
+  return !['razorpay', 'gateway'].includes(String(row.provider ?? 'stripe'));
+}
+
 async function applyEvent(conn: DatabaseConnection, sql: Sql, event: StripeEvent, prepared: Prepared): Promise<boolean> {
   const obj = event.data?.object ?? {};
   const providerLive = getPaymentProvider('stripe').mode === 'live';
@@ -1061,7 +1069,7 @@ async function applyEvent(conn: DatabaseConnection, sql: Sql, event: StripeEvent
       const session = obj as unknown as StripeCheckoutSession;
       const row = await lockOrder(conn, sql, session.client_reference_id ?? null);
       // (A missing stored session id means saving it failed after Stripe had created the session.)
-      if (!row || (row.provider_session_id && String(row.provider_session_id) !== session.id)) {
+      if (!row || !isStripeOrder(row) || (row.provider_session_id && String(row.provider_session_id) !== session.id)) {
         await audit(sql, null, 'event_unknown_order', 'stripe', { event: event.id, session: session.id });
         return false;
       }
@@ -1082,7 +1090,7 @@ async function applyEvent(conn: DatabaseConnection, sql: Sql, event: StripeEvent
     case 'checkout.session.expired': {
       const session = obj as unknown as StripeCheckoutSession;
       const row = await lockOrder(conn, sql, session.client_reference_id ?? null);
-      if (!row || String(row.provider_session_id) !== session.id) return false;
+      if (!row || !isStripeOrder(row) || String(row.provider_session_id) !== session.id) return false;
       await failOrder(sql, row, 'stripe', event.id, event.type === 'checkout.session.expired');
       return true;
     }
@@ -1314,7 +1322,8 @@ async function applyGatewayEvent(conn: DatabaseConnection, sql: Sql, key: string
     await failOrder(sql, row, actor, eventId, event.type === 'expired');
     return true;
   }
-  const matches = event.amount === num(row.amount_total) && (event.currency === undefined || event.currency === String(row.currency));
+  // The currency must be named and equal: an amount alone could be a different currency.
+  const matches = event.amount === num(row.amount_total) && event.currency === String(row.currency);
   if (matches) await recordCharge(sql, String(row.id), `${key}#${event.sessionId}`, event.amount!);
   await settleOrder(sql, row, actor, eventId, matches, event.amount ?? null);
   return true;
