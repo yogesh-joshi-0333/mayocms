@@ -3049,3 +3049,11 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Trust is kept in the setting `theme_trusted:<slug>`, written anew on every install and cleared on delete. The active theme is not touched.
 - Verified by: `theme-compiled-trust.test.ts`, `marketplace.test.ts` (signed theme), `theme-build-cli.test.ts` (upload, refuse, confirm, activate).
 - Open: an unsigned compiled theme from a custom catalogue cannot be confirmed in the marketplace screen; download its ZIP and upload it.
+
+## 2026-12-26 WordPress import: the site stays awake, and tags, pictures, galleries and links come along
+- The import gives way to visitors after every post. 1500 posts still take about 23 s here (mostly disk writes), but a public page answered in at most 1.2 s instead of 23.5 s. `GET /tools/import/status` gives the progress and the last report; a second import at the same time gets 409. The screen follows the import when a proxy gives up waiting.
+- Terms named only on a post are created. `[gallery]` becomes a Gallery block, `[caption]` is unwrapped, other shortcodes are counted in the report. Links to the old site go to the new address of that post; the rest is counted.
+- Pictures of the old site are copied into the Media Library (form field `pictures=true`, on by default on the screen), featured pictures too. Public addresses only, on every redirect; pictures of other websites stay where they are. After five failures in a row the rest is not tried.
+- Found on the way: `<img ...>` without `/>`, and pictures inside a paragraph, were lost without a word.
+- Verified by: `wp-import-content.test.ts`, and an import of 1500 posts in a browser. Not tried with a real old WordPress site online.
+- Open: the progress is kept in one process only.

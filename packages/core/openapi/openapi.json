@@ -6681,6 +6681,34 @@
         ]
       }
     },
+    "/api/v1/tools/import/status": {
+      "get": {
+        "operationId": "get_api_v1_tools_import_status",
+        "tags": [
+          "tools"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ]
+      }
+    },
     "/api/v1/tools/jobs": {
       "get": {
         "operationId": "get_api_v1_tools_jobs",

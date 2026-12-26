@@ -183,6 +183,7 @@
     "POST /tools/first-steps/dismiss": "deny,allow,deny",
     "GET /tools/hosting": "deny,deny,deny",
     "POST /tools/import": "deny,deny,deny",
+    "GET /tools/import/status": "deny,deny,deny",
     "GET /tools/jobs": "deny,deny,deny",
     "DELETE /tools/jobs/:id": "deny,deny,deny",
     "POST /tools/jobs/:id/retry": "deny,deny,deny",

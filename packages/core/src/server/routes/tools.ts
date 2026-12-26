@@ -29,7 +29,7 @@ import { enqueueJob } from '../services/jobs/job-queue.js';
 import { getLinkReport, replaceLinkEverywhere } from '../services/content/link-checker.js';
 import { canViewWholeSite } from './mcp.js';
 import { checkSystemHealth } from '../services/installer/health-check.js';
-import { importJsonExport, importWxrXml } from '../services/importer/wxr-importer.js';
+import { importJsonExport, importWxrXml, type ImportReport } from '../services/importer/wxr-importer.js';
 import { exportWxrXml } from '../services/importer/wxr-exporter.js';
 import {
   BackupError,
@@ -215,6 +215,14 @@ export function toolsRouter(): Router {
     });
   });
 
+  // shortcut: kept in this process, so with several copies of Mayo only the one that imports can answer; store it when that matters.
+  let importState: { running: boolean; done: number; total: number; report?: ImportReport; error?: string } = { running: false, done: 0, total: 0 };
+
+  /** GET /api/v1/tools/import/status: how far the running import is, or the report of the last one. */
+  router.get('/import/status', requirePermission('settings:manage'), (_req: Request, res: Response) => {
+    res.status(200).json({ success: true, data: importState, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+  });
+
   /**
    * POST /api/v1/tools/import
    * WordPress WXR XML or Mayo JSON importer.
@@ -281,10 +289,32 @@ export function toolsRouter(): Router {
 
       const { db, sqlite } = getDatabase(getDbPath());
       const actorId = req.userSession!.user.id;
-      const report =
-        format === 'json'
-          ? await importJsonExport(db, rawContent, actorId, { sqlite })
-          : await importWxrXml(db, rawContent, actorId, { preview: req.body?.preview === 'true', redirects: req.body?.redirects !== 'false', sqlite });
+      if (importState.running) {
+        res.status(409).json({
+          success: false,
+          error: { code: 'IMPORT_RUNNING', message: 'Another import is still running. Wait until it is finished.', httpStatus: 409 },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+        });
+        return;
+      }
+      importState = { running: true, done: 0, total: 0 };
+      let report: ImportReport;
+      try {
+        report =
+          format === 'json'
+            ? await importJsonExport(db, rawContent, actorId, { sqlite })
+            : await importWxrXml(db, rawContent, actorId, {
+                preview: req.body?.preview === 'true',
+                redirects: req.body?.redirects !== 'false',
+                pictures: req.body?.pictures === 'true',
+                sqlite,
+                onProgress: (done, total) => Object.assign(importState, { done, total }),
+              });
+        importState = { ...importState, running: false, report };
+      } catch (err) {
+        importState = { ...importState, running: false, error: 'The import stopped because of an error on the server.' };
+        throw err;
+      }
 
       res.status(200).json({
         success: true,
