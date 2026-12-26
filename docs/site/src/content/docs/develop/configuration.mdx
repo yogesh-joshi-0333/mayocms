@@ -77,10 +77,12 @@ All of them are optional. `packages/core/.env.example` has most of them with com
 | `STORAGE_PROVIDER` | `local` | `s3` stores media in S3-compatible storage. `vercel-blob` stores it in Vercel Blob; it is chosen automatically on Vercel when a Blob store is connected |
 | `BLOB_STORE_ID` | | The public Vercel Blob store. Vercel sets it when you connect the store |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PUBLIC_URL` | region `us-east-1` | Settings for `s3` |
+| `S3_KEY_PREFIX` | empty | Folder inside the bucket for all media, e.g. `site-a/` (also part of the public link) |
+| `MEDIA_BASE_URL` | empty | One address (a CDN) all media links point to, for any storage; wins over `S3_PUBLIC_URL` |
 | `BACKUP_S3_BUCKET` | | A **private** bucket that gets a copy of every scheduled backup, reached with the `S3_ENDPOINT`, `S3_REGION` and key settings. Empty = off. See [Backups](/docs/guides/backups/) |
 | `BACKUP_S3_PREFIX` | `mayo-backups/` | Folder (key prefix) in that bucket |
 
-With `s3`, media links (the media library, featured images, `/wp-json/wp/v2/media`) point to `S3_PUBLIC_URL/<key>` when it is set, otherwise to `S3_ENDPOINT/S3_BUCKET/<key>`, so the bucket (or the CDN in front of it) must allow public reads. Cropping reads the original back with a signed request. Files uploaded before you switched storage stay where they were: copy them to the bucket under the same keys (`YYYY/MM/<file>`).
+With `s3`, media links (the media library, featured images, `/wp-json/wp/v2/media`) point to `S3_PUBLIC_URL/<key>` when it is set, otherwise to `S3_ENDPOINT/S3_BUCKET/<key>`, so the bucket (or the CDN in front of it) must allow public reads. Storage requests that fail with a network error, 429 or 5xx are tried again twice. Cropping reads the original back with a signed request. Files uploaded before you switched storage stay where they were: copy them to the bucket under the same keys (`YYYY/MM/<file>`).
 
 A Super Admin can also set the site address, email, file storage, upload limits, sign-in time, request limits, `TRUST_PROXY` and `CORS_ORIGIN` under **Settings** in the admin, without a restart. A variable set here to something other than its default wins, and the admin shows it as locked. For email and file storage, one such variable locks the whole tab.
 

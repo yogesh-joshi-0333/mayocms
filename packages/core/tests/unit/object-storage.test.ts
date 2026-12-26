@@ -94,3 +94,39 @@ describe('Feature 6: Object Storage Support (S3-Compatible & Local)', () => {
     expect(provider.getPublicUrl('a/b.png')).toBe('https://r2.example.com/bucket-1/a/b.png');
   });
 });
+
+describe('S3 retry, key prefix and MEDIA_BASE_URL', () => {
+  const cfg = { endpoint: 'https://s3.test', region: 'us-east-1', bucket: 'b', accessKeyId: 'k', secretAccessKey: 's' };
+
+  it('retries a 500 and then succeeds, but not a 403', async () => {
+    let calls = 0;
+    const flaky = (async () => new Response(calls++ < 1 ? 'boom' : '', { status: calls <= 1 ? 500 : 200 })) as unknown as typeof fetch;
+    await new S3StorageProvider(cfg, flaky).putObject('a.png', Buffer.from('x'), 'image/png');
+    expect(calls).toBe(2);
+    let denied = 0;
+    const forbidden = (async () => (denied++, new Response('no', { status: 403 }))) as unknown as typeof fetch;
+    await expect(new S3StorageProvider(cfg, forbidden).putObject('a.png', Buffer.from('x'), 'image/png')).rejects.toThrow('403');
+    expect(denied).toBe(1);
+  });
+
+  it('puts every key under the prefix, in the request and in the public link', async () => {
+    const urls: string[] = [];
+    const f = (async (u: string) => (urls.push(u), new Response('', { status: 200 }))) as unknown as typeof fetch;
+    const s3 = new S3StorageProvider({ ...cfg, keyPrefix: '/site-a/' }, f);
+    const link = await s3.putObject('2026/12/a.png', Buffer.from('x'), 'image/png');
+    expect(urls[0]).toBe('https://s3.test/b/site-a/2026/12/a.png');
+    expect(link).toBe('https://s3.test/b/site-a/2026/12/a.png');
+  });
+
+  it('MEDIA_BASE_URL overrides every media link', async () => {
+    process.env.MEDIA_BASE_URL = 'https://cdn.test/m/';
+    loadEnvConfig(true);
+    try {
+      const { mediaPublicUrl } = await import('../../src/server/services/media/storage-provider.js');
+      expect(mediaPublicUrl('2026/12/a.png')).toBe('https://cdn.test/m/2026/12/a.png');
+    } finally {
+      delete process.env.MEDIA_BASE_URL;
+      loadEnvConfig(true);
+    }
+  });
+});
