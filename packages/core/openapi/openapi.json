@@ -6504,7 +6504,7 @@
           }
         ],
         "x-permissions": [
-          "posts:update"
+          "posts:edit-others"
         ]
       }
     },
