@@ -10,6 +10,8 @@
  *   module.exports = { register(ctx) { … } };
  */
 
+import type { PluginViewInput } from './services/plugins/plugin-views.js';
+
 /** Payloads of the actions Mayo fires (see docs/extension-api.md §1.5). */
 export interface MayoActionPayloads {
   init: { version: string };
@@ -118,6 +120,8 @@ export interface MayoPageContext {
   user: MayoRouteUser | null;
   /** A stable id for this browser (permission `site:session`), else null. Not proof of who it is. */
   visitor: string | null;
+  /** True on `/cart` when Mayo only wants the cart for the side drawer: the visitor is on another page. */
+  drawer?: true;
 }
 
 /** `{ title, html, status? }` (status 404 shows a not-found page) or `{ redirect: '/same-site/path' }`. */
@@ -126,7 +130,12 @@ export interface MayoPageSection {
   image?: { src: string; alt?: string };
   html?: string;
 }
-export type MayoPageResult = { title: string; html: string; sections?: MayoPageSection[]; after?: MayoPageSection[]; status?: 200 | 404 } | { redirect: string };
+/** A finished page Mayo prints in the look of the theme, from plain data (docs/extension-api.md §1.14). */
+export type MayoPageView = PluginViewInput;
+export type MayoPageResult =
+  | { title: string; html: string; view?: MayoPageView; sections?: MayoPageSection[]; after?: MayoPageSection[]; status?: 200 | 404 }
+  | { title: string; view: MayoPageView; html?: string; after?: MayoPageSection[]; status?: 200 | 404 }
+  | { redirect: string };
 
 export interface MayoCheckoutInput {
   /** Your own id (cart, course, plan); returned in payment hooks. */
