@@ -16,6 +16,7 @@
 // the other file commands do not wait for the server, Astro and the database drivers.
 import { randomBytes, randomUUID } from 'node:crypto';
 import { accessSync, constants as fsConstants, existsSync, mkdirSync, statfsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { isSupportedNode } from './services/shared/node-version.js';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { parsePort } from './listen.js';
@@ -220,8 +221,7 @@ function helpFor(command: string): string | null {
 async function runDoctor(baseDir: string, dbPath: string): Promise<{ ok: boolean; checks: Array<{ name: string; status: 'ok' | 'warn' | 'fail'; detail: string }> }> {
   const checks: Array<{ name: string; status: 'ok' | 'warn' | 'fail'; detail: string }> = [];
   const add = (name: string, status: 'ok' | 'warn' | 'fail', detail: string) => checks.push({ name, status, detail });
-  const major = Number(process.versions.node.split('.')[0]);
-  add('node', major >= 24 ? 'ok' : 'fail', `Node ${process.versions.node} (needs 24.11+ or 26.13+)`);
+  add('node', isSupportedNode(process.versions.node) ? 'ok' : 'fail', `Node ${process.versions.node} (needs 24.11+ or 26.13+)`);
   for (const dir of [baseDir, join(baseDir, 'data')]) {
     try {
       accessSync(dir, fsConstants.W_OK);
