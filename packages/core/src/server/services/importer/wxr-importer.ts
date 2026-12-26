@@ -356,6 +356,11 @@ const JsonPostRow = z.object({
   updatedAt: z.string().max(40).optional(),
 });
 
+/** Post rows for an export file: the password hash of a protected post is left out. */
+export function withoutPostPasswords<T extends { postPasswordHash?: unknown }>(rows: T[]): Array<Omit<T, 'postPasswordHash'>> {
+  return rows.map(({ postPasswordHash: _hash, ...rest }) => rest);
+}
+
 /** Checks every post row before anything is written; a password is kept only on a password post that has one. */
 function cleanJsonPosts(rows: unknown[]): Array<typeof postsTable.$inferInsert> {
   return rows.map((row, i) => {
@@ -365,7 +370,8 @@ function cleanJsonPosts(rows: unknown[]): Array<typeof postsTable.$inferInsert> 
       throw new Error(`Post ${i + 1} of the file is not valid (${issue?.path.join('.') || 'row'}: ${issue?.message ?? 'wrong type'}).`);
     }
     const { postPasswordHash, ...rest } = parsed.data;
-    if (rest.visibility === 'password' && !postPasswordHash) throw new Error(`Post ${i + 1} of the file is password protected but has no password.`);
+    // The export leaves the hash out: a protected post without one comes in private (members only), never public.
+    if (rest.visibility === 'password' && !postPasswordHash) return { ...rest, visibility: 'members', postPasswordHash: null } as typeof postsTable.$inferInsert;
     return { ...rest, ...(rest.visibility === 'password' ? { postPasswordHash } : { postPasswordHash: null }) } as typeof postsTable.$inferInsert;
   });
 }
