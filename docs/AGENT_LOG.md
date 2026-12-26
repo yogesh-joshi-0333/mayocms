@@ -3160,3 +3160,10 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-27 Site search finds words in every script
 - The search box kept only `a-z`, digits, `_` and `-`, so Gujarati, Hindi and other scripts always found nothing. It now keeps letters, vowel signs (marks) and digits of every script; quotes and `*` are still removed.
 - Verified by: `search-scripts.test.ts` (fails without the change): Gujarati and Hindi found by the whole word and by the beginning on SQLite, English unchanged, odd quotes and stars cause no error.
+
+## 2026-12-27 Finished plugin pages and the cart drawer
+- A plugin page can return `view` (product list, product, cart, checkout, order, account): plain data that Mayo checks and prints with its own parts in the look of the active theme (`plugin-views.ts`, `src/server/parts/`). Without a valid view the page shows its `html` as before, and the log names the wrong field. It travels as a `pluginForm` block, so built themes show it without a change.
+- `/__mayo/cart` gives the visitor's own cart to the side drawer and the number on the cart link; never cached. The script is Mayo's own, the CSP is unchanged, and everything works without it.
+- The default theme has a cart link while a plugin has a cart. New for themes: `hasPluginPage()` and the `--mayo-*` names in the theme and plugin standard.
+- Verified by: `plugin-views.test.ts` (escaping, pictures, routes, fallback, two visitors, no cache), the full test suite in CI, and a browser walk at 1440 and 390 px in the default theme and one more theme: list, product, options, drawer, cart, refused checkout, order; no sideways scrolling, one visible h1, focus returns when the drawer closes.
+- Open: views for plans, courses, lessons and booking; a screen reader walk.

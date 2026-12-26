@@ -447,10 +447,40 @@ ctx.site.page('/checkout', () => ({ redirect: '/cart' }));
 - **`visitor`** (permission `site:session`): a stable id for this browser, different for every plugin, for things like a cart. It is null without the permission; it is not proof of who someone is. Mayo sets one `mayo_visitor` cookie (HttpOnly, 30 days) only on the pages and routes of such plugins. Route handlers get it as `req.visitor`.
 - **`sections`**: `[{ image: { src: '/uploads/…', alt }, html }]` shown after `html`. Images must be the site's own uploads (in `html` too: local `<img>` like shortcodes, §1.13). HTML is sanitised with the plugin allowlist; responses are `Cache-Control: private, no-store`.
 - **`after`**: the same format as `sections`, shown below the forms: reviews and related items, so the main button stays near the top.
+- **`view`**: a finished page from plain data (below). It replaces `html`, `sections` and `forms`; keep those too if your plugin must also run on a Mayo without views.
 - **Real content wins:** a published page, post or archive at the same address is shown instead. Paths are lowercase segments with up to 4 `:param`s; Mayo's own paths (`/admin`, `/api`, `/wp-json`, `/uploads`, `/search`, `/category`, `/tag`, `/login`, `/feed`, …) are refused, and each path belongs to one plugin.
 - Astro themes need `route.redirect` / `route.pluginPage` handled in their router: the generated router and the premium themes' shared router do this; rebuild older theme builds.
 
 Archive, category and tag routes show 50 posts per page (`?page=N`); the route has `page` and `hasNextPage` for your "Newer" and "Older" links.
+
+**Finished pages (`view`).** Return data and Mayo prints the page with its own parts, in the colours, fonts and corners of the active theme, for wide and small screens:
+
+```js
+ctx.site.page('/shop', () => ({ title: 'Shop', view: {
+  type: 'product-list',
+  count: '2 products',
+  items: [{ title: 'Mug', url: '/shop/mug', price: '$20', image: { src: '/uploads/mug.png', alt: 'White mug' },
+            add: { action: '/add', values: { handle: 'mug' } } }],
+} }));
+```
+
+| `type` | What it shows | Main fields |
+|---|---|---|
+| `product-list` | cards, filters, sorting, pages | `items`, `count`, `intro`, `filters: [{ title, links }]`, `form` (a GET form; a field named `sort` stands above the list), `pages`, `empty` |
+| `product` | pictures, price, options, buy button | `title`, `crumbs`, `price`, `was`, `badge`, `images`, `lead`, `buy: { action, values, options, quantity }`, `link`, `stock`, `facts`, `about`, `parts`, `related` |
+| `cart` | lines with quantities, sums, next step | `count`, `lines` (with `update`), `sums`, `forms`, `checkout`, `back`, `notes`, `also`, `empty` |
+| `checkout` | one form in groups beside the order | `steps`, `form: { action, submit, groups }`, `lines`, `sums`, `notes`, `back` |
+| `order` | status, progress, items, addresses | `status`, `facts`, `steps`, `lines`, `sums`, `blocks`, `forms`, `links` |
+| `account` | a menu with rows, cards and forms | `menu`, `rows`, `cards`, `forms`, `empty` |
+
+The exact fields are the type `MayoPageView` in `mayocms/plugin`. Rules:
+
+- Every value is text and is printed escaped; there is no HTML in a view. Prices are the text you want shown.
+- Pictures must be the site's own `/uploads/...`; links are paths on this site or `https://`. A picture, card button or link that breaks a rule is left out; if the view itself is not valid, the page shows its `html` and the server log says which field is wrong.
+- `action` is one of your own routes, as in §1.15a, and the route must check every value. Field types there also include `tel` and `radio`; `options` are `[{ value, label, note? }]`, `width` is `full`, `half` or `third`, and `error` shows a message at the field after you refused the form.
+- `after` still works and stands below the view.
+
+**Cart drawer.** When your plugin's page at `/cart` returns a `cart` view, Mayo shows the number of items on every link to `/cart` in the theme's header and opens the cart in a side drawer, also after "Add to cart". The route behind an "add" or `update` action must redirect to `/cart` when it worked; any other address is opened as a page (for example when an option is missing). For the drawer your `/cart` handler is called with `drawer: true`: do not treat that as a visit to the cart page. Each visitor gets only their own cart (`visitor`, permission `site:session`), never from a cache. Without JavaScript the same links and forms work as normal pages. The script is Mayo's; plugins still cannot send any.
 
 ### 1.15 Schedules, email, notices, lifecycle, CLI and translations
 
@@ -676,6 +706,7 @@ All functions are read-only and return published content only (or a valid signed
 | `renderContent` | `(post: ThemePost) => string` (sanitised HTML + `the_content` filter) | `<div class="prose" set:html={renderContent(post)} />` |
 | `getPluginData` | `(plugin: string, name: string, query?: object) => Promise<unknown>` (plain JSON copy of a plugin's read-only data, see §1.20; `null` when not available) | `const shop = await getPluginData('shop', 'products', { limit: 6 });` |
 | `getPluginPart` | `(plugin: string, name: string, args?: object) => Promise<string>` (sanitised HTML part, see §1.20; `''` when not available) | `<Fragment set:html={await getPluginPart('shop', 'product-grid')} />` |
+| `hasPluginPage` | `(path: string) => boolean`: true while an active plugin answers this path | `{hasPluginPage('/cart') && <a href="/cart">Cart</a>}` |
 | `getSlot` | `(name: 'head' \| 'body:start' \| 'body:end' \| 'post:after-content', context?: { path?: string; post?: ThemePost }) => Promise<string>` (sanitised plugin output, see 1.7; `''` for a locked post's `post:after-content`) | `<Fragment set:html={await getSlot('post:after-content', { path: Astro.url.pathname, post })} />` |
 | `getTerms` | `(taxonomy: 'category' \| 'post_tag', opts?: { postId? }) => Promise<ThemeTerm[]>` (`id`, `name`, `slug`, `description`, `count`: terms with published posts, by name; with `postId` only that post's terms) | `const cats = await getTerms('category');` |
 | `getAlternates` | `(postId: string, origin: string) => Promise<Array<{ locale, href }>>` (hreflang links of a post's published translations; plus an `x-default` entry for the default-language one; `[]` when it has none) | `const alts = await getAlternates(post.id, Astro.url.origin);` |

@@ -52,6 +52,19 @@ Plugins cannot send styles for every theme, so the theme styles plain HTML well:
 
 A theme that styles only its own sections is not finished.
 
+Shops, carts, checkouts and order pages come from Mayo itself, already laid out. They read your theme's own names: `--bg`, `--fg`, `--muted`, `--surface`, `--accent`, `--on-accent`, `--radius`, `--font-display` and `--font-body`. Set these only where they should differ:
+
+| Name | What it changes |
+|---|---|
+| `--mayo-radius-picture`, `--mayo-radius-panel`, `--mayo-radius-button`, `--mayo-radius-add`, `--mayo-radius-drawer` | corners of pictures, the summary box, buttons, the round "add" button and the cart drawer |
+| `--mayo-picture-ratio` | shape of product pictures, for example `4 / 5` |
+| `--mayo-columns` | products in a row on a wide screen |
+| `--mayo-width` | widest these pages get |
+| `--mayo-weight-display` | weight of their headings |
+| `--mayo-bg`, `--mayo-fg`, `--mayo-muted`, `--mayo-surface`, `--mayo-line`, `--mayo-accent`, `--mayo-on-accent`, `--mayo-font-display`, `--mayo-font-body`, `--mayo-radius` | the same as your theme's names, when yours are called something else |
+
+Put a plain link to `/cart` in your header while `hasPluginPage('/cart')` is true, on small screens too: Mayo adds the number of items and opens the cart beside the page.
+
 ### Must take everything from the admin
 
 8. Name, logo, colour, menus, date format and language come from `getSite()` and `getMenu()`. No name, address, price or text of your demo is written in a template.
@@ -76,11 +89,12 @@ A theme that styles only its own sections is not finished.
 
 1. **Send meaning, not looks.** Return plain HTML: headings, paragraphs, lists and links. Do not set colours, fonts or widths. Mayo removes scripts, `style`, `form` and `iframe` anyway.
 2. **Start headings at `<h2>`.** The page title is the only `<h1>`.
-3. **Describe forms, do not write them.** Return `forms: [...]` and Mayo builds the form, so every theme can style it.
-4. **A stylesheet is only for layout** that plain HTML cannot do. Begin every class name with your plugin's slug, use `inherit` and `currentColor`, and style nothing outside your own classes.
-5. **Never name a theme**, look for one, or need one.
-6. **Work without JavaScript on the public site.** Plugins cannot load scripts there.
-7. **Offer your data in two ways:** a public page or shortcode that works in every theme, and `ctx.site.data()` for themes that want to draw it themselves. Once released, do not rename or remove a field in that data: add new ones.
+3. **Return a `view` for a shop, cart, checkout, order or account page.** Mayo prints it finished in every theme.
+4. **Describe forms, do not write them.** Return `forms: [...]` and Mayo builds the form, so every theme can style it.
+5. **A stylesheet is only for layout** that plain HTML cannot do. Begin every class name with your plugin's slug, use `inherit` and `currentColor`, and style nothing outside your own classes.
+6. **Never name a theme**, look for one, or need one.
+7. **Work without JavaScript on the public site.** Plugins cannot load scripts there.
+8. **Offer your data in two ways:** a public page or shortcode that works in every theme, and `ctx.site.data()` for themes that want to draw it themselves. Once released, do not rename or remove a field in that data: add new ones.
 
 ### Must install cleanly
 

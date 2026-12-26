@@ -8,6 +8,7 @@
 import { sanitizeHeadHtml, sanitizePluginHtml } from '../content/html-sanitizer.js';
 import { pluginEngine } from './plugin-engine.js';
 import { pluginStyleLinks } from './plugin-assets.js';
+import { pagePartLinks } from './plugin-pages.js';
 import { getEnvConfig } from '../../config/env.js';
 import { consentBannerHtml, consentBannerSpecOf, currentConsent, type ConsentChoice } from './consent.js';
 
@@ -87,6 +88,6 @@ export async function renderSlot(
   };
   const out = await pluginEngine.filters.apply(slotFilterName(slot), '', ctx);
   const html = typeof out === 'string' ? out : '';
-  // Stylesheets of active plugins (plugin.json assets.styles), made by Mayo, not by plugin code.
-  return slot === 'head' ? [html, pluginStyleLinks()].filter(Boolean).join('\n') : html;
+  // Mayo's page parts and the stylesheets of active plugins (plugin.json assets.styles): made by Mayo, not by plugin code.
+  return slot === 'head' ? [html, pagePartLinks(), pluginStyleLinks()].filter(Boolean).join('\n') : html;
 }

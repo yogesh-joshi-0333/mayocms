@@ -18,6 +18,7 @@ import { isIndexingAllowed } from './services/content/search-visibility.js';
 import { fireHook } from './services/plugins/core-hooks.js';
 import { ensurePaymentPermission, startPaymentDelivery } from './services/payments/payment-service.js';
 import { servePluginAsset } from './services/plugins/plugin-assets.js';
+import { serveCart, servePagePart } from './routes/page-parts.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -427,6 +428,9 @@ export async function createApp(config: AppConfig): Promise<Express> {
   app.use('/uploads', express.static(getUploadsDir(), { maxAge: '30d' }));
   // Active plugins' CSS, images and fonts (never JavaScript; see plugin-assets.ts).
   app.get(/^\/plugin-assets\//, servePluginAsset);
+  // Mayo's own page parts for plugin pages, and the visitor's cart for the side drawer.
+  app.get(/^\/__mayo\/parts\.(css|js)$/, servePagePart);
+  app.get('/__mayo/cart', serveCart);
 
   // Serve built Admin / Setup React SPA static assets
   const adminDistDir = join(PACKAGE_DIR, 'dist', 'admin');

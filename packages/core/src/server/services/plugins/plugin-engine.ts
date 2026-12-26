@@ -30,6 +30,11 @@ export class PluginEngine {
   private readonly filterListeners = new Map<string, Array<RegisteredListener<FilterHandler>>>();
   private logger: PluginLogger = defaultLogger;
 
+  /** For the plugin's author, in the server log. */
+  warn(details: Record<string, unknown>, message: string): void {
+    this.logger.warn(details, message);
+  }
+
   setLogger(logger: PluginLogger): void {
     this.logger = logger;
   }

@@ -17,6 +17,7 @@ import type { PublicPostDTO } from '../content/public-content-service.js';
 import { pluginEngine } from './plugin-engine.js';
 import { parsePluginForms } from './plugin-forms.js';
 import { visitorIdFor } from './plugin-visitor.js';
+import { PARTS_CSS, PARTS_JS, parsePluginView } from './plugin-views.js';
 
 export const PAGE_PATH = /^\/[a-z0-9][a-z0-9-]{0,63}(?:\/(?:[a-z0-9][a-z0-9-]{0,63}|:[a-z][a-z0-9_]{0,31})){0,4}$/;
 const THEME_PATHS = ['/search', '/category', '/tag', '/login', '/logout', '/register', '/feed', '/rss', '/__preview', '/post', '/page'];
@@ -91,9 +92,10 @@ export type PluginPageResult =
 
 /**
  * Runs the plugin page for this path, if any. Returns null when no plugin page matches (callers then
- * show their own 404). The plugin returns `{ title, html, status? }` or `{ redirect: '/path' }`.
+ * show their own 404). The plugin returns `{ title, html, status? }`, `{ title, view }` (plugin-views.ts)
+ * or `{ redirect: '/path' }`. `drawer`: Mayo only wants the cart for the side drawer, the visitor is on another page.
  */
-export async function resolvePluginPage(url: URL, user: PluginPageViewer | null, cookieHeader?: string): Promise<PluginPageResult | null> {
+export async function resolvePluginPage(url: URL, user: PluginPageViewer | null, cookieHeader?: string, drawer = false): Promise<PluginPageResult | null> {
   const pathname = url.pathname.replace(/\/+$/, '') || '/';
   const found = pages.size ? match(pathname) : null;
   if (!found) return null;
@@ -101,16 +103,17 @@ export async function resolvePluginPage(url: URL, user: PluginPageViewer | null,
   for (const [k, v] of url.searchParams) if (Object.keys(query).length < 30) query[k.slice(0, 64)] = v.slice(0, 500);
   let out: unknown;
   try {
-    out = await pluginEngine.filters.apply(pageFilterName(found.entry.path), null, { path: pathname, params: found.params, query, user, visitor: visitorIdFor(found.entry.plugin, cookieHeader) });
+    out = await pluginEngine.filters.apply(pageFilterName(found.entry.path), null, { path: pathname, params: found.params, query, user, visitor: visitorIdFor(found.entry.plugin, cookieHeader), ...(drawer ? { drawer: true } : {}) });
   } catch {
     out = null;
   }
-  const o = (out && typeof out === 'object' ? out : {}) as { title?: unknown; html?: unknown; status?: unknown; redirect?: unknown; forms?: unknown; sections?: unknown; after?: unknown };
+  const o = (out && typeof out === 'object' ? out : {}) as { title?: unknown; html?: unknown; status?: unknown; redirect?: unknown; forms?: unknown; sections?: unknown; after?: unknown; view?: unknown };
   if (typeof o.redirect === 'string' && /^\/(?!\/)[^\s\\]*$/.test(o.redirect)) return { kind: 'redirect', location: o.redirect };
-  const failed = typeof o.html !== 'string';
+  const view = parsePluginView(o.view, (problem) => pluginEngine.warn({ plugin: found.entry.plugin, path: found.entry.path, problem }, 'The view of this plugin page is not valid: its html is shown instead'));
+  const failed = !view && typeof o.html !== 'string';
   const status = o.status === 404 || failed ? 404 : 200;
   const title = stripAllTags(typeof o.title === 'string' ? o.title : failed ? 'Not available' : '').slice(0, 200) || 'Page';
-  const html = failed ? '<p>This page is not available right now.</p>' : sanitizePluginHtml(o.html as string, { images: true });
+  const html = failed ? '<p>This page is not available right now.</p>' : view ? '' : sanitizePluginHtml(o.html as string, { images: true });
   const post: PublicPostDTO = {
     id: `plugin-page:${found.entry.plugin}:${pathname}`,
     postTypeSlug: 'page',
@@ -118,10 +121,12 @@ export async function resolvePluginPage(url: URL, user: PluginPageViewer | null,
     slug: pathname.slice(1).replace(/\//g, '-'),
     excerpt: null,
     // Forms are blocks of their own: rendered by Mayo from the description, never from plugin HTML.
+    // A view replaces `html`, `sections` and `forms`: those are what a Mayo without views shows. It travels as a
+    // `pluginForm` block, which every theme already prints.
     contentBlocks: [
-      { type: 'rawHtml', attrs: { html } },
-      ...(failed ? [] : sectionBlocks(o.sections)),
-      ...(failed ? [] : parsePluginForms(o.forms).map((form) => ({ type: 'pluginForm', attrs: { plugin: found.entry.plugin, form } }))),
+      ...(view ? [{ type: 'pluginForm', attrs: { plugin: found.entry.plugin, view } }] : [{ type: 'rawHtml', attrs: { html } }]),
+      ...(failed || view ? [] : sectionBlocks(o.sections)),
+      ...(failed || view ? [] : parsePluginForms(o.forms).map((form) => ({ type: 'pluginForm', attrs: { plugin: found.entry.plugin, form } }))),
       ...(failed ? [] : sectionBlocks(o.after)),
     ],
     authorName: '',
@@ -152,6 +157,15 @@ function sectionBlocks(value: unknown): Array<Record<string, unknown>> {
 /** The plugin that answers this path, if any. */
 export function pluginPageOwner(pathname: string): string | null {
   return pages.size ? (match(pathname.replace(/\/+$/, '') || '/')?.entry.plugin ?? null) : null;
+}
+
+/** True while an active plugin answers this path, e.g. `/cart`, so a theme can link to it. */
+export const hasPluginPage = (path: string): boolean => pluginPageOwner(path) !== null;
+
+/** `<head>` tags while plugins have public pages: Mayo's page parts, and the drawer script when one has a cart. */
+export function pagePartLinks(): string {
+  if (pages.size === 0) return '';
+  return `<link rel="stylesheet" href="${PARTS_CSS}">${pages.has('/cart') ? `\n<script src="${PARTS_JS}" defer></script>` : ''}`;
 }
 
 /** True for the virtual posts built above (callers mark the response as not cacheable). */

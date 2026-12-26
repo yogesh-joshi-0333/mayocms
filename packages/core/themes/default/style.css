@@ -98,3 +98,13 @@ main ~ .mayo-consent { position: sticky; bottom: 0; box-shadow: 0 -4px 16px rgb(
 .ap-plugin-html .mayo-form :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea) { width: 100%; padding: 0.6rem 0.75rem; font: inherit; color: #0f172a; background: #fff; border: 1px solid #64748b; border-radius: 6px; }
 .ap-plugin-html .mayo-form button { font: inherit; font-weight: 600; padding: 0.6rem 1.25rem; border: 0; border-radius: 6px; background: #0f172a; color: #fff; cursor: pointer; }
 .ap-plugin-html .mayo-form :is(input, select, textarea, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Plugin pages Mayo prints itself (shop, cart, checkout, orders): names for Mayo's page parts, and the full width. */
+.mv {
+  --mayo-bg: #ffffff; --mayo-fg: #0f172a; --mayo-muted: #526077; --mayo-surface: #f1f4f8; --mayo-line: #dfe5ed;
+  --mayo-radius: 10px; --mayo-radius-picture: 14px; --mayo-radius-panel: 16px; --mayo-radius-drawer: 20px 0 0 20px;
+  --mayo-weight-display: 700;
+}
+body:has(main .mv) { background: #ffffff; }
+body:has(main .mv) .ap-container { max-width: 84rem; }
+.ap-card:has(.mv) { padding: 0 !important; border: 0; border-radius: 0; }
+.ap-cart { display: inline-flex; align-items: center; min-height: 2.75rem; }
