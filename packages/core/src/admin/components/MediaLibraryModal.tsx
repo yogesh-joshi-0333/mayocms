@@ -1,6 +1,7 @@
 import { brandStyle, failureMessage } from '../ui';
 import { confirmDialog, promptDialog } from './Dialog';
 import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, FolderPlus, Image as ImageIcon, Loader2, Search, Trash2, Upload, X } from 'lucide-react';
 import type { MediaAsset, SiteBrandingSettings } from '../types';
 
@@ -686,10 +687,28 @@ interface MediaLibraryModalProps {
 }
 
 export function MediaLibraryModal({ open, settings, onClose, onSelect }: MediaLibraryModalProps) {
+  // Escape closes the window; focus goes back to the button that opened it.
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    if (!open) return;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeRef.current();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      opener?.focus?.();
+    };
+  }, [open]);
+
   if (!open) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto">
+  // Rendered into <body>: a `.glass` card (backdrop-filter) would otherwise trap the fixed window
+  // under the page's right column (U31).
+  return createPortal(
+    <div role="dialog" aria-modal="true" aria-label="Media Library" className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto">
       <div className="max-w-5xl w-full rounded-3xl glass-strong p-6 shadow-2xl my-8">
         <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-800">
           <h2 className="text-lg font-bold text-slate-100">Media Library</h2>
@@ -711,7 +730,8 @@ export function MediaLibraryModal({ open, settings, onClose, onSelect }: MediaLi
           }}
         />
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
