@@ -3207,3 +3207,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - A plugin page with a `view` now first looks for the theme's `templates/plugin-<type>.astro` (the router adds it before the page candidates and passes `view`). Without it, the page shows Mayo's own part as before.
 - The type must be a plain lower-case name, so it cannot point at a path.
 - Verified by: `plugin-view-of.test.ts`, `astro-router-template.test.ts`; CI.
+
+## 2026-12-29 Test job time and tests of a separate package
+- The `coverage` job had a limit of 5 minutes and was cancelled on `main`; it now has 15. The job and its thresholds are unchanged.
+- Two tests that need a separate private package and are skipped here (`shop-themedata`, `premium-shop`) are removed from this repository; that package holds them.
+- Verified by: CI.
