@@ -7,6 +7,7 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
+import type { FontFamilyKey } from '../../../shared/fonts.js';
 import type { UiButtons, UiCorners, UiSpacing } from '../../../shared/ui-tokens.js';
 
 export interface CustomizerDraft {
@@ -20,6 +21,7 @@ export interface CustomizerDraft {
   uiCorners?: UiCorners;
   uiButtons?: UiButtons;
   uiSpacing?: UiSpacing;
+  fontFamily?: FontFamilyKey;
 }
 
 // On globalThis because the Astro SSR bundles carry their own copy of this module.

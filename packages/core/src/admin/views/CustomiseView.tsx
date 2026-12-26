@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useUnsavedGuard } from '../editor/unsaved-guard';
 import { Image as ImageIcon, Loader2, RotateCcw, Send, SlidersHorizontal, X } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
+import { FONT_FAMILY_KEYS, FONT_FAMILY_LABELS, type FontFamilyKey } from '../../shared/fonts';
 import { DEFAULT_UI_BUTTONS, DEFAULT_UI_CORNERS, DEFAULT_UI_SPACING, type UiButtons, type UiCorners, type UiSpacing } from '../../shared/ui-tokens';
 
 const CORNER_CHOICES: Array<[UiCorners, string]> = [['sharp', 'Square'], ['soft', 'Soft'], ['round', 'Round']];
@@ -20,6 +21,7 @@ interface Draft {
   uiCorners: UiCorners;
   uiButtons: UiButtons;
   uiSpacing: UiSpacing;
+  fontFamily: FontFamilyKey;
 }
 
 interface MenuSummary {
@@ -96,10 +98,11 @@ export function CustomiseView({ settings, onSettingsUpdated }: CustomiseViewProp
         uiCorners: DEFAULT_UI_CORNERS,
         uiButtons: DEFAULT_UI_BUTTONS,
         uiSpacing: DEFAULT_UI_SPACING,
+        fontFamily: 'system',
       };
       // Pick up an unpublished draft from earlier in this session.
       const draftJson = (await (await fetch('/api/v1/customizer/draft')).json().catch(() => null)) as {
-        data?: { draft: Partial<Draft> | null; saved?: Pick<Draft, 'uiCorners' | 'uiButtons' | 'uiSpacing'> };
+        data?: { draft: Partial<Draft> | null; saved?: Pick<Draft, 'uiCorners' | 'uiButtons' | 'uiSpacing' | 'fontFamily'> };
       } | null;
       const published: Draft = { ...current, ...(draftJson?.data?.saved ?? {}) };
       setSaved(published);
@@ -192,7 +195,7 @@ export function CustomiseView({ settings, onSettingsUpdated }: CustomiseViewProp
           <SlidersHorizontal className="w-6 h-6" aria-hidden="true" /> Customise
         </h1>
         <p className="text-sm text-slate-400 mt-1">
-          Try colours, logo, title, corners, buttons, spacing and menu on your live site. Only you see the preview until you publish.
+          Try colours, logo, title, font, corners, buttons, spacing and menu on your live site. Only you see the preview until you publish.
         </p>
       </div>
 
@@ -273,6 +276,14 @@ export function CustomiseView({ settings, onSettingsUpdated }: CustomiseViewProp
                 placeholder="Or paste a logo URL"
                 className={inputClass}
               />
+            </div>
+            <div>
+              <label htmlFor="customise-font" className="block text-sm font-medium text-slate-200 mb-1.5">Font</label>
+              <select id="customise-font" value={form.fontFamily} onChange={(e) => update({ fontFamily: e.target.value as FontFamilyKey })} className={inputClass}>
+                {FONT_FAMILY_KEYS.map((k) => (
+                  <option key={k} value={k}>{FONT_FAMILY_LABELS[k]}</option>
+                ))}
+              </select>
             </div>
             <LookChoice legend="Corners" name="customise-corners" choices={CORNER_CHOICES} current={form.uiCorners} onPick={(v) => update({ uiCorners: v })} />
             <LookChoice legend="Buttons" name="customise-buttons" choices={BUTTON_CHOICES} current={form.uiButtons} onPick={(v) => update({ uiButtons: v })} />

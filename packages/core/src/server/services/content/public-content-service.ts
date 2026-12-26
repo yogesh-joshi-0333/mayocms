@@ -156,6 +156,7 @@ export async function getPublicSiteSettings(): Promise<PublicSiteSettings> {
     if (draft.uiCorners !== undefined) map.ui_corners = draft.uiCorners;
     if (draft.uiButtons !== undefined) map.ui_buttons = draft.uiButtons;
     if (draft.uiSpacing !== undefined) map.ui_spacing = draft.uiSpacing;
+    if (draft.fontFamily !== undefined) map.font_family = draft.fontFamily;
   }
 
   return {

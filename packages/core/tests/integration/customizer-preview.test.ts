@@ -192,8 +192,8 @@ describe('C17: live theme customiser preview', () => {
     expect((await page('/')).html).not.toContain('mayo-ui-tokens');
     expect((await send('POST', '/api/v1/customizer/publish', admin)).status).toBe(200);
     expect((await page('/')).html).toContain(css);
-    const saved = (await (await send('GET', '/api/v1/customizer/draft', admin)).json()) as { data: { saved: { uiCorners: string; uiButtons: string; uiSpacing: string } } };
-    expect(saved.data.saved).toEqual({ uiCorners: 'round', uiButtons: 'pill', uiSpacing: 'normal' });
+    const saved = (await (await send('GET', '/api/v1/customizer/draft', admin)).json()) as { data: { saved: { uiCorners: string; uiButtons: string; uiSpacing: string; fontFamily: string } } };
+    expect(saved.data.saved).toEqual({ uiCorners: 'round', uiButtons: 'pill', uiSpacing: 'normal', fontFamily: 'system' });
   });
 
   it('U92: spacing is a fixed list and becomes --mayo-space after publish', async () => {
@@ -202,5 +202,15 @@ describe('C17: live theme customiser preview', () => {
     expect((await page('/?mayo_preview=1', admin)).html).toContain('--mayo-space:1.3');
     expect((await send('POST', '/api/v1/customizer/publish', admin)).status).toBe(200);
     expect((await page('/')).html).toContain('--mayo-space:1.3');
+  });
+
+  it('U92: the font is a fixed list and is saved as the site font on publish', async () => {
+    expect((await send('PUT', '/api/v1/customizer/draft', admin, { fontFamily: 'Comic Sans; }</style>' })).status).toBe(400);
+    expect((await send('PUT', '/api/v1/customizer/draft', admin, { fontFamily: 'serif' })).status).toBe(200);
+    expect((await send('POST', '/api/v1/customizer/publish', admin)).status).toBe(200);
+    const saved = (await (await send('GET', '/api/v1/customizer/draft', admin)).json()) as { data: { saved: { fontFamily: string } } };
+    expect(saved.data.saved.fontFamily).toBe('serif');
+    const settings = (await (await send('GET', '/api/v1/settings', admin)).json()) as { data: { fontFamily: string } };
+    expect(settings.data.fontFamily).toBe('serif');
   });
 });
