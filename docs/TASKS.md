@@ -118,6 +118,10 @@ The owner: "our framework must be compatible with all hosting, it must be versat
 
 *Done when:* the guide for Vercel has no "does not work" left except one-click updates.
 
+### R10. A busy server must not switch plugins off for good (core bug, found 2026-12-25, seen again 2026-12-26)
+Three time-outs of 1 second within 60 seconds stop a plugin and leave it off until Mayo restarts (`handleCrash` in `packages/core/src/server/services/shared/security-scanner.ts`); its pages then answer 404. Time-outs need a slower restart instead, and a failing plugin page should answer 503.
+*Done when:* a test shows three time-outs, a quiet minute, and the plugin answers again.
+
 ## Waiting on the owner (do not start; ask once, then move on)
 
 | # | Decision or approval needed | What to ask, and what changes |

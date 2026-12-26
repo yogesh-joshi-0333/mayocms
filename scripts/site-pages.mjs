@@ -254,23 +254,23 @@ module.exports = {
 
 // [slug, name, price, text, version of the demo, on sale]
 const premium = [
-  ['studio', 'Studio', '$5', 'Agency and portfolio: editorial hero, services, case studies, testimonials and a contact form.', '1.0.0', true],
-  ['journal', 'Journal', '$5', 'Magazine and blog: featured story, category sections, reading time, author boxes and related stories.', '1.0.0', true],
-  ['launch', 'Launch', '$5', 'Product and SaaS landing page: features, pricing tables, FAQ, changelog and calls to action.', '1.0.0', true],
-  ['practice', 'Practice', '$5', 'Professional services: team, FAQ, insights and an appointment section.', '1.0.0', true],
-  ['bistro', 'Bistro', '$5', 'Restaurant and café: menu with prices, opening hours, reservations, reviews and a journal.', '1.0.0', true],
+  ['studio', 'Studio', '$5', 'Design studio or agency: a camera that pulls back from a sketch to a whole town, projects hung like pictures and "What would it cost?".', '2.0.0', true],
+  ['journal', 'Journal', '$5', 'Magazine or blog: a cover with a loupe, a photo printed in four colours as you scroll, and a finder for what fits in your minutes.', '2.0.0', true],
+  ['launch', 'Launch', '$5', 'App or SaaS: tasks that float on water, "How full is your week?" and plans with prices.', '2.0.0', true],
+  ['practice', 'Practice', '$5', 'Law firm or advisor: a long clause that becomes a plain sentence, "Which of these is you?" with every step, and the team.', '2.0.0', true],
+  ['bistro', 'Bistro', '$5', 'Restaurant: a menu that crosses off what you do not eat, one evening told in lamps, tables and opening hours.', '2.0.0', true],
   ['verbena', 'Verbena', '$5', 'Salon, spa and skin clinic: a skin-need picker, bookable treatments, a daily routine, an ingredient guide and products from Mayo Shop.', '1.0.0', true],
   // Shop themes: made for the Mayo Shop plugin.
   ['atelier', 'Atelier', '$5', 'Workshop and maker site: a mending guide with prices, commission steps, materials, a bench list and an optional shop.', '2.0.0', true],
-  ['loom', 'Loom', '$5', 'Fashion store with an editorial home page. Products need the Mayo Shop plugin ($2/month).', '1.0.0', true],
-  ['volt', 'Volt', '$5', 'Electronics store with a clear, technical look. Products need the Mayo Shop plugin ($2/month).', '1.0.0', true],
-  ['botanica', 'Botanica', '$5', 'Beauty and skincare store in cream and sage. Products need the Mayo Shop plugin ($2/month).', '1.0.0', true],
-  ['carved', 'Carved', '$5', 'Furniture and home store in natural tones. Products need the Mayo Shop plugin ($2/month).', '1.0.0', true],
-  ['gilt', 'Gilt', '$5', 'Jewelry and watch store in pearl and midnight navy. Products need the Mayo Shop plugin ($2/month).', '1.0.0', true],
-  ['pantry', 'Pantry', '$5', 'Food and grocery store. Products need the Mayo Shop plugin ($2/month).', '1.0.0', true],
-  ['foundry', 'Foundry', '$5', 'Digital goods store for templates, tools and downloads. Products need the Mayo Shop plugin ($2/month).', '1.0.0', true],
-  ['stride', 'Stride', '$5', 'Activewear and streetwear store built for product drops. Products need the Mayo Shop plugin ($2/month).', '1.0.0', true],
-  ['kindling', 'Kindling', '$5', 'Kids, gifts and stationery store. Products need the Mayo Shop plugin ($2/month).', '1.0.0', true],
+  ['loom', 'Loom', '$5', 'Clothing label or fabric maker: a scene that weaves your photos as you scroll, a size finder, shop the picture and a repair counter. Products need the Mayo Shop plugin ($2/month).', '2.0.0', true],
+  ['volt', 'Volt', '$5', 'Audio and electronics store: a loudspeaker that comes apart as you scroll, a comparison of devices and a hearing test. Products need the Mayo Shop plugin ($2/month).', '2.0.0', true],
+  ['botanica', 'Botanica', '$5', 'Herbal skincare maker or grower: a glasshouse that clears, jars that fill from spring to winter and a border that finds the plant for your skin. Products need the Mayo Shop plugin ($2/month).', '2.0.0', true],
+  ['carved', 'Carved', '$5', 'Furniture maker or joiner: a chair put together in 3D as you scroll, a floor plan to place furniture in your room and the days to delivery. Products need the Mayo Shop plugin ($2/month).', '2.0.0', true],
+  ['gilt', 'Gilt', '$5', 'Goldsmith or jeweller: a ring that goes from molten gold to a mirror as you scroll, an engraving preview and a ring sizer at true scale. Products need the Mayo Shop plugin ($2/month).', '2.0.0', true],
+  ['pantry', 'Pantry', '$5', 'Grocer, deli or farm shop: a table that is laid as you scroll, "What can I cook with this?" and a season calendar. Products need the Mayo Shop plugin ($2/month).', '2.0.0', true],
+  ['foundry', 'Foundry', '$5', 'Shop for templates and digital files: an empty grid that becomes a page, a licence chooser and a change list. Products need the Mayo Shop plugin ($2/month).', '2.0.0', true],
+  ['stride', 'Stride', '$5', 'Running and sports shop: a run from night to sunrise as you scroll, a shoe finder and the club week. Products need the Mayo Shop plugin ($2/month).', '2.0.0', true],
+  ['kindling', 'Kindling', '$5', 'Toy and gift shop made of paper: a sheet that folds into an animal, a gift finder by age and gift wrapping. Products need the Mayo Shop plugin ($2/month).', '2.0.0', true],
 ];
 // [slug, name, text, version of the demo]. Demos and pictures come from the demo builder in mayo-premium (demo/build.mjs --free).
 const free = [
