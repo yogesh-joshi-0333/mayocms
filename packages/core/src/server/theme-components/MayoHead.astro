@@ -1,5 +1,6 @@
 ---
 import { applyThemeFilter, getCanonicalUrl, getDefaultSettings, getSlot } from 'mayocms/theme';
+import { resolveLogoUrl } from '../../shared/logo-url';
 import { buildBreadcrumbJsonLd, buildJsonLd, jsonLdScript, ogLocales } from '../../shared/seo';
 
 interface Props {
@@ -57,7 +58,7 @@ const jsonLd = buildJsonLd({
   modifiedAt,
   authorName,
   image: absoluteImage,
-  logoUrl: settings.logoUrl ? new URL(settings.logoUrl, canonical).href : null,
+  logoUrl: resolveLogoUrl(settings.logoUrl, canonical),
 });
 // Set by the theme's router from getRouteSeo() (theme API).
 const breadcrumbLd = buildBreadcrumbJsonLd(Astro.locals.mayoBreadcrumbs ?? []);

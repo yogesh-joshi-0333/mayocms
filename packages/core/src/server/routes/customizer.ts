@@ -20,6 +20,7 @@ import {
   saveDraft,
 } from '../services/themes/customizer-preview.js';
 import { API_VERSION } from '../http/api-version.js';
+import { isValidLogoUrl, LOGO_URL_MESSAGE } from '../../shared/logo-url.js';
 
 // Same limits as PUT /api/v1/settings and the menus API.
 const DraftSchema = z
@@ -27,7 +28,7 @@ const DraftSchema = z
     siteTitle: z.string().trim().min(1, 'Site title is required').max(100),
     siteTagline: z.string().trim().max(200),
     primaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Site colour must be a hex colour (e.g. #3b82f6)'),
-    logoUrl: z.string().trim().max(500),
+    logoUrl: z.string().trim().max(500).refine(isValidLogoUrl, LOGO_URL_MESSAGE),
     headerMenuId: z.string().max(64).nullable(),
   })
   .partial()

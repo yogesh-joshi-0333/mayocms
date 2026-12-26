@@ -269,6 +269,16 @@ describe('Feature 2: Background Job Infrastructure', () => {
     expect(byId.get(exhausted.id)?.lastError).toMatch(/stopped/i);
     expect(byId.get(busy.id)?.status).toBe('running');
   });
+  it('a job that is running now cannot be started again by "retry"', async () => {
+    const { db } = getDatabase(dbPath);
+    const { backgroundJobs } = schemaFor(db);
+    const job = await enqueueJob(db, { type: 'test:running-retry', payload: {} });
+    await execRun(db.update(backgroundJobs).set({ status: 'running', lockedAt: new Date().toISOString() }).where(eq(backgroundJobs.id, job.id)));
+    const res = await fetch(`${baseUrl}/api/v1/tools/jobs/${job.id}/retry`, { method: 'POST', headers: { Cookie: adminCookie } });
+    expect(res.status).toBe(409);
+    const after = await execGet(db.select().from(backgroundJobs).where(eq(backgroundJobs.id, job.id)));
+    expect(after?.status).toBe('running');
+  });
   it('lease fence: a worker that lost its claim cannot overwrite the new outcome', async () => {
     const { db } = getDatabase(dbPath);
     const { backgroundJobs } = schemaFor(db);

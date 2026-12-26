@@ -39,6 +39,7 @@ import { setTelemetryEnabled, telemetryForcedOff } from '../services/system/tele
 import { API_VERSION } from '../http/api-version.js';
 import { explainDatabaseError, hostKeepsNoFiles, SQLITE_NOT_HERE } from '../db/database-url.js';
 import { plainValidationMessage } from '../http/validation-message.js';
+import { isValidLogoUrl, LOGO_URL_MESSAGE } from '../../shared/logo-url.js';
 
 const InstallInputSchema = z.object({
   siteTitle: z.string().trim().min(1, 'Site title is required').max(100),
@@ -72,7 +73,7 @@ const InstallInputSchema = z.object({
         .string()
         .regex(/^#[0-9a-fA-F]{6}$/, 'Primary color must be a valid hex color (e.g., #3b82f6)')
         .optional(),
-      logoUrl: z.string().trim().max(500).optional(),
+      logoUrl: z.string().trim().max(500).refine(isValidLogoUrl, LOGO_URL_MESSAGE).optional(),
     })
     .optional(),
   /** Opt-in anonymous telemetry; off unless the installer ticks the box. */

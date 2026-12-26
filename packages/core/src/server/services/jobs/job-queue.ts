@@ -154,9 +154,11 @@ export async function listJobs(
   return (await execAll(query.orderBy(desc(backgroundJobs.createdAt)).limit(limit))).map(toJobDTO);
 }
 
-export async function retryJob(db: MayoDB, id: string): Promise<JobDTO | null> {
+/** Puts a job back in the queue. A job that is running now is left alone ('running'), so it cannot run twice. */
+export async function retryJob(db: MayoDB, id: string): Promise<JobDTO | null | 'running'> {
   const existing = await execGet(db.select().from(backgroundJobs).where(eq(backgroundJobs.id, id)));
   if (!existing) return null;
+  if (existing.status === 'running') return 'running';
 
   const nowIso = new Date().toISOString();
   await execRun(db.update(backgroundJobs)
@@ -168,9 +170,11 @@ export async function retryJob(db: MayoDB, id: string): Promise<JobDTO | null> {
       lastError: null,
       updatedAt: nowIso,
     })
-    .where(eq(backgroundJobs.id, id)));
+    .where(and(eq(backgroundJobs.id, id), sql`${backgroundJobs.status} <> 'running'`)));
 
   const updated = (await execGet(db.select().from(backgroundJobs).where(eq(backgroundJobs.id, id))))!;
+  // It started between the check and the update: nothing was changed.
+  if (updated.status === 'running') return 'running';
   return toJobDTO(updated);
 }
 
