@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifySaveProblem, draftDiffers, draftKey, dropDraft, keepDraft, readDraft, saveProblemMessage, type LocalDraft } from '../../src/admin/editor/local-draft';
+import { classifySaveProblem, draftDiffers, draftKey, dropAllDrafts, dropDraft, keepDraft, readDraft, saveProblemMessage, type LocalDraft } from '../../src/admin/editor/local-draft';
 
 function memory() {
   const data = new Map<string, string>();
@@ -7,6 +7,8 @@ function memory() {
     setItem: (k: string, v: string) => void data.set(k, v),
     getItem: (k: string) => data.get(k) ?? null,
     removeItem: (k: string) => void data.delete(k),
+    get length() { return data.size; },
+    key: (i: number) => [...data.keys()][i] ?? null,
   };
 }
 const draft: LocalDraft = { title: 'Hello', slug: '', excerpt: '', seoTitle: '', seoDescription: '', contentBlocks: [{ type: 'paragraph' }], customFields: {}, savedAt: 1_000 };
@@ -20,6 +22,16 @@ describe('local draft (U7)', () => {
     expect(readDraft(key, 2_000, s)?.title).toBe('Hello');
     dropDraft(key, s);
     expect(readDraft(key, 2_000, s)).toBeNull();
+  });
+  it('forgets every kept draft but nothing else when someone signs out', () => {
+    const s = memory();
+    keepDraft(draftKey('post', 'a'), draft, s);
+    keepDraft(draftKey('page', undefined), draft, s);
+    s.setItem('other:key', 'x');
+    dropAllDrafts(s);
+    expect(readDraft(draftKey('post', 'a'), 2_000, s)).toBeNull();
+    expect(readDraft(draftKey('page', undefined), 2_000, s)).toBeNull();
+    expect(s.getItem('other:key')).toBe('x');
   });
   it('drops drafts older than 14 days and damaged ones', () => {
     const s = memory();

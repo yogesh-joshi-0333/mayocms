@@ -131,6 +131,7 @@ export async function fetchReleaseManifest(url: string, options: FetchManifestOp
     throw new UpdateError('UNREACHABLE', 'Updates are only fetched over HTTPS.');
   }
   let text: string;
+  let tooLarge = false;
   try {
     const res = await (options.fetchFn ?? fetch)(parsedUrl, {
       redirect: 'error',
@@ -138,11 +139,27 @@ export async function fetchReleaseManifest(url: string, options: FetchManifestOp
       headers: { Accept: 'application/json', 'User-Agent': 'Mayo-Updater/1.0' },
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    text = await res.text();
+    // Read only as much as the limit allows: a server that never stops cannot fill the memory.
+    const reader = res.body?.getReader();
+    if (!reader) text = await res.text();
+    else {
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      for (let part = await reader.read(); !part.done; part = await reader.read()) {
+        size += part.value.byteLength;
+        if (size > MAX_MANIFEST_BYTES) {
+          await reader.cancel().catch(() => undefined);
+          tooLarge = true;
+          break;
+        }
+        chunks.push(part.value);
+      }
+      text = Buffer.concat(chunks).toString('utf8');
+    }
   } catch {
     throw new UpdateError('UNREACHABLE', 'The update server could not be reached. Try again later.');
   }
-  if (Buffer.byteLength(text, 'utf8') > MAX_MANIFEST_BYTES) throw new UpdateError('BAD_MANIFEST', 'The release information is too large.');
+  if (tooLarge || Buffer.byteLength(text, 'utf8') > MAX_MANIFEST_BYTES) throw new UpdateError('BAD_MANIFEST', 'The release information is too large.');
   let json: unknown;
   try {
     json = JSON.parse(text);

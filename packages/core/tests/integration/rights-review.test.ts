@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,6 +9,7 @@ import { closeDatabase, getDatabase, schemaFor } from '../../src/server/db/clien
 import { execAll, execRun } from '../../src/server/db/async-adapter.js';
 import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
+import { publicRouteCache } from '../../src/server/services/cache/route-cache.js';
 
 // Rights review: changes to everybody's links need `posts:edit-others`, new terms need `terms:manage` on both APIs,
 // the media list of the compatibility API gives a visitor only public files, the author's sign-in name is not given
@@ -77,6 +78,20 @@ describe('rights that follow the work', () => {
     const body = { from: 'https://old.example/a', to: 'https://new.example/a' };
     for (const who of ['contrib', 'writer']) expect((await call(who, 'POST', '/api/v1/tools/broken-links/replace', body)).status, who).toBe(403);
     for (const who of ['editor', 'owner']) expect((await call(who, 'POST', '/api/v1/tools/broken-links/replace', body)).status, who).toBe(200);
+  });
+
+  it('pages shown to visitors are renewed after a link was changed everywhere', async () => {
+    const made = await call('owner', 'POST', '/api/v1/content/post', {
+      title: 'Has a link', slug: 'has-a-link', status: 'published',
+      contentBlocks: [{ type: 'paragraph', content: [{ type: 'text', text: 'see', marks: [{ type: 'link', attrs: { href: 'https://old.example/b' } }] }] }],
+    });
+    expect(made.status).toBe(201);
+    const renewed = vi.spyOn(publicRouteCache, 'invalidateAll');
+    const body = { from: 'https://old.example/b', to: 'https://new.example/b', apply: true };
+    const done = await call('editor', 'POST', '/api/v1/tools/broken-links/replace', body);
+    expect(done.status).toBe(200);
+    expect(renewed).toHaveBeenCalled();
+    renewed.mockRestore();
   });
 
   it('a new category or tag through the compatibility API needs terms:manage, like the own API', async () => {

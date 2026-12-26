@@ -75,6 +75,20 @@ export function dropDraft(key: string, storage: Pick<Storage, 'removeItem'> = lo
   }
 }
 
+/** Forget every kept copy in this browser (when someone signs out, so the next person on a shared computer sees none). */
+export function dropAllDrafts(storage: Pick<Storage, 'length' | 'key' | 'removeItem'> = localStorage): void {
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < storage.length; i++) {
+      const k = storage.key(i);
+      if (k && k.startsWith(PREFIX)) keys.push(k);
+    }
+    for (const k of keys) storage.removeItem(k);
+  } catch {
+    /* storage may be blocked */
+  }
+}
+
 /** True when the kept copy has different text than the post as it is now. */
 export function draftDiffers(draft: LocalDraft, current: Omit<LocalDraft, 'savedAt'>): boolean {
   return JSON.stringify([draft.title, draft.slug, draft.excerpt, draft.seoTitle, draft.seoDescription, draft.contentBlocks, draft.customFields])

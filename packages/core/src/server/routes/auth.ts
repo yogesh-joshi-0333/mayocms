@@ -976,7 +976,16 @@ export function authRouter(): Router {
    * PATCH /api/v1/auth/profile
    * Allows a signed-in user to update their own display name and/or password.
    */
-  router.patch('/profile', requireAuth(), async (req: Request, res: Response) => {
+  // Guessing the current password through this route is limited like the other password checks.
+  const profileLimiter = createRateLimiter({ name: 'profile-password', max: () => Math.min(10, getEnvConfig().PUBLIC_RATE_LIMIT_MAX), windowMs: 60_000 });
+  router.patch('/profile', requireAuth(), async (req: Request, res: Response, next: NextFunction) => {
+    // The password changes from a signed-in browser only, never with an application password.
+    if (req.body && typeof req.body === 'object' && 'newPassword' in req.body) {
+      signedInOnly(req, res, () => profileLimiter(req, res, next));
+      return;
+    }
+    next();
+  }, async (req: Request, res: Response) => {
     const parsed = UpdateProfileSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({
