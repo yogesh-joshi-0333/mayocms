@@ -29,7 +29,6 @@ export interface SiteBrandingSettings {
   registrationOpen?: boolean;
   commentsEnabled?: boolean;
   commentModeration?: boolean;
-  permalinkStructure?: string;
   timezone?: string;
   dateFormat?: string;
 }
