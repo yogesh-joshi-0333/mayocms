@@ -1,13 +1,12 @@
 ---
-import { getComments, getDefaultSettings } from 'mayocms/theme';
-import { formatDate, initials } from './lib';
+import { getComments, getDefaultSettings, getSite } from 'mayocms/theme';
+import { initials, siteDate } from './lib';
 
 interface Props {
   postId: string;
-  locale?: string;
 }
-const { postId, locale = 'en' } = Astro.props;
-const [comments, settings] = await Promise.all([getComments(postId), getDefaultSettings()]);
+const { postId } = Astro.props;
+const [comments, settings, site] = await Promise.all([getComments(postId), getDefaultSettings(), getSite()]);
 ---
 
 {(settings.commentsEnabled || comments.length > 0) && (
@@ -19,7 +18,7 @@ const [comments, settings] = await Promise.all([getComments(postId), getDefaultS
           <li class="comment">
             <span class="avatar" aria-hidden="true">{initials(c.authorName)}</span>
             <div>
-              <p class="comment-meta"><strong>{c.authorName}</strong> <time datetime={c.createdAt}>{formatDate(c.createdAt, locale)}</time></p>
+              <p class="comment-meta"><strong>{c.authorName}</strong> <time datetime={c.createdAt}>{siteDate(c.createdAt, site)}</time></p>
               <p class="comment-body">{c.content}</p>
             </div>
           </li>

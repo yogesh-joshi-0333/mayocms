@@ -1,7 +1,14 @@
 ---
 // Case-study slider with category filter. Without JavaScript every item shows in a scrollable row;
 // mac.js adds the filter buttons' behaviour, the featured circle and mouse drag-to-scroll.
-import type { CaseItem } from '../demo';
+export interface CaseItem {
+  title: string;
+  client: string;
+  year: string;
+  category: string;
+  href: string;
+  image: { src: string; srcset?: string; alt: string } | null;
+}
 
 interface Props {
   title: string;

@@ -16,11 +16,9 @@ interface Props {
   publishedAt?: string | null;
   authorName?: string;
   image?: string | null;
-  /** Set on the landing page: section links in the header point to #ids on the same page. */
-  home?: boolean;
 }
 
-const { home = false, ...seo } = Astro.props;
+const seo = Astro.props;
 const [site, settings] = await Promise.all([getSite(), getDefaultSettings()]);
 const bodyStart = await getSlot('body:start', { path: Astro.url.pathname });
 const font = settings.fontFamily !== 'system' ? FONT_STACKS[settings.fontFamily] : '';
@@ -44,7 +42,7 @@ const tokens = [accentTokens(site.color), font ? `--font-sans:${font}` : ''].fil
   <body>
     <a class="skip-link" href="#main">Skip to content</a>
     {bodyStart && <Fragment set:html={bodyStart} />}
-    <Header home={home} />
+    <Header />
     <main id="main" tabindex="-1">
       <slot />
     </main>

@@ -5,13 +5,15 @@
 //   node scripts/free-themes-sync.mjs --check  only report copies that differ (exit 1), e.g. in CI
 // Mapping: _shared/components/* -> <theme>/components/shared/*, _shared/pages/* -> <theme>/pages/*,
 // _shared/public/forms.js -> <theme>/public/<slug>/<slug>.js, _shared/public/plugins.css -> <theme>/public/<slug>/plugins.css. Edit the _shared files, never the copies.
-// The themes that use the kit are listed in KIT_THEMES (MAC is an older port with its own files).
+// The themes that use the whole kit are listed in KIT_THEMES. MAC is an older port with its own markup: it takes only MAC_PARTS.
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const freeThemesDir = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'free-themes');
 export const KIT_THEMES = ['margin', 'press', 'folio', 'signal', 'ember', 'keystone', 'quire', 'beacon', 'counter', 'syllabus', 'commons', 'kindred', 'hearth', 'loupe', 'podium', 'garland', 'vita', 'cadence'];
+
+const MAC_PARTS = ['components/Pager.astro', 'components/kit.ts', 'components/quotes.ts', 'pages/[...slug].astro'];
 
 function walk(dir) {
   return readdirSync(dir).flatMap((name) => {
@@ -24,6 +26,7 @@ function walk(dir) {
 export function kitCopies(slug, root = freeThemesDir) {
   const shared = join(root, '_shared');
   const theme = join(root, slug);
+  if (slug === 'mac') return MAC_PARTS.map((part) => [join(shared, part), join(theme, part.replace('components/', 'components/shared/'))]);
   const pairs = [];
   for (const file of walk(join(shared, 'components'))) pairs.push([file, join(theme, 'components', 'shared', relative(join(shared, 'components'), file))]);
   for (const file of walk(join(shared, 'pages'))) pairs.push([file, join(theme, 'pages', relative(join(shared, 'pages'), file))]);
@@ -35,7 +38,7 @@ export function kitCopies(slug, root = freeThemesDir) {
 function main() {
   const check = process.argv.includes('--check');
   const stale = [];
-  for (const slug of KIT_THEMES) {
+  for (const slug of [...KIT_THEMES, 'mac']) {
     for (const [from, to] of kitCopies(slug)) {
       const want = readFileSync(from);
       if (existsSync(to) && readFileSync(to).equals(want)) continue;

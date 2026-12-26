@@ -3099,3 +3099,11 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - The permission text of `payments:gateway` says that buyers are sent to the gateway's own page.
 - shortcut: the addresses are kept in memory (the last 1000 per plugin), so after a restart an old one is refused and the buyer starts the checkout again.
 - Verified by: `plugin-payment-gateways.test.ts` (fails without the change). Not tried with real PayPal or Dodo.
+
+## 2026-12-26 MAC 1.1.0: only the owner's own content
+- The landing page showed invented testimonials, figures, case studies and the logos of real companies until the owner had content. All of it is removed, with its pictures; a section without content is left out. Testimonials and questions also come from the free FAQ and Testimonials plugin.
+- **Changed for sites on 1.0.0:** blog posts are no longer shown as "case studies"; use the model `case_study` or the categories `case-studies` or `work`.
+- New `archive` template: categories, tags and search showed the landing page before.
+- Password box on locked posts, shortcodes, dates in the site's format. The router, `kit.ts`, `quotes.ts` and the pager now come from `free-themes/_shared` (`MAC_PARTS` in `scripts/free-themes-sync.mjs`), so plugin redirects and private caching follow the other themes.
+- Verified by: `free-themes.test.ts`, `theme-mac.e2e.ts` (12 tests, with accessibility at 360 px) and screenshots. Not looked at: a home page with every field filled in.
+- Open: sign and publish 1.1.0; the version on the website's theme list follows then.

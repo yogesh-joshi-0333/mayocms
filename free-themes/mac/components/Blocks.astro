@@ -21,7 +21,9 @@ interface Props {
   class?: string;
 }
 
-const { blocks = [], class: className = '' } = Astro.props;
+const { blocks: stored = [], class: className = '' } = Astro.props;
+// Plugin shortcodes such as [gallery] (Mayo versions before this helper show them as text).
+const blocks: TipTapNode[] = (await mayoTheme.expandShortcodes?.(stored)) ?? stored;
 type GalleryImage = { url: string; alt?: string };
 
 const urls: string[] = [];

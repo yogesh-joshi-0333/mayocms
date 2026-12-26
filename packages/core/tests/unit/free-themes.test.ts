@@ -178,6 +178,15 @@ describe('free themes collection', () => {
     });
   }
 
+  it('mac invents no customers, numbers or articles, and carries no company logos', () => {
+    const macDir = join(freeThemes, 'mac');
+    const files = walk(macDir);
+    for (const f of files) expect(f, 'demo pictures of people, brands and work').not.toMatch(/(brand|avatar|case)-\d/);
+    const source = files.filter((f) => ['.astro', '.ts'].includes(extname(f))).map((f) => readFileSync(f, 'utf8')).join('\n');
+    expect(source).not.toMatch(/Basecamp|Afterpay|\bMaze\b|230\+|'920'|youtube\.com/i);
+    expect(source).not.toMatch(/\bdemo\b/);
+  });
+
   it('mac styles the cookie banner Mayo builds for a consent plugin, with tokens it defines', () => {
     // MAC is not on the shared kit (other tokens), so it carries its own banner rules in theme.css.
     const macDir = join(freeThemes, 'mac');
