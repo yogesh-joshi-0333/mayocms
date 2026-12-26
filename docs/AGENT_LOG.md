@@ -3217,3 +3217,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Admin → Customise has a third look choice, spacing (compact, normal, roomy), from a fixed list. A choice other than normal sets `--mayo-space` (0.75 or 1.3) in the same `mayo-ui-tokens` style tag.
 - Mayo's page parts multiply their larger gaps (shop layout, product grid, product and cart columns, sections below a product, cart rows, intro) by `--mayo-space`.
 - Verified by: `ui-tokens.test.ts`, `customizer-preview.test.ts`; CI.
+
+## 2026-12-29 Customise: font
+- Admin → Customise has a Font choice from the fixed list already used in Settings (system, serif, rounded, mono). It shows in the live preview first; Publish saves it as the site font, the same value Settings changes.
+- Verified by: `customizer-preview.test.ts`; CI.

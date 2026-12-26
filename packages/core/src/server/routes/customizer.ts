@@ -20,6 +20,7 @@ import {
   saveDraft,
 } from '../services/themes/customizer-preview.js';
 import { API_VERSION } from '../http/api-version.js';
+import { FONT_FAMILY_KEYS, isFontFamilyKey } from '../../shared/fonts.js';
 import { UI_BUTTONS, UI_CORNERS, UI_SPACING, readUiTokens } from '../../shared/ui-tokens.js';
 import { isValidLogoUrl, LOGO_URL_MESSAGE } from '../../shared/logo-url.js';
 
@@ -34,6 +35,7 @@ const DraftSchema = z
     uiCorners: z.enum(Object.keys(UI_CORNERS) as [keyof typeof UI_CORNERS]),
     uiButtons: z.enum(Object.keys(UI_BUTTONS) as [keyof typeof UI_BUTTONS]),
     uiSpacing: z.enum(Object.keys(UI_SPACING) as [keyof typeof UI_SPACING]),
+    fontFamily: z.enum(FONT_FAMILY_KEYS),
   })
   .partial()
   .strict();
@@ -50,9 +52,10 @@ export function customizerRouter(): Router {
 
   router.get('/draft', async (req: Request, res: Response) => {
     const { db } = getDatabase();
-    const rows = await execAll(db.select().from(siteSettings).where(inArray(siteSettings.key, ['ui_corners', 'ui_buttons', 'ui_spacing'])));
+    const rows = await execAll(db.select().from(siteSettings).where(inArray(siteSettings.key, ['ui_corners', 'ui_buttons', 'ui_spacing', 'font_family'])));
+    const fontRow = rows.find((r) => r.key === 'font_family');
     const saved = readUiTokens(Object.fromEntries(rows.map((r) => [r.key, r.value])));
-    res.status(200).json({ success: true, data: { draft: readDraft(draftKeyFor(req.userSession!)), saved: { uiCorners: saved.corners, uiButtons: saved.buttons, uiSpacing: saved.spacing } }, meta: meta() });
+    res.status(200).json({ success: true, data: { draft: readDraft(draftKeyFor(req.userSession!)), saved: { uiCorners: saved.corners, uiButtons: saved.buttons, uiSpacing: saved.spacing, fontFamily: isFontFamilyKey(fontRow?.value) ? fontRow.value : 'system' } }, meta: meta() });
   });
 
   router.put('/draft', async (req: Request, res: Response) => {
@@ -95,6 +98,7 @@ export function customizerRouter(): Router {
       ['ui_corners', draft.uiCorners],
       ['ui_buttons', draft.uiButtons],
       ['ui_spacing', draft.uiSpacing],
+      ['font_family', draft.fontFamily],
     ];
     if (draft.headerMenuId) {
       if (!(await execGet(db.select({ id: menus.id }).from(menus).where(eq(menus.id, draft.headerMenuId))))) {
