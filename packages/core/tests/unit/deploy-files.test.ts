@@ -114,9 +114,20 @@ describe('one-click deploy files', () => {
       const compose = read('docker-compose.quick.yml');
       expect(compose).not.toMatch(/\$\{[A-Z_]+:\?(?!set SITE_ADDRESS)/); // nothing is required, except the name for HTTPS
       expect(compose).toContain('mayo-data:/data');
-      expect(compose).toContain(`"${defaultPort}:${defaultPort}"`);
+      expect(compose).toContain(`:${defaultPort}:${defaultPort}"`);
       expect(compose).toMatch(/image: caddy:\d+\s+profiles: \["https"\]/);
       expect(compose).not.toMatch(secretLike);
+    });
+
+    it('every hosted template keeps the encryption key and the real visitor address, and the quick HTTPS setup can close the plain port', () => {
+      expect(read('render.yaml')).toMatch(/key: MAYO_SECRET_KEY\s+generateValue: true/);
+      expect(read('render.yaml')).toMatch(/key: TRUST_PROXY\s+value: "1"/);
+      expect(read('.do/app.yaml')).toMatch(/key: MAYO_SECRET_KEY\n\s+type: SECRET/);
+      expect(read('.do/app.yaml')).toMatch(/key: TRUST_PROXY\n\s+value: "1"/);
+      expect(read('fly.toml')).toMatch(/^\s*TRUST_PROXY = "1"/m);
+      expect(read('fly.toml')).toContain('MAYO_SECRET_KEY');
+      expect(read('docker-compose.quick.yml')).toContain('"${MAYO_BIND:-0.0.0.0}:4444:4444"');
+      expect(read('docs/site/src/content/docs/deploy/docker.mdx')).toContain('MAYO_BIND=127.0.0.1');
     });
 
     it('the Docker workflow starts the image with no settings, checks restart and publishes only when switched on', () => {

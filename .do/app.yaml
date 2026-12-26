@@ -34,5 +34,11 @@ services:
       - key: MAYO_SETUP_TOKEN
         type: SECRET
         scope: RUN_TIME # any long random value; the setup page asks for it
+      - key: MAYO_SECRET_KEY
+        type: SECRET
+        scope: RUN_TIME # a long random value (32 characters or more); keep a copy, saved passwords cannot be read without it
+      - key: TRUST_PROXY
+        value: "1"
+        scope: RUN_TIME # App Platform's proxy is the only way in
       - key: SITE_URL
         scope: RUN_TIME # your site's address, e.g. https://mayo-xxxxx.ondigitalocean.app

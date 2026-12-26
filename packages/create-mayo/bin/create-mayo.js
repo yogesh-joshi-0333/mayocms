@@ -88,8 +88,14 @@ async function main() {
     siteUrl = siteUrl || `http://localhost:${port}`;
   }
 
-  if (/[\x00-\x1f<>:"|?*]/.test(folderName) || basename(resolve(folderName)).length > 214) {
+  // Only the last part is the project name: a path such as C:\sites\shop is fine, its drive letter holds a colon.
+  const projectName = basename(resolve(folderName));
+  if (/[\x00-\x1f<>:"|?*]/.test(projectName) || projectName.length > 214) {
     throw new Error(`Invalid project name: ${JSON.stringify(folderName)}`);
+  }
+
+  if (!/^https?:\/\/[^\s\x00-\x1f]+$/i.test(siteUrl)) {
+    throw new Error(`Invalid site URL: ${JSON.stringify(siteUrl)} (it must start with http:// or https://)`);
   }
 
   const targetDir = resolve(process.cwd(), folderName);

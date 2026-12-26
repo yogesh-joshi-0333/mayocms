@@ -113,4 +113,18 @@ describe('create-mayo CLI', () => {
     expect(res.status).not.toBe(0);
     expect(res.stderr).toContain('Invalid project name');
   });
+
+  it('accepts a full path whose parent folder holds a colon (a Windows drive), and refuses an address that is not http(s) or holds a line break', () => {
+    const parent = mkdtempSync(join(tmpdir(), 'create-mayo-path-'));
+    tempDirs.push(parent);
+    const full = join(parent, 'drive:', 'site');
+    expect(runInstaller(parent, [full, '--yes', '--no-install', '--no-git']).status).toBe(0);
+    expect(existsSync(join(full, '.env'))).toBe(true);
+    for (const bad of ['javascript:alert(1)', 'https://example.com\nMAYO_SETUP_TOKEN=x', 'example.com']) {
+      const res = runInstaller(parent, ['other', '--yes', '--no-install', '--no-git', '--url', bad]);
+      expect(res.status).not.toBe(0);
+      expect(res.stderr).toContain('Invalid site URL');
+    }
+    expect(existsSync(join(parent, 'other'))).toBe(false);
+  });
 });

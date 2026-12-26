@@ -22,7 +22,7 @@ import { Steps } from '@astrojs/starlight/components';
    ```sh
    fly apps create <your-app-name>
    fly volumes create mayo_data --size 1
-   fly secrets set DATABASE_URL=<connection string> MAYO_SETUP_TOKEN=<a long random value> SITE_URL=https://<your-app-name>.fly.dev
+   fly secrets set DATABASE_URL=<connection string> MAYO_SETUP_TOKEN=<a long random value> MAYO_SECRET_KEY=<a long random value, keep a copy> SITE_URL=https://<your-app-name>.fly.dev
    fly deploy
    ```
 
