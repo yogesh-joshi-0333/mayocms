@@ -34,10 +34,18 @@ jobs:
             [ "$(node -p "require('./$p/package.json').version")" = "$v" ] || { echo "$p version != $v"; exit 1; }
           done
           grep -q "^## \[$v\]" CHANGELOG.md || { echo "CHANGELOG has no section for $v"; exit 1; }
+      - name: Build
+        run: npm run build
       - name: Build tarballs
         run: |
           mkdir -p dist-release
           npm pack -w packages/core -w packages/create-mayo --pack-destination dist-release
+      - name: Check the package holds the build and starts
+        run: |
+          tar -tzf dist-release/mayocms-*.tgz | grep -q '^package/dist/server/cli.js$' || { echo "package has no dist/server/cli.js"; exit 1; }
+          tar -tzf dist-release/mayocms-*.tgz | grep -q '^package/dist/server/db/migrations/' || { echo "package has no migrations"; exit 1; }
+          tmp="$(mktemp -d)"
+          (cd "$tmp" && npm init -y >/dev/null && npm install --omit=dev --ignore-scripts "$GITHUB_WORKSPACE"/dist-release/mayocms-*.tgz >/dev/null && npx mayo --help | head -5)
       - name: SBOM (CycloneDX)
         # Install the packed core tarball the way a user would, then describe that tree.
         run: |
@@ -66,15 +74,18 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # The very files that were built and checked above, not a new build.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-artifacts
+          path: dist-release
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 26
           registry-url: https://registry.npmjs.org
-      - run: npm ci
-      - run: npm publish -w packages/core --provenance --access public
+      - run: npm publish dist-release/mayocms-*.tgz --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-      - run: npm publish -w packages/create-mayo --provenance --access public
+      - run: npm publish dist-release/create-mayo-*.tgz --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

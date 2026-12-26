@@ -1,6 +1,8 @@
 # Changelog
 
-All notable changes to Mayo are documented here. Versions follow [semver](https://semver.org); while Mayo is 0.x, minor versions may contain breaking changes (listed under **Breaking**). Add your change under `## [Unreleased]
+All notable changes to Mayo are documented here. Versions follow [semver](https://semver.org); while Mayo is 0.x, minor versions may contain breaking changes (listed under **Breaking**). Add your change under `## [Unreleased]` in the same PR; `npm run release -- <version>` dates it.
+
+## [Unreleased]
 
 ### Added
 - The database address is also read from `POSTGRES_URL` and `MYSQL_URL` (the names hosts set) when `DATABASE_URL` is empty; only the name is logged. Setup says in plain words why a connection failed (wrong password, unknown host, secure connection needed, no right to create tables, database asleep) and no longer offers SQLite on a host whose files are lost on restart (Vercel, AWS Lambda)
@@ -9,12 +11,8 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - Project governance files: `GOVERNANCE.md`, `SUPPORT.md`, `CODEOWNERS`, an RFC template (`docs/rfcs/`) and a deprecation policy; SECURITY.md now states response targets and the CVE process
 - Marketplace catalogue entries can list `yankedVersions`: a yanked release cannot be installed, and an installed yanked version shows a warning with the safe update
 - CONTRIBUTING section for plugin and theme authors, and "Plugin request" / "Theme request" issue templates
-- RSS feed at `/feed.xml` (newest public posts), advertised by the default and Astro themes` in the same PR; `npm run release -- <version>` dates it.
-- WordPress import: preview without changing anything, redirects from old addresses, and a count of what was not imported` in the same PR; `npm run release -- <version>` dates it.
-
-## [Unreleased]
-
-### Added
+- RSS feed at `/feed.xml` (newest public posts), advertised by the default and Astro themes
+- WordPress import: preview without changing anything, redirects from old addresses, and a count of what was not imported
 - **Extension API:** plugins can offer services to each other (`provides.services`, `ctx.services`, permission `services:<plugin>/<name>`), settings can be of type `password`, plugin pages can show content below their forms (`after`), and `text` model fields with `max` above 255 get a large box in the admin
 - **Extension API:** themes can call `expandShortcodes(blocks)` before drawing blocks themselves; the free Astro themes do. New guide "The theme and plugin standard"
 - Fixed: forms of signed-in visitors and the cookie notice were refused with 403 (`Referrer-Policy` is now `same-origin`)
