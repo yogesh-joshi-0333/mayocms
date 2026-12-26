@@ -1,6 +1,6 @@
 ---
 import { readableTextColor } from '../../../src/shared/contrast';
-import type { ThemeLanguage } from 'mayocms/theme';
+import { hasPluginPage, type ThemeLanguage } from 'mayocms/theme';
 import Navigation from './Navigation.astro';
 import type {
   PublicNavLink,
@@ -54,6 +54,7 @@ const home = languages.find((l) => l.current)?.home ?? '/';
           style="padding: 0.35rem 0.7rem; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.82rem; width: 140px;"
         />
       </form>
+      {hasPluginPage('/cart') && <a href="/cart" class="ap-nav-link ap-cart">Cart</a>}
     </div>
   </div>
 </header>

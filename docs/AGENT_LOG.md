@@ -3157,3 +3157,10 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - `docs/site/marketplace/catalog.json`: version, checksum and signature. The permissions are the same as in 1.22.2. Already live.
 - Verified by: the signature against the built-in publisher key, the live catalogue equal to the repo, all Shop tests (57 pass; `shop-themedata.test.ts` fails for the reason noted on 2026-12-26), an update from 1.0.0 with data, and a browser check of the change: an address without a city is refused and the typed values stay.
 - Not checked: an update with a real buyer's key.
+
+## 2026-12-27 Finished plugin pages and the cart drawer
+- A plugin page can return `view` (product list, product, cart, checkout, order, account): plain data that Mayo checks and prints with its own parts in the look of the active theme (`plugin-views.ts`, `src/server/parts/`). Without a valid view the page shows its `html` as before, and the log names the wrong field. It travels as a `pluginForm` block, so built themes show it without a change.
+- `/__mayo/cart` gives the visitor's own cart to the side drawer and the number on the cart link; never cached. The script is Mayo's own, the CSP is unchanged, and everything works without it.
+- The default theme has a cart link while a plugin has a cart. New for themes: `hasPluginPage()` and the `--mayo-*` names in the theme and plugin standard.
+- Verified by: `plugin-views.test.ts` (escaping, pictures, routes, fallback, two visitors, no cache), the full test suite in CI, and a browser walk at 1440 and 390 px in the default theme and one more theme: list, product, options, drawer, cart, refused checkout, order; no sideways scrolling, one visible h1, focus returns when the drawer closes.
+- Open: views for plans, courses, lessons and booking; a screen reader walk.

@@ -31,6 +31,7 @@ import { sanitizeHeadHtml, sanitizePluginHtml } from './services/content/html-sa
 import { pluginEngine } from './services/plugins/plugin-engine.js';
 import { renderSlot, type SlotPostInput } from './services/plugins/site-slots.js';
 export { getPluginData, getPluginPart } from './services/plugins/theme-data.js';
+export { hasPluginPage } from './services/plugins/plugin-pages.js';
 import {
   canAccessModel,
   publishedOnlyFor,
