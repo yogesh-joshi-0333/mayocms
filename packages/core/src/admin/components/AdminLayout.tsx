@@ -269,7 +269,7 @@ export function AdminLayout({
         <nav aria-label="Admin" className="flex-1 px-3 pb-3 space-y-4 overflow-y-auto">
           <div className="space-y-1">{navButton('/admin', 'Dashboard', Home)}</div>
 
-          {postTypes.length > 0 && (
+          {postTypes.length > 0 && hasPermission('posts:create') && (
             <div className="space-y-1">
               <p className={`px-3.5 text-sm text-slate-400 ${labelCls}`}>Content</p>
               {postTypes.map((cpt) => navButton(`/admin/content/${cpt.slug}`, cpt.pluralName, postTypeIcon(cpt.icon)))}
@@ -339,6 +339,31 @@ export function AdminLayout({
 
           <div className="flex items-center gap-3">
             <AdminViewPicker />
+            {onAdminColorChange && hasPermission('settings:manage') && (
+              <div ref={paletteRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setPaletteOpen((o) => !o)}
+                  aria-label="Choose the admin colour"
+                  aria-expanded={paletteOpen}
+                  aria-controls="admin-palette"
+                  className="w-10 h-10 rounded-full glass flex items-center justify-center text-slate-100"
+                >
+                  <PaletteIcon className="w-5 h-5" aria-hidden="true" />
+                </button>
+                {paletteOpen && (
+                  <div id="admin-palette" className="absolute right-0 top-full mt-2 z-40 glass-strong rounded-3xl p-4">
+                    <ColorPalette
+                      label="Admin colour"
+                      value={settings.adminColor ?? '#111113'}
+                      presets={ADMIN_PRESETS}
+                      allowMix
+                      onChange={onAdminColorChange}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
             <div className="hidden sm:flex items-center gap-2.5 pl-3.5 pr-1.5 py-1.5 rounded-full glass">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" aria-hidden="true" />
               <span className="text-sm font-semibold text-slate-100">{user.displayName}</span>
@@ -364,31 +389,6 @@ export function AdminLayout({
           </div>
         </main>
 
-        {onAdminColorChange && hasPermission('settings:manage') && (
-          <div ref={paletteRef} className="fixed bottom-6 right-6 z-30 flex flex-col items-end gap-3">
-            {paletteOpen && (
-              <div id="admin-palette" className="glass-strong rounded-3xl p-4">
-                <ColorPalette
-                  label="Admin colour"
-                  value={settings.adminColor ?? '#111113'}
-                  presets={ADMIN_PRESETS}
-                  allowMix
-                  onChange={onAdminColorChange}
-                />
-              </div>
-            )}
-            <button
-              type="button"
-              onClick={() => setPaletteOpen((o) => !o)}
-              aria-label="Choose the admin colour"
-              aria-expanded={paletteOpen}
-              aria-controls="admin-palette"
-              className="w-12 h-12 rounded-full glass flex items-center justify-center text-slate-100"
-            >
-              <PaletteIcon className="w-5 h-5" aria-hidden="true" />
-            </button>
-          </div>
-        )}
       </div>
     </div>
   );

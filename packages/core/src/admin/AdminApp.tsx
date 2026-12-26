@@ -347,6 +347,7 @@ export function AdminApp() {
           postType={activePostType}
           postId={editPostId}
           settings={settings}
+          canPublish={user.role === 'super-admin' || user.permissions.includes('posts:publish')}
           onBack={() => navigate(`/admin/content/${activePostType.slug}`)}
           onCreated={(id) => navigate(`/admin/content/${activePostType.slug}/edit/${id}`)}
         />
@@ -355,6 +356,7 @@ export function AdminApp() {
           key={activePostType.slug}
           postType={activePostType}
           settings={settings}
+          canCreate={user.role === 'super-admin' || user.permissions.includes('posts:create')}
           onCreateNew={() => navigate(`/admin/content/${activePostType.slug}/new`)}
           onEditItem={(postId) => navigate(`/admin/content/${activePostType.slug}/edit/${postId}`)}
         />
