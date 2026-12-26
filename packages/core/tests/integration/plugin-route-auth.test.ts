@@ -116,4 +116,15 @@ describe('plugin route auth and req.user', () => {
     expect((await install('explicitwrite', ok)).status).toBe(201);
     expect((await activate('explicitwrite')).status).toBe(200);
   });
+
+  it('a write route with auth: null, or a method that is not get/post/put/patch/delete, stops activation', async () => {
+    const nullAuth = `module.exports = { register(ctx) { const r = ctx.createRouter(); r.post('/x', (q, s) => s.json({}), { auth: null }); ctx.mountApiRouter('/', r); } };`;
+    expect((await install('nullauthwrite', nullAuth)).status).toBe(201);
+    expect((await activate('nullauthwrite')).status).toBeGreaterThanOrEqual(400);
+    for (const method of ['all', 'use', 'param']) {
+      const forged = `module.exports = { register(ctx) { ctx.mountApiRouter('/', { _routes: [{ method: '${method}', path: '/x', idx: 0, auth: 'public' }] }); } };`;
+      expect((await install(`forged-${method}`, forged)).status).toBe(201);
+      expect((await activate(`forged-${method}`)).status, method).toBeGreaterThanOrEqual(400);
+    }
+  });
 });
