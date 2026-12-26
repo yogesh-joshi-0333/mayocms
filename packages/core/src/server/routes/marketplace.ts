@@ -109,6 +109,8 @@ export function marketplaceRouter(): Router {
       const result = await installOrUpdateFromMarketplace(db, parsed.data.slug, parsed.data.kind, getBaseDir(), {
         licenceKey: parsed.data.licenceKey,
         allowDowngrade: parsed.data.allowDowngrade,
+        // A theme with server code or scripts: super-admin only, as for the upload.
+        allowServerCode: req.userSession?.user.roleId === 'super-admin',
       });
       res.status(201).json({
         success: true,

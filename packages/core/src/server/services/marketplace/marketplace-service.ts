@@ -426,7 +426,7 @@ export async function installOrUpdateFromMarketplace(
   slug: string,
   kind: 'plugin' | 'theme',
   baseDir: string,
-  options: { registryUrl?: string; fetchFn?: typeof fetch; licenceKey?: string; allowDowngrade?: boolean } = {}
+  options: { registryUrl?: string; fetchFn?: typeof fetch; licenceKey?: string; allowDowngrade?: boolean; allowServerCode?: boolean } = {}
 ): Promise<{ slug: string; kind: 'plugin' | 'theme'; version: string; requiresConsent: boolean; signedBy: string | null }> {
   try {
     assertPackagesAreKept(kind);
@@ -557,7 +557,7 @@ export async function installOrUpdateFromMarketplace(
     };
   }
 
-  const theme = await installThemeFromZip(db, buf, baseDir, { allowServerCode: true, signedBy });
+  const theme = await installThemeFromZip(db, buf, baseDir, { allowServerCode: options.allowServerCode ?? true, signedBy });
   return {
     slug: theme.slug,
     kind: 'theme',

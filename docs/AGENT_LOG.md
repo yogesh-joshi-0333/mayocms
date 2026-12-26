@@ -3179,5 +3179,5 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - The permissions an administrator approves when switching a plugin on are stored (`plugin_approved_permissions:<slug>`). At start (and when packages are synced), a plugin whose plugin.json asks for more stays off and the plugin list shows a notice. A site updated from an older version has no record: the present permissions count as approved once, so plugins that are active keep running.
 - `defaultActive` switches on built-in plugins only (a folder copied in by hand no longer starts without the permission screen).
 - Deleting a plugin: with "delete data" its secrets, options, stored values and private files go too (by exact slug); without it the answer names what stays. The approval record is always dropped.
-- Not done here: the "theme with server code from the Marketplace: super-admin only" line of U79 (see SERVER-TASKS).
+- A theme with server code or scripts installed from the Marketplace now needs a super-admin, as the upload does (`marketplace-theme-server-code.test.ts`).
 - Verified by: `plugin-approved-permissions.test.ts`, `plugin-data-delete.test.ts`; CI.
