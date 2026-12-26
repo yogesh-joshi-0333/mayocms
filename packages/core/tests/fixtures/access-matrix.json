@@ -136,6 +136,8 @@
     "GET /taxonomies/:taxonomy/terms": "allow,allow,allow",
     "POST /taxonomies/:taxonomy/terms": "deny,deny,deny",
     "DELETE /taxonomies/terms/:termId": "deny,deny,deny",
+    "PATCH /taxonomies/terms/:termId": "deny,deny,deny",
+    "POST /taxonomies/terms/:termId/merge": "deny,deny,deny",
     "GET /themes": "deny,deny,deny",
     "DELETE /themes/:slug": "deny,deny,deny",
     "POST /themes/:slug/activate": "deny,deny,deny",

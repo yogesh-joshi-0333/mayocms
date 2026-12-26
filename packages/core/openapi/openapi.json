@@ -4934,8 +4934,8 @@
       }
     },
     "/api/v1/taxonomies/terms/{termId}": {
-      "delete": {
-        "operationId": "delete_api_v1_taxonomies_terms_termId",
+      "patch": {
+        "operationId": "patch_api_v1_taxonomies_terms_termId",
         "tags": [
           "taxonomies"
         ],
@@ -4966,8 +4966,102 @@
           }
         ],
         "x-permissions": [
-          "posts:delete"
+          "terms:manage"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "x-request-schema": "UpdateTermSchema"
+      },
+      "delete": {
+        "operationId": "delete_api_v1_taxonomies_terms_termId",
+        "tags": [
+          "taxonomies"
+        ],
+        "parameters": [
+          {
+            "name": "termId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "summary": "Deleting a term keeps its children (they move up one level). ?reassignTo=<id> moves its posts to another term first.",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "terms:manage"
         ]
+      }
+    },
+    "/api/v1/taxonomies/terms/{termId}/merge": {
+      "post": {
+        "operationId": "post_api_v1_taxonomies_terms_termId_merge",
+        "tags": [
+          "taxonomies"
+        ],
+        "parameters": [
+          {
+            "name": "termId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "summary": "Merge: every post tagged with the source gets the target once, then the source goes away.",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "terms:manage"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "x-request-schema": "MergeTermSchema"
       }
     },
     "/api/v1/taxonomies/{taxonomy}/terms": {
