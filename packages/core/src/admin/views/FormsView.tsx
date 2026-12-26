@@ -1,4 +1,5 @@
 import { brandStyle, failureMessage } from '../ui';
+import { formatSiteDateTime } from '../../shared/site-date';
 import { confirmDialog } from '../components/Dialog';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ArrowDown, ArrowUp, ClipboardList, Download, GripVertical, Inbox, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
@@ -276,7 +277,7 @@ export function FormsView({ settings }: FormsViewProps) {
             <div className="space-y-3">
               {submissions.map((sub) => (
                 <div key={sub.id} className="p-4 rounded-md border border-slate-800 bg-slate-950/60 space-y-1 text-xs">
-                  <p className="text-slate-400 mb-2">{new Date(sub.createdAt).toLocaleString()}</p>
+                  <p className="text-slate-400 mb-2">{formatSiteDateTime(sub.createdAt, settings)}</p>
                   {Object.entries(sub.data).map(([k, v]) => (
                     <p key={k} className="text-slate-200">
                       <span className="font-semibold text-slate-400">{k}:</span> {v}

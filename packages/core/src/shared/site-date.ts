@@ -86,9 +86,16 @@ export function formatSiteDate(value: string | number | Date | null | undefined,
   });
 }
 
+<<<<<<< HEAD
 /** Date and time for visitors: the site's date format, with ` HH:mm` when that format has no time of its own. */
 export function formatSiteDateTime(value: string | number | Date | null | undefined, settings: SiteDateSettings = {}): string {
   const format = settings.dateFormat?.trim() || DEFAULT_DATE_FORMAT;
   const hasTime = /[Hh]/.test(format.replace(/\[[^\]]*\]/g, ''));
   return formatSiteDate(value, { ...settings, dateFormat: hasTime ? format : `${format.slice(0, 34)} HH:mm` });
+=======
+/** Like formatSiteDate, with the time (24 h, site time zone) after the date. */
+export function formatSiteDateTime(value: string | number | Date | null | undefined, settings: SiteDateSettings = {}): string {
+  const dateFormat = `${settings.dateFormat?.trim() ? settings.dateFormat.trim().slice(0, 30) : DEFAULT_DATE_FORMAT} HH:mm`;
+  return formatSiteDate(value, { ...settings, dateFormat });
+>>>>>>> origin/main
 }

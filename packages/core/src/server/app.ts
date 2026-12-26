@@ -11,6 +11,7 @@
  * Related: TASK-101, FR-INST-001, FR-THEME-001
  */
 
+import { auditActions } from './middleware/audit-actions.js';
 import { createRateLimiter } from './middleware/rate-limit.js';
 import { robotsTxt } from '../shared/seo.js';
 import { isIndexingAllowed } from './services/content/search-visibility.js';
@@ -474,8 +475,8 @@ export async function createApp(config: AppConfig): Promise<Express> {
       res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'OpenAPI description is not available' } });
     }
   });
-  app.use('/api/v1', apiRouter());
-  app.use('/wp-json', wpJsonRouter());
+  app.use('/api/v1', auditActions, apiRouter());
+  app.use('/wp-json', auditActions, wpJsonRouter());
   // An unknown API address answers in the API's own format, not with the site's HTML 404 page.
   app.use('/api/v1', (_req, res) => {
     res.status(404).json({

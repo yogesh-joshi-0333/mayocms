@@ -1,4 +1,5 @@
 import { brandStyle } from '../ui';
+import { formatSiteDateTime } from '../../shared/site-date';
 import { alertDialog, confirmDialog } from '../components/Dialog';
 import { DESIGN_CHANNEL } from './VisualDesignPage';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
@@ -6,6 +7,7 @@ import { ArrowLeft, Eye, History, Loader2, Palette, RotateCcw, Save } from 'luci
 import { TipTapEditor } from '../editor/TipTapEditor';
 import { isoToLocalInput, tomorrowLocalInput } from '../../shared/local-datetime';
 import { useUnsavedGuard } from '../editor/unsaved-guard';
+import { classifySaveProblem, draftDiffers, draftKey, dropDraft, keepDraft, readDraft, saveProblemMessage, type LocalDraft } from '../editor/local-draft';
 import { MediaLibraryModal } from '../components/MediaLibraryModal';
 import { CustomFieldInput } from '../components/CustomFieldInput';
 import { LanguageCard } from '../components/LanguageCard';
@@ -75,6 +77,9 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
   const [selectedTermIds, setSelectedTermIds] = useState<string[]>([]);
   const [categories, setCategories] = useState<TermOption[]>([]);
   const [tags, setTags] = useState<TermOption[]>([]);
+  const [newCategory, setNewCategory] = useState('');
+  const [newTag, setNewTag] = useState('');
+  const [termNote, setTermNote] = useState<string | null>(null);
   // Custom taxonomies (e.g. a plugin's course_topic) with their terms, offered on custom post types.
   const [customTaxonomies, setCustomTaxonomies] = useState<Array<{ slug: string; name: string; terms: TermOption[] }>>([]);
   const [revisions, setRevisions] = useState<PostRevision[]>([]);
@@ -88,9 +93,84 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
     !loading,
   );
 
+  // U7: the text is also kept in this browser until it is saved, so a lost sign-in, a lost connection or a reload
+  // does not lose it. It is offered again when the post is opened.
+  const localKey = draftKey(postType.slug, postId);
+  const [keptDraft, setKeptDraft] = useState<LocalDraft | null>(null);
+  const [signedOut, setSignedOut] = useState(false);
+  const draftChecked = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (loading || loadError) return;
+    if (draftChecked.current === localKey) return;
+    draftChecked.current = localKey;
+    const found = readDraft(localKey);
+    if (found && draftDiffers(found, { title, slug, excerpt, seoTitle, seoDescription, contentBlocks, customFields })) setKeptDraft(found);
+    else if (found) dropDraft(localKey);
+    // Only on opening: later edits must not bring the banner back.
+  }, [loading, loadError, localKey]);
+
+  useEffect(() => {
+    if (loading || keptDraft) return;
+    const timer = setTimeout(() => {
+      if (!guard.isDirty()) return;
+      keepDraft(localKey, { title, slug, excerpt, seoTitle, seoDescription, contentBlocks, customFields, savedAt: Date.now() });
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [loading, keptDraft, localKey, guard, title, slug, excerpt, seoTitle, seoDescription, contentBlocks, customFields]);
+
+  const restoreKeptDraft = () => {
+    if (!keptDraft) return;
+    setTitle(keptDraft.title);
+    setSlug(keptDraft.slug);
+    setExcerpt(keptDraft.excerpt);
+    setSeoTitle(keptDraft.seoTitle);
+    setSeoDescription(keptDraft.seoDescription);
+    setContentBlocks(keptDraft.contentBlocks);
+    setCustomFields(keptDraft.customFields);
+    setEditorKey((k) => k + 1);
+    setKeptDraft(null);
+  };
+
+  const discardKeptDraft = () => {
+    dropDraft(localKey);
+    setKeptDraft(null);
+  };
+
   // The version of the post this page was loaded from. The server refuses a save based on an older one.
   const baseUpdatedAt = useRef<string | undefined>(undefined);
   const conflict = useRef(false);
+
+  // Adds a category or tag right in the editor (U13). A name that already exists is picked, not added twice.
+  const addTerm = async (taxonomy: 'category' | 'post_tag', rawName: string) => {
+    const name = rawName.trim();
+    if (!name) return;
+    const list = taxonomy === 'category' ? categories : tags;
+    const existing = list.find((t) => t.name.trim().toLowerCase() === name.toLowerCase());
+    if (existing) {
+      setSelectedTermIds((prev) => (prev.includes(existing.id) ? prev : [...prev, existing.id]));
+      setTermNote(`"${existing.name}" already exists, so it was selected instead.`);
+      return;
+    }
+    try {
+      const res = await fetch(`/api/v1/taxonomies/${taxonomy}/terms`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name }),
+      });
+      const json = (await res.json()) as { data?: { term?: TermOption }; error?: { message?: string } };
+      const term = json.data?.term;
+      if (!res.ok || !term) {
+        setTermNote(res.status === 409 ? `"${name}" already exists.` : (json.error?.message ?? 'Could not add it. Try again.'));
+        return;
+      }
+      (taxonomy === 'category' ? setCategories : setTags)((prev) => [...prev, term]);
+      setSelectedTermIds((prev) => [...prev, term.id]);
+      setTermNote(`Added "${term.name}".`);
+    } catch {
+      setTermNote('Could not add it. Check your connection and try again.');
+    }
+  };
 
   const loadPost = useCallback(async () => {
     try {
@@ -286,6 +366,9 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
     setSavedMessage(null);
     // "Publish" saves with the status Published, whatever the drop-down says.
     const saveStatus = publishNow ? 'published' : status;
+    let failCode: string | undefined;
+    let failStatus: number | undefined;
+    setSignedOut(false);
 
     try {
       const url = isEditing
@@ -337,6 +420,8 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
       }
 
       if (!res.ok || !json.success || !json.data) {
+        failCode = json.error?.code;
+        failStatus = res.status;
         throw new Error(json.error?.message ?? 'Failed to save.');
       }
 
@@ -345,6 +430,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
       if (publishNow) setStatus('published');
       // Saved: leaving the page afterwards must not ask about unsaved changes.
       guard.markSaved();
+      dropDraft(localKey);
       if (!isEditing) {
         // Stay on the new item (U10): open it in the editor with the same message.
         const newId = json.data.post?.id;
@@ -359,7 +445,9 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
       }
       return true;
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Save failed.');
+      const problem = classifySaveProblem(err, failCode, failStatus);
+      setSignedOut(problem === 'signed-out');
+      setError(saveProblemMessage(problem, err instanceof Error ? err.message : 'Save failed.'));
       return false;
     } finally {
       setSaving(false);
@@ -553,6 +641,20 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
       {error && (
         <div className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">
           {error}
+          {signedOut && (
+            <>
+              {' '}
+              <a href="/admin/login" target="_blank" rel="noopener noreferrer" className="underline font-medium">Sign in (opens in a new tab)</a>
+            </>
+          )}
+        </div>
+      )}
+
+      {keptDraft && (
+        <div role="status" className="p-3.5 rounded border border-amber-500/40 bg-amber-500/10 text-amber-200 text-sm flex flex-wrap items-center gap-3">
+          <span>We kept text you had not saved ({new Date(keptDraft.savedAt).toLocaleString()}). Do you want it back?</span>
+          <button type="button" onClick={restoreKeptDraft} className="underline font-medium">Get my text back</button>
+          <button type="button" onClick={discardKeptDraft} className="underline">No, throw it away</button>
         </div>
       )}
 
@@ -764,7 +866,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
             <p className="text-xs text-slate-500">Shown above the post, in lists and when it is shared.</p>
           </div>
 
-          {(categories.length > 0 || tags.length > 0) && postType.slug === 'post' && (
+          {postType.slug === 'post' && (
             <div className="rounded-3xl glass p-5 space-y-3">
               <h2 className="text-sm font-semibold text-slate-100">Categories & Tags</h2>
               {categories.length > 0 && (
@@ -790,9 +892,32 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
                   </div>
                 </div>
               )}
-              {tags.length > 0 && (
-                <div className="space-y-1.5 pt-2 border-t border-slate-800">
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={newCategory}
+                  onChange={(e) => setNewCategory(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void addTerm('category', newCategory).then(() => setNewCategory(''));
+                    }
+                  }}
+                  placeholder="New category"
+                  aria-label="New category name"
+                  className="flex-1 min-w-0 rounded-lg bg-slate-950 border border-slate-700 px-2 py-1 text-xs text-slate-100"
+                />
+                <button
+                  type="button"
+                  onClick={() => void addTerm('category', newCategory).then(() => setNewCategory(''))}
+                  className="px-2 py-1 rounded-lg text-xs border border-slate-700 text-slate-200 hover:bg-slate-800"
+                >
+                  Add
+                </button>
+              </div>
+              <div className="space-y-1.5 pt-2 border-t border-slate-800">
                   <p className="text-xs font-medium text-slate-400">Tags</p>
+                  {tags.length === 0 && <p className="text-xs text-slate-500">No tags yet. Type one below to add it.</p>}
                   <div className="flex flex-wrap gap-2">
                     {tags.map((tag) => {
                       const active = selectedTermIds.includes(tag.id);
@@ -816,8 +941,31 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
                       );
                     })}
                   </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={newTag}
+                      onChange={(e) => setNewTag(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void addTerm('post_tag', newTag).then(() => setNewTag(''));
+                        }
+                      }}
+                      placeholder="New tag"
+                      aria-label="New tag name"
+                      className="flex-1 min-w-0 rounded-lg bg-slate-950 border border-slate-700 px-2 py-1 text-xs text-slate-100"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void addTerm('post_tag', newTag).then(() => setNewTag(''))}
+                      className="px-2 py-1 rounded-lg text-xs border border-slate-700 text-slate-200 hover:bg-slate-800"
+                    >
+                      Add
+                    </button>
+                  </div>
                 </div>
-              )}
+              {termNote && <p role="status" className="text-xs text-slate-400">{termNote}</p>}
             </div>
           )}
 
@@ -891,7 +1039,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
                       <div className="min-w-0">
                         <p className="text-xs font-medium text-slate-200 truncate">{rev.title}</p>
                         <p className="text-[11px] text-slate-400">
-                          {new Date(rev.createdAt).toLocaleString()}
+                          {formatSiteDateTime(rev.createdAt, settings)}
                         </p>
                       </div>
                       <button

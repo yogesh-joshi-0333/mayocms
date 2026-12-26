@@ -64,7 +64,7 @@ export function ResetPasswordView({ settings }: ResetPasswordViewProps) {
           <h1 className="text-xl font-bold text-slate-100">{isInvite ? 'Set your password' : token ? 'Choose a new password' : 'Reset your password'}</h1>
           <p className="text-xs text-slate-400 mt-1">
             {token
-              ? 'At least 8 characters, with an letter, a lowercase letter and a number.'
+              ? 'At least 8 characters, with an uppercase letter, a lowercase letter and a number.'
               : "Enter your email or username and we'll email you a reset link."}
           </p>
         </div>

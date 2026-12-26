@@ -3064,3 +3064,18 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - Found on the way: `<img ...>` without `/>`, and pictures inside a paragraph, were lost without a word.
 - Verified by: `wp-import-content.test.ts`, and an import of 1500 posts in a browser. Not tried with a real old WordPress site online.
 - Open: the progress is kept in one process only.
+
+## 2026-12-26 audit log: all sensitive actions, a restore that keeps the log, plain words
+- One table (`middleware/audit-actions.ts`) records server settings, users and invitations, application passwords, passkeys, sessions, models, content types, fields, routes, webhooks, plugins, themes, marketplace, import, export, backups, updates and refunds. **A new sensitive route needs a line there** and a label in `admin/readable.ts`; a test checks both, and that every address in the table exists. Names of fields only, never values. Failed requests are not recorded.
+- A restore wrote the old log over the new one. Now the entries newer than the backup are put back (same hashes, the chain stays whole; at most the last 10,000), followed by "Restored a backup". A backup of another site keeps its own log.
+- The screen shows the newest first, local time, names of people and plain words; the session list says "Chrome on Windows". `GET /api/v1/audit` has `order=newest`, `beforeSeq` and `names`; the old order stays the default.
+- Verified by: `audit-actions-table.test.ts`, `audit-admin-actions.test.ts`, and a backup, change and restore in a browser.
+- The command `backup:restore` does the same.
+
+## 2026-12-26 public pages: second language, featured image, phones, dates
+- `/gu` showed "404 Not Found" with status 200 on the default theme; it is the home page now. On pages in another language the menu leads to the translations, with their titles, in every theme (`getMenu()` reads the address of the page from `publicPathMiddleware`). New in the theme API: `getLanguages()`; the default theme has a switcher.
+- One address per page: "Add translation" still saves `about-gu` (slugs are unique per post type), but the address is `/gu/about`; `/gu/about-gu`, `/about-gu` and `/gu/<page without translation>` redirect. A slug the author chose stays. No migration. `sitemap.xml` listed translations without their language; fixed.
+- The featured image is shown above posts and pages and on the cards, with alt text, size and focal point.
+- The comment form fits a phone. Dates of model fields on routes, in the record list and in form emails are in the site's time zone and format; `{{<field>_iso}}` has the stored time for custom views; the JSON API is unchanged.
+- Verified by: `language-pages.test.ts`, `site-date.test.ts`, `no-code-routes.test.ts`, `flows.e2e.ts` (390 px), and the pages in a browser at 1280 and 390.
+- Open: labels of menu items typed by hand and the theme's own words ("Search", "By") stay in one language; the paid themes have no switcher yet.

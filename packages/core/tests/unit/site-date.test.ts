@@ -43,3 +43,11 @@ describe('formatSiteDate (scan B8: timezone + date format)', () => {
     expect(isValidTimeZone('')).toBe(false);
   });
 });
+
+describe('admin lists show the site time zone and format (QA U29)', () => {
+  it('formatSiteDateTime adds the time in the site time zone', async () => {
+    const { formatSiteDateTime } = await import('../../src/shared/site-date');
+    expect(formatSiteDateTime('2026-12-26T20:00:00.000Z', { timezone: 'Asia/Kolkata' })).toBe('2026-12-27 01:30');
+    expect(formatSiteDateTime('2026-12-26T20:00:00.000Z', { timezone: 'UTC', dateFormat: 'D MMMM YYYY' })).toBe('26 December 2026 20:00');
+  });
+});

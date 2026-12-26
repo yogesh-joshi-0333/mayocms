@@ -2,7 +2,7 @@ import { brandStyle } from '../ui';
 import { useCallback, useEffect, useState } from 'react';
 import { Download, Loader2, RefreshCw, Store } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
-import { installStatusText } from '../marketplace-status';
+import { installBlockedReason, installStatusText } from '../marketplace-status';
 import { EmptyState } from '../components/EmptyState';
 
 interface CatalogItem {
@@ -202,8 +202,15 @@ export function MarketplaceView({ settings }: { settings: SiteBrandingSettings }
                       </p>
                     ) : (
                       <>
+                        {item.buyUrl ? (
+                          <a href={item.buyUrl} target="_blank" rel="noreferrer" className="inline-block px-3 py-1.5 rounded text-xs font-semibold bg-amber-400 text-slate-900">
+                            Buy {item.name} ({item.price})
+                          </a>
+                        ) : (
+                          <p className="text-xs text-slate-400">There is no buy link yet. Ask the seller for a licence key.</p>
+                        )}
                         <label className="block text-xs text-slate-400">
-                          Licence key
+                          I have a key
                           <input
                             type="text"
                             autoComplete="off"
@@ -214,11 +221,6 @@ export function MarketplaceView({ settings }: { settings: SiteBrandingSettings }
                             className="mt-1 w-full px-3 py-2 rounded bg-slate-950 border border-slate-700 text-slate-100 text-sm font-mono"
                           />
                         </label>
-                        {item.buyUrl && (
-                          <a href={item.buyUrl} target="_blank" rel="noreferrer" className="inline-block text-xs underline text-amber-300">
-                            Buy {item.name} ({item.price})
-                          </a>
-                        )}
                       </>
                     )}
                   </div>
@@ -227,6 +229,7 @@ export function MarketplaceView({ settings }: { settings: SiteBrandingSettings }
                   <span className={upd?.incompatible ? 'text-xs text-amber-300' : 'text-xs text-slate-400'}>{installStatusText(upd)}</span>
                   {(!upd || upd.updateAvailable) && (
                     <button
+                      title={installBlockedReason(paid, !!item.licensed, keys[key]) || undefined}
                       type="button"
                       disabled={busy === key || (paid && !item.licensed && !keys[key]?.trim())}
                       onClick={() => void install(item)}
@@ -238,6 +241,9 @@ export function MarketplaceView({ settings }: { settings: SiteBrandingSettings }
                     </button>
                   )}
                 </div>
+                {(!upd || upd.updateAvailable) && installBlockedReason(paid, !!item.licensed, keys[key]) && (
+                  <p className="text-xs text-amber-300">{installBlockedReason(paid, !!item.licensed, keys[key])}</p>
+                )}
               </div>
             );
           })}

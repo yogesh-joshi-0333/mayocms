@@ -1,4 +1,5 @@
 import { brandStyle, failureMessage } from '../ui';
+import { formatSiteDate } from '../../shared/site-date';
 import { useCallback, useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Edit3, Eye, FileText, Loader2, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
 import type { ContentPostItem, CustomPostType, SiteBrandingSettings } from '../types';
@@ -308,7 +309,7 @@ export function ContentListView({
                   </td>
                   <td className="px-5 py-3.5 text-slate-300">{item.author.displayName}</td>
                   <td className="px-5 py-3.5 text-slate-400 text-xs">
-                    {new Date(item.updatedAt).toLocaleDateString()}
+                    {formatSiteDate(item.updatedAt, settings)}
                   </td>
                   <td className="px-5 py-3.5 text-right">
                     <div className="inline-flex items-center gap-1">

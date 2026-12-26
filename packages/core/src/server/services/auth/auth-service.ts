@@ -285,7 +285,7 @@ export async function listUserSessions(db: MayoDB, userId: string, currentToken:
     .map((r) => ({
       id: publicSessionId(r.id),
       current: r.id === currentHash,
-      device: (r.userAgent ?? 'Unknown device').slice(0, 120),
+      device: (r.userAgent ?? 'Unknown device').slice(0, 300),
       ip: truncateIp(r.ipAddress),
       createdAt: r.createdAt,
       expiresAt: r.expiresAt,

@@ -120,7 +120,9 @@ export function ThemeBuilderView({ settings, postTypes }: Props) {
                       ? t.slug.startsWith('_')
                         ? `Your ${t.name.toLowerCase()} design is used on every ${t.one}.`
                         : `Every ${t.one} uses your design (except ${t.one}s with their own design).`
-                      : `Your design is saved but switched off: ${t.name.toLowerCase()} use the theme's layout.`
+                      : t.slug.startsWith('_')
+                        ? `Your design is saved but switched off: the site uses the theme's ${t.name.toLowerCase()}.`
+                        : `Your design is saved but switched off: ${t.name.toLowerCase()} use the theme's layout.`
                     : `${t.name} use the active theme's layout. Create a design to change how all of them look.`}
                 </p>
                 <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800">
@@ -135,7 +137,7 @@ export function ThemeBuilderView({ settings, postTypes }: Props) {
                   {has && (
                     <label className="flex items-center gap-1.5 text-xs text-slate-300">
                       <input type="checkbox" checked={s.enabled} onChange={(e) => void toggle(t.slug, e.target.checked)} />
-                      Use for all {t.name.toLowerCase()}
+                      {t.slug.startsWith('_') ? `Use for the site ${t.name.toLowerCase()}` : `Use for all ${t.name.toLowerCase()}`}
                     </label>
                   )}
                 </div>

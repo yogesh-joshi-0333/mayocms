@@ -312,7 +312,8 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
             <Paintbrush className="w-6 h-6 text-blue-400" /> Themes
           </h1>
           <p className="text-sm text-slate-400 mt-1">
-            Upload custom theme packages (a .zip file with a theme.json inside) and switch themes live with zero downtime.
+            Upload custom theme packages (a .zip file with a theme.json inside) and switch themes live with zero downtime. Looking for more?{' '}
+            <a href="/admin/marketplace" className="underline text-slate-300">Browse themes in the Marketplace</a>.
           </p>
           <ScanAdvisoryNote />
         </div>
