@@ -32,6 +32,9 @@ const EVENT_LABELS: Record<string, string> = {
   add_attachment: 'Media uploaded',
   activated_plugin: 'Plugin turned on',
   deactivated_plugin: 'Plugin turned off',
+  record_created: 'Model record created',
+  record_updated: 'Model record changed',
+  record_deleted: 'Model record deleted',
   'webhook:test': 'Test event',
   '*': 'Every event',
 };

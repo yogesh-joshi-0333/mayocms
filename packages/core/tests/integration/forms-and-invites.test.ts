@@ -139,7 +139,12 @@ describe('forms (G1, G3) and user invitations (G2)', () => {
 
     // Not usable before the password is set.
     expect((await send('POST', '/api/v1/auth/login', { email: 'new.writer@example.com', password: 'whatever' }, false)).status).not.toBe(200);
-    expect((await send('POST', '/api/v1/auth/password-reset/confirm', { token, newPassword: 'Writer123!pass' }, false)).status).toBe(200);
+    const accepted = await send('POST', '/api/v1/auth/password-reset/confirm', { token, newPassword: 'Writer123!pass' }, false);
+    expect(accepted.status).toBe(200);
+    // Signed in at once with the first password.
+    const session = (accepted.headers.get('set-cookie') ?? '').split(';')[0]!;
+    const me = (await (await fetch(`${baseUrl}/api/v1/auth/me`, { headers: { Cookie: session } })).json()) as { data: { user: { username: string } } };
+    expect(me.data.user.username).toBe('new.writer');
     expect((await send('POST', '/api/v1/auth/login', { email: 'new.writer@example.com', password: 'Writer123!pass' }, false)).status).toBe(200);
 
     expect((await send('POST', '/api/v1/users/invite', { email: 'new.writer@example.com', roleId: 'author' })).status).toBe(409);

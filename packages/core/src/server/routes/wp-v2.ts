@@ -22,6 +22,8 @@ import {
   revokeApplicationPassword,
 } from '../services/auth/app-passwords.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
+import { getPublicSiteSettings } from '../services/content/public-content-service.js';
+import { formatSiteDate, siteTimeToIso } from '../../shared/site-date.js';
 import { sanitizePluginHtml, stripAllTags } from '../services/content/html-sanitizer.js';
 import { deletePostFromFts, syncPostToFts } from '../services/content/search-service.js';
 import { blocksToHtml, escapeHtml, renderInlineHtml, type TipTapNode } from '../services/content/tiptap-html.js';
@@ -105,9 +107,24 @@ function wpText(value: unknown): string | undefined {
 
 const slugify = (text: string) => slugifyText(text, 200);
 
-function wpDate(value: unknown): string | null {
-  const time = typeof value === 'string' ? Date.parse(value) : NaN;
-  return Number.isNaN(time) ? null : new Date(time).toISOString();
+/** WordPress dates have no zone: `date` is in the site's time zone and `date_gmt` in UTC. */
+function wpDates(name: 'date' | 'modified', iso: string, timezone: string): Record<string, string> {
+  const dateFormat = 'YYYY-MM-DD[T]HH:mm:ss';
+  return { [name]: formatSiteDate(iso, { timezone, dateFormat }), [`${name}_gmt`]: formatSiteDate(iso, { timezone: 'UTC', dateFormat }) };
+}
+
+const siteTimeZone = async (): Promise<string> => (await getPublicSiteSettings()).timezone;
+
+/** The date a client sends (`date_gmt` first), as UTC ISO. One with a zone of its own is taken as it is. */
+async function wpDate(body: Record<string, unknown>): Promise<string | null> {
+  for (const [value, timezone] of [[body.date_gmt, 'UTC'], [body.date, await siteTimeZone()]] as const) {
+    if (typeof value !== 'string' || !value.trim()) continue;
+    const text = value.trim();
+    if (!/T.*(Z|[+-]\d{2}:?\d{2})$/i.test(text)) return siteTimeToIso(text.length === 10 ? `${text}T00:00:00` : text, timezone);
+    const time = Date.parse(text);
+    return Number.isNaN(time) ? null : new Date(time).toISOString();
+  }
+  return null;
 }
 
 function applyFieldsFilter(obj: Record<string, unknown>, fieldsParam: unknown): Record<string, unknown> {
@@ -146,6 +163,7 @@ async function formatWpPost(
   }
 ): Promise<Record<string, unknown>> {
   const iso = row.publishedAt ?? row.createdAt;
+  const timezone = await siteTimeZone();
   const linkBase = options.siteUrl.replace(/\/+$/, '');
   const link =
     row.postTypeSlug === 'page'
@@ -193,10 +211,8 @@ async function formatWpPost(
 
   const base: Record<string, unknown> = {
     id: row.wpId ?? 0,
-    date: iso,
-    date_gmt: iso,
-    modified: row.updatedAt,
-    modified_gmt: row.updatedAt,
+    ...wpDates('date', iso, timezone),
+    ...wpDates('modified', row.updatedAt, timezone),
     slug: row.slug,
     status: toWpStatus(row.status),
     type: row.postTypeSlug,
@@ -584,12 +600,13 @@ export function wpJsonRouter(): Router {
   v2.get('/media', async (_req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const rows = await execAll(db.select().from(mediaAssets).orderBy(desc(mediaAssets.createdAt)).limit(50));
+    const timezone = await siteTimeZone();
     res.setHeader('X-WP-Total', String(rows.length));
     res.setHeader('X-WP-TotalPages', '1');
     res.status(200).json(
       rows.map((m) => ({
         id: m.wpId ?? 0,
-        date: m.createdAt,
+        ...wpDates('date', m.createdAt, timezone),
         slug: m.fileName,
         title: { rendered: m.originalName },
         mime_type: m.mimeType,
@@ -630,7 +647,7 @@ export function wpJsonRouter(): Router {
         );
         res.status(201).json({
           id: mediaRow?.wpId ?? 0,
-          date: asset.createdAt,
+          ...wpDates('date', asset.createdAt, await siteTimeZone()),
           slug: asset.fileName,
           title: { rendered: asset.originalName },
           mime_type: asset.mimeType,
@@ -951,7 +968,7 @@ export function wpJsonRouter(): Router {
         return;
       }
 
-      if (status === 'scheduled' && !(wpDate(body.date))) {
+      if (status === 'scheduled' && !(await wpDate(body))) {
         wpError(res, 400, 'rest_invalid_param', 'A scheduled post needs a date.');
         return;
       }
@@ -980,7 +997,7 @@ export function wpJsonRouter(): Router {
           isSticky: Boolean(body.sticky),
           authorId: user.id,
           status,
-          publishedAt: wpDate(body.date) ?? (status === 'published' ? nowIso : null),
+          publishedAt: (await wpDate(body)) ?? (status === 'published' ? nowIso : null),
           createdAt: nowIso,
           updatedAt: nowIso,
         })
@@ -1023,7 +1040,7 @@ export function wpJsonRouter(): Router {
         return;
       }
 
-      if (nextStatus === 'scheduled' && !(wpDate(body.date) ?? existing.publishedAt)) {
+      if (nextStatus === 'scheduled' && !((await wpDate(body)) ?? existing.publishedAt)) {
         wpError(res, 400, 'rest_invalid_param', 'A scheduled post needs a date.');
         return;
       }
@@ -1057,7 +1074,7 @@ export function wpJsonRouter(): Router {
             parentId: body.parent === undefined ? existing.parentId : await parentIdOf(db, body.parent),
             status: nextStatus,
             isSticky: body.sticky !== undefined ? Boolean(body.sticky) : existing.isSticky,
-            publishedAt: wpDate(body.date) ?? (nextStatus === 'published' && !existing.publishedAt ? nowIso : existing.publishedAt),
+            publishedAt: (await wpDate(body)) ?? (nextStatus === 'published' && !existing.publishedAt ? nowIso : existing.publishedAt),
             updatedAt: nowIso,
           })
           .where(eq(posts.id, id))

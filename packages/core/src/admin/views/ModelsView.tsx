@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { AlertTriangle, Database, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { brandStyle } from '../ui';
 import type { SiteBrandingSettings } from '../types';
-import { MODEL_FIELD_TYPES, type ModelDefinition, type ModelField, type ModelFieldType } from './model-types';
+import { FIELD_TYPE_GROUPS, type ModelDefinition, type ModelField, type ModelFieldType } from './model-types';
 import { EmptyState } from '../components/EmptyState';
 
 interface ModelsViewProps {
@@ -239,7 +239,7 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label htmlFor="model-slug" className="block text-sm font-medium text-slate-200 mb-1">Slug</label>
+              <label htmlFor="model-slug" className="block text-sm font-medium text-slate-200 mb-1">Short name (slug)</label>
               <input id="model-slug" required value={draft.slug} onChange={(e) => setDraft({ ...draft, slug: e.target.value })} placeholder="product" className={`${inputCls} font-mono`} />
             </div>
             <div>
@@ -252,7 +252,7 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
             </label>
             <label className="flex items-center gap-2 text-sm text-slate-200 sm:col-span-3">
               <input type="checkbox" checked={draft.publishable} onChange={(e) => setDraft({ ...draft, publishable: e.target.checked })} />
-              Publishable: records are drafts until someone with the publish permission publishes them
+              Drafts first: a record stays hidden until someone with the publish permission publishes them
             </label>
             <label className="flex items-center gap-2 text-sm text-slate-200 sm:col-span-3">
               <input type="checkbox" checked={draft.ownerOnly} onChange={(e) => setDraft({ ...draft, ownerOnly: e.target.checked })} />
@@ -283,8 +283,12 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
                       onChange={(e) => setField(i, { type: e.target.value as ModelFieldType })}
                       className={inputCls}
                     >
-                      {MODEL_FIELD_TYPES.map((t) => (
-                        <option key={t} value={t}>{t}</option>
+                      {FIELD_TYPE_GROUPS.map((g) => (
+                        <optgroup key={g.label} label={g.label}>
+                          {g.types.map(([value, name]) => (
+                            <option key={value} value={value}>{name}</option>
+                          ))}
+                        </optgroup>
                       ))}
                     </select>
                   </div>
@@ -352,10 +356,11 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
                     </button>
                   </div>
                   {TEXT_TYPES.includes(f.type) && (
-                    <div className="col-span-2 sm:col-span-6">
-                      <label htmlFor={`${id}-pattern`} className="block text-xs text-slate-300 mb-1">Pattern (regular expression, optional)</label>
+                    <details className="col-span-2 sm:col-span-6" open={f.pattern ? true : undefined}>
+                      <summary className="text-xs text-slate-400 cursor-pointer">Advanced</summary>
+                      <label htmlFor={`${id}-pattern`} className="block text-xs text-slate-300 mt-2 mb-1">Pattern the text must match (regular expression, optional)</label>
                       <input id={`${id}-pattern`} value={f.pattern ?? ''} onChange={(e) => setField(i, { pattern: e.target.value })} className={`${inputCls} font-mono`} />
-                    </div>
+                    </details>
                   )}
                 </div>
               );
@@ -371,10 +376,10 @@ export function ModelsView({ settings, onModelsChanged, onOpenRecords }: ModelsV
           <p className="text-xs text-slate-400">
             Renaming or removing fields or the model asks for confirmation and takes a backup first. A field's type cannot change; remove it and add a new one.
           </p>
-          <p id="expression-help" className="text-xs text-slate-400">
-            Computed fields are worked out when records are read and cannot be edited. Expressions use field names, numbers, 'text', + - * / %, comparisons, &amp;&amp; || !, a ? b : c and
+          {draft.fields.some((f) => f.type === 'computed') && <p id="expression-help" className="text-xs text-slate-400">
+            Calculated fields are worked out when records are read and cannot be edited. Expressions use field names, numbers, 'text', + - * / %, comparisons, &amp;&amp; || !, a ? b : c and
             concat, upper, lower, round, min, max, len, coalesce, if.
-          </p>
+          </p>}
           <div className="flex justify-end">
             <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 px-4 py-2 rounded text-sm font-semibold text-white disabled:opacity-50" style={brandStyle(settings.adminColor)}>
               {saving && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />} Save Model

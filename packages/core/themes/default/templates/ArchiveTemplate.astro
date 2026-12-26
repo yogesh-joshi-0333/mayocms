@@ -18,6 +18,11 @@ interface Props {
 const { archive, items, settings, page = 1, hasNextPage = false } = Astro.props;
 // Theme Builder archive layout (Admin → Theme Builder → Blog archive), when switched on.
 const designed = await getArchiveLayout(items, archive.pluralName);
+const termName = archive.pluralName.replace(/^[^:]+: /, '');
+const empty =
+  archive.slug === 'tag' ? `No posts with the tag ${termName} yet.`
+  : archive.slug === 'category' ? `No posts in ${termName} yet.`
+  : `No published ${archive.pluralName.toLowerCase()} yet.`;
 ---
 
 <ThemeLayout
@@ -38,7 +43,7 @@ const designed = await getArchiveLayout(items, archive.pluralName);
   {
     items.length === 0 ? (
       <div class="ap-card">
-        <p style="color: #475569;">No published {archive.pluralName.toLowerCase()} yet.</p>
+        <p style="color: #475569;">{empty}</p>
       </div>
     ) : (
       <div class="ap-grid">

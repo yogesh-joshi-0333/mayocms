@@ -458,9 +458,15 @@ export function authRouter(): Router {
     }
     try {
       const { db } = getDatabase(getDbPath());
-      const { userId } = await confirmPasswordReset(db, parsed.data.token, parsed.data.newPassword);
+      const { userId, activated } = await confirmPasswordReset(db, parsed.data.token, parsed.data.newPassword);
       fireHook('password_reset', { userId });
       await recordAudit(db, { actorId: userId, action: 'auth.password_reset', targetType: 'user', targetId: userId });
+      // The first password of an invited person: they go straight in. A second factor is never skipped.
+      if (activated && !(await isTotpEnabled(db, userId))) {
+        const { users } = schemaFor(db);
+        const user = await execGet(db.select().from(users).where(eq(users.id, userId)));
+        if (user) return await completeLogin(req, res, user, req.ip ?? req.socket.remoteAddress ?? 'unknown');
+      }
       res.status(200).json({
         success: true,
         data: { message: 'Your password was changed. Sign in with your new password.' },

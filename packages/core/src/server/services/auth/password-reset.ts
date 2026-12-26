@@ -137,7 +137,7 @@ export async function confirmPasswordReset(
   token: string,
   newPassword: string,
   now: Date = new Date()
-): Promise<{ userId: string }> {
+): Promise<{ userId: string; activated: boolean }> {
   const parsed = NewPasswordSchema.safeParse(newPassword);
   if (!parsed.success) {
     throw new AuthError('WEAK_PASSWORD', parsed.error.issues[0]?.message ?? 'Password is too weak.', 400);
@@ -151,6 +151,7 @@ export async function confirmPasswordReset(
   }
 
   const passwordHash = await hashPassword(parsed.data);
+  const before = await execGet(db.select({ status: users.status }).from(users).where(eq(users.id, row.userId)));
   await execTransaction(db, async (tx) => {
     // Re-check inside the (serialised) transaction so a token can't be used twice in parallel.
     const fresh = await execGet(tx.select().from(passwordResetTokens).where(eq(passwordResetTokens.id, row.id)));
@@ -169,7 +170,7 @@ export async function confirmPasswordReset(
     );
     await execRun(tx.delete(sessions).where(eq(sessions.userId, row.userId)));
   });
-  return { userId: row.userId };
+  return { userId: row.userId, activated: before?.status === 'pending' };
 }
 
 export async function sendEmailVerification(

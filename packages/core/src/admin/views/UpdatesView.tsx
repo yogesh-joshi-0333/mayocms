@@ -55,6 +55,11 @@ export function UpdatesView({ settings }: { settings: SiteBrandingSettings }) {
       const json = (await res.json()) as { success: boolean; data?: UpdatesData };
       if (json.success && json.data) {
         setData(json.data);
+        if (refresh) {
+          const n = json.data.notice;
+          if (!n.latest) setNotice(n.note ?? 'Mayo could not look for a new version. Try again later.');
+          else setNotice(n.updateAvailable ? `Mayo ${n.latest} is ready to install.` : `You have the latest version (${n.current}).`);
+        }
         setError('');
         setOfflineSince(null);
       }

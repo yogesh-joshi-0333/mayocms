@@ -72,6 +72,13 @@ describe('archive paging', () => {
     expect(older).not.toContain('href="?page=3"');
   });
 
+  it('an empty category or tag says so with its own name', async () => {
+    await send('POST', '/api/v1/taxonomies/category/terms', { name: 'Cakes', slug: 'cakes' });
+    await send('POST', '/api/v1/taxonomies/post_tag/terms', { name: 'Bread', slug: 'bread' });
+    expect(await (await fetch(`${baseUrl}/category/cakes`)).text()).toContain('No posts in Cakes yet.');
+    expect(await (await fetch(`${baseUrl}/tag/bread`)).text()).toContain('No posts with the tag Bread yet.');
+  });
+
   it('getPosts for a term keeps its limit and offset', async () => {
     const posts = await getPosts({ term: { taxonomy: 'category', slug: 'news' }, limit: 10, offset: 50 });
     expect(posts).toHaveLength(5);
