@@ -5,7 +5,7 @@ import { renderDesignBlock, type DesignBlockAttrs } from './services/content/des
 import { join } from 'node:path';
 import { getSiteDir } from './config/paths.js';
 import { getDatabase } from './db/client.js';
-import { buildHreflangLinks, getLocaleConfig, getPostTranslations } from './services/content/i18n-service.js';
+import { buildHreflangLinks, currentPublicPath, getLocaleConfig, getPostTranslations, languageName, localizePath, splitLocale } from './services/content/i18n-service.js';
 import {
   getApprovedCommentsForPost,
   getPublicNavigation,
@@ -231,6 +231,34 @@ export async function getSite(): Promise<ThemeSite> {
 
 export async function getMenu(location: 'header' | 'footer' = 'header'): Promise<ThemeMenuItem[]> {
   return getPublicNavigation(location);
+}
+
+export interface ThemeLanguage {
+  /** Language code, for `lang` and `hreflang`. */
+  locale: string;
+  /** The language's name in that language. */
+  name: string;
+  /** This page in that language, or its home page when there is no translation. */
+  href: string;
+  /** Home page in that language. */
+  home: string;
+  current: boolean;
+}
+
+/** The site's languages for a language switcher, or [] when the site has one language. */
+export async function getLanguages(): Promise<ThemeLanguage[]> {
+  const { db } = getDatabase(process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db'));
+  const config = await getLocaleConfig(db);
+  if (config.supportedLocales.length < 2) return [];
+  const path = currentPublicPath();
+  const { locale: current } = splitLocale(path, config);
+  return Promise.all(
+    config.supportedLocales.map(async (locale) => {
+      const home = locale === config.defaultLocale ? '/' : `/${locale}`;
+      const href = locale === current ? path : ((await localizePath(db, config, path, locale))?.path ?? home);
+      return { locale, name: languageName(locale), href, home, current: locale === current };
+    })
+  );
 }
 
 export async function getPosts(q?: GetPostsQuery): Promise<ThemePost[]> {

@@ -17,7 +17,8 @@ import { getDatabase } from '../../db/client.js';
 import { getSiteDir } from '../../config/paths.js';
 import { optionalAuth } from '../../middleware/auth.js';
 import { createRateLimiter } from '../../middleware/rate-limit.js';
-import { getPost, renderContent } from '../../theme-api.js';
+import { getDefaultSettings, getPost, renderContent } from '../../theme-api.js';
+import { formatSiteDate, formatSiteDateTime, type SiteDateSettings } from '../../../shared/site-date.js';
 import { getSiteRoutePatterns, renderView } from '../../site-app.js';
 import { createLogger } from '../../logger.js';
 import { isSystemInstalled } from '../installer/health-check.js';
@@ -398,13 +399,23 @@ function readView(view: string): string {
   return readFileSync(file, 'utf8');
 }
 
-/** Record values ready for `{{tokens}}`: members-only fields emptied for visitors, richtext sanitised. */
-function viewData(model: ModelDefinition, rec: ModelRecord, hidden: Set<string>): Record<string, unknown> {
-  const out: Record<string, unknown> = { id: rec.id, created_at: rec.created_at, updated_at: rec.updated_at };
+/**
+ * Record values ready for `{{tokens}}`: members-only fields emptied for visitors, richtext sanitised, dates in the
+ * site's time zone and format (`{{<field>_iso}}` has the stored UTC time, for `<time datetime>`).
+ */
+function viewData(model: ModelDefinition, rec: ModelRecord, hidden: Set<string>, site: SiteDateSettings): Record<string, unknown> {
+  const out: Record<string, unknown> = { id: rec.id };
+  const date = (name: string, v: unknown) => {
+    out[name] = formatSiteDateTime(v as string | null, site);
+    out[`${name}_iso`] = v ?? '';
+  };
+  date('created_at', rec.created_at);
+  date('updated_at', rec.updated_at);
   for (const f of model.fields) {
     const v = rec[f.name];
     if (hidden.has(f.name)) out[f.name] = '';
     else if (f.type === 'richtext') out[f.name] = sanitizePluginHtml(String(v ?? ''));
+    else if (f.type === 'datetime') date(f.name, v);
     else if (f.type === 'boolean') out[f.name] = v === null ? '' : v ? 'Yes' : 'No';
     else if (Array.isArray(v)) out[f.name] = v.join(', ');
     else out[f.name] = v;
@@ -623,7 +634,7 @@ function actionFor(r: NoCodeRoute, all: NoCodeRoute[]): RequestHandler[] {
           const viewer = { isMember: Boolean(req.userSession), user: req.userSession?.user ?? null };
           const post = (await getPost('page', r.target!, viewer)) ?? (await getPost('post', r.target!, viewer));
           if (!post) return next();
-          const data = { title: post.title, excerpt: post.excerpt ?? '', html: renderContent(post), slug: post.slug, published_at: post.publishedAt ?? '' };
+          const data = { title: post.title, excerpt: post.excerpt ?? '', html: renderContent(post), slug: post.slug, published_at: formatSiteDate(post.publishedAt, await getDefaultSettings()), published_at_iso: post.publishedAt ?? '' };
           const body = renderView(r.view ? readView(r.view) : defaultTemplate('page', null), data, (k) => k === 'html');
           send(res, r.title || post.title, `${post.locked ? membersNote(req) : ''}${body}`, req, new Set());
         }),
@@ -639,7 +650,7 @@ function actionFor(r: NoCodeRoute, all: NoCodeRoute[]): RequestHandler[] {
             const hidden = hiddenFor(req, model);
             if (r.action === 'json') return void res.json({ success: true, data: jsonRecord(rec, hidden), meta: meta() });
             const rich = new Set(model.fields.filter((f) => f.type === 'richtext').map((f) => f.name));
-            const body = renderView(r.view ? readView(r.view) : defaultTemplate('show', model), viewData(model, rec, hidden), (k) => rich.has(k));
+            const body = renderView(r.view ? readView(r.view) : defaultTemplate('show', model), viewData(model, rec, hidden, await getDefaultSettings()), (k) => rich.has(k));
             send(res, r.title || String(rec[titleField(model)] ?? model.label), body, req, hidden);
           }),
         ];
@@ -662,8 +673,9 @@ function actionFor(r: NoCodeRoute, all: NoCodeRoute[]): RequestHandler[] {
           const rich = new Set(model.fields.filter((f) => f.type === 'richtext').map((f) => f.name));
           const template = r.view ? readView(r.view) : defaultTemplate('list', model);
           const slugField = model.fields.find((f) => f.type === 'slug')?.name;
+          const site = await getDefaultSettings();
           const items = result.items.map((rec) => {
-            const data = viewData(model, rec, hidden);
+            const data = viewData(model, rec, hidden, site);
             const key = String((slugField && rec[slugField]) || rec.id);
             data._url = detail ? detail.path.replace(/:[A-Za-z_][A-Za-z0-9_]*/, encodeURIComponent(key)) : '';
             return renderView(template, data, (k) => rich.has(k));

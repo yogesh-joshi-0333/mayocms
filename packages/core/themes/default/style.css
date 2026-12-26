@@ -52,6 +52,11 @@ main.ap-main { flex: 1; padding: 2.5rem 0; }
 .ap-ul, .ap-ol { margin: 1rem 0 1rem 1.5rem; color: #334155; }
 .ap-figure { margin: 1.5rem 0; }
 .ap-img { width: 100%; border-radius: 12px; display: block; }
+.ap-featured-img { display: block; width: 100%; height: auto; max-height: 32rem; object-fit: cover; border-radius: 12px; margin-bottom: 1.75rem; }
+.ap-card-img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; margin-bottom: 0.85rem; }
+.ap-comment-names { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 0.75rem; }
+[data-ap-comment-form] :is(input, textarea) { width: 100%; min-width: 0; font: inherit; }
+.ap-languages { display: flex; flex-wrap: wrap; gap: 0.35rem 0.75rem; }
 .ap-figcaption { font-size: 0.8rem; color: #64748b; margin-top: 0.4rem; text-align: center; }
 .ap-footer { border-top: 1px solid #e2e8f0; background: #ffffff; padding: 1.25rem 0; margin-top: auto; }
 .ap-footer-inner {

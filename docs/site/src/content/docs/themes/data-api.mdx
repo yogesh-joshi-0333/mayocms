@@ -21,6 +21,7 @@ const posts = await getPosts({ limit: 6 });
 |---|---|
 | `getSite()` | `{ title, tagline, brandName, color, logoUrl, locale, timezone, dateFormat }` |
 | `getMenu(location?)` | Menu items for `'header'` or `'footer'` |
+| `getLanguages()` | For a language switcher: `{ locale, name, href, home, current }` for each language of the site, or `[]` when it has one |
 | `getPosts({ type?, limit?, offset?, term?, viewer? })` | Posts (`limit` 1–100) |
 | `getPost(type, slug, viewer?)` | One post, or `null` |
 | `search(query, limit?, viewer?)` | Search results |

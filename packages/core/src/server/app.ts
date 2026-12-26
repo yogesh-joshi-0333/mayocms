@@ -47,6 +47,7 @@ import { metricsTokenOk, renderMetrics } from './services/system/metrics.js';
 import { isSystemInstalled, restoreInstalledMarker } from './services/installer/health-check.js';
 import { ensureSetupToken, setupTokenIsHashOnly } from './services/installer/setup-token.js';
 import { publicRouteCache } from './services/cache/route-cache.js';
+import { publicPathMiddleware } from './services/content/i18n-service.js';
 import { CONSENT_PATH, consentMiddleware, consentRoute, currentConsent } from './services/plugins/consent.js';
 import { pageViewMiddleware } from './services/plugins/page-view.js';
 import { getDatabase } from './db/client.js';
@@ -416,6 +417,7 @@ export async function createApp(config: AppConfig): Promise<Express> {
   });
   // The visitor's cookie choice is visible to everything that renders this request.
   app.use(consentMiddleware());
+  app.use(publicPathMiddleware());
 
   // ---------------------------------------------------------------------------
   // Static Asset Routes

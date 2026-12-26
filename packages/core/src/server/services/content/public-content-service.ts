@@ -11,7 +11,7 @@ import { and, asc, count, desc, eq, inArray, like, ne, notInArray, or, type SQL 
 import { getDatabase, schemaFor } from '../../db/client.js';
 import { execAll, execGet } from '../../db/async-adapter.js';
 import { searchPublished } from './search-service.js';
-import { getLocaleConfig } from './i18n-service.js';
+import { currentPublicPath, getLocaleConfig, localizePath, splitLocale } from './i18n-service.js';
 import { deserializeFieldValue } from '../schema/field-validator.js';
 import { getSiteDir } from '../../config/paths.js';
 import { mediaPublicUrl } from '../media/storage-provider.js';
@@ -105,7 +105,17 @@ export interface PublicPostDTO {
   /** Set by theme routing: true when a members-only body/fields were stripped for this viewer. */
   locked?: boolean;
   featuredImageUrl?: string | null;
+  /** Alternative text and size of the featured image, for the `<img>` that shows it. */
+  featuredImage?: { alt: string; width: number | null; height: number | null } | null;
   customFields: Record<string, unknown>;
+}
+
+function featuredImageOf(r: { featuredImageFileName: string | null; featuredImageAlt: string | null; featuredImageWidth: number | null; featuredImageHeight: number | null }): Pick<PublicPostDTO, 'featuredImageUrl' | 'featuredImage'> {
+  if (!r.featuredImageFileName) return { featuredImageUrl: null, featuredImage: null };
+  return {
+    featuredImageUrl: mediaPublicUrl(r.featuredImageFileName),
+    featuredImage: { alt: r.featuredImageAlt ?? '', width: r.featuredImageWidth, height: r.featuredImageHeight },
+  };
 }
 
 /** The visibility a reader sees: anything unknown is public; `password` must survive so themes can lock the body. */
@@ -163,10 +173,30 @@ export async function getPublicSiteSettings(): Promise<PublicSiteSettings> {
  * links). The result is checked: safe hrefs only, short labels, one submenu level, max 50 links.
  */
 export async function getPublicNavigation(location: 'header' | 'footer' = 'header'): Promise<PublicNavLink[]> {
-  const links = await buildPublicNavigation(location);
+  const links = await inPageLanguage(await buildPublicNavigation(location));
   const filtered = await pluginEngine.filters.apply('wp_nav_menu_items', links, { location }).catch(() => links);
   if (filtered === links) return links;
   return cleanNavLinks(filtered, 0) ?? links;
+}
+
+/** On a page in another language, links lead to the translation (with its title) where there is one. */
+async function inPageLanguage(links: PublicNavLink[]): Promise<PublicNavLink[]> {
+  const { db } = getDatabase(getDbPath());
+  const config = await getLocaleConfig(db);
+  if (config.supportedLocales.length < 2) return links;
+  const { locale } = splitLocale(currentPublicPath(), config);
+  if (locale === config.defaultLocale) return links;
+  const convert = async (link: PublicNavLink): Promise<PublicNavLink> => {
+    const children = link.children ? await Promise.all(link.children.map(convert)) : undefined;
+    const [, path, rest] = /^(\/(?!\/)[^?#]*)(.*)$/.exec(link.href) ?? [];
+    const to = path ? await localizePath(db, config, path, locale) : null;
+    return {
+      label: to?.title && link.label === to.sourceTitle ? to.title : link.label,
+      href: to ? to.path + rest : link.href,
+      ...(children ? { children } : {}),
+    };
+  };
+  return Promise.all(links.map(convert));
 }
 
 function cleanNavLinks(value: unknown, depth: number): PublicNavLink[] | null {
@@ -287,6 +317,9 @@ export async function getPublishedPostsByTerm(
         visibility: posts.visibility,
         authorName: users.displayName,
         featuredImageFileName: mediaAssets.fileName,
+        featuredImageAlt: mediaAssets.altText,
+        featuredImageWidth: mediaAssets.width,
+        featuredImageHeight: mediaAssets.height,
       })
       .from(postTerms)
       .innerJoin(posts, eq(postTerms.postId, posts.id))
@@ -320,7 +353,7 @@ export async function getPublishedPostsByTerm(
       updatedAt: r.updatedAt,
       seoTitle: r.seoTitle,
       seoDescription: r.seoDescription,
-      featuredImageUrl: r.featuredImageFileName ? mediaPublicUrl(r.featuredImageFileName) : null,
+      ...featuredImageOf(r),
       visibility: toVisibility(r.visibility),
       customFields: fields.get(r.id) ?? {},
     }))
@@ -386,6 +419,9 @@ export async function searchPublishedPosts(query: string, options: { locale?: st
           seoDescription: posts.seoDescription,
           authorName: users.displayName,
         featuredImageFileName: mediaAssets.fileName,
+        featuredImageAlt: mediaAssets.altText,
+        featuredImageWidth: mediaAssets.width,
+        featuredImageHeight: mediaAssets.height,
         })
         .from(posts)
         .innerJoin(users, eq(posts.authorId, users.id))
@@ -409,7 +445,7 @@ export async function searchPublishedPosts(query: string, options: { locale?: st
         updatedAt: r.updatedAt,
         seoTitle: r.seoTitle,
         seoDescription: r.seoDescription,
-        featuredImageUrl: r.featuredImageFileName ? mediaPublicUrl(r.featuredImageFileName) : null,
+        ...featuredImageOf(r),
         customFields: {},
       }));
   }
@@ -433,6 +469,9 @@ export async function searchPublishedPosts(query: string, options: { locale?: st
         visibility: posts.visibility,
         authorName: users.displayName,
         featuredImageFileName: mediaAssets.fileName,
+        featuredImageAlt: mediaAssets.altText,
+        featuredImageWidth: mediaAssets.width,
+        featuredImageHeight: mediaAssets.height,
       })
       .from(posts)
       .innerJoin(users, eq(posts.authorId, users.id))
@@ -463,7 +502,7 @@ export async function searchPublishedPosts(query: string, options: { locale?: st
       updatedAt: r.updatedAt,
       seoTitle: r.seoTitle,
       seoDescription: r.seoDescription,
-      featuredImageUrl: r.featuredImageFileName ? mediaPublicUrl(r.featuredImageFileName) : null,
+      ...featuredImageOf(r),
       visibility: toVisibility(r.visibility),
       customFields: fields.get(r.id) ?? {},
     }))
@@ -625,6 +664,9 @@ export async function getPublishedPosts(
         visibility: posts.visibility,
         authorName: users.displayName,
         featuredImageFileName: mediaAssets.fileName,
+        featuredImageAlt: mediaAssets.altText,
+        featuredImageWidth: mediaAssets.width,
+        featuredImageHeight: mediaAssets.height,
       })
       .from(posts)
       .innerJoin(users, eq(posts.authorId, users.id))
@@ -649,7 +691,7 @@ export async function getPublishedPosts(
       updatedAt: r.updatedAt,
       seoTitle: r.seoTitle,
       seoDescription: r.seoDescription,
-      featuredImageUrl: r.featuredImageFileName ? mediaPublicUrl(r.featuredImageFileName) : null,
+      ...featuredImageOf(r),
       visibility: toVisibility(r.visibility),
       customFields: fields.get(r.id) ?? {},
     }))
@@ -675,6 +717,9 @@ async function loadPostDTO(where: SQL | undefined): Promise<PublicPostDTO | null
         ogImage: posts.ogImage,
         visibility: posts.visibility,
         featuredImageFileName: mediaAssets.fileName,
+        featuredImageAlt: mediaAssets.altText,
+        featuredImageWidth: mediaAssets.width,
+        featuredImageHeight: mediaAssets.height,
         authorName: users.displayName,
       })
       .from(posts)
@@ -699,7 +744,7 @@ async function loadPostDTO(where: SQL | undefined): Promise<PublicPostDTO | null
     seoDescription: row.seoDescription,
     ogImage: row.ogImage ?? null,
     visibility: toVisibility(row.visibility),
-    featuredImageUrl: row.featuredImageFileName ? mediaPublicUrl(row.featuredImageFileName) : null,
+    ...featuredImageOf(row),
     customFields: (await customFieldsFor([row])).get(row.id) ?? {},
   };
 }

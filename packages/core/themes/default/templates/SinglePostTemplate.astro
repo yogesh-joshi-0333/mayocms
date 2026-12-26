@@ -1,5 +1,6 @@
 ---
 import ThemeLayout from '../layouts/ThemeLayout.astro';
+import FeaturedImage from '../components/FeaturedImage.astro';
 import LockBox from '../components/LockBox.astro';
 import BlockRenderer from '../components/blocks/BlockRenderer.astro';
 import { formatSiteDate, getComments, getSlot } from 'mayocms/theme';
@@ -53,6 +54,7 @@ const afterContentHtml = await getSlot('post:after-content', { path: Astro.url.p
         {post.publishedAt && <> • <time datetime={post.publishedAt}>{formatSiteDate(post.publishedAt, settings)}</time></>}
       </p>
     </header>
+    <FeaturedImage post={post} />
 
     {isMembersLocked ? (
       <LockBox settings={settings} excerpt={post.excerpt} what="article" />
@@ -116,7 +118,7 @@ const afterContentHtml = await getSlot('post:after-content', { path: Astro.url.p
             <div style="position: absolute; left: -9999px; opacity: 0;" aria-hidden="true">
               <input type="text" name="_hp" tabindex="-1" autocomplete="off" />
             </div>
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+            <div class="ap-comment-names">
               <input
                 type="text"
                 name="authorName"

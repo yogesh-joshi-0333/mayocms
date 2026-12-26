@@ -4,8 +4,10 @@
  * group linking, localized post lookups, and hreflang SEO link generation.
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import type { NextFunction, Request, Response } from 'express';
+import { and, eq, inArray } from 'drizzle-orm';
 import { schemaFor, type MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 
@@ -150,12 +152,96 @@ export function buildHreflangLinks(
   const base = siteUrl.replace(/\/+$/, '');
   return translations
     .filter((t) => t.status === 'published')
-    .map((t) => {
-      const path = t.postTypeSlug === 'page' ? `/${t.slug}` : `/${t.postTypeSlug}/${t.slug}`;
-      const prefix = t.locale === defaultLocale ? '' : `/${t.locale}`;
-      return {
-        locale: t.locale,
-        href: `${base}${prefix}${path}`,
-      };
-    });
+    .map((t) => ({ locale: t.locale, href: `${base}${encodeURI(translationPath(t, translations, defaultLocale))}` }));
+}
+
+/**
+ * The slug in a translation's address. Slugs are unique per post type, so "Add translation" saves `about` as
+ * `about-gu`; under /gu that ending is not needed. A slug the author chose stays as it is.
+ */
+export function publicSlug(t: TranslationItem, group: TranslationItem[], defaultLocale: string): string {
+  if (t.locale === defaultLocale) return t.slug;
+  const source = group.find((o) => o.locale === defaultLocale && o.status === 'published' && o.postTypeSlug === t.postTypeSlug);
+  return source && t.slug.toLowerCase() === `${source.slug}-${t.locale}`.toLowerCase() ? source.slug : t.slug;
+}
+
+/** Address of a post in its own language, not encoded: `/about`, `/gu/about`, `/gu/post/hello`. */
+export function translationPath(t: TranslationItem, group: TranslationItem[], defaultLocale: string): string {
+  const slug = publicSlug(t, group, defaultLocale);
+  return `${t.locale === defaultLocale ? '' : `/${t.locale}`}${t.postTypeSlug === 'page' ? '' : `/${t.postTypeSlug}`}/${slug}`;
+}
+
+/** Name of a language in that language ("ગુજરાતી"), or its code when unknown. */
+export function languageName(code: string): string {
+  try {
+    return new Intl.DisplayNames([code], { type: 'language' }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
+// On globalThis because the Astro SSR bundles carry their own copy of this module.
+const g = globalThis as unknown as { __mayo_public_path__?: AsyncLocalStorage<string> };
+const pathStore = (g.__mayo_public_path__ ??= new AsyncLocalStorage<string>());
+
+/** Makes the address of the page known to the menu, so that its links keep the language in every theme. */
+export function publicPathMiddleware() {
+  return (req: Request, _res: Response, next: NextFunction): void => pathStore.run(req.path, () => next());
+}
+
+/** Address of the page being answered, or `/`. */
+export const currentPublicPath = (): string => pathStore.getStore() ?? '/';
+
+/** Splits `/gu/about` into its language and the rest. */
+export function splitLocale(path: string, config: LocaleConfig): { locale: string; segments: string[] } {
+  const segments = path.split('/').filter(Boolean).map((s) => {
+    try {
+      return decodeURIComponent(s);
+    } catch {
+      return s;
+    }
+  });
+  const first = segments[0];
+  return first !== undefined && first !== config.defaultLocale && config.supportedLocales.includes(first)
+    ? { locale: first, segments: segments.slice(1) }
+    : { locale: config.defaultLocale, segments };
+}
+
+/**
+ * The same page in another language: the home page, a list, or the published translation of a post.
+ * Null when there is none, or when the address is not the site's own content.
+ */
+export async function localizePath(
+  db: MayoDB,
+  config: LocaleConfig,
+  path: string,
+  locale: string
+): Promise<{ path: string; title?: string; sourceTitle?: string } | null> {
+  const { segments } = splitLocale(path, config);
+  const prefix = locale === config.defaultLocale ? '' : `/${locale}`;
+  if (segments.length === 0) return { path: prefix || '/' };
+  if (segments.length > 2) return null;
+  const same = { path: encodeURI(`${prefix}/${segments.join('/')}`) };
+  if (segments.length === 1 && segments[0] === 'search') return same;
+  if (segments.length === 2 && (segments[0] === 'category' || segments[0] === 'tag')) return same;
+
+  const { customPostTypes, posts } = schemaFor(db);
+  const slug = segments.at(-1)!;
+  const types = segments.length === 2 ? [segments[0]!] : ['page', 'post'];
+  const found = await execAll(
+    db
+      .select({ id: posts.id, type: posts.postTypeSlug })
+      .from(posts)
+      .where(and(eq(posts.slug, slug), eq(posts.status, 'published'), inArray(posts.postTypeSlug, types)))
+  );
+  const hit = found.find((p) => p.type === types[0]) ?? found[0];
+  if (hit) {
+    const group = await getPostTranslations(db, hit.id);
+    const target = group.find((t) => t.locale === locale && t.status === 'published');
+    if (!target) return null;
+    return { path: encodeURI(translationPath(target, group, config.defaultLocale)), title: target.title, sourceTitle: group.find((t) => t.id === hit.id)?.title };
+  }
+  if (segments.length === 2) return null;
+  const type = await execGet(db.select({ hasArchive: customPostTypes.hasArchive }).from(customPostTypes).where(eq(customPostTypes.slug, slug)));
+  return type?.hasArchive ? same : null;
 }

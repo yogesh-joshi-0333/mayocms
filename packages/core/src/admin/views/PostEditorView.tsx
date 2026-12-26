@@ -821,7 +821,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
                   onClick={() => setImageFieldTarget('__ogImage')}
                   className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-medium"
                 >
-                  Choose Image
+                  Choose share image
                 </button>
                 {ogImage && (
                   <button
@@ -863,7 +863,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
                 </button>
               )}
             </div>
-            <p className="text-xs text-slate-500">Shown with the post in lists and when it is shared.</p>
+            <p className="text-xs text-slate-500">Shown above the post, in lists and when it is shared.</p>
           </div>
 
           {postType.slug === 'post' && (

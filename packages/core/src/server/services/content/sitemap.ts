@@ -5,9 +5,10 @@
  * featured image is listed as an image sitemap entry (`<image:image>`) so search engines can find it.
  */
 
-import { and, asc, count, eq, ne } from 'drizzle-orm';
+import { and, asc, count, eq, isNotNull, ne } from 'drizzle-orm';
 import { getDatabase, schemaFor } from '../../db/client.js';
 import { execAll } from '../../db/async-adapter.js';
+import { getLocaleConfig, translationPath, type TranslationItem } from './i18n-service.js';
 
 const NS = 'xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"';
 const IMAGE_NS = 'xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"';
@@ -40,6 +41,8 @@ export async function sitemapXml(siteUrl: string, page?: number, size = SITEMAP_
       .select({
         type: posts.postTypeSlug,
         slug: posts.slug,
+        locale: posts.locale,
+        group: posts.translationGroupId,
         updatedAt: posts.updatedAt,
         imageFile: mediaAssets.fileName,
         imageMime: mediaAssets.mimeType,
@@ -52,8 +55,22 @@ export async function sitemapXml(siteUrl: string, page?: number, size = SITEMAP_
       .limit(size)
       .offset((number - 1) * size)
   );
+  const { defaultLocale, supportedLocales } = await getLocaleConfig(db);
+  const many = supportedLocales.length > 1;
+  // The originals: a translation's address can depend on the slug of its original.
+  const originals = new Map<string, TranslationItem[]>();
+  if (many) {
+    const rows = await execAll(
+      db
+        .select({ id: posts.id, locale: posts.locale, slug: posts.slug, title: posts.title, postTypeSlug: posts.postTypeSlug, status: posts.status, visibility: posts.visibility, group: posts.translationGroupId })
+        .from(posts)
+        .where(and(eq(posts.status, 'published'), eq(posts.locale, defaultLocale), isNotNull(posts.translationGroupId)))
+    );
+    for (const { group, ...t } of rows) originals.set(group!, [t]);
+  }
   const urls = items.map((p) => {
-    const path = p.type === 'page' ? `/${p.slug}` : `/${p.type}/${p.slug}`;
+    const locale = many && supportedLocales.includes(p.locale) ? p.locale : defaultLocale;
+    const path = translationPath({ id: '', title: '', status: '', visibility: '', slug: p.slug, postTypeSlug: p.type, locale }, originals.get(p.group ?? '') ?? [], defaultLocale);
     const image =
       p.imageFile && p.imageMime?.startsWith('image/')
         ? `<image:image><image:loc>${escapeXml(`${siteUrl}/uploads/${p.imageFile.split('/').map(encodeURIComponent).join('/')}`)}</image:loc></image:image>`

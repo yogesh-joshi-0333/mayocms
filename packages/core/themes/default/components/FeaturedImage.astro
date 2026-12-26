@@ -1,0 +1,29 @@
+---
+import { getFocalPoints, mediaSrcset } from 'mayocms/theme';
+import type { PublicPostDTO } from '../../../src/server/services/content/public-content-service';
+
+interface Props {
+  post: PublicPostDTO;
+  /** In a list: a small picture that repeats the title next to it, so it has no text of its own. */
+  card?: boolean;
+}
+
+const { post, card = false } = Astro.props;
+const src = post.featuredImageUrl;
+const focal = src ? (await getFocalPoints([src])).get(src) : undefined;
+const set = src ? mediaSrcset(src) : null;
+---
+
+{src && (
+  <img
+    class={card ? 'ap-card-img' : 'ap-featured-img'}
+    src={src}
+    srcset={set?.srcset}
+    sizes={card ? '(max-width: 640px) 100vw, 320px' : set?.sizes}
+    alt={card ? '' : (post.featuredImage?.alt ?? '')}
+    width={post.featuredImage?.width ?? undefined}
+    height={post.featuredImage?.height ?? undefined}
+    loading={card ? 'lazy' : 'eager'}
+    style={focal ? `object-position: ${focal.x}% ${focal.y}%` : undefined}
+  />
+)}

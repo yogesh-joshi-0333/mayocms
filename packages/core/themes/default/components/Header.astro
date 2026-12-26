@@ -1,5 +1,6 @@
 ---
 import { readableTextColor } from '../../../src/shared/contrast';
+import type { ThemeLanguage } from 'mayocms/theme';
 import Navigation from './Navigation.astro';
 import type {
   PublicNavLink,
@@ -10,14 +11,17 @@ interface Props {
   settings: PublicSiteSettings;
   navLinks: PublicNavLink[];
   currentPath: string;
+  /** Empty on a site with one language. */
+  languages?: ThemeLanguage[];
 }
 
-const { settings, navLinks, currentPath } = Astro.props;
+const { settings, navLinks, currentPath, languages = [] } = Astro.props;
+const home = languages.find((l) => l.current)?.home ?? '/';
 ---
 
 <header class="ap-header">
   <div class="ap-container ap-header-inner">
-    <a href="/" class="ap-brand">
+    <a href={home} class="ap-brand">
       {
         settings.logoUrl ? (
           <img src={settings.logoUrl} alt={settings.brandName} class="ap-brand-logo" />
@@ -31,8 +35,17 @@ const { settings, navLinks, currentPath } = Astro.props;
     </a>
 
     <div style="display: flex; align-items: center; gap: 1.25rem; flex-wrap: wrap;">
-      <Navigation links={navLinks} currentPath={currentPath} />
-      <form action="/search" method="get" style="display: flex; align-items: center;">
+      <Navigation links={navLinks} currentPath={currentPath} home={home} />
+      {languages.length > 1 && (
+        <nav aria-label="Language" class="ap-languages">
+          {languages.map((l) => (
+            <a href={l.href} lang={l.locale} hreflang={l.locale} class={`ap-nav-link ${l.current ? 'ap-nav-link-active' : ''}`} aria-current={l.current ? 'true' : undefined}>
+              {l.name}
+            </a>
+          ))}
+        </nav>
+      )}
+      <form action={home === '/' ? '/search' : `${home}/search`} method="get" style="display: flex; align-items: center;">
         <input
           type="search"
           name="q"

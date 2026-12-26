@@ -666,7 +666,8 @@ All functions are read-only and return published content only (or a valid signed
 | `getCanonicalUrl` | `(pathname: string, search?: string) => string` | `const url = getCanonicalUrl(Astro.url.pathname, Astro.url.search);` — the page's public address from `SITE_URL` (not the request). Only `?page=N` (N>1) is kept. `MayoHead` already prints `<link rel="canonical">` and `og:url` from it. |
 | `getSite` | `() => Promise<ThemeSite>` (`title`, `tagline`, `brandName`, `color`, `logoUrl`, `locale`, `timezone`, `dateFormat`) | `const site = await getSite();` |
 | `formatSiteDate` | `(date, { timezone?, dateFormat? }) => string`: a stored (UTC) date in the site's time zone and date format (Settings → Reading, tokens `YYYY MM DD MMMM HH mm A`..., `[text]` kept); `''` when empty or invalid | `formatSiteDate(post.publishedAt, site)` |
-| `getMenu` | `(location?: 'header' \| 'footer') => Promise<ThemeMenuItem[]>` | `const menu = await getMenu('header');` |
+| `getMenu` | `(location?: 'header' \| 'footer') => Promise<ThemeMenuItem[]>` (on a page in another language the links lead to the translations) | `const menu = await getMenu('header');` |
+| `getLanguages` | `() => Promise<Array<{ locale, name, href, home, current }>>` for a language switcher: this page in each language, or its home page; `[]` when the site has one language | `const languages = await getLanguages();` |
 | `getPosts` | `(q?: { type?, limit?, offset?, term?, viewer? }) => Promise<ThemePost[]>` (`limit` clamped 1–100) | `const posts = await getPosts({ limit: 6 });` |
 | `getPost` | `(type: string, slug: string, viewer?: ThemeViewer) => Promise<ThemePost \| null>` | `const post = await getPost('post', routePost.slug);` |
 | `search` | `(query: string, limit?: number, viewer?: ThemeViewer) => Promise<ThemePost[]>` | `const hits = await search(query, 20);` |
