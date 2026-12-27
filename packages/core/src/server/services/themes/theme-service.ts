@@ -608,6 +608,12 @@ export async function activateTheme(
   if (!target) {
     throw new ThemeError('THEME_NOT_FOUND', `Theme '${slug}' is not installed.`, 404);
   }
+  // A theme the marketplace withdrew (signed revocation list) stays off.
+  const { findRevocation } = await import('../marketplace/revocations.js');
+  const revoked = await findRevocation(db, slug, target.version, 'theme');
+  if (revoked) {
+    throw new ThemeError('THEME_REVOKED', `Theme '${slug}' was withdrawn by the marketplace and cannot be switched on.`, 409);
+  }
   if (target.security?.status === 'blocked' && target.type !== 'astro-ssr') {
     throw new ThemeError(
       'SECURITY_VIOLATION',

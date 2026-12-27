@@ -14,6 +14,7 @@ import { backgroundJobs, plugins, siteSettings } from '../../db/schema.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import { getEnvConfig } from '../../config/env.js';
 import { deactivatePluginRuntime } from '../plugins/plugin-loader.js';
+import { publicRouteCache } from '../cache/route-cache.js';
 import { announcePackageChange } from '../shared/kept-folders.js';
 import { stripAllTags } from '../content/html-sanitizer.js';
 import { enqueueJob } from '../jobs/job-queue.js';
@@ -24,7 +25,7 @@ export const REVOCATION_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 export const RevocationSchema = z.object({
   slug: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
-  kind: z.literal('plugin').default('plugin'),
+  kind: z.enum(['plugin', 'theme']).default('plugin'),
   /** Revoked versions; empty or missing revokes every version. */
   versions: z.array(z.string().max(30)).max(200).optional().default([]),
   reason: z.string().max(200).default('Withdrawn by the marketplace for a security or policy reason.'),
@@ -64,7 +65,7 @@ export async function applyRevocations(db: MayoDB, revocations: Revocation[], is
   const installed = await execAll(db.select().from(plugins).where(eq(plugins.isActive, true)));
   const done: string[] = [];
   for (const row of installed) {
-    const hit = revocations.find((r) => r.slug === row.slug && (r.versions.length === 0 || r.versions.includes(row.version)));
+    const hit = revocations.find((r) => r.kind === 'plugin' && r.slug === row.slug && (r.versions.length === 0 || r.versions.includes(row.version)));
     if (!hit) continue;
     await execRun(db.update(plugins).set({ isActive: false }).where(eq(plugins.slug, row.slug)));
     await deactivatePluginRuntime(row.slug).catch(() => undefined);
@@ -72,7 +73,29 @@ export async function applyRevocations(db: MayoDB, revocations: Revocation[], is
     done.push(row.slug);
   }
   if (done.length > 0) await announcePackageChange();
+  await switchOffRevokedTheme(db, revocations);
   return done;
+}
+
+/** A withdrawn theme that is live is replaced by the default theme, with a notice. */
+async function switchOffRevokedTheme(db: MayoDB, revocations: Revocation[]): Promise<void> {
+  const themes = revocations.filter((r) => r.kind === 'theme');
+  if (themes.length === 0) return;
+  const live = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'active_theme')));
+  if (!live || live.value === 'default') return;
+  const { listInstalledThemes } = await import('../themes/theme-service.js');
+  const installed = (await listInstalledThemes(db).catch(() => [])).find((t) => t.slug === live.value);
+  const hit = themes.find((r) => r.slug === live.value && (r.versions.length === 0 || (installed !== undefined && r.versions.includes(installed.version))));
+  if (!hit) return;
+  const nowIso = new Date().toISOString();
+  for (const [key, value, isPublic] of [['active_theme', 'default', true], ['active_theme_build', '', false]] as const) {
+    await execRun(
+      db.insert(siteSettings).values({ key, value, isPublic, updatedAt: nowIso })
+        .onConflictDoUpdate({ target: siteSettings.key, set: { value, updatedAt: nowIso } }),
+    );
+  }
+  publicRouteCache.invalidateAll();
+  await addNotice(db, hit.slug, `The theme ${hit.slug} was replaced by the default theme: revoked by the marketplace. ${stripAllTags(hit.reason)}`);
 }
 
 const REVOCATIONS_KEY = 'marketplace_revocations';
@@ -104,13 +127,13 @@ async function saveRevocations(db: MayoDB, revocations: Revocation[], issuedAt?:
   );
 }
 
-/** The saved revocation that covers this plugin version, or null. */
-export async function findRevocation(db: MayoDB, slug: string, version: string): Promise<Revocation | null> {
+/** The saved revocation that covers this plugin (or theme) version, or null. */
+export async function findRevocation(db: MayoDB, slug: string, version: string, kind: 'plugin' | 'theme' = 'plugin'): Promise<Revocation | null> {
   const row = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, REVOCATIONS_KEY)));
   if (!row) return null;
   const list = ListSchema.shape.revocations.safeParse(JSON.parse(row.value));
   if (!list.success) return null;
-  return list.data.find((r) => r.slug === slug && (r.versions.length === 0 || r.versions.includes(version))) ?? null;
+  return list.data.find((r) => r.kind === kind && r.slug === slug && (r.versions.length === 0 || r.versions.includes(version))) ?? null;
 }
 
 async function addNotice(db: MayoDB, slug: string, message: string): Promise<void> {

@@ -106,4 +106,22 @@ describe.skipIf(!onSqlite)('applying revocations', () => {
     expect(await findRevocation(conn.db, 'good-plugin', '1.0.0')).toBeNull();
     conn.close();
   });
+  it('a withdrawn theme is remembered and switched off when it is the live theme (PLUGIN-014)', async () => {
+    const { conn, raw } = setup();
+    raw.prepare("INSERT INTO site_settings (key, value, is_public) VALUES ('active_theme','bad-theme',1)").run();
+    const done = await applyRevocations(conn.db, [{ slug: 'bad-theme', kind: 'theme', versions: [], reason: 'Malware' }]);
+    expect(done).toEqual([]); // no plugin was switched off
+    expect((await findRevocation(conn.db, 'bad-theme', '1.0.0', 'theme'))?.reason).toBe('Malware');
+    expect(await findRevocation(conn.db, 'bad-theme', '1.0.0')).toBeNull(); // not a plugin
+    const row = raw.prepare("SELECT value FROM site_settings WHERE key='active_theme'").get() as { value: string };
+    expect(row.value).toBe('default');
+    conn.close();
+  });
+  it('a theme entry does not switch off a plugin with the same slug', async () => {
+    const { conn, raw } = setup();
+    await applyRevocations(conn.db, [{ slug: 'good-plugin', kind: 'theme', versions: [], reason: 'x' }]);
+    const row = raw.prepare("SELECT is_active FROM plugins WHERE slug='good-plugin'").get() as { is_active: number };
+    expect(row.is_active).toBe(1);
+    conn.close();
+  });
 });
