@@ -501,11 +501,14 @@ export function toolsRouter(): Router {
       const { getHealthReport, checkForUpdate } = await import('../services/system/system-info.js');
       const { isDiskless, getCapabilities } = await import('../services/system/hosting.js');
       const { isEmailConfigured } = await import('../services/email/mailer.js');
+      const t0 = Date.now();
       const report = await getHealthReport(getDatabase(getDbPath()).db);
+      const database = { ok: report.database === 'ok', latencyMs: Date.now() - t0 };
       const backups = listDatabaseBackups(getBackupsDir(getBaseDir()));
       const update = await checkForUpdate().catch(() => null);
       const checks = evaluateSiteHealth({
         env: process.env,
+        database,
         nodeVersion: process.version,
         diskless: isDiskless(),
         emailConfigured: isEmailConfigured(),
