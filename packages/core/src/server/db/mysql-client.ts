@@ -10,6 +10,7 @@ import { drizzle, type MySql2Database } from 'drizzle-orm/mysql2';
 import { MySqlInsertBase, type MySqlTable } from 'drizzle-orm/mysql-core';
 import * as mysqlSchema from './mysql-schema.js';
 import { readPoolSettings } from './pool-settings.js';
+import { instrumentSlowQueries, logSlowQuery, readSlowQueryMs } from './slow-query-log.js';
 
 export type MayoMysqlDB = MySql2Database<typeof mysqlSchema>;
 
@@ -82,6 +83,7 @@ export function createMysqlDatabase(
   };
   if (settings.ssl !== undefined) options.ssl = settings.ssl === false ? undefined : settings.ssl;
   const pool = createPool(options);
+  instrumentSlowQueries(pool, readSlowQueryMs(env), logSlowQuery);
   const db = drizzle(pool, { schema: mysqlSchema, mode: 'default' });
 
   return {
