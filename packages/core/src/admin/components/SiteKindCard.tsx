@@ -1,6 +1,7 @@
 /** Dashboard card for the kind of site chosen at setup: one line per suggestion, each opens the page where the owner decides. Installs nothing by itself. */
 import { useEffect, useState } from 'react';
 import { CheckCircle2, Circle } from 'lucide-react';
+import { confirmDialog } from '../components/Dialog';
 
 interface Suggestion {
   type: 'theme' | 'plugin' | 'page';
@@ -17,6 +18,7 @@ const WHERE: Record<Suggestion['type'], string> = {
 
 export function SiteKindCard({ onNavigate }: { onNavigate: (path: string) => void }) {
   const [items, setItems] = useState<Suggestion[] | null>(null);
+  const [note, setNote] = useState<string | null>(null);
 
   useEffect(() => {
     void (async () => {
@@ -30,6 +32,34 @@ export function SiteKindCard({ onNavigate }: { onNavigate: (path: string) => voi
       }
     })();
   }, []);
+
+  const addSample = async (slug: string) => {
+    setNote(null);
+    try {
+      const url = `/api/v1/themes/${encodeURIComponent(slug)}/sample-content`;
+      const res = await fetch(url);
+      const json = (await res.json()) as {
+        success: boolean;
+        data?: { available: boolean; plan: { addPages: number; addPosts: number; addTerms: number } | null };
+      };
+      const plan = json.data?.plan;
+      if (!res.ok || !json.success || !json.data?.available || !plan) {
+        setNote('This theme has no sample content to add.');
+        return;
+      }
+      const ok = await confirmDialog({
+        title: 'Add sample content?',
+        message: `This adds ${plan.addPosts} posts, ${plan.addPages} pages and ${plan.addTerms} categories and tags as drafts of an example site. Nothing you have is changed.`,
+        confirmText: 'Add sample content',
+      });
+      if (!ok) return;
+      const add = await fetch(url, { method: 'POST' });
+      const addJson = (await add.json()) as { success: boolean; error?: { message: string } };
+      setNote(add.ok && addJson.success ? 'Sample content added as drafts.' : (addJson.error?.message ?? 'Could not add the sample content.'));
+    } catch {
+      setNote('Could not add the sample content.');
+    }
+  };
 
   if (!items) return null;
 
@@ -50,9 +80,19 @@ export function SiteKindCard({ onNavigate }: { onNavigate: (path: string) => voi
                 {s.label}
               </button>
             )}
+            {s.done && s.type === 'theme' && (
+              <button type="button" onClick={() => void addSample(s.id)} className="text-blue-400 hover:text-blue-300 underline">
+                Add sample content
+              </button>
+            )}
           </li>
         ))}
       </ul>
+      {note && (
+        <p role="status" className="text-sm text-slate-300">
+          {note}
+        </p>
+      )}
     </div>
   );
 }
