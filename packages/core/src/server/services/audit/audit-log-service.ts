@@ -4,7 +4,7 @@
  * Append-only: there is no update path, and deletion is limited to the retention purge of the
  * oldest rows. Works on SQLite, PostgreSQL and MySQL.
  */
-import { asc, desc, gt, inArray, lt } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, lt, lte, sql, type SQL } from 'drizzle-orm';
 import type { MayoDB } from '../../db/client.js';
 import { schemaFor } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
@@ -68,12 +68,34 @@ export async function appendAudit(db: MayoDB, input: Omit<AuditEntryInput, 'at'>
   throw lastErr;
 }
 
+export interface AuditListOptions {
+  afterSeq?: number;
+  beforeSeq?: number;
+  newest?: boolean;
+  limit?: number;
+  /** Exact action, or a prefix with a trailing `*` (`auth.*`). */
+  action?: string;
+  actorId?: string;
+  /** ISO times, both ends included. */
+  from?: string;
+  to?: string;
+}
+
 /** Oldest first, or newest first with `newest` (then `beforeSeq` gives the next page). */
-export async function listAudit(db: MayoDB, opts: { afterSeq?: number; beforeSeq?: number; newest?: boolean; limit?: number } = {}): Promise<ChainedAuditEntry[]> {
+export async function listAudit(db: MayoDB, opts: AuditListOptions = {}): Promise<ChainedAuditEntry[]> {
   const { auditLog } = schemaFor(db) as unknown as { auditLog: any };
+  const where: SQL[] = [];
+  if (opts.afterSeq !== undefined) where.push(gt(auditLog.seq, opts.afterSeq));
+  else if (opts.beforeSeq !== undefined) where.push(lt(auditLog.seq, opts.beforeSeq));
+  if (opts.action) {
+    if (opts.action.endsWith('*')) where.push(sql`${auditLog.action} LIKE ${`${opts.action.slice(0, -1).replace(/[!%_]/g, '!$&')}%`} ESCAPE '!'`);
+    else where.push(eq(auditLog.action, opts.action));
+  }
+  if (opts.actorId) where.push(eq(auditLog.actorId, opts.actorId));
+  if (opts.from) where.push(gte(auditLog.at, opts.from));
+  if (opts.to) where.push(lte(auditLog.at, opts.to));
   let q = (db as any).select().from(auditLog);
-  if (opts.afterSeq !== undefined) q = q.where(gt(auditLog.seq, opts.afterSeq));
-  else if (opts.beforeSeq !== undefined) q = q.where(lt(auditLog.seq, opts.beforeSeq));
+  if (where.length > 0) q = q.where(and(...where));
   const rows = await execAll<Row>(q.orderBy(opts.newest ? desc(auditLog.seq) : asc(auditLog.seq)).limit(Math.min(opts.limit ?? 100, 1000)));
   return rows.map(toEntry);
 }

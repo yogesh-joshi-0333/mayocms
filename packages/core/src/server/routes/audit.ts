@@ -37,7 +37,13 @@ export function auditRouter(): Router {
     const newest = req.query.order === 'newest';
     const beforeRaw = Number(req.query.beforeSeq);
     const beforeSeq = newest && Number.isFinite(beforeRaw) && beforeRaw > 0 ? Math.trunc(beforeRaw) : undefined;
-    const items = await listAudit(db as never, newest ? { newest, beforeSeq, limit } : { afterSeq, limit });
+    const str = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
+    const date = (v: unknown) => {
+      const t = str(v, 40);
+      return t && !Number.isNaN(Date.parse(t)) ? new Date(t).toISOString() : undefined;
+    };
+    const filter = { action: str(req.query.action, 80), actorId: str(req.query.actorId, 80), from: date(req.query.from), to: date(req.query.to) };
+    const items = await listAudit(db as never, { ...(newest ? { newest, beforeSeq, limit } : { afterSeq, limit }), ...filter });
     const next = items.length === limit ? items[items.length - 1]!.seq : null;
     const names = await auditActorNames(db, items);
     res.status(200).json({ success: true, data: { items, names, ...(newest ? { nextBeforeSeq: next } : { nextAfterSeq: next }) }, meta: meta() });
