@@ -92,4 +92,18 @@ describe.skipIf(!onSqlite)('applying revocations', () => {
     expect(await findRevocation(conn.db, 'good-plugin', '1.0.0')).toBeNull();
     conn.close();
   });
+  it('ignores an older signed list sent again, so a withdrawal cannot be undone (PLUGIN-014)', async () => {
+    const { conn } = setup();
+    const newer = doc([{ slug: 'bad-plugin', reason: 'Malware' }]);
+    const fetchNewer = (async () => new Response(JSON.stringify(newer), { status: 200 })) as typeof fetch;
+    expect(await runRevocationCheck(conn.db, { registryUrl: URL_, fetchFn: fetchNewer })).toEqual(['bad-plugin']);
+    // An older list (signed, valid) that does not mention bad-plugin but revokes another plugin.
+    const olderList = { issuedAt: '2026-12-20T00:00:00Z', revocations: [{ slug: 'good-plugin' }] };
+    const older = { items: [], revocations: olderList.revocations, revocationsIssuedAt: olderList.issuedAt, revocationsKeyId: 'rev-key', revocationsSignature: signRevocationList(olderList, pair.privateKeyPem) };
+    const fetchOlder = (async () => new Response(JSON.stringify(older), { status: 200 })) as typeof fetch;
+    expect(await runRevocationCheck(conn.db, { registryUrl: URL_, fetchFn: fetchOlder })).toEqual([]);
+    expect((await findRevocation(conn.db, 'bad-plugin', '1.2.0'))?.reason).toBe('Malware');
+    expect(await findRevocation(conn.db, 'good-plugin', '1.0.0')).toBeNull();
+    conn.close();
+  });
 });
