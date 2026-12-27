@@ -36,6 +36,8 @@ interface PluginItem {
   dataModels?: string[];
   /** Post types and taxonomies this plugin created. */
   dataContent?: string[];
+  /** What deleting does with the plugin's data: the admin is asked, or the plugin decides. */
+  uninstallPolicy?: 'ask' | 'keep' | 'drop';
   /** What activating it creates besides permissions (consent screen v2). */
   declarations?: Array<{ kind: string; title: string; items: string[] }>;
   failureCount?: number;
@@ -159,21 +161,30 @@ export function PluginsView({ settings }: PluginsViewProps) {
   const handleDelete = async (plugin: PluginItem) => {
     const ok = await confirmDialog({
       title: `Delete ${plugin.name}?`,
-      message: 'The plugin files are removed. You can upload it again later.',
+      message:
+        plugin.uninstallPolicy === 'drop'
+          ? 'The plugin files and all its data are removed. This cannot be undone.'
+          : plugin.uninstallPolicy === 'keep'
+            ? 'The plugin files are removed. Its data is kept, and found again if you upload it later.'
+            : 'The plugin files are removed. You can upload it again later.',
       confirmText: 'Delete plugin',
       danger: true,
     });
     if (!ok) return;
     const models = [...(plugin.dataModels ?? []), ...(plugin.dataContent ?? [])];
     // Its own tables are kept unless the admin explicitly chooses to delete them too.
+    // A plugin can decide for itself: "keep" never deletes its data, "drop" always does; the server enforces it.
+    const policy = plugin.uninstallPolicy ?? 'ask';
     const deleteData =
-      await confirmDialog({
+      policy === 'drop' ||
+      (policy === 'ask' &&
+      (await confirmDialog({
         title: 'Also delete its data?',
         message: `${plugin.name} may keep ${models.length > 0 ? `records in: ${models.join(', ')}, and ` : ''}its secrets, options, stored values and private files. Keep them to find them again if you reinstall, or delete them for good (${models.length > 0 ? 'a full backup is taken first' : 'this cannot be undone'}).`,
         confirmText: 'Delete data too',
         cancelText: 'Keep data',
         danger: true,
-      });
+      })));
     setError(null);
     const res = await fetch(`/api/v1/plugins/${plugin.slug}${deleteData ? '?deleteData=true' : ''}`, { method: 'DELETE' }).catch(() => null);
     if (!res) {
