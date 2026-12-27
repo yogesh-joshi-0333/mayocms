@@ -34,7 +34,8 @@ const FieldSchema = z.object({
   type: z.enum(['text', 'email', 'tel', 'number', 'textarea', 'select', 'radio', 'checkbox', 'hidden']).default('text'),
   required: z.boolean().optional(),
   value: z.union([z.string().max(2000), z.number()]).optional(),
-  options: z.array(z.object({ value: text, label: text, note: text.optional() })).max(300).optional(),
+  /** A plain text is its own value, as in `forms`. */
+  options: z.array(z.union([text.transform((v) => ({ value: v, label: v, note: undefined })), z.object({ value: text, label: text, note: text.optional() })])).max(300).optional(),
   width: z.enum(['full', 'half', 'third']).default('full'),
   autocomplete: z.string().regex(/^[a-z0-9 -]{1,60}$/).optional(),
   help: text.optional(),
@@ -75,7 +76,8 @@ const LineSchema = z.object({
   update: soft(z.object({ action, name, values, max: z.number().int().min(1).default(99) })),
 });
 const SumSchema = z.object({ label: text, value: text, strong: z.boolean().optional() });
-const NoteSchema = z.object({ text, tone: z.enum(['info', 'error']).default('info') });
+/** `link`: where the reader can put it right (sign in, the course to take first). */
+const NoteSchema = z.object({ text, tone: z.enum(['info', 'error']).default('info'), link: soft(z.object({ label: text, url: href })) });
 const FactSchema = z.object({ icon: z.enum(['truck', 'return', 'lock', 'box', 'download', 'card', 'clock', 'check']).default('check'), title: text, text: text.optional() });
 const cards = z.array(CardSchema).max(100);
 const lines = z.array(LineSchema).max(100);
@@ -181,6 +183,7 @@ const VIEWS = {
       link: soft(button),
       buy: soft(z.object({ action, label: text.default('Choose'), values: values.default({}) })),
     })).max(12),
+    forms: z.array(FormSchema).max(5).default([]),
     facts,
     empty: soft(z.object({ text, link: button.optional() })),
   }),
@@ -206,6 +209,8 @@ const VIEWS = {
     /** The button: a link (sign in, continue) or a post to the plugin's own route (enroll, buy). */
     link: soft(button),
     enroll: soft(z.object({ action, label: text.default('Enroll'), values: values.default({}) })),
+    /** When the button needs a field (an email for the receipt), or for more actions. */
+    forms: z.array(FormSchema).max(5).default([]),
     lessons: z.array(z.object({ title: text, url: soft(href), note: text.optional(), done: z.boolean().optional(), locked: z.boolean().optional() })).max(300).default([]),
     lessonsTitle: text.default('Lessons'),
     about: soft(z.object({ title: text, text: long })),
@@ -217,6 +222,7 @@ const VIEWS = {
     title: text,
     crumbs: links.default([]),
     notes,
+    image: soft(image),
     body: soft(long),
     files: z.array(z.object({ label: text, url: href })).max(20).default([]),
     forms: z.array(FormSchema).max(5).default([]),
@@ -245,7 +251,7 @@ const VIEWS = {
     type: z.literal('account'),
     menu: links.default([]),
     notes,
-    rows: z.array(z.object({ title: text, url: soft(href), text: text.optional(), value: text.optional(), badge: text.optional() })).max(100).default([]),
+    rows: z.array(z.object({ title: text, url: soft(href), text: z.string().max(2000).optional(), value: text.optional(), badge: text.optional() })).max(100).default([]),
     cards: z.array(z.object({ title: text, lines: z.array(text).max(10), form: soft(FormSchema) })).max(30).default([]),
     empty: text.optional(),
     forms: z.array(FormSchema).max(5).default([]),
@@ -302,8 +308,8 @@ const pic = (img: { src: string; alt: string } | undefined, title: string, eager
 const hidden = (v: Record<string, string | number>) => Object.entries(v).map(([k, x]) => `<input type="hidden" name="${esc(k)}" value="${esc(String(x))}">`).join('');
 const price = (now?: string, was?: string) => (now ? `<span class="mv-price">${esc(now)}</span>${was ? ` <s class="mv-was"><span class="mv-sr">Before: </span>${esc(was)}</s>` : ''}` : '');
 const list = (cls: string, items: string[]) => (items.length ? `<ul class="${cls}" role="list">${items.map((i) => `<li>${i}</li>`).join('')}</ul>` : '');
-const noteList = (items: Array<{ text: string; tone: string }>) =>
-  items.map((n) => `<p class="mv-note mv-note-${n.tone}"${n.tone === 'error' ? ' role="alert"' : ''}>${icon('info')}<span>${esc(n.text)}</span></p>`).join('');
+const noteList = (items: Array<{ text: string; tone: string; link?: { label: string; url: string } }>) =>
+  items.map((n) => `<p class="mv-note mv-note-${n.tone}"${n.tone === 'error' ? ' role="alert"' : ''}>${icon('info')}<span>${esc(n.text)}${n.link ? ` ${a('mv-link', n.link)}` : ''}</span></p>`).join('');
 const factList = (items: Array<{ icon: string; title: string; text?: string }>) =>
   list('mv-facts', items.map((f) => `${icon(f.icon)}<span><b>${esc(f.title)}</b>${f.text ? `<span>${esc(f.text)}</span>` : ''}</span>`));
 const sumList = (items: Array<{ label: string; value: string; strong?: boolean }>) =>
@@ -342,9 +348,9 @@ class Printer {
   /** A form only ever posts to this plugin's own routes; without any it is not shown. */
   private post = (path: string) => (isPluginRouteTarget(this.plugin) ? `method="post" action="/api/v1/${this.plugin}${path}"` : 'hidden inert');
 
-  form(f: Form, cls = ''): string {
+  form(f: Form, cls = '', main = false): string {
     const uid = `f${++this.forms}`;
-    return `<form class="mv-form ${cls}" ${this.post(f.action)}>${f.title ? `<h2 class="mv-h3">${esc(f.title)}</h2>` : ''}${f.text ? `<p class="mv-muted">${esc(f.text)}</p>` : ''}<div class="mv-fields">${f.fields.map((x) => field(x, uid)).join('')}<button class="mv-btn mv-btn-alt" type="submit">${esc(f.submit)}</button></div></form>`;
+    return `<form class="mv-form ${cls}" ${this.post(f.action)}>${f.title ? `<h2 class="mv-h3">${esc(f.title)}</h2>` : ''}${f.text ? `<p class="mv-muted">${esc(f.text)}</p>` : ''}<div class="mv-fields">${f.fields.map((x) => field(x, uid)).join('')}<button class="mv-btn${main ? '' : ' mv-btn-alt'}" type="submit">${esc(f.submit)}</button></div></form>`;
   }
 
   card(c: Card, tag = 'h2', extra = ''): string {
@@ -423,18 +429,18 @@ class Printer {
       case 'order':
         return `${v.status ? `<div class="mv-status">${icon('check')}<div><h2 class="mv-h2">${esc(v.status.title)}</h2>${v.status.text ? `<p>${esc(v.status.text)}</p>` : ''}</div></div>` : ''}${noteList(v.notes)}${v.facts.length ? `<dl class="mv-meta">${v.facts.map((f) => `<div><dt>${esc(f.label)}</dt><dd>${esc(f.value)}</dd></div>`).join('')}</dl>` : ''}<div class="mv-two"><div>${v.steps.length ? `<h2 class="mv-h3">Progress</h2><ol class="mv-timeline">${v.steps.map((s) => `<li><b>${esc(s.title)}</b>${s.text ? `<span>${esc(s.text)}</span>` : ''}</li>`).join('')}</ol>` : ''}${v.blocks.map((b) => `<section><h2 class="mv-h3">${esc(b.title)}</h2>${list('mv-plain', b.lines.map((l) => (l.url ? a('mv-link', { label: l.text, url: l.url }) : esc(l.text))))}</section>`).join('')}${v.forms.map((f) => this.form(f)).join('')}${v.links.length ? `<p class="mv-actions">${v.links.map((l) => a('mv-btn mv-btn-alt', l)).join('')}</p>` : ''}</div>${v.lines.length || v.sums.length ? `<aside class="mv-panel" aria-label="Items"><h2 class="mv-h3">Items</h2>${this.lines(v.lines)}${sumList(v.sums)}</aside>` : ''}</div>`;
       case 'plan-list':
-        return `${v.intro ? `<p class="mv-intro">${esc(v.intro)}</p>` : ''}${noteList(v.notes)}${v.plans.length ? list('mv-plans', v.plans.map((p) => `<article class="mv-plan${p.current ? ' mv-plan-current' : ''}"><h2 class="mv-h3">${esc(p.title)}${p.badge ? ` <span class="mv-tag mv-tag-${p.badge.tone}">${esc(p.badge.text)}</span>` : ''}</h2>${p.price ? `<p class="mv-big"><span class="mv-price">${esc(p.price)}</span>${p.period ? ` <span class="mv-muted">${esc(p.period)}</span>` : ''}</p>` : ''}${p.note ? `<p class="mv-muted">${esc(p.note)}</p>` : ''}${list('mv-ticks', p.features.map((f) => `${icon('check')}<span>${esc(f)}</span>`))}${p.current ? `<p class="mv-state">Your plan</p>` : p.buy ? `<form data-mayo-cart ${this.post(p.buy.action)}>${hidden(p.buy.values)}<button class="mv-btn" type="submit">${esc(p.buy.label)}</button></form>` : p.link ? a('mv-btn', p.link) : ''}</article>`)) : this.empty(v.empty, 'No plans yet.')}${factList(v.facts)}`;
+        return `${v.intro ? `<p class="mv-intro">${esc(v.intro)}</p>` : ''}${noteList(v.notes)}${v.plans.length ? list('mv-plans', v.plans.map((p) => `<article class="mv-plan${p.current ? ' mv-plan-current' : ''}"><h2 class="mv-h3">${esc(p.title)}${p.badge ? ` <span class="mv-tag mv-tag-${p.badge.tone}">${esc(p.badge.text)}</span>` : ''}</h2>${p.price ? `<p class="mv-big"><span class="mv-price">${esc(p.price)}</span>${p.period ? ` <span class="mv-muted">${esc(p.period)}</span>` : ''}</p>` : ''}${p.note ? `<p class="mv-muted">${esc(p.note)}</p>` : ''}${list('mv-ticks', p.features.map((f) => `${icon('check')}<span>${esc(f)}</span>`))}${p.current ? `<p class="mv-state">Your plan</p>` : p.buy ? `<form data-mayo-cart ${this.post(p.buy.action)}>${hidden(p.buy.values)}<button class="mv-btn" type="submit">${esc(p.buy.label)}</button></form>` : p.link ? a('mv-btn', p.link) : ''}</article>`)) : this.empty(v.empty, 'No plans yet.')}${v.forms.map((f) => this.form(f, '', true)).join('')}${factList(v.facts)}`;
       case 'course-list':
         return `${v.intro ? `<p class="mv-intro">${esc(v.intro)}</p>` : ''}<div class="mv-main">${v.count ? `<p class="mv-muted" role="status">${esc(v.count)}</p>` : ''}${v.items.length ? list('mv-grid', v.items.map((c) => this.card({ ...c, soldOut: false, add: undefined }, 'h2', `${c.meta.length ? `<p class="mv-meta-line">${c.meta.map(esc).join(' · ')}</p>` : ''}${c.progress === undefined ? '' : this.bar(c.progress, '')}`))) : this.empty(v.empty, 'No courses yet.')}${v.pages.length > 1 ? `<nav class="mv-pages" aria-label="Pages">${v.pages.map((p) => `<a href="${esc(p.url)}"${p.current ? ' aria-current="page"' : ''}>${esc(p.label)}</a>`).join('')}</nav>` : ''}</div>`;
       case 'course': {
         const crumbs = v.crumbs.length ? `<nav class="mv-crumbs" aria-label="Breadcrumb"><ol>${v.crumbs.map((c) => `<li><a href="${esc(c.url)}">${esc(c.label)}</a></li>`).join('')}</ol></nav>` : '';
         const action = v.enroll ? `<form data-mayo-cart ${this.post(v.enroll.action)}>${hidden(v.enroll.values)}<button class="mv-btn" type="submit">${esc(v.enroll.label)}</button></form>` : v.link ? a('mv-btn', v.link) : '';
-        return `${crumbs}<div class="mv-product"><div class="mv-gallery"><div class="mv-pic">${pic(v.image, v.title, true)}</div></div><div class="mv-info"><h1 class="mv-title">${esc(v.title)}</h1>${v.meta.length ? `<p class="mv-meta-line">${v.meta.map(esc).join(' · ')}</p>` : ''}${v.price ? `<p class="mv-big">${price(v.price, v.was)}</p>` : ''}${v.lead ? `<p class="mv-lead">${esc(v.lead)}</p>` : ''}${noteList(v.notes)}${v.progress ? this.bar(v.progress.percent, v.progress.label) : ''}${action}${factList(v.facts)}</div></div>${v.about ? `<section class="mv-about"><h2 class="mv-h2">${esc(v.about.title)}</h2><p>${esc(v.about.text).replace(/\n/g, '<br>')}</p></section>` : ''}${v.lessons.length ? `<section><h2 class="mv-h2">${esc(v.lessonsTitle)}</h2>${list('mv-rows', v.lessons.map((l) => `<span><b>${l.url && !l.locked ? `<a href="${esc(l.url)}"${ext(l.url)}>${esc(l.title)}</a>` : esc(l.title)}</b>${l.note ? `<span class="mv-muted">${esc(l.note)}</span>` : ''}</span>${l.done ? `<span class="mv-state">Done</span>` : l.locked ? `<span class="mv-state">Locked</span>` : ''}`))}</section>` : ''}${this.more(v.related)}`;
+        return `${crumbs}<div class="mv-product"><div class="mv-gallery"><div class="mv-pic">${pic(v.image, v.title, true)}</div></div><div class="mv-info"><h1 class="mv-title">${esc(v.title)}</h1>${v.meta.length ? `<p class="mv-meta-line">${v.meta.map(esc).join(' · ')}</p>` : ''}${v.price ? `<p class="mv-big">${price(v.price, v.was)}</p>` : ''}${v.lead ? `<p class="mv-lead">${esc(v.lead)}</p>` : ''}${noteList(v.notes)}${v.progress ? this.bar(v.progress.percent, v.progress.label) : ''}${action}${v.forms.map((f) => this.form(f, '', true)).join('')}${factList(v.facts)}</div></div>${v.about ? `<section class="mv-about"><h2 class="mv-h2">${esc(v.about.title)}</h2><p>${esc(v.about.text).replace(/\n/g, '<br>')}</p></section>` : ''}${v.lessons.length ? `<section><h2 class="mv-h2">${esc(v.lessonsTitle)}</h2>${list('mv-rows', v.lessons.map((l) => `<span><b>${l.url && !l.locked ? `<a href="${esc(l.url)}"${ext(l.url)}>${esc(l.title)}</a>` : esc(l.title)}</b>${l.note ? `<span class="mv-muted">${esc(l.note)}</span>` : ''}</span>${l.done ? `<span class="mv-state">Done</span>` : l.locked ? `<span class="mv-state">Locked</span>` : ''}`))}</section>` : ''}${this.more(v.related)}`;
       }
       case 'lesson': {
         const crumbs = v.crumbs.length ? `<nav class="mv-crumbs" aria-label="Breadcrumb"><ol>${v.crumbs.map((c) => `<li><a href="${esc(c.url)}">${esc(c.label)}</a></li>`).join('')}</ol></nav>` : '';
         const side = v.side ? `<aside class="mv-panel" aria-label="${esc(v.side.title)}"><h2 class="mv-h3">${esc(v.side.title)}</h2>${v.side.progress ? this.bar(v.side.progress.percent, v.side.progress.label) : ''}${list('mv-filter-links', v.side.lessons.map((l) => (l.url && !l.locked ? `<a href="${esc(l.url)}"${l.current ? ' aria-current="page"' : ''}>${l.done ? '✓ ' : ''}${esc(l.title)}</a>` : `<span class="mv-muted">${esc(l.title)}</span>`)))}</aside>` : '';
-        return `${crumbs}<h1 class="mv-title">${esc(v.title)}</h1><div class="mv-two"><div>${noteList(v.notes)}${v.body ? `<div class="mv-about"><p>${esc(v.body).replace(/\n/g, '<br>')}</p></div>` : ''}${v.files.length ? `<section><h2 class="mv-h3">Files</h2>${list('mv-plain', v.files.map((f) => a('mv-link', f)))}</section>` : ''}${v.forms.map((f) => this.form(f)).join('')}<p class="mv-actions">${v.prev ? a('mv-btn mv-btn-alt', v.prev) : ''}${v.next ? a('mv-btn', v.next) : ''}</p></div>${side}</div>`;
+        return `${crumbs}<h1 class="mv-title">${esc(v.title)}</h1><div class="mv-two"><div>${noteList(v.notes)}${v.image ? `<div class="mv-pic">${pic(v.image, v.title, true)}</div>` : ''}${v.body ? `<div class="mv-about"><p>${esc(v.body).replace(/\n/g, '<br>')}</p></div>` : ''}${v.files.length ? `<section><h2 class="mv-h3">Files</h2>${list('mv-plain', v.files.map((f) => a('mv-link', f)))}</section>` : ''}${v.forms.map((f) => this.form(f)).join('')}<p class="mv-actions">${v.prev ? a('mv-btn mv-btn-alt', v.prev) : ''}${v.next ? a('mv-btn', v.next) : ''}</p></div>${side}</div>`;
       }
       case 'booking':
         return `${v.title ? `<h1 class="mv-title">${esc(v.title)}</h1>` : ''}${v.intro ? `<p class="mv-intro">${esc(v.intro)}</p>` : ''}${v.steps.length ? `<ol class="mv-steps">${v.steps.map((s) => `<li${s.current ? ' aria-current="step"' : ''}>${esc(s.label)}</li>`).join('')}</ol>` : ''}${noteList(v.notes)}${v.services.length ? list('mv-grid', v.services.map((c) => this.card({ ...c, soldOut: false, add: undefined }, 'h2'))) : ''}${v.days ? `<nav aria-label="${esc(v.days.title)}"><p class="mv-h3">${esc(v.days.title)}</p><p class="mv-slots">${v.days.links.map((l) => `<a href="${esc(l.url)}"${l.current ? ' aria-current="page"' : ''}>${esc(l.label)}</a>`).join('')}</p></nav>` : ''}${v.slots ? `<nav aria-label="${esc(v.slots.title)}"><p class="mv-h3">${esc(v.slots.title)}</p><p class="mv-slots">${v.slots.links.map((l) => (l.disabled ? `<span aria-disabled="true">${esc(l.label)}</span>` : `<a href="${esc(l.url)}">${esc(l.label)}</a>`)).join('')}</p></nav>` : ''}${v.sums.length ? `<div class="mv-panel">${sumList(v.sums)}</div>` : ''}${v.form ? this.form(v.form, 'mv-panel') : ''}${!v.services.length && !v.days && !v.slots && !v.form ? this.empty(v.empty, 'Nothing to book yet.') : ''}`;

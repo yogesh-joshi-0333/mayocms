@@ -25,6 +25,8 @@ const SHOP = `module.exports = { register(ctx) {
   ctx.site.page('/plans', () => ({ title: 'Plans', html: 'OLD PLANS', view: { type: 'plan-list', plans: [{ title: 'Gold <i>', price: '$9', period: 'a month', features: ['One', '<b>Two</b>'], buy: { action: '/add', label: 'Join', values: { plan: 'gold' } } }, { title: 'Free', current: true, link: { label: 'x', url: '/x' } }] } }));
   ctx.site.page('/courses', () => ({ title: 'Courses', html: 'OLD COURSES', view: { type: 'course-list', items: [{ title: 'Bread', url: '/courses/bread', meta: ['Anna', '3 h'], progress: 40, price: '$5' }] } }));
   ctx.site.page('/courses/:slug', ({ params }) => ({ title: 'Course', html: 'OLD COURSE', view: params.slug === 'bad' ? { type: 'course', title: 5 } : { type: 'course', title: 'Bread', enroll: { action: '/add', label: 'Enroll now' }, progress: { percent: 40, label: '2 of 5' }, lessons: [{ title: 'One', url: '/courses/bread/one', done: true }, { title: 'Two <u>', url: 'javascript:1', locked: true }] } }));
+  const mail = (submit) => [{ action: '/add', submit, fields: [{ name: 'email', label: 'Your email', type: 'email', required: true }, { name: 'size', label: 'Size', type: 'select', options: ['Small', { value: 'l', label: 'Large' }] }] }];
+  ctx.site.page('/with-forms/:kind', ({ params }) => ({ title: 'T', html: 'OLD', view: params.kind === 'plan' ? { type: 'plan-list', plans: [{ title: 'Gold' }], forms: mail('Join now') } : params.kind === 'course' ? { type: 'course', title: 'Bread', forms: mail('Buy now') } : { type: 'lesson', title: 'One', notes: [{ text: 'First <b>', link: { label: 'Sign in', url: '/login?next=/x' } }, { text: 'Bad', link: { label: 'No', url: 'javascript:alert(1)' } }], image: { src: '/uploads/l.png', alt: 'Dough' }, forms: mail('Mark as complete') } }));
   ctx.site.page('/lesson', () => ({ title: 'Lesson', html: 'OLD LESSON', view: { type: 'lesson', title: 'One', body: 'Hello <script>x</script>', side: { title: 'Lessons', progress: { percent: 20, label: '1 of 5' }, lessons: [{ title: 'One', url: '/lesson', current: true }] }, next: { label: 'Next', url: '/lesson2' } } }));
   ctx.site.page('/book', () => ({ title: 'Book', html: 'OLD BOOK', view: { type: 'booking', services: [{ title: 'Cut', url: '/book?s=cut', price: '$20' }], days: { title: 'Day', links: [{ label: 'Mon', url: '/book?d=1', current: true }] }, slots: { title: 'Time', links: [{ label: '10:00', url: '/book?t=10' }, { label: '11:00', url: '/book?t=11', disabled: true }] }, form: { action: '/add', submit: 'Book', fields: [{ name: 'email', label: 'Email', type: 'email' }] } } }));
   const routes = ctx.createRouter();
@@ -129,6 +131,21 @@ describe('plugin page views', () => {
     const js = (await get('/shop/js')).text;
     expect(js).toContain('mv-product');
     expect(js).not.toContain('javascript:');
+  });
+
+  it('prints the forms of a plan, a course and a lesson, with plain or named options, and the lesson picture', async () => {
+    const get = visitor();
+    for (const [kind, button] of [['plan', 'Join now'], ['course', 'Buy now'], ['lesson', 'Mark as complete']] as const) {
+      const html = (await get(`/with-forms/${kind}`)).text;
+      expect(html).toMatch(new RegExp(`action="/api/v1/[a-z-]+/add"[\\s\\S]*name="email"[\\s\\S]*>${button}</button>`));
+      expect(html).toMatch(/<option value="Small"[^>]*>Small<\/option>/);
+      expect(html).toMatch(/<option value="l"[^>]*>Large<\/option>/);
+    }
+    const lesson = (await get('/with-forms/lesson')).text;
+    expect(lesson).toContain('src="/uploads/l.png"');
+    expect(lesson).toMatch(/First &lt;b&gt; <a class="mv-link" href="\/login\?next=\/x">Sign in<\/a>/);
+    expect(lesson).toContain('Bad');
+    expect(lesson).not.toContain('javascript:');
   });
 
   it('prints plans, courses, a lesson and a booking from data, escaped, with own routes only', async () => {
