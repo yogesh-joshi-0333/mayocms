@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { posix } from 'node:path';
 import { and, desc, eq, inArray, like, or, sql, type SQL } from 'drizzle-orm';
 import sharp from 'sharp';
+import { withImageSlot } from './image-slots.js';
 import { getEnvConfig } from '../../config/env.js';
 import type { MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
@@ -280,38 +281,38 @@ export async function processAndStoreMedia(
     const sharpOpts = { limitInputPixels: 40_000_000 }; // ~40 MP limit against pixel bombs
 
     // A file can pass the magic-byte check and still be undecodable; report that as bad input, not a 500.
-    const mainOut = await sharp(params.buffer, sharpOpts)
+    const mainOut = await withImageSlot(() => sharp(params.buffer, sharpOpts)
       .rotate()
       .resize({ width: 1920, withoutEnlargement: true })
       .webp({ quality: 85 })
       .toBuffer({ resolveWithObject: true })
       .catch(() => {
         throw new MediaError('INVALID_IMAGE', 'The image file is damaged or could not be read.', 400);
-      });
+      }));
     await storage.putObject(mainFileName, mainOut.data, 'image/webp');
     uploadedKeys.push(mainFileName);
 
-    const thumbBuf = await sharp(params.buffer, sharpOpts)
+    const thumbBuf = await withImageSlot(() => sharp(params.buffer, sharpOpts)
       .rotate()
       .resize({ width: 300, height: 300, fit: 'cover' })
       .webp({ quality: 80 })
-      .toBuffer();
+      .toBuffer());
     const thumbUrl = await storage.putObject(thumbFileName, thumbBuf, 'image/webp');
     uploadedKeys.push(thumbFileName);
 
-    const medBuf = await sharp(params.buffer, sharpOpts)
+    const medBuf = await withImageSlot(() => sharp(params.buffer, sharpOpts)
       .rotate()
       .resize({ width: 800, withoutEnlargement: true })
       .webp({ quality: 82 })
-      .toBuffer();
+      .toBuffer());
     const medUrl = await storage.putObject(medFileName, medBuf, 'image/webp');
     uploadedKeys.push(medFileName);
 
-    const largeBuf = await sharp(params.buffer, sharpOpts)
+    const largeBuf = await withImageSlot(() => sharp(params.buffer, sharpOpts)
       .rotate()
       .resize({ width: 1400, withoutEnlargement: true })
       .webp({ quality: 84 })
-      .toBuffer();
+      .toBuffer());
     const largeUrl = await storage.putObject(largeFileName, largeBuf, 'image/webp');
     uploadedKeys.push(largeFileName);
 
@@ -319,7 +320,7 @@ export async function processAndStoreMedia(
     const originalFileName = `${relDir}/${id}-original.${originalExt}`;
     // The original is a public file: re-encode it in its own format so camera data (EXIF, above all the GPS position)
     // is not published with it. The picture is turned upright first, since the orientation tag goes with the metadata.
-    const originalData = await withoutMetadata(params.buffer, detectedMime, sharpOpts);
+    const originalData = await withImageSlot(() => withoutMetadata(params.buffer, detectedMime, sharpOpts));
     const originalUrl = await storage.putObject(originalFileName, originalData, detectedMime);
     uploadedKeys.push(originalFileName);
 
