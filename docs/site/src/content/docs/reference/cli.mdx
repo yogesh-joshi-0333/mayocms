@@ -63,6 +63,8 @@ Generators never overwrite a file unless you pass `--force`.
 | `make:middleware <name>` | `middleware/<name>.ts` |
 | `make:view <path>` | `views/<path>.html` |
 | `make:migration <name>` | `migrations/<timestamp>_<name>.sql` |
+| `make:seed <name>` | `seeders/<timestamp>_<name>.sql` |
+| `db:seed [name] [--force]` | Runs the site's `seeders/*.sql` in order, each in one transaction. Not recorded, so write them to run twice. Refused when `NODE_ENV=production` unless `--force`. |
 | `scaffold:theme <slug> [--astro]` (or `make:theme`) | A theme starter |
 | `scaffold:plugin <slug>` (or `make:plugin`) | A plugin starter |
 | `generate:types` | TypeScript types for post types and models |
