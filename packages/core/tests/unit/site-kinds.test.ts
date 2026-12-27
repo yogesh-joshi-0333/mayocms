@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { SITE_KINDS, allSiteKindPlans, isSiteKind, planForSiteKind } from '../../src/server/services/installer/site-kinds.js';
+import { SITE_KINDS, allSiteKindPlans, isSiteKind, planForSiteKind, suggestionsForPlan } from '../../src/server/services/installer/site-kinds.js';
 
 const repo = join(__dirname, '..', '..', '..', '..');
 
@@ -32,5 +32,22 @@ describe('setup: "What are you building?" site kinds', () => {
   it('returns copies, so a caller cannot change the plans', () => {
     planForSiteKind('blog').pages[0]!.title = 'x';
     expect(planForSiteKind('blog').pages[0]!.title).toBe('About');
+  });
+
+  it('lists one suggestion per theme, plugin and page, marking what the site already has', () => {
+    const plan = planForSiteKind('portfolio');
+    const list = suggestionsForPlan(plan, { activeTheme: 'folio', activePlugins: new Set(['mayo-seo']), pageSlugs: new Set(['about']) });
+    expect(list).toHaveLength(1 + plan.plugins.length + plan.pages.length);
+    const done = (t: string, id: string) => list.find((s) => s.type === t && s.id === id)!.done;
+    expect(done('theme', 'folio')).toBe(true);
+    expect(done('plugin', 'mayo-seo')).toBe(true);
+    expect(done('plugin', 'mayo-gallery')).toBe(false);
+    expect(done('page', 'about')).toBe(true);
+    expect(done('page', 'work')).toBe(false);
+  });
+
+  it('has no theme line when the theme is not available', () => {
+    const plan = planForSiteKind('blog', { themes: new Set(), plugins: new Set() });
+    expect(suggestionsForPlan(plan, { activeTheme: null, activePlugins: new Set(), pageSlugs: new Set() }).some((s) => s.type === 'theme')).toBe(false);
   });
 });

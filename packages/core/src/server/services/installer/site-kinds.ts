@@ -7,7 +7,8 @@
  */
 
 import { schemaFor, type MayoDB } from '../../db/client.js';
-import { execRun } from '../../db/async-adapter.js';
+import { eq } from 'drizzle-orm';
+import { execAll, execRun } from '../../db/async-adapter.js';
 
 export const SITE_KINDS = ['blog', 'business', 'shop', 'portfolio', 'course'] as const;
 export type SiteKind = (typeof SITE_KINDS)[number];
@@ -110,4 +111,35 @@ export async function saveSiteKind(db: MayoDB, kind: SiteKind): Promise<void> {
     db.insert(siteSettings).values({ key: 'site_kind', value: kind, isPublic: false, updatedAt })
       .onConflictDoUpdate({ target: siteSettings.key, set: { value: kind, isPublic: false, updatedAt } })
   );
+}
+
+export interface SiteKindSuggestion {
+  type: 'theme' | 'plugin' | 'page';
+  id: string;
+  label: string;
+  /** True when the site already has it, so the owner has nothing to approve. */
+  done: boolean;
+}
+
+export interface SiteKindFacts {
+  activeTheme: string | null;
+  activePlugins: ReadonlySet<string>;
+  pageSlugs: ReadonlySet<string>;
+}
+
+/** The list the owner approves after sign-in: one line per suggestion, each marked done when the site has it. */
+export function suggestionsForPlan(plan: SiteKindPlan, facts: SiteKindFacts): SiteKindSuggestion[] {
+  const out: SiteKindSuggestion[] = [];
+  if (plan.theme) out.push({ type: 'theme', id: plan.theme, label: `Theme: ${plan.theme}`, done: facts.activeTheme === plan.theme });
+  for (const p of plan.plugins) out.push({ type: 'plugin', id: p, label: `Plugin: ${p}`, done: facts.activePlugins.has(p) });
+  for (const pg of plan.pages) out.push({ type: 'page', id: pg.slug, label: `Page: ${pg.title}`, done: facts.pageSlugs.has(pg.slug) });
+  return out;
+}
+
+/** The owner's saved kind, or null when none was chosen at setup. */
+export async function loadSavedSiteKind(db: MayoDB): Promise<SiteKind | null> {
+  const { siteSettings } = schemaFor(db);
+  const rows = await execAll(db.select().from(siteSettings).where(eq(siteSettings.key, 'site_kind')));
+  const v = rows[0]?.value;
+  return isSiteKind(v) ? v : null;
 }
