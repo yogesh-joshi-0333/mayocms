@@ -213,3 +213,27 @@ describe('TASK-104: Visual Setup Wizard REST API', () => {
     expect(lockedTestDb.status).toBe(403);
   });
 });
+
+describe('setup: site kinds route', () => {
+  it('is behind the setup code', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mayo-setup-kinds-'));
+    const prev = process.env.MAYO_SITE_DIR;
+    process.env.MAYO_SITE_DIR = dir;
+    const app = await createApp({ logger: pino({ level: 'silent' }) });
+    const server = createServer(app);
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+    const addr = server.address();
+    try {
+      const port = typeof addr === 'object' && addr ? addr.port : 0;
+      const res = await fetch(`http://127.0.0.1:${port}/api/v1/setup/site-kinds`);
+      expect(res.status).toBe(403);
+      expect(((await res.json()) as { error: { code: string } }).error.code).toBe('SETUP_TOKEN_INVALID');
+    } finally {
+      await new Promise<void>((r) => server.close(() => r()));
+      closeDatabase();
+      if (prev === undefined) delete process.env.MAYO_SITE_DIR;
+      else process.env.MAYO_SITE_DIR = prev;
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    }
+  });
+});
