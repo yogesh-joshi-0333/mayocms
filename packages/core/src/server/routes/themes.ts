@@ -13,10 +13,12 @@ import { ZipSecurityError } from '../services/shared/zip-utils.js';
 import {
   activateTheme,
   deleteTheme,
+  getPreviousThemeManifest,
   getThemeBuildStatus,
   installThemeFromZip,
   listInstalledThemes,
   rebuildAstroTheme,
+  rollbackTheme,
   ThemeError,
   unmetRecommendations,
 } from '../services/themes/theme-service.js';
@@ -173,6 +175,41 @@ export function themesRouter(): Router {
         res.status(200).json({
           success: true,
           data: { theme },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+        });
+      } catch (err) {
+        handleThemeError(err, res, next);
+      }
+    }
+  );
+
+  /**
+   * POST /api/v1/themes/:slug/rollback: go back to the version the last update replaced (and forward again on a second call).
+   */
+  router.post(
+    '/:slug/rollback',
+    requirePermission('settings:manage'),
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const { db } = getDatabase(getDbPath());
+        const slug = String(req.params.slug);
+        const user = req.userSession!.user;
+        const existing = (await listInstalledThemes(db, getBaseDir())).find((t) => t.slug === slug);
+        const kept = getPreviousThemeManifest(slug, getBaseDir());
+        // A source theme (either version) runs server code: the same rule as install and activate.
+        const serverCode = (type?: string) => type === 'astro' || type === 'astro-ssr';
+        if ((serverCode(existing?.type) || serverCode(kept?.type)) && user.roleId !== 'super-admin') {
+          res.status(403).json({
+            success: false,
+            error: { code: 'AUTH_FORBIDDEN', message: 'Going back on a server-executable theme requires the super-admin role.', httpStatus: 403 },
+            meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+          });
+          return;
+        }
+        const theme = await rollbackTheme(db, slug, getBaseDir());
+        res.status(200).json({
+          success: true,
+          data: { theme, previousVersion: getPreviousThemeManifest(slug, getBaseDir())?.version ?? null },
           meta: { timestamp: new Date().toISOString(), version: API_VERSION },
         });
       } catch (err) {

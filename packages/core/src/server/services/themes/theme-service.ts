@@ -7,8 +7,8 @@
 
 import { incompatibility, isMayoRange, satisfiesMayo } from '../shared/mayo-range.js';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
+import { basename, join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import AdmZip from 'adm-zip';
 import type { NextFunction, Request, Response } from 'express';
@@ -301,6 +301,70 @@ function needsConfirmation(name: string, security: SecurityScanReport, sha256?: 
   );
 }
 
+/** Inside the themes folder: the copy each update replaced, kept so the update can be undone. */
+const PREVIOUS_THEME_DIR = '.previous';
+const THEME_SLUG = /^[a-z0-9-]+$/;
+
+function readThemeManifestAt(dir: string): ThemeManifest | null {
+  try {
+    const parsed = ThemeManifestSchema.safeParse(JSON.parse(readFileSync(join(dir, 'theme.json'), 'utf8')));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The manifest of the copy kept by the last update of this theme, if any. */
+export function getPreviousThemeManifest(slug: string, baseDir: string = getSiteDir()): ThemeManifest | null {
+  if (!THEME_SLUG.test(slug)) return null;
+  return readThemeManifestAt(join(getThemesRootDir(baseDir), PREVIOUS_THEME_DIR, slug));
+}
+
+/**
+ * Swaps the installed theme with the copy kept by the last update. The swapped-out version becomes
+ * the new way back, so a second call goes forward again. A source theme is built again first; if that
+ * fails nothing changes.
+ */
+export async function rollbackTheme(db: MayoDB, slug: string, baseDir: string = getSiteDir()): Promise<InstalledTheme> {
+  if (!THEME_SLUG.test(slug)) throw new ThemeError('INVALID_THEME_SLUG', `Invalid theme slug '${slug}'.`, 400);
+  const root = resolve(getThemesRootDir(baseDir));
+  const current = join(root, slug);
+  const prev = join(root, PREVIOUS_THEME_DIR, slug);
+  const prevManifest = readThemeManifestAt(prev);
+  if (!prevManifest || prevManifest.slug !== slug || !existsSync(current)) {
+    throw new ThemeError('NO_PREVIOUS_VERSION', `Theme '${slug}' has no previous version to go back to.`, 404);
+  }
+  const tmp = join(root, PREVIOUS_THEME_DIR, `${slug}.swap-${Date.now()}`);
+  const swap = () => {
+    renameSync(current, tmp);
+    try {
+      renameSync(prev, current);
+    } catch (err) {
+      renameSync(tmp, current);
+      throw err;
+    }
+    renameSync(tmp, prev);
+  };
+  swap();
+  const isActive = (await getActiveThemeSlug(db)) === slug;
+  if (isActive && prevManifest.type === 'astro') {
+    try {
+      await rebuildAstroTheme(db, slug, baseDir);
+    } catch (err) {
+      swap();
+      await markThemeNeedsBuild(db, slug);
+      const reason = err instanceof Error ? err.message : String(err);
+      throw new ThemeError('THEME_BUILD_FAILED', `The earlier version did not build, so nothing was changed (${reason}).`, 409);
+    }
+  } else if (isActive) {
+    publicRouteCache.invalidateAll();
+  }
+  invalidateThemeHandlerCache();
+  await keepFolders(db, [`themes/${slug}`, `themes/${PREVIOUS_THEME_DIR}/${slug}`], baseDir);
+  const found = (await listInstalledThemes(db, baseDir)).find((t) => t.slug === slug);
+  return found ?? { ...prevManifest, isActive, directory: current, security: scanPackageSecurity(current, 'theme') };
+}
+
 /** Files served as JavaScript (express: .js .mjs .ecma), plus .cjs; Windows drops trailing dots and spaces. */
 const SCRIPT_FILE = /\.(?:[cm]?js|ecma)[\s.]*$/i;
 
@@ -409,9 +473,10 @@ export async function installThemeFromZip(
         );
       }
     }
-  });
+  }, (target) => join(root, PREVIOUS_THEME_DIR, basename(target)));
 
-  await keepFolders(db, [`themes/${parsedManifest!.slug}`], baseDir);
+  const keptBefore = existsSync(join(root, PREVIOUS_THEME_DIR, parsedManifest!.slug));
+  await keepFolders(db, [`themes/${parsedManifest!.slug}`, ...(keptBefore ? [`themes/${PREVIOUS_THEME_DIR}/${parsedManifest!.slug}`] : [])], baseDir);
   // Belongs to exactly these files: every install writes it anew.
   await upsertSetting(db, themeTrustKey(parsedManifest!.slug), trust ?? '', false);
   const activeSlug = await getActiveThemeSlug(db);
@@ -802,7 +867,8 @@ export async function deleteTheme(
   }
 
   rmSync(themeDir, { recursive: true, force: true });
-  await forgetFolders(db, [`themes/${slug}`], baseDir);
+  rmSync(join(getThemesRootDir(baseDir), PREVIOUS_THEME_DIR, slug), { recursive: true, force: true });
+  await forgetFolders(db, [`themes/${slug}`, `themes/${PREVIOUS_THEME_DIR}/${slug}`], baseDir);
   await forgetThemeBuilds(db, slug, baseDir);
   await upsertSetting(db, themeTrustKey(slug), '', false);
 }

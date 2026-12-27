@@ -6327,6 +6327,43 @@
         ]
       }
     },
+    "/api/v1/themes/{slug}/rollback": {
+      "post": {
+        "operationId": "post_api_v1_themes_slug_rollback",
+        "tags": [
+          "themes"
+        ],
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ]
+      }
+    },
     "/api/v1/tools/accessibility-audit": {
       "get": {
         "operationId": "get_api_v1_tools_accessibility_audit",

@@ -52,6 +52,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   'marketplace.installed': 'Installed from the marketplace',
   'licence.removed': 'Removed a licence',
   'theme.installed': 'Installed a theme',
+  'theme.rolled_back': 'Went back to an earlier theme version',
   'theme.activated': 'Switched the theme',
   'theme.deleted': 'Deleted a theme',
   'theme.file_changed': 'Changed a theme file',
