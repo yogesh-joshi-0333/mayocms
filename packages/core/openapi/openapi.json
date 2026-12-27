@@ -3964,7 +3964,7 @@
     },
     "/api/v1/payments/unmatched/{paymentIntent}/dismiss": {
       "post": {
-        "operationId": "post_api_v1_payments_unmatched_paymentintent_dismiss",
+        "operationId": "post_api_v1_payments_unmatched_paymentIntent_dismiss",
         "tags": [
           "payments"
         ],
