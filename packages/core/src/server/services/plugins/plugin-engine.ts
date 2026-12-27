@@ -6,6 +6,8 @@
  * Related: TASK-601, FR-PLUGIN-001
  */
 
+import { recordPluginLog } from './plugin-diagnostics.js';
+
 export type ActionHandler<T = unknown> = (payload: T) => void | Promise<void>;
 export type FilterHandler<T = unknown, C = unknown> = (value: T, context?: C) => T | Promise<T>;
 
@@ -32,6 +34,7 @@ export class PluginEngine {
 
   /** For the plugin's author, in the server log. */
   warn(details: Record<string, unknown>, message: string): void {
+    if (typeof details.plugin === 'string') recordPluginLog(details.plugin, 'warn', message);
     this.logger.warn(details, message);
   }
 

@@ -104,6 +104,7 @@
     "GET /plugins": "deny,deny,deny",
     "DELETE /plugins/:slug": "deny,deny,deny",
     "POST /plugins/:slug/rollback": "deny,deny,deny",
+    "GET /plugins/:slug/diagnostics": "deny,deny,deny",
     "GET /plugins/:slug/settings": "deny,deny,deny",
     "PUT /plugins/:slug/settings": "deny,deny,deny",
     "POST /plugins/:slug/toggle": "deny,deny,deny",

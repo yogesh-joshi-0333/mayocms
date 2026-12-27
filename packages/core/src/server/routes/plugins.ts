@@ -13,6 +13,7 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import multer from 'multer';
 import { eq } from 'drizzle-orm';
 import { readPluginHealth } from '../services/plugins/plugin-health.js';
+import { getPluginDiagnostics } from '../services/plugins/plugin-diagnostics.js';
 import { getDatabase, schemaFor, type MayoDB } from '../db/client.js';
 import { deletePluginData, describePluginData, dropApprovalRecords } from '../services/plugins/plugin-data.js';
 import { checkApprovedPermissions, getPermissionNotice, rememberApprovedPermissions } from '../services/plugins/plugin-approvals.js';
@@ -357,6 +358,37 @@ export function pluginsRouter(): Router {
    * GET /api/v1/plugins/:slug/settings
    * Returns declarative settings schema + current values (from plugin options store).
    */
+  /**
+   * GET /api/v1/plugins/:slug/diagnostics
+   * Newest log lines (up to 50), host-call statistics and the failure record of one plugin.
+   */
+  router.get('/:slug/diagnostics', requirePermission('plugins:manage'), async (req: Request, res: Response) => {
+    const slug = String(req.params.slug ?? '');
+    const { db } = getDatabase(getDbPath());
+    const plugin = (await syncPluginsWithDatabase(db, getBaseDir())).find((p) => p.manifest.slug === slug);
+    if (!plugin) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'PLUGIN_NOT_FOUND', message: 'Plugin not found.', httpStatus: 404 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
+    const health = (await readPluginHealth(db))[slug];
+    res.status(200).json({
+      success: true,
+      data: {
+        slug,
+        isActive: plugin.isActive,
+        failureCount: Math.max(getPluginFailureCount(slug), health?.failures ?? 0),
+        lastFailureAt: health?.lastFailureAt ?? null,
+        crashes: health?.crashes ?? [],
+        ...getPluginDiagnostics(slug),
+      },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+    });
+  });
+
   router.get('/:slug/settings', requirePermission('plugins:manage'), async (req: Request, res: Response) => {
     const slug = String(req.params.slug ?? '');
     const { db } = getDatabase(getDbPath());

@@ -54,6 +54,7 @@ import {
 } from '../shared/security-scanner.js';
 
 import { recordPluginHealthFailure } from './plugin-health.js';
+import { recordPluginHostCall } from './plugin-diagnostics.js';
 import { activePluginLimitMessage, maxActivePlugins } from './plugin-limits.js';
 const activePluginWorkers = new Map<string, SandboxedPluginHandle>();
 const mountedPrefixesBySlug = new Map<string, Set<string>>();
@@ -730,7 +731,11 @@ export async function activatePluginRuntime(
           // A write made inside a record_* handler does not announce itself again.
           const silent = Boolean(hook?.startsWith('record_'));
           const slug = plugin.manifest.slug;
-          if (!takeWindowToken('rpc', slug, RPC_PER_MINUTE, 60_000)) throw new Error(`${method}: limit reached (${RPC_PER_MINUTE} host calls per minute per plugin).`);
+          if (!takeWindowToken('rpc', slug, RPC_PER_MINUTE, 60_000)) {
+            recordPluginHostCall(slug, method, true);
+            throw new Error(`${method}: limit reached (${RPC_PER_MINUTE} host calls per minute per plugin).`);
+          }
+          recordPluginHostCall(slug, method);
           if (method === 'posts.list') {
             if (!grantedSet.has('posts:read:all')) requirePerm('posts:read');
             // Options: { type?: post type slug, limit?: 1-50 (default 50) }; newest first.
