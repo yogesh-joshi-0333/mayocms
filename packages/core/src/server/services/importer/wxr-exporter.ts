@@ -1,4 +1,4 @@
-import { inArray } from 'drizzle-orm';
+import { and, asc, gt, inArray } from 'drizzle-orm';
 import { schemaFor, type MayoDB } from '../../db/client.js';
 import { execAll } from '../../db/async-adapter.js';
 import { blocksToHtml } from '../content/tiptap-html.js';
@@ -38,22 +38,40 @@ function cdata(value: string): string {
   return `<![CDATA[${stripIllegal(value).replace(/\]\]>/g, ']]]]><![CDATA[>')}]]>`;
 }
 
+export interface WxrChunkOptions {
+  /** Posts read from the database per step (default 200). */
+  pageSize?: number;
+}
+
 /**
  * Exports site content (authors, categories, tags, posts/pages/CPTs, and comments)
- * as WordPress WXR 1.2 XML.
+ * as WordPress WXR 1.2 XML, as one string. Prefer {@link exportWxrChunks} for large sites.
  */
 export async function exportWxrXml(db: MayoDB, siteUrl: string = 'http://localhost:4444'): Promise<string> {
+  let out = '';
+  for await (const part of exportWxrChunks(db, siteUrl)) out += part;
+  return out;
+}
+
+/**
+ * Same file as {@link exportWxrXml}, in parts: the head (authors, terms) first, then the posts
+ * `pageSize` at a time with their terms and comments, then the closing tags. Only one page of
+ * posts is in memory at once. Posts are read in the order of their id.
+ */
+export async function* exportWxrChunks(
+  db: MayoDB,
+  siteUrl: string = 'http://localhost:4444',
+  options: WxrChunkOptions = {}
+): AsyncGenerator<string> {
+  const pageSize = Math.max(1, Math.floor(options.pageSize ?? 200));
   const { comments, posts, postTerms, siteSettings, terms, users } = schemaFor(db);
-  const [allSettings, allTerms, allPosts, allPostTerms, allComments] = await Promise.all([
+  const [allSettings, allTerms, authorRows] = await Promise.all([
     execAll(db.select().from(siteSettings)),
     execAll(db.select().from(terms)),
-    execAll(db.select().from(posts)),
-    execAll(db.select().from(postTerms)),
-    // Spam and trashed comments are not content; leave them (and their emails) out.
-    execAll(db.select().from(comments).where(inArray(comments.status, ['approved', 'pending']))),
+    execAll(db.selectDistinct({ authorId: posts.authorId }).from(posts)),
   ]);
   // Only people who authored an exported post; other accounts' emails stay private.
-  const authorIds = [...new Set(allPosts.map((p) => p.authorId))];
+  const authorIds = authorRows.map((r) => r.authorId);
   const allUsers =
     authorIds.length === 0
       ? []
@@ -76,22 +94,6 @@ export async function exportWxrXml(db: MayoDB, siteUrl: string = 'http://localho
 
   const userById = new Map(allUsers.map((u) => [u.id, u]));
   const termById = new Map(allTerms.map((t) => [t.id, t]));
-
-  const termsByPost = new Map<string, Array<typeof allTerms[number]>>();
-  for (const pt of allPostTerms) {
-    const term = termById.get(pt.termId);
-    if (!term) continue;
-    const list = termsByPost.get(pt.postId) ?? [];
-    list.push(term);
-    termsByPost.set(pt.postId, list);
-  }
-
-  const commentsByPost = new Map<string, Array<typeof allComments[number]>>();
-  for (const c of allComments) {
-    const list = commentsByPost.get(c.postId) ?? [];
-    list.push(c);
-    commentsByPost.set(c.postId, list);
-  }
 
   const lines: string[] = [
     '<?xml version="1.0" encoding="UTF-8" ?>',
@@ -153,52 +155,97 @@ export async function exportWxrXml(db: MayoDB, siteUrl: string = 'http://localho
     }
   });
 
-  allPosts.forEach((p, idx) => {
-    const author = userById.get(p.authorId);
-    const html = blocksToHtml(p.contentBlocks);
-    const wpStatus = MAYO_TO_WP_STATUS[p.status] ?? 'draft';
-    const postLink = p.postTypeSlug === 'page' ? `${siteUrl}/${p.slug}` : `${siteUrl}/${p.postTypeSlug}/${p.slug}`;
-    const postTermsList = termsByPost.get(p.id) ?? [];
-    const postCommentsList = commentsByPost.get(p.id) ?? [];
+  yield lines.join('\n') + '\n';
 
-    lines.push(
-      '  <item>',
-      `    <title>${cdata(p.title)}</title>`,
-      `    <link>${escapeXml(postLink)}</link>`,
-      `    <dc:creator>${cdata(author?.username ?? 'admin')}</dc:creator>`,
-      `    <content:encoded>${cdata(html)}</content:encoded>`,
-      `    <excerpt:encoded>${cdata(p.excerpt ?? '')}</excerpt:encoded>`,
-      `    <wp:post_id>${p.wpId ?? idx + 1}</wp:post_id>`,
-      `    <wp:post_date>${escapeXml(p.publishedAt ?? p.createdAt)}</wp:post_date>`,
-      `    <wp:post_name>${cdata(p.slug)}</wp:post_name>`,
-      `    <wp:status>${cdata(wpStatus)}</wp:status>`,
-      `    <wp:post_type>${cdata(p.postTypeSlug)}</wp:post_type>`
+  let index = 0;
+  let lastId: string | null = null;
+  for (;;) {
+    const page = await execAll(
+      db
+        .select()
+        .from(posts)
+        .where(lastId === null ? undefined : gt(posts.id, lastId))
+        .orderBy(asc(posts.id))
+        .limit(pageSize)
     );
-    if (p.visibility !== 'public') lines.push(postmeta('_mayo_visibility', p.visibility));
-    if (p.status === 'archived') lines.push(postmeta('_mayo_status', p.status));
+    if (page.length === 0) break;
+    lastId = page[page.length - 1]!.id;
+    const ids = page.map((p) => p.id);
+    const [pagePostTerms, pageComments] = await Promise.all([
+      execAll(db.select().from(postTerms).where(inArray(postTerms.postId, ids))),
+      // Spam and trashed comments are not content; leave them (and their emails) out.
+      execAll(
+        db
+          .select()
+          .from(comments)
+          .where(and(inArray(comments.postId, ids), inArray(comments.status, ['approved', 'pending'])))
+      ),
+    ]);
 
-    for (const t of postTermsList) {
-      lines.push(
-        `    <category domain="${escapeXml(t.taxonomySlug)}" nicename="${escapeXml(t.slug)}">${cdata(t.name)}</category>`
-      );
+    const termsByPost = new Map<string, Array<typeof allTerms[number]>>();
+    for (const pt of pagePostTerms) {
+      const term = termById.get(pt.termId);
+      if (!term) continue;
+      const list = termsByPost.get(pt.postId) ?? [];
+      list.push(term);
+      termsByPost.set(pt.postId, list);
+    }
+    const commentsByPost = new Map<string, Array<typeof pageComments[number]>>();
+    for (const c of pageComments) {
+      const list = commentsByPost.get(c.postId) ?? [];
+      list.push(c);
+      commentsByPost.set(c.postId, list);
     }
 
-    postCommentsList.forEach((c, cIdx) => {
-      lines.push(
-        '    <wp:comment>',
-        `      <wp:comment_id>${cIdx + 1}</wp:comment_id>`,
-        `      <wp:comment_author>${cdata(c.authorName)}</wp:comment_author>`,
-        `      <wp:comment_author_email>${escapeXml(c.authorEmail)}</wp:comment_author_email>`,
-        `      <wp:comment_date>${escapeXml(c.createdAt)}</wp:comment_date>`,
-        `      <wp:comment_content>${cdata(c.content)}</wp:comment_content>`,
-        `      <wp:comment_approved>${c.status === 'approved' ? '1' : '0'}</wp:comment_approved>`,
-        '    </wp:comment>'
+    const out: string[] = [];
+    for (const p of page) {
+      const idx = index++;
+      const author = userById.get(p.authorId);
+      const html = blocksToHtml(p.contentBlocks);
+      const wpStatus = MAYO_TO_WP_STATUS[p.status] ?? 'draft';
+      const postLink = p.postTypeSlug === 'page' ? `${siteUrl}/${p.slug}` : `${siteUrl}/${p.postTypeSlug}/${p.slug}`;
+      const postTermsList = termsByPost.get(p.id) ?? [];
+      const postCommentsList = commentsByPost.get(p.id) ?? [];
+
+      out.push(
+        '  <item>',
+        `    <title>${cdata(p.title)}</title>`,
+        `    <link>${escapeXml(postLink)}</link>`,
+        `    <dc:creator>${cdata(author?.username ?? 'admin')}</dc:creator>`,
+        `    <content:encoded>${cdata(html)}</content:encoded>`,
+        `    <excerpt:encoded>${cdata(p.excerpt ?? '')}</excerpt:encoded>`,
+        `    <wp:post_id>${p.wpId ?? idx + 1}</wp:post_id>`,
+        `    <wp:post_date>${escapeXml(p.publishedAt ?? p.createdAt)}</wp:post_date>`,
+        `    <wp:post_name>${cdata(p.slug)}</wp:post_name>`,
+        `    <wp:status>${cdata(wpStatus)}</wp:status>`,
+        `    <wp:post_type>${cdata(p.postTypeSlug)}</wp:post_type>`
       );
-    });
+      if (p.visibility !== 'public') out.push(postmeta('_mayo_visibility', p.visibility));
+      if (p.status === 'archived') out.push(postmeta('_mayo_status', p.status));
 
-    lines.push('  </item>');
-  });
+      for (const t of postTermsList) {
+        out.push(
+          `    <category domain="${escapeXml(t.taxonomySlug)}" nicename="${escapeXml(t.slug)}">${cdata(t.name)}</category>`
+        );
+      }
 
-  lines.push('</channel>', '</rss>', '');
-  return lines.join('\n');
+      postCommentsList.forEach((c, cIdx) => {
+        out.push(
+          '    <wp:comment>',
+          `      <wp:comment_id>${cIdx + 1}</wp:comment_id>`,
+          `      <wp:comment_author>${cdata(c.authorName)}</wp:comment_author>`,
+          `      <wp:comment_author_email>${escapeXml(c.authorEmail)}</wp:comment_author_email>`,
+          `      <wp:comment_date>${escapeXml(c.createdAt)}</wp:comment_date>`,
+          `      <wp:comment_content>${cdata(c.content)}</wp:comment_content>`,
+          `      <wp:comment_approved>${c.status === 'approved' ? '1' : '0'}</wp:comment_approved>`,
+          '    </wp:comment>'
+        );
+      });
+
+      out.push('  </item>');
+    }
+    yield out.join('\n') + '\n';
+  }
+
+  yield ['</channel>', '</rss>', ''].join('\n');
 }
