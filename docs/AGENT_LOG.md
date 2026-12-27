@@ -3382,3 +3382,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-27: themes: way back to the previous version
 
 - A theme update keeps the replaced copy in `themes/.previous/<slug>` (also in the database store). `POST /api/v1/themes/:slug/rollback` swaps the two (a second call goes forward again); a source theme is built first and nothing changes if that build fails; themes with server code need the super-admin, as for install. Deleting a theme removes its kept copy. Function `rollbackTheme` in `theme-service.ts`; test `theme-update-rollback.test.ts` (pushed alone first).
+
+## 2026-12-27: comments: privilege by permission
+
+- A signed-in user who holds `comments:moderate` (and the super-admin) may comment on posts still in work and skips moderation; before, three role names were hard-coded. Test: `comments-visibility.test.ts`. Pull request 496.
