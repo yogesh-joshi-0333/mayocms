@@ -126,7 +126,7 @@ export async function withMigrationLock<T>(connection: DatabaseConnection, fn: (
 export class MigrationStateError extends Error {
   constructor(
     message: string,
-    readonly code: 'MIGRATION_FAILED' | 'DATABASE_NEWER'
+    readonly code: 'MIGRATION_FAILED' | 'DATABASE_NEWER' | 'NO_DOWN_MIGRATION'
   ) {
     super(message);
     this.name = 'MigrationStateError';
@@ -270,4 +270,53 @@ export async function pendingMigrations(
     .map((file, index) => ({ tag: journal.entries[index]?.tag ?? String(file.folderMillis), when: file.folderMillis }))
     .filter((m) => last === null || m.when > last)
     .map((m) => m.tag);
+}
+
+/**
+ * Undoes the newest applied migration, but only when the build ships `<tag>.down.sql` next to it
+ * (`mayo db:rollback`). Without that file nothing is touched: the safe way back is the backup.
+ * Statements in the file are separated by `--> statement-breakpoint`. Returns the tag that was undone.
+ */
+export async function rollbackLastMigration(
+  connection: DatabaseConnection,
+  folders: Partial<Record<DatabaseConnection['dialect'], string>> = {},
+  beforeUndo?: () => Promise<void>
+): Promise<string> {
+  const folder =
+    folders[connection.dialect] ??
+    (connection.postgres ? DEFAULT_PG_MIGRATIONS_FOLDER : connection.mysql ? DEFAULT_MYSQL_MIGRATIONS_FOLDER : DEFAULT_MIGRATIONS_FOLDER);
+  return withMigrationLock(connection, async () => {
+    const last = await lastAppliedMigration(connection);
+    if (last === null) throw new MigrationStateError('No migration has been applied, so there is nothing to undo.', 'NO_DOWN_MIGRATION');
+    const journal = JSON.parse(readFileSync(join(folder, 'meta', '_journal.json'), 'utf8')) as {
+      entries: Array<{ tag: string; when: number }>;
+    };
+    const entry = journal.entries.find((e) => e.when === last);
+    if (!entry) {
+      throw new MigrationStateError('The newest applied migration is not known to this build, so it cannot be undone here.', 'NO_DOWN_MIGRATION');
+    }
+    const downFile = join(folder, `${entry.tag}.down.sql`);
+    if (!existsSync(downFile)) {
+      throw new MigrationStateError(
+        `Migration ${entry.tag} has no ${entry.tag}.down.sql, so it cannot be undone. Restore the backup taken before the update instead (mayo db:restore).`,
+        'NO_DOWN_MIGRATION'
+      );
+    }
+    const statements = readFileSync(downFile, 'utf8')
+      .split('--> statement-breakpoint')
+      .map((x) => x.trim())
+      .filter(Boolean);
+    await beforeUndo?.();
+    await writeState(connection, 'running', `rollback ${entry.tag}`);
+    try {
+      for (const statement of statements) await sqlRun(connection, statement);
+      const table = connection.postgres ? 'drizzle."__drizzle_migrations"' : connection.mysql ? '`__drizzle_migrations`' : '"__drizzle_migrations"';
+      await sqlRun(connection, `DELETE FROM ${table} WHERE created_at = ?`, [entry.when]);
+    } catch (err) {
+      await writeState(connection, 'failed', (err instanceof Error ? err.message : String(err)).slice(0, 500)).catch(() => undefined);
+      throw err;
+    }
+    await writeState(connection, 'ok');
+    return entry.tag;
+  });
 }

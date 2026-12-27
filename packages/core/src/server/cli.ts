@@ -184,6 +184,7 @@ const HELP_LINES: string[] = [
       '  models:sync [--confirm]                       Apply models/*.ts; --confirm also applies field removals/renames (backup first)',
       '  backup (or backup:create)                     Back up the whole database (SQLite: file copy; PostgreSQL/MySQL: .json.gz)',
       '  backup:list | backup:restore <fileName>       List backups / restore one (a safety backup is taken first)',
+      '  db:rollback                                   Undo the newest database update, only if it ships a down file (a backup is taken first)',
       '  update:check | update | update:status         Look for a newer signed release / install it (backup first) / show state',
       '  update:rollback <snapshot> [--files-only]     Go back to an earlier version (and its database backup)',
       '  dev [--port <n>]                              Start in development mode (hot reload of routes, controllers, views, models)',
@@ -922,6 +923,19 @@ export async function runCli(
     const items = listDatabaseBackups(getBackupsDir(baseDir));
     if (items.length === 0) return 'No backups found.';
     return items.map((b) => `${b.fileName}\t${b.sizeBytes} bytes\t${b.createdAt}`).join('\n');
+  }
+
+  if (command === 'db:rollback') {
+    // Undoes the newest migration, only when it ships a .down.sql. A backup is taken first.
+    const { getDatabase } = await database();
+    const { getBackupsDir } = await import('./services/db/backup-service.js');
+    const { createSiteBackup } = await import('./services/db/logical-backup.js');
+    const { rollbackLastMigration } = await import('./db/migrate.js');
+    const connection = getDatabase(dbPath);
+    const tag = await rollbackLastMigration(connection, {}, async () => {
+      await createSiteBackup(connection, { backupsDir: getBackupsDir(baseDir) });
+    });
+    return `Undid migration ${tag}. Start the older Mayo version now.`;
   }
 
   if (command === 'backup:restore') {

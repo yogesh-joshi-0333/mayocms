@@ -3342,3 +3342,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 
 - `GET /api/v1/payments/unmatched` lists refunds that wait for a payment this site does not know; `POST /api/v1/payments/unmatched/:paymentIntent/dismiss` removes one and writes a log entry.
 - Test: `tests/integration/payment-reconcile-sequences.test.ts`.
+
+## 2026-12-27: `mayo db:rollback`
+
+- `mayo db:rollback` takes a backup, then undoes the newest database update, but only when that update ships a `<name>.down.sql` file next to it. Without one it stops and points to `backup:restore`; nothing is changed.
+- Test: `tests/unit/migration-state.test.ts`.
