@@ -32,7 +32,7 @@ import { getLinkReport, replaceLinkEverywhere } from '../services/content/link-c
 import { canViewWholeSite } from './mcp.js';
 import { checkSystemHealth } from '../services/installer/health-check.js';
 import { importJsonExport, importWxrXml, withoutPostPasswords, type ImportReport } from '../services/importer/wxr-importer.js';
-import { exportWxrXml } from '../services/importer/wxr-exporter.js';
+import { exportWxrChunks } from '../services/importer/wxr-exporter.js';
 import {
   BackupError,
   deleteDatabaseBackup,
@@ -192,9 +192,22 @@ export function toolsRouter(): Router {
     const { db } = getDatabase(getDbPath());
 
     if (String(req.query.format ?? '').toLowerCase() === 'wxr') {
-      const xml = await exportWxrXml(db, getEnvConfig().SITE_URL);
+      // Written in parts, so a large site is never held in memory as one string.
       res.setHeader('Content-Disposition', 'attachment; filename="mayo-export.wxr.xml"');
-      res.status(200).type('application/xml; charset=utf-8').send(xml);
+      res.status(200).type('application/xml; charset=utf-8');
+      try {
+        for await (const part of exportWxrChunks(db, getEnvConfig().SITE_URL)) {
+          if (!res.write(part)) await new Promise<void>((resolve) => {
+              res.once('drain', () => resolve());
+              res.once('close', () => resolve());
+            });
+          if (res.destroyed) return;
+        }
+        res.end();
+      } catch (error) {
+        // Part of the file is already sent: cut the connection so the download shows as failed.
+        res.destroy(error instanceof Error ? error : undefined);
+      }
       return;
     }
 
