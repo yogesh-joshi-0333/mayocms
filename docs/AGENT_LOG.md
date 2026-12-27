@@ -3311,3 +3311,9 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 
 - `exportJsonChunks` (new `json-exporter.ts`) writes the Mayo JSON export in parts: the small tables, then posts 200 at a time (by id), then the closing braces. `GET /tools/export` writes them as they come. Joined, the parts are the same document as before (password hashes and secret settings still left out).
 - Test: `tests/integration/wxr-export.test.ts` (parts parse as one document, each post once, route sends the same posts).
+
+## 2026-12-27: a withdrawn plugin stays off
+
+- When the daily job applies a verified revocation list, the list is now saved (`marketplace_revocations`). `findRevocation(db, slug, version)` reads it.
+- `POST /plugins/:slug/toggle` refuses to switch on a plugin covered by a saved revocation (409 `PLUGIN_REVOKED`, with the reason). Built-in plugins are not affected.
+- Test: `tests/unit/marketplace-revocations.test.ts`.

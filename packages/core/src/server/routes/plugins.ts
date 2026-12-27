@@ -57,6 +57,8 @@ import { ZipSecurityError } from '../services/shared/zip-utils.js';
 import { getSiteDir } from '../config/paths.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import { API_VERSION } from '../http/api-version.js';
+import { findRevocation } from '../services/marketplace/revocations.js';
+import { stripAllTags } from '../services/content/html-sanitizer.js';
 
 function getBaseDir(): string {
   return getSiteDir();
@@ -648,6 +650,9 @@ export function pluginsRouter(): Router {
         const declaredPermissions = target.manifest.permissions ?? [];
 
         if (nextState && !target.isBuiltin) {
+          // A plugin the marketplace withdrew (signed revocation list) stays off.
+          const revoked = await findRevocation(db, slug, target.manifest.version);
+          if (revoked) throw new PluginError('PLUGIN_REVOKED', `'${slug}' was withdrawn by the marketplace and cannot be switched on. ${stripAllTags(revoked.reason)}`, 409);
           const granted = req.body?.grantedPermissions as unknown;
           if (!Array.isArray(granted) || !permissionSetsMatch(granted.map(String), declaredPermissions)) {
             res.status(400).json({
