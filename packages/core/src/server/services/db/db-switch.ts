@@ -68,7 +68,11 @@ export async function planSwitch(source: DatabaseConnection, target: SwitchTarge
     dest = target.client === 'sqlite' ? createDatabase(target.path) : createServerDatabase(target.client, target.url);
     await sqlFor(dest).all('SELECT 1 AS ok');
   } catch (err) {
-    await dest?.close().catch(() => undefined);
+    try {
+      await dest?.close();
+    } catch {
+      // Closing a half-open connection may fail; the real error is reported below.
+    }
     throw new Error(`Dry run: cannot reach the target database. ${explainDatabaseError(err)}`);
   }
   try {
