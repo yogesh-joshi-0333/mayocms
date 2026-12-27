@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { Router, type Request, type Response } from 'express';
-import { and, asc, eq, ne } from 'drizzle-orm';
+import { and, asc, count, eq, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDatabase } from '../db/client.js';
 import { execAll, execGet, execRun } from '../db/async-adapter.js';
@@ -83,16 +83,26 @@ export function taxonomiesRouter(): Router {
   router.get('/:taxonomy/terms', async (req: Request, res: Response) => {
     const taxSlug = String(req.params.taxonomy);
     const { db } = getDatabase(getDbPath());
+    const page = Math.max(1, Number.parseInt(String(req.query.page ?? '1'), 10) || 1);
+    const limit = Math.min(500, Math.max(1, Number.parseInt(String(req.query.limit ?? '100'), 10) || 100));
+    const totalRow = await execGet(db.select({ n: count() }).from(terms).where(eq(terms.taxonomySlug, taxSlug)));
+    const total = Number(totalRow?.n ?? 0);
     const items = await execAll(db
       .select()
       .from(terms)
       .where(eq(terms.taxonomySlug, taxSlug))
-      .orderBy(asc(terms.name)));
+      .orderBy(asc(terms.name))
+      .limit(limit)
+      .offset((page - 1) * limit));
 
     res.status(200).json({
       success: true,
       data: { items },
-      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      meta: {
+        timestamp: new Date().toISOString(),
+        version: API_VERSION,
+        pagination: { total, page, limit, totalPages: Math.max(1, Math.ceil(total / limit)) },
+      },
     });
   });
 

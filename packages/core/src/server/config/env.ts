@@ -170,3 +170,12 @@ export function loadEnvConfig(forceReload: boolean = false): EnvConfig {
 export function getEnvConfig(): EnvConfig {
   return loadEnvConfig(false);
 }
+
+/** Startup warning when a public SITE_URL runs without production mode, else null. */
+export function nodeEnvWarning(nodeEnv: string, siteUrl: string): string | null {
+  if (nodeEnv === 'production') return null;
+  let host = '';
+  try { host = new URL(siteUrl).hostname.toLowerCase(); } catch { return null; }
+  if (!host || host === 'localhost' || host === '127.0.0.1' || host === '::1' || host.endsWith('.local')) return null;
+  return `NODE_ENV is "${nodeEnv}" but SITE_URL is a public address (${siteUrl}). Set NODE_ENV=production in .env for a live site.`;
+}

@@ -3480,3 +3480,13 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
   `author` → `archive`; unknown usernames answer 404.
 - Tests: `tests/unit/sample-content.test.ts`,
   `tests/integration/route-resolver.test.ts`.
+
+## 2026-12-27: startup environment warning, term list paging
+
+- Starting with a public `SITE_URL` while `NODE_ENV` is not `production`
+  now logs a clear warning naming the fix. Test:
+  `tests/unit/node-env-warning.test.ts`.
+- `GET /api/v1/taxonomies/:taxonomy/terms` pages with `?page`/`?limit`
+  (default 100, at most 500) and reports `meta.pagination`
+  (total/page/limit/totalPages). Test:
+  `tests/integration/term-management.test.ts`.
