@@ -3332,3 +3332,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 
 - `ctx.posts.create` now allows 100 drafts per hour per plugin (`services/plugins/plugin-limits.ts`); more fails with a clear message until the hour is over.
 - Test: `tests/unit/plugin-hourly-limit.test.ts`.
+
+## 2026-12-27: hourly request limit for plugins
+
+- `ctx.http.fetch` now allows 600 outbound requests per hour per plugin; more fails with a clear message until the hour is over.
+- Test: `tests/unit/plugin-hourly-limit.test.ts`.

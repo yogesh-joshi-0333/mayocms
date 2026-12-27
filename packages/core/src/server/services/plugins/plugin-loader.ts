@@ -81,7 +81,7 @@ import { incompatibility, isMayoRange } from '../shared/mayo-range.js';
 import { isSecretSettingKey } from '../shared/secret-settings.js';
 import { callPluginService, SERVICE_NAME } from './plugin-services.js';
 import { createPluginPost } from './plugin-posts.js';
-import { DRAFTS_PER_HOUR, takeHourlyToken } from './plugin-limits.js';
+import { DRAFTS_PER_HOUR, FETCH_PER_HOUR, takeHourlyToken } from './plugin-limits.js';
 
 /** Emails a plugin may send per hour (ctx.mail.send). */
 export const MAIL_PER_HOUR = 50;
@@ -935,6 +935,7 @@ export async function activatePluginRuntime(
             throw new Error(`Unknown method ${method}`);
           }
           if (method === 'http.fetch') {
+            if (!takeHourlyToken('fetch', slug, FETCH_PER_HOUR)) throw new Error(`http.fetch: limit reached (${FETCH_PER_HOUR} requests per hour per plugin).`);
             const urlStr = String(args.url ?? '');
             // {{secret:name}} resolves to this plugin's own secret (`pluginSecretKey`) (never readable by the plugin).
             const resolveSecret = (name: string): Promise<string | null> => readPluginSecret(db, slug, name);
