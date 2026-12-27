@@ -4231,9 +4231,9 @@
         ]
       }
     },
-    "/api/v1/plugins/{slug}/rollback": {
-      "post": {
-        "operationId": "post_api_v1_plugins_slug_rollback",
+    "/api/v1/plugins/{slug}/diagnostics": {
+      "get": {
+        "operationId": "get_api_v1_plugins_slug_diagnostics",
         "tags": [
           "plugins"
         ],
@@ -4268,9 +4268,9 @@
         ]
       }
     },
-    "/api/v1/plugins/{slug}/diagnostics": {
-      "get": {
-        "operationId": "get_api_v1_plugins_slug_diagnostics",
+    "/api/v1/plugins/{slug}/rollback": {
+      "post": {
+        "operationId": "post_api_v1_plugins_slug_rollback",
         "tags": [
           "plugins"
         ],
