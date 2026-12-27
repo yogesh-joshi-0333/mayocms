@@ -31,6 +31,7 @@ export class RouteCache {
   private readonly ttlMs: number;
   /** Pages being rendered right now: the first visitor renders, the others wait for it. */
   private readonly rendering = new Map<string, { done: Promise<void>; finish: () => void }>();
+  private readonly building = new Map<string, Promise<string | null>>();
   private seenVersion: number | null = null;
   private versionCheckedAt = 0;
 
@@ -118,6 +119,27 @@ export class RouteCache {
     });
     await Promise.race([entry.done, limit]);
     if (timer) clearTimeout(timer);
+  }
+
+  /**
+   * Feed and sitemap text: built once, kept like a page (same limit, same clearing),
+   * and built once for many visitors at the same time. A null result and a failed build are not kept.
+   */
+  async cachedText(key: string, build: () => Promise<string | null>): Promise<string | null> {
+    const hit = this.get(key);
+    if (hit) return hit.html;
+    const running = this.building.get(key);
+    if (running) return running;
+    const started = build()
+      .then((text) => {
+        if (text !== null) this.set(key, { html: text, statusCode: 200, contentType: 'text/plain' });
+        return text;
+      })
+      .finally(() => {
+        if (this.building.get(key) === started) this.building.delete(key);
+      });
+    this.building.set(key, started);
+    return started;
   }
 
   /** This process only; the other servers are not told. */

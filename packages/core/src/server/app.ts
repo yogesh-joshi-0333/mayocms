@@ -526,7 +526,8 @@ export async function createApp(config: AppConfig): Promise<Express> {
   app.get('/feed.xml', async (_req: Request, res: Response, next: NextFunction) => {
     try {
       const site = await getPublicSiteSettings();
-      res.type('application/rss+xml').send(await rssFeed(getEnvConfig().SITE_URL.replace(/\/+$/, ''), site.siteTitle, site.siteTagline));
+      const xml = await publicRouteCache.cachedText('xml:feed', () => rssFeed(getEnvConfig().SITE_URL.replace(/\/+$/, ''), site.siteTitle, site.siteTagline));
+      res.type('application/rss+xml').send(xml);
     } catch (err) {
       next(err);
     }
@@ -558,7 +559,10 @@ export async function createApp(config: AppConfig): Promise<Express> {
   app.get(['/sitemap.xml', '/sitemap-:page.xml'], async (req: Request, res: Response, next: NextFunction) => {
     try {
       const page = req.params.page === undefined ? undefined : Number(req.params.page);
-      const xml = page === undefined || Number.isInteger(page) ? await sitemapXml(getEnvConfig().SITE_URL.replace(/\/+$/, ''), page) : null;
+      const xml =
+        page === undefined || Number.isInteger(page)
+          ? await publicRouteCache.cachedText(`xml:sitemap:${page ?? ''}`, () => sitemapXml(getEnvConfig().SITE_URL.replace(/\/+$/, ''), page))
+          : null;
       if (xml === null) {
         res.status(404).type('text/plain').send('Not found');
         return;
