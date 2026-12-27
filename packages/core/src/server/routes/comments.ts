@@ -125,9 +125,7 @@ export function commentsRouter(): Router {
 
     const { db } = getDatabase(getDbPath());
     const isPrivileged =
-      req.userSession?.user.roleId === 'super-admin' ||
-      req.userSession?.user.roleId === 'admin' ||
-      req.userSession?.user.roleId === 'editor';
+      req.userSession?.user.roleId === 'super-admin' || !!req.userSession?.user.permissions.includes('comments:moderate');
     const post = await execGet(
       db
         .select({ id: posts.id, title: posts.title, authorId: posts.authorId, status: posts.status, visibility: posts.visibility })
