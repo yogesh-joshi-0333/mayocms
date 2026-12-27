@@ -53,6 +53,7 @@ import {
   type SecurityScanReport,
 } from '../shared/security-scanner.js';
 
+import { activePluginLimitMessage, maxActivePlugins } from './plugin-limits.js';
 const activePluginWorkers = new Map<string, SandboxedPluginHandle>();
 const mountedPrefixesBySlug = new Map<string, Set<string>>();
 // Permissions each running plugin was started with (the approved set); used by the dev watcher.
@@ -665,6 +666,8 @@ export async function activatePluginRuntime(
   const unfit = incompatibility(plugin.manifest.name, plugin.manifest.mayo);
   if (unfit) throw new PluginError('INCOMPATIBLE_MAYO', unfit);
   await deactivatePluginRuntime(plugin.manifest.slug);
+  const tooMany = activePluginLimitMessage(activePluginWorkers.size, maxActivePlugins());
+  if (tooMany) throw new PluginError('TOO_MANY_ACTIVE_PLUGINS', tooMany, 409);
   const pluginRoot = resolve(plugin.directory);
   const entryTs = resolve(pluginRoot, plugin.manifest.entry);
   if (!entryTs.startsWith(pluginRoot + sep)) {
