@@ -3352,3 +3352,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 
 - New `services/db/backup-crypto.ts`: `encryptBackupFile` / `decryptBackupFile` lock a file with a passphrase (AES-256-GCM in 1 MiB chunks, key from scrypt). Memory stays at about one chunk. A wrong passphrase is found before anything is written; a changed or cut file is refused and leaves no output file.
 - Test: `tests/unit/backup-crypto.test.ts`. Not wired into the backup commands yet (next step: full-site bundle with a manifest).
+## 2026-12-27: upgrade test from the previous release
+
+- New test builds a database with every update except the newest, adds data, starts the current build and checks that nothing is lost, nothing is pending and the state is ok. It runs on SQLite, PostgreSQL and MySQL/MariaDB in CI.
+- Test: the N-1 upgrade test added in #487.
