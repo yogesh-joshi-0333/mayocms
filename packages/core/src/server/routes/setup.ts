@@ -37,7 +37,7 @@ import { scheduleNextPublishJob } from '../services/content/scheduler.js';
 import { getSiteDir, getUploadsDir } from '../config/paths.js';
 import { setTelemetryEnabled, telemetryForcedOff } from '../services/system/telemetry.js';
 import { API_VERSION } from '../http/api-version.js';
-import { allSiteKindPlans } from '../services/installer/site-kinds.js';
+import { allSiteKindPlans, saveSiteKind, SITE_KINDS } from '../services/installer/site-kinds.js';
 import { explainDatabaseError, hostKeepsNoFiles, SQLITE_NOT_HERE } from '../db/database-url.js';
 import { plainValidationMessage } from '../http/validation-message.js';
 import { isValidLogoUrl, LOGO_URL_MESSAGE } from '../../shared/logo-url.js';
@@ -79,6 +79,8 @@ const InstallInputSchema = z.object({
     .optional(),
   /** Opt-in anonymous telemetry; off unless the installer ticks the box. */
   telemetry: z.boolean().optional().default(false),
+  /** "What are you building?" (optional). Only remembered; the owner approves each suggestion later. */
+  siteKind: z.enum(SITE_KINDS).optional(),
 });
 
 const TestDbInputSchema = z.object({
@@ -429,6 +431,7 @@ export function setupRouter(): Router {
 
       ensureSecretKey(baseDir);
       if (input.telemetry) await setTelemetryEnabled(getDatabase(dbPath).db, true);
+      if (input.siteKind) await saveSiteKind(getDatabase(dbPath).db, input.siteKind);
 
       mkdirSync(dirname(lockPath), { recursive: true });
       writeFileSync(

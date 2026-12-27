@@ -151,6 +151,7 @@ describe('TASK-104: Visual Setup Wizard REST API', () => {
         adminEmail: 'admin@acme.test',
         adminPassword: 'Password123',
         databaseType: 'sqlite',
+        siteKind: 'shop',
         branding: {
           brandName: 'Acme Studio',
           primaryColor: '#2563eb',
@@ -184,6 +185,10 @@ describe('TASK-104: Visual Setup Wizard REST API', () => {
     expect(brandSetting?.value).toBe('Acme Studio');
     const tzSetting = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'timezone')));
     expect(tzSetting?.value).toBe('Asia/Kolkata');
+    // "What are you building?": the choice is kept as a private setting, nothing is installed by it.
+    const kindSetting = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'site_kind')));
+    expect(kindSetting?.value).toBe('shop');
+    expect(kindSetting?.isPublic).toBe(false);
 
     // Verify subsequent POST /install returns 403 SETUP_LOCKED
     const lockedRes = await fetch(`${baseUrl}/api/v1/setup/install`, {

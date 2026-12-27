@@ -6,6 +6,9 @@
  * plugin is not available on this site is left out, so every choice ends with a complete-looking site.
  */
 
+import { schemaFor, type MayoDB } from '../../db/client.js';
+import { execRun } from '../../db/async-adapter.js';
+
 export const SITE_KINDS = ['blog', 'business', 'shop', 'portfolio', 'course'] as const;
 export type SiteKind = (typeof SITE_KINDS)[number];
 
@@ -97,4 +100,14 @@ export function planForSiteKind(kind: SiteKind, available?: Availability): SiteK
 
 export function allSiteKindPlans(available?: Availability): SiteKindPlan[] {
   return SITE_KINDS.map((k) => planForSiteKind(k, available));
+}
+
+/** Keeps the owner's choice as a private setting (never in the public settings API). Installs nothing. */
+export async function saveSiteKind(db: MayoDB, kind: SiteKind): Promise<void> {
+  const { siteSettings } = schemaFor(db);
+  const updatedAt = new Date().toISOString();
+  await execRun(
+    db.insert(siteSettings).values({ key: 'site_kind', value: kind, isPublic: false, updatedAt })
+      .onConflictDoUpdate({ target: siteSettings.key, set: { value: kind, isPublic: false, updatedAt } })
+  );
 }
