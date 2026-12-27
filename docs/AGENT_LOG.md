@@ -3449,3 +3449,5 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-27: database diagnostics
 
 - `GET /api/v1/tools/database` (needs `settings:manage`) returns engine, version, the time of one `SELECT 1`, pool and slow-query settings, and row counts of five tables. It never returns the connection address or any row content. Code: `services/db/db-diagnostics.ts`. Test: `tests/integration/db-diagnostics.test.ts`.
+
+- The Tools screen now shows a Database card (engine, answer time, connection settings, row counts) from that route. Code: `admin/components/DatabaseDiagnosticsCard.tsx`. Test: `tests/unit/admin-db-diagnostics-card.test.tsx`.
