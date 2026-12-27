@@ -464,6 +464,36 @@ export function toolsRouter(): Router {
     }
   });
 
+  // "What are you building?" after sign-in: the saved kind's suggestions, each marked done or not. Lists only; installs nothing.
+  router.get('/site-kind-plan', requirePermission('settings:manage'), async (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { loadSavedSiteKind, planForSiteKind, suggestionsForPlan } = await import('../services/installer/site-kinds.js');
+      const { execAll } = await import('../db/async-adapter.js');
+      const { plugins, posts, siteSettings } = await import('../db/schema.js');
+      const db = getDatabase(getDbPath()).db;
+      const kind = await loadSavedSiteKind(db);
+      let data: unknown = { kind: null, plan: null, suggestions: [] };
+      if (kind) {
+        const plan = planForSiteKind(kind);
+        const theme = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'active_theme')));
+        const active = await execAll(db.select({ slug: plugins.slug }).from(plugins).where(eq(plugins.isActive, true)));
+        const pages = await execAll(db.select({ slug: posts.slug }).from(posts).where(eq(posts.postTypeSlug, 'page')));
+        data = {
+          kind,
+          plan,
+          suggestions: suggestionsForPlan(plan, {
+            activeTheme: theme?.value ?? null,
+            activePlugins: new Set(active.map((r) => r.slug)),
+            pageSlugs: new Set(pages.map((r) => r.slug)),
+          }),
+        };
+      }
+      res.status(200).json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   // Site health (P6): each problem names its fix. Names of settings only, never values.
   router.get('/site-health', requirePermission('settings:manage'), async (_req: Request, res: Response, next: NextFunction) => {
     try {

@@ -198,6 +198,7 @@
     "GET /tools/maintenance": "deny,deny,deny",
     "PUT /tools/maintenance": "deny,deny,deny",
     "GET /tools/site-health": "deny,deny,deny",
+    "GET /tools/site-kind-plan": "deny,deny,deny",
     "GET /tools/update-check": "deny,deny,deny",
     "GET /tools/updates": "deny,deny,deny",
     "POST /tools/updates/install": "deny,deny,deny",

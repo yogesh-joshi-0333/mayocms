@@ -7204,6 +7204,35 @@
         ]
       }
     },
+    "/api/v1/tools/site-kind-plan": {
+      "get": {
+        "operationId": "get_api_v1_tools_site_kind_plan",
+        "tags": [
+          "tools"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "summary": "\"What are you building?\" after sign-in: the saved kind's suggestions, each marked done or not. Lists only; installs nothing.",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ]
+      }
+    },
     "/api/v1/tools/update-check": {
       "get": {
         "operationId": "get_api_v1_tools_update_check",
