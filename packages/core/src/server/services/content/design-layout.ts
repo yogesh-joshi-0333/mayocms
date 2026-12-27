@@ -60,6 +60,7 @@ export const WIDGETS = [
   'form',
   'shortcode',
   'cart',
+  'section',
 ] as const;
 export type WidgetName = (typeof WIDGETS)[number];
 
@@ -153,6 +154,8 @@ export interface WidgetContext {
   forms?: Map<string, FormDTO>;
   /** Output of `shortcode` widgets, keyed by their data-mayo-shortcode value as written in the HTML. */
   shortcodes?: Map<string, string>;
+  /** Finished HTML of the saved sections a design uses (`section` widgets), by slug. */
+  sections?: Map<string, string>;
   /** `timezone` / `dateFormat`: Settings → Reading, used by the date widgets (UTC, `YYYY-MM-DD` when missing). */
   site: { title: string; tagline: string; logoUrl: string; timezone?: string; dateFormat?: string };
   categories: Array<{ name: string; slug: string }>;
@@ -242,6 +245,31 @@ export async function loadDesignForms(html: string): Promise<Map<string, FormDTO
   return out;
 }
 
+const MAX_SECTIONS_PER_DESIGN = 10;
+const SECTION_KEY = (slug: string) => `_section-${slug}`;
+
+/** The saved-section slugs a design's `section` widgets name (valid slugs only, no duplicates, at most 10). */
+export function sectionSlugs(html: string): string[] {
+  const all = [...html.matchAll(/data-mayo-section="([a-z0-9_-]{1,50})"/g)].map((m) => m[1]!);
+  return [...new Set(all)].slice(0, MAX_SECTIONS_PER_DESIGN);
+}
+
+/**
+ * Renders the saved sections a design uses. A saved section is a Theme Builder template stored under
+ * `_section-<slug>`; it may use every widget except `section` itself (no loops).
+ */
+export async function loadDesignSections(html: string, ctx: WidgetContext): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (const slug of sectionSlugs(html)) {
+    const tpl = await getDesignTemplate(SECTION_KEY(slug)).catch(() => null);
+    if (!tpl || !tpl.html.trim()) continue;
+    const rendered = renderDesignBlock({ id: `section-${slug}`, html: tpl.html, css: tpl.css });
+    const inner = { ...ctx, sections: undefined, forms: await loadDesignForms(tpl.html), shortcodes: await loadDesignShortcodes(rendered, ctx.post) };
+    out.set(slug, fillWidgets(rendered, inner).split(CONTENT_MARK).join(''));
+  }
+  return out;
+}
+
 /**
  * Runs the plugin shortcodes a design's `shortcode` widgets name (`data-mayo-shortcode="[x a=1]"`),
  * from the already-sanitised design HTML. Output is sanitised by renderShortcodeText.
@@ -312,6 +340,12 @@ export function fillWidgets(html: string, ctx: WidgetContext): string {
         const form = slug ? ctx.forms?.get(slug) : undefined;
         return `<${tag}${attrs}>${form ? formHtml(form) : ''}</${tag}>`;
       }
+      if (name === 'section') {
+        const slug = /\sdata-mayo-section="([a-z0-9_-]+)"/i.exec(attrs)?.[1] ?? '';
+        const html = slug ? ctx.sections?.get(slug) : undefined;
+        // A section that does not exist leaves the element as it is (empty): no error, no gap text.
+        return html === undefined ? _m : `<${tag}${attrs}>${html}</${tag}>`;
+      }
       if (name === 'shortcode') {
         const raw = /\sdata-mayo-shortcode="([^"]*)"/i.exec(attrs)?.[1] ?? '';
         return `<${tag}${attrs}>${ctx.shortcodes?.get(raw) ?? ''}</${tag}>`;
@@ -361,7 +395,7 @@ export async function resolveDesignLayout(post: PublicPostDTO): Promise<Resolved
     forms: await loadDesignForms(String(attrs.html ?? '')),
     shortcodes: await loadDesignShortcodes(rendered, post),
   };
-  const filled = fillWidgets(rendered, ctx);
+  const filled = fillWidgets(rendered, { ...ctx, sections: await loadDesignSections(String(attrs.html ?? ''), ctx) });
   const at = filled.indexOf(CONTENT_MARK);
   return {
     source,
@@ -420,6 +454,7 @@ async function renderPart(key: string, ctx: WidgetContext): Promise<string | nul
   if (!tpl?.enabled || !tpl.html.trim()) return null;
   const rendered = renderDesignBlock({ id: key.replace(/^_/, 'part-'), html: tpl.html, css: tpl.css });
   const withForms = { ...ctx, forms: await loadDesignForms(tpl.html), shortcodes: await loadDesignShortcodes(rendered) };
+  withForms.sections = await loadDesignSections(tpl.html, ctx);
   return fillWidgets(rendered, withForms).split(CONTENT_MARK).join('');
 }
 
