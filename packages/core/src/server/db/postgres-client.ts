@@ -7,6 +7,8 @@
 import { Pool, type PoolConfig } from 'pg';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import * as pgSchema from './pg-schema.js';
+import { readPoolSettings } from './pool-settings.js';
+import { instrumentSlowQueries, logSlowQuery, readSlowQueryMs } from './slow-query-log.js';
 
 export type MayoPgDB = NodePgDatabase<typeof pgSchema>;
 
@@ -38,20 +40,25 @@ export function validatePostgresUrl(databaseUrl: string): URL {
 
 export function createPostgresDatabase(
   databaseUrl: string,
-  poolFactory?: (config: PoolConfig) => PgPoolLike
+  poolFactory?: (config: PoolConfig) => PgPoolLike,
+  env: Record<string, string | undefined> = process.env
 ): PostgresDatabaseConnection {
   validatePostgresUrl(databaseUrl);
+  const settings = readPoolSettings(env);
 
   const poolConfig: PoolConfig = {
     connectionString: databaseUrl,
-    max: 20,
+    max: settings.max,
     idleTimeoutMillis: 30_000,
-    connectionTimeoutMillis: 5_000,
+    connectionTimeoutMillis: settings.connectTimeoutMs,
   };
+  if (settings.statementTimeoutMs > 0) poolConfig.statement_timeout = settings.statementTimeoutMs;
+  if (settings.ssl !== undefined) poolConfig.ssl = settings.ssl;
 
   const pool: PgPoolLike = poolFactory ? poolFactory(poolConfig) : new Pool(poolConfig);
   // Hosted databases close idle connections. Without a listener that ends the whole process; the pool opens a new one.
   if (pool instanceof Pool) pool.on('error', (err) => console.error('[db] idle connection closed:', err.message));
+  instrumentSlowQueries(pool, readSlowQueryMs(env), logSlowQuery);
   const db = drizzle(pool as unknown as Pool, { schema: pgSchema });
 
   return {

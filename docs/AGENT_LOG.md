@@ -3425,3 +3425,15 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 
 - A `view` replaces the `html` and `forms` of a plugin page, so plan, course and lesson views could not show a button that needs a field. `plan-list` and `course` now take `forms` like `lesson`; field `options` may be plain texts as in `forms`; a lesson can have a picture; a note can have a `link` (for example "Sign in"); account rows hold up to 2000 characters. Documented in `docs/extension-api.md`.
 - Verified by: `tests/integration/plugin-views.test.ts` (forms, options, picture, a note link and a refused `javascript:` link), build, typecheck and lint locally. Full suite: CI.
+
+## 2026-12-27: database connection settings
+
+- `DATABASE_POOL_MAX`, `DATABASE_CONNECT_TIMEOUT_MS`, `DATABASE_STATEMENT_TIMEOUT_MS` (PostgreSQL) and `DATABASE_SSL` are read in `db/pool-settings.ts` and used by the PostgreSQL and MySQL pools. Defaults are unchanged; bad values stop start-up with a message that names only the setting. Test: `tests/unit/db-pool-settings.test.ts`.
+
+## 2026-12-27: database check on the site health screen
+
+- `GET /api/v1/tools/site-health` now has a `database` check: ok with the answer time, warn above 500 ms, fail when the database does not answer. It names `DATABASE_URL` only, never its value. Unit test in `site-health.test.ts`. Not run on the server; CI checks it.
+
+## 2026-12-27: slow query log
+
+- `DATABASE_LOG_SLOW_MS` (0 = off) logs each PostgreSQL or MySQL query that takes at least that long: the time and the SQL shape (literals removed, bound values never read), from `db/slow-query-log.ts`. Test: `tests/unit/db-slow-query-log.test.ts`. SQLite is not covered (in-process, no network).

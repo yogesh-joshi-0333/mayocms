@@ -9,6 +9,8 @@ import { getTableColumns, sql, type SQL } from 'drizzle-orm';
 import { drizzle, type MySql2Database } from 'drizzle-orm/mysql2';
 import { MySqlInsertBase, type MySqlTable } from 'drizzle-orm/mysql-core';
 import * as mysqlSchema from './mysql-schema.js';
+import { readPoolSettings } from './pool-settings.js';
+import { instrumentSlowQueries, logSlowQuery, readSlowQueryMs } from './slow-query-log.js';
 
 export type MayoMysqlDB = MySql2Database<typeof mysqlSchema>;
 
@@ -65,17 +67,23 @@ if (!insertProto.onConflictDoNothing) {
   };
 }
 
-export function createMysqlDatabase(databaseUrl: string): MysqlDatabaseConnection {
+export function createMysqlDatabase(
+  databaseUrl: string,
+  env: Record<string, string | undefined> = process.env
+): MysqlDatabaseConnection {
   validateMysqlUrl(databaseUrl);
+  const settings = readPoolSettings(env);
 
   const url = databaseUrl.replace(/^mariadb:/i, 'mysql:');
   const options: PoolOptions = {
     uri: url,
-    connectionLimit: 20,
-    connectTimeout: 5_000,
+    connectionLimit: settings.max,
+    connectTimeout: settings.connectTimeoutMs,
     charset: 'utf8mb4',
   };
+  if (settings.ssl !== undefined) options.ssl = settings.ssl === false ? undefined : settings.ssl;
   const pool = createPool(options);
+  instrumentSlowQueries(pool, readSlowQueryMs(env), logSlowQuery);
   const db = drizzle(pool, { schema: mysqlSchema, mode: 'default' });
 
   return {
