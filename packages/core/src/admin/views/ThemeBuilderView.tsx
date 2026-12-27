@@ -85,6 +85,14 @@ export function ThemeBuilderView({ settings, postTypes }: Props) {
     }
   };
 
+  // Saved sections: designs stored as `_section-<name>`, used on many pages through the "Saved section" widget.
+  const [newSection, setNewSection] = useState('');
+  const sections = Object.keys(status)
+    .filter((k) => k.startsWith('_section-') && !status[k]!.empty)
+    .map((k) => k.slice('_section-'.length));
+  const newSlug = newSection.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50);
+  const openSection = (slug: string) => window.open(`/admin/visual/${encodeURIComponent(`_section-${slug}`)}/template`, '_blank');
+
   return (
     <div className="space-y-6">
       <div>
@@ -148,6 +156,45 @@ export function ThemeBuilderView({ settings, postTypes }: Props) {
           })}
         </div>
       )}
+      <section className="rounded-2xl glass border border-slate-800 p-5 flex flex-col gap-3" aria-labelledby="saved-sections-h">
+        <h2 id="saved-sections-h" className="text-base font-bold text-slate-100">Saved sections</h2>
+        <p className="text-xs text-slate-400">
+          Design a section once (a banner, a call to action) and use it on many pages with the <strong>Saved section</strong> block. Change it here and every page changes.
+        </p>
+        {sections.length > 0 ? (
+          <ul className="flex flex-wrap gap-2">
+            {sections.map((s) => (
+              <li key={s}>
+                <button type="button" onClick={() => openSection(s)} className="px-3 py-1.5 rounded text-xs border border-slate-700 text-slate-200">
+                  {s} — Edit
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-xs text-slate-500">No saved sections yet.</p>
+        )}
+        <form
+          className="flex items-center gap-2 pt-2 border-t border-slate-800"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (newSlug) openSection(newSlug);
+          }}
+        >
+          <label className="text-xs text-slate-300" htmlFor="new-section-name">Name</label>
+          <input
+            id="new-section-name"
+            value={newSection}
+            onChange={(e) => setNewSection(e.target.value)}
+            placeholder="promo-banner"
+            maxLength={50}
+            className="px-2 py-1 rounded text-xs bg-slate-900 border border-slate-700 text-slate-100"
+          />
+          <button type="submit" disabled={!newSlug} className="px-3 py-1.5 rounded text-xs font-semibold text-white disabled:opacity-50" style={brandStyle(settings.adminColor)}>
+            Create section
+          </button>
+        </form>
+      </section>
     </div>
   );
 }
