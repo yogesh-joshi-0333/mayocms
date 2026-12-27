@@ -3296,3 +3296,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 
 - `GET /api/v1/content/:type?summary=1` returns the rows with `contentBlocks: []` and does not read the text from the database. The default answer is unchanged, so no screen or theme breaks.
 - Test: `tests/integration/post-list-summary.test.ts`.
+
+## 2026-12-27: PostgreSQL search reads an index
+
+- Migration `0015_post_search_index` adds the function `mayo_post_search_doc` and a partial GIN index on it for public, published posts. Search used to build the search vector of every post on each query; it now reads the index. Results and ranking are the same.
+- Test: `tests/unit/pg-search-index.test.ts` (pins the migration and the query); the live search check stays in the PostgreSQL suite.
