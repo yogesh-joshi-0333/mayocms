@@ -3386,3 +3386,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-27: comments: privilege by permission
 
 - A signed-in user who holds `comments:moderate` (and the super-admin) may comment on posts still in work and skips moderation; before, three role names were hard-coded. Test: `comments-visibility.test.ts`. Pull request 496.
+
+## 2026-12-27: browser test of the setup wizard
+
+- `setup-wizard.e2e.ts` starts an empty site, goes through the wizard in the browser, signs in with the form, publishes a post and opens it as a visitor (closes the e2e point of setup wizard task #6). Pull request: see the branch.
