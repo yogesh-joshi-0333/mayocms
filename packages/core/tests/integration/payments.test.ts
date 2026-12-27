@@ -334,6 +334,14 @@ describe('payments (Stripe)', () => {
     expect(body.data).toEqual({ configured: true, provider: 'fake', mode: 'test', webhookConfigured: true });
   });
 
+  it('answers 400 for an unknown order status filter instead of listing every order', async () => {
+    const bogus = await send('admin', 'GET', '/api/v1/payments/orders?status=bogus');
+    expect(bogus.status).toBe(400);
+    expect(((await bogus.json()) as { error: { code: string } }).error.code).toBe('VALIDATION_ERROR');
+    expect((await send('admin', 'GET', '/api/v1/payments/orders?status=paid')).status).toBe(200);
+    expect((await send('admin', 'GET', '/api/v1/payments/orders')).status).toBe(200);
+  });
+
   it('provider choice: unconfigured built-in is a 400 and listProviders reports only configured, no secrets', async () => {
     const bad = await buy({ items, currency: 'usd', provider: 'razorpay', ...paths });
     expect(bad.status).toBe(400);

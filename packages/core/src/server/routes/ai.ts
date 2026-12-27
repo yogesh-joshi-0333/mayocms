@@ -91,9 +91,18 @@ export function aiRouter(): Router {
 
   /** AI Proposals inbox: admins see all, other users only their own. */
   router.get('/proposals', requireAuth(), handle(async (req, res) => {
+    const status = typeof req.query.status === 'string' && req.query.status ? req.query.status : undefined;
+    if (status !== undefined && !['pending', 'applying', 'applied', 'rejected', 'stale', 'undone'].includes(status)) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Unknown proposal status filter.', httpStatus: 400 },
+        meta: meta(),
+      });
+      return;
+    }
     const manager = hasPerm(req, 'settings:manage');
     const data = await listProposals(conn(), {
-      status: typeof req.query.status === 'string' && req.query.status ? req.query.status : undefined,
+      status,
       authorId: manager ? undefined : req.userSession!.user.id,
       page: Number(req.query.page ?? 1),
       limit: Number(req.query.limit ?? 20),

@@ -3499,3 +3499,24 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
   (default 100, at most 500) and reports `meta.pagination`; the CSV export
   still carries every submission. Test:
   `tests/integration/forms-and-invites.test.ts`.
+
+## 2026-12-27: list paging and status-filter validation batch
+
+- Paged with `?page`/`?limit` (default 100, at most 500) and
+  `meta.pagination` (total/page/limit/totalPages), following the term and
+  form-submissions pattern: post revisions
+  (`GET /api/v1/content/:postType/:id/revisions`), redirects
+  (`GET /api/v1/redirects`; the CSV export still carries every redirect),
+  webhooks (`GET /api/v1/webhooks`) and model change history
+  (`GET /api/v1/schema/models/:slug/changes`). The services keep an
+  unbounded default for internal callers; the admin revision, redirect and
+  webhook screens ask for `?limit=500`. `sendOk` gained an optional
+  extra-meta argument for the redirects envelope.
+- Unknown status filters now answer 400 `VALIDATION_ERROR` instead of an
+  empty or unfiltered 200: AI proposals, payment orders (in
+  `listOrders`, so no caller can silently list every order), background
+  jobs, and the content list (checked after the non-published auth check,
+  so an anonymous non-published request still answers 403 first).
+- Tests: `revision-retention`, `ai-proposals`, `redirects`, `webhooks`,
+  `payments`, `background-jobs`, `content-bulk` and `model-builder`
+  integration tests extended with paging/400 assertions.

@@ -98,6 +98,19 @@ describe('bulk content actions and duplicate', () => {
     expect(res.status).toBe(400);
   });
 
+  it('answers 400 for an unknown content status filter, after the non-published auth check', async () => {
+    const bogus = await send('owner', 'GET', '/api/v1/content/post?status=bogus');
+    expect(bogus.status).toBe(400);
+    expect(((await bogus.json()) as { error: { code: string } }).error.code).toBe('VALIDATION_ERROR');
+    for (const status of ['all', 'draft', 'published', 'scheduled', 'archived', 'trash']) {
+      expect((await send('owner', 'GET', `/api/v1/content/post?status=${status}`)).status).toBe(200);
+    }
+    // An anonymous caller asking for a non-published status is refused first, bogus or not.
+    expect((await send('', 'GET', '/api/v1/content/post?status=bogus')).status).toBe(403);
+    expect((await send('', 'GET', '/api/v1/content/post?status=published')).status).toBe(200);
+    expect((await send('', 'GET', '/api/v1/content/post')).status).toBe(200);
+  });
+
   it('duplicate makes a draft copy with a new slug and the same blocks', async () => {
     const id = await create('owner', 'Original', 'published');
     const res = await send('owner', 'POST', `/api/v1/content/post/${id}/duplicate`);

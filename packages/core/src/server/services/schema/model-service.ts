@@ -509,12 +509,29 @@ export interface ModelChangeRecord {
   appliedAt: string;
 }
 
-/** The audit trail of generated DDL. Pass a slug to filter. */
-export async function listModelChanges(conn: DatabaseConnection, slug?: string): Promise<ModelChangeRecord[]> {
+export async function countModelChanges(conn: DatabaseConnection, slug?: string): Promise<number> {
   const sql = await ensureTables(conn);
+  const [row] = slug
+    ? await sql.all('SELECT COUNT(*) AS n FROM mayo_model_changes WHERE model = ?', [slug])
+    : await sql.all('SELECT COUNT(*) AS n FROM mayo_model_changes');
+  return Number(row?.n ?? 0);
+}
+
+/**
+ * The audit trail of generated DDL. Pass a slug to filter. Without options it
+ * returns every change (internal callers); the route pages it.
+ */
+export async function listModelChanges(
+  conn: DatabaseConnection,
+  slug?: string,
+  options: { limit?: number; offset?: number } = {}
+): Promise<ModelChangeRecord[]> {
+  const sql = await ensureTables(conn);
+  const limit = options.limit ?? 100000;
+  const offset = options.offset ?? 0;
   const rows = slug
-    ? await sql.all('SELECT * FROM mayo_model_changes WHERE model = ? ORDER BY applied_at, id', [slug])
-    : await sql.all('SELECT * FROM mayo_model_changes ORDER BY applied_at, id');
+    ? await sql.all('SELECT * FROM mayo_model_changes WHERE model = ? ORDER BY applied_at, id LIMIT ? OFFSET ?', [slug, limit, offset])
+    : await sql.all('SELECT * FROM mayo_model_changes ORDER BY applied_at, id LIMIT ? OFFSET ?', [limit, offset]);
   return rows.map((r) => ({
     id: String(r.id),
     model: String(r.model),

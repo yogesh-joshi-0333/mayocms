@@ -216,4 +216,24 @@ describe('B2: redirects manager (C21)', () => {
     expect(list2.data.items.find((i) => i.fromPath === '/post/slug-old')?.toUrl).toBe('/post/slug-newer');
     expect(list2.data.items.find((i) => i.fromPath === '/post/slug-new')?.toUrl).toBe('/post/slug-newer');
   });
+
+  it('pages the redirect list and reports meta.pagination; the CSV export still carries every redirect', async () => {
+    expect((await send('POST', '/api/v1/redirects', { fromPath: '/page-a', toUrl: '/a', statusCode: 301 })).status).toBe(201);
+    expect((await send('POST', '/api/v1/redirects', { fromPath: '/page-b', toUrl: '/b', statusCode: 301 })).status).toBe(201);
+    type Page = {
+      data: { items: Array<{ id: string }> };
+      meta: { pagination: { total: number; page: number; limit: number; totalPages: number } };
+    };
+    const first = (await (await send('GET', '/api/v1/redirects?limit=1&page=1')).json()) as Page;
+    expect(first.data.items).toHaveLength(1);
+    expect(first.meta.pagination).toMatchObject({ page: 1, limit: 1 });
+    expect(first.meta.pagination.total).toBeGreaterThanOrEqual(2);
+    expect(first.meta.pagination.totalPages).toBe(first.meta.pagination.total);
+    const second = (await (await send('GET', '/api/v1/redirects?limit=1&page=2')).json()) as Page;
+    expect(second.data.items).toHaveLength(1);
+    expect(second.data.items[0]!.id).not.toBe(first.data.items[0]!.id);
+    const csv = await (await send('GET', '/api/v1/redirects/export.csv')).text();
+    expect(csv).toContain('/page-a,/a,301,0');
+    expect(csv).toContain('/page-b,/b,301,0');
+  });
 });

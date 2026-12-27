@@ -28,6 +28,7 @@ import {
 } from '../services/schema/schema-service.js';
 import { getSiteDir } from '../config/paths.js';
 import {
+  countModelChanges,
   countRows,
   createModel,
   deleteModel,
@@ -444,7 +445,20 @@ export function schemaRouter(): Router {
     '/models/:slug/changes',
     requirePermission('schema:manage'),
     modelRoute(async (req, res) => {
-      ok(res, { items: await listModelChanges(getDatabase(), String(req.params.slug)) });
+      const page = Math.max(1, Number.parseInt(String(req.query.page ?? '1'), 10) || 1);
+      const limit = Math.min(500, Math.max(1, Number.parseInt(String(req.query.limit ?? '100'), 10) || 100));
+      const slug = String(req.params.slug);
+      const total = await countModelChanges(getDatabase(), slug);
+      const items = await listModelChanges(getDatabase(), slug, { limit, offset: (page - 1) * limit });
+      res.status(200).json({
+        success: true,
+        data: { items },
+        meta: {
+          timestamp: new Date().toISOString(),
+          version: API_VERSION,
+          pagination: { total, page, limit, totalPages: Math.max(1, Math.ceil(total / limit)) },
+        },
+      });
     })
   );
 

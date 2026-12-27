@@ -23,7 +23,7 @@ const onPostgres = serverEngine === 'postgres';
 const onMysql = serverEngine === 'mysql';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- loosely typed API responses in assertions
-type Json = { success: boolean; data?: any; error?: { code: string; message: string; details?: any } };
+type Json = { success: boolean; data?: any; meta?: any; error?: { code: string; message: string; details?: any } };
 
 describe(`F12 Model Builder (${onPostgres ? 'PostgreSQL' : onMysql ? 'MySQL' : 'SQLite'})`, () => {
   let site: string;
@@ -434,6 +434,27 @@ describe(`F12 Model Builder (${onPostgres ? 'PostgreSQL' : onMysql ? 'MySQL' : '
     expect(dts).toContain('  country: "de" | "fr" | null;');
     expect(dts).toContain('  tags: string[];');
     expect(dts).toContain('  brand: Brand;');
+  });
+
+  it('pages the model change history and reports meta.pagination', async () => {
+    expect(
+      (await send('POST', '/api/v1/schema/models', { slug: 'paged', label: 'Paged', fields: [{ name: 'name', label: 'Name', type: 'text' }] })).status
+    ).toBe(201);
+    const def = (await send('GET', '/api/v1/schema/models/paged')).json.data;
+    const updated = await send('PUT', '/api/v1/schema/models/paged', {
+      ...def,
+      fields: [...def.fields, { name: 'extra', label: 'Extra', type: 'text' }],
+    });
+    expect(updated.status, JSON.stringify(updated.json)).toBe(200);
+    const first = await send('GET', '/api/v1/schema/models/paged/changes?limit=1&page=1');
+    expect(first.json.data.items).toHaveLength(1);
+    expect(first.json.meta.pagination).toEqual({ total: 2, page: 1, limit: 1, totalPages: 2 });
+    const second = await send('GET', '/api/v1/schema/models/paged/changes?limit=1&page=2');
+    expect(second.json.data.items).toHaveLength(1);
+    expect(second.json.data.items[0].id).not.toBe(first.json.data.items[0].id);
+    const all = await send('GET', '/api/v1/schema/models/paged/changes');
+    expect(all.json.data.items).toHaveLength(2);
+    expect(all.json.meta.pagination).toMatchObject({ total: 2, page: 1, limit: 100, totalPages: 1 });
   });
 
   // MySQL commits schema changes immediately: a statement that fails half-way leaves the earlier ones applied.

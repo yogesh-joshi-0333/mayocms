@@ -101,6 +101,11 @@ describe('Feature 2: Background Job Infrastructure', () => {
   it('requires settings:manage auth for /api/v1/tools/jobs endpoints', async () => {
     expect((await fetch(`${baseUrl}/api/v1/tools/jobs`)).status).toBe(401);
     expect((await fetch(`${baseUrl}/api/v1/tools/jobs/process`, { method: 'POST' })).status).toBe(401);
+    const bogus = await fetch(`${baseUrl}/api/v1/tools/jobs?status=bogus`, { headers: { Cookie: adminCookie } });
+    expect(bogus.status).toBe(400);
+    expect(((await bogus.json()) as { error: { code: string } }).error.code).toBe('VALIDATION_ERROR');
+    expect((await fetch(`${baseUrl}/api/v1/tools/jobs?status=pending`, { headers: { Cookie: adminCookie } })).status).toBe(200);
+    expect((await fetch(`${baseUrl}/api/v1/tools/jobs`, { headers: { Cookie: adminCookie } })).status).toBe(200);
   });
 
   it('processes scheduled post publishing jobs and async media variant jobs', async () => {

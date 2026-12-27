@@ -8,13 +8,13 @@ import type { Response } from 'express';
 
 import { API_VERSION } from './api-version.js';
 
-function meta(): { timestamp: string; version: string } {
-  return { timestamp: new Date().toISOString(), version: API_VERSION };
+function meta(extra?: Record<string, unknown>): { timestamp: string; version: string } & Record<string, unknown> {
+  return { timestamp: new Date().toISOString(), version: API_VERSION, ...extra };
 }
 
-/** Sends `{ success: true, data, meta }` (default status 200). */
-export function sendOk<T>(res: Response, data: T, status = 200): void {
-  res.status(status).json({ success: true, data, meta: meta() });
+/** Sends `{ success: true, data, meta }` (default status 200); `extraMeta` adds e.g. `pagination`. */
+export function sendOk<T>(res: Response, data: T, status = 200, extraMeta?: Record<string, unknown>): void {
+  res.status(status).json({ success: true, data, meta: meta(extraMeta) });
 }
 
 /** Sends `{ success: false, error: { code, message, details?, httpStatus }, meta }`. */
