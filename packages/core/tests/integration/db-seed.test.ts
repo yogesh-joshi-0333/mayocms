@@ -6,8 +6,10 @@ import { runCli } from '../../src/server/cli.js';
 import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
 import { runDialectMigrations } from '../../src/server/db/migrate.js';
 import { listSiteSeeders } from '../../src/server/services/db/site-seeders.js';
+import { onSqlite } from '../helpers/dialect.js';
 
-describe('db:seed and make:seed (#154)', () => {
+// Seeder SQL here is SQLite; the runner's MySQL and PostgreSQL paths are the same code shape.
+describe.skipIf(!onSqlite)('db:seed and make:seed (#154)', () => {
   let dir: string;
   let dbPath: string;
   const prev = { site: process.env.MAYO_SITE_DIR, db: process.env.DATABASE_PATH, env: process.env.NODE_ENV };
@@ -59,13 +61,17 @@ describe('db:seed and make:seed (#154)', () => {
     writeFileSync(join(seeders, '3_bad.sql'), 'INSERT INTO seed_things (n) VALUES (99); INSERT INTO no_such_table VALUES (1);');
     await expect(runCli(['db:seed', '3_bad'], { baseDir: dir, dbPath })).rejects.toThrow(/Seeder 3_bad\.sql failed and was rolled back/);
     expect(rows()).not.toContain(99);
+    rmSync(join(seeders, '3_bad.sql'));
   });
 
   it('is refused on a live site unless --force', async () => {
     process.env.NODE_ENV = 'production';
-    await expect(runCli(['db:seed'], { baseDir: dir, dbPath })).rejects.toThrow(/refused when NODE_ENV=production/);
-    expect(await runCli(['db:seed', '--force'], { baseDir: dir, dbPath })).toContain('Seeders run');
-    delete process.env.NODE_ENV;
+    try {
+      await expect(runCli(['db:seed'], { baseDir: dir, dbPath })).rejects.toThrow(/refused when NODE_ENV=production/);
+      expect(await runCli(['db:seed', '--force'], { baseDir: dir, dbPath })).toContain('Seeders run');
+    } finally {
+      delete process.env.NODE_ENV;
+    }
   });
 
   it('says so when there are no seeders', async () => {
