@@ -34,6 +34,9 @@ function labels(postType: string) {
   if (postType === '_footer') return { one: 'footer', all: 'the site footer' };
   if (postType === '_sidebar') return { one: 'sidebar', all: 'the sidebar' };
   if (postType === '_after-post') return { one: 'area below a post', all: 'the area below every blog post' };
+  if (postType === '_view-product') return { one: 'product page', all: 'every shop product page' };
+  if (postType === '_view-cart') return { one: 'cart page', all: 'the cart page' };
+  if (postType === '_view-course') return { one: 'course page', all: 'every course page' };
   if (postType === '_archive') return { one: 'archive', all: 'the blog, category and tag pages' };
   if (postType === 'post') return { one: 'post', all: 'all blog posts' };
   if (postType === 'page') return { one: 'page', all: 'all pages' };
