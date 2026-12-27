@@ -84,7 +84,7 @@ import { incompatibility, isMayoRange } from '../shared/mayo-range.js';
 import { isSecretSettingKey } from '../shared/secret-settings.js';
 import { callPluginService, SERVICE_NAME } from './plugin-services.js';
 import { createPluginPost } from './plugin-posts.js';
-import { DRAFTS_PER_HOUR, FETCH_PER_HOUR, takeHourlyToken } from './plugin-limits.js';
+import { DRAFTS_PER_HOUR, FETCH_PER_HOUR, RPC_PER_MINUTE, takeHourlyToken, takeWindowToken } from './plugin-limits.js';
 
 /** Emails a plugin may send per hour (ctx.mail.send). */
 export const MAIL_PER_HOUR = 50;
@@ -730,6 +730,7 @@ export async function activatePluginRuntime(
           // A write made inside a record_* handler does not announce itself again.
           const silent = Boolean(hook?.startsWith('record_'));
           const slug = plugin.manifest.slug;
+          if (!takeWindowToken('rpc', slug, RPC_PER_MINUTE, 60_000)) throw new Error(`${method}: limit reached (${RPC_PER_MINUTE} host calls per minute per plugin).`);
           if (method === 'posts.list') {
             if (!grantedSet.has('posts:read:all')) requirePerm('posts:read');
             // Options: { type?: post type slug, limit?: 1-50 (default 50) }; newest first.
