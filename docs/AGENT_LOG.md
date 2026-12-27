@@ -3402,3 +3402,6 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-27: sample content button on the Themes page
 
 - A button per installed theme shows what adding the sample content does, asks, then adds it; if it was added already it asks and removes only what is unedited. Uses the routes above. Source test in `tests/unit/admin-theme-sample-content.test.ts`. PR #500 (CI decides).
+## 2026-12-27: "What are you building?" in setup (service)
+
+- `services/installer/site-kinds.ts`: five kinds (blog, business, shop, portfolio, course), each with a suggested theme, plugins and starter pages; unavailable themes/plugins are left out. Only suggestions, nothing is installed. No route or screen yet. Checked by CI only.
