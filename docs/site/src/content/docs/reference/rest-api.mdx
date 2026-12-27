@@ -81,6 +81,8 @@ These need `payments:manage` (admins and super-admins). See [Payments](/docs/gui
 | `GET` | `/api/v1/payments/orders/:id` | One order |
 | `POST` | `/api/v1/payments/orders/:id/refund` | `{ "amount": 500 }` in the smallest unit, or `{}` for what is left of the latest payment |
 | `POST` | `/api/v1/payments/orders/:id/cancel-subscription` | Ends at the end of the paid period |
+| `GET` | `/api/v1/payments/unmatched` | Refunds that wait for a payment this site does not know |
+| `POST` | `/api/v1/payments/unmatched/:paymentIntent/dismiss` | Removes one of them (logged) |
 
 ### Stripe webhook
 

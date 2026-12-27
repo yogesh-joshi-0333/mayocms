@@ -70,6 +70,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   'update.started': 'Started an update',
   'update.rolled_back': 'Went back to the version before the update',
   'payment.refunded': 'Refunded an order',
+  'payment.unmatched_dismissed': 'Dismissed an unmatched payment',
   'payment.subscription_cancelled': 'Cancelled a subscription',
   'audit.exported': 'Exported the audit log',
 };

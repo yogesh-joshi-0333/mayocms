@@ -3945,6 +3945,49 @@
         }
       }
     },
+    "/api/v1/payments/unmatched": {
+      "get": {
+        "operationId": "get_api_v1_payments_unmatched",
+        "tags": [
+          "payments"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        }
+      }
+    },
+    "/api/v1/payments/unmatched/{paymentIntent}/dismiss": {
+      "post": {
+        "operationId": "post_api_v1_payments_unmatched_paymentIntent_dismiss",
+        "tags": [
+          "payments"
+        ],
+        "parameters": [
+          {
+            "name": "paymentIntent",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        }
+      }
+    },
     "/api/v1/payments/webhooks/razorpay": {
       "post": {
         "operationId": "post_api_v1_payments_webhooks_razorpay",

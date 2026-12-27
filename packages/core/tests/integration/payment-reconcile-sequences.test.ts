@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadEnvConfig } from '../../src/server/config/env.js';
 import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
-import { reconcilePendingOrders, setPaymentProvider, type PaymentProvider } from '../../src/server/services/payments/payment-service.js';
+import { reconcilePendingOrders, listUnmatchedRefunds, dismissUnmatchedRefund, setPaymentProvider, type PaymentProvider } from '../../src/server/services/payments/payment-service.js';
 import { ensureSequence, nextSequenceNumber, formatSequenceNumber } from '../../src/server/services/payments/sequences.js';
 import { ensurePaymentTables } from '../../src/server/services/payments/tables.js';
 import { inTransaction, sqlFor } from '../../src/server/services/schema/model-service.js';
@@ -106,5 +106,17 @@ describe('payment reconciliation and gapless sequences', () => {
     expect([...numbers].sort((a, b) => a - b)).toEqual(Array.from({ length: 100 }, (_, i) => i + 1));
     const [{ c }] = (await sql.all('SELECT COUNT(*) AS c FROM test_invoices')) as Array<{ c: number }>;
     expect(Number(c)).toBe(100);
+  });
+  it('lists a parked refund for the owner and lets the owner dismiss it, with a log entry', async () => {
+    const conn = getDatabase();
+    const sql = await ensurePaymentTables(conn);
+    await sql.run("INSERT INTO mayo_payment_unmatched (payment_intent, refunded_amount, created_at) VALUES ('pi_orphan', 500, ?)", [new Date().toISOString()]);
+    const list = await listUnmatchedRefunds(conn);
+    expect(list).toEqual([expect.objectContaining({ paymentIntent: 'pi_orphan', refundedAmount: 500 })]);
+    await expect(dismissUnmatchedRefund(conn, 'pi_missing', 'user:1')).rejects.toMatchObject({ httpStatus: 404 });
+    await dismissUnmatchedRefund(conn, 'pi_orphan', 'user:1');
+    expect(await listUnmatchedRefunds(conn)).toEqual([]);
+    const [log] = await sql.all("SELECT actor, action FROM mayo_payment_log WHERE action = 'unmatched_dismissed'");
+    expect(log?.actor).toBe('user:1');
   });
 });
