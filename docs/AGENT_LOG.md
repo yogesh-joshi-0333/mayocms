@@ -3337,3 +3337,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 
 - `ctx.http.fetch` now allows 600 outbound requests per hour per plugin; more fails with a clear message until the hour is over.
 - Test: `tests/unit/plugin-hourly-limit.test.ts`.
+
+## 2026-12-27: waiting refunds on the payments screen
+
+- `GET /api/v1/payments/unmatched` lists refunds that wait for a payment this site does not know; `POST /api/v1/payments/unmatched/:paymentIntent/dismiss` removes one and writes a log entry.
+- Test: `tests/integration/payment-reconcile-sequences.test.ts`.
