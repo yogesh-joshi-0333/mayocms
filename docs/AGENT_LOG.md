@@ -3463,3 +3463,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-27: plugin diagnostics screen
 
 - Plugins screen: a "Diagnostics" button (custom plugins) opens a dialog with failures, last failure time, host-call statistics (total, last minute, stopped by the limit, per method) and the newest log lines, read from `GET /plugins/:slug/diagnostics`. Code: `admin/components/PluginDiagnosticsDialog.tsx`, `PluginsView.tsx`. Test: `tests/unit/admin-plugin-diagnostics.test.tsx`.
+
+## 2026-12-27: plugin secrets stored sealed
+
+- Secrets a plugin keeps (`plugin_secret:<slug>:<name>`) are now sealed with AES-256-GCM (`enc1:` + box, purpose bound to plugin and name) when `MAYO_SECRET_KEY` is set; without the key they stay as before, and a plain old value still reads. `mayo secrets:rotate` re-seals them and seals plain ones. Code: `plugin-loader.ts` (`sealPluginSecret`, `openPluginSecret`), `services/ai/secret-rotation.ts`. Test: `tests/unit/plugin-secret-sealing.test.ts`.
