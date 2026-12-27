@@ -2,7 +2,7 @@ import { brandStyle } from '../ui';
 import { confirmDialog, promptDialog } from '../components/Dialog';
 import { ScanAdvisoryNote, ScanCleanBadge } from '../components/ScanNotice';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { CheckCircle2, Copy, FileCode2, Palette, Loader2, Paintbrush, RefreshCw, ShieldAlert, Trash2, Upload, Download } from 'lucide-react';
+import { CheckCircle2, Copy, FileStack, FileCode2, Palette, Loader2, Paintbrush, RefreshCw, ShieldAlert, Trash2, Upload, Download } from 'lucide-react';
 import { ThemeFileEditor } from './ThemeFileEditor';
 import { ThemeVisualEditor } from '../editor/ThemeVisualEditor';
 import type { SiteBrandingSettings } from '../types';
@@ -199,6 +199,50 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
       await loadThemes();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not duplicate the theme.');
+    }
+  };
+
+  const handleSampleContent = async (theme: ThemeItem) => {
+    setError(null);
+    try {
+      const url = `/api/v1/themes/${theme.slug}/sample-content`;
+      type Plan = { addPages: number; addPosts: number; addTerms: number; skipped: string[] };
+      const res = await fetch(url);
+      const json = (await res.json()) as {
+        success: boolean;
+        error?: { message: string };
+        data?: { available: boolean; plan: Plan | null; added: { posts: number; terms: number } };
+      };
+      if (!res.ok || !json.success || !json.data) throw new Error(json.error?.message ?? 'Could not read the sample content.');
+      const { available, plan, added } = json.data;
+      if (!available || !plan) {
+        setError(`"${theme.name}" has no sample content.`);
+        return;
+      }
+      if (added.posts + added.terms > 0 && plan.addPages + plan.addPosts + plan.addTerms === 0) {
+        const remove = await confirmDialog({
+          title: `Remove the sample content of "${theme.name}"?`,
+          message: `${added.posts} sample posts and pages and ${added.terms} categories and tags were added. Only those you have not edited are removed.`,
+          confirmText: 'Remove sample content',
+          danger: true,
+        });
+        if (!remove) return;
+        const del = await fetch(url, { method: 'DELETE' });
+        const delJson = (await del.json()) as { success: boolean; error?: { message: string } };
+        if (!del.ok || !delJson.success) throw new Error(delJson.error?.message ?? 'Could not remove the sample content.');
+        return;
+      }
+      const ok = await confirmDialog({
+        title: `Add sample content of "${theme.name}"?`,
+        message: `This adds ${plan.addPosts} posts, ${plan.addPages} pages and ${plan.addTerms} categories and tags as drafts of an example site. Nothing you have is changed${plan.skipped.length ? `; ${plan.skipped.length} items you already have are left as they are` : ''}.`,
+        confirmText: 'Add sample content',
+      });
+      if (!ok) return;
+      const add = await fetch(url, { method: 'POST' });
+      const addJson = (await add.json()) as { success: boolean; error?: { message: string } };
+      if (!add.ok || !addJson.success) throw new Error(addJson.error?.message ?? 'Could not add the sample content.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not use the sample content.');
     }
   };
 
@@ -557,6 +601,17 @@ export function ThemesView({ settings, canEditFiles = false }: ThemesViewProps) 
                       title="Duplicate"
                     >
                       <Copy className="w-4 h-4" />
+                    </button>
+                  )}
+                  {!theme.bundled && theme.slug !== 'default' && (
+                    <button
+                      type="button"
+                      onClick={() => void handleSampleContent(theme)}
+                      className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+                      aria-label={`Sample content of ${theme.name}`}
+                      title="Sample content (add or remove)"
+                    >
+                      <FileStack className="w-4 h-4" />
                     </button>
                   )}
                   {theme.slug !== 'default' && !theme.bundled && (
