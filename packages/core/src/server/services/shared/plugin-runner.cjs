@@ -392,6 +392,10 @@ const ctx = Object.freeze({
     // A signed, short-lived download link; check the visitor's right to the file first.
     signedUrl: (name, options) => callHostApi('files.signedUrl', { name, options: options || {} }),
   }),
+  secrets: Object.freeze({
+    // Needs `secrets:read`. The plugin's own secret (never another plugin's), or null.
+    get: (name) => callHostApi('secrets.get', { name }),
+  }),
   http: Object.freeze({
     fetch: (url, init) => callHostApi('http.fetch', { url, init: init && typeof init === 'object' ? { method: init.method, headers: init.headers, body: init.body } : undefined }),
   }),

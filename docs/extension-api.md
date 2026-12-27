@@ -74,6 +74,7 @@ my-plugin/
 | `payments:refund` | refund its own orders and cancel its own subscriptions (§1.18) |
 | `payments:gateway` | `ctx.payments.gateway(info, handlers)`: be a gateway other plugins pay through (§1.18) |
 | `files:private` | `ctx.files.*`: private files and short-lived signed download links (§1.19) |
+| `secrets:read` | `ctx.secrets.get(name)`: the plugin's own sealed secret (never another plugin's), or null |
 | `content:types` | its own post types, custom fields and taxonomies from `plugin.json` `content` (§1.17) |
 
 **Approval screen (consent v2):** before activation the admin sees every requested permission in plain words **and** everything else the plugin declares: admin menus and who sees them, database tables and their fields, capabilities and which roles get them, user roles and their permissions, and hooks it provides. `GET /api/v1/plugins` returns these as `declarations`. Re-uploading a plugin always deactivates it, so a new version with new declarations needs a new approval.
@@ -109,6 +110,7 @@ module.exports = {
 | `options.get(key)`, `options.set(key, value)` | Promise | `options:own` |
 | `options.readCore(key)` | Promise | `options:read:<key>` |
 | `storage.get(key)`, `storage.set(key, value)` | Promise | `storage` |
+| `secrets.get(name)` | Promise<string \| null> | `secrets:read` |
 | `models.list(model, { page, limit, search, sort, where })`, `models.get(model, id)`, `models.create(model, data)`, `models.update(model, id, data)`, `models.delete(model, id)`, `models.adjust(model, id, field, delta, { min })` (changes a number field in one step, never below `min`, default 0; resolves `{ applied, record }`, or null when the record is missing) | Promise | `models:own` |
 | `http.fetch(url)` | Promise `{ status, body }` | `http:fetch:<host>` |
 | `services.provide(name, fn)` | — | none: declare it in `provides.services` (§1.4b) |

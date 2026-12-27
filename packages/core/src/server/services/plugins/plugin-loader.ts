@@ -105,7 +105,7 @@ function takeMailToken(plugin: string, now = Date.now()): boolean {
 const FORBIDDEN_SETTING_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 const SECRET_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
-/** Where a plugin's secret is stored. No plugin API reads it back; only ctx.http.fetch fills it in. */
+/** Where a plugin's secret is stored. Only ctx.http.fetch ({{secret:name}}) and ctx.secrets.get (`secrets:read`) read it. */
 /** A ':' cannot be part of a plugin slug, so no plugin option (`plugin_<slug>_<name>`) can ever be this key. */
 export const pluginSecretKey = (slug: string, name: string) => `plugin_secret:${slug}:${name}`;
 /** The key secrets had before: for the plugin `my-shop` it was also the key of the option `shop_secret_x` of the plugin `my`. */
@@ -970,10 +970,17 @@ export async function activatePluginRuntime(
             }
             throw new Error(`Unknown method ${method}`);
           }
+          if (method === 'secrets.get') {
+            // Only this plugin's own secret: the key is built from the plugin's slug, never from the arguments.
+            requirePerm('secrets:read');
+            const name = String(args.name ?? '');
+            if (!SECRET_NAME.test(name)) throw new Error('secrets.get: invalid secret name.');
+            return await readPluginSecret(db, slug, name);
+          }
           if (method === 'http.fetch') {
             if (!takeHourlyToken('fetch', slug, FETCH_PER_HOUR)) throw new Error(`http.fetch: limit reached (${FETCH_PER_HOUR} requests per hour per plugin).`);
             const urlStr = String(args.url ?? '');
-            // {{secret:name}} resolves to this plugin's own secret (`pluginSecretKey`) (never readable by the plugin).
+            // {{secret:name}} resolves to this plugin's own secret (`pluginSecretKey`) (readable by the plugin only with `secrets:read`).
             const resolveSecret = (name: string): Promise<string | null> => readPluginSecret(db, slug, name);
             return await safePluginFetch(urlStr, requirePerm, { resolveSecret }, args.init);
           }

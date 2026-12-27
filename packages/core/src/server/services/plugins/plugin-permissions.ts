@@ -31,6 +31,7 @@ const EXACT_PERMISSIONS = new Set([
   'payments:refund',
   'payments:gateway',
   'files:private',
+  'secrets:read',
   'content:types',
   'routes:action',
   'members:read',
@@ -119,6 +120,7 @@ export function describePermissionPlainEnglish(perm: string): string {
   if (perm === 'mail:send') return 'Send emails (plain text or safe HTML) to any address through your site (max 50 per hour)';
   if (perm === 'content:types') return 'Add its own post types, custom fields and taxonomies (listed below)';
   if (perm === 'payments:checkout') return 'Take payments through your Stripe account (hosted Stripe checkout; the plugin never sees card details) and read its own orders';
+  if (perm === 'secrets:read') return 'Read its own stored secrets (API keys and passwords you typed in its settings) inside its code';
   if (perm === 'files:private') return 'Keep private files outside the public uploads folder and give visitors short-lived download links to them';
   if (perm === 'payments:refund') return 'Refund its own orders and cancel its own subscriptions';
   if (perm === 'payments:gateway') return 'Be a payment gateway other plugins can take payments through (its own provider account and webhooks), and send buyers to its own payment page';

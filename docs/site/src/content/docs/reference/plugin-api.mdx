@@ -66,6 +66,7 @@ Declare every permission in `plugin.json`. An admin must approve them. Anything 
 | `payments:refund` | Refund the plugin's own orders and cancel its subscriptions |
 | `payments:gateway` | Be a payment gateway other plugins can take payments through (its own provider account and webhooks), and send buyers to its own payment page |
 | `files:private` | Keep private files outside `/uploads` and hand out signed, short-lived download links |
+| `secrets:read` | `ctx.secrets.get(name)` returns the plugin's own stored secret (never another plugin's) |
 
 Admin menus, `capabilities` and `roles` need no permission of their own. The approval screen lists them anyway.
 
