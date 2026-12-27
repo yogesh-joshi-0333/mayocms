@@ -108,6 +108,7 @@ export type MayoPermission =
   | 'payments:refund'
   | 'payments:gateway'
   | 'files:private'
+  | 'secrets:read'
   | 'content:types'
   | 'routes:action';
 
@@ -612,6 +613,10 @@ export interface MayoPluginContext {
      * Check the visitor's right to the file (purchase, licence, membership) before you hand it out.
      */
     signedUrl(name: string, options?: { ttlSeconds?: number; filename?: string }): Promise<{ url: string; expiresAt: string }>;
+  };
+  secrets: {
+    /** Needs `secrets:read`. The plugin's own secret by name (never another plugin's), or null when it is not set. */
+    get(name: string): Promise<string | null>;
   };
   http: {
     /** Needs `http:fetch:<host>`. HTTPS only; private/loopback addresses and cross-host redirects are blocked.
