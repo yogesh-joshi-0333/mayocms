@@ -57,9 +57,10 @@ export function verifiedRevocations(raw: Record<string, unknown>, registryUrl: s
 }
 
 /** Deactivates installed plugins matching a revocation and records a notice. Returns the slugs it switched off. */
-export async function applyRevocations(db: MayoDB, revocations: Revocation[]): Promise<string[]> {
+export async function applyRevocations(db: MayoDB, revocations: Revocation[], issuedAt?: string): Promise<string[]> {
   if (revocations.length === 0) return [];
-  await saveRevocations(db, revocations);
+  if (issuedAt !== undefined && !(await isNewerThanSaved(db, issuedAt))) return [];
+  await saveRevocations(db, revocations, issuedAt);
   const installed = await execAll(db.select().from(plugins).where(eq(plugins.isActive, true)));
   const done: string[] = [];
   for (const row of installed) {
@@ -75,11 +76,28 @@ export async function applyRevocations(db: MayoDB, revocations: Revocation[]): P
 }
 
 const REVOCATIONS_KEY = 'marketplace_revocations';
+const REVOCATIONS_ISSUED_KEY = 'marketplace_revocations_issued_at';
+
+/** A signed list that is older than the saved one is a replay and must not replace it. */
+async function isNewerThanSaved(db: MayoDB, issuedAt: string): Promise<boolean> {
+  const row = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, REVOCATIONS_ISSUED_KEY)));
+  if (!row) return true;
+  const saved = Date.parse(row.value);
+  const incoming = Date.parse(issuedAt);
+  if (Number.isNaN(incoming)) return false;
+  return Number.isNaN(saved) || incoming >= saved;
+}
 
 /** Keeps the latest verified list, so a withdrawn plugin cannot be switched on again by hand. */
-async function saveRevocations(db: MayoDB, revocations: Revocation[]): Promise<void> {
+async function saveRevocations(db: MayoDB, revocations: Revocation[], issuedAt?: string): Promise<void> {
   const value = JSON.stringify(revocations);
   const nowIso = new Date().toISOString();
+  if (issuedAt !== undefined) {
+    await execRun(
+      db.insert(siteSettings).values({ key: REVOCATIONS_ISSUED_KEY, value: issuedAt, isPublic: false, updatedAt: nowIso })
+        .onConflictDoUpdate({ target: siteSettings.key, set: { value: issuedAt, updatedAt: nowIso } }),
+    );
+  }
   await execRun(
     db.insert(siteSettings).values({ key: REVOCATIONS_KEY, value, isPublic: false, updatedAt: nowIso })
       .onConflictDoUpdate({ target: siteSettings.key, set: { value, updatedAt: nowIso } }),
@@ -115,7 +133,10 @@ export async function runRevocationCheck(db: MayoDB, options: { registryUrl?: st
   } catch {
     return [];
   }
-  return applyRevocations(db, verifiedRevocations(doc.raw, doc.registryUrl));
+  const revocations = verifiedRevocations(doc.raw, doc.registryUrl);
+  // `revocationsIssuedAt` is covered by the signature, so it is safe to compare once the list verified.
+  const issuedAt = revocations.length > 0 && typeof doc.raw.revocationsIssuedAt === 'string' ? doc.raw.revocationsIssuedAt : undefined;
+  return applyRevocations(db, revocations, issuedAt);
 }
 
 export async function scheduleNextRevocationJob(db: MayoDB, runAtMs: number = Date.now() + REVOCATION_INTERVAL_MS): Promise<void> {
