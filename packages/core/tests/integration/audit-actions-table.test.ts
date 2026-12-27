@@ -106,4 +106,15 @@ describe('sensitive actions and a restore', () => {
     expect((await listAudit(db(), { newest: true, limit: 1 }))[0]).toMatchObject({ targetId: fileName, actorId: expect.any(String) });
     expect(await verifyAuditLog(db())).toMatchObject({ ok: true });
   });
+  it('records a publish and an unpublish, with the post and its type', async () => {
+    const made = JSON.parse(await call('POST', '/content/post', { title: 'Audit post', slug: 'audit-post', status: 'draft', contentBlocks: [] })) as { data: { post: { id: string } } };
+    const id = made.data.post.id;
+    const before = await actions();
+    await call('PATCH', `/content/post/${id}`, { title: 'Audit post 2' });
+    expect(await actions()).toEqual(before);
+    await call('PATCH', `/content/post/${id}`, { status: 'published' });
+    await call('PATCH', `/content/post/${id}`, { status: 'draft' });
+    expect(await actions()).toEqual([...before, 'content.published', 'content.unpublished']);
+    expect((await listAudit(db(), { newest: true, limit: 1 }))[0]).toMatchObject({ targetType: 'post', targetId: id });
+  });
 });
