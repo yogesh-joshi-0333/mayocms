@@ -10,16 +10,12 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import { and, eq, sql } from 'drizzle-orm';
 import multer from 'multer';
 import { getDatabase } from '../db/client.js';
-import { execAll, execGet } from '../db/async-adapter.js';
+import { execGet } from '../db/async-adapter.js';
 import {
   comments,
-  customPostTypes,
   forms,
   mediaAssets,
-  menus,
   posts,
-  siteSettings,
-  terms,
   users,
 } from '../db/schema.js';
 import { isSecretSettingKey } from '../services/shared/secret-settings.js';
@@ -31,7 +27,8 @@ import { publicRouteCache } from '../services/cache/route-cache.js';
 import { getLinkReport, replaceLinkEverywhere } from '../services/content/link-checker.js';
 import { canViewWholeSite } from './mcp.js';
 import { checkSystemHealth } from '../services/installer/health-check.js';
-import { importJsonExport, importWxrXml, withoutPostPasswords, type ImportReport } from '../services/importer/wxr-importer.js';
+import { importJsonExport, importWxrXml, type ImportReport } from '../services/importer/wxr-importer.js';
+import { exportJsonChunks } from '../services/importer/json-exporter.js';
 import { exportWxrChunks } from '../services/importer/wxr-exporter.js';
 import {
   BackupError,
@@ -211,25 +208,21 @@ export function toolsRouter(): Router {
       return;
     }
 
-    const bundle = {
-      exportedAt: new Date().toISOString(),
-      format: 'mayo-export-v1',
-      postTypes: await execAll(db.select().from(customPostTypes)),
-      terms: await execAll(db.select().from(terms)),
-      posts: withoutPostPasswords(await execAll(db.select().from(posts))),
-      menus: await execAll(db.select().from(menus)),
-      forms: await execAll(db.select().from(forms)),
-      // Never export secrets: the preview signing key, plugin options/storage (may hold API keys),
-      // and internal build/cache state. The bundle is meant to be shared and imported elsewhere.
-      settings: (await execAll(db.select().from(siteSettings))).filter((row) => !isSecretSettingKey(row.key)),
-    };
-
+    // Written in parts, so a large site is never held in memory as one string.
     res.setHeader('Content-Disposition', 'attachment; filename="mayo-export.json"');
-    res.status(200).json({
-      success: true,
-      data: bundle,
-      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
-    });
+    res.status(200).type('application/json; charset=utf-8');
+    try {
+      for await (const part of exportJsonChunks(db, { version: API_VERSION })) {
+        if (!res.write(part)) await new Promise<void>((resolve) => {
+            res.once('drain', () => resolve());
+            res.once('close', () => resolve());
+          });
+        if (res.destroyed) return;
+      }
+      res.end();
+    } catch (error) {
+      res.destroy(error instanceof Error ? error : undefined);
+    }
   });
 
   // shortcut: kept in this process, so with several copies of Mayo only the one that imports can answer; store it when that matters.
