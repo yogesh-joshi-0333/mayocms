@@ -81,6 +81,7 @@ import { incompatibility, isMayoRange } from '../shared/mayo-range.js';
 import { isSecretSettingKey } from '../shared/secret-settings.js';
 import { callPluginService, SERVICE_NAME } from './plugin-services.js';
 import { createPluginPost } from './plugin-posts.js';
+import { DRAFTS_PER_HOUR, takeHourlyToken } from './plugin-limits.js';
 
 /** Emails a plugin may send per hour (ctx.mail.send). */
 export const MAIL_PER_HOUR = 50;
@@ -753,6 +754,7 @@ export async function activatePluginRuntime(
           }
           if (method === 'posts.create') {
             requirePerm('posts:write');
+            if (!takeHourlyToken('drafts', slug, DRAFTS_PER_HOUR)) throw new Error(`posts.create: limit reached (${DRAFTS_PER_HOUR} drafts per hour per plugin).`);
             return createPluginPost(db, String(args.title ?? ''), caller?.userId, hook);
           }
           if (method === 'options.get' || method === 'options.set') {
