@@ -374,6 +374,16 @@ export interface ResolvedLayout {
   contentBlocks: Array<Record<string, unknown>>;
 }
 
+/** The `view.type` of a plugin page (a plain name only), or null. */
+function pluginViewTypeOf(blocks: unknown): string | null {
+  if (!Array.isArray(blocks)) return null;
+  for (const block of blocks as Array<{ type?: unknown; attrs?: { view?: { type?: unknown } } }>) {
+    const type = block?.type === 'pluginForm' ? block.attrs?.view?.type : undefined;
+    if (typeof type === 'string' && /^[a-z][a-z0-9-]{0,40}$/.test(type)) return type;
+  }
+  return null;
+}
+
 /**
  * The visual layout for a post, or null when it has none (or is locked for this viewer: members-only
  * posts keep the theme's sign-in view). Callers render `contentBlocks` between `before` and `after`.
@@ -384,9 +394,14 @@ export async function resolveDesignLayout(post: PublicPostDTO): Promise<Resolved
   let attrs: Record<string, unknown> | null = own?.attrs ?? null;
   let source: ResolvedLayout['source'] = 'post';
   if (!attrs) {
-    const tpl = await getDesignTemplate(post.postTypeSlug).catch(() => null);
+    // A plugin page (cart, product, course, ...) first looks for its own template `_view-<type>`, then the type's.
+    const viewType = pluginViewTypeOf(post.contentBlocks);
+    let key = post.postTypeSlug;
+    let tpl = viewType ? await getDesignTemplate(`_view-${viewType}`).catch(() => null) : null;
+    if (viewType && tpl?.enabled && tpl.html.trim()) key = `_view-${viewType}`;
+    else tpl = await getDesignTemplate(post.postTypeSlug).catch(() => null);
     if (!tpl?.enabled || !tpl.html.trim()) return null;
-    attrs = { id: `tpl-${post.postTypeSlug}`, html: tpl.html, css: tpl.css };
+    attrs = { id: `tpl-${key}`, html: tpl.html, css: tpl.css };
     source = 'template';
   }
   const rendered = renderDesignBlock({ id: attrs.id, html: attrs.html, css: attrs.css });

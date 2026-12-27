@@ -153,6 +153,10 @@ export const PART_STARTERS: Record<string, string> = {
   _sidebar: '<aside class="m-section"><h2>About</h2><p data-mayo-widget="site-tagline"></p><h2>Recent posts</h2><div data-mayo-widget="recent-posts"></div></aside>',
   '_after-post': '<section class="m-section"><h2>Keep reading</h2><div data-mayo-widget="recent-posts"></div></section>',
   _archive: '<section class="m-section"><h1 data-mayo-widget="archive-title"></h1><div class="m-grid" data-mayo-widget="posts-grid"></div></section>',
+  // Plugin pages: the page title and the plugin's own part (the post-content widget), no author or date.
+  '_view-product': '<section class="m-section"><h1 data-mayo-widget="post-title"></h1><div data-mayo-widget="post-content"></div></section>',
+  '_view-cart': '<section class="m-section"><h1 data-mayo-widget="post-title"></h1><div data-mayo-widget="post-content"></div></section>',
+  '_view-course': '<section class="m-section"><h1 data-mayo-widget="post-title"></h1><div data-mayo-widget="post-content"></div></section>',
   // Pages have no author or date line (U32).
   page: '<section class="m-section"><h1 data-mayo-widget="post-title"></h1><img data-mayo-widget="post-featured-image" class="m-rounded" alt=""><div data-mayo-widget="post-content"></div></section>',
 };

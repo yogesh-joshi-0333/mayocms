@@ -161,6 +161,24 @@ describe('visual design layouts (Theme Builder)', () => {
     expect(off).not.toContain('class="ap-after-post"');
   });
 
+  it('plugin pages (cart, product, course) have their own template that wins over the page template (U92)', async () => {
+    const put = (key: string, html: string, enabled = true) => call('owner', 'PUT', `/api/v1/design/templates/${key}`, { enabled, html, css: '', project: null });
+    const cartPost = { id: 'v1', postTypeSlug: 'page', title: 'Cart', contentBlocks: [{ type: 'pluginForm', attrs: { view: { type: 'cart' } } }] } as never;
+    const plainPost = { id: 'v2', postTypeSlug: 'page', title: 'About', contentBlocks: [] } as never;
+    expect((await put('page', '<section><p>PAGE-TPL</p><div data-mayo-widget="post-content"></div></section>')).status).toBe(200);
+    expect((await put('_view-cart', '<section><p>CART-VIEW-TPL</p><div data-mayo-widget="post-content"></div></section>')).status).toBe(200);
+    expect(await getDesignLayout(cartPost)).toContain('CART-VIEW-TPL');
+    expect(await getDesignLayout(cartPost)).not.toContain('PAGE-TPL');
+    // Other pages and other views keep the page template.
+    expect(await getDesignLayout(plainPost)).toContain('PAGE-TPL');
+    const coursePost = { id: 'v3', postTypeSlug: 'page', title: 'Course', contentBlocks: [{ type: 'pluginForm', attrs: { view: { type: 'course' } } }] } as never;
+    expect(await getDesignLayout(coursePost)).toContain('PAGE-TPL');
+    // Off: back to the page template.
+    expect((await put('_view-cart', '', false)).status).toBe(200);
+    expect(await getDesignLayout(cartPost)).toContain('PAGE-TPL');
+    expect((await put('page', '', false)).status).toBe(200);
+  });
+
   it("the editor preview never shows another user's draft to an author", async () => {
     const draft = await call('owner', 'POST', '/api/v1/content/post', { title: 'OWNER-SECRET-DRAFT', slug: 'owner-draft', status: 'draft', contentBlocks: [] });
     expect(draft.status).toBe(201);
