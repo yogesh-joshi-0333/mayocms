@@ -3416,3 +3416,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-27: "What are you building?" dashboard card
 
 - The dashboard shows "Suggested for your site" when a kind was saved and something is still open: one line per suggestion, done lines struck through, open lines open the Themes, Plugins or Pages screen where the owner decides. The card installs nothing. Source test in `tests/unit/admin-site-kind-card.test.ts`. Apply with sample content (#49) still to do. CI decides.
+
+## 2026-12-27: sample content from the dashboard card
+
+- On the "Suggested for your site" card, a done theme line has "Add sample content": it reads the preview, asks the owner, and only then adds the sample drafts. Source test in `tests/unit/admin-site-kind-card.test.ts`.

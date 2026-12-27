@@ -8,7 +8,12 @@ const dash = readFileSync(resolve(__dirname, '../../src/admin/views/DashboardVie
 describe('dashboard: site kind card (#51)', () => {
   it('reads the plan and installs nothing by itself', () => {
     expect(card).toContain('/api/v1/tools/site-kind-plan');
-    expect(card).not.toMatch(/method:\s*'(POST|PUT|DELETE)'/);
+    expect(card).not.toMatch(/method:\s*'(DELETE|PUT)'/);
+  });
+  it('adds sample content of the active theme only after the owner agrees', () => {
+    expect(card).toContain('/sample-content');
+    expect(card).toContain('confirmDialog');
+    expect(card.indexOf('confirmDialog(')).toBeLessThan(card.indexOf("method: 'POST'"));
   });
   it('sends each open line to the page where the owner decides', () => {
     expect(card).toContain("'/admin/themes'");
