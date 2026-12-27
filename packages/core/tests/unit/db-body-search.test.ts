@@ -19,7 +19,8 @@ describe('post body search on PostgreSQL and MySQL', () => {
     expect(sql).toMatch(/EXCEPTION WHEN others THEN\s+RETURN '';/);
     expect(sql).toContain('IMMUTABLE');
     expect(tags('pg-migrations').map((e) => e.tag)).toContain('0005_post_body_search');
-    expect(read('postgres-client.ts')).toContain('mayo_blocks_text(content_blocks)');
+    expect(read('pg-migrations', '0015_post_search_index.sql')).toContain('mayo_blocks_text(blocks)');
+    expect(read('postgres-client.ts')).toContain('mayo_post_search_doc(title, excerpt, content_blocks)');
   });
 
   it('MySQL: a generated content_text column (NULL on bad JSON) is in the FULLTEXT index search uses', () => {

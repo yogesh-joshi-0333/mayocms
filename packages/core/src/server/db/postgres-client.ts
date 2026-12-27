@@ -65,19 +65,14 @@ export function createPostgresDatabase(
       const clean = queryText.trim();
       if (!clean) return [];
       const safeLimit = Math.min(100, Math.max(1, limit));
-      // Title, excerpt and body text (mayo_blocks_text, pg migration 0005), the title weighted highest.
+      // Title, excerpt and body text, the title weighted highest: `mayo_post_search_doc` (pg migration 0015) is the same
+      // expression as the partial GIN index `idx_posts_search`, so the condition below must stay as it is there.
       const res = await pool.query(
         `SELECT id, title, slug
-         FROM (
-           SELECT id, title, slug,
-             setweight(to_tsvector('english', coalesce(title, '')), 'A')
-               || setweight(to_tsvector('english', coalesce(excerpt, '')), 'B')
-               || setweight(to_tsvector('english', mayo_blocks_text(content_blocks)), 'C') AS doc
-           FROM posts
-           WHERE status = 'published' AND visibility = 'public'
-         ) p, plainto_tsquery('english', $1) q
-         WHERE p.doc @@ q
-         ORDER BY ts_rank(p.doc, q) DESC
+         FROM posts
+         WHERE status = 'published' AND visibility = 'public'
+           AND mayo_post_search_doc(title, excerpt, content_blocks) @@ plainto_tsquery('english', $1)
+         ORDER BY ts_rank(mayo_post_search_doc(title, excerpt, content_blocks), plainto_tsquery('english', $1)) DESC
          LIMIT $2`,
         [clean, safeLimit]
       );
