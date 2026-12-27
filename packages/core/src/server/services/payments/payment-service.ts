@@ -861,6 +861,24 @@ export async function applyUnmatchedRefunds(conn: DatabaseConnection): Promise<v
   }
 }
 
+/** Refund events still waiting for their payment (shown to the owner on the payments screen). */
+export async function listUnmatchedRefunds(conn: DatabaseConnection): Promise<Array<{ paymentIntent: string; refundedAmount: number; createdAt: string }>> {
+  const sql = await ensurePaymentTables(conn);
+  const rows = await sql.all('SELECT payment_intent, refunded_amount, created_at FROM mayo_payment_unmatched ORDER BY created_at ASC LIMIT 200');
+  return rows.map((r) => ({ paymentIntent: String(r.payment_intent), refundedAmount: num(r.refunded_amount), createdAt: String(r.created_at) }));
+}
+
+/** The owner decides a parked refund will never match a payment (for example a payment made outside this site). Logged. */
+export async function dismissUnmatchedRefund(conn: DatabaseConnection, paymentIntent: string, actor: string): Promise<void> {
+  await ensurePaymentTables(conn);
+  await inTransaction(conn, async (tx) => {
+    const [row] = await tx.all('SELECT refunded_amount FROM mayo_payment_unmatched WHERE payment_intent = ?', [paymentIntent]);
+    if (!row) throw new PaymentError('UNMATCHED_NOT_FOUND', 'No such waiting refund.', 404);
+    await tx.run('DELETE FROM mayo_payment_unmatched WHERE payment_intent = ?', [paymentIntent]);
+    await audit(tx, null, 'unmatched_dismissed', actor, { paymentIntent, refundedAmount: num(row.refunded_amount) });
+  });
+}
+
 // ---------------------------------------------------------------------------------------------
 // Refunds and subscription cancellation
 

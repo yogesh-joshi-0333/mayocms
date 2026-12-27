@@ -99,6 +99,8 @@
     "POST /payments/orders/:id/cancel-subscription": "deny,deny,deny",
     "POST /payments/orders/:id/refund": "deny,deny,deny",
     "GET /payments/status": "deny,deny,deny",
+    "GET /payments/unmatched": "deny,deny,deny",
+    "POST /payments/unmatched/:paymentIntent/dismiss": "deny,deny,deny",
     "GET /plugins": "deny,deny,deny",
     "DELETE /plugins/:slug": "deny,deny,deny",
     "POST /plugins/:slug/rollback": "deny,deny,deny",

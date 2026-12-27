@@ -25,6 +25,8 @@ import {
   paymentsStatus,
   refundOrder,
   type StripeEvent,
+  listUnmatchedRefunds,
+  dismissUnmatchedRefund,
 } from '../services/payments/payment-service.js';
 import { verifyStripeSignature, WebhookSignatureError } from '../services/payments/stripe.js';
 import { razorpaySignatureOk } from '../services/payments/razorpay.js';
@@ -159,6 +161,21 @@ export function paymentsRouter(): Router {
       const actor = `user:${req.userSession!.user.id}`;
       const order = await refundOrder(getDatabase(), String(req.params.id), body.data.amount, actor);
       res.json({ success: true, data: { order }, meta: meta() });
+    })
+  );
+
+  router.get(
+    '/unmatched',
+    handle(async (_req, res) => {
+      res.json({ success: true, data: { refunds: await listUnmatchedRefunds(getDatabase()) }, meta: meta() });
+    })
+  );
+
+  router.post(
+    '/unmatched/:paymentIntent/dismiss',
+    handle(async (req, res) => {
+      await dismissUnmatchedRefund(getDatabase(), String(req.params.paymentIntent), `user:${req.userSession!.user.id}`);
+      res.json({ success: true, data: { dismissed: true }, meta: meta() });
     })
   );
 

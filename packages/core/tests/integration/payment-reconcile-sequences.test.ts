@@ -113,7 +113,7 @@ describe('payment reconciliation and gapless sequences', () => {
     await sql.run("INSERT INTO mayo_payment_unmatched (payment_intent, refunded_amount, created_at) VALUES ('pi_orphan', 500, ?)", [new Date().toISOString()]);
     const list = await listUnmatchedRefunds(conn);
     expect(list).toEqual([expect.objectContaining({ paymentIntent: 'pi_orphan', refundedAmount: 500 })]);
-    await expect(dismissUnmatchedRefund(conn, 'pi_missing', 'user:1')).rejects.toMatchObject({ status: 404 });
+    await expect(dismissUnmatchedRefund(conn, 'pi_missing', 'user:1')).rejects.toMatchObject({ httpStatus: 404 });
     await dismissUnmatchedRefund(conn, 'pi_orphan', 'user:1');
     expect(await listUnmatchedRefunds(conn)).toEqual([]);
     const [log] = await sql.all("SELECT actor, action FROM mayo_payment_log WHERE action = 'unmatched_dismissed'");

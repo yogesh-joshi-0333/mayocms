@@ -95,6 +95,7 @@ Needs `payments:manage` (admins and super-admins).
 - `GET /api/v1/payments/orders?status=&plugin=&limit=&offset=`, `GET /api/v1/payments/orders/:id`
 - `POST /api/v1/payments/orders/:id/refund` with `{ "amount": 500 }` or `{}` for the rest
 - `POST /api/v1/payments/orders/:id/cancel-subscription` (ends at the end of the paid period)
+- `GET /api/v1/payments/unmatched` lists refunds that wait for a payment this site does not know; `POST /api/v1/payments/unmatched/:paymentIntent/dismiss` removes one (logged)
 
 ## Safety design
 
