@@ -3366,3 +3366,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 
 - `listBundleFiles` in `backup-manifest.ts` lists the files of media, themes, plugins and config for a bundle: sorted, symbolic links and `node_modules` skipped, missing folders ignored.
 - Test: `backup-manifest.test.ts`.
+
+## 2026-12-27: backup bundle commands
+
+- `backup:bundle`, `backup:bundle-check`, `backup:bundle-restore`: database backup + media, themes, plugins and config in one folder with a manifest; optional passphrase lock from `MAYO_BACKUP_PASSPHRASE`. Module `backup-bundle.ts`; test `backup-bundle.test.ts`.

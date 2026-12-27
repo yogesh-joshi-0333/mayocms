@@ -18,7 +18,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { accessSync, constants as fsConstants, existsSync, mkdirSync, statfsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { isSupportedNode } from './services/shared/node-version.js';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, extname, join, resolve } from 'node:path';
 import { parsePort } from './listen.js';
 import {
   starterAstroThemeFiles,
@@ -183,6 +183,8 @@ const HELP_LINES: string[] = [
       '  make:model <Name> --file [--fields "..."] [--public] [--force]\n                                                Write models/<name>.ts (a code-owned model, synced at startup)',
       '  models:sync [--confirm]                       Apply models/*.ts; --confirm also applies field removals/renames (backup first)',
       '  backup (or backup:create)                     Back up the whole database (SQLite: file copy; PostgreSQL/MySQL: .json.gz)',
+      '  backup:bundle <folder>                        Whole-site bundle: database + media, themes, plugins, config (passphrase: MAYO_BACKUP_PASSPHRASE)',
+      '  backup:bundle-check <folder> | backup:bundle-restore <folder>   Check a bundle / put its files back',
       '  backup:list | backup:restore <fileName>       List backups / restore one (a safety backup is taken first)',
       '  db:rollback                                   Undo the newest database update, only if it ships a down file (a backup is taken first)',
       '  update:check | update | update:status         Look for a newer signed release / install it (backup first) / show state',
@@ -951,6 +953,36 @@ export async function runCli(
     const result = await restoreKeepingAudit(db, () => restoreSiteBackup(getDatabase(dbPath), { fileName, dbPath, backupsDir: getBackupsDir(baseDir) }));
     await recordAudit(db(), { actorId: null, action: 'backup.restored', targetType: 'backup', targetId: result.restoredFrom, details: { via: 'command line' } });
     return `Restored database from ${result.restoredFrom}`;
+  }
+
+  if (command === 'backup:bundle' || command === 'backup:bundle-check' || command === 'backup:bundle-restore') {
+    // Whole-site bundle: database backup + media, themes, plugins, config, with a manifest. The
+    // passphrase (optional, 8+ characters) comes from MAYO_BACKUP_PASSPHRASE, never from the command line.
+    const [folder] = args;
+    if (!folder) throw new Error(`Usage: mayo ${command} <folder>`);
+    const passphrase = process.env.MAYO_BACKUP_PASSPHRASE || undefined;
+    const bundle = await import('./services/db/backup-bundle.js');
+    if (command === 'backup:bundle-check') {
+      const m = await bundle.checkBackupBundle(resolve(folder));
+      return `Bundle is whole: ${m.parts.length} parts${m.encrypted ? ', locked' : ''}.`;
+    }
+    const { getBackupsDir } = await import('./services/db/backup-service.js');
+    if (command === 'backup:bundle') {
+      const { getDatabase } = await database();
+      const { createSiteBackup } = await import('./services/db/logical-backup.js');
+      const backupsDir = getBackupsDir(baseDir);
+      const made = await createSiteBackup(getDatabase(dbPath), { backupsDir });
+      const r = await bundle.createBackupBundle({ siteDir: baseDir, outDir: resolve(folder), databaseBackup: join(backupsDir, made.fileName), passphrase });
+      return `Bundle written to ${resolve(folder)}: database + ${r.files} files${passphrase ? ', locked' : ''}. Keep the passphrase safe.`;
+    }
+    const m = await bundle.checkBackupBundle(resolve(folder));
+    const dbPart = m.parts.find((p) => p.name === bundle.BUNDLE_DATABASE_PART);
+    const ext = dbPart ? extname(dbPart.file.replace(/\.enc$/, '')) : '.bak';
+    const backupsDir = getBackupsDir(baseDir);
+    mkdirSync(backupsDir, { recursive: true });
+    const name = `bundle-restored-${Date.now()}${ext}`;
+    const r = await bundle.restoreBackupBundle({ bundleDir: resolve(folder), siteDir: baseDir, databaseDest: join(backupsDir, name), passphrase });
+    return `Restored ${r.files} files. The database backup is saved as ${name}: run "backup:restore ${name}" to use it.`;
   }
 
   if (command === 'update:check' || command === 'update' || command === 'update:status' || command === 'update:rollback') {

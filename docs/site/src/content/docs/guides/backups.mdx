@@ -47,9 +47,19 @@ npm run cli -- backup:restore <fileName>
 
 Or use **Tools → Backups** in the admin. Before restoring, Mayo always takes a `pre-restore-*` safety backup. A `.json.gz` backup can be restored into any engine (even a different one); a `.db` backup only into an SQLite site. Mayo refuses a backup made by a newer version.
 
+## Whole-site bundle
+
+```sh
+MAYO_BACKUP_PASSPHRASE='a long phrase' npm run cli -- backup:bundle ../my-bundle
+npm run cli -- backup:bundle-check ../my-bundle
+MAYO_BACKUP_PASSPHRASE='a long phrase' npm run cli -- backup:bundle-restore ../my-bundle
+```
+
+A bundle is a folder with the database backup, the files of `uploads`, `themes`, `plugins` and `config`, and a manifest with the size and checksum of every part. With `MAYO_BACKUP_PASSPHRASE` every part is locked with AES-256-GCM; without the passphrase it cannot be read, so keep it safe. Restoring checks the whole bundle first and writes nothing if a part is missing or changed. The database backup is saved into the backups folder; run `backup:restore` with its name to use it. Locking many small files takes a little time per file.
+
 ## Not included
 
-- **`uploads/`** (your media files)
+- **`uploads/`** (your media files) unless you use a bundle
 - **`.env`** (your settings and secrets)
 - Tables created by your own `migrations/*.sql`
 
