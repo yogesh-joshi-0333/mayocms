@@ -3262,3 +3262,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-27 Audit log: filters and publish events
 - `GET /api/v1/audit` filters by action, actor and dates; the audit screen has controls for them; publishing and unpublishing content is recorded.
 - Verified by: audit route and audit-actions tests; CI.
+
+## 2026-12-27 Audit log: audit:read permission
+- Reading, checking and exporting the audit log need `audit:read`; older sites get it for roles that had `users:manage`.
+- Verified by: `audit-read-permission.test.ts`; CI.
