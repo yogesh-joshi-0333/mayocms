@@ -23,3 +23,18 @@ export function takeHourlyToken(kind: string, plugin: string, limit: number, now
   w.count += 1;
   return true;
 }
+
+/** Default number of plugins that may run at the same time (small hosts have about 1 GB of RAM). */
+export const DEFAULT_MAX_ACTIVE_PLUGINS = 20;
+
+/** The limit from `MAYO_MAX_ACTIVE_PLUGINS`; a missing or invalid value gives the default. */
+export function maxActivePlugins(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number.parseInt(env.MAYO_MAX_ACTIVE_PLUGINS ?? '', 10);
+  return Number.isFinite(n) && n >= 1 ? n : DEFAULT_MAX_ACTIVE_PLUGINS;
+}
+
+/** Message for a refused activation, or null when one more plugin may start. */
+export function activePluginLimitMessage(running: number, max: number): string | null {
+  if (running < max) return null;
+  return `Cannot activate: ${running} plugins already run and the limit is ${max}. Deactivate one first, or raise MAYO_MAX_ACTIVE_PLUGINS if the host has enough memory.`;
+}
