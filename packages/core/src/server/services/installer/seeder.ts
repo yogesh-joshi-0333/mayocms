@@ -82,6 +82,7 @@ export const DEFAULT_PERMISSIONS = [
   { id: 'plugins:manage', description: 'Install, activate, and configure plugins' },
   { id: 'comments:moderate', description: 'Review, approve, edit and delete comments from everyone' },
   { id: 'forms:manage', description: "Build forms and read everyone's form submissions" },
+  { id: 'audit:read', description: 'Read, check and export the audit log' },
   { id: 'payments:manage', description: 'View orders and refund payments' },
 ] as const;
 

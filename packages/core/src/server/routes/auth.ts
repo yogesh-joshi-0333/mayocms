@@ -6,7 +6,7 @@
  */
 
 import { fireHook } from '../services/plugins/core-hooks.js';
-import { recordAudit } from '../services/audit/audit-log-service.js';
+import { listAudit, recordAudit } from '../services/audit/audit-log-service.js';
 import { createLogger } from '../logger.js';
 import { isEmailConfigured } from '../services/email/mailer.js';
 import { notifyCredentialChange } from '../services/auth/credential-notice.js';
@@ -52,6 +52,7 @@ import {
   hashSessionToken,
   createUserSession,
   listUserSessions,
+  truncateIp,
   revokeUserSession,
   revokeOtherSessions,
   verifyCredentials,
@@ -122,6 +123,12 @@ async function checkLoginRateLimit(ip: string, identifier?: string): Promise<boo
   return true;
 }
 
+/** The browser name text sent with a request, cut short, for the sign-in history. */
+function deviceOf(req: Request): string | undefined {
+  const ua = req.get('user-agent');
+  return ua ? ua.slice(0, 200) : undefined;
+}
+
 export function resetLoginRateLimits(): void {
   memorySharedState.clear('login');
 }
@@ -135,7 +142,7 @@ async function completeLogin(
 ): Promise<void> {
   const { db } = getDatabase(getDbPath());
   const session = await createUserSession(db, user, { ipAddress: clientIp, userAgent: req.get('user-agent') });
-  await recordAudit(db, { actorId: session.user.id, action: 'auth.login', targetType: 'user', targetId: session.user.id, details: { ip: clientIp } });
+  await recordAudit(db, { actorId: session.user.id, action: 'auth.login', targetType: 'user', targetId: session.user.id, details: { ip: clientIp, device: deviceOf(req) } });
   void pluginEngine.hooks.emit('wp_login', {
     userId: session.user.id,
     username: session.user.username,
@@ -246,7 +253,7 @@ export function authRouter(): Router {
           action: 'auth.login_failed',
           targetType: 'user',
           targetId: parsed.data.email.trim().toLowerCase().slice(0, 120),
-          details: { reason: err.code, ip: clientIp },
+          details: { reason: err.code, ip: clientIp, device: deviceOf(req) },
         });
       }
       if (err instanceof AuthError) {
@@ -511,6 +518,29 @@ export function authRouter(): Router {
   router.get('/sessions', requireAuth(), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     ok(res, await listUserSessions(db, req.userSession!.user.id, currentToken(req)));
+  });
+
+  /** The signed-in person's own recent sign-ins and failed attempts, newest first (at most 20). */
+  router.get('/login-history', requireAuth(), async (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const user = req.userSession!.user;
+    const [good, bad] = await Promise.all([
+      listAudit(db, { actorId: user.id, action: 'auth.login', newest: true, limit: 20 }),
+      listAudit(db, { action: 'auth.login_failed', targetId: user.email.trim().toLowerCase().slice(0, 120), newest: true, limit: 20 }),
+    ]);
+    const items = [...good.map((e) => ({ e, ok: true })), ...bad.map((e) => ({ e, ok: false }))]
+      .sort((a, b) => b.e.seq - a.e.seq)
+      .slice(0, 20)
+      .map(({ e, ok: success }) => {
+        const d = (e.details ?? {}) as { ip?: unknown; device?: unknown };
+        return {
+          at: e.at,
+          ok: success,
+          ip: typeof d.ip === 'string' ? truncateIp(d.ip) : null,
+          device: typeof d.device === 'string' ? d.device : null,
+        };
+      });
+    ok(res, items);
   });
 
   /** Sign out every other session. */

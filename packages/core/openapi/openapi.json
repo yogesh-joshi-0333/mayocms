@@ -539,7 +539,7 @@
           }
         ],
         "x-permissions": [
-          "users:manage"
+          "audit:read"
         ]
       }
     },
@@ -567,7 +567,7 @@
           }
         ],
         "x-permissions": [
-          "users:manage"
+          "audit:read"
         ]
       }
     },
@@ -595,7 +595,7 @@
           }
         ],
         "x-permissions": [
-          "users:manage"
+          "audit:read"
         ]
       }
     },
@@ -731,6 +731,31 @@
           }
         },
         "x-request-schema": "LoginInputSchema"
+      }
+    },
+    "/api/v1/auth/login-history": {
+      "get": {
+        "operationId": "get_api_v1_auth_login_history",
+        "tags": [
+          "auth"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ]
       }
     },
     "/api/v1/auth/login/totp": {

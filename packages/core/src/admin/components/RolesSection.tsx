@@ -57,7 +57,10 @@ export const PERMISSION_GROUPS: Array<{
   },
   {
     group: 'Users & Roles',
-    items: [{ id: 'users:manage', label: 'Manage users & roles (Super Admin only)' }],
+    items: [
+      { id: 'users:manage', label: 'Manage users & roles (Super Admin only)' },
+      { id: 'audit:read', label: 'Read the audit log' },
+    ],
   },
 ];
 
