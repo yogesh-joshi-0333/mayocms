@@ -37,6 +37,7 @@ my-plugin/
 | `permissions` | string[] | | See 1.3. Undeclared capabilities are denied at runtime |
 | `settings` | `PluginSettingField[]` | | Declarative settings form rendered in Admin → Plugins → Settings (requires `admin:page`). Fields: `{ key, label, type: "text" \| "textarea" \| "number" \| "boolean" \| "select" \| "password", options?, default? }`. A `password` is write-only: the admin sees only that it is saved, `ctx.options.get` cannot read it, and the plugin uses it as `{{secret:<key>}}` in the headers or body of `ctx.http.fetch`. Saved in the plugin options store and read via `ctx.options.get(key)` (a key never saved reads as `null`, so fall back to the default yourself). Saving clears the public page cache. |
 | `defaultActive`, `apiPrefix`, `adminPath`, `adminLabel` | | | Built-in plugins only |
+| `secrets` | `{ name, label, description? }[]` | | Secrets the plugin keeps (max 20, unique lowercase names). Listed on the consent screen; stored sealed; read with `ctx.secrets.get` (needs `secrets:read`) |
 | `uninstall` | | `ask` | What deleting the plugin does with its data: `ask` (the admin chooses), `keep` (data stays) or `drop` (data is removed) |
 
 ### 1.3 Permissions (admin must consent; re-upload ⇒ re-consent)

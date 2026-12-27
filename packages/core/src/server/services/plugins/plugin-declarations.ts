@@ -10,7 +10,7 @@ import { pluginModelSlug } from './plugin-models.js';
 import { pluginRoleId } from './plugin-roles.js';
 
 export interface PluginDeclaration {
-  kind: 'admin' | 'models' | 'capabilities' | 'roles' | 'blocks' | 'assets' | 'content' | 'hooks' | 'services';
+  kind: 'admin' | 'models' | 'capabilities' | 'roles' | 'blocks' | 'assets' | 'content' | 'hooks' | 'services' | 'secrets';
   title: string;
   items: string[];
 }
@@ -100,6 +100,14 @@ export function describePluginDeclarations(manifest: PluginManifest): PluginDecl
       kind: 'services',
       title: 'Services other plugins can use, when you allow it',
       items: services.map((s) => `${slug}/${s.name}: ${s.description}`),
+    });
+  }
+  const secrets = manifest.secrets ?? [];
+  if (secrets.length > 0) {
+    out.push({
+      kind: 'secrets',
+      title: 'Secrets it keeps (stored sealed, never shown again)',
+      items: secrets.map((x) => `${x.name} (${x.label})${x.description ? `: ${x.description}` : ''}`),
     });
   }
   return out;

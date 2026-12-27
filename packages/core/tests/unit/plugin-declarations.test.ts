@@ -26,6 +26,15 @@ describe('consent screen v2: plugin declarations in plain words', () => {
     expect(text).toContain('filter help-desk/priority');
   });
 
+  it('lists declared secrets and rejects bad or duplicate secret names', () => {
+    const base = { slug: 'p', name: 'P', version: '1.0.0' };
+    const out = describePluginDeclarations(PluginManifestSchema.parse({ ...base, secrets: [{ name: 'api-key', label: 'API key', description: 'From your account' }] }));
+    expect(out.map((d) => d.kind)).toEqual(['secrets']);
+    expect(out[0].items).toEqual(['api-key (API key): From your account']);
+    expect(PluginManifestSchema.safeParse({ ...base, secrets: [{ name: 'Bad Name', label: 'x' }] }).success).toBe(false);
+    expect(PluginManifestSchema.safeParse({ ...base, secrets: [{ name: 'a', label: 'x' }, { name: 'a', label: 'y' }] }).success).toBe(false);
+  });
+
   it('is empty for a plugin that declares nothing extra', () => {
     expect(describePluginDeclarations(PluginManifestSchema.parse({ slug: 'p', name: 'P', version: '1.0.0' }))).toEqual([]);
   });
