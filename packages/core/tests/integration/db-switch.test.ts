@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
@@ -170,6 +170,19 @@ describe.each(targets)('F11: mayo db:switch SQLite -> %s -> SQLite', (_name, cli
   it.skipIf(!url)('copies everything, verifies counts, rewrites .env and refuses a non-empty target', async () => {
     const before = sqliteCounts(dbPath);
     expect(before.posts).toBeGreaterThan(0);
+
+    // --dry-run reaches the target, counts rows, and changes nothing (no .env, no tables).
+    const dry = await runCli(['db:switch', '--to', client, '--url', serverUrl, '--dry-run'], { baseDir: siteDir, dbPath });
+    expect(dry).toMatch(/Dry run: \d+ rows in \d+ tables would be copied/);
+    expect(dry).toMatch(/Nothing was changed/);
+    expect(dry).toMatch(/target is empty/);
+    expect(dry).not.toContain(serverUrl);
+    expect(existsSync(join(siteDir, '.env')) ? readFileSync(join(siteDir, '.env'), 'utf8') : '').not.toContain('DATABASE_CLIENT');
+    await expect(target.query(serverUrl, 'SELECT count(*) AS n FROM posts')).rejects.toThrow();
+    const unreachable = serverUrl.replace(/@[^/]+/, '@127.0.0.1:1');
+    const failed = await runCli(['db:switch', '--to', client, '--url', unreachable, '--dry-run'], { baseDir: siteDir, dbPath }).catch((e: Error) => e.message);
+    expect(failed).toMatch(/Dry run: cannot reach the target database/);
+    expect(failed).not.toContain('127.0.0.1:1');
 
     const toServer = await runCli(['db:switch', '--to', client, '--url', serverUrl], { baseDir: siteDir, dbPath });
     expect(toServer).toMatch(/row counts match/);

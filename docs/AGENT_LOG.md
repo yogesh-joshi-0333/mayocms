@@ -3437,3 +3437,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-27: slow query log
 
 - `DATABASE_LOG_SLOW_MS` (0 = off) logs each PostgreSQL or MySQL query that takes at least that long: the time and the SQL shape (literals removed, bound values never read), from `db/slow-query-log.ts`. Test: `tests/unit/db-slow-query-log.test.ts`. SQLite is not covered (in-process, no network).
+
+## 2026-12-27: db:switch --dry-run
+
+- `mayo db:switch ... --dry-run` reaches the target, counts the rows that would be copied and says whether the target already has data. It writes nothing (no migrations, no new SQLite file, no `.env` change) and errors never repeat the address. Code: `planSwitch` in `services/db/db-switch.ts`. Test: `tests/integration/db-switch.test.ts` (PostgreSQL and MySQL jobs).
