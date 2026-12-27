@@ -59,6 +59,7 @@ export function verifiedRevocations(raw: Record<string, unknown>, registryUrl: s
 /** Deactivates installed plugins matching a revocation and records a notice. Returns the slugs it switched off. */
 export async function applyRevocations(db: MayoDB, revocations: Revocation[]): Promise<string[]> {
   if (revocations.length === 0) return [];
+  await saveRevocations(db, revocations);
   const installed = await execAll(db.select().from(plugins).where(eq(plugins.isActive, true)));
   const done: string[] = [];
   for (const row of installed) {
@@ -71,6 +72,27 @@ export async function applyRevocations(db: MayoDB, revocations: Revocation[]): P
   }
   if (done.length > 0) await announcePackageChange();
   return done;
+}
+
+const REVOCATIONS_KEY = 'marketplace_revocations';
+
+/** Keeps the latest verified list, so a withdrawn plugin cannot be switched on again by hand. */
+async function saveRevocations(db: MayoDB, revocations: Revocation[]): Promise<void> {
+  const value = JSON.stringify(revocations);
+  const nowIso = new Date().toISOString();
+  await execRun(
+    db.insert(siteSettings).values({ key: REVOCATIONS_KEY, value, isPublic: false, updatedAt: nowIso })
+      .onConflictDoUpdate({ target: siteSettings.key, set: { value, updatedAt: nowIso } }),
+  );
+}
+
+/** The saved revocation that covers this plugin version, or null. */
+export async function findRevocation(db: MayoDB, slug: string, version: string): Promise<Revocation | null> {
+  const row = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, REVOCATIONS_KEY)));
+  if (!row) return null;
+  const list = ListSchema.shape.revocations.safeParse(JSON.parse(row.value));
+  if (!list.success) return null;
+  return list.data.find((r) => r.slug === slug && (r.versions.length === 0 || r.versions.includes(version))) ?? null;
 }
 
 async function addNotice(db: MayoDB, slug: string, message: string): Promise<void> {
