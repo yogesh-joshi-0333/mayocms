@@ -6,7 +6,7 @@ import { loadEnvConfig } from '../../src/server/config/env.js';
 import { createDatabase, requireSqlite } from '../../src/server/db/client.js';
 import { runMigrations } from '../../src/server/db/migrate.js';
 import { generateMarketplaceKeypair } from '../../src/server/services/marketplace/package-signing.js';
-import { applyRevocations, runRevocationCheck, signRevocationList, verifiedRevocations } from '../../src/server/services/marketplace/revocations.js';
+import { applyRevocations, findRevocation, runRevocationCheck, signRevocationList, verifiedRevocations } from '../../src/server/services/marketplace/revocations.js';
 import { onSqlite } from '../helpers/dialect.js';
 
 const URL_ = 'https://catalog.example/c.json';
@@ -76,6 +76,20 @@ describe.skipIf(!onSqlite)('applying revocations', () => {
     expect(await runRevocationCheck(conn.db, { registryUrl: URL_, fetchFn: fetchBad })).toEqual([]);
     const fetchDown = (async () => { throw new Error('offline'); }) as typeof fetch;
     expect(await runRevocationCheck(conn.db, { registryUrl: URL_, fetchFn: fetchDown })).toEqual([]);
+    conn.close();
+  });
+
+  it('remembers a revocation, so the plugin cannot be switched on again (PLUGIN-014)', async () => {
+    const { conn } = setup();
+    await applyRevocations(conn.db, [
+      { slug: 'bad-plugin', kind: 'plugin', versions: [], reason: 'Malware' },
+      { slug: 'old-bad', kind: 'plugin', versions: ['0.9.0'], reason: 'x' },
+    ]);
+    expect((await findRevocation(conn.db, 'bad-plugin', '1.2.0'))?.reason).toBe('Malware');
+    expect((await findRevocation(conn.db, 'bad-plugin', '9.9.9'))?.reason).toBe('Malware');
+    expect(await findRevocation(conn.db, 'old-bad', '1.0.0')).toBeNull();
+    expect(await findRevocation(conn.db, 'old-bad', '0.9.0')).not.toBeNull();
+    expect(await findRevocation(conn.db, 'good-plugin', '1.0.0')).toBeNull();
     conn.close();
   });
 });
