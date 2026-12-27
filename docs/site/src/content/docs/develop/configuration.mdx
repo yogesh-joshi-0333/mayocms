@@ -82,6 +82,7 @@ All of them are optional. `packages/core/.env.example` has most of them with com
 | `MEDIA_BASE_URL` | empty | One address (a CDN) all media links point to, for any storage; wins over `S3_PUBLIC_URL` |
 | `BACKUP_S3_BUCKET` | | A **private** bucket that gets a copy of every scheduled backup, reached with the `S3_ENDPOINT`, `S3_REGION` and key settings. Empty = off. See [Backups](/docs/guides/backups/) |
 | `BACKUP_S3_PREFIX` | `mayo-backups/` | Folder (key prefix) in that bucket |
+| `MAYO_BACKUP_PASSPHRASE` | | Locks every part of a `backup:bundle` with AES-256-GCM (8+ characters). Without it the bundle is not locked; without it at restore time a locked bundle cannot be read. See [Backups](/docs/guides/backups/) |
 
 With `s3`, media links (the media library, featured images, `/wp-json/wp/v2/media`) point to `S3_PUBLIC_URL/<key>` when it is set, otherwise to `S3_ENDPOINT/S3_BUCKET/<key>`, so the bucket (or the CDN in front of it) must allow public reads. Storage requests that fail with a network error, 429 or 5xx are tried again twice. Cropping reads the original back with a signed request. Files uploaded before you switched storage stay where they were: copy them to the bucket under the same keys (`YYYY/MM/<file>`).
 
