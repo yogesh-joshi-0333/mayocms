@@ -3412,3 +3412,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-27: "What are you building?" after sign-in (list)
 
 - `GET /api/v1/tools/site-kind-plan` (settings:manage): the kind saved at setup, its plan, and one suggestion per theme, plugin and page, marked done when the site has it. Lists only. Unit tests in `tests/unit/site-kinds.test.ts`. Admin card and apply step still to do.
+
+## 2026-12-27: "What are you building?" dashboard card
+
+- The dashboard shows "Suggested for your site" when a kind was saved and something is still open: one line per suggestion, done lines struck through, open lines open the Themes, Plugins or Pages screen where the owner decides. The card installs nothing. Source test in `tests/unit/admin-site-kind-card.test.ts`. Apply with sample content (#49) still to do. CI decides.
