@@ -8,7 +8,7 @@ import { Router, type Request, type Response } from 'express';
 import { getDatabase } from '../db/client.js';
 import { getSiteDir } from '../config/paths.js';
 import { requirePermission } from '../middleware/auth.js';
-import { auditActorNames, listAudit, verifyAuditLog } from '../services/audit/audit-log-service.js';
+import { auditActorNames, ensureAuditPermission, listAudit, verifyAuditLog } from '../services/audit/audit-log-service.js';
 import { API_VERSION } from '../http/api-version.js';
 
 function getDbPath(): string {
@@ -26,10 +26,14 @@ export function csvCell(value: unknown): string {
 
 export function auditRouter(): Router {
   const router = Router();
+  // Sites made before audit:read existed get the permission on the first request.
+  router.use((_req, _res, next) => {
+    ensureAuditPermission(getDatabase(getDbPath())).then(() => next(), next);
+  });
 
   /** GET /api/v1/audit?afterSeq=&limit= — entries oldest first (limit 1-500, default 100).
    *  With ?order=newest the newest come first and &beforeSeq= gives the next page. `names` has the people by user id. */
-  router.get('/', requirePermission('users:manage'), async (req: Request, res: Response) => {
+  router.get('/', requirePermission('audit:read'), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const afterRaw = Number(req.query.afterSeq);
     const afterSeq = Number.isFinite(afterRaw) && afterRaw >= 0 ? Math.trunc(afterRaw) : undefined;
@@ -50,14 +54,14 @@ export function auditRouter(): Router {
   });
 
   /** GET /api/v1/audit/verify — re-computes the whole hash chain. */
-  router.get('/verify', requirePermission('users:manage'), async (_req: Request, res: Response) => {
+  router.get('/verify', requirePermission('audit:read'), async (_req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const result = await verifyAuditLog(db as never);
     res.status(200).json({ success: true, data: result, meta: meta() });
   });
 
   /** GET /api/v1/audit/export?format=csv|ndjson — the full log, streamed page by page. */
-  router.get('/export', requirePermission('users:manage'), async (req: Request, res: Response) => {
+  router.get('/export', requirePermission('audit:read'), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const csv = req.query.format !== 'ndjson';
     res.status(200);

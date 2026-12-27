@@ -106,7 +106,7 @@ export const SYSTEM_NAV_ITEMS: NavItem[] = [
   { path: '/admin/webhooks', label: 'Webhooks', icon: WebhookIcon, requiredPermission: 'settings:manage', advanced: true },
   { path: '/admin/payments', label: 'Payments', icon: CreditCard, requiredPermission: 'payments:manage' },
   { path: '/admin/users', label: 'Users', icon: Users, title: 'Users & Roles', requiredPermission: 'users:manage' },
-  { path: '/admin/audit', label: 'Audit log', icon: ScrollText, requiredPermission: 'users:manage', advanced: true },
+  { path: '/admin/audit', label: 'Audit log', icon: ScrollText, requiredPermission: 'audit:read', advanced: true },
   // Every signed-in user manages their own sign-in security here (scan B21).
   { path: '/admin/account', label: 'My account', icon: UserCog },
   { path: '/admin/tools', label: 'Tools', icon: Wrench, requiredPermission: 'settings:manage' },

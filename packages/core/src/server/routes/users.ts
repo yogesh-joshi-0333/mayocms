@@ -15,6 +15,7 @@ import { z } from 'zod';
 import { getDatabase, schemaFor } from '../db/client.js';
 import { getSessionCookieName, hashSessionToken } from '../services/auth/auth-service.js';
 import { execAll, execGet, execRun, execTransaction } from '../db/async-adapter.js';
+import { ensureAuditPermission } from '../services/audit/audit-log-service.js';
 import { permissions, rolePermissions, roles, siteSettings, users } from '../db/schema.js';
 import { requirePermission } from '../middleware/auth.js';
 import {
@@ -112,6 +113,10 @@ function getDbPath(): string {
 
 export function usersRouter(): Router {
   const router = Router();
+  // Sites made before audit:read existed: the role screens must know it.
+  router.use('/roles', (_req, _res, next) => {
+    ensureAuditPermission(getDatabase(getDbPath())).then(() => next(), next);
+  });
 
   /**
    * GET /api/v1/users/roles

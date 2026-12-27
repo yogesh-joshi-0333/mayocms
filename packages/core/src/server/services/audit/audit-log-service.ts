@@ -8,6 +8,8 @@ import { and, asc, desc, eq, gt, gte, inArray, lt, lte, sql, type SQL } from 'dr
 import type { MayoDB } from '../../db/client.js';
 import { schemaFor } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
+import type { DatabaseConnection } from '../../db/client.js';
+import { sqlFor } from '../schema/model-service.js';
 import {
   canonicalJson,
   chainEntry,
@@ -198,4 +200,29 @@ export function startAuditRetention(getDb: () => MayoDB, intervalMs: number = 24
   const timer = setInterval(sweep, intervalMs);
   timer.unref();
   return () => { clearTimeout(first); clearInterval(timer); };
+}
+
+const auditPermissionReady = new WeakSet<DatabaseConnection>();
+
+/** Sites made before audit:read existed: add the permission and give it to every role that could manage users, so nobody loses the view. */
+export async function ensureAuditPermission(conn: DatabaseConnection): Promise<void> {
+  if (auditPermissionReady.has(conn)) return;
+  const sql = sqlFor(conn);
+  const has = async (text: string, params: unknown[]) => (await sql.all(text, params)).length > 0;
+  const addIfMissing = async (check: string, checkParams: unknown[], insert: string, params: unknown[]) => {
+    if (await has(check, checkParams)) return;
+    try {
+      await sql.run(insert, params);
+    } catch (err) {
+      if (!(await has(check, checkParams))) throw err;
+    }
+  };
+  if (!(await has('SELECT 1 AS x FROM permissions WHERE id = ?', ['audit:read']))) {
+    await addIfMissing('SELECT 1 AS x FROM permissions WHERE id = ?', ['audit:read'], 'INSERT INTO permissions (id, description) VALUES (?, ?)', ['audit:read', 'Read, check and export the audit log']);
+    const holders = (await sql.all('SELECT role_id FROM role_permissions WHERE permission_id = ?', ['users:manage'])) as Array<{ role_id: string }>;
+    for (const { role_id } of holders) {
+      await addIfMissing('SELECT 1 AS x FROM role_permissions WHERE role_id = ? AND permission_id = ?', [role_id, 'audit:read'], 'INSERT INTO role_permissions (role_id, permission_id) VALUES (?, ?)', [role_id, 'audit:read']);
+    }
+  }
+  auditPermissionReady.add(conn);
 }
