@@ -194,6 +194,8 @@ export const PluginManifestSchema = z.object({
     )
     .max(20)
     .optional(),
+  /** What deleting the plugin does with the data it owns: ask the admin (default), always keep it, or always remove it. */
+  uninstall: z.enum(['ask', 'keep', 'drop']).optional(),
   description: z.string().optional().default(''),
   author: z.string().optional().default('mayo'),
   entry: z.string().optional().default('index.ts'),

@@ -334,6 +334,7 @@ export function pluginsRouter(): Router {
       security: p.security,
       adminPath: p.manifest.adminPath ?? null,
       settings: p.manifest.settings ?? [],
+      uninstallPolicy: p.manifest.uninstall ?? 'ask',
       dataModels: owned.get(p.manifest.slug) ?? [],
       dataContent: ownedContent.get(p.manifest.slug) ?? [],
       declarations: describePluginDeclarations(p.manifest),
@@ -746,8 +747,12 @@ export function pluginsRouter(): Router {
       try {
         const { db } = getDatabase(getDbPath());
         const slug = String(req.params.slug);
-        const blocked = dependentsBlocking(slug, await syncPluginsWithDatabase(db, getBaseDir()));
+        const all = await syncPluginsWithDatabase(db, getBaseDir());
+        const blocked = dependentsBlocking(slug, all);
         if (blocked) throw new PluginError('PLUGIN_REQUIRED_BY_OTHERS', blocked, 409);
+        // The manifest can fix the choice: "keep" never removes data, "drop" always does; "ask" follows ?deleteData.
+        const policy = all.find((p) => p.manifest.slug === slug)?.manifest.uninstall ?? 'ask';
+        const wantsData = policy === 'drop' || (policy === 'ask' && req.query.deleteData === 'true');
         await pluginEngine.filters.apply(lifecycleFilterName(slug, 'deactivate'), null, {}).catch(() => null);
         await deactivatePluginRuntime(slug, (prefix) => {
           mountedPluginRouters.delete(prefix);
@@ -755,10 +760,10 @@ export function pluginsRouter(): Router {
         await execRun(db.delete(schemaFor(db).siteSettings).where(eq(schemaFor(db).siteSettings.key, `plugin_version:${slug}`)));
         // ?deleteData=true also drops the plugin's own tables (a backup is taken first); by default
         // they are kept, so reinstalling the plugin finds its records again.
-        const deletedModels = req.query.deleteData === 'true' ? await deletePluginModels(getDatabase(getDbPath()), slug) : [];
-        const deletedContent = req.query.deleteData === 'true' ? await deletePluginContent(db, slug) : [];
+        const deletedModels = wantsData ? await deletePluginModels(getDatabase(getDbPath()), slug) : [];
+        const deletedContent = wantsData ? await deletePluginContent(db, slug) : [];
         // What the plugin stored itself: removed with ?deleteData=true, otherwise kept and named in the answer.
-        const dataDeleted = req.query.deleteData === 'true';
+        const dataDeleted = wantsData;
         const storedData = dataDeleted ? await deletePluginData(db, slug) : await describePluginData(db, slug);
         await dropApprovalRecords(db, slug);
         await deleteCustomPlugin(db, slug, getBaseDir());

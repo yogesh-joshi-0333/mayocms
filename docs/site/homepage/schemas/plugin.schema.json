@@ -52,6 +52,14 @@
         ]
       }
     },
+    "uninstall": {
+      "type": "string",
+      "enum": [
+        "ask",
+        "keep",
+        "drop"
+      ]
+    },
     "description": {
       "default": "",
       "type": "string"
