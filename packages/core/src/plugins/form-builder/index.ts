@@ -20,6 +20,7 @@ import {
   FormError,
   getFormByIdOrSlug,
   listForms,
+  countFormSubmissions,
   listFormSubmissions,
   submissionsToCsv,
   submitForm,
@@ -229,11 +230,19 @@ export function createFormsRouter(): Router {
 
   router.get('/:id/submissions', requirePermission('forms:manage'), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    const items = await listFormSubmissions(db, String(req.params.id));
+    const page = Math.max(1, Number.parseInt(String(req.query.page ?? '1'), 10) || 1);
+    const limit = Math.min(500, Math.max(1, Number.parseInt(String(req.query.limit ?? '100'), 10) || 100));
+    const formId = String(req.params.id);
+    const total = await countFormSubmissions(db, formId);
+    const items = await listFormSubmissions(db, formId, { limit, offset: (page - 1) * limit });
     res.status(200).json({
       success: true,
       data: { items },
-      meta: { timestamp: new Date().toISOString(), version: '1.0.0' },
+      meta: {
+        timestamp: new Date().toISOString(),
+        version: '1.0.0',
+        pagination: { total, page, limit, totalPages: Math.max(1, Math.ceil(total / limit)) },
+      },
     });
   });
 
