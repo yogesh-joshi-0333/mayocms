@@ -54,6 +54,7 @@ import {
 } from '../shared/security-scanner.js';
 
 import { recordPluginHealthFailure } from './plugin-health.js';
+import { decryptSecret, encryptSecret, secretKeyConfigured } from '../ai/secret-box.js';
 import { recordPluginHostCall } from './plugin-diagnostics.js';
 import { activePluginLimitMessage, maxActivePlugins } from './plugin-limits.js';
 const activePluginWorkers = new Map<string, SandboxedPluginHandle>();
@@ -110,6 +111,17 @@ export const pluginSecretKey = (slug: string, name: string) => `plugin_secret:${
 /** The key secrets had before: for the plugin `my-shop` it was also the key of the option `shop_secret_x` of the plugin `my`. */
 const legacyPluginSecretKey = (slug: string, name: string) => `plugin_${slug.replace(/-/g, '_')}_secret_${name.replace(/-/g, '_')}`;
 
+const SEALED = 'enc1:';
+const sealPurpose = (slug: string, name: string) => `plugin-secret:${slug}:${name}`;
+/** Seals a secret with AES-GCM when `MAYO_SECRET_KEY` is set (bound to the plugin and name); otherwise it stays as before. */
+export function sealPluginSecret(slug: string, name: string, value: string): string {
+  return secretKeyConfigured() ? SEALED + encryptSecret(value, sealPurpose(slug, name)) : value;
+}
+/** Opens a stored secret; a value written before sealing existed is returned as it is. */
+export function openPluginSecret(slug: string, name: string, stored: string): string {
+  return stored.startsWith(SEALED) ? decryptSecret(stored.slice(SEALED.length), sealPurpose(slug, name)) : stored;
+}
+
 /**
  * The value of one of the plugin's secrets, or null. A secret stored under the old key is moved to the new one on
  * the first read (never lost, and no plugin option can reach it any more).
@@ -117,12 +129,12 @@ const legacyPluginSecretKey = (slug: string, name: string) => `plugin_${slug.rep
 export async function readPluginSecret(db: MayoDB, slug: string, name: string): Promise<string | null> {
   const { siteSettings } = schemaFor(db);
   const current = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, pluginSecretKey(slug, name))));
-  if (current) return current.value;
+  if (current) return openPluginSecret(slug, name, current.value);
   const legacyKey = legacyPluginSecretKey(slug, name);
   const old = await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, legacyKey)));
   if (!old) return null;
   const nowIso = new Date().toISOString();
-  await execRun(db.insert(siteSettings).values({ key: pluginSecretKey(slug, name), value: old.value, isPublic: false, updatedAt: nowIso }).onConflictDoNothing());
+  await execRun(db.insert(siteSettings).values({ key: pluginSecretKey(slug, name), value: sealPluginSecret(slug, name, old.value), isPublic: false, updatedAt: nowIso }).onConflictDoNothing());
   await execRun(db.delete(siteSettings).where(eq(siteSettings.key, legacyKey)));
   return old.value;
 }
@@ -131,11 +143,12 @@ export async function readPluginSecret(db: MayoDB, slug: string, name: string): 
 export async function writePluginSecret(db: MayoDB, slug: string, name: string, value: string): Promise<void> {
   const { siteSettings } = schemaFor(db);
   const nowIso = new Date().toISOString();
+  const sealed = sealPluginSecret(slug, name, value);
   await execRun(
     db
       .insert(siteSettings)
-      .values({ key: pluginSecretKey(slug, name), value, isPublic: false, updatedAt: nowIso })
-      .onConflictDoUpdate({ target: siteSettings.key, set: { value, updatedAt: nowIso } })
+      .values({ key: pluginSecretKey(slug, name), value: sealed, isPublic: false, updatedAt: nowIso })
+      .onConflictDoUpdate({ target: siteSettings.key, set: { value: sealed, updatedAt: nowIso } })
   );
   await execRun(db.delete(siteSettings).where(eq(siteSettings.key, legacyPluginSecretKey(slug, name))));
 }

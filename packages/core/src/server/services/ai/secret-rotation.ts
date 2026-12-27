@@ -5,7 +5,9 @@
  * then remove `MAYO_SECRET_KEY_PREVIOUS`. Safe to repeat. A row that cannot be opened with either key is left alone
  * and reported, never overwritten.
  */
-import type { DatabaseConnection } from '../../db/client.js';
+import { eq, like } from 'drizzle-orm';
+import { schemaFor, type DatabaseConnection } from '../../db/client.js';
+import { execAll, execRun } from '../../db/async-adapter.js';
 import { aiTables } from './proposals.js';
 import { decryptSecret, encryptSecret, secretKeyConfigured } from './secret-box.js';
 
@@ -42,6 +44,18 @@ export async function rotateSecrets(conn: DatabaseConnection): Promise<RotationR
   for (const row of await sql.all('SELECT id, sealed_key FROM licences')) {
     await attempt(`licences:${String(row.id)}`, async () => {
       await sql.run('UPDATE licences SET sealed_key = ? WHERE id = ?', [reseal(String(row.sealed_key), LICENCE_PURPOSE), row.id]);
+    });
+  }
+
+  // Plugin secrets (`plugin_secret:<slug>:<name>`, sealed as `enc1:` + box): re-sealed, and a plain one is sealed now.
+  const { siteSettings } = schemaFor(conn.db);
+  for (const row of await execAll(conn.db.select().from(siteSettings).where(like(siteSettings.key, 'plugin%')))) {
+    if (!row.key.startsWith('plugin_secret:')) continue;
+    const rest = row.key.slice('plugin_secret:'.length);
+    const purpose = `plugin-secret:${rest}`;
+    await attempt(row.key, async () => {
+      const plain = row.value.startsWith('enc1:') ? decryptSecret(row.value.slice(5), purpose) : row.value;
+      await execRun(conn.db.update(siteSettings).set({ value: `enc1:${encryptSecret(plain, purpose)}` }).where(eq(siteSettings.key, row.key)));
     });
   }
 
