@@ -473,17 +473,19 @@ ctx.site.page('/shop', () => ({ title: 'Shop', view: {
 | `checkout` | one form in groups beside the order | `steps`, `form: { action, submit, groups }`, `lines`, `sums`, `notes`, `back` |
 | `order` | status, progress, items, addresses | `status`, `facts`, `steps`, `lines`, `sums`, `blocks`, `forms`, `links` |
 | `account` | a menu with rows, cards and forms | `menu`, `rows`, `cards`, `forms`, `empty` |
-| `plan-list` | plans side by side | `plans: [{ title, price, period, note, features, badge, current, link \| buy: { action, label, values } }]`, `intro`, `notes`, `facts`, `empty` |
+| `plan-list` | plans side by side | `plans: [{ title, price, period, note, features, badge, current, link \| buy: { action, label, values } }]`, `forms` (when joining needs a field), `intro`, `notes`, `facts`, `empty` |
 | `course-list` | course cards with meta and progress | `items` (cards plus `meta: [text]` and `progress: 0-100`), `count`, `intro`, `pages`, `empty` |
-| `course` | cover, price, progress, lessons | `title`, `crumbs`, `image`, `lead`, `meta`, `price`, `progress: { percent, label }`, `link` or `enroll: { action, label, values }`, `lessons: [{ title, url, note, done, locked }]`, `about`, `related` |
-| `lesson` | text, files, forms, side list, next lesson | `title`, `crumbs`, `body` (text), `files`, `forms`, `side: { title, progress, lessons }`, `prev`, `next` |
+| `course` | cover, price, progress, lessons | `title`, `crumbs`, `image`, `lead`, `meta`, `price`, `progress: { percent, label }`, `link` or `enroll: { action, label, values }`, `forms` (when enrolling needs a field), `lessons: [{ title, url, note, done, locked }]`, `about`, `related` |
+| `lesson` | text, files, forms, side list, next lesson | `title`, `crumbs`, `image`, `body` (text), `files`, `forms`, `side: { title, progress, lessons }`, `prev`, `next` |
 | `booking` | services, days, times and one form | `title`, `intro`, `steps`, `services`, `days: { title, links }`, `slots: { title, links: [{ label, url, disabled }] }`, `form`, `sums`, `empty` |
 
 The exact fields are the type `MayoPageView` in `mayocms/plugin`. Rules:
 
+- **A `view` replaces `html`, `sections` and `forms`.** Put every form the page needs into the view itself, or its button is gone.
+- `notes` are `[{ text, tone: 'info' | 'error', link: { label, url } }]`; `link` is optional and says where the reader can put it right (for example "Sign in").
 - Every value is text and is printed escaped; there is no HTML in a view. Prices are the text you want shown.
 - Pictures must be the site's own `/uploads/...`; links are paths on this site or `https://`. A picture, card button or link that breaks a rule is left out; if the view itself is not valid, the page shows its `html` and the server log says which field is wrong.
-- `action` is one of your own routes, as in §1.15a, and the route must check every value. Field types there also include `tel` and `radio`; `options` are `[{ value, label, note? }]`, `width` is `full`, `half` or `third`, and `error` shows a message at the field after you refused the form.
+- `action` is one of your own routes, as in §1.15a, and the route must check every value. Field types there also include `tel` and `radio`; `options` are `[{ value, label, note? }]` or plain texts, `width` is `full`, `half` or `third`, and `error` shows a message at the field after you refused the form.
 - `after` still works and stands below the view.
 
 **Cart drawer.** When your plugin's page at `/cart` returns a `cart` view, Mayo shows the number of items on every link to `/cart` in the theme's header and opens the cart in a side drawer, also after "Add to cart". The route behind an "add" or `update` action must redirect to `/cart` when it worked; any other address is opened as a page (for example when an option is missing). For the drawer your `/cart` handler is called with `drawer: true`: do not treat that as a visit to the cart page. Each visitor gets only their own cart (`visitor`, permission `site:session`), never from a cache. Without JavaScript the same links and forms work as normal pages. The script is Mayo's; plugins still cannot send any.
