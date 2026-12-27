@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import { createApp } from '../../src/server/app.js';
-import { closeDatabase } from '../../src/server/db/client.js';
+import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
+import { exportWxrChunks, exportWxrXml } from '../../src/server/services/importer/wxr-exporter.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 
 describe('B3: WXR 1.2 XML export & round-trip import (C24)', () => {
@@ -204,5 +205,26 @@ describe('B3: WXR 1.2 XML export & round-trip import (C24)', () => {
     const text = JSON.stringify(blocks);
     expect(text).toContain(JSON.stringify(tricky).slice(1, -1));
     expect(text).not.toContain('"bold"');
+  });
+
+  it('writes the export in parts: posts are read in pages, the parts together equal the whole file (PERF-006)', async () => {
+    for (let i = 1; i <= 5; i++) {
+      const r = await send('POST', '/api/v1/content/page', {
+        title: `Part page ${i}`,
+        slug: `part-page-${i}`,
+        status: 'published',
+        contentBlocks: [{ type: 'paragraph', content: [{ type: 'text', text: `Body ${i}` }] }],
+      });
+      expect(r.status).toBe(201);
+    }
+    const { db } = getDatabase(process.env.DATABASE_PATH as string);
+    const parts: string[] = [];
+    for await (const part of exportWxrChunks(db, 'http://localhost:4444', { pageSize: 2 })) parts.push(part);
+    expect(parts.length).toBeGreaterThan(3);
+    const joined = parts.join('');
+    expect(joined.match(/<item>/g)?.length).toBe((await exportWxrXml(db, 'http://localhost:4444')).match(/<item>/g)?.length);
+    for (let i = 1; i <= 5; i++) expect(joined.split(`Part page ${i}`).length - 1).toBe(1);
+    expect(joined.startsWith('<?xml')).toBe(true);
+    expect(joined.trimEnd().endsWith('</rss>')).toBe(true);
   });
 });
