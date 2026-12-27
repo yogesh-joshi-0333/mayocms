@@ -7,7 +7,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { desc, eq, or } from 'drizzle-orm';
+import { count, desc, eq, or } from 'drizzle-orm';
 import type { MayoDB } from '../../server/db/client.js';
 import { execAll, execGet, execRun } from '../../server/db/async-adapter.js';
 import { forms, formSubmissions } from '../../server/db/schema.js';
@@ -167,12 +167,23 @@ export async function deleteForm(db: MayoDB, id: string): Promise<void> {
   await execRun(db.delete(forms).where(eq(forms.id, id)));
 }
 
-export async function listFormSubmissions(db: MayoDB, formId: string): Promise<FormSubmissionDTO[]> {
+export async function countFormSubmissions(db: MayoDB, formId: string): Promise<number> {
+  const row = await execGet(db.select({ n: count() }).from(formSubmissions).where(eq(formSubmissions.formId, formId)));
+  return Number(row?.n ?? 0);
+}
+
+export async function listFormSubmissions(
+  db: MayoDB,
+  formId: string,
+  options: { limit?: number; offset?: number } = {}
+): Promise<FormSubmissionDTO[]> {
   const rows = await execAll(db
     .select()
     .from(formSubmissions)
     .where(eq(formSubmissions.formId, formId))
-    .orderBy(desc(formSubmissions.createdAt)));
+    .orderBy(desc(formSubmissions.createdAt), desc(formSubmissions.id))
+    .limit(options.limit ?? 100000)
+    .offset(options.offset ?? 0));
 
   return rows.map((r) => ({
     id: r.id,

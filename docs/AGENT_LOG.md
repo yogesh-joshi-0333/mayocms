@@ -3490,3 +3490,12 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
   (default 100, at most 500) and reports `meta.pagination`
   (total/page/limit/totalPages). Test:
   `tests/integration/term-management.test.ts`.
+
+## 2026-12-27: comment filter validation, form submissions paging
+
+- `GET /api/v1/comments?status=<unknown>` answers 400 instead of an empty
+  200. Test: `tests/integration/comments-visibility.test.ts`.
+- `GET /api/v1/forms/:id/submissions` pages with `?page`/`?limit`
+  (default 100, at most 500) and reports `meta.pagination`; the CSV export
+  still carries every submission. Test:
+  `tests/integration/forms-and-invites.test.ts`.

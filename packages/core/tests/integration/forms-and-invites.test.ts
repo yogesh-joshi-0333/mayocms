@@ -118,6 +118,15 @@ describe('forms (G1, G3) and user invitations (G2)', () => {
     expect(csv).toContain('"He said ""hi"", ok"');
     expect((await send('GET', `/api/v1/forms/${form.id}/submissions.csv`, undefined, false)).status).toBe(401);
 
+    const paged = await (await send('GET', `/api/v1/forms/${form.id}/submissions?limit=1&page=1`)).json() as {
+      data: { items: unknown[] };
+      meta: { pagination: { total: number; page: number; limit: number; totalPages: number } };
+    };
+    expect(paged.data.items).toHaveLength(1);
+    expect(paged.meta.pagination).toMatchObject({ page: 1, limit: 1 });
+    expect(paged.meta.pagination.total).toBeGreaterThanOrEqual(3);
+    expect(paged.meta.pagination.totalPages).toBe(paged.meta.pagination.total);
+
     expect((await send('POST', '/api/v1/plugins/form-builder/toggle', {})).status).toBe(200);
     expect((await send('POST', '/api/v1/forms/leads/submit', { name: 'Off' }, false)).status).toBe(404);
     expect((await send('GET', '/api/v1/forms')).status).toBe(404);

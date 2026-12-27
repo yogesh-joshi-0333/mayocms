@@ -59,6 +59,14 @@ export function commentsRouter(): Router {
   // All comments (incl. pending/spam and commenters' emails) and moderation: editors and up, like WordPress.
   router.get('/', requirePermission('comments:moderate'), async (req: Request, res: Response) => {
     const status = String(req.query.status ?? 'all');
+    if (!['all', 'pending', 'approved', 'spam', 'trash'].includes(status)) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Unknown comment status filter.', httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
     // Paged like /api/v1/users: a busy site has thousands of comments, and a spam wave must not slow the admin.
     const page = Math.max(1, Math.trunc(Number(req.query.page)) || 1);
     const perPage = Math.min(200, Math.max(1, Math.trunc(Number(req.query.perPage)) || 50));

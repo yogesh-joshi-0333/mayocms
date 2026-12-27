@@ -143,4 +143,10 @@ describe('comments only on posts the visitor can read', () => {
     const real = await comment('', ids.open!);
     expect((await call('owner', 'DELETE', `/api/v1/comments/${real.json.data!.id}`)).status).toBe(200);
   });
+
+  it('answers 400 for an unknown status filter, 200 for a known one', async () => {
+    expect((await call('owner', 'GET', '/api/v1/comments?status=bogus')).status).toBe(400);
+    expect((await call('owner', 'GET', '/api/v1/comments?status=approved')).status).toBe(200);
+    expect((await call('owner', 'GET', '/api/v1/comments')).status).toBe(200);
+  });
 });
