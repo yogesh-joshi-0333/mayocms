@@ -3945,80 +3945,6 @@
         }
       }
     },
-    "/api/v1/webhooks/{id}/deliveries": {
-      "get": {
-        "operationId": "get_api_v1_webhooks_id_deliveries",
-        "tags": [
-          "webhooks"
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success. Body is `{ success: true, data, meta }`."
-          },
-          "default": {
-            "description": "Error. Body is `{ success: false, error: { code, message } }`."
-          }
-        },
-        "security": [
-          {
-            "sessionCookie": []
-          },
-          {
-            "appPassword": []
-          }
-        ],
-        "x-permissions": [
-          "settings:manage"
-        ]
-      }
-    },
-    "/api/v1/webhooks/{id}/test": {
-      "post": {
-        "operationId": "post_api_v1_webhooks_id_test",
-        "tags": [
-          "webhooks"
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success. Body is `{ success: true, data, meta }`."
-          },
-          "default": {
-            "description": "Error. Body is `{ success: false, error: { code, message } }`."
-          }
-        },
-        "security": [
-          {
-            "sessionCookie": []
-          },
-          {
-            "appPassword": []
-          }
-        ],
-        "x-permissions": [
-          "settings:manage"
-        ]
-      }
-    },
     "/api/v1/payments/unmatched": {
       "get": {
         "operationId": "get_api_v1_payments_unmatched",
@@ -7681,6 +7607,80 @@
       },
       "delete": {
         "operationId": "delete_api_v1_webhooks_id",
+        "tags": [
+          "webhooks"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ]
+      }
+    },
+    "/api/v1/webhooks/{id}/deliveries": {
+      "get": {
+        "operationId": "get_api_v1_webhooks_id_deliveries",
+        "tags": [
+          "webhooks"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ]
+      }
+    },
+    "/api/v1/webhooks/{id}/test": {
+      "post": {
+        "operationId": "post_api_v1_webhooks_id_test",
         "tags": [
           "webhooks"
         ],
