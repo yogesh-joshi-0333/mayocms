@@ -58,3 +58,25 @@ describe('backup bundle manifest (#102)', () => {
     await expect(buildBundleManifest(dir, [parts()[0], parts()[0]])).rejects.toThrow(/twice/);
   });
 });
+
+describe('backup bundle file list (#102)', () => {
+  it('lists files of media, themes, plugins and config, sorted, without symlinks and node_modules', async () => {
+    const { listBundleFiles } = await import('../../src/server/services/db/backup-manifest.js');
+    const { symlinkSync } = await import('node:fs');
+    mkdirSync(join(dir, 'themes', 'a', 'node_modules', 'x'), { recursive: true });
+    mkdirSync(join(dir, 'plugins'));
+    writeFileSync(join(dir, 'themes', 'a', 'theme.json'), '{}');
+    writeFileSync(join(dir, 'themes', 'a', 'node_modules', 'x', 'i.js'), '1');
+    writeFileSync(join(dir, 'plugins', 'p.json'), '{}');
+    writeFileSync(join(dir, 'mayo.config.json'), '{}');
+    symlinkSync('/etc/hostname', join(dir, 'media', 'link.txt'));
+    const files = await listBundleFiles(dir, ['media', 'themes', 'plugins', 'missing'], ['mayo.config.json']);
+    expect(files.map((f) => f.file)).toEqual([
+      'media/a.webp',
+      'mayo.config.json',
+      'plugins/p.json',
+      'themes/a/theme.json',
+    ].sort());
+    expect(files[0].name).toBe(files[0].file);
+  });
+});
