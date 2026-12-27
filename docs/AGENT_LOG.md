@@ -3352,3 +3352,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 
 - New test builds a database with every update except the newest, adds data, starts the current build and checks that nothing is lost, nothing is pending and the state is ok. It runs on SQLite, PostgreSQL and MySQL/MariaDB in CI.
 - Test: the N-1 upgrade test added in #487.
+
+## 2026-12-27: backup bundle manifest
+
+- New `backup-manifest.ts`: lists every part of a backup bundle with size and sha256 (streamed, small memory) and checks a bundle against it; changed, cut, missing and out-of-folder parts are reported.
+- Test: `backup-manifest.test.ts`.
