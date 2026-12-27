@@ -29,6 +29,8 @@ export class RouteCache {
   private readonly store = new Map<string, CacheEntry>();
   private readonly maxEntries: number;
   private readonly ttlMs: number;
+  /** Pages being rendered right now: the first visitor renders, the others wait for it. */
+  private readonly rendering = new Map<string, { done: Promise<void>; finish: () => void }>();
   private seenVersion: number | null = null;
   private versionCheckedAt = 0;
 
@@ -83,6 +85,39 @@ export class RouteCache {
       ...value,
       expiresAt: Date.now() + this.ttlMs,
     });
+  }
+
+  /**
+   * Called on a cache miss. Returns a finish function for the first visitor of this page
+   * (call it when the response is over), or null when someone already renders it.
+   */
+  startRender(key: string): (() => void) | null {
+    if (this.rendering.has(key)) return null;
+    let finish!: () => void;
+    const done = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const entry = { done, finish: () => undefined };
+    const release = (): void => {
+      if (this.rendering.get(key) === entry) this.rendering.delete(key);
+      finish();
+    };
+    entry.finish = release;
+    this.rendering.set(key, entry);
+    return release;
+  }
+
+  /** Waits until the visitor who renders this page is done, but never longer than `maxMs`. */
+  async waitForRender(key: string, maxMs: number): Promise<void> {
+    const entry = this.rendering.get(key);
+    if (!entry) return;
+    let timer: NodeJS.Timeout | undefined;
+    const limit = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, maxMs);
+      timer.unref?.();
+    });
+    await Promise.race([entry.done, limit]);
+    if (timer) clearTimeout(timer);
   }
 
   /** This process only; the other servers are not told. */
