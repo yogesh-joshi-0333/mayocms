@@ -58,6 +58,8 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   'theme.file_restored': 'Restored a theme file',
   'theme.customized': 'Published theme changes',
   'theme.risk_confirmed': 'Accepted a theme that Mayo cannot verify',
+  'content.published': 'Published a page or post',
+  'content.unpublished': 'Took a page or post off the site',
   'content.exported': 'Exported content',
   'content.imported': 'Imported content',
   'backup.created': 'Made a backup',
