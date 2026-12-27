@@ -9,7 +9,6 @@ import { createApp } from '../../src/server/app.js';
 import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 import { adjustRecordNumber, createRecord, getRecord } from '../../src/server/services/schema/model-service.js';
-import { testDialect } from '../helpers/dialect.js';
 
 describe('a number field can be changed in one step, and never below the limit', () => {
   let site: string;

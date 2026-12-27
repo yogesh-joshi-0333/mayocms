@@ -590,6 +590,12 @@ export interface MayoPluginContext {
     create(model: string, data: Record<string, unknown>): Promise<MayoModelRecord>;
     update(model: string, id: string, data: Record<string, unknown>): Promise<MayoModelRecord | null>;
     delete(model: string, id: string): Promise<boolean>;
+    /**
+     * Changes one number field by `delta` in one step (no lost update when two requests meet). Nothing is written
+     * when the field is empty or the result would be below `options.min` (default 0): `applied` is then false.
+     * Resolves to null when the record does not exist.
+     */
+    adjust(model: string, id: string, field: string, delta: number, options?: { min?: number }): Promise<{ applied: boolean; record: MayoModelRecord } | null>;
   };
   storage: {
     /** Needs `storage`. */

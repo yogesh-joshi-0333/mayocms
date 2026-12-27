@@ -378,6 +378,7 @@ const ctx = Object.freeze({
     create: (model, data) => callHostApi('models.create', { model, data }),
     update: (model, id, data) => callHostApi('models.update', { model, id, data }),
     delete: (model, id) => callHostApi('models.delete', { model, id }),
+    adjust: (model, id, field, delta, options) => callHostApi('models.adjust', { model, id, field, delta, min: options && options.min }),
   }),
   storage: Object.freeze({
     get: (key) => callHostApi('storage.get', { key }),
