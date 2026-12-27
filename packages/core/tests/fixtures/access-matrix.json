@@ -168,6 +168,7 @@
     "PUT /themes/:slug/files/content": "deny,deny,deny",
     "POST /themes/:slug/files/restore": "deny,deny,deny",
     "POST /themes/:slug/rebuild": "deny,deny,deny",
+    "POST /themes/:slug/rollback": "deny,deny,deny",
     "GET /themes/starter.zip": "deny,deny,deny",
     "POST /themes/upload": "deny,deny,deny",
     "GET /tools/accessibility-audit": "deny,deny,allow",

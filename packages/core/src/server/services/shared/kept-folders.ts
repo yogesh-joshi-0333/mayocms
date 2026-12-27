@@ -22,7 +22,7 @@ import { getDbSharedState } from './shared-state.js';
 export const PACKAGES_VERSION = 'packages';
 
 /** The only folders that may be kept, relative to the site folder. */
-const KEPT_PATH = /^(?:themes\/[a-z0-9-]+|plugins\/(?:\.previous\/)?[a-z0-9-]+|\.mayo\/theme-builds\/[a-z0-9-]+\/[a-z0-9-]+)$/;
+const KEPT_PATH = /^(?:themes\/(?:\.previous\/)?[a-z0-9-]+|plugins\/(?:\.previous\/)?[a-z0-9-]+|\.mayo\/theme-builds\/[a-z0-9-]+\/[a-z0-9-]+)$/;
 
 export const packagesInDatabase = (): boolean => process.env.MAYO_PACKAGES_STORE === 'db';
 

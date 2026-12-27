@@ -3378,3 +3378,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-27: plugin models: one-step number change
 
 - `ctx.models.adjust(model, id, field, delta, { min })`: the row is locked, read, checked and written in one transaction (`adjustRecordNumber` in `model-service.ts`), so two requests, even from two processes, cannot overwrite each other. Nothing is written below `min` (default 0). Test `model-adjust.test.ts`.
+
+## 2026-12-27: themes: way back to the previous version
+
+- A theme update keeps the replaced copy in `themes/.previous/<slug>` (also in the database store). `POST /api/v1/themes/:slug/rollback` swaps the two (a second call goes forward again); a source theme is built first and nothing changes if that build fails; themes with server code need the super-admin, as for install. Deleting a theme removes its kept copy. Function `rollbackTheme` in `theme-service.ts`; test `theme-update-rollback.test.ts` (pushed alone first).
