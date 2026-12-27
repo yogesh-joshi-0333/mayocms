@@ -160,7 +160,7 @@ export async function* exportWxrChunks(
   let index = 0;
   let lastId: string | null = null;
   for (;;) {
-    const page = await execAll(
+    const page: Array<typeof posts.$inferSelect> = await execAll(
       db
         .select()
         .from(posts)
