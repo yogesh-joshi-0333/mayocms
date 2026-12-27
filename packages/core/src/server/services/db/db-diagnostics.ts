@@ -4,6 +4,7 @@
  * how long one query takes, pool and slow-query settings, and row counts of a few tables.
  * Never returns the connection URL, a password or any row content.
  */
+import { sql } from 'drizzle-orm';
 import type { DatabaseConnection } from '../../db/client.js';
 import { readPoolSettings } from '../../db/pool-settings.js';
 import { readSlowQueryMs } from '../../db/slow-query-log.js';
@@ -23,7 +24,7 @@ export interface DbDiagnostics {
 const COUNTED_TABLES = ['users', 'posts', 'media_assets', 'background_jobs', 'audit_log'] as const;
 
 async function rows(conn: DatabaseConnection, text: string): Promise<Array<Record<string, unknown>>> {
-  if (conn.sqlite) return conn.sqlite.prepare(text).all() as Array<Record<string, unknown>>;
+  if (conn.sqlite) return (conn.db as unknown as { all: (q: unknown) => Array<Record<string, unknown>> }).all(sql.raw(text));
   if (conn.mysql) {
     const [out] = await conn.mysql.pool.query(text);
     return Array.isArray(out) ? (out as Array<Record<string, unknown>>) : [];
