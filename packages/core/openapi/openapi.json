@@ -5592,6 +5592,23 @@
         }
       }
     },
+    "/api/v1/setup/site-kinds": {
+      "get": {
+        "operationId": "get_api_v1_setup_site_kinds",
+        "tags": [
+          "setup"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        }
+      }
+    },
     "/api/v1/setup/test-db": {
       "post": {
         "operationId": "post_api_v1_setup_test_db",

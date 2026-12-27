@@ -3405,3 +3405,6 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-27: "What are you building?" in setup (service)
 
 - `services/installer/site-kinds.ts`: five kinds (blog, business, shop, portfolio, course), each with a suggested theme, plugins and starter pages; unavailable themes/plugins are left out. Only suggestions, nothing is installed. No route or screen yet. Checked by CI only.
+## 2026-12-27: "What are you building?" in setup (route)
+
+- `GET /api/v1/setup/site-kinds` (behind the setup code) lists the five kinds with their suggestions. Read-only. Test in `tests/integration/setup-api.test.ts`. Screen and apply step still to do. CI decides.

@@ -37,6 +37,7 @@ import { scheduleNextPublishJob } from '../services/content/scheduler.js';
 import { getSiteDir, getUploadsDir } from '../config/paths.js';
 import { setTelemetryEnabled, telemetryForcedOff } from '../services/system/telemetry.js';
 import { API_VERSION } from '../http/api-version.js';
+import { allSiteKindPlans } from '../services/installer/site-kinds.js';
 import { explainDatabaseError, hostKeepsNoFiles, SQLITE_NOT_HERE } from '../db/database-url.js';
 import { plainValidationMessage } from '../http/validation-message.js';
 import { isValidLogoUrl, LOGO_URL_MESSAGE } from '../../shared/logo-url.js';
@@ -192,6 +193,15 @@ export function setupRouter(): Router {
       res.json({ success: true, data: { valid: true }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
     }
   );
+
+  /**
+   * GET /api/v1/setup/site-kinds
+   * "What are you building?": the five kinds with a suggested theme, plugins and pages. Only suggestions,
+   * nothing is installed here; the owner approves each one on the setup screen.
+   */
+  router.get('/site-kinds', setupGuard, (_req: Request, res: Response) => {
+    res.json({ success: true, data: { kinds: allSiteKindPlans() }, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+  });
 
   /**
    * POST /api/v1/setup/test-db
