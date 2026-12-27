@@ -155,4 +155,19 @@ describe('REST API reference', () => {
     const missing = [...groups].filter((g) => !text.includes('`/api/v1' + g + '`'));
     expect(missing).toEqual([]);
   });
+
+  it('states who may upload server-code themes the way the route checks it', () => {
+    const route = read(src, 'server', 'routes', 'themes.ts');
+    expect(route).toContain("user.roleId === 'super-admin'");
+    const api = readFileSync(join(core, '..', '..', 'docs', 'extension-api.md'), 'utf8');
+    const row = api.split('\n').find((l) => l.startsWith('| `type` | `template`')) ?? '';
+    expect(row).toContain('super-admin');
+    expect(row).not.toContain('needs `plugins:manage`');
+  });
+
+  it('documents that an option never saved reads as null', () => {
+    const api = readFileSync(join(core, '..', '..', 'docs', 'extension-api.md'), 'utf8');
+    expect(api).toContain('reads as `null`');
+    expect(api).not.toContain('reads as `undefined`');
+  });
 });
