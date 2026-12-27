@@ -96,6 +96,18 @@ describe('comments only on posts the visitor can read', () => {
     expect((await comment('owner', ids.draft!)).status).toBe(201);
   });
 
+  it('a custom role with comments:moderate counts as privileged; one without it does not', async () => {
+    const mk = async (id: string, permissions: string[]) => {
+      expect((await call('owner', 'POST', '/api/v1/users/roles', { id, name: id, permissions })).status, id).toBe(201);
+      expect((await call('owner', 'POST', '/api/v1/users', { username: id, email: `${id}@c.test`, displayName: id, password: 'Password123!', roleId: id })).status, id).toBe(201);
+      await login(id, `${id}@c.test`, 'Password123!');
+    };
+    await mk('moderator-x', ['comments:moderate']);
+    await mk('plain-x', ['posts:read']);
+    expect((await comment('moderator-x', ids.draft!)).status, 'moderator on a draft').toBe(201);
+    expect((await comment('plain-x', ids.draft!)).status, 'plain role on a draft').toBe(404);
+  });
+
   it('allows a reply only to an approved comment on the same post', async () => {
     const approved = await comment('owner', ids.open!); // privileged: approved at once
     expect(approved.status).toBe(201);
