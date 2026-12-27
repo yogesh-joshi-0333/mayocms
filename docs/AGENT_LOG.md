@@ -3347,3 +3347,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 
 - `mayo db:rollback` takes a backup, then undoes the newest database update, but only when that update ships a `<name>.down.sql` file next to it. Without one it stops and points to `backup:restore`; nothing is changed.
 - Test: `tests/unit/migration-state.test.ts`.
+
+## 2026-12-27: upgrade test from the previous release
+
+- New test builds a database with every update except the newest, adds data, starts the current build and checks that nothing is lost, nothing is pending and the state is ok. It runs on SQLite, PostgreSQL and MySQL/MariaDB in CI.
+- Test: the N-1 upgrade test added in #487.
