@@ -5,6 +5,7 @@
  * then checks that the row counts match. The caller updates `.env` only after this succeeds.
  */
 
+import { existsSync } from 'node:fs';
 import { count } from 'drizzle-orm';
 import {
   createDatabase,
@@ -16,6 +17,7 @@ import {
   type ServerDialect,
 } from '../../db/client.js';
 import { runDialectMigrations } from '../../db/migrate.js';
+import { explainDatabaseError } from '../../db/database-url.js';
 import { execAll, execRun } from '../../db/async-adapter.js';
 import { ensureFtsIndex } from '../content/search-service.js';
 import { ensureRoutesTable } from '../routes/no-code-routes.js';
@@ -38,6 +40,52 @@ const CHUNK = 200;
 async function countRows(db: LooseDb, table: unknown): Promise<number> {
   const rows = await execAll(db.select({ n: count() }).from(table));
   return Number(rows[0]?.n ?? 0);
+}
+
+export interface SwitchPlan {
+  /** Rows that would be copied, per table of the source. */
+  counts: Record<string, number>;
+  /** The target already holds Mayo data (db:switch would stop without --force). */
+  targetHasData: boolean;
+}
+
+/**
+ * `db:switch --dry-run`: connects to the target and counts what would be copied. Writes nothing:
+ * no migrations on the target, no new SQLite file, no `.env` change. Errors never repeat the address.
+ */
+export async function planSwitch(source: DatabaseConnection, target: SwitchTarget): Promise<SwitchPlan> {
+  if (source.dialect === target.client) {
+    throw new Error(`The site already uses ${target.client}. db:switch moves data between SQLite, PostgreSQL and MySQL.`);
+  }
+  const src = source.db as unknown as LooseDb;
+  const srcTables = schemaFor(source.db) as unknown as Record<string, unknown>;
+  const counts: Record<string, number> = {};
+  for (const key of TABLE_KEYS) counts[key] = await countRows(src, srcTables[key]);
+
+  if (target.client === 'sqlite' && !existsSync(target.path)) return { counts, targetHasData: false };
+  let dest: DatabaseConnection | undefined;
+  try {
+    dest = target.client === 'sqlite' ? createDatabase(target.path) : createServerDatabase(target.client, target.url);
+    await sqlFor(dest).all('SELECT 1 AS ok');
+  } catch (err) {
+    await dest?.close().catch(() => undefined);
+    throw new Error(`Dry run: cannot reach the target database. ${explainDatabaseError(err)}`);
+  }
+  try {
+    const dst = dest.db as unknown as LooseDb;
+    const dstTables = schemaFor(dest.db) as unknown as Record<string, unknown>;
+    let targetHasData = false;
+    for (const key of ['users', 'posts', 'siteSettings']) {
+      try {
+        if ((await countRows(dst, dstTables[key])) > 0) targetHasData = true;
+      } catch {
+        // The table does not exist yet: the target is empty.
+      }
+    }
+    return { counts, targetHasData };
+  } finally {
+    await dest.close();
+  }
 }
 
 /** Copies all Mayo data from `source` into `target`; returns row counts per table. */

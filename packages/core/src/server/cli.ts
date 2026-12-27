@@ -172,8 +172,8 @@ const HELP_LINES: string[] = [
       '  start [--port <n>]                            Start the server (asks for another port if it is busy)',
       '  db:migrate (or migrate)                       Run pending Mayo migrations, then the site\'s migrations/*.sql',
       '  db:status                                     Exit 1 and list migrations when any are pending',
-      '  db:switch --to postgres|mysql --url <url> [--force]  Copy all data to PostgreSQL or MySQL and switch the site to it',
-      '  db:switch --to sqlite [--path <file>] [--force]  Copy all data to SQLite and switch the site to it',
+      '  db:switch --to postgres|mysql --url <url> [--force] [--dry-run]  Copy all data to PostgreSQL or MySQL and switch the site to it',
+      '  db:switch --to sqlite [--path <file>] [--force] [--dry-run]  Copy all data to SQLite and switch the site to it',
       '  user:create <login> <email> [--role=<role>]   Create user with generated password',
       '  user:reset-password <username> [newPassword | --stdin]\n                                                Reset a user password (--stdin reads it from standard input; generated and printed when left out)',
       '  user:reset-2fa <username>                     Turn off two-factor login (lost phone)',
@@ -440,7 +440,21 @@ export async function runCli(
     }
     let counts: Record<string, number>;
     const { getDatabase, closeDatabase } = await database();
-    const { switchDatabase } = await import('./services/db/db-switch.js');
+    const { switchDatabase, planSwitch } = await import('./services/db/db-switch.js');
+    if (args.includes('--dry-run')) {
+      try {
+        const plan = await planSwitch(getDatabase(dbPath), target);
+        const total = Object.values(plan.counts).reduce((a, b) => a + b, 0);
+        return [
+          `Dry run: ${total} rows in ${Object.keys(plan.counts).length} tables would be copied to ${target.client}. Nothing was changed.`,
+          plan.targetHasData
+            ? 'The target already has Mayo data: db:switch would stop unless you add --force (which replaces it).'
+            : 'The target is empty and can be reached.',
+        ].join('\n');
+      } finally {
+        closeDatabase();
+      }
+    }
     try {
       counts = await switchDatabase(getDatabase(dbPath), target, { force });
     } finally {
