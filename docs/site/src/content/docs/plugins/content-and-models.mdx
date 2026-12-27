@@ -59,6 +59,11 @@ const { items, total } = await ctx.models.list('ticket', {
 });
 await ctx.models.update('ticket', items[0].id, { priority: 'low' });
 await ctx.models.delete('ticket', items[0].id);
+
+// Count up or down without losing a change when two requests meet. Nothing is
+// written when the result would fall below `min` (default 0): `applied` is false.
+const taken = await ctx.models.adjust('product', productId, 'stock', -2);
+if (taken && !taken.applied) { /* not enough left */ }
 ```
 
 Model field types:

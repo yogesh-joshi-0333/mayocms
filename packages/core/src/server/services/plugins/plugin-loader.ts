@@ -27,7 +27,7 @@ import { cancelOrderSubscription, configuredBuiltinProviders, createCheckout, ge
 
 import { MAX_PLUGIN_MODELS, ownModelSlug, pluginModelInputs } from './plugin-models.js';
 import { getDatabase, schemaFor } from '../../db/client.js';
-import { createRecord, deleteRecord, getRecord, listRecords, updateRecord } from '../schema/model-service.js';
+import { adjustRecordNumber, createRecord, deleteRecord, getRecord, listRecords, updateRecord } from '../schema/model-service.js';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, join, resolve, sep } from 'node:path';
@@ -806,6 +806,12 @@ export async function activatePluginRuntime(
             if (!id) throw new Error('A record id is required.');
             if (method === 'models.get') return getRecord(conn, model, id);
             if (method === 'models.update') return updateRecord(conn, model, id, args.data, { canPublish: true, silent }).catch(explain);
+            if (method === 'models.adjust') {
+              const by = Number(args.delta);
+              const min = args.min === undefined ? 0 : Number(args.min);
+              if (typeof args.field !== 'string' || !Number.isFinite(by) || !Number.isFinite(min)) throw new Error('models.adjust: a field name, a number "delta" and optionally a number "min" are required.');
+              return adjustRecordNumber(conn, model, id, args.field, by, { min, silent }).catch(explain);
+            }
             if (method === 'models.delete') return deleteRecord(conn, model, id, { silent });
             throw new Error(`Unknown method ${method}`);
           }

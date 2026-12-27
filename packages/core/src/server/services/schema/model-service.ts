@@ -1004,6 +1004,40 @@ export async function updateRecord(conn: DatabaseConnection, slug: string, id: s
   return getRecord(conn, model.slug, id);
 }
 
+/**
+ * Changes one number field by `delta` in one step: the row is locked, read, checked against `min` (default 0) and written
+ * inside one transaction, so two callers at the same moment (even from two processes) cannot overwrite each other's count.
+ * Returns null when the record does not exist; `applied: false` (nothing written) when the field is empty or the result would
+ * fall below `min`.
+ */
+export async function adjustRecordNumber(
+  conn: DatabaseConnection,
+  slug: string,
+  id: string,
+  field: string,
+  delta: number,
+  opts: { min?: number; silent?: boolean } = {}
+): Promise<{ applied: boolean; record: ModelRecord } | null> {
+  const model = await requireModel(conn, slug);
+  const def = model.fields.find((f) => f.name === field);
+  if (!def || def.type !== 'number' || !hasColumn(def)) throw new Error(`"${field}" is not a number field of ${slug}.`);
+  const min = opts.min ?? 0;
+  if (!Number.isFinite(delta) || !Number.isFinite(min)) throw new Error('The change and the limit must be numbers.');
+  const { quote } = dialectDdl(conn.dialect);
+  const table = quote(tableName(model.slug));
+  const outcome = await inTransaction(conn, async (sql) => {
+    const [row] = await sql.all(`SELECT * FROM ${table} WHERE id = ?${conn.sqlite ? '' : ' FOR UPDATE'}`, [id]);
+    if (!row) return null;
+    const current = row[field] === null || row[field] === undefined ? null : Number(row[field]);
+    if (current === null || !Number.isFinite(current) || current + delta < min) return { applied: false, owner: row.owner_id };
+    await sql.run(`UPDATE ${table} SET ${quote('updated_at')} = ?, ${quote(field)} = ? WHERE id = ?`, [new Date().toISOString(), toDb(def, current + delta, conn), id]);
+    return { applied: true, owner: row.owner_id };
+  });
+  if (!outcome) return null;
+  if (outcome.applied) announce('record_updated', model.slug, id, outcome.owner as string | null, opts.silent);
+  return { applied: outcome.applied, record: (await getRecord(conn, model.slug, id))! };
+}
+
 export async function deleteRecord(conn: DatabaseConnection, slug: string, id: string, opts: { actor?: ModelActor | null; silent?: boolean } = {}): Promise<boolean> {
   const model = await requireModel(conn, slug);
   const { quote } = dialectDdl(conn.dialect);
