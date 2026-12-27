@@ -7,7 +7,7 @@
 
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import { isAbsolute, relative, resolve } from 'node:path';
 
 export interface BundlePart {
@@ -79,4 +79,40 @@ export async function verifyBundleManifest(
     else if ((await hashFile(full)) !== p.sha256) bad.push({ name: p.name, problem: 'CHANGED' });
   }
   return bad;
+}
+
+/**
+ * Lists the files that go into a bundle: every regular file under the given folders plus the given
+ * single files, as relative paths with forward slashes, sorted. Symbolic links are skipped (they
+ * could point outside the site), and so are `node_modules` folders. Missing folders are ignored.
+ */
+export async function listBundleFiles(
+  root: string,
+  folders: string[],
+  singles: string[] = [],
+): Promise<Array<{ name: string; file: string }>> {
+  const out: string[] = [];
+  async function walk(rel: string): Promise<void> {
+    let entries;
+    try {
+      entries = await readdir(resolve(root, rel), { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (e.isSymbolicLink() || e.name === 'node_modules') continue;
+      const next = rel + '/' + e.name;
+      if (e.isDirectory()) await walk(next);
+      else if (e.isFile()) out.push(next);
+    }
+  }
+  for (const f of folders) await walk(f);
+  for (const f of singles) {
+    try {
+      if ((await stat(resolve(root, f))).isFile()) out.push(f);
+    } catch {
+      /* missing: nothing to save */
+    }
+  }
+  return [...new Set(out)].sort().map((file) => ({ name: file, file }));
 }
