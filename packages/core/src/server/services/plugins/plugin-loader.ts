@@ -253,6 +253,12 @@ export const PluginManifestSchema = z.object({
   assets: PluginAssetsSchema.optional(),
   /** Post types (with fields) and taxonomies, like register_post_type; needs content:types. */
   content: PluginContentSchema.optional(),
+  /** Secrets the plugin keeps (API keys, tokens): listed on the consent screen; read with `secrets:read`. */
+  secrets: z
+    .array(z.object({ name: z.string().regex(SECRET_NAME), label: z.string().min(1).max(100), description: z.string().max(300).optional() }))
+    .max(20)
+    .refine((l) => new Set(l.map((x) => x.name)).size === l.length, 'Secret names must be unique.')
+    .optional(),
 });
 
 const MAX_HOOK_PAYLOAD = 64 * 1024;
