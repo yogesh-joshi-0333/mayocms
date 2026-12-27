@@ -15,6 +15,10 @@ describe('admin content list pages through every post (scan B20)', () => {
     expect(Number(params.get('limit'))).toBeGreaterThan(0);
   });
 
+  it('asks for the short list rows (no text blocks)', () => {
+    expect(new URLSearchParams(contentListQuery('all', '', 1)).get('summary')).toBe('1');
+  });
+
   it('leaves out an empty search', () => {
     expect(new URLSearchParams(contentListQuery('all', '   ', 1)).has('search')).toBe(false);
   });
