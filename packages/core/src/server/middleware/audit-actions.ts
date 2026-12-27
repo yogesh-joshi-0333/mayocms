@@ -73,7 +73,7 @@ export const AUDIT_RULES: Rule[] = [
   ['POST', at('/tools/updates/rollback'), 'update.rolled_back', 'site'],
   ['POST', at('/payments/orders/:id/refund'), 'payment.refunded', 'order'],
   ['POST', at('/payments/orders/:id/cancel-subscription'), 'payment.subscription_cancelled', 'order'],
-  ['POST', at('/payments/unmatched/:paymentIntent/dismiss'), 'payment.unmatched_dismissed', 'order'],
+  ['POST', at('/payments/unmatched/:id/dismiss'), 'payment.unmatched_dismissed', 'order'],
   ['GET', at('/audit/export'), 'audit.exported', 'audit'],
 ];
 
