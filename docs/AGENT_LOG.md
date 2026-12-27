@@ -3322,3 +3322,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 
 - The saved list now keeps its `issuedAt`. A signed list that is older than the saved one is ignored by the daily check, so an old copy of the catalogue cannot undo a withdrawal.
 - Test: `tests/unit/marketplace-revocations.test.ts` (an older valid list leaves the saved one in place).
+
+## 2026-12-27: withdrawn themes
+
+- The signed revocation list can now name a theme (`kind: "theme"`). A withdrawn theme cannot be activated (409 `THEME_REVOKED`), and when it is the live theme the daily check puts the default theme back and leaves an admin notice. A theme entry never switches off a plugin with the same name.
+- Test: `tests/unit/marketplace-revocations.test.ts`.
