@@ -5,6 +5,7 @@ import { Bot, Database, Download, Loader2, RotateCcw, Search, Trash2, Upload, Wr
 import type { SiteBrandingSettings } from '../types';
 import { JobsCard } from '../components/JobsCard';
 import { SiteHealthCard } from '../components/SiteHealthCard';
+import { DatabaseDiagnosticsCard } from '../components/DatabaseDiagnosticsCard';
 import { CapabilityNote, useHosting } from '../hooks-hosting';
 
 interface ToolsViewProps {
@@ -514,6 +515,7 @@ Auth:     Authorization: Basic base64("username:app_password_token")`}
         )}
       </div>
       <SiteHealthCard />
+      <DatabaseDiagnosticsCard />
       <JobsCard />
     </div>
   );
