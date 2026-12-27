@@ -36,3 +36,32 @@ describe('plugin health record (survives a restart)', () => {
     });
   });
 });
+
+describe('plugin diagnostics (#134)', () => {
+  it('keeps the newest 50 log lines and counts host calls per method and per minute', async () => {
+    const d = await import('../../src/server/services/plugins/plugin-diagnostics.js');
+    d.resetPluginDiagnostics();
+    for (let i = 0; i < 60; i++) d.recordPluginLog('chatty', i % 2 ? 'warn' : 'info', `line ${i}`, 1_000 + i);
+    const out = d.getPluginDiagnostics('chatty');
+    expect(out.logs).toHaveLength(50);
+    expect(out.logs[0]!.message).toBe('line 10');
+    expect(out.logs[49]!.message).toBe('line 59');
+
+    const t0 = 5_000_000;
+    d.recordPluginHostCall('busy', 'posts.list', false, t0 - 120_000);
+    d.recordPluginHostCall('busy', 'posts.list', false, t0);
+    d.recordPluginHostCall('busy', 'mail.send', true, t0 + 10);
+    const s = d.getPluginDiagnostics('busy', t0 + 20).hostCalls;
+    expect(s).toEqual({ total: 3, lastMinute: 2, refused: 1, byMethod: { 'posts.list': 2, 'mail.send': 1 } });
+    expect(d.getPluginDiagnostics('unknown').hostCalls.total).toBe(0);
+  });
+
+  it('the engine warning of a plugin lands in its diagnostics', async () => {
+    const d = await import('../../src/server/services/plugins/plugin-diagnostics.js');
+    const { pluginEngine } = await import('../../src/server/services/plugins/plugin-engine.js');
+    d.resetPluginDiagnostics();
+    pluginEngine.setLogger({ warn: () => {}, error: () => {} });
+    pluginEngine.warn({ plugin: 'noisy' }, 'something odd');
+    expect(d.getPluginDiagnostics('noisy').logs.map((l) => l.message)).toEqual(['something odd']);
+  });
+});
