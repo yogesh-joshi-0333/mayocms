@@ -742,55 +742,70 @@ export async function createApp(config: AppConfig): Promise<Express> {
           next();
           return;
         }
-        const cached = publicRouteCache.get(cacheKey);
-        if (cached) {
+        const sendCached = (): boolean => {
+          const cached = publicRouteCache.get(cacheKey);
+          if (!cached) return false;
           res.setHeader('X-Cache', 'HIT');
           res.setHeader('Cache-Control', 'public, s-maxage=600');
           res.status(cached.statusCode).type(cached.contentType).send(cached.html);
+          return true;
+        };
+        if (sendCached()) return;
+
+        // Many visitors on one missing page: the first renders it, the others wait (at most 10 s) and get its copy.
+        const render = (finishRender: (() => void) | null): void => {
+          if (finishRender) res.once('close', finishRender);
+          const toBuffer = (chunk: unknown): Buffer => {
+            if (Buffer.isBuffer(chunk)) return chunk;
+            if (chunk instanceof Uint8Array) return Buffer.from(chunk);
+            return Buffer.from(String(chunk));
+          };
+
+          const chunks: Buffer[] = [];
+          const origWrite = res.write.bind(res);
+          const origEnd = res.end.bind(res);
+
+          res.write = ((chunk: unknown, ...args: unknown[]) => {
+            if (chunk) {
+              chunks.push(toBuffer(chunk));
+            }
+            return (origWrite as (...a: unknown[]) => boolean)(chunk, ...args);
+          }) as typeof res.write;
+
+          res.end = ((chunk?: unknown, ...args: unknown[]) => {
+            if (chunk && typeof chunk !== 'function') {
+              chunks.push(toBuffer(chunk));
+            }
+            const contentType = String(res.getHeader('content-type') ?? '');
+            const cc = String(res.getHeader('cache-control') ?? '');
+            if (
+              res.statusCode === 200 &&
+              contentType.includes('text/html') &&
+              !cc.includes('no-store') &&
+              !cc.includes('private') &&
+              chunks.length > 0
+            ) {
+              publicRouteCache.set(cacheKey, {
+                html: Buffer.concat(chunks).toString('utf8'),
+                statusCode: 200,
+                contentType: 'text/html; charset=utf-8',
+              });
+            }
+            return (origEnd as (...a: unknown[]) => Response)(chunk, ...args);
+          }) as typeof res.end;
+
+          res.setHeader('X-Cache', 'MISS');
+          next();
+        };
+        const firstRender = publicRouteCache.startRender(cacheKey);
+        if (firstRender) {
+          render(firstRender);
           return;
         }
-
-        const toBuffer = (chunk: unknown): Buffer => {
-          if (Buffer.isBuffer(chunk)) return chunk;
-          if (chunk instanceof Uint8Array) return Buffer.from(chunk);
-          return Buffer.from(String(chunk));
-        };
-
-        const chunks: Buffer[] = [];
-        const origWrite = res.write.bind(res);
-        const origEnd = res.end.bind(res);
-
-        res.write = ((chunk: unknown, ...args: unknown[]) => {
-          if (chunk) {
-            chunks.push(toBuffer(chunk));
-          }
-          return (origWrite as (...a: unknown[]) => boolean)(chunk, ...args);
-        }) as typeof res.write;
-
-        res.end = ((chunk?: unknown, ...args: unknown[]) => {
-          if (chunk && typeof chunk !== 'function') {
-            chunks.push(toBuffer(chunk));
-          }
-          const contentType = String(res.getHeader('content-type') ?? '');
-          const cc = String(res.getHeader('cache-control') ?? '');
-          if (
-            res.statusCode === 200 &&
-            contentType.includes('text/html') &&
-            !cc.includes('no-store') &&
-            !cc.includes('private') &&
-            chunks.length > 0
-          ) {
-            publicRouteCache.set(cacheKey, {
-              html: Buffer.concat(chunks).toString('utf8'),
-              statusCode: 200,
-              contentType: 'text/html; charset=utf-8',
-            });
-          }
-          return (origEnd as (...a: unknown[]) => Response)(chunk, ...args);
-        }) as typeof res.end;
-
-        res.setHeader('X-Cache', 'MISS');
-        next();
+        void publicRouteCache.waitForRender(cacheKey, 10_000).then(() => {
+          if (res.headersSent || res.writableEnded || res.destroyed || sendCached()) return;
+          render(publicRouteCache.startRender(cacheKey));
+        });
       });
 
       // Custom Uploaded Theme Dispatcher (falls through to built-in Astro SSR if 'default')

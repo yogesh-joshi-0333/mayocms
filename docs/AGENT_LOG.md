@@ -3271,6 +3271,10 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - `GET /api/v1/auth/login-history` gives the signed-in person their last 20 sign-ins and failed attempts (shortened address, device); the Account security screen shows them. Sign-in entries in the audit log now carry the device.
 - Verified by: `login-history.test.ts`; CI.
 
+## 2026-12-27: one render for many visitors of the same page
+
+- When a page is missing from the page cache, the first visitor renders it and the others wait (at most 10 seconds) and get the stored copy. Before, every visitor rendered it at the same time after a change.
+- Test: `tests/unit/route-cache-single-render.test.ts`.
 ## 2026-12-27 New-browser sign-in email
 - New setting `NEW_DEVICE_ALERT` (off by default; Admin → Settings → Security). When on, a person who signs in with a browser name not seen in their earlier sign-ins gets one email. The first sign-in never sends one.
 - Verified by: `new-device-alert.test.ts`; CI.
