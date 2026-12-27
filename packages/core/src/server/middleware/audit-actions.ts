@@ -60,6 +60,8 @@ export const AUDIT_RULES: Rule[] = [
   ['DELETE', at('/themes/:id'), 'theme.deleted', 'theme'],
   ['POST', at('/themes/:id/activate'), 'theme.activated', 'theme'],
   ['POST', at('/themes/:id/rollback'), 'theme.rolled_back', 'theme'],
+  ['POST', at('/themes/:id/sample-content'), 'theme.sample_content_added', 'theme'],
+  ['DELETE', at('/themes/:id/sample-content'), 'theme.sample_content_removed', 'theme'],
   ['PUT', at('/themes/:id/files/content'), 'theme.file_changed', 'theme'],
   ['POST', at('/themes/:id/files/restore'), 'theme.file_restored', 'theme'],
   ['POST', at('/customizer/publish'), 'theme.customized', 'theme'],

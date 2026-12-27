@@ -6,6 +6,8 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { existsSync, lstatSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type Database from 'better-sqlite3';
 import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
@@ -239,4 +241,20 @@ export async function removeSampleContent(
   if (options.sqlite) for (const id of removedIds) deletePostFromFts(options.sqlite, id);
   publicRouteCache.invalidateAll();
   return result;
+}
+
+/** Reads `sample-content.json` from an installed theme folder; null when the theme has none. */
+export function loadThemeSampleContent(themeDir: string): SampleContent | null {
+  const file = join(themeDir, SAMPLE_CONTENT_FILE);
+  if (!existsSync(file)) return null;
+  const info = lstatSync(file);
+  if (!info.isFile()) throw new Error('The sample content file is not valid (file: not a regular file).');
+  if (info.size > SAMPLE_CONTENT_MAX_BYTES) throw new Error('The sample content file is too large.');
+  return parseSampleContent(readFileSync(file, 'utf8'));
+}
+
+/** How many items this theme's sample added and are still there. */
+export async function sampleContentAdded(db: MayoDB, theme: string): Promise<{ posts: number; terms: number }> {
+  const m = await readManifest(db, theme);
+  return { posts: m.posts.length, terms: m.terms.length };
 }

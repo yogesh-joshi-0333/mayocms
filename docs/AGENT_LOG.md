@@ -3394,3 +3394,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-27: sample content for a theme (first part)
 
 - `services/themes/sample-content.ts`: a theme may carry `sample-content.json`; the service shows what would be added, adds it once (existing addresses are never touched) and removes only items not edited since. No screen or route yet.
+
+## 2026-12-27: sample content for a theme (routes)
+
+- `GET/POST/DELETE /api/v1/themes/:slug/sample-content` (permission `settings:manage`) on top of the service: preview, add, remove. The file is read from the installed theme folder (size cap, regular file only). Both writes are in the audit log. OpenAPI, access matrix and audit words updated; `tests/integration/theme-sample-content-routes.test.ts`. Open: admin button, mayo-premium export. Checked by CI only.

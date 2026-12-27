@@ -24,6 +24,13 @@ import {
 } from '../services/themes/theme-service.js';
 import { runningPlugins } from '../services/plugins/plugin-loader.js';
 import { ThemeBuildError } from '../services/themes/astro-theme-builder.js';
+import {
+  addSampleContent,
+  loadThemeSampleContent,
+  planSampleContent,
+  removeSampleContent,
+  sampleContentAdded,
+} from '../services/themes/sample-content.js';
 import { duplicateTheme } from '../services/themes/theme-duplicate.js';
 import { themeZip } from '../services/themes/theme-download.js';
 import { listThemeFileBackups, listThemeFiles, readThemeFile, restoreThemeFileBackup, saveThemeFile } from '../services/themes/theme-file-editor.js';
@@ -217,6 +224,62 @@ export function themesRouter(): Router {
       }
     }
   );
+
+  /**
+   * Sample content of an installed theme (`sample-content.json`): GET shows what adding would do,
+   * POST adds it (never overwrites), DELETE takes away what was added and not edited since.
+   */
+  async function sampleContentFor(slug: string) {
+    const { db, sqlite } = getDatabase(getDbPath());
+    if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(slug) || slug === 'default') {
+      throw new ThemeError('THEME_NOT_FOUND', `Theme '${slug}' is not installed.`, 404);
+    }
+    const theme = (await listInstalledThemes(db, getBaseDir())).find((t) => t.slug === slug);
+    if (!theme) throw new ThemeError('THEME_NOT_FOUND', `Theme '${slug}' is not installed.`, 404);
+    let sample;
+    try {
+      sample = loadThemeSampleContent(join(getBaseDir(), 'themes', slug));
+    } catch (err) {
+      throw new ThemeError('THEME_SAMPLE_INVALID', err instanceof Error ? err.message : 'The sample content file is not valid.', 422);
+    }
+    return { db, sqlite, sample };
+  }
+  const sendOk = (res: Response, status: number, data: unknown) =>
+    res.status(status).json({ success: true, data, meta: { timestamp: new Date().toISOString(), version: API_VERSION } });
+
+  router.get('/:slug/sample-content', requirePermission('settings:manage'), async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const slug = String(req.params.slug);
+      const { db, sample } = await sampleContentFor(slug);
+      const added = await sampleContentAdded(db, slug);
+      sendOk(res, 200, { available: sample !== null, plan: sample ? await planSampleContent(db, sample) : null, added });
+    } catch (err) {
+      handleThemeError(err, res, next);
+    }
+  });
+
+  router.post('/:slug/sample-content', requirePermission('settings:manage'), async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const slug = String(req.params.slug);
+      const { db, sqlite, sample } = await sampleContentFor(slug);
+      if (!sample) throw new ThemeError('THEME_NO_SAMPLE', 'This theme has no sample content.', 404);
+      const plan = await addSampleContent(db, slug, sample, req.userSession!.user.id, { sqlite });
+      sendOk(res, 200, { plan });
+    } catch (err) {
+      handleThemeError(err, res, next);
+    }
+  });
+
+  router.delete('/:slug/sample-content', requirePermission('settings:manage'), async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const slug = String(req.params.slug);
+      const { db, sqlite } = await sampleContentFor(slug);
+      const result = await removeSampleContent(db, slug, { sqlite });
+      sendOk(res, 200, result);
+    } catch (err) {
+      handleThemeError(err, res, next);
+    }
+  });
 
   /**
    * GET /api/v1/themes/:slug/build
