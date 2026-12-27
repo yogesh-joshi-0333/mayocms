@@ -137,6 +137,7 @@ const GROUPS: Group[] = [
     description: 'Sign-in time and limits against password guessing and spam. The defaults suit most sites.',
     fields: [
       { key: 'SESSION_TTL_DAYS', label: 'Stay signed in (days)', type: 'number', help: 'From 1 to 365. Applies to new sign-ins.' },
+      { key: 'NEW_DEVICE_ALERT', label: 'Email on sign-in from a new browser', type: 'select', options: [{ value: 'false', label: 'Off' }, { value: 'true', label: 'On' }], help: 'Sends the person one email when they sign in with a browser they have not used before. Needs working email settings.' },
       { key: 'LOGIN_RATE_LIMIT_MAX', label: 'Failed logins allowed', type: 'number', help: 'Per account and address, every 15 minutes. 0 turns the limit off, which lets anyone guess passwords without end.' },
       { key: 'PUBLIC_RATE_LIMIT_MAX', label: 'Form and comment requests per minute', type: 'number', help: 'Per visitor, also for password resets. 0 turns the limit off.' },
       { key: 'SEARCH_RATE_LIMIT_MAX', label: 'Searches per minute', type: 'number', help: 'Per visitor. 0 turns the limit off.' },
