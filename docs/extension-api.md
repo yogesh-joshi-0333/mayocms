@@ -110,6 +110,7 @@ module.exports = {
 | `options.get(key)`, `options.set(key, value)` | Promise | `options:own` |
 | `options.readCore(key)` | Promise | `options:read:<key>` |
 | `storage.get(key)`, `storage.set(key, value)` | Promise | `storage` |
+| `secrets.get(name)` | Promise<string \| null> | `secrets:read` |
 | `models.list(model, { page, limit, search, sort, where })`, `models.get(model, id)`, `models.create(model, data)`, `models.update(model, id, data)`, `models.delete(model, id)`, `models.adjust(model, id, field, delta, { min })` (changes a number field in one step, never below `min`, default 0; resolves `{ applied, record }`, or null when the record is missing) | Promise | `models:own` |
 | `http.fetch(url)` | Promise `{ status, body }` | `http:fetch:<host>` |
 | `services.provide(name, fn)` | — | none: declare it in `provides.services` (§1.4b) |
