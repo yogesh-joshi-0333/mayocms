@@ -6,7 +6,7 @@
 import { sendMail } from '../email/mailer.js';
 import { getPublicSiteSettings } from '../content/public-content-service.js';
 
-export type CredentialChange = 'password' | 'totp-enabled' | 'totp-disabled' | 'app-password' | 'passkey' | 'totp-wrong-code' | 'email';
+export type CredentialChange = 'password' | 'totp-enabled' | 'totp-disabled' | 'app-password' | 'passkey' | 'totp-wrong-code' | 'email' | 'new-device';
 
 const WHAT: Record<CredentialChange, string> = {
   password: 'Your password was changed.',
@@ -15,6 +15,7 @@ const WHAT: Record<CredentialChange, string> = {
   'app-password': 'A new application password was created.',
   passkey: 'A new passkey was added.',
   'totp-wrong-code': 'Someone entered your correct password but a wrong two-factor code.',
+  'new-device': 'Someone signed in to your account from a browser we have not seen before.',
   email: 'The email address of your account was changed. Notices and password links now go to the new address.',
 };
 

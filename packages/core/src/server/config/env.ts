@@ -55,6 +55,7 @@ export const EnvSchema = z.object({
   MAX_AUDIO_UPLOAD_SIZE_MB: z.coerce.number().int().min(1).max(100).default(10),
   SESSION_COOKIE_NAME: z.string().trim().min(1).default('mayo_session'),
   SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(7),
+  NEW_DEVICE_ALERT: z.enum(['true', 'false']).default('false'),
   LOGIN_RATE_LIMIT_MAX: z.coerce.number().int().min(0).max(1000).default(5),
   // Requests per minute per client IP for public write endpoints (comments, forms, passkeys,
   // setup, password reset). 0 disables. Search uses SEARCH_RATE_LIMIT_MAX.

@@ -7,6 +7,7 @@
 
 import { fireHook } from '../services/plugins/core-hooks.js';
 import { listAudit, recordAudit } from '../services/audit/audit-log-service.js';
+import { alertOnNewDevice } from '../services/auth/new-device-alert.js';
 import { createLogger } from '../logger.js';
 import { isEmailConfigured } from '../services/email/mailer.js';
 import { notifyCredentialChange } from '../services/auth/credential-notice.js';
@@ -142,6 +143,7 @@ async function completeLogin(
 ): Promise<void> {
   const { db } = getDatabase(getDbPath());
   const session = await createUserSession(db, user, { ipAddress: clientIp, userAgent: req.get('user-agent') });
+  await alertOnNewDevice(db, session.user, deviceOf(req), clientIp);
   await recordAudit(db, { actorId: session.user.id, action: 'auth.login', targetType: 'user', targetId: session.user.id, details: { ip: clientIp, device: deviceOf(req) } });
   void pluginEngine.hooks.emit('wp_login', {
     userId: session.user.id,
