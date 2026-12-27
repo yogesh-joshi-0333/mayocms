@@ -3306,3 +3306,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 
 - `exportWxrChunks` reads posts 200 at a time (by id) with their terms and comments and yields the file in parts; `GET /tools/export?format=wxr` writes them as they come. `exportWxrXml` joins the same parts. The file content is unchanged.
 - Test: `tests/integration/wxr-export.test.ts` (parts equal the whole file, each post once).
+
+## 2026-12-27: JSON export in parts
+
+- `exportJsonChunks` (new `json-exporter.ts`) writes the Mayo JSON export in parts: the small tables, then posts 200 at a time (by id), then the closing braces. `GET /tools/export` writes them as they come. Joined, the parts are the same document as before (password hashes and secret settings still left out).
+- Test: `tests/integration/wxr-export.test.ts` (parts parse as one document, each post once, route sends the same posts).
