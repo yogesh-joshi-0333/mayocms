@@ -3286,3 +3286,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 
 - `/feed.xml` and the sitemap pages are built once and kept in the page cache (same limit, cleared at every change, built once for many visitors at the same time). Before, every request ran the database queries again.
 - Test: `tests/unit/route-cache-text.test.ts`.
+
+## 2026-12-27: image resize jobs limited
+
+- Image uploads run in at most 2 resize jobs at the same time; more wait in line. Before, many uploads at once could use all memory on a small server.
+- Test: see the pull request (#472).
