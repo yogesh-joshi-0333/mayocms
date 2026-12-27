@@ -251,6 +251,8 @@ export function contentDynamicRouter(): Router {
       if (searchCond) conditions.push(searchCond);
     }
 
+    // ?summary=1: list rows without the text blocks (they are not read from the database at all).
+    const summaryOnly = String(req.query.summary ?? '') === '1';
     const whereClause = and(...conditions);
 
     const countRow = await execGet(
@@ -271,7 +273,7 @@ export function contentDynamicRouter(): Router {
           title: posts.title,
           slug: posts.slug,
           excerpt: posts.excerpt,
-          contentBlocks: posts.contentBlocks,
+          contentBlocks: summaryOnly ? sql<string>`'[]'` : posts.contentBlocks,
           parentId: posts.parentId,
           isSticky: posts.isSticky,
           status: posts.status,
