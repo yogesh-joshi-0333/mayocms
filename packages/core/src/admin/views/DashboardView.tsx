@@ -3,6 +3,7 @@ import { BetaNotice } from '../BetaNotice';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowUpCircle, FileText, MessageSquare, Palette, Send, ShieldCheck, Users, X } from 'lucide-react';
 import { FirstStepsCard } from '../components/FirstStepsCard';
+import { SiteKindCard } from '../components/SiteKindCard';
 import { fetchSiteHealth, type SiteHealthView } from '../components/SiteHealthCard';
 import type { AdminUser, SiteBrandingSettings } from '../types';
 
@@ -208,6 +209,7 @@ export function DashboardView({ user, settings, onNavigate }: DashboardViewProps
       )}
 
       <FirstStepsCard onNavigate={onNavigate} />
+      <SiteKindCard onNavigate={onNavigate} />
 
       {health && health.problems > 0 && (
         <div role="note" className="rounded-3xl glass p-4 border border-amber-500/40 flex items-center justify-between gap-4 flex-wrap text-sm text-slate-100">
