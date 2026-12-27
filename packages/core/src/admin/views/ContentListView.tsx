@@ -23,7 +23,7 @@ const PAGE_SIZE = 50;
 
 /** Query string for one page of the list (the API caps `limit` at 100). */
 export function contentListQuery(status: string, search: string, page: number): string {
-  const params = new URLSearchParams({ status, limit: String(PAGE_SIZE), page: String(Math.max(1, page)) });
+  const params = new URLSearchParams({ status, limit: String(PAGE_SIZE), summary: '1', page: String(Math.max(1, page)) });
   if (search.trim()) params.set('search', search.trim());
   return params.toString();
 }
