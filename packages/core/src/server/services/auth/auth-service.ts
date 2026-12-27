@@ -292,7 +292,7 @@ export async function listUserSessions(db: MayoDB, userId: string, currentToken:
     }));
 }
 
-function truncateIp(ip: string | null): string | null {
+export function truncateIp(ip: string | null): string | null {
   if (!ip) return null;
   if (ip.includes(':')) return `${ip.split(':').slice(0, 3).join(':')}:…`;
   return `${ip.split('.').slice(0, 3).join('.')}.x`;

@@ -78,6 +78,7 @@ export interface AuditListOptions {
   /** Exact action, or a prefix with a trailing `*` (`auth.*`). */
   action?: string;
   actorId?: string;
+  targetId?: string;
   /** ISO times, both ends included. */
   from?: string;
   to?: string;
@@ -94,6 +95,7 @@ export async function listAudit(db: MayoDB, opts: AuditListOptions = {}): Promis
     else where.push(eq(auditLog.action, opts.action));
   }
   if (opts.actorId) where.push(eq(auditLog.actorId, opts.actorId));
+  if (opts.targetId) where.push(eq(auditLog.targetId, opts.targetId));
   if (opts.from) where.push(gte(auditLog.at, opts.from));
   if (opts.to) where.push(lte(auditLog.at, opts.to));
   let q = (db as any).select().from(auditLog);
