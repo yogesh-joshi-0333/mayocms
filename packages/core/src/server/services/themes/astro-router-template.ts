@@ -24,6 +24,8 @@ function getCandidates(kind: string, slugOrType?: string): string[] {
       return slugOrType ? [\`category-\${slugOrType}\`, 'category', 'archive'] : ['category', 'archive'];
     case 'tag':
       return slugOrType ? [\`tag-\${slugOrType}\`, 'tag', 'archive'] : ['tag', 'archive'];
+    case 'author':
+      return slugOrType ? [\`author-\${slugOrType}\`, 'author', 'archive'] : ['author', 'archive'];
     case 'search':
       return ['search', 'archive'];
     case '404':
@@ -91,7 +93,7 @@ const fallbackName =
         ? 'PageTemplate'
         : route.kind === 'single'
           ? 'SinglePostTemplate'
-          : route.kind === 'archive' || route.kind === 'category' || route.kind === 'tag'
+          : route.kind === 'archive' || route.kind === 'category' || route.kind === 'tag' || route.kind === 'author'
             ? 'ArchiveTemplate'
             : 'NotFoundTemplate';
 

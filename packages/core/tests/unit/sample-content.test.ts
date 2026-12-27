@@ -52,6 +52,7 @@ describe.skipIf(!onSqlite)('sample content add and remove', () => {
     raw.prepare("INSERT INTO custom_post_types (id, slug, singular_name, plural_name) VALUES ('cpt-page', 'page', 'Page', 'Pages')").run();
     raw.prepare("INSERT INTO custom_post_types (id, slug, singular_name, plural_name) VALUES ('cpt-post', 'post', 'Post', 'Posts')").run();
     raw.prepare("INSERT INTO taxonomies (id, slug, name, hierarchical) VALUES ('tax-cat', 'category', 'Categories', 1)").run();
+    raw.prepare("INSERT INTO taxonomies (id, slug, name, hierarchical) VALUES ('tax-tag', 'post_tag', 'Tags', 0)").run();
   });
 
   afterEach(() => {
@@ -96,6 +97,36 @@ describe.skipIf(!onSqlite)('sample content add and remove', () => {
     expect(slugs).toEqual(['hello-sample', 'mine']);
     // the edited post still uses the term, so the term stays
     expect(count('terms')).toBe(1);
+  });
+
+  it('imports tag terms (tag and post_tag spellings) and stores content as a blocks array', async () => {
+    const file = JSON.stringify({
+      version: 1,
+      terms: [
+        { taxonomy: 'tag', name: 'Guides', slug: 'guides' },
+        { taxonomy: 'post_tag', name: 'News', slug: 'news-tag' },
+      ],
+      posts: [
+        { type: 'post', slug: 'tagged', title: 'Tagged', content: doc('Body text'), terms: ['tag:guides', 'post_tag:news-tag'] },
+      ],
+    });
+    const sample = parseSampleContent(file);
+    expect(await planSampleContent(conn.db, sample)).toMatchObject({ addPosts: 1, addTerms: 2, skipped: [] });
+    await addSampleContent(conn.db, 'verbena', sample, 'u1');
+    const terms = raw.prepare('SELECT taxonomy_slug, slug FROM terms ORDER BY slug').all() as Array<{ taxonomy_slug: string; slug: string }>;
+    expect(terms).toEqual([
+      { taxonomy_slug: 'post_tag', slug: 'guides' },
+      { taxonomy_slug: 'post_tag', slug: 'news-tag' },
+    ]);
+    expect(count('post_terms')).toBe(2);
+    const row = raw.prepare("SELECT content_blocks FROM posts WHERE slug = 'tagged'").get() as { content_blocks: string };
+    const blocks = JSON.parse(row.content_blocks) as unknown;
+    expect(Array.isArray(blocks)).toBe(true);
+    expect(blocks).toEqual([{ type: 'paragraph', content: [{ type: 'text', text: 'Body text' }] }]);
+    // Adding again adds nothing twice.
+    const again = await addSampleContent(conn.db, 'verbena', sample, 'u1');
+    expect(again.addTerms).toBe(0);
+    expect(count('terms')).toBe(2);
   });
 
   it('removing twice or without adding does nothing', async () => {

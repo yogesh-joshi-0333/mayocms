@@ -366,7 +366,7 @@ export async function getRouteSeo(
       ];
     }
   }
-  if (route.kind === 'index' || route.kind === 'archive' || route.kind === 'category' || route.kind === 'tag') {
+  if (route.kind === 'index' || route.kind === 'archive' || route.kind === 'category' || route.kind === 'tag' || route.kind === 'author') {
     const links = pagedLinks(canonicalUrl(siteUrl, url.pathname, url.search), route.page, route.hasNextPage);
     if (links.prev) out.mayoPrev = links.prev;
     if (links.next) out.mayoNext = links.next;

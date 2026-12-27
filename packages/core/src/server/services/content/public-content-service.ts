@@ -292,6 +292,18 @@ export async function getApprovedCommentsForPost(postId: string): Promise<Public
   );
 }
 
+/** Stored blocks as an array; rows written as a whole document object give their content list. */
+export function parseBlocks(raw: string): Array<Record<string, unknown>> {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (Array.isArray(parsed)) return parsed as Array<Record<string, unknown>>;
+    const content = (parsed as { content?: unknown } | null)?.content;
+    return Array.isArray(content) ? (content as Array<Record<string, unknown>>) : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function getPublishedPostsByTerm(
   taxonomySlug: string,
   termSlug: string,
@@ -355,7 +367,7 @@ export async function getPublishedPostsByTerm(
       title: r.title,
       slug: r.slug,
       excerpt: r.excerpt,
-      contentBlocks: JSON.parse(r.contentBlocks) as Array<Record<string, unknown>>,
+      contentBlocks: parseBlocks(r.contentBlocks),
       authorName: r.authorName,
       publishedAt: r.publishedAt,
       updatedAt: r.updatedAt,
@@ -371,6 +383,73 @@ export async function getPublishedPostsByTerm(
     term: { name: termRow.name, slug: termRow.slug, description: termRow.description },
     items,
   };
+}
+
+/** Published blog posts by one author (by username), newest first; author is null when no such user. */
+export async function getPublishedPostsByAuthor(
+  username: string,
+  options: { limit?: number; offset?: number; locale?: string } = {}
+): Promise<{ author: { username: string; name: string } | null; items: PublicPostDTO[] }> {
+  const { db } = getDatabase(getDbPath());
+  const { mediaAssets, posts, users } = schemaFor(db);
+  const userRow = await execGet(
+    db.select({ id: users.id, username: users.username, displayName: users.displayName }).from(users).where(eq(users.username, username))
+  );
+  if (!userRow) return { author: null, items: [] };
+  const rows = await execAll(
+    db
+      .select({
+        id: posts.id,
+        postTypeSlug: posts.postTypeSlug,
+        title: posts.title,
+        slug: posts.slug,
+        excerpt: posts.excerpt,
+        contentBlocks: posts.contentBlocks,
+        publishedAt: posts.publishedAt,
+        updatedAt: posts.updatedAt,
+        seoTitle: posts.seoTitle,
+        seoDescription: posts.seoDescription,
+        ogImage: posts.ogImage,
+        visibility: posts.visibility,
+        authorName: users.displayName,
+        featuredImageFileName: mediaAssets.fileName,
+        featuredImageAlt: mediaAssets.altText,
+        featuredImageWidth: mediaAssets.width,
+        featuredImageHeight: mediaAssets.height,
+      })
+      .from(posts)
+      .innerJoin(users, eq(posts.authorId, users.id))
+      .leftJoin(mediaAssets, eq(posts.featuredImageId, mediaAssets.id))
+      .where(
+        and(
+          eq(posts.authorId, userRow.id),
+          eq(posts.postTypeSlug, 'post'),
+          eq(posts.status, 'published'),
+          await localeCondition(options.locale)
+        )
+      )
+      .orderBy(desc(posts.publishedAt), desc(posts.createdAt))
+      .limit(options.limit ?? 50)
+      .offset(options.offset ?? 0)
+  );
+  const fields = await customFieldsFor(rows);
+  const items = rows.map((r) => ({
+    id: r.id,
+    postTypeSlug: r.postTypeSlug,
+    title: r.title,
+    slug: r.slug,
+    excerpt: r.excerpt,
+    contentBlocks: parseBlocks(r.contentBlocks),
+    authorName: r.authorName,
+    publishedAt: r.publishedAt,
+    updatedAt: r.updatedAt,
+    seoTitle: r.seoTitle,
+    seoDescription: r.seoDescription,
+    ...featuredImageOf(r),
+    visibility: toVisibility(r.visibility),
+    customFields: fields.get(r.id) ?? {},
+  }));
+  return { author: { username: userRow.username, name: userRow.displayName || userRow.username }, items };
 }
 
 export interface PublicTermDTO {
@@ -447,7 +526,7 @@ export async function searchPublishedPosts(query: string, options: { locale?: st
         title: r.title,
         slug: r.slug,
         excerpt: r.excerpt,
-        contentBlocks: JSON.parse(r.contentBlocks) as Array<Record<string, unknown>>,
+        contentBlocks: parseBlocks(r.contentBlocks),
         authorName: r.authorName,
         publishedAt: r.publishedAt,
         updatedAt: r.updatedAt,
@@ -504,7 +583,7 @@ export async function searchPublishedPosts(query: string, options: { locale?: st
       title: r.title,
       slug: r.slug,
       excerpt: r.excerpt,
-      contentBlocks: JSON.parse(r.contentBlocks) as Array<Record<string, unknown>>,
+      contentBlocks: parseBlocks(r.contentBlocks),
       authorName: r.authorName,
       publishedAt: r.publishedAt,
       updatedAt: r.updatedAt,
@@ -693,7 +772,7 @@ export async function getPublishedPosts(
       title: r.title,
       slug: r.slug,
       excerpt: r.excerpt,
-      contentBlocks: JSON.parse(r.contentBlocks) as Array<Record<string, unknown>>,
+      contentBlocks: parseBlocks(r.contentBlocks),
       authorName: r.authorName,
       publishedAt: r.publishedAt,
       updatedAt: r.updatedAt,
@@ -744,7 +823,7 @@ async function loadPostDTO(where: SQL | undefined): Promise<PublicPostDTO | null
     title: row.title,
     slug: row.slug,
     excerpt: row.excerpt,
-    contentBlocks: JSON.parse(row.contentBlocks) as Array<Record<string, unknown>>,
+    contentBlocks: parseBlocks(row.contentBlocks),
     authorName: row.authorName,
     publishedAt: row.publishedAt,
     updatedAt: row.updatedAt,

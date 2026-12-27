@@ -24,7 +24,7 @@ const MAX_TERMS = 100;
 const slug = z.string().min(1).max(200).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'use lower-case letters, numbers and dashes');
 
 const SampleTerm = z.object({
-  taxonomy: z.enum(['category', 'tag']),
+  taxonomy: z.enum(['category', 'tag', 'post_tag']),
   name: z.string().min(1).max(200),
   slug,
 });
@@ -61,7 +61,8 @@ export function parseSampleContent(text: string): SampleContent {
     const issue = parsed.error.issues[0];
     throw new Error(`The sample content file is not valid (${issue?.path.join('.') || 'file'}: ${issue?.message ?? 'wrong type'}).`);
   }
-  const known = new Set((parsed.data.terms ?? []).map((t) => `${t.taxonomy}:${t.slug}`));
+  const known = new Set<string>();
+  for (const t of parsed.data.terms ?? []) for (const ref of termRefs(t.taxonomy, t.slug)) known.add(ref);
   for (const p of parsed.data.posts ?? []) {
     for (const ref of p.terms ?? []) {
       if (!known.has(ref)) throw new Error(`The sample content file is not valid (post "${p.slug}" uses the unknown term "${ref}").`);
@@ -69,6 +70,12 @@ export function parseSampleContent(text: string): SampleContent {
   }
   return parsed.data;
 }
+
+/** The taxonomy slug in the database: sample files may spell tags `tag` or `post_tag`. */
+const dbTaxonomy = (taxonomy: string): string => (taxonomy === 'category' ? 'category' : 'post_tag');
+/** Every reference spelling that names this term in a sample file. */
+const termRefs = (taxonomy: string, slug: string): string[] =>
+  taxonomy === 'category' ? [`category:${slug}`] : [`tag:${slug}`, `post_tag:${slug}`];
 
 export interface SamplePlan {
   addPages: number;
@@ -116,7 +123,7 @@ export async function planSampleContent(db: MayoDB, sample: SampleContent): Prom
   const { posts, terms } = schemaFor(db);
   const plan: SamplePlan = { addPages: 0, addPosts: 0, addTerms: 0, skipped: [] };
   for (const t of sample.terms ?? []) {
-    const hit = await execGet(db.select({ id: terms.id }).from(terms).where(and(eq(terms.taxonomySlug, t.taxonomy), eq(terms.slug, t.slug))));
+    const hit = await execGet(db.select({ id: terms.id }).from(terms).where(and(eq(terms.taxonomySlug, dbTaxonomy(t.taxonomy)), eq(terms.slug, t.slug))));
     if (hit) plan.skipped.push(`${t.taxonomy}:${t.slug}`);
     else plan.addTerms += 1;
   }
@@ -146,22 +153,21 @@ export async function addSampleContent(
   await execTransaction(db, async (tx) => {
     const termIds = new Map<string, string>();
     for (const t of sample.terms ?? []) {
-      const key = `${t.taxonomy}:${t.slug}`;
-      const hit = await execGet(tx.select({ id: terms.id }).from(terms).where(and(eq(terms.taxonomySlug, t.taxonomy), eq(terms.slug, t.slug))));
+      const hit = await execGet(tx.select({ id: terms.id }).from(terms).where(and(eq(terms.taxonomySlug, dbTaxonomy(t.taxonomy)), eq(terms.slug, t.slug))));
       if (hit) {
-        termIds.set(key, hit.id);
+        for (const ref of termRefs(t.taxonomy, t.slug)) termIds.set(ref, hit.id);
         continue;
       }
       const id = randomUUID();
-      await execRun(tx.insert(terms).values({ id, taxonomySlug: t.taxonomy, name: t.name, slug: t.slug }));
-      termIds.set(key, id);
+      await execRun(tx.insert(terms).values({ id, taxonomySlug: dbTaxonomy(t.taxonomy), name: t.name, slug: t.slug }));
+      for (const ref of termRefs(t.taxonomy, t.slug)) termIds.set(ref, id);
       manifest.terms.push(id);
     }
     for (const p of sample.posts ?? []) {
       const hit = await execGet(tx.select({ id: posts.id }).from(posts).where(and(eq(posts.postTypeSlug, p.type), eq(posts.slug, p.slug))));
       if (hit) continue;
       const id = randomUUID();
-      const contentBlocks = JSON.stringify(p.content);
+      const contentBlocks = JSON.stringify(p.content.content ?? []);
       await execRun(tx.insert(posts).values({
         id,
         postTypeSlug: p.type,
