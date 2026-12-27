@@ -3317,3 +3317,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 - When the daily job applies a verified revocation list, the list is now saved (`marketplace_revocations`). `findRevocation(db, slug, version)` reads it.
 - `POST /plugins/:slug/toggle` refuses to switch on a plugin covered by a saved revocation (409 `PLUGIN_REVOKED`, with the reason). Built-in plugins are not affected.
 - Test: `tests/unit/marketplace-revocations.test.ts`.
+
+## 2026-12-27: an older revocation list is not accepted again
+
+- The saved list now keeps its `issuedAt`. A signed list that is older than the saved one is ignored by the daily check, so an old copy of the catalogue cannot undo a withdrawal.
+- Test: `tests/unit/marketplace-revocations.test.ts` (an older valid list leaves the saved one in place).
