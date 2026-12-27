@@ -114,6 +114,7 @@ export function makeSiteFile(baseDir: string, command: string, name: string, for
     'make:middleware': { re: /^[A-Za-z][A-Za-z0-9]*$/, hint: 'letters and numbers, e.g. requireMember' },
     'make:view': { re: /^[a-z0-9][a-z0-9_-]*(\/[a-z0-9][a-z0-9_-]*)*$/, hint: 'lowercase path, e.g. product/show' },
     'make:migration': { re: /^[a-z][a-z0-9_]*$/, hint: 'snake_case, e.g. create_orders' },
+    'make:seed': { re: /^[a-z][a-z0-9_]*$/, hint: 'snake_case, e.g. sample_products' },
   };
   const rule = rules[command]!;
   if (!rule.re.test(name)) throw new Error(`Invalid name '${name}'. Use ${rule.hint}.`);
@@ -129,6 +130,10 @@ export function makeSiteFile(baseDir: string, command: string, name: string, for
   } else if (command === 'make:view') {
     file = join(baseDir, 'views', ...name.split('/')) + '.html';
     body = starterViewFile(name);
+  } else if (command === 'make:seed') {
+    const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
+    file = join(baseDir, 'seeders', `${stamp}_${name}.sql`);
+    body = `-- ${name}\n-- Sample data. Runs with "mayo db:seed" (all files, in order) or "mayo db:seed ${name}".\n-- It can run more than once: start by deleting the rows it adds.\n`;
   } else {
     const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
     file = join(baseDir, 'migrations', `${stamp}_${name}.sql`);
@@ -195,6 +200,8 @@ const HELP_LINES: string[] = [
       '  make:middleware <name> [--force]              Create middleware/<name>.ts',
       '  make:view <path> [--force]                    Create views/<path>.html (e.g. product/show)',
       '  make:migration <name>                         Create migrations/<timestamp>_<name>.sql (run with db:migrate)',
+      '  make:seed <name>                              Create seeders/<timestamp>_<name>.sql (run with db:seed)',
+      '  db:seed [name] [--force]                      Run the site\'s seeders/*.sql (sample data; refused in production without --force)',
       '  scaffold:theme <slug> [--astro]               Create a new theme starter',
       '  theme:build <dir> [--out <file.zip>]          Build an Astro theme into an astro-ssr ZIP',
       '  scaffold:plugin <slug>                        Create a new plugin starter',
@@ -405,6 +412,25 @@ export async function runCli(
     ].join('\n');
   }
 
+  if (command === 'db:seed') {
+    // The site's own sample data (seeders/*.sql). Not for a live site: --force is needed in production.
+    const only = args.find((a) => !a.startsWith('-'));
+    let envFile = '';
+    try {
+      envFile = readFileSync(join(baseDir, '.env'), 'utf8');
+    } catch {
+      /* no .env file */
+    }
+    const live = (process.env.NODE_ENV ?? /^\s*NODE_ENV\s*=\s*["']?(\w+)/m.exec(envFile)?.[1]) === 'production';
+    if (live && !args.includes('--force')) {
+      throw new Error('db:seed adds sample data and is refused when NODE_ENV=production. Add --force if you really want it.');
+    }
+    const { getDatabase } = await database();
+    const { runSiteSeeders } = await import('./services/db/site-seeders.js');
+    const ran = await runSiteSeeders(getDatabase(dbPath), join(baseDir, 'seeders'), only);
+    return ran.length ? `Seeders run: ${ran.join(', ')}` : 'No seeders found. Create one with "mayo make:seed <name>".';
+  }
+
   if (command === 'secrets:rotate') {
     const { getDatabase } = await database();
     const { rotateSecrets } = await import('./services/ai/secret-rotation.js');
@@ -474,7 +500,7 @@ export async function runCli(
     ].join('\n');
   }
 
-  if (command === 'make:controller' || command === 'make:middleware' || command === 'make:view' || command === 'make:migration') {
+  if (command === 'make:controller' || command === 'make:middleware' || command === 'make:view' || command === 'make:migration' || command === 'make:seed') {
     const name = args.find((a) => !a.startsWith('-')) ?? '';
     return makeSiteFile(baseDir, command, name, args.includes('--force'));
   }

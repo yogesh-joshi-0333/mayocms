@@ -3441,3 +3441,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-27: db:switch --dry-run
 
 - `mayo db:switch ... --dry-run` reaches the target, counts the rows that would be copied and says whether the target already has data. It writes nothing (no migrations, no new SQLite file, no `.env` change) and errors never repeat the address. Code: `planSwitch` in `services/db/db-switch.ts`. Test: `tests/integration/db-switch.test.ts` (PostgreSQL and MySQL jobs).
+
+## 2026-12-27: db:seed and make:seed
+
+- `mayo make:seed <name>` writes `seeders/<timestamp>_<name>.sql`; `mayo db:seed [name] [--force]` runs the site's seeders in file order, each in one transaction (SQLite, PostgreSQL, MySQL), names the file that failed, and is refused when `NODE_ENV=production` (shell or `.env`) unless `--force`. Not recorded: a seeder may run again. Code in `services/db/site-seeders.ts`; test `tests/integration/db-seed.test.ts`.
