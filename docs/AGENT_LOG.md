@@ -3281,3 +3281,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-27 Image uploads wait their turn
 - The resizing of an uploaded picture (four copies) now runs in at most 2 image jobs at once; more uploads at the same moment wait, so a small server does not run out of memory.
 - Test: `tests/unit/image-slots.test.ts`.
+
+## 2026-12-27: feed and sitemap kept like pages
+
+- `/feed.xml` and the sitemap pages are built once and kept in the page cache (same limit, cleared at every change, built once for many visitors at the same time). Before, every request ran the database queries again.
+- Test: `tests/unit/route-cache-text.test.ts`.
