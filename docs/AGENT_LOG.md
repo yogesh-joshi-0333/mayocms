@@ -3467,3 +3467,16 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-27: plugin secrets stored sealed
 
 - Secrets a plugin keeps (`plugin_secret:<slug>:<name>`) are now sealed with AES-256-GCM (`enc1:` + box, purpose bound to plugin and name) when `MAYO_SECRET_KEY` is set; without the key they stay as before, and a plain old value still reads. `mayo secrets:rotate` re-seals them and seals plain ones. Code: `plugin-loader.ts` (`sealPluginSecret`, `openPluginSecret`), `services/ai/secret-rotation.ts`. Test: `tests/unit/plugin-secret-sealing.test.ts`.
+
+## 2026-12-27: sample content tags, blocks shape, author archives
+
+- Theme sample content with tag terms now imports: `tag` and `post_tag` in
+  `sample-content.json` both store under the `post_tag` taxonomy, and post
+  references accept either spelling. Imported posts store their content as a
+  blocks array (the shape the editor and theme API use), and reading stored
+  content also accepts rows written as a whole document object.
+- `/author/<username>` resolves to an author archive (published blog posts,
+  paged like other archives) with template lookup `author-<username>` →
+  `author` → `archive`; unknown usernames answer 404.
+- Tests: `tests/unit/sample-content.test.ts`,
+  `tests/integration/route-resolver.test.ts`.

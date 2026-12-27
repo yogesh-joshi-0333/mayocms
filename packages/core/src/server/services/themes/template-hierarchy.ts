@@ -5,6 +5,7 @@
  *   page-{slug}       -> page
  *   category-{slug}   -> category -> archive
  *   tag-{slug}        -> tag      -> archive
+ *   author-{username} -> author   -> archive
  *   search            -> search
  *   404               -> 404
  *   index             -> index
@@ -19,6 +20,7 @@ export type TemplateRouteKind =
   | 'page'
   | 'category'
   | 'tag'
+  | 'author'
   | 'archive'
   | 'search'
   | '404'
@@ -41,6 +43,8 @@ export function getTemplateCandidates(kind: TemplateRouteKind, slugOrType?: stri
       return clean ? [`category-${clean}`, 'category', 'archive'] : ['category', 'archive'];
     case 'tag':
       return clean ? [`tag-${clean}`, 'tag', 'archive'] : ['tag', 'archive'];
+    case 'author':
+      return clean ? [`author-${clean}`, 'author', 'archive'] : ['author', 'archive'];
     case 'archive':
       return clean ? [`archive-${clean}`, 'archive'] : ['archive'];
     case 'search':

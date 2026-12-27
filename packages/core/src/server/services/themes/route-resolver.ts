@@ -12,6 +12,7 @@ import {
   getHomeFeedPage,
   getPostsPerPage,
   getPublishedPosts,
+  getPublishedPostsByAuthor,
   getPublishedPostsByTerm,
   searchPublishedPosts,
   type PublicPostDTO,
@@ -354,6 +355,24 @@ async function resolveRouteData(url: URL, viewer: ThemeViewer = {}): Promise<The
           slug: segments[0],
           pluralName: `${segments[0] === 'category' ? 'Category' : 'Tag'}: ${res.term.name}`,
           description: res.term.description,
+        },
+        posts: res.items.slice(0, perPage),
+        page,
+        hasNextPage: res.items.length > perPage,
+      };
+    }
+  } else if (segments.length === 2 && segments[0] === 'author') {
+    const res = await getPublishedPostsByAuthor(segments[1]!, { limit: perPage + 1, offset, locale: activeLocale });
+    if (res.author) {
+      return {
+        kind: 'author',
+        slugOrType: res.author.username,
+        status: 200,
+        locale: activeLocale,
+        archive: {
+          slug: 'author',
+          pluralName: `Author: ${res.author.name}`,
+          description: null,
         },
         posts: res.items.slice(0, perPage),
         page,

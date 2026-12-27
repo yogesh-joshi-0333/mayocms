@@ -142,6 +142,27 @@ describe('resolveRoute', () => {
     expect(await resolveRoute(new URL('http://x/nope'))).toMatchObject({ kind: '404', status: 404 });
   });
 
+  it('resolves tag and author archives, and 404s unknown authors', async () => {
+    const tagRes = await (
+      await send('POST', '/api/v1/taxonomies/post_tag/terms', { name: 'Guides', slug: 'guides' })
+    ).json() as { data: { term: { id: string } } };
+    await send('POST', '/api/v1/content/post', {
+      title: 'Tagged Post',
+      slug: 'tagged-post',
+      status: 'published',
+      termIds: [tagRes.data.term.id],
+    });
+    const tag = await resolveRoute(new URL('http://x/tag/guides'));
+    expect(tag).toMatchObject({ kind: 'tag', slugOrType: 'guides', status: 200, term: { taxonomy: 'post_tag', slug: 'guides' } });
+    expect((tag.posts ?? []).map((p) => p.slug)).toContain('tagged-post');
+
+    const author = await resolveRoute(new URL('http://x/author/admin'));
+    expect(author).toMatchObject({ kind: 'author', slugOrType: 'admin', status: 200, archive: { slug: 'author' } });
+    expect((author.posts ?? []).map((p) => p.slug)).toContain('launch-day');
+    expect((author.posts ?? []).every((p) => p.postTypeSlug === 'post')).toBe(true);
+    expect(await resolveRoute(new URL('http://x/author/no-such-user'))).toMatchObject({ kind: '404', status: 404 });
+  });
+
   it('home feed pages with ?page and tells the theme when older posts exist', async () => {
     for (let i = 0; i < 13; i++) {
       const res = await send('POST', '/api/v1/content/post', { title: `Paged ${i}`, slug: `paged-${i}`, status: 'published' });
