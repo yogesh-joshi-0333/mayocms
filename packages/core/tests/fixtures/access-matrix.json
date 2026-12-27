@@ -187,6 +187,7 @@
     "GET /tools/export": "deny,deny,deny",
     "GET /tools/first-steps": "deny,allow,deny",
     "POST /tools/first-steps/dismiss": "deny,allow,deny",
+    "GET /tools/database": "deny,deny,deny",
     "GET /tools/hosting": "deny,deny,deny",
     "POST /tools/import": "deny,deny,deny",
     "GET /tools/import/status": "deny,deny,deny",

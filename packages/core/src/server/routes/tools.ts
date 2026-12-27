@@ -440,6 +440,20 @@ export function toolsRouter(): Router {
     }
   });
 
+  // Database diagnostics (#154): engine, version, speed of one query, pool and slow-log settings, row counts. No URL, no content.
+  router.get('/database', requirePermission('settings:manage'), async (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { getDbDiagnostics } = await import('../services/db/db-diagnostics.js');
+      res.status(200).json({
+        success: true,
+        data: await getDbDiagnostics(getDatabase(getDbPath())),
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   // First steps card (P4): each step ticks itself from real data; dismissing is remembered per user.
   router.get('/first-steps', requirePermission('posts:read'), async (req: Request, res: Response, next: NextFunction) => {
     try {
