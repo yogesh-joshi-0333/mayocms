@@ -3424,3 +3424,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-27: database connection settings
 
 - `DATABASE_POOL_MAX`, `DATABASE_CONNECT_TIMEOUT_MS`, `DATABASE_STATEMENT_TIMEOUT_MS` (PostgreSQL) and `DATABASE_SSL` are read in `db/pool-settings.ts` and used by the PostgreSQL and MySQL pools. Defaults are unchanged; bad values stop start-up with a message that names only the setting. Test: `tests/unit/db-pool-settings.test.ts`.
+
+## 2026-12-27: database check on the site health screen
+
+- `GET /api/v1/tools/site-health` now has a `database` check: ok with the answer time, warn above 500 ms, fail when the database does not answer. It names `DATABASE_URL` only, never its value. Unit test in `site-health.test.ts`. Not run on the server; CI checks it.
