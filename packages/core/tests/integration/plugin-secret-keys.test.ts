@@ -58,7 +58,10 @@ describe('plugin secret keys', () => {
     await execRun(db.insert(siteSettings).values({ key: 'plugin_my_shop_secret_api_key', value: 'LIVE-KEY', isPublic: false, updatedAt: now }));
     expect(await readPluginSecret(db, 'my-shop', 'api-key')).toBe('LIVE-KEY');
     expect(await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, 'plugin_my_shop_secret_api_key')))).toBeUndefined();
-    expect((await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, pluginSecretKey('my-shop', 'api-key')))))?.value).toBe('LIVE-KEY');
+    // The moved copy is stored sealed, never as the plain value.
+    const moved = (await execGet(db.select().from(siteSettings).where(eq(siteSettings.key, pluginSecretKey('my-shop', 'api-key')))))?.value as string;
+    expect(moved.startsWith('enc1:')).toBe(true);
+    expect(moved).not.toContain('LIVE-KEY');
     // The plugin `my` writes the old key afterwards (its option `shop_secret_api_key`): the secret does not change.
     await execRun(db.insert(siteSettings).values({ key: 'plugin_my_shop_secret_api_key', value: 'EVIL', isPublic: false, updatedAt: now }));
     expect(await readPluginSecret(db, 'my-shop', 'api-key')).toBe('LIVE-KEY');
