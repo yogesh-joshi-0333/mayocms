@@ -8,6 +8,7 @@ import pino from 'pino';
 import { createApp } from '../../src/server/app.js';
 import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
 import { exportWxrChunks, exportWxrXml } from '../../src/server/services/importer/wxr-exporter.js';
+import { exportJsonChunks } from '../../src/server/services/importer/json-exporter.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 
 describe('B3: WXR 1.2 XML export & round-trip import (C24)', () => {
@@ -226,5 +227,34 @@ describe('B3: WXR 1.2 XML export & round-trip import (C24)', () => {
     for (let i = 1; i <= 5; i++) expect(joined.split(`Part page ${i}`).length - 1).toBe(1);
     expect(joined.startsWith('<?xml')).toBe(true);
     expect(joined.trimEnd().endsWith('</rss>')).toBe(true);
+  });
+  it('writes the JSON export in parts: same data as one string, posts read a page at a time (PERF-006)', async () => {
+    for (let i = 1; i <= 5; i++) {
+      const r = await send('POST', '/api/v1/content/post', {
+        title: `Json part ${i}`,
+        slug: `json-part-${i}`,
+        status: 'published',
+        contentBlocks: [{ type: 'paragraph', content: [{ type: 'text', text: `Body ${i}` }] }],
+      });
+      expect(r.status).toBe(201);
+    }
+    const { db } = getDatabase(process.env.DATABASE_PATH as string);
+    const parts: string[] = [];
+    for await (const part of exportJsonChunks(db, { pageSize: 2 })) parts.push(part);
+    expect(parts.length).toBeGreaterThan(3);
+    const parsed = JSON.parse(parts.join('')) as {
+      success: boolean;
+      data: { format: string; posts: Array<{ slug: string; postPasswordHash?: unknown }>; terms: unknown[]; settings: unknown[] };
+    };
+    expect(parsed.success).toBe(true);
+    expect(parsed.data.format).toBe('mayo-export-v1');
+    for (let i = 1; i <= 5; i++) expect(parsed.data.posts.filter((p) => p.slug === `json-part-${i}`)).toHaveLength(1);
+    expect(parsed.data.posts.some((p) => 'postPasswordHash' in p)).toBe(false);
+
+    // The route sends the same document.
+    const res = await send('GET', '/api/v1/tools/export');
+    expect(res.status).toBe(200);
+    const viaRoute = (await res.json()) as { data: { posts: unknown[] } };
+    expect(viaRoute.data.posts).toHaveLength(parsed.data.posts.length);
   });
 });
