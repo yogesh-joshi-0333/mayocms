@@ -3445,3 +3445,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-27: db:seed and make:seed
 
 - `mayo make:seed <name>` writes `seeders/<timestamp>_<name>.sql`; `mayo db:seed [name] [--force]` runs the site's seeders in file order, each in one transaction (SQLite, PostgreSQL, MySQL), names the file that failed, and is refused when `NODE_ENV=production` (shell or `.env`) unless `--force`. Not recorded: a seeder may run again. Code in `services/db/site-seeders.ts`; test `tests/integration/db-seed.test.ts`.
+
+## 2026-12-27: database diagnostics
+
+- `GET /api/v1/tools/database` (needs `settings:manage`) returns engine, version, the time of one `SELECT 1`, pool and slow-query settings, and row counts of five tables. It never returns the connection address or any row content. Code: `services/db/db-diagnostics.ts`. Test: `tests/integration/db-diagnostics.test.ts`.

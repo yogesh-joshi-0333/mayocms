@@ -6793,6 +6793,35 @@
         ]
       }
     },
+    "/api/v1/tools/database": {
+      "get": {
+        "operationId": "get_api_v1_tools_database",
+        "tags": [
+          "tools"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        },
+        "summary": "Database diagnostics (#154): engine, version, speed of one query, pool and slow-log settings, row counts. No URL, no content.",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "appPassword": []
+          }
+        ],
+        "x-permissions": [
+          "settings:manage"
+        ]
+      }
+    },
     "/api/v1/tools/export": {
       "get": {
         "operationId": "get_api_v1_tools_export",
