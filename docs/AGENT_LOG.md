@@ -3327,3 +3327,8 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 
 - The signed revocation list can now name a theme (`kind: "theme"`). A withdrawn theme cannot be activated (409 `THEME_REVOKED`), and when it is the live theme the daily check puts the default theme back and leaves an admin notice. A theme entry never switches off a plugin with the same name.
 - Test: `tests/unit/marketplace-revocations.test.ts`.
+
+## 2026-12-27: hourly draft limit for plugins
+
+- `ctx.posts.create` now allows 100 drafts per hour per plugin (`services/plugins/plugin-limits.ts`); more fails with a clear message until the hour is over.
+- Test: `tests/unit/plugin-hourly-limit.test.ts`.
