@@ -4,6 +4,7 @@ import { brandStyle } from '../ui';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Loader2, Plug, Power, Settings, ShieldAlert, ShieldCheck, Trash2, Upload, Download, X } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
+import { PluginDiagnosticsDialog } from '../components/PluginDiagnosticsDialog';
 
 interface SecurityReport {
   status: 'safe' | 'warning' | 'blocked';
@@ -58,6 +59,7 @@ export function PluginsView({ settings }: PluginsViewProps) {
   const [error, setError] = useState<string | null>(null);
   const [consentPlugin, setConsentPlugin] = useState<PluginItem | null>(null);
   const [settingsPlugin, setSettingsPlugin] = useState<PluginItem | null>(null);
+  const [diagnosticsPlugin, setDiagnosticsPlugin] = useState<PluginItem | null>(null);
   const [settingsFields, setSettingsFields] = useState<PluginSettingField[]>([]);
   const [passwordsSet, setPasswordsSet] = useState<string[]>([]);
   const [settingsValues, setSettingsValues] = useState<Record<string, string | number | boolean>>({});
@@ -369,6 +371,15 @@ export function PluginsView({ settings }: PluginsViewProps) {
                     <span>Settings</span>
                   </button>
                 )}
+                {!plugin.isBuiltin && (
+                  <button
+                    type="button"
+                    onClick={() => setDiagnosticsPlugin(plugin)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100"
+                  >
+                    <span>Diagnostics</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => void handleToggle(plugin)}
@@ -461,6 +472,10 @@ export function PluginsView({ settings }: PluginsViewProps) {
             </div>
           </div>
         </div>
+      )}
+
+      {diagnosticsPlugin && (
+        <PluginDiagnosticsDialog slug={diagnosticsPlugin.slug} name={diagnosticsPlugin.name} onClose={() => setDiagnosticsPlugin(null)} />
       )}
 
       {settingsPlugin && (
