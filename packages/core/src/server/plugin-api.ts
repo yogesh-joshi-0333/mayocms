@@ -541,6 +541,8 @@ export interface MayoPluginContext {
   payments: {
     /** Needs `payments:checkout`. Starts a hosted Stripe Checkout; send the visitor to `url`. Wait for the `payment_succeeded` hook before giving anything. */
     checkout(input: MayoCheckoutInput): Promise<{ orderId: string; url: string }>;
+    /** Needs `payments:checkout`. Number of one of your documents (an invoice, an order) in your own sequence `name`; the same `key` always gets the same number, so a retry loses none. */
+    numberFor(name: string, key: string): Promise<number>;
     /** One of this plugin's own orders, or null. */
     getOrder(id: string): Promise<MayoOrder | null>;
     /** Needs `payments:refund`. All that is left, or `amount`. */

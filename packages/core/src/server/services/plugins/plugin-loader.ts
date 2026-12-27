@@ -42,6 +42,7 @@ import { plugins, posts, siteSettings } from '../../db/schema.js';
 import { validateManifestPermissions } from './plugin-permissions.js';
 import { safePluginFetch } from './plugin-http.js';
 import { removeRouteActionsForPlugin } from './route-actions.js';
+import { numberFor } from '../payments/sequences.js';
 import { listPaymentGateways, removePaymentGatewaysForPlugin } from '../payments/gateway-registry.js';
 import { extractPackageZip } from '../shared/zip-utils.js';
 import { forgetFolders, keepFolders } from '../shared/kept-folders.js';
@@ -858,6 +859,10 @@ export async function activatePluginRuntime(
             if (method === 'payments.listGateways') {
               requirePerm('payments:checkout');
               return listPaymentGateways().map((g) => ({ key: g.key, name: g.name, currencies: g.currencies, operations: g.operations }));
+            }
+            if (method === 'payments.numberFor') {
+              requirePerm('payments:checkout');
+              return numberFor(conn, slug, String(args.name ?? ''), String(args.key ?? ''));
             }
             if (method === 'payments.getOrder') {
               requirePerm('payments:checkout');

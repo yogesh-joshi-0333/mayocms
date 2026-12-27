@@ -3370,3 +3370,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-27: backup bundle commands
 
 - `backup:bundle`, `backup:bundle-check`, `backup:bundle-restore`: database backup + media, themes, plugins and config in one folder with a manifest; optional passphrase lock from `MAYO_BACKUP_PASSPHRASE`. Module `backup-bundle.ts`; test `backup-bundle.test.ts`.
+
+## 2026-12-27: gapless numbers for plugins
+
+- `payments.numberFor(name, key)` (permission `payments:checkout`): a number from the plugin's own sequence; the same key always gets the same number, so a retry loses none. Function `numberFor` in `sequences.ts`, table `mayo_sequence_numbers`; test `payment-number-for.test.ts`.
