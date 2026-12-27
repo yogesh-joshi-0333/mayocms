@@ -64,4 +64,18 @@ describe('audit retention', () => {
     expect(await verifyAuditLog(db)).toMatchObject({ ok: true, count: 2 });
     expect(await runAuditRetention(db, new Date(), 0)).toBeNull();
   });
+
+  it('lists with filters: action, action prefix, actor and dates', async () => {
+    const db = setup();
+    await appendAudit(db, { ...ev(1), action: 'auth.login', actorId: 'u1' });
+    await appendAudit(db, { ...ev(2), action: 'auth.login_failed', actorId: null });
+    await appendAudit(db, { ...ev(3), action: 'plugin.installed', actorId: 'u2' });
+    const seqs = async (f: object) => (await listAudit(db, f)).map((e) => e.seq);
+    expect(await seqs({ action: 'plugin.installed' })).toEqual([3]);
+    expect(await seqs({ action: 'auth.*' })).toEqual([1, 2]);
+    expect(await seqs({ actorId: 'u2' })).toEqual([3]);
+    expect(await seqs({ from: '2026-01-02T00:00:00.000Z', to: '2026-01-02T23:59:59.999Z' })).toEqual([2]);
+    expect(await seqs({ action: 'auth.*', newest: true, beforeSeq: 2 })).toEqual([1]);
+    expect(await seqs({ action: '%' })).toEqual([]);
+  });
 });
