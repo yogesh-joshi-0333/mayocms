@@ -6,7 +6,7 @@
 
 import { createServer, type Server } from 'node:http';
 import { createApp } from './app.js';
-import { loadEnvConfig } from './config/env.js';
+import { loadEnvConfig, nodeEnvWarning } from './config/env.js';
 import { loadSiteConfig } from './config/site-config.js';
 import { getDatabase } from './db/client.js';
 import { runDialectMigrations } from './db/migrate.js';
@@ -77,6 +77,8 @@ export async function startServer(): Promise<Server> {
     if (mode.http) logger.info(`🚀 mayo server running at http://${HOST}:${actualPort}`);
     logger.info(`   Site URL: ${env.SITE_URL}`);
     logger.info(`   Environment: ${env.NODE_ENV}`);
+    const envWarning = nodeEnvWarning(env.NODE_ENV, env.SITE_URL);
+    if (envWarning) logger.warn(envWarning);
     if (env.NODE_ENV === 'production' && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(env.SITE_URL)) {
       logger.warn('SITE_URL is still a local address. Set SITE_URL in .env to the address visitors use (https://example.com): it goes into canonical links, the sitemap, the feed and emails.');
     }

@@ -107,6 +107,27 @@ describe('term management', () => {
     expect((await sql.all('SELECT parent_id FROM terms WHERE id = ?', [leaf]))[0]).toEqual({ parent_id: top });
   });
 
+  it('pages the term list with limit/page and reports the total', async () => {
+    for (const name of ['Page A', 'Page B', 'Page C']) await mk(name);
+    const first = await (await send('GET', '/api/v1/taxonomies/category/terms?limit=2&page=1')).json() as {
+      data: { items: Array<{ name: string }> };
+      meta: { pagination: { total: number; page: number; limit: number; totalPages: number } };
+    };
+    expect(first.data.items).toHaveLength(2);
+    expect(first.meta.pagination).toMatchObject({ page: 1, limit: 2 });
+    expect(first.meta.pagination.total).toBeGreaterThanOrEqual(3);
+    expect(first.meta.pagination.totalPages).toBe(Math.ceil(first.meta.pagination.total / 2));
+    const second = await (await send('GET', '/api/v1/taxonomies/category/terms?limit=2&page=2')).json() as {
+      data: { items: Array<{ name: string }> };
+    };
+    const names = new Set(first.data.items.map((i) => i.name));
+    expect(second.data.items.some((i) => names.has(i.name))).toBe(false);
+    const capped = await (await send('GET', '/api/v1/taxonomies/category/terms?limit=99999')).json() as {
+      meta: { pagination: { limit: number } };
+    };
+    expect(capped.meta.pagination.limit).toBe(500);
+  });
+
   it('seeds terms:manage for admin and editor only', async () => {
     const sql = sqlFor(getDatabase(process.env.DATABASE_PATH!));
     const rows = await sql.all("SELECT role_id FROM role_permissions WHERE permission_id = 'terms:manage' ORDER BY role_id");
