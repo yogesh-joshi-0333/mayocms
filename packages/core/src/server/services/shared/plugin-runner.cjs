@@ -246,6 +246,9 @@ const ctx = Object.freeze({
     // Your own orders only (no email, no provider ids).
     listProviders: () => callHostApi('payments.listProviders', {}),
     listGateways: () => callHostApi('payments.listGateways', {}),
+    // Needs `payments:checkout`. The number of one of your documents in your own sequence (name: a-z, 0-9, _ -, max 32).
+    // The same key always gets the same number, so you can retry after a failure without losing a number.
+    numberFor: (name, key) => callHostApi('payments.numberFor', { name, key }),
     getOrder: (id) => callHostApi('payments.getOrder', { id }),
     // Needs `payments:refund`. Refund (all, or amount) or cancel the subscription of one of your orders.
     refund: (id, amount) => callHostApi('payments.refund', { id, amount }),

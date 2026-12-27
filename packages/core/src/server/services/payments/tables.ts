@@ -8,7 +8,7 @@
 import type { DatabaseConnection } from '../../db/client.js';
 import { sqlFor, type Sql } from '../schema/model-service.js';
 
-export const PAYMENT_TABLES = ['mayo_payment_orders', 'mayo_payment_charges', 'mayo_payment_events', 'mayo_payment_unmatched', 'mayo_payment_outbox', 'mayo_payment_log', 'mayo_sequences'];
+export const PAYMENT_TABLES = ['mayo_payment_orders', 'mayo_payment_charges', 'mayo_payment_events', 'mayo_payment_unmatched', 'mayo_payment_outbox', 'mayo_payment_log', 'mayo_sequences', 'mayo_sequence_numbers'];
 
 const ready = new WeakSet<DatabaseConnection>();
 
@@ -52,6 +52,8 @@ export async function ensurePaymentTables(conn: DatabaseConnection): Promise<Sql
   );
   // Gapless counters (invoice / order numbers); see sequences.ts.
   await sql.run('CREATE TABLE IF NOT EXISTS mayo_sequences (id VARCHAR(64) PRIMARY KEY, value BIGINT NOT NULL)' + options);
+  // Number given to a document key of a plugin (same key, same number); see sequences.ts numberFor.
+  await sql.run('CREATE TABLE IF NOT EXISTS mayo_sequence_numbers (seq VARCHAR(64) NOT NULL, doc_key VARCHAR(128) NOT NULL, number BIGINT NOT NULL, created_at VARCHAR(40) NOT NULL, PRIMARY KEY (seq, doc_key))' + options);
   ready.add(conn);
   return sql;
 }
