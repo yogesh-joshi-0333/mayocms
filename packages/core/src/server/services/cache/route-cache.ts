@@ -97,7 +97,7 @@ export class RouteCache {
     const done = new Promise<void>((resolve) => {
       finish = resolve;
     });
-    const entry = { done, finish: () => undefined };
+    const entry: { done: Promise<void>; finish: () => void } = { done, finish: () => {} };
     const release = (): void => {
       if (this.rendering.get(key) === entry) this.rendering.delete(key);
       finish();
