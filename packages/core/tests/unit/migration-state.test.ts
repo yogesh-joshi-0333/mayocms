@@ -3,7 +3,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDatabase, requireSqlite } from '../../src/server/db/client.js';
-import { MigrationStateError, runDialectMigrations } from '../../src/server/db/migrate.js';
+import { MigrationStateError, rollbackLastMigration, runDialectMigrations } from '../../src/server/db/migrate.js';
 import { onSqlite } from '../helpers/dialect.js';
 
 const MIGRATIONS = join(import.meta.dirname, '..', '..', 'src', 'server', 'db', 'migrations');
@@ -64,6 +64,50 @@ describe.skipIf(!onSqlite)('migration state and downgrade guard (DB-MIG-002)', (
     await expect(runDialectMigrations(conn, { sqlite: bad })).rejects.toThrow();
     const row = requireSqlite(conn).prepare('SELECT status FROM mayo_migration_state WHERE id = 1').get() as { status: string };
     expect(row.status).toBe('failed');
+    conn.close();
+  });
+});
+
+describe.skipIf(!onSqlite)('db:rollback only undoes a migration that ships a down file', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'mayo-migdown-'));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  function lastTag(folder: string): string {
+    const journal = JSON.parse(readFileSync(join(folder, 'meta', '_journal.json'), 'utf8')) as { entries: Array<{ tag: string }> };
+    return journal.entries[journal.entries.length - 1]!.tag;
+  }
+
+  it('refuses when the newest migration has no down file and changes nothing', async () => {
+    const conn = createDatabase(join(dir, 'a.db'));
+    await runDialectMigrations(conn, { sqlite: MIGRATIONS });
+    const before = (requireSqlite(conn).prepare('SELECT count(*) AS n FROM __drizzle_migrations').get() as { n: number }).n;
+    const err = await rollbackLastMigration(conn, { sqlite: MIGRATIONS }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(MigrationStateError);
+    expect((err as MigrationStateError).code).toBe('NO_DOWN_MIGRATION');
+    const after = (requireSqlite(conn).prepare('SELECT count(*) AS n FROM __drizzle_migrations').get() as { n: number }).n;
+    expect(after).toBe(before);
+    conn.close();
+  });
+
+  it('undoes the newest migration when a down file exists, and it can be applied again', async () => {
+    const folder = join(dir, 'm');
+    cpSync(MIGRATIONS, folder, { recursive: true });
+    writeFileSync(
+      join(folder, `${lastTag(folder)}.down.sql`),
+      'DROP INDEX `idx_media_folder`;\n--> statement-breakpoint\nALTER TABLE `media_assets` DROP COLUMN `folder_id`;\n--> statement-breakpoint\nDROP TABLE `media_folders`;'
+    );
+    const conn = createDatabase(join(dir, 'b.db'));
+    await runDialectMigrations(conn, { sqlite: folder });
+    const undone = await rollbackLastMigration(conn, { sqlite: folder });
+    expect(undone).toBe(lastTag(folder));
+    const sqlite = requireSqlite(conn);
+    expect(sqlite.prepare("SELECT name FROM sqlite_master WHERE name = 'media_folders'").get()).toBeUndefined();
+    expect((sqlite.prepare('SELECT status FROM mayo_migration_state WHERE id = 1').get() as { status: string }).status).toBe('ok');
+    await runDialectMigrations(conn, { sqlite: folder });
+    expect(sqlite.prepare("SELECT name FROM sqlite_master WHERE name = 'media_folders'").get()).toBeDefined();
     conn.close();
   });
 });
