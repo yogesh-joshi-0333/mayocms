@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import pino from 'pino';
 import { createApp } from '../../src/server/app.js';
 import { closeDatabase, getDatabase } from '../../src/server/db/client.js';
+import { resetAuditPermissionCheck } from '../../src/server/services/audit/audit-log-service.js';
 import { sqlFor } from '../../src/server/services/schema/model-service.js';
 import { resetRateLimiters } from '../../src/server/middleware/rate-limit.js';
 import { resetLoginRateLimits } from '../../src/server/routes/auth.js';
@@ -96,6 +97,9 @@ describe('audit:read permission', () => {
     const sql = sqlFor(conn);
     await sql.run('DELETE FROM role_permissions WHERE permission_id = ?', ['audit:read']);
     await sql.run('DELETE FROM permissions WHERE id = ?', ['audit:read']);
+    resetAuditPermissionCheck(conn);
+    expect((await call('owner', 'GET', '/api/v1/audit')).status).toBe(200);
+    await login('adm', 'adm@audit.test', 'Password123!');
     expect((await call('adm', 'GET', '/api/v1/audit')).status).toBe(200);
     expect((await sql.all('SELECT 1 AS x FROM permissions WHERE id = ?', ['audit:read'])).length).toBe(1);
   });

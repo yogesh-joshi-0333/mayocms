@@ -22,6 +22,7 @@ Permissions seeded on install, and which built-in role holds each. Custom roles 
 | `plugins:manage` | Install, activate, and configure plugins | yes |  |  |  |  |  |
 | `comments:moderate` | Review, approve, edit and delete comments from everyone | yes | yes | yes |  |  |  |
 | `forms:manage` | Build forms and read everyone's form submissions | yes | yes | yes |  |  |  |
+| `audit:read` | Read, check and export the audit log | yes | yes |  |  |  |  |
 | `payments:manage` | View orders and refund payments | yes | yes |  |  |  |  |
 
 ## Roles

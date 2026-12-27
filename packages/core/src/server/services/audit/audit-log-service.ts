@@ -206,6 +206,11 @@ export function startAuditRetention(getDb: () => MayoDB, intervalMs: number = 24
 
 const auditPermissionReady = new WeakSet<DatabaseConnection>();
 
+/** For tests: forget that the check ran for this connection. */
+export function resetAuditPermissionCheck(conn: DatabaseConnection): void {
+  auditPermissionReady.delete(conn);
+}
+
 /** Sites made before audit:read existed: add the permission and give it to every role that could manage users, so nobody loses the view. */
 export async function ensureAuditPermission(conn: DatabaseConnection): Promise<void> {
   if (auditPermissionReady.has(conn)) return;
