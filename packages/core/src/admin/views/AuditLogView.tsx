@@ -28,6 +28,11 @@ export function AuditLogView({ settings }: { settings: SiteBrandingSettings }) {
   const [error, setError] = useState<string | null>(null);
   const [verifying, setVerifying] = useState(false);
   const [result, setResult] = useState<Verification | null>(null);
+  const [action, setAction] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  // Filters apply on submit, so typing does not reload the list on every key.
+  const [applied, setApplied] = useState({ action: '', from: '', to: '' });
 
   const load = useCallback(async (beforeSeq?: number) => {
     setLoading(true);
@@ -35,6 +40,9 @@ export function AuditLogView({ settings }: { settings: SiteBrandingSettings }) {
     try {
       const qs = new URLSearchParams({ order: 'newest', limit: String(PAGE) });
       if (beforeSeq !== undefined) qs.set('beforeSeq', String(beforeSeq));
+      if (applied.action.trim()) qs.set('action', applied.action.trim());
+      if (applied.from) qs.set('from', new Date(`${applied.from}T00:00:00`).toISOString());
+      if (applied.to) qs.set('to', new Date(`${applied.to}T23:59:59.999`).toISOString());
       const res = await fetch(`/api/v1/audit?${qs}`);
       const json = (await res.json()) as {
         success: boolean;
@@ -50,7 +58,7 @@ export function AuditLogView({ settings }: { settings: SiteBrandingSettings }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [applied]);
 
   useEffect(() => {
     void load();
@@ -118,6 +126,36 @@ export function AuditLogView({ settings }: { settings: SiteBrandingSettings }) {
           </span>
         )}
       </div>
+
+      <form
+        className="flex flex-wrap items-end gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setApplied({ action, from, to });
+        }}
+      >
+        <label className="text-sm text-slate-300 flex flex-col gap-1">
+          What happened
+          <input
+            type="text"
+            value={action}
+            onChange={(e) => setAction(e.target.value)}
+            placeholder="for example auth.login_failed"
+            className="px-3 py-2 rounded bg-slate-900 border border-slate-600 text-slate-100"
+          />
+        </label>
+        <label className="text-sm text-slate-300 flex flex-col gap-1">
+          From
+          <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="px-3 py-2 rounded bg-slate-900 border border-slate-600 text-slate-100" />
+        </label>
+        <label className="text-sm text-slate-300 flex flex-col gap-1">
+          To
+          <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="px-3 py-2 rounded bg-slate-900 border border-slate-600 text-slate-100" />
+        </label>
+        <button type="submit" disabled={loading} className="px-4 py-2 rounded text-sm font-semibold text-slate-100 border border-slate-600 disabled:opacity-50">
+          Filter
+        </button>
+      </form>
 
       <div className="rounded-3xl glass p-6 space-y-4">
         {items.length === 0 && !loading ? (
