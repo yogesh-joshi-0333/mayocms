@@ -17,3 +17,13 @@ describe('plugin hourly limits (PLUGIN-005)', () => {
     expect(takeHourlyToken('mail', 'a', 3, t0)).toBe(true);
   });
 });
+
+describe('plugin outbound fetch limit (PLUGIN-005, PLUGIN-015)', () => {
+  it('has an hourly limit and the loader checks it before ctx.http.fetch', async () => {
+    const limits = (await import('../../src/server/services/plugins/plugin-limits.js')) as Record<string, unknown>;
+    expect(limits.FETCH_PER_HOUR).toBe(600);
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(new URL('../../src/server/services/plugins/plugin-loader.ts', import.meta.url), 'utf8');
+    expect(src).toMatch(/takeHourlyToken\('fetch', slug, FETCH_PER_HOUR\)/);
+  });
+});
