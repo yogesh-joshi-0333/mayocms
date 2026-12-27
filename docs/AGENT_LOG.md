@@ -3455,3 +3455,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-27: plugin uninstall policy
 
 - A plugin's `plugin.json` can set `uninstall`: `ask` (default: the admin chooses, as before), `keep` (data stays even with `?deleteData=true`) or `drop` (data is removed on delete). `GET /plugins` shows `uninstallPolicy`; the delete dialog skips the data question for `keep` and `drop`. Code: `routes/plugins.ts`, `PluginsView.tsx`. Test: `tests/integration/plugin-uninstall-policy.test.ts`.
+
+## 2026-12-27: plugin health record
+
+- Failures of a plugin (stopped or no answer) are now also stored in `site_settings` (`plugin_health`: count, time of the last failure, newest 20 crashes), so they survive a restart. `GET /plugins` shows `failureCount` (the larger of memory and stored), `lastFailureAt` and `crashes`. Code: `services/plugins/plugin-health.ts`. Test: `tests/unit/plugin-health.test.ts`.

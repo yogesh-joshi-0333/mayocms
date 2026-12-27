@@ -53,6 +53,7 @@ import {
   type SecurityScanReport,
 } from '../shared/security-scanner.js';
 
+import { recordPluginHealthFailure } from './plugin-health.js';
 import { activePluginLimitMessage, maxActivePlugins } from './plugin-limits.js';
 const activePluginWorkers = new Map<string, SandboxedPluginHandle>();
 const mountedPrefixesBySlug = new Map<string, Set<string>>();
@@ -986,6 +987,9 @@ export async function activatePluginRuntime(
         },
         onFailure: (pluginSlug) => {
           recordPluginFailure(pluginSlug);
+          void recordPluginHealthFailure(db, pluginSlug, 'Plugin did not answer in time or stopped.').catch(() => {
+            // DB may already be closed during test/server teardown
+          });
         },
         onCrashCooldown: (slug, restMs) => {
           const reason = `Plugin '${slug}' stopped answering 3 times within 60 seconds. It rests ${Math.round(restMs / 1000)} s and then starts again by itself.`;

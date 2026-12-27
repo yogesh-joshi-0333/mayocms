@@ -12,6 +12,7 @@ import { recordAudit } from '../services/audit/audit-log-service.js';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
 import { eq } from 'drizzle-orm';
+import { readPluginHealth } from '../services/plugins/plugin-health.js';
 import { getDatabase, schemaFor, type MayoDB } from '../db/client.js';
 import { deletePluginData, describePluginData, dropApprovalRecords } from '../services/plugins/plugin-data.js';
 import { checkApprovedPermissions, getPermissionNotice, rememberApprovedPermissions } from '../services/plugins/plugin-approvals.js';
@@ -315,6 +316,7 @@ export function pluginsRouter(): Router {
       const c = await ownedPluginContent(db, p.manifest.slug);
       ownedContent.set(p.manifest.slug, [...c.postTypes.map((t) => `post type ${t} (with its posts)`), ...c.taxonomies.map((t) => `taxonomy ${t} (with its terms)`)]);
     }
+    const health = await readPluginHealth(db);
     const notices = new Map<string, string | null>();
     for (const p of discovered) notices.set(p.manifest.slug, await getPermissionNotice(db, p.manifest.slug));
     const items = discovered.map((p) => ({
@@ -338,7 +340,9 @@ export function pluginsRouter(): Router {
       dataModels: owned.get(p.manifest.slug) ?? [],
       dataContent: ownedContent.get(p.manifest.slug) ?? [],
       declarations: describePluginDeclarations(p.manifest),
-      failureCount: getPluginFailureCount(p.manifest.slug),
+      failureCount: Math.max(getPluginFailureCount(p.manifest.slug), health[p.manifest.slug]?.failures ?? 0),
+      lastFailureAt: health[p.manifest.slug]?.lastFailureAt ?? null,
+      crashes: health[p.manifest.slug]?.crashes ?? [],
       notice: notices.get(p.manifest.slug) ?? null,
     }));
 
