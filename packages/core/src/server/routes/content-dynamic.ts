@@ -982,6 +982,9 @@ export function contentDynamicRouter(): Router {
       actorId: req.userSession?.user.id ?? null,
       source: 'rest',
     });
+    if (input.status !== undefined && (input.status === 'published') !== (existing.status === 'published')) {
+      await recordAudit(db, { actorId: req.userSession!.user.id, action: input.status === 'published' ? 'content.published' : 'content.unpublished', targetType: postTypeSlug, targetId: id, details: { from: existing.status, to: input.status } });
+    }
     if (input.status !== undefined && input.status !== existing.status) {
       void pluginEngine.hooks.emit('transition_post_status', {
         postId: id,
