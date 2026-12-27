@@ -25,6 +25,8 @@ export interface SiteHealthInput {
   lastBackupAt: string | null;
   backupsAvailable: boolean;
   updateAvailable: boolean;
+  /** Result of a `SELECT 1` against the database. Leave out to skip the check. */
+  database?: { ok: boolean; latencyMs: number };
   now?: Date;
 }
 
@@ -61,6 +63,13 @@ export function evaluateSiteHealth(i: SiteHealthInput): SiteHealthCheck[] {
     const ageDays = (now.getTime() - new Date(i.lastBackupAt).getTime()) / 86_400_000;
     add('backup', ageDays > BACKUP_MAX_AGE_DAYS ? 'warn' : 'ok',
       ageDays > BACKUP_MAX_AGE_DAYS ? `The last backup is ${Math.floor(ageDays)} days old.` : 'A recent backup exists.', ageDays > BACKUP_MAX_AGE_DAYS ? `${DOCS}admin/tools/` : undefined);
+  }
+
+  if (i.database) {
+    const d = i.database;
+    if (!d.ok) add('database', 'fail', 'The database does not answer. Check that it is running and that the connection settings are right.', 'DATABASE_URL');
+    else if (d.latencyMs > 500) add('database', 'warn', `The database answers slowly (${d.latencyMs} ms).`, 'DATABASE_POOL_MAX');
+    else add('database', 'ok', `The database answers (${d.latencyMs} ms).`);
   }
 
   const major = Number(/^v?(\d+)/.exec(i.nodeVersion)?.[1] ?? 0);

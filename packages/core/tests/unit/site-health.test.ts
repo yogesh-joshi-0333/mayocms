@@ -45,4 +45,14 @@ describe('site health', () => {
     const text = JSON.stringify(evaluateSiteHealth({ ...good, env: { ...good.env, S3_ENDPOINT: 'https://secret-host' } }));
     expect(text).not.toContain('xxxx'); expect(text).not.toContain('secret-host');
   });
+  it('database', () => {
+    expect(evaluateSiteHealth(good).some((c) => c.id === 'database')).toBe(false);
+    const ok = get({ ...good, database: { ok: true, latencyMs: 4 } }, 'database');
+    expect(ok.status).toBe('ok'); expect(ok.message).toContain('4 ms');
+    expect(get({ ...good, database: { ok: true, latencyMs: 900 } }, 'database').status).toBe('warn');
+    const bad = get({ ...good, database: { ok: false, latencyMs: 0 } }, 'database');
+    expect(bad.status).toBe('fail'); expect(bad.fix).toBe('DATABASE_URL');
+    const leak = get({ ...good, env: { ...good.env, DATABASE_URL: 'postgres://u:secret@h/db' }, database: { ok: false, latencyMs: 0 } }, 'database');
+    expect(JSON.stringify(leak)).not.toContain('secret');
+  });
 });
