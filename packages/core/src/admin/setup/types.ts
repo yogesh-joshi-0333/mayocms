@@ -28,6 +28,8 @@ export interface SetupFormData {
   primaryColor: string;
   logoUrl: string;
   telemetry: boolean;
+  /** "What are you building?" Empty means no choice. */
+  siteKind: '' | 'blog' | 'business' | 'shop' | 'portfolio' | 'course';
   /** The one-time setup code Mayo printed at start (also in data/setup-token). */
   setupCode: string;
 }

@@ -41,6 +41,7 @@ const INITIAL_FORM: SetupFormData = {
   primaryColor: '#2563eb',
   logoUrl: '',
   telemetry: false,
+  siteKind: '',
   setupCode: '',
 };
 
@@ -205,6 +206,7 @@ export function SetupWizard() {
             logoUrl: formData.logoUrl.trim() || undefined,
           },
           telemetry: Boolean(health?.telemetryAvailable) && formData.telemetry,
+          ...(formData.siteKind ? { siteKind: formData.siteKind } : {}),
         }),
       });
 

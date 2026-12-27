@@ -8,6 +8,15 @@ interface StepSiteInfoProps {
   errors: Record<string, string>;
 }
 
+const SITE_KIND_CHOICES: Array<{ value: SetupFormData['siteKind']; label: string }> = [
+  { value: '', label: 'Not sure yet' },
+  { value: 'blog', label: 'A blog' },
+  { value: 'business', label: 'A business or service' },
+  { value: 'shop', label: 'A shop' },
+  { value: 'portfolio', label: 'A portfolio' },
+  { value: 'course', label: 'A course or school' },
+];
+
 export function StepSiteInfo({ formData, onChange, errors }: StepSiteInfoProps) {
   return (
     <div className="space-y-4">
@@ -70,6 +79,21 @@ export function StepSiteInfo({ formData, onChange, errors }: StepSiteInfoProps) 
           </datalist>
           {errors.timezone && <p className="text-xs text-red-400 mt-1">{errors.timezone}</p>}
           <p className="text-xs text-slate-500 mt-1">Used for scheduled posts and dates. We guessed it from your browser.</p>
+        </div>
+
+        <div>
+          <label htmlFor="siteKind" className="block text-sm font-medium text-slate-200 mb-1.5">
+            What are you building?
+          </label>
+          <select
+            id="siteKind"
+            value={formData.siteKind}
+            onChange={(e) => onChange({ siteKind: e.target.value as SetupFormData['siteKind'] })}
+            className="w-full px-3.5 py-2.5 rounded bg-slate-900 border border-slate-700 text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+          >
+            {SITE_KIND_CHOICES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+          </select>
+          <p className="text-xs text-slate-500 mt-1">Optional. We only remember it; nothing is installed until you approve each suggestion.</p>
         </div>
       </div>
     </div>
