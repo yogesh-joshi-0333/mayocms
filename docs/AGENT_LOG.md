@@ -3420,3 +3420,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-27: sample content from the dashboard card
 
 - On the "Suggested for your site" card, a done theme line has "Add sample content": it reads the preview, asks the owner, and only then adds the sample drafts. Source test in `tests/unit/admin-site-kind-card.test.ts`.
+
+## 2026-12-27: database connection settings
+
+- `DATABASE_POOL_MAX`, `DATABASE_CONNECT_TIMEOUT_MS`, `DATABASE_STATEMENT_TIMEOUT_MS` (PostgreSQL) and `DATABASE_SSL` are read in `db/pool-settings.ts` and used by the PostgreSQL and MySQL pools. Defaults are unchanged; bad values stop start-up with a message that names only the setting. Test: `tests/unit/db-pool-settings.test.ts`.
