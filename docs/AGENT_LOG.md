@@ -3390,3 +3390,7 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
 ## 2026-12-27: browser test of the setup wizard
 
 - `setup-wizard.e2e.ts` starts an empty site, goes through the wizard in the browser, signs in with the form, publishes a post and opens it as a visitor (closes the e2e point of setup wizard task #6). Pull request: see the branch.
+
+## 2026-12-27: sample content for a theme (first part)
+
+- `services/themes/sample-content.ts`: a theme may carry `sample-content.json`; the service shows what would be added, adds it once (existing addresses are never touched) and removes only items not edited since. No screen or route yet.
