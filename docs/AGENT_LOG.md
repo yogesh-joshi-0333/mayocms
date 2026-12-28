@@ -3643,3 +3643,37 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
   (need a `background_jobs` migration on all three engines), scheduler
   registry with site-timezone cron (162), and a fuller jobs monitoring
   page. No migration was added in this batch on purpose.
+
+## 2026-12-28: media upload safety (task 29, SEC-009/010/020, partly)
+
+- GIF and WebP originals are re-encoded with every frame (`animated: true` in
+  `withoutMetadata`), so GIF comment extensions and bytes appended after the image no
+  longer reach the public original; animation is kept. Before, GIF originals were
+  stored byte-for-byte and animated WebP originals lost their frames.
+- PDF refusal widened: `/XFA`, `/SubmitForm`, `/ImportData`, `/GoToR`, `/GoToE`,
+  `/Rendition`, `/EmbeddedFiles`, `/Sound`, `/Movie` join the active-content keys, and
+  a PDF with data after the last `%%EOF` (or no end marker) is refused. Ordinary
+  `/AcroForm` and `/URI` links still pass. Keys hidden inside compressed object
+  streams are still not seen (no PDF parser; unchanged).
+- SVG uploads are refused with a clear reason ("SVG files are not accepted: an SVG
+  can carry script") instead of the generic unsupported-format message.
+- Image/PDF names with a risky inner extension (`shell.php.png`) are refused, as
+  audio names already were.
+- `/uploads` serving (`upload-headers.ts`): `nosniff` on every upload, a
+  `default-src 'none'; sandbox` CSP on images, PDFs `Content-Disposition: inline`
+  (no forced download and no sandbox CSP, which would break the browser PDF viewer;
+  that choice stays with the owner). S3-hosted uploads still depend on the provider
+  for these headers.
+- Docs (`basics/security.mdx`): new Uploads section (accepted types, metadata
+  stripping, ID3/M4A tags are kept, PDF rules, serving headers); SEC-020 notes that
+  the TOTP secret is unencrypted when `MAYO_SECRET_KEY` is missing and that passkey
+  attestation statements are not verified.
+- Tests: `tests/unit/media-safety-phase2.test.ts` (12, written first and seen failing)
+  and `tests/integration/media-safety-phase2.test.ts` (5: GIF comment/trailing payload
+  removed with animation kept, animated WebP frames kept, SVG refusal, PDF trailing
+  refusal + inline/nosniff serving, risky inner extension). Targeted media suites
+  (8 files, 40 tests) pass; build, lint (0 errors) and typecheck pass locally.
+  Browser and PC checks not run. Left: 219 build file-system limit
+  (CI/PC), 220 override warning/CPU limits (design; storage/call quotas in a separate
+  batch), SEC-006 app-password expiry and SEC-011 webhook-secret encryption
+  (migrations), SEC-015 idle timeout/`__Host-` cookie (upgrade plan).
