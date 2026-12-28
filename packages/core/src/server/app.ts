@@ -70,6 +70,7 @@ import { loadSiteRoutes, watchSiteFiles } from './site-app.js';
 import { invalidateNoCodeRoutes, noCodeRoutesHandler } from './services/routes/no-code-routes.js';
 import { describeModelSync, syncModelFiles } from './services/schema/model-files.js';
 import { mediaCspSource } from './services/media/storage-provider.js';
+import { uploadResponseHeaders } from './services/media/upload-headers.js';
 import { API_VERSION } from './http/api-version.js';
 import { createPolicyLimiter } from './middleware/rate-limit.js';
 import { OPENAPI_FILE, renderApiExplorer } from './http/openapi.js';
@@ -425,8 +426,14 @@ export async function createApp(config: AppConfig): Promise<Express> {
   // Static Asset Routes
   // ---------------------------------------------------------------------------
 
-  // Serve uploaded media files
-  app.use('/uploads', express.static(getUploadsDir(), { maxAge: '30d' }));
+  // Serve uploaded media files. Uploads are visitor-supplied content on this origin:
+  // nosniff everywhere, a sandbox CSP on images, PDFs inline (see upload-headers.ts).
+  app.use('/uploads', express.static(getUploadsDir(), {
+    maxAge: '30d',
+    setHeaders: (res, filePath) => {
+      for (const [name, value] of Object.entries(uploadResponseHeaders(filePath))) res.setHeader(name, value);
+    },
+  }));
   // Active plugins' CSS, images and fonts (never JavaScript; see plugin-assets.ts).
   app.get(/^\/plugin-assets\//, servePluginAsset);
   // Mayo's own page parts for plugin pages, and the visitor's cart for the side drawer.

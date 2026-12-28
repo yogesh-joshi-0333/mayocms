@@ -19,7 +19,7 @@ import { getStorageProvider, mediaPublicUrl, type StorageProvider } from './stor
 import { assertFolderExists } from './media-folders.js';
 import { findMediaReferrers } from './media-usage.js';
 import { scanBuffer } from './av-scan.js';
-import { checkDeclaredUpload, findPdfActions } from './upload-validator.js';
+import { checkDeclaredUpload, findPdfActions, looksLikeSvg, pdfHasTrailingData } from './upload-validator.js';
 import { checkAudioFileName, checkDeclaredAudioType, sniffAudio, validateAudio } from './audio-validator.js';
 
 export type AllowedMimeType =
@@ -160,13 +160,18 @@ function toMediaDTO(row: typeof mediaAssets.$inferSelect): MediaAssetDTO {
   };
 }
 
-/** The same picture in the same format without EXIF/XMP/ICC metadata (GIF is left alone: it keeps its animation). */
+/**
+ * The same picture in the same format without EXIF/XMP/ICC metadata. GIF and WebP are
+ * re-encoded with every frame (`animated`), so comment extensions and bytes appended
+ * after the image (a polyglot payload) do not survive into the public original either.
+ */
 async function withoutMetadata(buffer: Buffer, mime: string, opts: { limitInputPixels: number }): Promise<Buffer> {
-  const image = sharp(buffer, opts).rotate();
   try {
+    if (mime === 'image/gif') return await sharp(buffer, { ...opts, animated: true }).gif().toBuffer();
+    if (mime === 'image/webp') return await sharp(buffer, { ...opts, animated: true }).webp({ quality: 95 }).toBuffer();
+    const image = sharp(buffer, opts).rotate();
     if (mime === 'image/jpeg') return await image.jpeg({ quality: 95 }).toBuffer();
     if (mime === 'image/png') return await image.png().toBuffer();
-    if (mime === 'image/webp') return await image.webp({ quality: 95 }).toBuffer();
     if (mime === 'image/avif') return await image.avif({ quality: 80 }).toBuffer();
   } catch {
     throw new MediaError('INVALID_IMAGE', 'The image file is damaged or could not be read.', 400);
@@ -207,6 +212,13 @@ export async function processAndStoreMedia(
     return storeAudio(db, params);
   }
   if (!detectedMime) {
+    if (looksLikeSvg(params.buffer)) {
+      throw new MediaError(
+        'INVALID_FILE_TYPE',
+        'SVG files are not accepted: an SVG can carry script. Upload a PNG, JPEG, WebP, GIF or AVIF picture instead.',
+        400
+      );
+    }
     throw new MediaError(
       'INVALID_FILE_TYPE',
       'Unsupported or invalid file format. Allowed types: JPEG, PNG, WebP, GIF, AVIF, PDF, MP3, M4A.',
@@ -219,6 +231,9 @@ export async function processAndStoreMedia(
     const actions = findPdfActions(params.buffer);
     if (actions.length) {
       throw new MediaError('INVALID_FILE_TYPE', `PDF refused: it contains active content (${actions.map((a) => '/' + a).join(', ')}).`, 400);
+    }
+    if (pdfHasTrailingData(params.buffer)) {
+      throw new MediaError('INVALID_FILE_TYPE', 'PDF refused: it has data after its end marker (%%EOF) or no end marker.', 400);
     }
   }
   await scanOrRefuse(params.buffer);
