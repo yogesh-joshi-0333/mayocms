@@ -10,6 +10,8 @@ interface MediaManagerProps {
   settings: SiteBrandingSettings;
   selectable?: boolean;
   onSelect?: (asset: MediaAsset) => void;
+  /** Search word the library opens with (a command palette link). */
+  initialSearch?: string;
 }
 
 /** Saves fields of one media asset. Returns the updated asset, or a message for the screen. */
@@ -44,11 +46,11 @@ export async function deleteMediaAsset(id: string): Promise<string | null> {
   }
 }
 
-export function MediaManager({ settings, selectable = false, onSelect }: MediaManagerProps) {
+export function MediaManager({ settings, selectable = false, onSelect, initialSearch = '' }: MediaManagerProps) {
   const [items, setItems] = useState<MediaAsset[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(initialSearch);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<MediaAsset | null>(null);
   const [altDraft, setAltDraft] = useState('');

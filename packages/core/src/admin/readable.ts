@@ -42,6 +42,8 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   'webhook.created': 'Created a webhook',
   'webhook.updated': 'Changed a webhook',
   'webhook.deleted': 'Deleted a webhook',
+  'webhook.secret_rotated': 'Changed a webhook secret',
+  'webhook.redelivered': 'Sent a webhook delivery again',
   'redirect.imported': 'Imported redirects',
   'plugin.installed': 'Installed a plugin',
   'plugin.activated': 'Turned on a plugin',

@@ -3726,3 +3726,63 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
   or already bounded: menus, taxonomies, models (incl. model changes),
   plugins, themes, roles, webhooks, no-code routes, AI tools, marketplace
   catalog, media folders, translations, sessions (capped at 20 per user).
+
+## 2026-12-28: webhooks v2 — rotation, redelivery, sealed secrets, auto-disable
+
+- Task 145/146 slice (partly): unknown webhook events are
+  refused (`INVALID_WEBHOOK_EVENT`) and duplicates de-duplicated; receiver
+  URLs with a user name/password or `#fragment` are refused.
+- Signing secrets are stored sealed (`enc1:` AES-GCM bound to the webhook)
+  when `MAYO_SECRET_KEY` is set, legacy plain rows still deliver, and
+  `mayo secrets:rotate` re-seals webhook secrets (a plain one is sealed).
+  `POST /webhooks/:id/rotate-secret` sets a new secret (shown once, old one
+  stops at once); admin "New secret" button.
+- `POST /webhooks/:id/deliveries/:deliveryId/redeliver` queues a fresh copy
+  (202), and while the webhook is turned off answers 409
+  `WEBHOOK_DISABLED` with a clear message and queues nothing; delivery log pages (`?page`/`?limit`, `meta.pagination`), filters
+  by `?status` (unknown status 400), 404s an unknown webhook, and shows the
+  sent payload with secret-looking values redacted (admin "Send again" +
+  payload view). Both new actions are in the audit log with plain words.
+- Queued deliveries are skipped (logged, not retried) while a webhook is
+  turned off, except an explicit test; a webhook turns itself off after 5
+  deliveries in a row use up all 6 attempts (a success in between resets).
+- Tests: 8 new cases in `tests/integration/webhooks.test.ts` (failed before,
+  pass after; 13/13), audit-actions-table, secret-rotation,
+  webhook-retry-policy, access-matrix (2 new routes, deny/deny/deny),
+  export-secrets, outbound-callers, plugin-secret-sealing. Build, lint
+  (0 errors, 74 pre-existing warnings), typecheck pass. OpenAPI regenerated.
+- Left in 145/146: more event types (needs hooks that fire them), delivery
+  log in admin does not page yet (API does).
+
+## 2026-12-28: admin command palette and global search (task 55)
+
+- Ctrl/Cmd+K (or the Search button in the top bar) opens a command palette:
+  a combobox with Screens, Content, Users and Media groups, at most 8 per
+  group, fully keyboard operable (arrows, Home/End, Page keys, Enter,
+  Escape, Tab stays inside, focus returns on close). Typing "new page" and
+  pressing Enter opens the new page editor. Inside the block editor Ctrl+K
+  still adds a link, and the palette does not open over another dialog.
+  Code: `admin/command-palette.ts`, `admin/components/CommandPalette.tsx`,
+  wired in `AdminLayout.tsx`.
+- `GET /api/v1/search/admin?q=` searches Content, Users and Media for the
+  signed-in user, filtered on the server: Users only with `users:manage`
+  (a contributor's answer has no Users group at all), Content follows who
+  may read a post (editors everything except the trash, authors and
+  contributors published plus their own), Media follows the media list
+  (`posts:read`). The word is capped at 100 characters, `%` and `_` match
+  literally, and the answer is `private, no-store`. Code:
+  `services/content/admin-search.ts`, `routes/search.ts`; OpenAPI
+  regenerated and the access matrix gained the new route
+  (`deny,allow,allow`; the groups themselves are filtered per user). Search replies are newest-answer-wins (debounce, abort and
+  a sequence gate), so a slow earlier answer never replaces a newer one.
+- Palette links to a user or media file land on the filtered list
+  (`/admin/users?search=…`, `/admin/media?search=…`); admin navigation now
+  keeps the query string while screens still match on the pathname.
+- Tests: `tests/unit/admin-command-palette.test.tsx` (13) and
+  `tests/integration/admin-search.test.ts` (9), written first and seen
+  failing (missing module, 404) before the implementation. Also checked:
+  all `admin-*` unit tests (125 with the two new files), build, lint
+  (0 errors) and typecheck. The Search button's accessible name includes
+  its visible "Search Ctrl K" text (axe label-content-name-mismatch,
+  caught by the admin accessibility e2e). Palette focus/overlay not
+  live-tested; plugin command registration remains a follow-up.

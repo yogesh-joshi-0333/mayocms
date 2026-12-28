@@ -1,7 +1,7 @@
 import { brandStyle } from '../ui';
 import { confirmDialog } from '../components/Dialog';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Loader2, Plus, Send, Trash2, Webhook, X } from 'lucide-react';
+import { KeyRound, Loader2, Plus, RotateCcw, Send, Trash2, Webhook, X } from 'lucide-react';
 import type { SiteBrandingSettings } from '../types';
 import { EmptyState } from '../components/EmptyState';
 
@@ -19,7 +19,9 @@ interface Delivery {
   event: string;
   status: 'pending' | 'success' | 'failed';
   responseStatus: number | null;
+  responseBody: string | null;
   attempts: number;
+  payload: unknown;
   createdAt: string;
 }
 
@@ -62,6 +64,7 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
   const [logFor, setLogFor] = useState<WebhookRecord | null>(null);
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [logError, setLogError] = useState<string | null>(null);
+  const [rotatedSecret, setRotatedSecret] = useState<{ name: string; secret: string } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -146,6 +149,13 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
 
       {error && <div role="alert" className="p-3.5 rounded border border-red-500/40 bg-red-500/10 text-red-300 text-sm">{error}</div>}
       {notice && <div role="status" className="p-3.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-sm">{notice}</div>}
+      {rotatedSecret && (
+        <div role="status" className="p-3.5 rounded border border-amber-500/40 bg-amber-500/10 text-amber-200 text-sm space-y-2">
+          <p>New signing secret for “{rotatedSecret.name}”. Copy it now; it won't be shown again, and the old secret no longer works.</p>
+          <input readOnly aria-label="New signing secret" value={rotatedSecret.secret} onFocus={(e) => e.currentTarget.select()} className={`${input} font-mono text-xs`} />
+          <button type="button" onClick={() => setRotatedSecret(null)} className="px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-100">Done</button>
+        </div>
+      )}
 
       {loading ? (
         <Loader2 className="w-6 h-6 animate-spin text-slate-400" />
@@ -175,6 +185,19 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-100"
                 >
                   <Send className="w-3.5 h-3.5" aria-hidden="true" /> Send test
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (await confirmDialog({ title: `Change the secret for "${hook.name}"?`, message: 'The receiver must be updated with the new secret, or it will reject deliveries.', confirmText: 'Change secret' }))
+                      void run(async () => {
+                        const rotated = await api<{ secret: string }>(`/api/v1/webhooks/${hook.id}/rotate-secret`, { method: 'POST' });
+                        setRotatedSecret({ name: hook.name, secret: rotated.secret });
+                      });
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-100"
+                >
+                  <KeyRound className="w-3.5 h-3.5" aria-hidden="true" /> New secret
                 </button>
                 <button type="button" onClick={() => void showLog(hook)} className="px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-100">
                   Delivery log
@@ -215,6 +238,8 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
                   <th>Event</th>
                   <th>Result</th>
                   <th>Attempts</th>
+                  <th>Payload</th>
+                  <th><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -227,6 +252,28 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
                       {d.responseStatus ? ` (HTTP ${d.responseStatus})` : ''}
                     </td>
                     <td className="text-slate-300">{d.attempts}</td>
+                    <td className="text-slate-300">
+                      <details>
+                        <summary className="cursor-pointer text-xs">View</summary>
+                        <pre className="text-xs whitespace-pre-wrap break-all max-w-md">{JSON.stringify(d.payload, null, 2)}</pre>
+                        {d.responseBody && <p className="text-xs text-slate-400 mt-1">Receiver said: {d.responseBody}</p>}
+                      </details>
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        aria-label={`Send delivery again (${EVENT_LABELS[d.event] ?? d.event})`}
+                        onClick={() =>
+                          void run(async () => {
+                            await api(`/api/v1/webhooks/${logFor.id}/deliveries/${d.id}/redeliver`, { method: 'POST' });
+                            await showLog(logFor);
+                          }, 'Delivery queued again.')
+                        }
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-slate-100"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" /> Send again
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>

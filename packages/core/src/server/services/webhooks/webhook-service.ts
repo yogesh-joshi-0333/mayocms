@@ -7,11 +7,12 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import net from 'node:net';
-import { count, desc, eq } from 'drizzle-orm';
+import { and, count, desc, eq } from 'drizzle-orm';
 import type { MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import { webhookDeliveries, webhooks } from '../../db/schema.js';
-import { enqueueJob } from '../jobs/job-queue.js';
+import { enqueueJob, redactPayload } from '../jobs/job-queue.js';
+import { decryptSecret, encryptSecret, secretKeyConfigured } from '../ai/secret-box.js';
 import { pluginEngine } from '../plugins/plugin-engine.js';
 import { isPrivateOrReservedIp, pinnedRequest, resolvePublicAddress } from '../plugins/plugin-http.js';
 
@@ -31,6 +32,10 @@ export const SUPPORTED_WEBHOOK_EVENTS = [
   '*',
 ] as const;
 
+export const WEBHOOK_MAX_ATTEMPTS = 6;
+/** Turn a webhook off after this many deliveries in a row have used up every attempt. */
+export const WEBHOOK_AUTO_DISABLE_AFTER = 5;
+
 export interface WebhookDTO {
   id: string;
   name: string;
@@ -49,6 +54,8 @@ export interface WebhookDeliveryDTO {
   responseStatus: number | null;
   responseBody: string | null;
   attempts: number;
+  /** What was sent, with secret-looking values redacted (for the delivery log). */
+  payload: unknown;
   createdAt: string;
   deliveredAt: string | null;
 }
@@ -69,6 +76,37 @@ export function signWebhookPayload(secret: string, timestamp: string, body: stri
   return `sha256=${createHmac('sha256', secret).update(`${timestamp}.${body}`).digest('hex')}`;
 }
 
+const SEALED = 'enc1:';
+const sealPurpose = (id: string) => `webhook-secret:${id}`;
+
+/** Seals a signing secret with AES-GCM when `MAYO_SECRET_KEY` is set (bound to this webhook); otherwise it stays as before. */
+function sealSecret(id: string, plain: string): string {
+  return secretKeyConfigured() ? SEALED + encryptSecret(plain, sealPurpose(id)) : plain;
+}
+
+/** Opens a stored secret; a plain value from before sealing (or with no key set) is used as it is. */
+function openSecret(id: string, stored: string): string {
+  if (!stored.startsWith(SEALED)) return stored;
+  try {
+    return decryptSecret(stored.slice(SEALED.length), sealPurpose(id));
+  } catch {
+    throw new WebhookError('WEBHOOK_SECRET_UNREADABLE', 'The stored webhook secret cannot be decrypted (MAYO_SECRET_KEY changed?). Rotate the secret to set a new one.', 500);
+  }
+}
+
+/** Trims and de-duplicates events; an unknown event would never fire, so it is refused instead of stored. */
+export function normalizeWebhookEvents(events: string[]): string[] {
+  const unique = [...new Set(events.map((e) => e.trim()).filter(Boolean))];
+  const unknown = unique.filter((e) => !(SUPPORTED_WEBHOOK_EVENTS as readonly string[]).includes(e));
+  if (unique.length === 0 || unknown.length > 0) {
+    throw new WebhookError(
+      'INVALID_WEBHOOK_EVENT',
+      unknown.length > 0 ? `Unknown webhook event(s): ${unknown.join(', ')}. Supported: ${SUPPORTED_WEBHOOK_EVENTS.join(', ')}.` : 'Pick at least one webhook event.'
+    );
+  }
+  return unique;
+}
+
 export async function validateWebhookUrl(
   rawUrl: string,
   options: {
@@ -84,6 +122,12 @@ export async function validateWebhookUrl(
   }
   if (!['http:', 'https:'].includes(parsed.protocol)) {
     throw new WebhookError('INVALID_WEBHOOK_URL', 'Webhook URL must use http or https.');
+  }
+  if (parsed.username || parsed.password) {
+    throw new WebhookError('INVALID_WEBHOOK_URL', 'Webhook URL must not contain a user name or password; the signing secret proves who sent it.');
+  }
+  if (parsed.hash) {
+    throw new WebhookError('INVALID_WEBHOOK_URL', 'Webhook URL must not contain a #fragment.');
   }
 
   if (options.allowPrivate) {
@@ -134,6 +178,14 @@ function toWebhookDTO(row: typeof webhooks.$inferSelect): WebhookDTO {
   };
 }
 
+function safeJson(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
+}
+
 function toDeliveryDTO(row: typeof webhookDeliveries.$inferSelect): WebhookDeliveryDTO {
   return {
     id: row.id,
@@ -143,6 +195,7 @@ function toDeliveryDTO(row: typeof webhookDeliveries.$inferSelect): WebhookDeliv
     responseStatus: row.responseStatus,
     responseBody: row.responseBody,
     attempts: row.attempts,
+    payload: redactPayload(safeJson(row.payloadJson)),
     createdAt: row.createdAt,
     deliveredAt: row.deliveredAt,
   };
@@ -160,6 +213,7 @@ export async function createWebhook(
   urlOptions?: { allowPrivate?: boolean }
 ): Promise<{ webhook: WebhookDTO; secret: string }> {
   await validateWebhookUrl(input.url, urlOptions);
+  const events = normalizeWebhookEvents(input.events);
 
   const nowIso = new Date().toISOString();
   const id = randomUUID();
@@ -170,8 +224,8 @@ export async function createWebhook(
       id,
       name: input.name.trim(),
       url: input.url.trim(),
-      eventsJson: JSON.stringify(input.events),
-      secret,
+      eventsJson: JSON.stringify(events),
+      secret: sealSecret(id, secret),
       isActive: input.isActive ?? true,
       createdAt: nowIso,
       updatedAt: nowIso,
@@ -200,6 +254,11 @@ export async function listWebhooks(db: MayoDB, options: { limit?: number; offset
   ).map(toWebhookDTO);
 }
 
+export async function getWebhook(db: MayoDB, id: string): Promise<WebhookDTO | null> {
+  const row = await execGet(db.select().from(webhooks).where(eq(webhooks.id, id)));
+  return row ? toWebhookDTO(row) : null;
+}
+
 export async function updateWebhook(
   db: MayoDB,
   id: string,
@@ -223,7 +282,7 @@ export async function updateWebhook(
     .set({
       name: input.name !== undefined ? input.name.trim() : existing.name,
       url: input.url !== undefined ? input.url.trim() : existing.url,
-      eventsJson: input.events !== undefined ? JSON.stringify(input.events) : existing.eventsJson,
+      eventsJson: input.events !== undefined ? JSON.stringify(normalizeWebhookEvents(input.events)) : existing.eventsJson,
       isActive: input.isActive !== undefined ? input.isActive : existing.isActive,
       updatedAt: new Date().toISOString(),
     })
@@ -241,14 +300,89 @@ export async function deleteWebhook(db: MayoDB, id: string): Promise<void> {
   await execRun(db.delete(webhooks).where(eq(webhooks.id, id)));
 }
 
-export async function listWebhookDeliveries(db: MayoDB, webhookId: string): Promise<WebhookDeliveryDTO[]> {
+export type WebhookDeliveryStatus = WebhookDeliveryDTO['status'];
+
+export async function listWebhookDeliveries(
+  db: MayoDB,
+  webhookId: string,
+  options: { status?: WebhookDeliveryStatus; limit?: number; offset?: number } = {}
+): Promise<WebhookDeliveryDTO[]> {
+  const where = options.status
+    ? and(eq(webhookDeliveries.webhookId, webhookId), eq(webhookDeliveries.status, options.status))
+    : eq(webhookDeliveries.webhookId, webhookId);
   return (await execAll(db
     .select()
     .from(webhookDeliveries)
-    .where(eq(webhookDeliveries.webhookId, webhookId))
-    .orderBy(desc(webhookDeliveries.createdAt))
-    .limit(50)))
+    .where(where)
+    .orderBy(desc(webhookDeliveries.createdAt), desc(webhookDeliveries.id))
+    .limit(Math.min(500, Math.max(1, options.limit ?? 50)))
+    .offset(Math.max(0, options.offset ?? 0))))
     .map(toDeliveryDTO);
+}
+
+export async function countWebhookDeliveries(db: MayoDB, webhookId: string, status?: WebhookDeliveryStatus): Promise<number> {
+  const where = status
+    ? and(eq(webhookDeliveries.webhookId, webhookId), eq(webhookDeliveries.status, status))
+    : eq(webhookDeliveries.webhookId, webhookId);
+  const row = await execGet(db.select({ n: count() }).from(webhookDeliveries).where(where));
+  return Number(row?.n ?? 0);
+}
+
+/** Sets a new signing secret (the caller's, or a fresh random one) and returns it once; the old one stops working at once. */
+export async function rotateWebhookSecret(
+  db: MayoDB,
+  id: string,
+  provided?: string
+): Promise<{ webhook: WebhookDTO; secret: string }> {
+  const existing = await execGet(db.select().from(webhooks).where(eq(webhooks.id, id)));
+  if (!existing) {
+    throw new WebhookError('WEBHOOK_NOT_FOUND', 'Webhook not found.', 404);
+  }
+  const secret = provided?.trim() || randomBytes(24).toString('hex');
+  if (secret.length < 8) {
+    throw new WebhookError('INVALID_WEBHOOK_SECRET', 'Webhook secret must be at least 8 characters.');
+  }
+  await execRun(db.update(webhooks)
+    .set({ secret: sealSecret(id, secret), updatedAt: new Date().toISOString() })
+    .where(eq(webhooks.id, id)));
+  const updated = (await execGet(db.select().from(webhooks).where(eq(webhooks.id, id))))!;
+  return { webhook: toWebhookDTO(updated), secret };
+}
+
+/** Queues a fresh copy of an earlier delivery (same event and payload), so a receiver that was down can catch up. */
+export async function redeliverWebhookDelivery(db: MayoDB, webhookId: string, deliveryId: string): Promise<WebhookDeliveryDTO> {
+  const hook = await execGet(db.select().from(webhooks).where(eq(webhooks.id, webhookId)));
+  if (!hook) {
+    throw new WebhookError('WEBHOOK_NOT_FOUND', 'Webhook not found.', 404);
+  }
+  if (!hook.isActive) {
+    throw new WebhookError(
+      'WEBHOOK_DISABLED',
+      'This webhook is turned off, so the delivery was not sent again. Turn it on first, then send again.',
+      409
+    );
+  }
+  const original = await execGet(db
+    .select()
+    .from(webhookDeliveries)
+    .where(and(eq(webhookDeliveries.id, deliveryId), eq(webhookDeliveries.webhookId, webhookId))));
+  if (!original) {
+    throw new WebhookError('DELIVERY_NOT_FOUND', 'Webhook delivery not found.', 404);
+  }
+  const id = randomUUID();
+  await execRun(db.insert(webhookDeliveries)
+    .values({
+      id,
+      webhookId,
+      event: original.event,
+      payloadJson: original.payloadJson,
+      status: 'pending',
+      attempts: 0,
+      createdAt: new Date().toISOString(),
+    }));
+  await enqueueJob(db, { type: 'webhook:deliver', payload: { deliveryId: id }, maxAttempts: WEBHOOK_MAX_ATTEMPTS });
+  const row = (await execGet(db.select().from(webhookDeliveries).where(eq(webhookDeliveries.id, id))))!;
+  return toDeliveryDTO(row);
 }
 
 export async function dispatchWebhookEvent(
@@ -289,12 +423,36 @@ export async function dispatchWebhookEvent(
     await enqueueJob(db, {
       type: 'webhook:deliver',
       payload: { deliveryId },
-      maxAttempts: 6,
+      maxAttempts: WEBHOOK_MAX_ATTEMPTS,
     });
     deliveryIds.push(deliveryId);
   }
 
   return deliveryIds;
+}
+
+/**
+ * A receiver that has used up every attempt on several deliveries in a row is gone or broken:
+ * turn the webhook off so it stops queueing work, until an admin turns it back on.
+ * A success (or a delivery still retrying) in between resets the count.
+ */
+async function maybeAutoDisable(db: MayoDB, webhookId: string): Promise<void> {
+  const recent = await execAll(db
+    .select()
+    .from(webhookDeliveries)
+    .where(eq(webhookDeliveries.webhookId, webhookId))
+    .orderBy(desc(webhookDeliveries.createdAt), desc(webhookDeliveries.id))
+    .limit(WEBHOOK_AUTO_DISABLE_AFTER + 5));
+  let exhausted = 0;
+  for (const row of recent) {
+    if (row.status === 'failed' && row.attempts >= WEBHOOK_MAX_ATTEMPTS) exhausted++;
+    else break;
+  }
+  if (exhausted >= WEBHOOK_AUTO_DISABLE_AFTER) {
+    await execRun(db.update(webhooks)
+      .set({ isActive: false, updatedAt: new Date().toISOString() })
+      .where(eq(webhooks.id, webhookId)));
+  }
 }
 
 export async function deliverWebhookJob(
@@ -315,10 +473,19 @@ export async function deliverWebhookJob(
     throw new WebhookError('WEBHOOK_NOT_FOUND', 'Parent webhook not found.', 404);
   }
 
+  // Turned off after this was queued: do not send (an explicit test still goes, so it can be checked before turning it on).
+  if (!hook.isActive && delivery.event !== 'webhook:test') {
+    await execRun(db.update(webhookDeliveries)
+      .set({ status: 'failed', responseBody: 'Webhook is turned off; delivery skipped.', deliveredAt: null })
+      .where(eq(webhookDeliveries.id, delivery.id)));
+    const skipped = (await execGet(db.select().from(webhookDeliveries).where(eq(webhookDeliveries.id, delivery.id))))!;
+    return toDeliveryDTO(skipped);
+  }
+
   await validateWebhookUrl(hook.url, { allowPrivate: options.allowPrivate });
 
   const timestamp = String(Math.floor(Date.now() / 1000));
-  const signature = signWebhookPayload(hook.secret, timestamp, delivery.payloadJson);
+  const signature = signWebhookPayload(openSecret(hook.id, hook.secret), timestamp, delivery.payloadJson);
   const fetchImpl = options.fetchFn ?? fetch;
   const attempts = delivery.attempts + 1;
 
@@ -373,6 +540,7 @@ export async function deliverWebhookJob(
         attempts,
       })
       .where(eq(webhookDeliveries.id, delivery.id)));
+    await maybeAutoDisable(db, hook.id);
     throw err;
   }
 

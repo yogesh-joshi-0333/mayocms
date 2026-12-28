@@ -120,7 +120,7 @@ Every group under `/api/v1`, with the permission it asks for. Plugin routes are 
 | `/api/v1/webhooks` | Outgoing webhooks, deliveries, test | `settings:manage` |
 | `/api/v1/payments` | Orders, refunds, gateways | `payments:manage` |
 | `/api/v1/downloads` | Protected downloads by signed token | Token |
-| `/api/v1/search` | Full-text search | Public, rate limited |
+| `/api/v1/search` | Full-text search of published content; `/api/v1/search/admin` is the admin command palette search (Content, Users and Media groups, filtered by permission, at most 8 per group) | Public, rate limited; admin search needs a signed-in user |
 | `/api/v1/mcp` | MCP endpoint | Application password |
 | `/api/v1/ai` | AI context, tools, proposals, audit | See above |
 | `/api/v1/media` | Upload, list, crop, bulk alt text and delete | `posts:read` to list, media permissions to change |
@@ -129,6 +129,19 @@ Every group under `/api/v1`, with the permission it asks for. Plugin routes are 
 | `/api/v1/plugins` | List, upload, activate, settings, consent | `plugins:manage` |
 | `/api/v1/marketplace` | Catalogue, updates, install, licences | `plugins:manage` |
 | `/api/v1/forms` | Form builder definitions and public submit | Public submit, `settings:manage` to edit |
+
+### Outgoing webhooks
+
+All under `/api/v1/webhooks` with `settings:manage`. Events must come from the `supportedEvents` list in `GET /api/v1/webhooks` (an unknown event is refused with `INVALID_WEBHOOK_EVENT`); the receiver URL must not contain a user name, password or `#fragment`. Each delivery is signed with the webhook's secret (`X-Mayo-Signature-256`, HMAC-SHA256 over `<timestamp>.<body>`). The secret is shown once, at creation or rotation, and is stored sealed when `MAYO_SECRET_KEY` is set (`mayo secrets:rotate` re-seals it with the other stored secrets).
+
+| Method | Path | |
+|---|---|---|
+| `POST` | `/api/v1/webhooks/:id/rotate-secret` | New signing secret (send `{ "secret": "…" }` to choose it, or `{}` for a random one). The old secret stops working at once. |
+| `GET` | `/api/v1/webhooks/:id/deliveries` | Delivery log, newest first. Options: `?status=pending\|success\|failed`, `?page=`, `?limit=` (1–200, default 50); `meta.pagination` reports the total. Each item carries the sent `payload` with secret-looking values redacted. |
+| `POST` | `/api/v1/webhooks/:id/deliveries/:deliveryId/redeliver` | Queues a fresh copy of that delivery (same event and payload); answers `202`. While the webhook is turned off it answers `409` (`WEBHOOK_DISABLED`) and queues nothing — turn the webhook on first. |
+| `POST` | `/api/v1/webhooks/:id/test` | Queues one `webhook:test` delivery; works while the webhook is turned off. |
+
+A delivery retries up to 6 attempts. Queued deliveries are not sent while the webhook is turned off (they are logged as skipped), and a webhook turns itself off after 5 deliveries in a row have used up every attempt; turn it back on in the admin once the receiver is fixed.
 
 ## Errors
 

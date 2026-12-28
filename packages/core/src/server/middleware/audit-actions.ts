@@ -51,6 +51,8 @@ export const AUDIT_RULES: Rule[] = [
   ['POST', at('/redirects/import'), 'redirect.imported', 'redirect'],
   ...crud('/routes', 'route'),
   ...crud('/webhooks', 'webhook'),
+  ['POST', at('/webhooks/:id/rotate-secret'), 'webhook.secret_rotated', 'webhook'],
+  ['POST', at('/webhooks/:id/deliveries/:id/redeliver'), 'webhook.redelivered', 'webhook'],
   ['DELETE', at('/plugins/:id'), 'plugin.deleted', 'plugin'],
   ['POST', at('/plugins/:id/rollback'), 'plugin.rolled_back', 'plugin'],
   ['PUT', at('/plugins/:id/settings'), 'plugin.settings_updated', 'plugin'],
