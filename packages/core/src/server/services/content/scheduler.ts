@@ -14,7 +14,7 @@ import { pluginEngine } from '../plugins/plugin-engine.js';
 import { scheduleNextLinkCheck } from './link-checker.js';
 import { scheduleNextRevocationJob } from '../marketplace/revocations.js';
 import { enqueueJob, notifyDeadJob } from '../jobs/job-queue.js';
-import { syncPostToFts } from './search-service.js';
+import { deletePostFromFts, syncPostToFts } from './search-service.js';
 import { getSiteDir } from '../../config/paths.js';
 import { createLogger } from '../../logger.js';
 import { holdsSingletonLease } from '../shared/shared-state.js';
@@ -216,6 +216,56 @@ export async function publishDueScheduledPosts(
   return published;
 }
 
+/** Reads the trash_retention_days setting. Missing, invalid or out of range means 0 = keep trash forever. */
+export function parseTrashRetentionDays(value: string | undefined | null): number {
+  const days = Number.parseInt(value ?? '', 10);
+  return Number.isInteger(days) && days >= 1 && days <= 3650 ? days : 0;
+}
+
+/**
+ * Deletes content that has sat in the trash longer than the retention setting
+ * (updatedAt is when it was trashed or last changed). Off unless the owner set
+ * trash_retention_days. At most one batch per run; term links, revisions and
+ * custom fields go with the row (foreign-key cascade), as in a manual delete.
+ */
+export async function purgeExpiredTrash(db: MayoDB, nowMs: number = Date.now()): Promise<number> {
+  const setting = await execGet(db.select({ value: siteSettings.value }).from(siteSettings).where(eq(siteSettings.key, 'trash_retention_days')));
+  const days = parseTrashRetentionDays(setting?.value);
+  if (days === 0) return 0;
+  const cutoff = new Date(nowMs - days * 24 * 60 * 60 * 1000).toISOString();
+  const due = await execAll(
+    db.select({ id: posts.id, postTypeSlug: posts.postTypeSlug }).from(posts)
+      .where(and(eq(posts.status, 'trash'), lte(posts.updatedAt, cutoff)))
+      .orderBy(asc(posts.updatedAt))
+      .limit(SCHEDULE_BATCH_SIZE)
+  );
+  const connection = getDatabase(process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db'));
+  let purged = 0;
+  for (const item of due) {
+    // Awaited, like a manual delete: listeners still see the post.
+    await pluginEngine.hooks.emit('before_delete_post', { postId: item.id, postTypeSlug: item.postTypeSlug });
+    // Status guard: a post restored since the select is kept.
+    await execRun(db.delete(posts).where(and(eq(posts.id, item.id), eq(posts.status, 'trash'))));
+    const stillThere = await execGet(db.select({ id: posts.id }).from(posts).where(eq(posts.id, item.id)));
+    if (stillThere) continue;
+    if (connection.dialect === 'sqlite') deletePostFromFts(connection.sqlite!, item.id);
+    void pluginEngine.hooks.emit('deleted_post', { postId: item.id, postTypeSlug: item.postTypeSlug });
+    purged += 1;
+  }
+  if (purged > 0) publicRouteCache.invalidateAll();
+  return purged;
+}
+
+/** Queues the daily trash purge unless one is already waiting. */
+export async function scheduleNextTrashPurge(db: MayoDB, runAtMs: number = Date.now() + 24 * 60 * 60 * 1000): Promise<void> {
+  const existing = await execGet(
+    db.select({ id: backgroundJobs.id }).from(backgroundJobs)
+      .where(and(eq(backgroundJobs.type, 'content:trash-purge'), eq(backgroundJobs.status, 'pending')))
+  );
+  if (existing) return;
+  await enqueueJob(db, { type: 'content:trash-purge', runAt: new Date(runAtMs).toISOString() });
+}
+
 export async function scheduleNextPublishJob(
   db: MayoDB,
   intervalMs: number = 60_000,
@@ -247,6 +297,7 @@ export function startPostScheduler(intervalMs: number = 60_000): () => void {
         await scheduleNextPublishJob(db, intervalMs, Date.now());
         await scheduleNextRevocationJob(db, Date.now() + 60_000);
         await scheduleNextLinkCheck(db, Date.now() + 6 * 60 * 60 * 1000);
+        await scheduleNextTrashPurge(db, Date.now() + 60 * 60 * 1000);
       })
       .catch((err: unknown) => {
         schedulerLogger.error({ err }, 'Failed to enqueue recurring scheduled-post job');

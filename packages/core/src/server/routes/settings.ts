@@ -6,6 +6,7 @@
  */
 
 import { parseRevisionsPerPost } from '../services/content/revision-service.js';
+import { parseTrashRetentionDays } from '../services/content/scheduler.js';
 import { resetIndexingCache } from '../services/content/search-visibility.js';
 import { fireHook } from '../services/plugins/core-hooks.js';
 import { recordAudit } from '../services/audit/audit-log-service.js';
@@ -55,6 +56,8 @@ const UpdateSettingsSchema = z.object({
   commentsEnabled: z.boolean().optional(),
   commentModeration: z.boolean().optional(),
   revisionsPerPost: z.coerce.number().int().min(0).max(500).optional(),
+  /** Days trashed content is kept before the daily purge deletes it for good; 0 = keep forever. */
+  trashRetentionDays: z.coerce.number().int().min(0).max(3650).optional(),
   timezone: z
     .string()
     .trim()
@@ -115,6 +118,7 @@ export function settingsRouter(): Router {
         commentsEnabled: (map.comments_enabled ?? 'true') === 'true',
         commentModeration: (map.comment_moderation ?? 'true') === 'true',
         revisionsPerPost: parseRevisionsPerPost(map.revisions_per_post),
+        trashRetentionDays: parseTrashRetentionDays(map.trash_retention_days),
         timezone: map.timezone ?? 'UTC',
         dateFormat: map.date_format ?? 'YYYY-MM-DD',
       },
@@ -182,6 +186,7 @@ export function settingsRouter(): Router {
     if (data.commentsEnabled !== undefined) pairs.push(['comments_enabled', String(data.commentsEnabled), true]);
     if (data.commentModeration !== undefined) pairs.push(['comment_moderation', String(data.commentModeration), false]);
     if (data.revisionsPerPost !== undefined) pairs.push(['revisions_per_post', String(data.revisionsPerPost), false]);
+    if (data.trashRetentionDays !== undefined) pairs.push(['trash_retention_days', String(data.trashRetentionDays), false]);
     if (data.timezone !== undefined) pairs.push(['timezone', data.timezone, true]);
     if (data.dateFormat !== undefined) pairs.push(['date_format', data.dateFormat, true]);
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ContentListPager, ContentListUnreachable, contentListQuery, contentListState, contentRowActions, createLatestGate } from '../../src/admin/views/ContentListView.js';
+import { ContentListPager, ContentListUnreachable, bulkActionsFor, contentListQuery, contentListSearch, contentListState, contentRowActions, createLatestGate, parseContentListSearch, toggleSelection } from '../../src/admin/views/ContentListView.js';
 
 const noop = () => {};
 
@@ -64,5 +64,39 @@ describe('admin content list pages through every post (scan B20)', () => {
     const second = gate.start();
     expect(gate.isLatest(first)).toBe(false);
     expect(gate.isLatest(second)).toBe(true);
+  });
+});
+
+// Phase 4 (#53/#54/#56): sort, URL query-string state and bulk actions in the admin list.
+describe('admin content list sort, URL state and bulk bar', () => {
+  it('sends the chosen sort to the API', () => {
+    const params = new URLSearchParams(contentListQuery('all', '', 1, 'title-asc'));
+    expect(params.get('sort')).toBe('title');
+    expect(params.get('order')).toBe('asc');
+    const plain = new URLSearchParams(contentListQuery('all', '', 1));
+    expect(plain.has('sort')).toBe(false);
+  });
+
+  it('reads list state from the address and writes it back, defaults left out', () => {
+    expect(parseContentListSearch('?status=draft&search=hi&page=3&sort=title-asc')).toEqual({ status: 'draft', search: 'hi', page: 3, sort: 'title-asc' });
+    expect(parseContentListSearch('')).toEqual({ status: 'all', search: '', page: 1, sort: 'createdAt-desc' });
+    expect(parseContentListSearch('?status=bogus&page=-2&sort=nope')).toEqual({ status: 'all', search: '', page: 1, sort: 'createdAt-desc' });
+    expect(contentListSearch({ status: 'all', search: '', page: 1, sort: 'createdAt-desc' })).toBe('');
+    expect(contentListSearch({ status: 'trash', search: 'x y', page: 2, sort: 'title-desc' })).toBe('?status=trash&search=x+y&page=2&sort=title-desc');
+    const state = { status: 'pending', search: 'a', page: 4, sort: 'updatedAt-desc' as const };
+    expect(parseContentListSearch(contentListSearch(state))).toEqual(state);
+  });
+
+  it('offers only the bulk actions a role may use', () => {
+    expect(bulkActionsFor({ canEdit: true, canDelete: true }).map((a) => a.value)).toEqual(['publish', 'unpublish', 'restore', 'trash', 'delete']);
+    expect(bulkActionsFor({ canEdit: true, canDelete: false }).map((a) => a.value)).toEqual(['publish', 'unpublish', 'restore']);
+    expect(bulkActionsFor({ canEdit: false, canDelete: true }).map((a) => a.value)).toEqual(['trash', 'delete']);
+    expect(bulkActionsFor({ canEdit: false, canDelete: false })).toEqual([]);
+  });
+
+  it('toggles row selection without duplicates', () => {
+    expect(toggleSelection([], 'a', true)).toEqual(['a']);
+    expect(toggleSelection(['a'], 'a', true)).toEqual(['a']);
+    expect(toggleSelection(['a', 'b'], 'a', false)).toEqual(['b']);
   });
 });

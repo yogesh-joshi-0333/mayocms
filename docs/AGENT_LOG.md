@@ -3567,3 +3567,31 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
   74 pre-existing warnings, none in changed files), the targeted unit/integration files
   above (61 tests) plus neighbouring cache/theme/backup/comment suites (41 passed,
   10 skipped). Full suite not run locally; CI to confirm.
+
+## 2026-12-28: content list v2 slice (phase 4: #53, #54, #56)
+
+- `GET /api/v1/content/:postType` sorts (`sort=createdAt|updatedAt|publishedAt|title`,
+  `order=asc|desc`, unpublished last, id tiebreak, echoed as `data.sort`) and
+  filters by `authorId`, `termId`, `parentId` (or `root`), `sticky=1|0` and a
+  created `from`/`to` range (date or date-time). Unknown status/sort/order/
+  locale/sticky/date values answer 400 instead of a silent empty or full list;
+  search treats `%`/`_` as literal characters.
+- Bulk gains `author` (needs `posts:edit-others`, author must exist) and
+  idempotent `add-terms`/`remove-terms` (terms must exist), per-item results
+  and audit details as before.
+- Trash purge: `trashRetentionDays` setting (0 = keep forever, the default, so
+  an upgrade deletes nothing); the daily `content:trash-purge` job deletes
+  trash older than that (batch 100, delete hooks, FTS cleanup).
+- Admin content list: sort select, pending/private/scheduled status options,
+  list state in the address (`?status&search&page&sort`, survives reload),
+  row/page checkboxes with a bulk bar (confirm, "N done, M failed" summary),
+  and a "Nothing matches" empty state when filters hide everything.
+- Tests first (11 failing): `tests/integration/content-list-v2.test.ts`,
+  `tests/unit/content-list-pages.test.tsx`. Verified: build, lint (0 errors),
+  typecheck, targeted suites (content-list-v2, content-bulk, listing-queries,
+  background-jobs, schedule-reliability, scheduler-job-chain, post-expiry,
+  site-date-settings, admin labels) all green. Not verified: browser/axe walk
+  of the new bulk bar, MySQL/PostgreSQL runs of the new list SQL.
+- Still open in #54/#56: saved views, select-all-matching, bulk job for >50,
+  page-size choice, shared list component for users/comments/media, admin
+  controls for author/term/date filters and for the trash-retention setting.
