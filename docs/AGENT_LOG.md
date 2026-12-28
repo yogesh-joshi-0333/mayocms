@@ -3567,3 +3567,39 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
   74 pre-existing warnings, none in changed files), the targeted unit/integration files
   above (61 tests) plus neighbouring cache/theme/backup/comment suites (41 passed,
   10 skipped). Full suite not run locally; CI to confirm.
+
+## 2026-12-28: content lifecycle (tasks 57/60/70/71, local batch next11)
+
+- Revisions now archive a full snapshot (excerpt, slug, SEO, og image,
+  featured image, sticky, parent, locale, visibility, term ids, custom
+  field values) inside the existing `content_blocks` column as a
+  `{ mayoRevision: 2, blocks, snapshot }` envelope — no migration, and old
+  title+blocks-only rows still list, compare and restore. Restore brings
+  the snapshot back (terms/custom fields that no longer exist are skipped;
+  a taken slug and password visibility without a stored password are not
+  restored) and archives the current state first. Compare also reports
+  `fieldChanges`.
+- New per-post working state in `site_settings` (no new tables), same
+  edit-access rule as the post: per-user autosave
+  (`PUT/GET/DELETE /content/:type/:id/autosave`, stale flag, 30-day expiry,
+  cleared by a real save, never touches the post or revisions); advisory
+  edit lock with 90-second heartbeat (`POST/GET/DELETE .../lock`, 409
+  `POST_LOCKED` naming the holder, expired locks can be taken over);
+  scheduled change to a live page (`PUT/GET/DELETE .../scheduled-change`,
+  scheduler swaps it in when due — catch-up after downtime — archives a
+  revision first, drops the plan if the post is no longer published);
+  editorial assignment and review comments (`.../assignment`,
+  `.../review-comments`, assignee must exist, comments capped at 100 x
+  2000 chars, resolve toggle). `schedule-status` now also reports expiry,
+  scheduled change and assignment. Deleting a post clears its lifecycle
+  rows. Access matrix and OpenAPI regenerated.
+- Editor: the schedule date/time is typed and shown in the site's time
+  zone (Settings) instead of the browser's, and labelled with it
+  (`isoToSiteInput`/`siteInputToIso` in `shared/site-date.ts`).
+- Tests: `tests/integration/content-lifecycle.test.ts` (8, all failed
+  before), `tests/unit/site-date.test.ts` (+1). Related suites pass
+  (revision retention/restore-cache, schedule reliability, scheduled
+  publish side effects, revision diff, access matrix, content bulk).
+  Build ok, lint 0 errors, typecheck 0 errors.
+- Still open: editor UI for autosave offer/lock warning/compare/scheduled
+  change/assignment (APIs ready); calendar view for editorial work.

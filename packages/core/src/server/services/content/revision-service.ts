@@ -68,11 +68,52 @@ export async function getRevisionLimit(db: MayoDB): Promise<number> {
   return parseRevisionsPerPost(row?.value);
 }
 
+export interface RevisionSnapshot {
+  excerpt: string | null;
+  slug: string;
+  featuredImageId: string | null;
+  isSticky: boolean;
+  seoTitle: string | null;
+  seoDescription: string | null;
+  ogImage: string | null;
+  parentId: string | null;
+  locale: string;
+  visibility: string;
+  termIds: string[];
+  customFields: Array<{ fieldDefinitionId: string; fieldValue: string | null }>;
+}
+
+export interface ParsedRevisionContent {
+  blocks: Array<Record<string, unknown>>;
+  snapshot: RevisionSnapshot | null;
+}
+
+/**
+ * Revision rows written before full snapshots hold a plain blocks array in
+ * `content_blocks`; newer rows hold `{ mayoRevision: 2, blocks, snapshot }`
+ * in the same column, so no migration is needed and old rows stay readable.
+ */
+export function parseRevisionContent(raw: string): ParsedRevisionContent {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (Array.isArray(parsed)) return { blocks: parsed as Array<Record<string, unknown>>, snapshot: null };
+    if (parsed && typeof parsed === 'object' && (parsed as { mayoRevision?: unknown }).mayoRevision === 2) {
+      const env = parsed as { blocks?: unknown; snapshot?: RevisionSnapshot };
+      return {
+        blocks: Array.isArray(env.blocks) ? (env.blocks as Array<Record<string, unknown>>) : [],
+        snapshot: env.snapshot ?? null,
+      };
+    }
+  } catch { /* fall through */ }
+  return { blocks: [], snapshot: null };
+}
+
 export interface PostRevisionSummary {
   id: string;
   postId: string;
   title: string;
   contentBlocks: Array<Record<string, unknown>>;
+  snapshot: RevisionSnapshot | null;
   author: {
     id: string;
     displayName: string;
@@ -95,9 +136,38 @@ export async function archivePostRevision(
     contentBlocksJson: string;
   }
 ): Promise<PostRevisionRow> {
-  const { postRevisions } = schemaFor(db);
+  const { postRevisions, posts, postTerms, postCustomFields } = schemaFor(db);
   const id = randomUUID();
   const nowIso = new Date().toISOString();
+
+  // Full snapshot (task 57): read the post as it is now, before the caller
+  // overwrites it, so restore can bring back excerpt/SEO/terms/custom fields.
+  let stored = params.contentBlocksJson;
+  const row = await execGet(db.select().from(posts).where(eq(posts.id, params.postId)));
+  if (row) {
+    const termRows = await execAll(db.select({ termId: postTerms.termId }).from(postTerms).where(eq(postTerms.postId, params.postId)));
+    const fieldRows = await execAll(
+      db.select({ fieldDefinitionId: postCustomFields.fieldDefinitionId, fieldValue: postCustomFields.fieldValue })
+        .from(postCustomFields).where(eq(postCustomFields.postId, params.postId))
+    );
+    const snapshot: RevisionSnapshot = {
+      excerpt: row.excerpt ?? null,
+      slug: row.slug,
+      featuredImageId: row.featuredImageId ?? null,
+      isSticky: Boolean(row.isSticky),
+      seoTitle: row.seoTitle ?? null,
+      seoDescription: row.seoDescription ?? null,
+      ogImage: row.ogImage ?? null,
+      parentId: row.parentId ?? null,
+      locale: row.locale,
+      visibility: row.visibility,
+      termIds: termRows.map((t) => t.termId),
+      customFields: fieldRows.map((f) => ({ fieldDefinitionId: f.fieldDefinitionId, fieldValue: f.fieldValue ?? null })),
+    };
+    let blocks: unknown = [];
+    try { blocks = JSON.parse(params.contentBlocksJson); } catch { blocks = []; }
+    stored = JSON.stringify({ mayoRevision: 2, blocks: Array.isArray(blocks) ? blocks : [], snapshot });
+  }
 
   await execRun(
     db.insert(postRevisions).values({
@@ -105,7 +175,7 @@ export async function archivePostRevision(
       postId: params.postId,
       authorId: params.authorId,
       title: params.title,
-      contentBlocks: params.contentBlocksJson,
+      contentBlocks: stored,
       createdAt: nowIso,
     })
   );
@@ -176,7 +246,8 @@ export async function listPostRevisions(
     id: r.id,
     postId: r.postId,
     title: r.title,
-    contentBlocks: JSON.parse(r.contentBlocks) as Array<Record<string, unknown>>,
+    contentBlocks: parseRevisionContent(r.contentBlocks).blocks,
+    snapshot: parseRevisionContent(r.contentBlocks).snapshot,
     author: {
       id: r.authorId,
       displayName: r.authorName,
