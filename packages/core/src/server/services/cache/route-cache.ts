@@ -147,8 +147,7 @@ export class RouteCache {
     this.store.clear();
   }
 
-  invalidateAll(): void {
-    this.store.clear();
+  private bumpSharedVersion(): void {
     const shared = this.shared();
     if (shared) {
       void shared.bumpVersion(VERSION_NAME).catch((err: unknown) => {
@@ -157,9 +156,91 @@ export class RouteCache {
     }
   }
 
+  /** Drops every entry; returns how many there were. */
+  invalidateAll(): number {
+    const dropped = this.store.size;
+    this.store.clear();
+    this.bumpSharedVersion();
+    return dropped;
+  }
+
+  /**
+   * Drops only the entries for `paths`, leaving the rest of the cache warm; returns how many
+   * entries were dropped on this server. A path matches its cached copies however they were
+   * keyed: with a `?page=` suffix, a `#consent=` suffix (or both), a trailing slash, or one
+   * locale prefix segment (`/gu/post/hello` for `/post/hello`). Literal `xml:` keys match
+   * exactly (`xml:feed`), and an `xml:` key ending in `:` matches by prefix
+   * (`xml:sitemap:` drops `xml:sitemap:`, `xml:sitemap:1`, …). Other servers are still told
+   * through the shared version (they drop everything: the version carries no paths), so the
+   * version is bumped whenever at least one path is given, even if nothing was held here.
+   * An empty list drops nothing and bumps nothing: the caller decided nothing changed.
+   */
+  invalidatePaths(paths: readonly string[]): number {
+    const wanted = new Set<string>();
+    const xmlExact = new Set<string>();
+    const xmlPrefixes: string[] = [];
+    for (const raw of paths) {
+      const path = raw.trim();
+      if (!path) continue;
+      if (path.startsWith('xml:')) {
+        if (path.endsWith(':')) xmlPrefixes.push(path);
+        else xmlExact.add(path);
+      } else {
+        wanted.add(normaliseCachePath(path));
+      }
+    }
+    if (wanted.size === 0 && xmlExact.size === 0 && xmlPrefixes.length === 0) return 0;
+
+    let dropped = 0;
+    for (const key of [...this.store.keys()]) {
+      if (key.startsWith('xml:')) {
+        if (xmlExact.has(key) || xmlPrefixes.some((prefix) => key.startsWith(prefix))) {
+          this.store.delete(key);
+          dropped += 1;
+        }
+        continue;
+      }
+      const keyPath = normaliseCachePath(key);
+      if (wanted.has(keyPath) || wanted.has(withoutLocalePrefix(keyPath))) {
+        this.store.delete(key);
+        dropped += 1;
+      }
+    }
+    this.bumpSharedVersion();
+    return dropped;
+  }
+
   size(): number {
     return this.store.size;
   }
 }
 
 export const publicRouteCache = new RouteCache();
+
+/** A locale code as Mayo stores it (`gu`, `en-GB`); see LOCALE_CODE_RE in i18n-service. */
+const LOCALE_SEGMENT = /^[a-z]{2}(?:-[a-zA-Z]{2,4})?$/;
+
+/**
+ * The path part of a cache key or a caller's path, in one form for comparison: the
+ * `#consent=` and `?page=` suffixes the page cache keys carry are removed, percent-escapes
+ * are decoded (a redirect stored as `/café` is cached under the encoded request path), and
+ * a trailing slash is dropped (`/` itself stays).
+ */
+function normaliseCachePath(raw: string): string {
+  let path = raw.trim().replace(/#consent=[^#]*$/, '').replace(/\?page=[^?#]*$/, '');
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    // A malformed escape stays as it is; it can still match an equally malformed key.
+  }
+  if (!path.startsWith('/')) path = `/${path}`;
+  path = path.replace(/\/{2,}/g, '/');
+  return path.length > 1 ? path.replace(/\/+$/, '') : path;
+}
+
+/** `/gu/post/hello` -> `/post/hello`, `/gu` -> `/`; a first segment that is no locale stays. */
+function withoutLocalePrefix(path: string): string {
+  const segments = path.split('/').filter(Boolean);
+  if (segments.length === 0 || !LOCALE_SEGMENT.test(segments[0]!)) return path;
+  return segments.length === 1 ? '/' : `/${segments.slice(1).join('/')}`;
+}

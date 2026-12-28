@@ -286,6 +286,8 @@ export function findServedTheme(slug: string, baseDir: string = getSiteDir()): I
 }
 
 const themeTrustKey = (slug: string) => `theme_trusted:${slug}`;
+/** The same trust, for the copy kept in `.previous`, as `<trust>:<version>`: consent belongs to one version's files, not to the slug, so a kept copy swapped by hand for another version inherits nothing. */
+const themePrevTrustKey = (slug: string) => `theme_trusted_prev:${slug}`;
 
 /**
  * A compiled theme always holds code the scanner refuses (Astro's own runtime reads files), so it cannot be told apart
@@ -324,8 +326,20 @@ export function getPreviousThemeManifest(slug: string, baseDir: string = getSite
  * Swaps the installed theme with the copy kept by the last update. The swapped-out version becomes
  * the new way back, so a second call goes forward again. A source theme is built again first; if that
  * fails nothing changes.
+ *
+ * The kept copy is checked before anything moves, exactly as activation checks the installed one:
+ * a version the scanner blocks is never restored for a non-compiled theme, and a blocked compiled
+ * theme needs the trust recorded for that copy (signed, or confirmed when it was installed) or a
+ * fresh `confirmRisk`. Without this, rolling back was a way to serve — or later activate, under
+ * the current version's trust — code nobody had accepted. The two versions' trust records swap
+ * with their files.
  */
-export async function rollbackTheme(db: MayoDB, slug: string, baseDir: string = getSiteDir()): Promise<InstalledTheme> {
+export async function rollbackTheme(
+  db: MayoDB,
+  slug: string,
+  baseDir: string = getSiteDir(),
+  options: { confirmRisk?: boolean } = {}
+): Promise<InstalledTheme> {
   if (!THEME_SLUG.test(slug)) throw new ThemeError('INVALID_THEME_SLUG', `Invalid theme slug '${slug}'.`, 400);
   const root = resolve(getThemesRootDir(baseDir));
   const current = join(root, slug);
@@ -334,6 +348,24 @@ export async function rollbackTheme(db: MayoDB, slug: string, baseDir: string = 
   if (!prevManifest || prevManifest.slug !== slug || !existsSync(current)) {
     throw new ThemeError('NO_PREVIOUS_VERSION', `Theme '${slug}' has no previous version to go back to.`, 404);
   }
+  const prevSecurity = scanPackageSecurity(prev, 'theme');
+  if (prevSecurity.status === 'blocked' && prevManifest.type !== 'astro-ssr') {
+    throw new ThemeError(
+      'SECURITY_VIOLATION',
+      `The earlier version of '${slug}' failed the security scan and cannot be restored.`,
+      403
+    );
+  }
+  const { findRevocation } = await import('../marketplace/revocations.js');
+  if (await findRevocation(db, slug, prevManifest.version, 'theme')) {
+    throw new ThemeError('THEME_REVOKED', `The earlier version of '${slug}' was withdrawn by the marketplace and cannot be restored.`, 409);
+  }
+  const recordedPrevTrust = await getSettingValue(db, themePrevTrustKey(slug));
+  const prevTrust = recordedPrevTrust?.endsWith(`:${prevManifest.version}`) ? recordedPrevTrust.slice(0, -prevManifest.version.length - 1) : null;
+  const confirming = prevSecurity.status === 'blocked' && !prevTrust;
+  if (confirming && !options.confirmRisk) throw needsConfirmation(prevManifest.name, prevSecurity);
+  const currentTrust = await getSettingValue(db, themeTrustKey(slug));
+  const currentVersion = readThemeManifestAt(current)?.version;
   const tmp = join(root, PREVIOUS_THEME_DIR, `${slug}.swap-${Date.now()}`);
   const swap = () => {
     renameSync(current, tmp);
@@ -360,6 +392,10 @@ export async function rollbackTheme(db: MayoDB, slug: string, baseDir: string = 
     publicRouteCache.invalidateAll();
   }
   invalidateThemeHandlerCache();
+  // Consent follows the files: the restored copy keeps its own trust (or the confirmation just
+  // given), and the swapped-out version's trust is kept with it for the way forward.
+  await upsertSetting(db, themeTrustKey(slug), confirming ? 'confirmed' : (prevTrust ?? ''), false);
+  await upsertSetting(db, themePrevTrustKey(slug), currentTrust && currentVersion ? `${currentTrust}:${currentVersion}` : '', false);
   await keepFolders(db, [`themes/${slug}`, `themes/${PREVIOUS_THEME_DIR}/${slug}`], baseDir);
   const found = (await listInstalledThemes(db, baseDir)).find((t) => t.slug === slug);
   return found ?? { ...prevManifest, isActive, directory: current, security: scanPackageSecurity(current, 'theme') };
@@ -390,6 +426,8 @@ export async function installThemeFromZip(
   mkdirSync(root, { recursive: true });
 
   let parsedManifest: ThemeManifest | null = null;
+  let replacedExisting = false;
+  let replacedVersion: string | undefined;
 
   const sha256 = createHash('sha256').update(zipBuffer).digest('hex');
   const trust = options.signedBy ? 'signed' : options.confirmedSha256?.toLowerCase() === sha256 ? 'confirmed' : null;
@@ -440,6 +478,8 @@ export async function installThemeFromZip(
     }
 
     parsedManifest = parsed.data;
+    replacedExisting = existsSync(join(root, parsed.data.slug));
+    replacedVersion = replacedExisting ? readThemeManifestAt(join(root, parsed.data.slug))?.version : undefined;
     return join(root, parsed.data.slug);
   }, (stagingDir) => {
     security = scanPackageSecurity(stagingDir, 'theme');
@@ -477,6 +517,10 @@ export async function installThemeFromZip(
 
   const keptBefore = existsSync(join(root, PREVIOUS_THEME_DIR, parsedManifest!.slug));
   await keepFolders(db, [`themes/${parsedManifest!.slug}`, ...(keptBefore ? [`themes/${PREVIOUS_THEME_DIR}/${parsedManifest!.slug}`] : [])], baseDir);
+  // The replaced version's trust stays with its kept copy, so rolling back to it needs no new
+  // confirmation; a kept copy of unknown origin (nothing was replaced) gets none.
+  const replacedTrust = replacedExisting && keptBefore ? await getSettingValue(db, themeTrustKey(parsedManifest!.slug)) : null;
+  await upsertSetting(db, themePrevTrustKey(parsedManifest!.slug), replacedTrust && replacedVersion ? `${replacedTrust}:${replacedVersion}` : '', false);
   // Belongs to exactly these files: every install writes it anew.
   await upsertSetting(db, themeTrustKey(parsedManifest!.slug), trust ?? '', false);
   const activeSlug = await getActiveThemeSlug(db);
@@ -871,6 +915,7 @@ export async function deleteTheme(
   await forgetFolders(db, [`themes/${slug}`, `themes/${PREVIOUS_THEME_DIR}/${slug}`], baseDir);
   await forgetThemeBuilds(db, slug, baseDir);
   await upsertSetting(db, themeTrustKey(slug), '', false);
+  await upsertSetting(db, themePrevTrustKey(slug), '', false);
 }
 
 function escapeHtml(input: string): string {

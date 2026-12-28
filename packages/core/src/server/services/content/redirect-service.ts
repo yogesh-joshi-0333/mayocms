@@ -381,6 +381,8 @@ export interface RedirectImportReport {
   dryRun: boolean;
   total: number;
   created: number;
+  /** Source paths that were (or, on a dry run, would be) created, for selective cache invalidation. Capped at 51: past that the caller drops the whole cache anyway. */
+  createdPaths: string[];
   errors: Array<{ line: number; fromPath: string; code: string; message: string }>;
 }
 
@@ -398,7 +400,7 @@ export async function importRedirectsCsv(db: MayoDB, csv: string, dryRun: boolea
   if (rows.length > MAX_REDIRECT_CSV_ROWS) {
     throw new RedirectError('CSV_TOO_LARGE', `A file can hold at most ${MAX_REDIRECT_CSV_ROWS} redirects.`, 413);
   }
-  const report: RedirectImportReport = { dryRun, total: rows.length, created: 0, errors: [] };
+  const report: RedirectImportReport = { dryRun, total: rows.length, created: 0, createdPaths: [], errors: [] };
   const seen = new Set<string>();
   const pending = new Map<string, string>();
   for (let i = 0; i < rows.length; i++) {
@@ -422,6 +424,7 @@ export async function importRedirectsCsv(db: MayoDB, csv: string, dryRun: boolea
       }
       seen.add(key);
       report.created += 1;
+      if (report.createdPaths.length <= 50) report.createdPaths.push(key);
     } catch (err) {
       if (!(err instanceof RedirectError)) throw err;
       report.errors.push({ line, fromPath: from, code: err.code, message: err.message });
