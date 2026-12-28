@@ -6,6 +6,7 @@ import type { SiteBrandingSettings } from '../types';
 import { JobsCard } from '../components/JobsCard';
 import { SiteHealthCard } from '../components/SiteHealthCard';
 import { DatabaseDiagnosticsCard } from '../components/DatabaseDiagnosticsCard';
+import { GenericImportCard } from '../components/GenericImportCard';
 import { CapabilityNote, useHosting } from '../hooks-hosting';
 
 interface ToolsViewProps {
@@ -514,6 +515,7 @@ Auth:     Authorization: Basic base64("username:app_password_token")`}
           </div>
         )}
       </div>
+      <GenericImportCard />
       <SiteHealthCard />
       <DatabaseDiagnosticsCard />
       <JobsCard />

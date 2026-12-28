@@ -3567,3 +3567,25 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
   74 pre-existing warnings, none in changed files), the targeted unit/integration files
   above (61 tests) plus neighbouring cache/theme/backup/comment suites (41 passed,
   10 skipped). Full suite not run locally; CI to confirm.
+
+## 2026-12-28: generic import — CSV, JSON, Markdown, RSS/Atom, Ghost, CSV into a model (tasks 76/77)
+
+- `POST /api/v1/tools/import-generic` (`settings:manage`, file upload or JSON
+  body) imports CSV rows or a JSON array into posts (title/content/slug/
+  excerpt/status/date/tags/categories/type columns), one Markdown post with
+  frontmatter, RSS/Atom feed items, and Ghost exports (posts/pages, tags
+  joined by id). With `model: "<slug>"`, CSV rows become model records with
+  number/boolean/JSON coercion; unknown columns are reported, not fatal.
+- `preview: true` is a dry run that writes nothing. A post whose type+slug
+  already exists is skipped, so re-running after an interruption resumes
+  instead of duplicating. At most 1000 rows/items per file. HTML bodies go
+  through the WordPress-import block parser with script/style/frame bodies
+  stripped first; Markdown links with unsafe targets become plain text.
+- Code: `services/importer/generic-import.ts`, `routes/import-generic.ts`
+  (own file; the WordPress/Mayo import in `routes/tools.ts` is untouched),
+  admin card `GenericImportCard` on Tools, docs in the WordPress-import guide,
+  OpenAPI regenerated. Not done: WP media import and Medium's HTML zip
+  (a Medium RSS feed imports); multi-file Markdown folders.
+- Tests: `tests/unit/generic-import.test.ts`,
+  `tests/integration/generic-import.test.ts`,
+  `tests/unit/admin-generic-import-card.test.tsx` (all written fail-first).

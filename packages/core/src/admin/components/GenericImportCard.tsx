@@ -1,0 +1,120 @@
+/** Tools → Import from a file: CSV, JSON, Markdown, RSS/Atom or Ghost into posts, or CSV into a model (tasks 76/77). */
+import { useState, type ChangeEvent } from 'react';
+import { FileUp, Loader2 } from 'lucide-react';
+
+export interface GenericReportView {
+  imported: number;
+  skippedDuplicates?: number;
+  preview: boolean;
+  unknownColumns?: string[];
+  errors: Array<{ item: string; error: string }>;
+}
+
+export function describeGenericReport(report: GenericReportView): string {
+  const skipped = report.skippedDuplicates ?? 0;
+  if (report.preview) {
+    return `Dry run: ${report.imported} would be imported${skipped ? `, ${skipped} already here` : ''}. Nothing was written.`;
+  }
+  return `Imported ${report.imported}${skipped ? `, skipped ${skipped} already here` : ''}.`;
+}
+
+export function GenericImportReportView({ report }: { report: GenericReportView }) {
+  return (
+    <div className="space-y-2 text-sm">
+      <p className="text-slate-100">{describeGenericReport(report)}</p>
+      {report.unknownColumns && report.unknownColumns.length > 0 && (
+        <p className="text-amber-300">Columns the model does not have (ignored): {report.unknownColumns.join(', ')}</p>
+      )}
+      {report.errors.length > 0 && (
+        <ul className="space-y-1 text-red-300">
+          {report.errors.slice(0, 20).map((e, i) => (
+            <li key={i}>{e.item}: {e.error}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+export function GenericImportCard() {
+  const [file, setFile] = useState<File | null>(null);
+  const [model, setModel] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [report, setReport] = useState<GenericReportView | null>(null);
+
+  const run = async (preview: boolean) => {
+    if (!file) return;
+    setBusy(true);
+    setError(null);
+    setReport(null);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      if (preview) form.append('preview', 'true');
+      if (model.trim()) form.append('model', model.trim());
+      const res = await fetch('/api/v1/tools/import-generic', { method: 'POST', body: form });
+      const json = (await res.json().catch(() => null)) as
+        | { success: boolean; data?: GenericReportView; error?: { message: string } }
+        | null;
+      if (!res.ok || !json?.success || !json.data) {
+        setError(json?.error?.message ?? 'The import could not be done.');
+      } else {
+        setReport(json.data);
+      }
+    } catch {
+      setError('The import could not be done. Check the connection and retry; importing again is safe, posts already here are skipped.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="rounded-3xl glass p-6 space-y-4">
+      <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
+        <FileUp className="w-4 h-4 text-blue-400" /> Import from a file
+      </h2>
+      <p className="text-sm text-slate-400">
+        CSV or a JSON list of posts, one Markdown post, an RSS/Atom feed, or a Ghost export.
+        Posts already here (same address) are skipped, so running it again is safe.
+        For CSV into a model instead of posts, name the model below.
+      </p>
+      <input
+        type="file"
+        accept=".csv,.json,.md,.markdown,.xml,.rss,.atom"
+        aria-label="Import file"
+        onChange={(e: ChangeEvent<HTMLInputElement>) => setFile(e.target.files?.[0] ?? null)}
+        className="block w-full text-sm text-slate-200"
+      />
+      <label className="block text-sm text-slate-400">
+        Model slug (CSV only, optional)
+        <input
+          value={model}
+          onChange={(e) => setModel(e.target.value)}
+          placeholder="e.g. book"
+          className="mt-1 block w-full rounded bg-slate-950/70 border border-slate-800 px-3 py-2 text-slate-100"
+        />
+      </label>
+      <div className="flex gap-2">
+        <button
+          type="button"
+          disabled={!file || busy}
+          onClick={() => void run(true)}
+          className="rounded px-4 py-2 text-sm bg-slate-800 text-slate-100 disabled:opacity-50"
+        >
+          Dry run first
+        </button>
+        <button
+          type="button"
+          disabled={!file || busy}
+          onClick={() => void run(false)}
+          className="rounded px-4 py-2 text-sm bg-blue-600 text-white disabled:opacity-50 flex items-center gap-2"
+        >
+          {busy && <Loader2 className="w-4 h-4 animate-spin" />} Import
+        </button>
+      </div>
+      {error && <p className="text-sm text-red-300">{error}</p>}
+      {report && <GenericImportReportView report={report} />}
+    </div>
+  );
+}

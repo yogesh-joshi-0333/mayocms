@@ -32,6 +32,7 @@ export const ROUTE_MOUNTS: Record<string, string> = {
   'routes/redirects.ts': '/redirects',
   'routes/no-code-routes.ts': '/routes',
   'routes/tools.ts': '/tools',
+  'routes/import-generic.ts': '/tools',
   'routes/webhooks.ts': '/webhooks',
   'routes/payments.ts': '/payments',
   'routes/downloads.ts': '/downloads',
