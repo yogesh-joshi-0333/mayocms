@@ -208,6 +208,9 @@ const HELP_LINES: string[] = [
       '  plugin:pack <dir> [--out <file.zip>]          Pack a plugin folder into an uploadable ZIP',
       '  theme:pack <dir> [--out <file.zip>]           Pack an HTML theme folder into an uploadable ZIP',
       '  secrets:rotate                                Re-encrypt stored secrets under a new MAYO_SECRET_KEY (old key in MAYO_SECRET_KEY_PREVIOUS)',
+      '  config:export [file]                          Write site + saved server settings as JSON (secrets never included); no file prints it',
+      '  config:import <file> [--dry-run]              Import a settings file from config:export; --dry-run only shows what would change',
+      '  config:reset --force                          Settings back to defaults (saved secrets are kept; history keeps a way back)',
       '  generate:types                                Generate TS types for post types and models',
       '  ai:context                                    Write AGENTS.md (site context for AI tools) into the site folder',
       '  ai "<prompt>" [--user <login>] [--json]       Ask the AI assistant (provider set in Admin → AI Policy & Log); writes become proposals per the AI policy',
@@ -437,6 +440,34 @@ export async function runCli(
     const report = await rotateSecrets(getDatabase(dbPath));
     if (report.unreadable.length) throw new Error(`Re-sealed ${report.rotated} secret(s), but could not open: ${report.unreadable.join(', ')}. Set MAYO_SECRET_KEY_PREVIOUS to the key they were sealed with and run again.`);
     return `Re-sealed ${report.rotated} secret(s) under the current MAYO_SECRET_KEY. You can now remove MAYO_SECRET_KEY_PREVIOUS.`;
+  }
+
+  if (command === 'config:export' || command === 'config:import' || command === 'config:reset') {
+    const { getDatabase } = await database();
+    const transfer = await import('./services/system/settings-transfer.js');
+    const db = getDatabase(dbPath).db;
+    if (command === 'config:export') {
+      const text = `${JSON.stringify(await transfer.exportSettings(db), null, 2)}\n`;
+      const file = args.find((a) => !a.startsWith('-'));
+      if (!file) return text.trimEnd();
+      writeFileSync(resolve(baseDir, file), text);
+      return `Settings written to ${file} (secrets are never included).`;
+    }
+    if (command === 'config:reset') {
+      if (!args.includes('--force')) throw new Error('config:reset puts every setting back to its default. Add --force to do it (the settings history keeps a way back).');
+      const result = await transfer.resetSettings(db, null);
+      return `Settings reset to defaults (${result.diff.length} changed; saved secrets kept).`;
+    }
+    const file = args.find((a) => !a.startsWith('-'));
+    if (!file) throw new Error('Usage: mayo config:import <file> [--dry-run]');
+    const raw: unknown = JSON.parse(readFileSync(resolve(baseDir, file), 'utf8'));
+    if (args.includes('--dry-run')) {
+      const { diff } = await transfer.previewSettingsImport(db, raw);
+      return diff.length ? diff.map((d) => `${d.scope}:${d.key}: ${JSON.stringify(d.from)} -> ${JSON.stringify(d.to)}`).join('\n') : 'Nothing would change.';
+    }
+    const result = await transfer.importSettings(db, raw, null);
+    const skipped = result.skippedLocked.length ? ` Skipped (set in the environment): ${result.skippedLocked.join(', ')}.` : '';
+    return `Imported settings (${result.diff.length} changed).${skipped}`;
   }
 
   if (command === 'db:status') {

@@ -27,6 +27,34 @@ const SiteConfigSchema = z
       .optional(),
     uploadsDir: z.string().trim().min(1).optional(),
     logLevel: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).optional(),
+    /** Mail server (no password here: SMTP_PASS in the environment, or Admin → Settings → Email). */
+    mail: z
+      .object({
+        host: z.string().trim().regex(/^[a-zA-Z0-9.:_-]+$/, 'a server name like smtp.example.com, without https://').optional(),
+        port: z.number().int().min(1).max(65535).optional(),
+        user: z.string().trim().min(1).optional(),
+        from: z.string().trim().email('an email address').optional(),
+      })
+      .strict()
+      .optional(),
+    /** File storage (no secret key here: S3_SECRET_ACCESS_KEY in the environment, or Admin → Settings → File storage). */
+    storage: z
+      .object({
+        provider: z.enum(['local', 's3', 'vercel-blob']).optional(),
+        endpoint: z.url().optional(),
+        region: z.string().trim().min(1).optional(),
+        bucket: z.string().trim().min(1).optional(),
+        accessKeyId: z.string().trim().min(1).optional(),
+        publicUrl: z.url().optional(),
+        backupBucket: z.string().trim().min(1).optional(),
+        backupPrefix: z.string().trim().min(1).optional(),
+      })
+      .strict()
+      .refine((v) => !v.backupBucket || v.backupBucket !== v.bucket, {
+        message: 'backupBucket must be a different, private bucket than bucket (the media bucket is public)',
+        path: ['backupBucket'],
+      })
+      .optional(),
   })
   .strict();
 
@@ -68,16 +96,24 @@ function resolvePathSettings(siteDir: string): void {
  * that are still unset. Returns the config file path, or null when there is none.
  * Throws ConfigError (shown as a clear startup message) when the file is broken or invalid.
  */
-export async function loadSiteConfig(siteDir: string): Promise<string | null> {
-  const envPath = join(siteDir, '.env');
-  if (existsSync(envPath)) dotenv.config({ path: envPath, override: false, quiet: true });
+/** Flattened config values as loaded at boot; the restart banner compares the file against these. */
+let bootConfig: Record<string, string> | null = null;
 
+function flattenConfig(c: MayoConfig): Record<string, string> {
+  const flat: Record<string, string> = {};
+  const walk = (prefix: string, value: unknown): void => {
+    if (value === undefined) return;
+    if (value && typeof value === 'object') {
+      for (const [k, v] of Object.entries(value)) walk(prefix ? `${prefix}.${k}` : k, v);
+    } else flat[prefix] = String(value);
+  };
+  walk('', c);
+  return flat;
+}
+
+async function readConfigFile(siteDir: string): Promise<{ file: string | null; config: MayoConfig }> {
   const file = findSiteFile(siteDir, 'mayo.config');
-  if (!file) {
-    resolvePathSettings(siteDir);
-    return null;
-  }
-
+  if (!file) return { file: null, config: {} };
   let raw: unknown;
   try {
     raw = (await importSiteModule(file)).default;
@@ -86,13 +122,40 @@ export async function loadSiteConfig(siteDir: string): Promise<string | null> {
   }
   const parsed = SiteConfigSchema.safeParse(raw ?? {});
   if (!parsed.success) {
-    throw new ConfigError(
-      parsed.error.issues.map((i) => `${i.path.join('.') || '(config)'}: ${i.message}`),
-      file
-    );
+    throw new ConfigError(parsed.error.issues.map((i) => `${i.path.join('.') || '(config)'}: ${i.message}`), file);
+  }
+  return { file, config: parsed.data };
+}
+
+/**
+ * Config keys whose file value changed since boot (task 158): they only apply after a restart,
+ * so the admin shows a banner until then. Saved admin settings apply at once and never appear here.
+ * When the config was never loaded in this process, the first check is the baseline.
+ */
+export async function restartRequiredSettings(siteDir: string): Promise<{ required: boolean; keys: string[] }> {
+  const { config } = await readConfigFile(siteDir);
+  const now = flattenConfig(config);
+  if (bootConfig === null) {
+    bootConfig = now;
+    return { required: false, keys: [] };
+  }
+  const keys = [...new Set([...Object.keys(bootConfig), ...Object.keys(now)])]
+    .filter((key) => bootConfig![key] !== now[key])
+    .sort();
+  return { required: keys.length > 0, keys };
+}
+
+export async function loadSiteConfig(siteDir: string): Promise<string | null> {
+  const envPath = join(siteDir, '.env');
+  if (existsSync(envPath)) dotenv.config({ path: envPath, override: false, quiet: true });
+
+  const { file, config: c } = await readConfigFile(siteDir);
+  bootConfig = flattenConfig(c);
+  if (!file) {
+    resolvePathSettings(siteDir);
+    return null;
   }
 
-  const c = parsed.data;
   const values: Record<string, string | number | undefined> = {
     PORT: c.port,
     HOST: c.host,
@@ -102,6 +165,18 @@ export async function loadSiteConfig(siteDir: string): Promise<string | null> {
     DATABASE_PATH: c.database?.path,
     UPLOADS_DIR: c.uploadsDir,
     LOG_LEVEL: c.logLevel,
+    SMTP_HOST: c.mail?.host,
+    SMTP_PORT: c.mail?.port,
+    SMTP_USER: c.mail?.user,
+    SMTP_FROM: c.mail?.from,
+    STORAGE_PROVIDER: c.storage?.provider,
+    S3_ENDPOINT: c.storage?.endpoint,
+    S3_REGION: c.storage?.region,
+    S3_BUCKET: c.storage?.bucket,
+    S3_ACCESS_KEY_ID: c.storage?.accessKeyId,
+    S3_PUBLIC_URL: c.storage?.publicUrl,
+    BACKUP_S3_BUCKET: c.storage?.backupBucket,
+    BACKUP_S3_PREFIX: c.storage?.backupPrefix,
   };
   for (const [key, value] of Object.entries(values)) {
     if (value !== undefined && process.env[key] === undefined) process.env[key] = String(value);

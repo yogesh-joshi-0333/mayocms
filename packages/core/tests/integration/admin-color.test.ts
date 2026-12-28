@@ -61,7 +61,7 @@ describe('admin colour is separate from the site colour', () => {
     expect(before.adminColor).toBe('#111113');
 
     const base = { siteTitle: 'Colours', brandName: 'Mayo', primaryColor: '#2563eb' };
-    expect((await send('PUT', '/api/v1/settings', { ...base, adminColor: 'purple' })).status).toBe(400);
+    expect((await send('PUT', '/api/v1/settings', { ...base, adminColor: 'purple' })).status).toBe(422);
     expect((await send('PUT', '/api/v1/settings', { ...base, adminColor: '#6d28d9,#0e7490' })).status).toBe(200);
 
     const after = await get();

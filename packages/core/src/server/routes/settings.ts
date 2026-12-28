@@ -21,6 +21,8 @@ import { createRateLimiter } from '../middleware/rate-limit.js';
 import { sendError, sendOk } from '../http/respond.js';
 import { ToolError } from '../services/ai/tool-registry.js';
 import { listServerSettings, saveServerSettings, testServerSettings } from '../services/system/server-settings.js';
+import { exportSettings, importSettings, listSettingsHistory, previewSettingsImport, resetSettings, revertSettings } from '../services/system/settings-transfer.js';
+import { restartRequiredSettings } from '../config/site-config.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import { getLocaleConfig, LOCALE_CODE_RE, setLocaleConfig } from '../services/content/i18n-service.js';
 import { getSiteDir } from '../config/paths.js';
@@ -144,13 +146,13 @@ export function settingsRouter(): Router {
       ? UpdateSettingsSchema.partial().safeParse(body)
       : UpdateSettingsSchema.safeParse(body);
     if (!parsed.success || (partial && sentKeys.size === 0)) {
-      res.status(400).json({
+      res.status(422).json({
         success: false,
         error: {
           code: 'VALIDATION_ERROR',
           message: parsed.success ? 'Invalid settings payload.' : plainValidationMessage(parsed.error.issues, 'Invalid settings payload.'),
           details: parsed.success ? [] : parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
-          httpStatus: 400,
+          httpStatus: 422,
         },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
@@ -231,9 +233,9 @@ export function settingsRouter(): Router {
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({
+      res.status(422).json({
         success: false,
-        error: { code: 'VALIDATION_ERROR', message: 'Invalid locale configuration.', httpStatus: 400 },
+        error: { code: 'VALIDATION_ERROR', message: 'Invalid locale configuration.', details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })), httpStatus: 422 },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
@@ -270,9 +272,9 @@ export function settingsRouter(): Router {
   router.put('/telemetry', requirePermission('settings:manage'), async (req: Request, res: Response) => {
     const parsed = z.object({ enabled: z.boolean(), resetId: z.boolean().optional() }).safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({
+      res.status(422).json({
         success: false,
-        error: { code: 'VALIDATION_ERROR', message: 'Invalid telemetry setting.', httpStatus: 400 },
+        error: { code: 'VALIDATION_ERROR', message: 'Invalid telemetry setting.', details: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })), httpStatus: 422 },
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
@@ -293,7 +295,7 @@ export function settingsRouter(): Router {
     try {
       sendOk(res, await run(req));
     } catch (err) {
-      if (err instanceof ToolError) sendError(res, err.httpStatus, err.code, err.message);
+      if (err instanceof ToolError) sendError(res, err.httpStatus, err.code, err.message, err.details);
       else next(err);
     }
   };
@@ -312,6 +314,49 @@ export function settingsRouter(): Router {
   router.post('/server/:group/test', superAdminOnly, createRateLimiter({ name: 'settings-test', max: 5, windowMs: 60_000 }), answer(async (req) => ({
     message: await testServerSettings(String(req.params.group), req.userSession!.user.email),
   })));
+
+  /** GET /api/v1/settings/restart-required: config-file keys changed since boot; a restart applies them. */
+  router.get('/restart-required', superAdminOnly, answer(() => restartRequiredSettings(getSiteDir())));
+
+  const auditSettings = async (req: Request, action: string, details: Record<string, unknown>) => {
+    const { db } = getDatabase(getDbPath());
+    await recordAudit(db, { actorId: req.userSession?.user.id ?? null, action, targetType: 'settings', targetId: null, details });
+    fireHook('updated_option', { keys: ['settings_transfer'] });
+  };
+
+  /** GET /api/v1/settings/export: every site setting + saved non-secret server settings. Secrets never leave. */
+  router.get('/export', superAdminOnly, answer(async (req) => {
+    const file = await exportSettings(getDatabase(getDbPath()).db);
+    await auditSettings(req, 'settings.exported', { keys: [...Object.keys(file.site), ...Object.keys(file.server)] });
+    return file;
+  }));
+
+  /** POST /api/v1/settings/import. Body: { file, dryRun? }; dryRun answers the diff and changes nothing. */
+  router.post('/import', superAdminOnly, answer(async (req) => {
+    const body = (req.body ?? {}) as { file?: unknown; dryRun?: unknown };
+    const { db } = getDatabase(getDbPath());
+    if (body.dryRun === true) return previewSettingsImport(db, body.file);
+    const result = await importSettings(db, body.file, req.userSession?.user.id ?? null);
+    await auditSettings(req, 'settings.imported', { keys: result.diff.map((d) => `${d.scope}:${d.key}`), skippedLocked: result.skippedLocked });
+    return result;
+  }));
+
+  /** POST /api/v1/settings/reset: defaults everywhere; saved secrets are kept. */
+  router.post('/reset', superAdminOnly, answer(async (req) => {
+    const result = await resetSettings(getDatabase(getDbPath()).db, req.userSession?.user.id ?? null);
+    await auditSettings(req, 'settings.reset', { keys: result.diff.map((d) => `${d.scope}:${d.key}`) });
+    return result;
+  }));
+
+  /** GET /api/v1/settings/history: the last settings changes, newest first (no snapshots). */
+  router.get('/history', superAdminOnly, answer(() => listSettingsHistory()));
+
+  /** POST /api/v1/settings/history/:id/revert: put back the snapshot from before that change. */
+  router.post('/history/:id/revert', superAdminOnly, answer(async (req) => {
+    const result = await revertSettings(getDatabase(getDbPath()).db, String(req.params.id), req.userSession?.user.id ?? null);
+    await auditSettings(req, 'settings.reverted', { historyId: String(req.params.id), keys: result.diff.map((d) => `${d.scope}:${d.key}`) });
+    return result;
+  }));
 
   return router;
 }

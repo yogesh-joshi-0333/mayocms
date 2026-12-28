@@ -5385,6 +5385,83 @@
         ]
       }
     },
+    "/api/v1/settings/export": {
+      "get": {
+        "operationId": "get_api_v1_settings_export",
+        "tags": [
+          "settings"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        }
+      }
+    },
+    "/api/v1/settings/history": {
+      "get": {
+        "operationId": "get_api_v1_settings_history",
+        "tags": [
+          "settings"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        }
+      }
+    },
+    "/api/v1/settings/history/{id}/revert": {
+      "post": {
+        "operationId": "post_api_v1_settings_history_id_revert",
+        "tags": [
+          "settings"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        }
+      }
+    },
+    "/api/v1/settings/import": {
+      "post": {
+        "operationId": "post_api_v1_settings_import",
+        "tags": [
+          "settings"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        }
+      }
+    },
     "/api/v1/settings/locales": {
       "get": {
         "operationId": "get_api_v1_settings_locales",
@@ -5426,6 +5503,40 @@
         "x-permissions": [
           "settings:manage"
         ]
+      }
+    },
+    "/api/v1/settings/reset": {
+      "post": {
+        "operationId": "post_api_v1_settings_reset",
+        "tags": [
+          "settings"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        }
+      }
+    },
+    "/api/v1/settings/restart-required": {
+      "get": {
+        "operationId": "get_api_v1_settings_restart_required",
+        "tags": [
+          "settings"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success. Body is `{ success: true, data, meta }`."
+          },
+          "default": {
+            "description": "Error. Body is `{ success: false, error: { code, message } }`."
+          }
+        }
       }
     },
     "/api/v1/settings/server": {

@@ -1,0 +1,234 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mayo.devyogesh.com/schemas/settings.schema.json",
+  "title": "Mayo settings export",
+  "description": "Written by Admin → Settings → Export & history and by `mayo config:export`. Secrets are never included; importing leaves saved secrets untouched.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "site",
+    "server"
+  ],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "exportedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "site": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "siteTitle": {
+          "description": "The name of the site, shown in the header, feeds and search results.",
+          "type": "string",
+          "default": "mayo"
+        },
+        "siteTagline": {
+          "description": "A short line under the site title.",
+          "type": "string",
+          "default": ""
+        },
+        "brandName": {
+          "description": "The brand name shown in the admin instead of Mayo.",
+          "type": "string",
+          "default": "mayo"
+        },
+        "primaryColor": {
+          "description": "Accent colour of the public website, as a hex colour.",
+          "type": "string",
+          "default": "#2563eb"
+        },
+        "adminColor": {
+          "description": "Colour of the main buttons in the admin; two hex colours joined by a comma make a gradient.",
+          "type": "string",
+          "default": "#111113"
+        },
+        "logoUrl": {
+          "description": "Address of the site logo picture, or empty for none.",
+          "type": "string",
+          "default": ""
+        },
+        "faviconUrl": {
+          "description": "Address of the favicon, or empty for the default.",
+          "type": "string",
+          "default": ""
+        },
+        "footerText": {
+          "description": "Plain text that replaces the default footer copyright line.",
+          "type": "string",
+          "default": ""
+        },
+        "helpUrl": {
+          "description": "Empty for the Mayo docs, \"off\" to hide help links, or an https address of your own docs.",
+          "type": "string",
+          "default": ""
+        },
+        "fontFamily": {
+          "description": "Font family key the public theme uses.",
+          "type": "string",
+          "default": "system"
+        },
+        "registrationOpen": {
+          "description": "Lets visitors register as a Subscriber on the public /register page.",
+          "type": "boolean",
+          "default": false
+        },
+        "postsPerPage": {
+          "description": "How many posts a blog listing page shows (1 to 100).",
+          "type": "number",
+          "default": 10
+        },
+        "blogPublic": {
+          "description": "Off asks search engines not to index the site and hides it from sitemaps and feeds.",
+          "type": "boolean",
+          "default": true
+        },
+        "commentsEnabled": {
+          "description": "Whether new posts accept comments by default.",
+          "type": "boolean",
+          "default": true
+        },
+        "commentModeration": {
+          "description": "Holds every comment until an editor approves it.",
+          "type": "boolean",
+          "default": true
+        },
+        "revisionsPerPost": {
+          "description": "How many old versions of each post are kept (0 keeps none, at most 500).",
+          "type": "number",
+          "default": 50
+        },
+        "timezone": {
+          "description": "IANA time zone name (for example Europe/Berlin or Asia/Kolkata) used for scheduling and dates.",
+          "type": "string",
+          "default": "UTC"
+        },
+        "dateFormat": {
+          "description": "How dates are written on the site: YYYY MM DD, MMMM, D, HH:mm, h:mm A; [text] is kept.",
+          "type": "string",
+          "default": "YYYY-MM-DD"
+        }
+      }
+    },
+    "server": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "SITE_URL": {
+          "description": "The address visitors type, without a page at the end. Changing it does not move your site: the domain must already point here. Passkeys only work on the address they were made for, so people need their password after a change.",
+          "type": "string",
+          "default": "http://localhost:4444"
+        },
+        "SMTP_HOST": {
+          "description": "Leave empty to turn email off.",
+          "type": "string",
+          "default": ""
+        },
+        "SMTP_PORT": {
+          "description": "587 for most providers, or 465. Both are encrypted.",
+          "type": "string",
+          "default": "587"
+        },
+        "SMTP_USER": {
+          "description": "Often your full email address.",
+          "type": "string",
+          "default": ""
+        },
+        "SMTP_FROM": {
+          "description": "The sender people see. Your provider must allow this address.",
+          "type": "string",
+          "default": "noreply@yourdomain.com"
+        },
+        "STORAGE_PROVIDER": {
+          "description": "Files you already uploaded are NOT moved. Copy them to the new place first, or their pictures will be missing.",
+          "type": "string",
+          "default": "local"
+        },
+        "S3_ENDPOINT": {
+          "description": "The address of the storage service, without the bucket name.",
+          "type": "string",
+          "default": ""
+        },
+        "S3_REGION": {
+          "description": "For example eu-central-1. Some services use \"auto\".",
+          "type": "string",
+          "default": "us-east-1"
+        },
+        "S3_BUCKET": {
+          "description": "Visitors load pictures from this bucket, so its files must be publicly readable.",
+          "type": "string",
+          "default": ""
+        },
+        "S3_ACCESS_KEY_ID": {
+          "description": "Use a key that can only reach these buckets.",
+          "type": "string",
+          "default": ""
+        },
+        "S3_PUBLIC_URL": {
+          "description": "Only when files are served from another address, such as a CDN.",
+          "type": "string",
+          "default": ""
+        },
+        "BACKUP_S3_BUCKET": {
+          "description": "Each scheduled backup is also copied here. It must be a different, PRIVATE bucket: backups hold account data.",
+          "type": "string",
+          "default": ""
+        },
+        "BACKUP_S3_PREFIX": {
+          "description": "Folder inside the backup bucket.",
+          "type": "string",
+          "default": "mayo-backups/"
+        },
+        "MAX_UPLOAD_SIZE_MB": {
+          "description": "From 1 to 100. Your hosting may have its own, lower limit.",
+          "type": "string",
+          "default": "10"
+        },
+        "MAX_AUDIO_UPLOAD_SIZE_MB": {
+          "description": "From 1 to 100.",
+          "type": "string",
+          "default": "10"
+        },
+        "SESSION_TTL_DAYS": {
+          "description": "From 1 to 365. Applies to new sign-ins.",
+          "type": "string",
+          "default": "7"
+        },
+        "NEW_DEVICE_ALERT": {
+          "description": "Sends the person one email when they sign in with a browser they have not used before. Needs working email settings.",
+          "type": "string",
+          "default": "false"
+        },
+        "LOGIN_RATE_LIMIT_MAX": {
+          "description": "Per account and address, every 15 minutes. 0 turns the limit off, which lets anyone guess passwords without end.",
+          "type": "string",
+          "default": "5"
+        },
+        "PUBLIC_RATE_LIMIT_MAX": {
+          "description": "Per visitor, also for password resets. 0 turns the limit off.",
+          "type": "string",
+          "default": "20"
+        },
+        "SEARCH_RATE_LIMIT_MAX": {
+          "description": "Per visitor. 0 turns the limit off.",
+          "type": "string",
+          "default": "60"
+        },
+        "TRUST_PROXY": {
+          "description": "Only when Mayo runs behind nginx, Caddy, a load balancer or a CDN: how many there are, or their IP addresses separated by commas. Leave empty if there is none. Without it, all visitors share one limit; a number that is too high lets visitors fake their address.",
+          "type": "string",
+          "default": ""
+        },
+        "CORS_ORIGIN": {
+          "description": "Full addresses separated by commas, only for sites you control: they can act for people who are signed in here. Leave empty if you have no separate front end.",
+          "type": "string",
+          "default": ""
+        }
+      }
+    }
+  }
+}

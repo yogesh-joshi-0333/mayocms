@@ -3567,3 +3567,40 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
   74 pre-existing warnings, none in changed files), the targeted unit/integration files
   above (61 tests) plus neighbouring cache/theme/backup/comment suites (41 passed,
   10 skipped). Full suite not run locally; CI to confirm.
+
+## 2026-12-27: settings registry, transfer, restart banner (phase 9, tasks 156-159)
+
+Local night batch on branch `batch/2026-12-28-phase9` (not committed/pushed; owner asleep).
+Phase 9 had no partly-done task, so the first four were taken; 156 was mostly built already
+(typed `mayo.config`, mail/storage in the admin), the rest was missing.
+
+- 156: `mayo.config` gains typed `mail{}` and `storage{}` (validated, field-named errors,
+  backup bucket must differ from the media bucket). Passwords/secret keys deliberately have
+  no config field; they stay in the environment or the encrypted admin settings.
+- 157: `services/system/settings-registry.ts` is the one catalogue (site + server + config-file
+  entries, plugin entries from a manifest), 13 attributes each. `docs/configuration.md` and
+  `docs/settings.schema.json` are generated (`npm run settings:catalogue` in packages/core);
+  `tests/unit/settings-registry.test.ts` fails on drift or an unregistered setting.
+- 158: settings validation answers 422 with `error.details` naming the field (site, server,
+  cross-field, locales, telemetry; existing tests updated from 400). Timezone already existed;
+  a Writing tab now exposes `revisionsPerPost`. Restart banner: `GET /settings/restart-required`
+  (Super Admin) names `mayo.config` keys changed since boot; the admin shows a banner until
+  restart. Saved admin settings apply at once and never trigger it.
+- 159: export/import/reset/history/revert. API `GET /settings/export`, `POST /settings/import`
+  (`dryRun` diff first), `POST /settings/reset`, `GET /settings/history`,
+  `POST /settings/history/:id/revert` (Super Admin or `settings:server`); CLI
+  `config:export|import|reset`; admin tab "Export & history". Secrets are never exported;
+  reset/revert keep saved secrets; importing a file that changes the mail/storage account
+  forgets that account's saved password (existing guard). History (last 20, before/after
+  snapshots) lives in `mayo_ai_settings` `settings-history`; audit rows
+  `settings.exported/imported/reset/reverted`. Version 0 flat exports migrate to version 1;
+  unknown keys/versions and secret keys are refused by name. Environment-locked server
+  settings are skipped on import and named in the result.
+- Verified: build; targeted tests (settings-registry, settings-transfer, site-config,
+  server-settings, branding-and-setup, admin-color, admin-settings-permalinks, cli-docs,
+  openapi-drift, reference-docs, env-example) all pass; lint 0 errors (79 warnings, mostly
+  pre-existing); typecheck clean; CLI smoke on a temp site (migrate, export, import --dry-run,
+  reset refused without --force, reset --force). OpenAPI regenerated.
+- Not done / remains: full test suite and browser/PC checks not run; plugin settings are in
+  the registry as entries but are not part of export/import (per-plugin values stay with the
+  plugin); phase 9 tasks 160-171 untouched. Next agent: commit/PR only when the owner says so.
