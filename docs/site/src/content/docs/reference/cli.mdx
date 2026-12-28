@@ -81,12 +81,14 @@ Generators never overwrite a file unless you pass `--force`.
 |---|---|
 | `theme:build <dir> [--out <file.zip>]` | Build an Astro theme into a prebuilt `astro-ssr` ZIP |
 | `theme:pack <dir> [--out <file.zip>]` | Pack an HTML theme folder into a ZIP you can upload in Admin → Themes |
+| `theme:certify <dir> [--json]` | Certify a theme folder on a throw-away site: scan, install, activate, home page + accessibility smoke, switch back, delete (exit 1 when not certified) |
 
 ## Plugin commands
 
 | Command | |
 |---|---|
 | `plugin:pack <dir> [--out <file.zip>]` | Pack a plugin folder into a ZIP you can upload in Admin → Plugins (dot files and `node_modules` are left out) |
+| `plugin:certify <dir> [--json]` | Certify a plugin folder on a throw-away site: scan, install, activate, home page + accessibility smoke, deactivate, reactivate, uninstall (exit 1 when not certified) |
 | `plugin:run <slug> <command> [args...]` | Run a command that an active plugin provides (permission `cli:commands`) |
 
 ## AI

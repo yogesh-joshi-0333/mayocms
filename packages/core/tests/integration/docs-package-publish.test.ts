@@ -92,14 +92,15 @@ describe('docs: package and publish', () => {
   });
 
   it('lists the commands in the order an author runs them', () => {
-    expect(commands.map((c) => c[0])).toEqual(['scaffold:plugin', 'plugin:pack', 'marketplace:keygen', 'marketplace:sign', 'marketplace:sign-entry']);
+    expect(commands.map((c) => c[0])).toEqual(['scaffold:plugin', 'plugin:certify', 'plugin:pack', 'marketplace:keygen', 'marketplace:sign', 'marketplace:sign-entry']);
   });
 
   it('pack -> keygen -> sign -> entry -> sign-entry -> install from the catalogue', async () => {
-    const [scaffold, pack, keygen, signZip, signEntry] = commands as [string[], string[], string[], string[], string[]];
+    const [scaffold, certify, pack, keygen, signZip, signEntry] = commands as [string[], string[], string[], string[], string[], string[]];
     await cli(scaffold);
     // Paths on the page are relative to the Mayo folder; the test's author folder stands in for it.
     const at = (p: string) => resolve(authorDir, p);
+    expect(await cli([certify[0]!, at(certify[1]!)])).toContain("CERTIFIED plugin hello-kit");
     expect(await cli([pack[0]!, at(pack[1]!), pack[2]!, at(pack[3]!)])).toContain("Packed plugin 'hello-kit'");
     zip = readFileSync(at('hello-kit-1.0.0.zip'));
 

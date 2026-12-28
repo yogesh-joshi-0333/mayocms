@@ -12,7 +12,21 @@ starter plugin:
 npm run cli -- scaffold:plugin hello-kit
 ```
 
-## 1. Pack the ZIP
+## 1. Certify, then pack the ZIP
+
+First run the certification suite. It installs your plugin on a throw-away site and walks the whole
+life cycle: security scan, install, activate with exactly the permissions in `plugin.json`, the home
+page with an accessibility smoke check (language, title, image text), deactivate, reactivate and
+uninstall with its data. One line per step; the command exits with code 1 when a step fails, so it can
+gate a release script. Use `theme:certify` for a theme (install, activate, home page, switch back to
+the default theme, delete). The package's code runs on the throw-away site, so certify only packages
+you would install.
+
+```sh title="Terminal"
+npm run cli -- plugin:certify ./plugins/hello-kit
+```
+
+Then pack:
 
 ```sh title="Terminal"
 npm run cli -- plugin:pack ./plugins/hello-kit --out hello-kit-1.0.0.zip
@@ -27,8 +41,7 @@ Before each release:
   version over a newer one.
 - Keep `permissions` to what the code really uses. The site owner sees and approves the list.
 - Set `mayo` to the Mayo versions you tested, e.g. `">=0.2.0"`.
-- Upload the ZIP once in **Admin → Plugins** on a test site: the security scanner runs there and must
-  not refuse it.
+- `plugin:certify` above must pass: it runs the same security scanner and installer a site runs.
 
 ## 2. Create your publisher key (once)
 

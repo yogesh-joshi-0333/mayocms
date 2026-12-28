@@ -3567,3 +3567,37 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
   74 pre-existing warnings, none in changed files), the targeted unit/integration files
   above (61 tests) plus neighbouring cache/theme/backup/comment suites (41 passed,
   10 skipped). Full suite not run locally; CI to confirm.
+
+## 2026-12-28: certification suite — plugin/theme life cycle (#137)
+
+- `mayo plugin:certify <dir> [--json]` / `mayo theme:certify <dir> [--json]`
+  (`services/shared/certification.ts`): on a throw-away site, manifest →
+  security scan → install (listed, inactive) → activate (plugin: exactly its
+  manifest permissions; an `activate()` warning fails) → home page 200 +
+  accessibility smoke (lang/title/img-alt fail; viewport, single h1, input
+  labels, link text warn) → deactivate → reactivate → uninstall with data
+  (theme: switch back to default → delete) → home page again. One line per
+  step, exit 1 when not certified. A scanner-blocked plugin is refused before
+  install; a compiled `astro-ssr` theme's confirmation is answered on the
+  throw-away site only, findings reported as a warning. A failed step still
+  cleans up (switch off / switch back, delete) and re-checks the home page.
+- Release gate: `.github/workflows/release.yml` certifies
+  `free-plugins/mayo-notice-bar` and `free-themes/beacon` after the build;
+  a failure blocks the release. Checked locally: all 12 free plugins and all
+  19 free themes certify (exit 0).
+- Test kit: `site.uploadPlugin(dir)` / `site.uploadTheme(dir, {confirmRisk})`
+  upload without activating. Two safety fixes found on the way:
+  `createTestSite()` now clears `DATABASE_URL` (and its provider aliases),
+  `DATABASE_CLIENT` and `SITE_URL` and restores them on close, so certifying
+  inside a real site folder cannot touch the real database; and it sets and
+  presents its own one-time setup code, so it works outside Mayo's own test
+  setup (the CLI failed with `SETUP_TOKEN_INVALID` before).
+- Tests: `tests/unit/certification-a11y.test.ts`,
+  `tests/integration/certification.test.ts` (good/blocked/throwing plugin,
+  good/bad-a11y theme, cleanup verified),
+  `tests/integration/test-site-isolation.test.ts`; docs commands in
+  `docs-package-publish.test.ts` now run `plugin:certify`. Build, typecheck,
+  lint (0 errors) and the targeted tests pass locally; full suite not run.
+  Still open from #137: nothing in the acceptance text; certifying every
+  free package in CI (instead of one of each in the release gate) is a
+  possible follow-up, as is a per-step timeout for a hanging package.

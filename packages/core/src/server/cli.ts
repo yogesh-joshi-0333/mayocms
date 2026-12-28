@@ -207,6 +207,8 @@ const HELP_LINES: string[] = [
       '  scaffold:plugin <slug>                        Create a new plugin starter',
       '  plugin:pack <dir> [--out <file.zip>]          Pack a plugin folder into an uploadable ZIP',
       '  theme:pack <dir> [--out <file.zip>]           Pack an HTML theme folder into an uploadable ZIP',
+      '  plugin:certify <dir> [--json]                 Certify a plugin folder on a throw-away site: scan, install, activate, deactivate, reactivate, uninstall (exit 1 when not certified)',
+      '  theme:certify <dir> [--json]                  Certify a theme folder on a throw-away site: scan, install, activate, home page, switch back, delete (exit 1 when not certified)',
       '  secrets:rotate                                Re-encrypt stored secrets under a new MAYO_SECRET_KEY (old key in MAYO_SECRET_KEY_PREVIOUS)',
       '  generate:types                                Generate TS types for post types and models',
       '  ai:context                                    Write AGENTS.md (site context for AI tools) into the site folder',
@@ -771,6 +773,28 @@ export async function runCli(
     mkdirSync(dirname(outZipPath), { recursive: true });
     zip.writeZip(outZipPath);
     return `Packed ${kind} '${slug}' (${count} files) -> ${outZipPath}`;
+  }
+
+  if (command === 'plugin:certify' || command === 'theme:certify') {
+    const kind = command === 'plugin:certify' ? 'plugin' : 'theme';
+    const dirArg = args.find((a) => !a.startsWith('-'));
+    if (!dirArg) throw new Error(`Usage: mayo ${command} <dir> [--json]`);
+    const sourceDir = resolve(dirArg);
+    if (!existsSync(join(sourceDir, `${kind}.json`))) throw new Error(`${kind}.json not found in ${sourceDir}`);
+    // The whole cycle runs on a throw-away site (temp folder, deleted after); the
+    // package's code runs there, so certify only packages you would install.
+    const [{ createTestSite }, { certifyPlugin, certifyTheme, formatCertReport }] = await Promise.all([
+      import('./testing.js'),
+      import('./services/shared/certification.js'),
+    ]);
+    const site = await createTestSite();
+    try {
+      const report = kind === 'plugin' ? await certifyPlugin(sourceDir, site) : await certifyTheme(sourceDir, site);
+      if (!report.ok) process.exitCode = 1;
+      return args.includes('--json') ? JSON.stringify(report, null, 2) : formatCertReport(report);
+    } finally {
+      await site.close();
+    }
   }
 
   if (command === 'scaffold:plugin') {
