@@ -20,6 +20,8 @@ Each operation lists its path parameters, the permissions it needs (`x-permissio
 Success: `{ "success": true, "data": ..., "meta": { "timestamp", "version" } }`.
 Error: `{ "success": false, "error": { "code", "message", "details?", "httpStatus" }, "meta": {...} }`. See `src/server/http/respond.ts`.
 
+Creating or updating content with invalid blocks answers **422** with `error.code: "BLOCK_INVALID"` and `error.path` naming the offending block or attribute (for example `blocks[1].attrs.url`); content over the size cap answers 413 `PAYLOAD_TOO_LARGE`.
+
 ## Pagination
 
 List endpoints accept `page` (from 1) and `limit` (default 20, maximum 100) and return

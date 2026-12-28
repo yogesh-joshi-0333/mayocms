@@ -1,77 +1,24 @@
+import { getBlockDefinition, type BlockAttrSchema, type BlockDefinition } from '../../../shared/block-registry.js';
 import { sanitizeHref } from './tiptap-html.js';
+
+/**
+ * Validates stored post blocks against the core block registry
+ * (`src/shared/block-registry.ts`): the registry is the one list of allowed block types and
+ * their attribute schemas, shared with the editor inserter and the renderer. A failure names
+ * the `path` of the offending block or attribute (for example `blocks[2].attrs.url`), which
+ * the content routes return as 422 `BLOCK_INVALID`.
+ *
+ * Strictness is unchanged from the hand-written validator this replaced, apart from two
+ * deliberate tightenings: a block `attrs.version` newer than the registry (or not an integer)
+ * is rejected, and `rawHtml` `html`/`shortcode` must be strings when present (the renderer
+ * already treated them as strings). Unknown blocks — including the internal renderer blocks
+ * `pluginForm`/`serverHtml` — are rejected, so stored JSON can never claim server-made HTML.
+ * Plugin blocks never reach here as their own type: they are shortcode paragraphs that expand
+ * to `rawHtml`/`pluginForm` only while rendering.
+ */
 
 const MAX_DEPTH = 32;
 const MAX_NODES = 5000;
-
-const ALLOWED_BLOCK_TYPES = new Set([
-  'paragraph',
-  'heading',
-  'blockquote',
-  'codeBlock',
-  'bulletList',
-  'orderedList',
-  'listItem',
-  'hardBreak',
-  'horizontalRule',
-  'image',
-  'hero',
-  'callout',
-  'gallery',
-  'form',
-  'columns',
-  'button',
-  'rawHtml',
-  'design',
-  'text',
-  'table',
-  'tableRow',
-  'tableHeader',
-  'tableCell',
-]);
-
-// Table nodes may only appear in this structure (TipTap's table schema); anything else is rejected.
-const TABLE_CHILDREN: Record<string, ReadonlySet<string>> = {
-  table: new Set(['tableRow']),
-  tableRow: new Set(['tableCell', 'tableHeader']),
-};
-const TABLE_PARENT: Record<string, string> = { tableRow: 'table', tableCell: 'tableRow', tableHeader: 'tableRow' };
-// The attributes TipTap's TableCell/TableHeader write (align is unused by the renderer for now).
-const CELL_ATTRS = new Set(['colspan', 'rowspan', 'colwidth', 'align']);
-const MAX_SPAN = 20;
-const MAX_COLWIDTH = 5000;
-
-function isSmallInt(v: unknown, max: number): boolean {
-  return typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= max;
-}
-
-function tableAttrsError(type: string, attrs: Record<string, unknown> | null | undefined): string | null {
-  const keys = isUnset(attrs) ? [] : Object.keys(attrs);
-  if (type === 'table' || type === 'tableRow') {
-    return keys.length > 0 ? `Block '${type}' takes no attributes.` : null;
-  }
-  // tableCell / tableHeader
-  if (keys.some((k) => !CELL_ATTRS.has(k))) {
-    return `Block '${type}' only accepts colspan, rowspan, colwidth and align.`;
-  }
-  if (!isUnset(attrs?.align) && attrs.align !== 'left' && attrs.align !== 'center' && attrs.align !== 'right') {
-    return 'Table cell align must be left, center or right.';
-  }
-  if (!isUnset(attrs?.colspan) && !isSmallInt(attrs.colspan, MAX_SPAN)) {
-    return `Table cell colspan must be an integer between 1 and ${MAX_SPAN}.`;
-  }
-  if (!isUnset(attrs?.rowspan) && !isSmallInt(attrs.rowspan, MAX_SPAN)) {
-    return `Table cell rowspan must be an integer between 1 and ${MAX_SPAN}.`;
-  }
-  if (
-    !isUnset(attrs?.colwidth) &&
-    (!Array.isArray(attrs.colwidth) ||
-      attrs.colwidth.length > MAX_SPAN ||
-      attrs.colwidth.some((w) => !isSmallInt(w, MAX_COLWIDTH)))
-  ) {
-    return 'Table cell colwidth must be null or an array of positive integers.';
-  }
-  return null;
-}
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -82,168 +29,234 @@ function isUnset(v: unknown): v is null | undefined {
   return v === undefined || v === null;
 }
 
-function isOptionalString(v: unknown): boolean {
-  return isUnset(v) || typeof v === 'string';
-}
-
 // Same rule the renderer applies: anything it would turn into '#' is rejected.
 function isSafeUrl(url: string): boolean {
   const trimmed = url.trim();
   return !trimmed || trimmed === '#' || sanitizeHref(trimmed) !== '#';
 }
 
-type Result = { valid: true } | { valid: false; message: string; tooLarge?: true };
+export type BlockValidationResult =
+  | { valid: true }
+  | { valid: false; message: string; path: string; tooLarge?: true };
+
+type Result = BlockValidationResult;
 
 /** Serialized size cap for one post's blocks (bytes). */
 export const MAX_BLOCKS_BYTES = 1_500_000;
 
 export function validateContentBlocks(blocks: unknown[]): Result {
-  if (Buffer.byteLength(JSON.stringify(blocks)) > MAX_BLOCKS_BYTES) {
-    return { valid: false, message: `Content is larger than ${MAX_BLOCKS_BYTES} bytes.`, tooLarge: true };
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(blocks);
+  } catch {
+    // Nesting deep enough to overflow JSON.stringify is far past MAX_DEPTH; reject, never throw.
+    return fail(`Content is nested more than ${MAX_DEPTH} levels deep.`, 'blocks');
   }
-  return validateLevel(blocks, 1, { nodes: 0 }, null);
+  if (Buffer.byteLength(serialized) > MAX_BLOCKS_BYTES) {
+    return {
+      valid: false,
+      message: `Content is larger than ${MAX_BLOCKS_BYTES} bytes.`,
+      path: 'blocks',
+      tooLarge: true,
+    };
+  }
+  return validateLevel(blocks, 1, { nodes: 0 }, null, 'blocks');
 }
 
-function validateLevel(blocks: unknown[], depth: number, seen: { nodes: number }, parent: string | null): Result {
+function fail(message: string, path: string): Result {
+  return { valid: false, message, path };
+}
+
+/** Checks one attribute value against its registry schema; returns an error message or null. */
+function attrError(
+  def: BlockDefinition,
+  attr: string,
+  schema: BlockAttrSchema,
+  value: unknown,
+  path: string,
+): Result | null {
+  const label = `Block '${def.name}' "${attr}"`;
+  if (isUnset(value)) {
+    return schema.required ? fail(`${label} is required.`, path) : null;
+  }
+  switch (schema.kind) {
+    case 'string':
+    case 'url': {
+      if (typeof value !== 'string') return fail(`${label} must be a string.`, path);
+      if (schema.maxLength !== undefined && value.length > schema.maxLength) {
+        return fail(`${label} must be a string of at most ${schema.maxLength.toLocaleString('en-US')} characters.`, path);
+      }
+      if (schema.pattern && !schema.pattern.test(value)) {
+        return fail(`${label} has an invalid format.`, path);
+      }
+      if (schema.kind === 'url' && schema.safeUrl && !isSafeUrl(value)) {
+        return fail(`${label} must be an http(s) URL or a site path.`, path);
+      }
+      return null;
+    }
+    case 'enum': {
+      if (typeof value !== 'string' || !(schema.values ?? []).includes(value)) {
+        return fail(`${label} must be ${(schema.values ?? []).join(', ')}.`, path);
+      }
+      return null;
+    }
+    case 'int':
+    case 'intEnum': {
+      if (typeof value !== 'number' || !Number.isInteger(value)) {
+        return fail(`${label} must be an integer.`, path);
+      }
+      if (schema.kind === 'intEnum' && !(schema.values ?? []).includes(value)) {
+        return fail(`${label} must be ${(schema.values ?? []).join(' or ')}.`, path);
+      }
+      if (schema.min !== undefined && value < schema.min) {
+        return fail(`${label} must be an integer between ${schema.min} and ${schema.max}.`, path);
+      }
+      if (schema.max !== undefined && value > schema.max) {
+        return fail(`${label} must be an integer between ${schema.min} and ${schema.max}.`, path);
+      }
+      return null;
+    }
+    case 'stringArray': {
+      if (
+        !Array.isArray(value) ||
+        (schema.maxItems !== undefined && value.length > schema.maxItems) ||
+        value.some((x) => typeof x !== 'string')
+      ) {
+        return fail(
+          `${label} must be an array of${schema.maxItems !== undefined ? ` up to ${schema.maxItems}` : ''} strings.`,
+          path,
+        );
+      }
+      return null;
+    }
+    case 'intArray': {
+      const bad =
+        !Array.isArray(value) ||
+        (schema.maxItems !== undefined && value.length > schema.maxItems) ||
+        value.some(
+          (x) =>
+            typeof x !== 'number' ||
+            !Number.isInteger(x) ||
+            (schema.min !== undefined && x < schema.min) ||
+            (schema.max !== undefined && x > schema.max),
+        );
+      return bad ? fail(`${label} must be null or an array of positive integers.`, path) : null;
+    }
+    case 'imageArray': {
+      if (!Array.isArray(value)) {
+        return fail(`${label} must be an array of { url: string, alt?: string }.`, path);
+      }
+      for (let i = 0; i < value.length; i++) {
+        const img = value[i];
+        if (!isRecord(img) || typeof img.url !== 'string') {
+          return fail(`${label} must be an array of { url: string, alt?: string }.`, `${path}[${i}].url`);
+        }
+        if (!isSafeUrl(img.url)) {
+          return fail(`${label} image url must be an http(s) URL or a site path.`, `${path}[${i}].url`);
+        }
+        if (!isUnset(img.alt) && typeof img.alt !== 'string') {
+          return fail(`${label} image alt must be a string.`, `${path}[${i}].alt`);
+        }
+      }
+      return null;
+    }
+    case 'object': {
+      if (!isRecord(value)) return fail(`${label} must be an object.`, path);
+      if (schema.maxLength !== undefined && JSON.stringify(value).length > schema.maxLength) {
+        return fail(`${label} must be an object of at most ${Math.round(schema.maxLength / 1_000_000)} MB.`, path);
+      }
+      return null;
+    }
+  }
+}
+
+function validateAttrs(def: BlockDefinition, attrs: Record<string, unknown> | null | undefined, path: string): Result | null {
+  const present = isUnset(attrs) ? {} : attrs;
+  if (def.strictAttrs) {
+    for (const key of Object.keys(present)) {
+      if (!(key in def.attrs)) {
+        const allowed = Object.keys(def.attrs);
+        return fail(
+          allowed.length > 0
+            ? `Block '${def.name}' only accepts ${allowed.join(', ')}.`
+            : `Block '${def.name}' takes no attributes.`,
+          `${path}.attrs.${key}`,
+        );
+      }
+    }
+  }
+  // A stored version newer than this Mayo understands must not be saved back mangled.
+  if (!isUnset(present.version) && !('version' in def.attrs)) {
+    if (typeof present.version !== 'number' || !Number.isInteger(present.version) || present.version < 1 || present.version > def.version) {
+      return fail(
+        `Block '${def.name}' version must be an integer between 1 and ${def.version}.`,
+        `${path}.attrs.version`,
+      );
+    }
+  }
+  for (const [attr, schema] of Object.entries(def.attrs)) {
+    const error = attrError(def, attr, schema, present[attr], `${path}.attrs.${attr}`);
+    if (error) return error;
+  }
+  return null;
+}
+
+function validateLevel(
+  blocks: unknown[],
+  depth: number,
+  seen: { nodes: number },
+  parent: BlockDefinition | null,
+  path: string,
+): Result {
   if (depth > MAX_DEPTH) {
-    return { valid: false, message: `Content is nested more than ${MAX_DEPTH} levels deep.` };
+    return fail(`Content is nested more than ${MAX_DEPTH} levels deep.`, path);
   }
   for (let i = 0; i < blocks.length; i++) {
+    const blockPath = `${path}[${i}]`;
     if (++seen.nodes > MAX_NODES) {
-      return { valid: false, message: `Content has more than ${MAX_NODES} nodes.` };
+      return fail(`Content has more than ${MAX_NODES} nodes.`, blockPath);
     }
     const node = blocks[i];
     if (!isRecord(node) || typeof node.type !== 'string') {
-      return { valid: false, message: `Block at index ${i} must have a string "type".` };
+      return fail(`Block at index ${i} must have a string "type".`, blockPath);
     }
-    if (!ALLOWED_BLOCK_TYPES.has(node.type)) {
-      return { valid: false, message: `Unknown block type '${node.type}'.` };
+    const def = getBlockDefinition(node.type);
+    if (!def) {
+      return fail(`Unknown block type '${node.type}'.`, blockPath);
     }
 
     const attrs = node.attrs;
     if (!isUnset(attrs) && !isRecord(attrs)) {
-      return { valid: false, message: `Block '${node.type}' attrs must be an object.` };
+      return fail(`Block '${node.type}' attrs must be an object.`, `${blockPath}.attrs`);
     }
 
-    const allowedChildren = parent ? TABLE_CHILDREN[parent] : undefined;
-    if (allowedChildren && !allowedChildren.has(node.type)) {
-      return { valid: false, message: `Block '${parent}' cannot contain '${node.type}'.` };
+    if (parent?.enforceChildren && !parent.allowedChildren.includes(node.type)) {
+      return fail(`Block '${parent.name}' cannot contain '${node.type}'.`, blockPath);
     }
-    const requiredParent = TABLE_PARENT[node.type];
-    if (requiredParent && parent !== requiredParent) {
-      return { valid: false, message: `Block '${node.type}' must be inside '${requiredParent}'.` };
+    if (def.requiredParent && parent?.name !== def.requiredParent) {
+      return fail(`Block '${node.type}' must be inside '${def.requiredParent}'.`, blockPath);
     }
-    if (node.type in TABLE_PARENT || node.type === 'table') {
-      const error = tableAttrsError(node.type, attrs);
-      if (error) return { valid: false, message: error };
-      if ((node.type === 'tableCell' || node.type === 'tableHeader') && Array.isArray(node.content)) {
-        if (node.content.some((child) => isRecord(child) && child.type === 'text')) {
-          return { valid: false, message: 'Table cell content must be blocks (for example paragraphs), not bare text.' };
-        }
-      }
-      if (node.type === 'table' && (!Array.isArray(node.content) || node.content.length === 0)) {
-        return { valid: false, message: "Block 'table' must contain at least one 'tableRow'." };
+    if (def.name === 'table' && (!Array.isArray(node.content) || node.content.length === 0)) {
+      return fail("Block 'table' must contain at least one 'tableRow'.", `${blockPath}.content`);
+    }
+    if ((def.name === 'tableCell' || def.name === 'tableHeader') && Array.isArray(node.content)) {
+      const bare = node.content.findIndex((child) => isRecord(child) && child.type === 'text');
+      if (bare >= 0) {
+        return fail(
+          'Table cell content must be blocks (for example paragraphs), not bare text.',
+          `${blockPath}.content[${bare}]`,
+        );
       }
     }
 
-    if (node.type === 'heading' && !isUnset(attrs?.level)) {
-      if (typeof attrs.level !== 'number' || !Number.isInteger(attrs.level) || attrs.level < 1 || attrs.level > 6) {
-        return { valid: false, message: 'Heading level must be an integer between 1 and 6.' };
-      }
-    }
-
-    if (node.type === 'image') {
-      if (!isOptionalString(attrs?.src) || !isOptionalString(attrs?.alt)) {
-        return { valid: false, message: 'Image block src and alt must be strings.' };
-      }
-      if (typeof attrs?.src === 'string' && !isSafeUrl(attrs.src)) {
-        return { valid: false, message: 'Image block src must be an http(s) URL or a site path.' };
-      }
-    }
-
-    if (node.type === 'hero') {
-      if (
-        !isOptionalString(attrs?.title) ||
-        !isOptionalString(attrs?.subtitle) ||
-        !isOptionalString(attrs?.ctaLabel) ||
-        !isOptionalString(attrs?.ctaUrl)
-      ) {
-        return { valid: false, message: 'Hero block attributes must be strings.' };
-      }
-    }
-
-    if (node.type === 'callout') {
-      if (!isOptionalString(attrs?.variant) || !isOptionalString(attrs?.title)) {
-        return { valid: false, message: 'Callout block variant and title must be strings.' };
-      }
-    }
-
-    if (node.type === 'gallery' && !isUnset(attrs?.images)) {
-      if (
-        !Array.isArray(attrs.images) ||
-        attrs.images.some((img) => !isRecord(img) || typeof img.url !== 'string' || !isSafeUrl(img.url) || !isOptionalString(img.alt))
-      ) {
-        return { valid: false, message: 'Gallery images must be an array of { url: string, alt?: string }.' };
-      }
-    }
-
-    if (node.type === 'form' && !isOptionalString(attrs?.formSlug)) {
-      return { valid: false, message: 'Form block formSlug must be a string.' };
-    }
-
-    if (node.type === 'columns') {
-      if (!isUnset(attrs?.columns) && attrs.columns !== 2 && attrs.columns !== 3) {
-        return { valid: false, message: 'Columns block "columns" must be 2 or 3.' };
-      }
-      if (
-        !isUnset(attrs?.items) &&
-        (!Array.isArray(attrs.items) || attrs.items.length > 3 || attrs.items.some((x) => typeof x !== 'string'))
-      ) {
-        return { valid: false, message: 'Columns block "items" must be an array of up to 3 strings.' };
-      }
-    }
-
-    if (node.type === 'design') {
-      // Visual editor design: cleaned again on output (design-sanitizer.ts); here only shape and size.
-      if (typeof attrs?.id !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(attrs.id)) {
-        return { valid: false, message: 'Design block "id" must be 1-40 letters, digits, - or _.' };
-      }
-      if (typeof attrs.html !== 'string' || attrs.html.length > 500_000) {
-        return { valid: false, message: 'Design block "html" must be a string of at most 500,000 characters.' };
-      }
-      if (!isUnset(attrs.css) && (typeof attrs.css !== 'string' || attrs.css.length > 200_000)) {
-        return { valid: false, message: 'Design block "css" must be a string of at most 200,000 characters.' };
-      }
-      if (!isUnset(attrs.layout) && attrs.layout !== 'full') {
-        return { valid: false, message: 'Design block "layout" must be "full" or unset.' };
-      }
-      if (!isUnset(attrs.project) && (!isRecord(attrs.project) || JSON.stringify(attrs.project).length > 2_000_000)) {
-        return { valid: false, message: 'Design block "project" must be an object of at most 2 MB.' };
-      }
-    }
-
-    if (node.type === 'button') {
-      if (!isOptionalString(attrs?.label)) {
-        return { valid: false, message: 'Button block "label" must be a string.' };
-      }
-      if (!isUnset(attrs?.url) && (typeof attrs.url !== 'string' || !isSafeUrl(attrs.url))) {
-        return { valid: false, message: 'Button block "url" must be a safe URL string.' };
-      }
-      if (
-        !isUnset(attrs?.style) &&
-        attrs.style !== 'primary' &&
-        attrs.style !== 'secondary' &&
-        attrs.style !== 'outline'
-      ) {
-        return { valid: false, message: 'Button block "style" must be primary, secondary, or outline.' };
-      }
-    }
+    const attrResult = validateAttrs(def, attrs, blockPath);
+    if (attrResult) return attrResult;
 
     if (!isUnset(node.content)) {
       if (!Array.isArray(node.content)) {
-        return { valid: false, message: `Block '${node.type}' content must be an array.` };
+        return fail(`Block '${node.type}' content must be an array.`, `${blockPath}.content`);
       }
-      const childResult = validateLevel(node.content, depth + 1, seen, node.type);
+      const childResult = validateLevel(node.content, depth + 1, seen, def, `${blockPath}.content`);
       if (!childResult.valid) return childResult;
     }
   }

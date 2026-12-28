@@ -3567,3 +3567,32 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
   74 pre-existing warnings, none in changed files), the targeted unit/integration files
   above (61 tests) plus neighbouring cache/theme/backup/comment suites (41 passed,
   10 skipped). Full suite not run locally; CI to confirm.
+
+## 2026-12-28: core block registry
+
+- One registry (`packages/core/src/shared/block-registry.ts`) now defines every core block:
+  name, stored-shape version, category, attribute schema, allowed children and
+  editor/inserter/layout-renderer support. The slash menu, custom editor node attribute
+  defaults, the server validator and the HTML renderer dispatch all read it; a contract test
+  (`tests/unit/block-registry.test.ts`) fails when a registry block is missing from the
+  inserter declarations, validator, renderer or editor schema.
+- Per-block versions with `migrateBlock`/`migrateBlocks`: hero is v2 (explicit
+  `attrs.version`, null optionals dropped); a v1 hero migrates, validates, renders
+  byte-identical and re-migrating is a no-op. Unknown blocks and future versions pass
+  through migration untouched; the validator rejects a version newer than the registry.
+- Invalid blocks on content create/update now answer 422 `BLOCK_INVALID` with `error.path`
+  (for example `blocks[1].attrs.url`) instead of 400 `INVALID_BLOCKS`; oversized content
+  stays 413. The WordPress API keeps `rest_invalid_param` and carries the path in its
+  message. Test: `tests/integration/block-invalid-route.test.ts`.
+- Plugin blocks are unchanged: they insert shortcode paragraphs that expand to server-made
+  `rawHtml`/`pluginForm` while rendering; those internal types stay rejected in stored JSON.
+  Documented in `docs/extension-api.md` and `docs/reference/api-conventions.md`.
+- Validator strictness is otherwise unchanged (unknown attributes still tolerated outside
+  the table blocks; hero `ctaUrl` still renderer-neutralised rather than rejected), apart
+  from rejecting non-string `rawHtml` html/shortcode, non-string code-block `language`, and
+  unknown/future block versions. Nesting deep enough to overflow `JSON.stringify` is now
+  rejected instead of throwing.
+- Tests: registry contract, XSS corpus over every string attribute, golden rendering
+  captured before the change (byte-identical), migration round-trip, plus the existing
+  block-validator/tiptap-html/table/editor-safety suites. Not tested: browser editor
+  behaviour (slash menu and custom nodes in a real browser).

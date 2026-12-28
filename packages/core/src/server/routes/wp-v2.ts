@@ -968,7 +968,8 @@ export function wpJsonRouter(): Router {
       if (blocks === stored) return previous;
       const checked = validateContentBlocks(blocks);
       if (!checked.valid) {
-        wpError(res, checked.tooLarge ? 413 : 400, checked.tooLarge ? 'rest_payload_too_large' : 'rest_invalid_param', checked.message);
+        // WordPress clients expect rest_invalid_param/400 here; the path rides in the message.
+        wpError(res, checked.tooLarge ? 413 : 400, checked.tooLarge ? 'rest_payload_too_large' : 'rest_invalid_param', `${checked.message} (${checked.path})`);
         return null;
       }
       return JSON.stringify(blocks);

@@ -7,7 +7,19 @@
  */
 
 import { UNKNOWN_BLOCK } from './unknown-blocks';
+import { blockAttrDefaults } from '../../shared/block-registry';
 import { mergeAttributes, Node } from '@tiptap/core';
+
+/**
+ * Attribute defaults come from the core block registry (`src/shared/block-registry.ts`), the
+ * one definition shared with the validator, inserter and renderer. This file only adds how
+ * each custom node looks and parses in the editor.
+ */
+function registryAttributes(name: string) {
+  return Object.fromEntries(
+    Object.entries(blockAttrDefaults(name)).map(([attr, defaultValue]) => [attr, { default: defaultValue }]),
+  );
+}
 
 export const HeroBlock = Node.create({
   name: 'hero',
@@ -15,12 +27,7 @@ export const HeroBlock = Node.create({
   atom: true,
 
   addAttributes() {
-    return {
-      title: { default: 'Hero Headline' },
-      subtitle: { default: 'Supporting subtitle text goes here.' },
-      ctaLabel: { default: 'Get Started' },
-      ctaUrl: { default: '#' },
-    };
+    return registryAttributes('hero');
   },
 
   parseHTML() {
@@ -51,10 +58,7 @@ export const CalloutBlock = Node.create({
   content: 'inline*',
 
   addAttributes() {
-    return {
-      variant: { default: 'info' },
-      title: { default: 'Note' },
-    };
+    return registryAttributes('callout');
   },
 
   parseHTML() {
@@ -80,11 +84,7 @@ export const GalleryBlock = Node.create({
   atom: true,
 
   addAttributes() {
-    return {
-      images: {
-        default: [],
-      },
-    };
+    return registryAttributes('gallery');
   },
 
   parseHTML() {
@@ -115,9 +115,7 @@ export const FormEmbedBlock = Node.create({
   atom: true,
 
   addAttributes() {
-    return {
-      formSlug: { default: '' },
-    };
+    return registryAttributes('form');
   },
 
   parseHTML() {
@@ -142,10 +140,7 @@ export const ColumnsBlock = Node.create({
   atom: true,
 
   addAttributes() {
-    return {
-      columns: { default: 2 },
-      items: { default: ['Column 1', 'Column 2'] },
-    };
+    return registryAttributes('columns');
   },
 
   parseHTML() {
@@ -172,11 +167,7 @@ export const ButtonBlock = Node.create({
   atom: true,
 
   addAttributes() {
-    return {
-      label: { default: 'Learn More' },
-      url: { default: '#' },
-      style: { default: 'primary' },
-    };
+    return registryAttributes('button');
   },
 
   parseHTML() {
@@ -209,14 +200,7 @@ export const DesignBlock = Node.create({
   draggable: true,
 
   addAttributes() {
-    return {
-      id: { default: '' },
-      html: { default: '' },
-      css: { default: '' },
-      project: { default: null },
-      // 'full': this design is the page's own layout. Must be declared, or TipTap drops it on save.
-      layout: { default: null },
-    };
+    return registryAttributes('design');
   },
 
   parseHTML() {

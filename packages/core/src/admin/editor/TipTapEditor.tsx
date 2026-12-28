@@ -35,6 +35,7 @@ import {
   Plug,
 } from 'lucide-react';
 import { buildShortcode, type PluginBlockItem } from './plugin-blocks';
+import { SLASH_MENU_ITEMS } from '../../shared/block-registry';
 import {
   ButtonBlock,
   CalloutBlock,
@@ -76,19 +77,8 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
     };
   }, []);
 
-  const slashItems = [
-    { id: 'heading', label: 'Heading' },
-    { id: 'list', label: 'Bullet List' },
-    { id: 'quote', label: 'Quote' },
-    { id: 'image', label: 'Image' },
-    { id: 'hero', label: 'Hero' },
-    { id: 'callout', label: 'Callout' },
-    { id: 'gallery', label: 'Gallery' },
-    { id: 'form', label: 'Form' },
-    { id: 'columns', label: 'Columns (2 or 3)' },
-    { id: 'button', label: 'Button' },
-    { id: 'table', label: 'Table' },
-  ] as const;
+  // The inserter is generated from the core block registry (src/shared/block-registry.ts).
+  const slashItems = SLASH_MENU_ITEMS;
 
   const extensions = useMemo(
     () => [
@@ -291,7 +281,7 @@ export function TipTapEditor({ initialBlocks, settings, onChange }: TipTapEditor
     editor.chain().focus().insertContent({ type: 'button', attrs: { label, url, style } }).run();
   };
 
-  function runSlashCommand(id: (typeof slashItems)[number]['id']) {
+  function runSlashCommand(id: string) {
     if (!editor) return;
     const { from } = editor.state.selection;
     editor.chain().focus().deleteRange({ from: Math.max(1, from - 1), to: from }).run();

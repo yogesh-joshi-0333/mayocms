@@ -2,6 +2,7 @@ import { renderDesignBlock, type DesignBlockAttrs } from './design-sanitizer.js'
 import { sanitizePluginHtml } from './html-sanitizer.js';
 import { renderPluginForm } from '../plugins/plugin-forms.js';
 import { mediaSrcset } from '../../../shared/media-srcset.js';
+import { CORE_BLOCKS, getBlockDefinition } from '../../../shared/block-registry.js';
 
 export interface TipTapNode {
   type?: string;
@@ -188,48 +189,86 @@ export function serverRenderedBlock(html: string): TipTapNode {
   return node;
 }
 
+const str = (v: unknown, fallback = '') => (typeof v === 'string' ? v : fallback);
+
+/**
+ * Renderer dispatch, keyed by block type. Every core block in the registry
+ * (`src/shared/block-registry.ts`) has an entry here — the contract test fails otherwise —
+ * plus `pluginForm`, an internal block the server creates while rendering a plugin page
+ * (never stored; the validator rejects it in post JSON). Plugin blocks themselves are
+ * shortcode paragraphs that expand to `rawHtml`/`pluginForm`; they are not registry blocks.
+ * Text is always escaped and URLs checked, whichever entry runs.
+ */
+const BLOCK_RENDERERS: Record<string, (b: TipTapNode) => string> = {
+  heading: (b) => {
+    const lvl = Math.min(Math.max(Number(b.attrs?.level ?? 2), 1), 6);
+    return `<h${lvl}>${renderInlineHtml(b.content)}</h${lvl}>`;
+  },
+  paragraph: (b) => `<p>${renderInlineHtml(b.content)}</p>`,
+  blockquote: (b) => `<blockquote>${renderInlineHtml(b.content)}</blockquote>`,
+  table: (b) => renderTableHtml(b),
+  image: (b) => renderImageHtml(b.attrs),
+  gallery: (b) => renderGalleryHtml(b.attrs),
+  button: (b) => {
+    const style = b.attrs?.style === 'secondary' || b.attrs?.style === 'outline' ? b.attrs.style : 'primary';
+    return `<p class="mayo-button mayo-button-${style}">${linkHtml(str(b.attrs?.label, 'Learn More'), b.attrs?.url)}</p>`;
+  },
+  columns: (b) => {
+    const cols = b.attrs?.columns === 3 ? 3 : 2;
+    const items = Array.isArray(b.attrs?.items) ? b.attrs.items.slice(0, cols) : [];
+    return `<div class="mayo-columns mayo-columns-${cols}">${items.map((t) => `<div>${escapeHtml(String(t))}</div>`).join('')}</div>`;
+  },
+  hero: (b) => {
+    const title = str(b.attrs?.title);
+    const subtitle = str(b.attrs?.subtitle);
+    const cta = str(b.attrs?.ctaLabel);
+    return (
+      '<section class="mayo-hero">' +
+      (title ? `<h2>${escapeHtml(title)}</h2>` : '') +
+      (subtitle ? `<p>${escapeHtml(subtitle)}</p>` : '') +
+      (cta ? `<p>${linkHtml(cta, b.attrs?.ctaUrl)}</p>` : '') +
+      '</section>'
+    );
+  },
+  callout: (b) => {
+    const variant = b.attrs?.variant === 'warning' || b.attrs?.variant === 'success' ? b.attrs.variant : 'info';
+    return `<aside class="mayo-callout mayo-callout-${variant}"><p>${renderInlineHtml(b.content)}</p></aside>`;
+  },
+  codeBlock: (b) => `<pre><code>${escapeHtml(extractPlainText(b))}</code></pre>`,
+  horizontalRule: () => '<hr />',
+  design: (b) => renderDesignBlock(b.attrs as DesignBlockAttrs),
+  pluginForm: (b) => renderPluginForm(b.attrs),
+  // Plugin output (shortcodes, the_content filters): always through the plugin allowlist.
+  rawHtml: (b) =>
+    `<div class="mayo-plugin-html">${sanitizePluginHtml(String(b.attrs?.html ?? ''), { images: true })}</div>`,
+  // Inline and structural blocks render through the inline renderer, as before the registry:
+  // lists and list items, text and line breaks, table parts outside a table, and a form block
+  // (forms are rendered by the caller, which swaps in a server-rendered block; on its own a
+  // form block has no inline content and renders as nothing).
+  bulletList: (b) => renderInlineHtml([b]),
+  orderedList: (b) => renderInlineHtml([b]),
+  listItem: (b) => renderInlineHtml([b]),
+  text: (b) => renderInlineHtml([b]),
+  hardBreak: (b) => renderInlineHtml([b]),
+  form: (b) => renderInlineHtml([b]),
+  tableRow: (b) => renderInlineHtml([b]),
+  tableHeader: (b) => renderInlineHtml([b]),
+  tableCell: (b) => renderInlineHtml([b]),
+};
+
+/** Block types the renderer dispatch covers: every core block, plus internal `pluginForm`. */
+export const RENDERED_BLOCK_TYPES: ReadonlySet<string> = new Set(Object.keys(BLOCK_RENDERERS));
+
+/** Core blocks that render standalone as layout blocks, from the registry flags. */
+export const LAYOUT_BLOCK_TYPES: ReadonlySet<string> = new Set(
+  CORE_BLOCKS.filter((b) => b.supports.layoutRenderer).map((b) => b.name),
+);
+
 export function renderLayoutBlockHtml(b: TipTapNode): string | null {
   const done = b && typeof b === 'object' ? serverRendered.get(b) : undefined;
   if (done !== undefined) return done;
-  const attrs = b.attrs;
-  const str = (v: unknown, fallback = '') => (typeof v === 'string' ? v : fallback);
-  switch (b.type) {
-    case 'image':
-      return renderImageHtml(attrs);
-    case 'gallery':
-      return renderGalleryHtml(attrs);
-    case 'button': {
-      const style = attrs?.style === 'secondary' || attrs?.style === 'outline' ? attrs.style : 'primary';
-      return `<p class="mayo-button mayo-button-${style}">${linkHtml(str(attrs?.label, 'Learn More'), attrs?.url)}</p>`;
-    }
-    case 'columns': {
-      const cols = attrs?.columns === 3 ? 3 : 2;
-      const items = Array.isArray(attrs?.items) ? attrs.items.slice(0, cols) : [];
-      return `<div class="mayo-columns mayo-columns-${cols}">${items.map((t) => `<div>${escapeHtml(String(t))}</div>`).join('')}</div>`;
-    }
-    case 'hero': {
-      const title = str(attrs?.title);
-      const subtitle = str(attrs?.subtitle);
-      const cta = str(attrs?.ctaLabel);
-      return (
-        '<section class="mayo-hero">' +
-        (title ? `<h2>${escapeHtml(title)}</h2>` : '') +
-        (subtitle ? `<p>${escapeHtml(subtitle)}</p>` : '') +
-        (cta ? `<p>${linkHtml(cta, attrs?.ctaUrl)}</p>` : '') +
-        '</section>'
-      );
-    }
-    case 'callout': {
-      const variant = attrs?.variant === 'warning' || attrs?.variant === 'success' ? attrs.variant : 'info';
-      return `<aside class="mayo-callout mayo-callout-${variant}"><p>${renderInlineHtml(b.content)}</p></aside>`;
-    }
-    case 'codeBlock':
-      return `<pre><code>${escapeHtml(extractPlainText(b))}</code></pre>`;
-    case 'horizontalRule':
-      return '<hr />';
-    default:
-      return null;
-  }
+  if (!b.type || !getBlockDefinition(b.type)?.supports.layoutRenderer) return null;
+  return BLOCK_RENDERERS[b.type]?.(b) ?? null;
 }
 
 /** Renders a post's TipTap blocks (JSON string or parsed array) to safe HTML. Text is always escaped. */
@@ -239,24 +278,11 @@ export function blocksToHtml(contentBlocks: string | TipTapNode[]): string {
     if (!Array.isArray(blocks)) return '';
     return blocks
       .map((b) => {
-        if (b.type === 'heading') {
-          const lvl = Math.min(Math.max(Number(b.attrs?.level ?? 2), 1), 6);
-          return `<h${lvl}>${renderInlineHtml(b.content)}</h${lvl}>`;
-        }
-        if (b.type === 'paragraph') {
-          return `<p>${renderInlineHtml(b.content)}</p>`;
-        }
-        if (b.type === 'blockquote') {
-          return `<blockquote>${renderInlineHtml(b.content)}</blockquote>`;
-        }
-        if (b.type === 'table') return renderTableHtml(b);
-        const layout = renderLayoutBlockHtml(b);
-        if (layout !== null) return layout;
-        if (b.type === 'design') return renderDesignBlock(b.attrs as DesignBlockAttrs);
-        if (b.type === 'pluginForm') return renderPluginForm(b.attrs);
-        // Plugin output (shortcodes, the_content filters): always through the plugin allowlist.
-        if (b.type === 'rawHtml') return `<div class="mayo-plugin-html">${sanitizePluginHtml(String(b.attrs?.html ?? ''), { images: true })}</div>`;
-        return renderInlineHtml([b]);
+        const done = b && typeof b === 'object' ? serverRendered.get(b) : undefined;
+        if (done !== undefined) return done;
+        const render = b.type ? BLOCK_RENDERERS[b.type] : undefined;
+        // Unknown blocks (a newer Mayo's, a plugin's) render their inline text, never raw HTML.
+        return render ? render(b) : renderInlineHtml([b]);
       })
       .join('\n');
   } catch {
