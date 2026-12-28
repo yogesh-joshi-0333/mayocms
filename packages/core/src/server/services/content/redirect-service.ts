@@ -19,7 +19,12 @@ export class RedirectError extends Error {
 // Backslash (browsers read it as '/') and C0/DEL control characters.
 const UNSAFE_URL_CHARS = /[\\\u0000-\u001f\u007f]/;
 
-/** Paths owned by the app itself; redirects, developer/no-code routes and plugin pages must never shadow them. */
+/**
+ * Paths owned by the app itself; redirects, developer/no-code routes and plugin pages must
+ * never shadow them. Prefix mounts reserve everything under them; single core addresses
+ * reserve only themselves, so a site can still answer e.g.
+ * `/.well-known/assetlinks.json` or `/.well-known/change-password` itself.
+ */
 const RESERVED_PREFIXES = [
   '/admin',
   '/admin-assets',
@@ -31,7 +36,9 @@ const RESERVED_PREFIXES = [
   '/theme-assets',
   '/plugin-assets',
   '/__mayo',
-  '/.well-known',
+];
+const RESERVED_EXACT = new Set([
+  '/.well-known/security.txt',
   '/healthz',
   '/readyz',
   '/metrics',
@@ -43,7 +50,7 @@ const RESERVED_PREFIXES = [
   '/feed.xml',
   '/feed.atom',
   '/feed.json',
-];
+]);
 /** Archive feeds (`/category/<slug>/feed.xml` and friends) are the app's too. */
 const RESERVED_FEED_RE = /^\/(?:category|tag|author)\/[^/]+\/feed\.(?:xml|atom|json)$/;
 
@@ -60,7 +67,7 @@ export function isReservedPath(path: string): boolean {
   const p = safeDecode(path).toLowerCase();
   // Paged sitemaps (/sitemap-2.xml) are core routes too, but /sitemap-guide is a normal page.
   if (/^\/sitemap-[^/]+\.xml$/.test(p)) return true;
-  return RESERVED_FEED_RE.test(p) || RESERVED_PREFIXES.some((prefix) => p === prefix || p.startsWith(`${prefix}/`));
+  return RESERVED_EXACT.has(p) || RESERVED_FEED_RE.test(p) || RESERVED_PREFIXES.some((prefix) => p === prefix || p.startsWith(`${prefix}/`));
 }
 
 /** Normalises a source path to its decoded form without query, hash or trailing slash. */

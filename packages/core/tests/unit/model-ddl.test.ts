@@ -214,6 +214,21 @@ describe('F12 model DDL', () => {
     expect(recordSchema(article, false, 'mysql').safeParse({ code: url }).success).toBe(false);
     expect(recordSchema(article, false, 'sqlite').safeParse({ code: url }).success).toBe(true);
     expect(recordSchema(article).safeParse({ code: url }).success).toBe(true);
+
+    // An indexed (not unique) text column is also VARCHAR(255) on MySQL, so the same cap applies.
+    const indexed: ModelDefinition = {
+      slug: 'thing', label: 'Things', publicRead: false,
+      fields: [
+        { id: 'b1', name: 'sku', label: 'SKU', type: 'text', index: true },
+        { id: 'b2', name: 'link', label: 'Link', type: 'url', index: true },
+      ],
+    };
+    expect(planModelChange(null, indexed, 'mysql').statements[0]).toContain('`sku` VARCHAR(255)');
+    expect(recordSchema(indexed, false, 'mysql').safeParse({ sku: 'a'.repeat(255) }).success).toBe(true);
+    expect(recordSchema(indexed, false, 'mysql').safeParse({ sku: 'a'.repeat(256) }).success).toBe(false);
+    expect(recordSchema(indexed, false, 'mysql').safeParse({ link: url }).success).toBe(false);
+    expect(recordSchema(indexed, false, 'sqlite').safeParse({ sku: 'a'.repeat(256) }).success).toBe(true);
+    expect(recordSchema(indexed, false, 'postgres').safeParse({ sku: 'a'.repeat(256) }).success).toBe(true);
   });
 
   it('builds record validation and TypeScript types from the fields', () => {

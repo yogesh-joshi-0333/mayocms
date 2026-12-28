@@ -173,6 +173,21 @@ describe('model API hardening (filters, ETag, batch, new field kinds)', () => {
     expect((await send('GET', '/api/v1/models/gadget', undefined, admin, { 'If-None-Match': list.etag! })).status).toBe(304);
   });
 
+  it('an ETag from a fields= or include=related read passes If-Match', async () => {
+    const projected = await send('GET', `/api/v1/models/gadget/${ids.beta}?fields=name`);
+    expect(projected.etag).toBeTruthy();
+    const patched = await send('PATCH', `/api/v1/models/gadget/${ids.beta}`, { note: 'via projected etag' }, admin, { 'If-Match': projected.etag! });
+    expect(patched.status, JSON.stringify(patched.json)).toBe(200);
+    const related = await send('GET', `/api/v1/models/gadget/${ids.beta}?include=related`);
+    expect(related.etag).toBeTruthy();
+    expect(related.json.data._related).toBeDefined();
+    const patched2 = await send('PATCH', `/api/v1/models/gadget/${ids.beta}`, { note: 'via related etag' }, admin, { 'If-Match': related.etag! });
+    expect(patched2.status, JSON.stringify(patched2.json)).toBe(200);
+    // The projected/related ETag is the full-record ETag, so If-None-Match still works on a plain read.
+    const plain = await send('GET', `/api/v1/models/gadget/${ids.beta}`);
+    expect(plain.etag).toBe(patched2.etag);
+  });
+
   it('batch writes report per-item results, cap at 100 and check permission per operation', async () => {
     const r = await send('POST', '/api/v1/models/gadget/batch', {
       operations: [

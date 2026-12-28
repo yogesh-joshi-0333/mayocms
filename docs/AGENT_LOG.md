@@ -3910,6 +3910,14 @@ No migration: title/caption/description and the sha256 checksum live in
   a table) and ETags on posts/settings; 150 repeater, option labels and
   per-field access; 151 per-relation `onDelete`, include depth, SQLi fuzz in
   CI; 149 plan/rollback endpoints.
+- Review fixes: an indexed text field is capped at 255 characters on MySQL
+  like a unique one (field error, not a database error or truncation), and
+  making a field unique or indexed while it holds longer values is refused
+  before any DDL runs; a single-record `ETag` identifies the full record
+  version whatever `fields=`/`include=` shaped the body, so it passes
+  `If-Match`. Docs now say `If-Match` is best-effort (not atomic), batch
+  operations are not transactional, and the 10-filter cap is a contract
+  limit (also in the changelog).
 
 ## 2026-12-28: developer routes v2 and the unified route table (tasks 147/148, partly)
 
@@ -3941,6 +3949,13 @@ No migration: title/caption/description and the sha256 checksum live in
   sitemap-feeds-v2, access-matrix, reference-docs, plugin-route-auth and
   route-resolver: 98 passed. Build, lint (0 errors) and typecheck pass;
   OpenAPI regenerated with no diff.
+- Review fixes: `where` is checked before guards and middleware, so a
+  mismatch falls through without running auth or spending rate-limit quota;
+  reserved paths are the prefix mounts plus the exact core addresses only
+  (`/.well-known/security.txt`, `/healthz`, …), so a site can still answer
+  `/.well-known/assetlinks.json` and friends itself; `ctx.file` follows
+  symlinks when checking containment and stream errors destroy the response
+  instead of crashing.
 - Still open in 147/148: `mayo routes:list` CLI (reads the same service;
   left for a follow-up),
   middleware-order snapshot test, and theme paths (`/login`, `/search`, …)

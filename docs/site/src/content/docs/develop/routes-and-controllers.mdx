@@ -47,11 +47,11 @@ Code files can be `.ts`, `.js` or `.mjs`. TypeScript needs no build step: Node s
 - `middleware`: optional list of names.
 - `name`: optional unique name, e.g. `products.show`.
 - `group`: optional literal prefix, e.g. group `/shop` with path `/orders` serves `/shop/orders`.
-- `where`: optional param patterns, e.g. `{ id: '[0-9]+' }`. A value outside its pattern falls through to the next route.
+- `where`: optional param patterns, e.g. `{ id: '[0-9]+' }`. Checked before guards and middleware: a value outside its pattern falls through to the next route without running this route's auth or rate limits.
 - `validate`: optional checks for `body`, `query` and `params`, e.g. `{ body: { title: 'string', qty: 'int', note: 'string?' } }`. Values are coerced, unknown fields are dropped, and a failure answers 422 with details.
 - `cache`: optional seconds a shared cache may keep an anonymous GET answer.
 
-Mayo's own paths are reserved and refused: `/admin`, `/api`, `/setup`, `/wp-json`, `/uploads`, `/_astro`, `/theme-assets`, `/__mayo`, `/robots.txt`, `/sitemap.xml`, `/healthz`, `/metrics` and the other core mounts.
+Mayo's own paths are reserved and refused: the prefix mounts `/admin`, `/api`, `/setup`, `/wp-json`, `/uploads`, `/_astro`, `/theme-assets`, `/__mayo` (and everything under them), plus the exact core addresses `/robots.txt`, `/sitemap.xml`, `/healthz`, `/metrics`, `/.well-known/security.txt`, favicons and feeds. Other `/.well-known/…` addresses are yours to answer.
 
 Your routes run after Mayo's security checks (CSP, install guard, CSRF origin check) and before the theme. A controller that sends nothing falls through to the theme.
 

@@ -9,7 +9,7 @@
 import { getDatabase } from './db/client.js';
 import { canAccessModel, createRecord, deleteRecord, getModel, updateRecord, type ModelAction } from './services/schema/model-service.js';
 import { SchemaError } from './services/schema/schema-service.js';
-import { createReadStream, existsSync, readFileSync, statSync, watch, type FSWatcher } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, realpathSync, statSync, watch, type FSWatcher } from 'node:fs';
 import { extname, join, resolve, sep } from 'node:path';
 import type { Readable } from 'node:stream';
 import { Router, type Request, type RequestHandler, type Response } from 'express';
@@ -447,17 +447,26 @@ function contextFor(req: Request, res: Response, viewsDir: string, siteDir: stri
       const file = resolve(root, relativePath);
       if (file !== root && !file.startsWith(root + sep)) throw new HttpError(403, 'AUTH_FORBIDDEN', 'That file is outside the site folder.');
       if (!existsSync(file) || !statSync(file).isFile()) throw new HttpError(404, 'NOT_FOUND', 'File not found.');
+      // A symlink inside the site folder must not lead outside it.
+      const realRoot = realpathSync(root);
+      const realFile = realpathSync(file);
+      if (realFile !== realRoot && !realFile.startsWith(realRoot + sep)) throw new HttpError(403, 'AUTH_FORBIDDEN', 'That file is outside the site folder.');
       res.setHeader('Content-Type', options.contentType ?? FILE_TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream');
-      res.setHeader('Content-Length', String(statSync(file).size));
+      res.setHeader('Content-Length', String(statSync(realFile).size));
       if (options.download) res.setHeader('Content-Disposition', `attachment; filename="${file.split(sep).at(-1)}"`);
       res.locals.mayoSent = true;
-      createReadStream(file).pipe(res);
+      const stream = createReadStream(realFile);
+      stream.on('error', () => res.destroy());
+      stream.pipe(res);
     },
     stream: (body, contentType, status = 200) => {
       res.locals.mayoSent = true;
       res.status(status).setHeader('Content-Type', contentType);
       if (typeof body === 'string' || Buffer.isBuffer(body)) res.send(body);
-      else body.pipe(res);
+      else {
+        body.on('error', () => res.destroy());
+        body.pipe(res);
+      }
     },
   };
   // Pages that depend on who is signed in must never be shared by a cache.
@@ -575,11 +584,17 @@ export async function loadSiteRoutes(siteDir: string, guards: RequestHandler[] =
       chain.push(wrapMiddleware(fn as SiteMiddleware, name, viewsDir, siteDir));
     }
 
-    const action: RequestHandler = (req, res, next) => {
-      // where: a param outside its pattern is not this route; fall through (404 if nothing else answers).
+    // where runs first: a param outside its pattern is not this route at all, so its
+    // guards, auth/permission/rate-limit middleware and custom middleware must not run
+    // (and must not spend rate-limit quota) before falling through to the next route.
+    const whereGate: RequestHandler = (req, _res, next) => {
       for (const [param, pattern] of wherePatterns) {
-        if (!pattern.test(String(req.params[param] ?? ''))) return next();
+        if (!pattern.test(String(req.params[param] ?? ''))) return next('route');
       }
+      next();
+    };
+
+    const action: RequestHandler = (req, res, next) => {
       const ctx = contextFor(req, res, viewsDir, siteDir);
       if (route.validate) {
         const details: Array<{ path: string; code: string; message: string }> = [];
@@ -613,7 +628,7 @@ export async function loadSiteRoutes(siteDir: string, guards: RequestHandler[] =
     };
 
     try {
-      router[route.method.toLowerCase() as 'get'](fullPath, ...guards, ...chain, action);
+      router[route.method.toLowerCase() as 'get'](fullPath, whereGate, ...guards, ...chain, action);
       patterns.push({ method: route.method, path: fullPath, ...(route.name ? { name: route.name } : {}) });
     } catch (err) {
       fail(`${where}: invalid path (${err instanceof Error ? err.message : String(err)}).`);

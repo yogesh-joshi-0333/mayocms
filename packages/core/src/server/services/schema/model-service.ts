@@ -296,6 +296,7 @@ async function applyChange(
   }
 
   await refuseDuplicates(conn, prev, next);
+  await refuseTooLongForKey(conn, prev, next);
 
   // MySQL commits every DDL statement on its own, so there the DDL runs first and the definition
   // is only written after all of it succeeded. Elsewhere DDL and definition share one transaction.
@@ -372,6 +373,33 @@ async function refuseDuplicates(conn: DatabaseConnection, prev: ModelDefinition 
     );
     if (dup) {
       throw new SchemaError('SCHEMA_CHANGE_FAILED', `The database refused the change, nothing was changed: field "${n.name}" has duplicate values, so it cannot be unique.`, 409);
+    }
+  }
+}
+
+/**
+ * On MySQL a text column that becomes unique or indexed is first turned into VARCHAR(255);
+ * a longer existing value would fail (or be truncated) part-way through, and MySQL DDL is
+ * not transactional, so refuse before any statement runs.
+ */
+async function refuseTooLongForKey(conn: DatabaseConnection, prev: ModelDefinition | null, next: ModelDefinition | null): Promise<void> {
+  if (!prev || !next || conn.dialect !== 'mysql') return;
+  const { quote } = dialectDdl(conn.dialect);
+  const textLike = new Set(['text', 'slug', 'email', 'url']);
+  const before = new Map(prev.fields.map((f) => [f.id, f]));
+  for (const n of next.fields) {
+    const f = before.get(n.id);
+    if (!f || !(n.unique || n.index) || f.unique || f.index || !textLike.has(f.type) || !textLike.has(n.type)) continue;
+    const col = quote(f.name);
+    const [long] = await sqlFor(conn).all(
+      `SELECT 1 AS x FROM ${quote(tableName(prev.slug))} WHERE ${col} IS NOT NULL AND CHAR_LENGTH(${col}) > ${MYSQL_KEY_LENGTH} LIMIT 1`
+    );
+    if (long) {
+      throw new SchemaError(
+        'SCHEMA_CHANGE_FAILED',
+        `The database refused the change, nothing was changed: field "${n.name}" has values longer than ${MYSQL_KEY_LENGTH} characters, so it cannot be ${n.unique ? 'unique' : 'indexed'} on MySQL. Shorten those values first.`,
+        409
+      );
     }
   }
 }
@@ -555,13 +583,13 @@ const SEARCHABLE = new Set(['text', 'richtext', 'slug', 'email', 'url', 'select'
 /** Query-string keys of the list endpoint that are not filters. */
 export const RESERVED_QUERY = new Set(['page', 'limit', 'search', 'sort', 'include', 'fields']);
 
-/** Unique text columns are VARCHAR(255) on MySQL (it cannot index TEXT): see `dialectDdl`. */
+/** Unique or indexed text columns are VARCHAR(255) on MySQL (it cannot index TEXT): see `dialectDdl`. */
 const MYSQL_KEY_LENGTH = 255;
 
 function fieldSchema(f: ModelField, dialect?: DatabaseConnection['dialect']): z.ZodType {
   const len = (s: z.ZodString) => {
-    // A longer value would be a database error on MySQL; make it a field error instead.
-    let out = f.unique && dialect === 'mysql' ? s.max(MYSQL_KEY_LENGTH) : s;
+    // A longer value would be a database error (or silent truncation) on MySQL; make it a field error instead.
+    let out = (f.unique || f.index) && dialect === 'mysql' ? s.max(MYSQL_KEY_LENGTH) : s;
     if (f.min !== undefined) out = out.min(f.min);
     if (f.max !== undefined) out = out.max(f.max);
     if (f.pattern !== undefined) {

@@ -30,7 +30,7 @@ export interface RouteTableEntry {
 /** Mayo's own mounts, in the order app.ts serves them. Every prefix here must stay reserved. */
 export const CORE_ROUTES: Array<{ method: string; path: string }> = [
   { method: 'POST', path: '/csp-report' },
-  { method: 'GET', path: '/.well-known/*' },
+  { method: 'GET', path: '/.well-known/security.txt' },
   { method: 'GET', path: '/favicon.svg' },
   { method: 'GET', path: '/favicon.ico' },
   { method: 'GET', path: '/healthz' },
@@ -44,6 +44,8 @@ export const CORE_ROUTES: Array<{ method: string; path: string }> = [
   { method: 'ALL', path: '/api/*' },
   { method: 'ALL', path: '/wp-json/*' },
   { method: 'GET', path: '/feed.xml' },
+  { method: 'GET', path: '/feed.atom' },
+  { method: 'GET', path: '/feed.json' },
   { method: 'GET', path: '/robots.txt' },
   { method: 'GET', path: '/sitemap.xml' },
   { method: 'GET', path: '/sitemap-:page.xml' },

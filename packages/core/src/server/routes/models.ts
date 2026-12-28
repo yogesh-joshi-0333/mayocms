@@ -160,17 +160,28 @@ export function modelsRouter(): Router {
     handle(async (req, res) => {
       const model = await authorize(req, res, 'read');
       if (!model) return;
+      const fields = fieldsParam(req);
+      const withRelated = req.query.include === 'related';
       const record = await getRecord(getDatabase(), model.slug, String(req.params.id), {
-        withRelated: req.query.include === 'related',
+        withRelated,
         actor: req.userSession?.user ?? null,
         publishedOnly: publishedOnlyFor(model, req.userSession?.user),
-        fields: fieldsParam(req),
+        fields,
       });
       if (!record) {
         res.status(404).json({ success: false, error: { code: 'RECORD_NOT_FOUND', message: 'Record not found.', httpStatus: 404 }, meta: meta() });
         return;
       }
-      const etag = etagOf(record);
+      // The ETag identifies the full record version, whatever fields=/include= shaped the
+      // body, so an ETag from any single-record read passes If-Match on a later write.
+      const canonical =
+        fields || withRelated
+          ? await getRecord(getDatabase(), model.slug, String(req.params.id), {
+              actor: req.userSession?.user ?? null,
+              publishedOnly: publishedOnlyFor(model, req.userSession?.user),
+            })
+          : record;
+      const etag = etagOf(canonical ?? record);
       res.set('ETag', etag);
       if (etagMatches(req.header('if-none-match'), etag)) { res.status(304).end(); return; }
       res.json({ success: true, data: record, meta: meta() });

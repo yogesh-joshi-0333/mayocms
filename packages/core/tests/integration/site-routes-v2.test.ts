@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import express from 'express';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { defineRoutes, getSiteRoutePatterns, HttpError, loadSiteRoutes } from '../../src/server/site-app.js';
@@ -35,6 +35,10 @@ const SITE_FILES: Record<string, string> = {
   { method: 'GET', path: '/download', controller: 'misc.download' },
   { method: 'GET', path: '/escape', controller: 'misc.escape' },
   { method: 'GET', path: '/stream', controller: 'misc.stream' },
+  { method: 'GET', path: '/things/:id', controller: 'misc.item', where: { id: '[0-9]+' }, middleware: ['auth'] },
+  { method: 'GET', path: '/things/:slug', controller: 'misc.bySlug' },
+  { method: 'GET', path: '/.well-known/assetlinks.json', controller: 'misc.assetlinks' },
+  { method: 'GET', path: '/symlink', controller: 'misc.symlink' },
 ];
 `,
   'controllers/misc.mjs': `export default {
@@ -51,6 +55,8 @@ const SITE_FILES: Record<string, string> = {
   download: (ctx) => ctx.file('files/hello.txt'),
   escape: (ctx) => ctx.file('../outside.txt'),
   stream: (ctx) => ctx.stream('plain text body', 'text/plain'),
+  assetlinks: () => [{ relation: ['delegate_permission/common.handle_all_urls'] }],
+  symlink: (ctx) => ctx.file('files/link.txt'),
 };
 `,
   'files/hello.txt': 'hello from a file\n',
@@ -71,6 +77,9 @@ describe('developer routes v2 (tasks 147/148)', () => {
   beforeAll(async () => {
     siteDir = mkdtempSync(join(tmpdir(), 'mayo-routes-v2-'));
     writeSite(siteDir, SITE_FILES);
+    const outside = join(siteDir, '..', `mayo-outside-${Date.now()}.txt`);
+    writeFileSync(outside, 'outside secret\n');
+    try { symlinkSync(outside, join(siteDir, 'files', 'link.txt')); } catch { /* no symlink permission (Windows): the escape test below is skipped */ }
     resetRateLimiters();
     const router = await loadSiteRoutes(siteDir);
     const app = express();
@@ -105,6 +114,27 @@ describe('developer routes v2 (tasks 147/148)', () => {
   it('where: a param that fails its pattern falls through to the next route', async () => {
     expect(await (await send('GET', '/items/42')).json()).toEqual({ id: '42' });
     expect(await (await send('GET', '/items/blue-widget')).json()).toEqual({ slug: 'blue-widget' });
+  });
+
+  it('where: a mismatch skips guards and middleware, so the next route answers', async () => {
+    // /things/:id needs sign-in, but only for numeric ids; a slug is the public route's.
+    const slug = await send('GET', '/things/hello');
+    expect(slug.status).toBe(200);
+    expect(await slug.json()).toEqual({ slug: 'hello' });
+    expect((await send('GET', '/things/42')).status).toBe(401);
+  });
+
+  it('a developer route may answer other well-known addresses', async () => {
+    const res = await send('GET', '/.well-known/assetlinks.json');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual([{ relation: ['delegate_permission/common.handle_all_urls'] }]);
+  });
+
+  it('ctx.file refuses a symlink that points outside the site folder', async () => {
+    const res = await send('GET', '/symlink');
+    // 404 when the symlink could not be created on this machine; never the outside bytes.
+    expect([403, 404]).toContain(res.status);
+    expect(await res.text()).not.toContain('outside secret');
   });
 
   it('cache: anonymous GET carries the declared max-age', async () => {

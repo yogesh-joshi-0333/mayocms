@@ -26,6 +26,11 @@ describe('reserved paths cover the core mounts', () => {
     }
     expect(isReservedPath('/health-tips')).toBe(false);
     expect(isReservedPath('/sitemap-guide')).toBe(false);
+    // Only the exact paths core serves are reserved: a site may answer the
+    // other well-known addresses (app links, change-password) itself.
+    for (const path of ['/.well-known/assetlinks.json', '/.well-known/apple-app-site-association', '/.well-known/change-password', '/healthz/extra', '/metrics/extra', '/robots.txt/extra']) {
+      expect(isReservedPath(path), path).toBe(false);
+    }
   });
 });
 

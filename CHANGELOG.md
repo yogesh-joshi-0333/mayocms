@@ -21,6 +21,8 @@ All notable changes to Mayo are documented here. Versions follow [semver](https:
 - Tag-triggered release workflow: SBOM and checksums attached to the GitHub release; npm publishing stays off until the owner approves it
 - The release script refuses to run when `[Unreleased]` has no entries
 - Permission `settings:server`: lets a custom role see and change server settings (Super Admin always can). New installs only; existing sites need the permission row added first
+- Models API: filter operators (`in`, `nin`, `null`, `between`, `contains`), sparse fieldsets (`?fields=`), record `ETag`/`If-Match`, a batch write endpoint, `date` and `multiselect` field types, and field `default`/`help`/`index`. Developer routes gain `name`, `group`, `where`, `validate` and `cache`, plus a unified route table at `GET /api/v1/routes/table`
+- **Breaking:** model list requests with more than 10 filters (or more than 100 values in one `in`/`nin` list) now answer 400 instead of running
 ### Added
 - Plugin permission `site:session` (a per-plugin visitor id, for carts) and `sections` with pictures on plugin pages
 
