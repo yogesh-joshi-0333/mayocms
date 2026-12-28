@@ -7,6 +7,15 @@ Please **do not** open public GitHub issues for security vulnerabilities.
 Report vulnerabilities privately via GitHub Security Advisories:
 https://github.com/yogesh-joshi-0333/mayocms/security/advisories/new
 
+This uses GitHub's private vulnerability reporting: only you and the maintainer see the report. If the page says reporting is not available, open a normal issue titled **"Security contact request"** with **no details** about the problem; the maintainer will reply with a private way to send them.
+
+### What is in scope
+
+- This repository: Mayo core (`mayocms`), `create-mayo`, the free plugins and themes in `free-plugins/` and `free-themes/`, the install scripts and the Docker image built from this repository.
+- The update and marketplace code in Mayo (signature checks, catalogue, installer).
+
+Out of scope: third-party plugins and themes (report those to their author; if one is listed in the Mayo marketplace, you may also report it here so the listing can be pulled or its version marked as yanked), sites you do not own, and problems that need an admin who already has full access to do something an admin is allowed to do.
+
 ## Supported Versions
 
 Mayo is pre-release. Only the newest code on `main` (v0.1.x) gets security fixes; there are no backports yet. This table will list each release line once Mayo is tagged and published.
@@ -20,25 +29,36 @@ The planned support windows after the first release (proposed, not yet confirmed
 
 ## Response Targets and Disclosure Process
 
-These are targets for a small project, not contractual guarantees.
+> **Proposed defaults.** The times below are the project's proposed targets for a small project. They are not contractual guarantees, and they are not final until the maintainer confirms them; this note will be removed then.
 
-| Step | Target |
+| Step | Target (proposed) |
 |---|---|
 | Acknowledge your report | within 3 working days |
 | First assessment (accepted, need more detail, or not a vulnerability) | within 7 days |
-| Fix for a critical or high severity issue (CVSS 7.0+) | within 30 days |
-| Fix for a medium or low severity issue | next regular release |
+| Fix released for a critical or high severity issue (CVSS 7.0+) | within 30 days of the assessment |
+| Fix released for a medium or low severity issue | in the next regular release |
+
+Fixes go to the versions that still get security fixes (see [Supported Versions](#supported-versions)). If a fix will miss its target, the maintainer tells the reporter why and gives a new date.
 
 How a report is handled:
 
-1. You report privately through GitHub Security Advisories (link above). Include the version, steps to reproduce and the impact.
-2. The maintainer confirms the issue and rates severity (CVSS v3.1).
-3. A fix is prepared in a private advisory branch and tested.
-4. A CVE is requested through GitHub for confirmed vulnerabilities in released code.
-5. The fix is released, and the advisory is published with the CVE, affected and fixed versions, and credit to the reporter (unless you ask not to be named).
-6. We ask reporters to keep the details private until the advisory is published, and to allow up to 90 days from the report for a fix before disclosing it themselves.
+1. You report privately through GitHub Security Advisories (link above). Include the Mayo version (`npx mayo --version`), steps to reproduce and the impact.
+2. The maintainer confirms the issue and rates severity with CVSS v3.1.
+3. A fix is prepared in the advisory's private fork and tested; the reporter is invited to check it.
+4. For confirmed vulnerabilities in released code, a CVE is requested through GitHub (GitHub is a CVE Numbering Authority). Issues only in unreleased code on `main` are fixed and noted in the changelog without a CVE.
+5. The fix is released as a new patch version, with a **Security** entry in `CHANGELOG.md`.
+6. The advisory is published with the CVE, the affected and fixed versions, a workaround if there is one, and credit to the reporter (unless you ask not to be named).
+7. We ask reporters to keep the details private until the advisory is published, and to allow up to 90 days from the report for a fix before disclosing it themselves.
+
+### Where advisories are published
+
+Published advisories are listed at https://github.com/yogesh-joshi-0333/mayocms/security/advisories. To be told about new ones, watch the repository on GitHub with "Security alerts" (or "All activity") turned on. Once Mayo is published on npm, reviewed advisories also reach `npm audit` through the GitHub Advisory Database.
 
 Good-faith research on your own Mayo installation is welcome. Do not test against sites you do not own, and do not access, change or delete other people's data.
+
+## External Security Audit (plan)
+
+Mayo has **not** had an external security audit yet. The intent is to have an independent review before 1.0, covering at least the plugin sandbox and permission checks, authentication and sessions, the upload scanner and media handling, and the updater and marketplace signature checks. No auditor, date or budget has been chosen; this is a plan, not a commitment. When an audit is done, a summary of the findings and the fixes will be published here.
 
 ## Plugin Sandbox Architecture & Honest Limits
 
