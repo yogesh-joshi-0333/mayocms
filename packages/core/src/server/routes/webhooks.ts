@@ -10,6 +10,7 @@ import { getDatabase } from '../db/client.js';
 import { requirePermission } from '../middleware/auth.js';
 import { getSiteDir } from '../config/paths.js';
 import {
+  countWebhooks,
   createWebhook,
   deleteWebhook,
   dispatchWebhookEvent,
@@ -43,15 +44,22 @@ function getDbPath(): string {
 export function webhooksRouter(): Router {
   const router = Router();
 
-  router.get('/', requirePermission('settings:manage'), async (_req: Request, res: Response) => {
+  router.get('/', requirePermission('settings:manage'), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
+    const page = Math.max(1, Number.parseInt(String(req.query.page ?? '1'), 10) || 1);
+    const limit = Math.min(500, Math.max(1, Number.parseInt(String(req.query.limit ?? '100'), 10) || 100));
+    const total = await countWebhooks(db);
     res.status(200).json({
       success: true,
       data: {
-        items: await listWebhooks(db),
+        items: await listWebhooks(db, { limit, offset: (page - 1) * limit }),
         supportedEvents: SUPPORTED_WEBHOOK_EVENTS,
       },
-      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      meta: {
+        timestamp: new Date().toISOString(),
+        version: API_VERSION,
+        pagination: { total, page, limit, totalPages: Math.max(1, Math.ceil(total / limit)) },
+      },
     });
   });
 

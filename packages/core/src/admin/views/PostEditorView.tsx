@@ -222,7 +222,7 @@ export function PostEditorView({ postType, postId, settings, onBack, onCreated, 
     try {
       const [postRes, revRes] = await Promise.all([
         fetch(`/api/v1/content/${postType.slug}/${postId}?context=edit`),
-        fetch(`/api/v1/content/${postType.slug}/${postId}/revisions`),
+        fetch(`/api/v1/content/${postType.slug}/${postId}/revisions?limit=500`),
       ]);
       const postJson = (await postRes.json()) as {
         success: boolean;

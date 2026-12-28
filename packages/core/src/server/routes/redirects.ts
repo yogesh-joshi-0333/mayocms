@@ -6,6 +6,7 @@ import { sendError, sendOk } from '../http/respond.js';
 import { requirePermission } from '../middleware/auth.js';
 import { publicRouteCache } from '../services/cache/route-cache.js';
 import {
+  countRedirects,
   createRedirect,
   deleteRedirect,
   exportRedirectsCsv,
@@ -38,10 +39,15 @@ function handleError(err: unknown, res: Response, next: NextFunction): void {
 export function redirectsRouter(): Router {
   const router = Router();
 
-  router.get('/', requirePermission('settings:manage'), async (_req: Request, res: Response) => {
+  router.get('/', requirePermission('settings:manage'), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    const items = await listRedirects(db);
-    sendOk(res, { items });
+    const page = Math.max(1, Number.parseInt(String(req.query.page ?? '1'), 10) || 1);
+    const limit = Math.min(500, Math.max(1, Number.parseInt(String(req.query.limit ?? '100'), 10) || 100));
+    const total = await countRedirects(db);
+    const items = await listRedirects(db, { limit, offset: (page - 1) * limit });
+    sendOk(res, { items }, 200, {
+      pagination: { total, page, limit, totalPages: Math.max(1, Math.ceil(total / limit)) },
+    });
   });
 
   router.get('/export.csv', requirePermission('settings:manage'), async (_req: Request, res: Response) => {

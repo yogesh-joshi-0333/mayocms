@@ -791,7 +791,10 @@ export async function listOrders(
     where.push('plugin = ?');
     params.push(opts.plugin);
   }
-  if (opts.status && Object.keys(TRANSITIONS).includes(opts.status)) {
+  if (opts.status) {
+    if (!Object.keys(TRANSITIONS).includes(opts.status)) {
+      throw new PaymentError('VALIDATION_ERROR', 'Unknown order status filter.', 400);
+    }
     where.push('status = ?');
     params.push(opts.status);
   }

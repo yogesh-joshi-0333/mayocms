@@ -230,4 +230,23 @@ describe('Feature 3: Webhooks and Event-Driven Integrations', () => {
     expect(missing.status).toBe(404);
     expect(((await missing.json()) as { error: { code: string } }).error.code).toBe('WEBHOOK_NOT_FOUND');
   });
+
+  it('pages the webhook list and reports meta.pagination', async () => {
+    const { db } = getDatabase(dbPath);
+    await createWebhook(db, { name: 'Paged A', url: 'https://example.com/a', events: ['save_post'] });
+    await createWebhook(db, { name: 'Paged B', url: 'https://example.com/b', events: ['save_post'] });
+    type Page = {
+      data: { items: Array<{ id: string }>; supportedEvents: string[] };
+      meta: { pagination: { total: number; page: number; limit: number; totalPages: number } };
+    };
+    const first = (await (await fetch(`${baseUrl}/api/v1/webhooks?limit=1&page=1`, { headers: { Cookie: adminCookie } })).json()) as Page;
+    expect(first.data.items).toHaveLength(1);
+    expect(first.data.supportedEvents).toContain('save_post');
+    expect(first.meta.pagination).toMatchObject({ page: 1, limit: 1 });
+    expect(first.meta.pagination.total).toBeGreaterThanOrEqual(2);
+    expect(first.meta.pagination.totalPages).toBe(first.meta.pagination.total);
+    const second = (await (await fetch(`${baseUrl}/api/v1/webhooks?limit=1&page=2`, { headers: { Cookie: adminCookie } })).json()) as Page;
+    expect(second.data.items).toHaveLength(1);
+    expect(second.data.items[0]!.id).not.toBe(first.data.items[0]!.id);
+  });
 });

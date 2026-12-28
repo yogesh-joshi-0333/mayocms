@@ -66,7 +66,7 @@ export function WebhooksView({ settings }: { settings: SiteBrandingSettings }) {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await api<{ items: WebhookRecord[]; supportedEvents: string[] }>('/api/v1/webhooks');
+      const data = await api<{ items: WebhookRecord[]; supportedEvents: string[] }>('/api/v1/webhooks?limit=500');
       setHooks(data.items);
       setEvents(data.supportedEvents);
     } catch (err) {

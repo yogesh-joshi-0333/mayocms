@@ -104,5 +104,22 @@ describe('Post revisions are kept to a fixed number', () => {
     // The newest revision is the state just before the last edit; the oldest ones are gone.
     expect(list.data.items[0]!.title).toBe(`Edit ${edits - 1}`);
     expect(list.data.items.some((r) => r.title === 'Edited often')).toBe(false);
+
+    const paged = (await (await fetch(`${baseUrl}/api/v1/content/post/${postId}/revisions?limit=2&page=2`, { headers })).json()) as {
+      data: { items: Array<{ title: string }> };
+      meta: { pagination: { total: number; page: number; limit: number; totalPages: number } };
+    };
+    expect(paged.data.items).toHaveLength(2);
+    expect(paged.data.items[0]!.title).toBe(list.data.items[2]!.title);
+    expect(paged.meta.pagination).toEqual({
+      total: MAX_REVISIONS_PER_POST,
+      page: 2,
+      limit: 2,
+      totalPages: Math.ceil(MAX_REVISIONS_PER_POST / 2),
+    });
+    const capped = (await (await fetch(`${baseUrl}/api/v1/content/post/${postId}/revisions?limit=9999`, { headers })).json()) as {
+      meta: { pagination: { limit: number } };
+    };
+    expect(capped.meta.pagination.limit).toBe(500);
   });
 });

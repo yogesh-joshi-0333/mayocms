@@ -37,7 +37,7 @@ export function RedirectsView({ settings }: RedirectsViewProps) {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/v1/redirects');
+      const res = await fetch('/api/v1/redirects?limit=500');
       const json = (await res.json()) as {
         success: boolean;
         data?: { items: RedirectItem[] };

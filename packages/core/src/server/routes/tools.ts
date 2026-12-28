@@ -684,6 +684,14 @@ export function toolsRouter(): Router {
   router.get('/jobs', requirePermission('settings:manage'), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const status = typeof req.query.status === 'string' ? (req.query.status as JobStatus) : undefined;
+    if (status !== undefined && !['pending', 'running', 'completed', 'failed', 'dead'].includes(status)) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Unknown job status filter.', httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
     const type = typeof req.query.type === 'string' ? req.query.type : undefined;
     const items = await listJobs(db, { status, type });
     res.status(200).json({

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { desc, eq, sql } from 'drizzle-orm';
+import { count, desc, eq, sql } from 'drizzle-orm';
 import { getEnvConfig } from '../../config/env.js';
 import { schemaFor, type MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
@@ -144,9 +144,23 @@ async function assertNoLoop(
   }
 }
 
-export async function listRedirects(db: MayoDB) {
+export async function countRedirects(db: MayoDB): Promise<number> {
   const { redirects } = schemaFor(db);
-  return execAll(db.select().from(redirects).orderBy(desc(redirects.createdAt)));
+  const row = await execGet(db.select({ n: count() }).from(redirects));
+  return Number(row?.n ?? 0);
+}
+
+/** Without options it returns every redirect (internal callers); the route pages it. */
+export async function listRedirects(db: MayoDB, options: { limit?: number; offset?: number } = {}) {
+  const { redirects } = schemaFor(db);
+  return execAll(
+    db
+      .select()
+      .from(redirects)
+      .orderBy(desc(redirects.createdAt), desc(redirects.id))
+      .limit(options.limit ?? 100000)
+      .offset(options.offset ?? 0)
+  );
 }
 
 export async function createRedirect(

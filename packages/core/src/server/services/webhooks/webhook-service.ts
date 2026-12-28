@@ -7,7 +7,7 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import net from 'node:net';
-import { desc, eq } from 'drizzle-orm';
+import { count, desc, eq } from 'drizzle-orm';
 import type { MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import { webhookDeliveries, webhooks } from '../../db/schema.js';
@@ -181,8 +181,23 @@ export async function createWebhook(
   return { webhook: toWebhookDTO(row), secret };
 }
 
-export async function listWebhooks(db: MayoDB): Promise<WebhookDTO[]> {
-  return (await execAll(db.select().from(webhooks).orderBy(desc(webhooks.createdAt)))).map(toWebhookDTO);
+export async function countWebhooks(db: MayoDB): Promise<number> {
+  const row = await execGet(db.select({ n: count() }).from(webhooks));
+  return Number(row?.n ?? 0);
+}
+
+/** Without options it returns every webhook (the test route checks membership); the list route pages it. */
+export async function listWebhooks(db: MayoDB, options: { limit?: number; offset?: number } = {}): Promise<WebhookDTO[]> {
+  return (
+    await execAll(
+      db
+        .select()
+        .from(webhooks)
+        .orderBy(desc(webhooks.createdAt), desc(webhooks.id))
+        .limit(options.limit ?? 100000)
+        .offset(options.offset ?? 0)
+    )
+  ).map(toWebhookDTO);
 }
 
 export async function updateWebhook(

@@ -150,6 +150,10 @@ describe('AI proposals, policy, audit log and undo', () => {
     expect(own.items).toHaveLength(2);
     expect((await send('contrib1', 'GET', `/api/v1/ai/proposals/${draftProposal.id}`)).status).toBe(404);
     expect((await send('editor1', 'POST', `/api/v1/ai/proposals/${draftProposal.id}/approve`, {})).status).toBe(403);
+    const bogus = await send('admin', 'GET', '/api/v1/ai/proposals?status=bogus');
+    expect(bogus.status).toBe(400);
+    expect(bogus.json.error?.code).toBe('VALIDATION_ERROR');
+    expect((await send('admin', 'GET', '/api/v1/ai/proposals?status=stale')).status).toBe(200);
   });
 
   it('approve applies the change once; reject keeps a note', async () => {

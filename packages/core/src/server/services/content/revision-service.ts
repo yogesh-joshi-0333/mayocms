@@ -7,7 +7,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, count, desc, eq, inArray } from 'drizzle-orm';
 import { schemaFor, type MayoDB } from '../../db/client.js';
 import { execAll, execGet, execRun } from '../../db/async-adapter.js';
 import { type PostRevisionRow } from '../../db/schema.js';
@@ -131,12 +131,26 @@ export async function pruneOldRevisions(db: MayoDB, postId: string, keep: number
   return stale.length;
 }
 
+export async function countPostRevisions(db: MayoDB, postId: string): Promise<number> {
+  const { postRevisions, users } = schemaFor(db);
+  const row = await execGet(
+    db
+      .select({ n: count() })
+      .from(postRevisions)
+      .innerJoin(users, eq(postRevisions.authorId, users.id))
+      .where(eq(postRevisions.postId, postId))
+  );
+  return Number(row?.n ?? 0);
+}
+
 /**
- * Lists all archived revisions for a given post, newest first.
+ * Lists archived revisions for a given post, newest first. Without options it
+ * returns every revision (internal callers); the route pages it.
  */
 export async function listPostRevisions(
   db: MayoDB,
-  postId: string
+  postId: string,
+  options: { limit?: number; offset?: number } = {}
 ): Promise<PostRevisionSummary[]> {
   const { postRevisions, users } = schemaFor(db);
   const rows = await execAll(
@@ -153,7 +167,9 @@ export async function listPostRevisions(
       .from(postRevisions)
       .innerJoin(users, eq(postRevisions.authorId, users.id))
       .where(eq(postRevisions.postId, postId))
-      .orderBy(desc(postRevisions.createdAt))
+      .orderBy(desc(postRevisions.createdAt), desc(postRevisions.id))
+      .limit(options.limit ?? 100000)
+      .offset(options.offset ?? 0)
   );
 
   return rows.map((r) => ({

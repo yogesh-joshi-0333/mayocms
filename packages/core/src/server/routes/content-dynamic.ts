@@ -24,6 +24,7 @@ import {
 import { getPostTypeBySlug } from '../services/schema/schema-service.js';
 import {
   archivePostRevision,
+  countPostRevisions,
   diffBlocks,
   getPostRevision,
   listPostRevisions,
@@ -224,6 +225,15 @@ export function contentDynamicRouter(): Router {
         });
         return;
       }
+    }
+
+    if (!['all', 'draft', 'pending', 'published', 'private', 'scheduled', 'archived', 'trash'].includes(requestedStatus)) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'Unknown content status filter.', httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
     }
 
     const conditions: SQL[] = [eq(posts.postTypeSlug, postTypeSlug)];
@@ -1291,11 +1301,18 @@ export function contentDynamicRouter(): Router {
       return;
     }
 
-    const items = await listPostRevisions(db, id);
+    const page = Math.max(1, Number.parseInt(String(req.query.page ?? '1'), 10) || 1);
+    const limit = Math.min(500, Math.max(1, Number.parseInt(String(req.query.limit ?? '100'), 10) || 100));
+    const total = await countPostRevisions(db, id);
+    const items = await listPostRevisions(db, id, { limit, offset: (page - 1) * limit });
     res.status(200).json({
       success: true,
       data: { items },
-      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      meta: {
+        timestamp: new Date().toISOString(),
+        version: API_VERSION,
+        pagination: { total, page, limit, totalPages: Math.max(1, Math.ceil(total / limit)) },
+      },
     });
   });
 
