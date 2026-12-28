@@ -223,7 +223,7 @@ if (!answer) return; // my-shop is off, or it failed
 | `delete_attachment` | `{ mediaId }` |
 | `form_submitted` | `{ form, submissionId, fields }`: **visitors' entered data**; the approval screen says so |
 | `updated_option` | `{ keys }` (setting keys only, never values) |
-| `job_failed` | `{ jobId, type, attempts, dead, error }` |
+| `job_failed` | `{ jobId, type, attempts, dead, error, code? }` (`code: 'JOB_TIMEOUT'` when the per-type run limit passed) |
 | `wp_mail_failed` | `{ subject, error }` |
 | `activated_plugin` / `deactivated_plugin` | `{ slug, isBuiltin }` |
 
