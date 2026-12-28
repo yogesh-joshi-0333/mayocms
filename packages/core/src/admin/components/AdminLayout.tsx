@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ColorPalette } from './ColorPalette';
 import { AdminViewPicker } from './AdminViewPicker';
+import { CommandPalette } from './CommandPalette';
 import { ADMIN_PRESETS } from '../ui';
 import { helpUrlFor } from '../help-links';
 import { postTypeIcon } from '../post-type-icons';
@@ -40,6 +41,7 @@ import {
   Bot,
   LayoutTemplate,
   UserCog,
+  Search,
 } from 'lucide-react';
 import type { AdminUser, CustomPostType, SiteBrandingSettings } from '../types';
 import type { AccessibleModel } from '../views/model-types';
@@ -160,6 +162,8 @@ export function AdminLayout({
     };
   }, [paletteOpen]);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const shortcutLabel = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K';
 
   const hasPermission = (perm?: string): boolean => {
     if (!perm) return true;
@@ -361,6 +365,17 @@ export function AdminLayout({
           </div>
 
           <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              aria-label="Search screens, content, users and media"
+              aria-keyshortcuts="Control+K Meta+K"
+              className="inline-flex items-center gap-2 rounded-full glass px-3 sm:px-4 py-2 text-sm font-medium text-slate-100"
+            >
+              <Search className="w-4 h-4" aria-hidden="true" />
+              <span className="hidden sm:inline">Search</span>
+              <kbd className="hidden md:inline text-xs text-slate-400">{shortcutLabel}</kbd>
+            </button>
             <AdminViewPicker />
             {onAdminColorChange && hasPermission('settings:manage') && (
               <div ref={paletteRef} className="relative">
@@ -413,6 +428,19 @@ export function AdminLayout({
         </main>
 
       </div>
+      <CommandPalette
+        open={searchOpen}
+        onOpenChange={setSearchOpen}
+        user={user}
+        navItems={SYSTEM_NAV_ITEMS}
+        postTypes={postTypes}
+        models={models}
+        pluginMenus={pluginMenus}
+        onNavigate={(path) => {
+          onNavigate(path);
+          setSidebarOpen(false);
+        }}
+      />
     </div>
   );
 }

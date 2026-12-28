@@ -59,6 +59,17 @@ export async function rotateSecrets(conn: DatabaseConnection): Promise<RotationR
     });
   }
 
+  // Webhook signing secrets (`enc1:` + box, bound to the webhook): re-sealed, and a plain one is sealed now.
+  for (const row of await sql.all('SELECT id, secret FROM webhooks')) {
+    const id = String(row.id);
+    const stored = String(row.secret);
+    const purpose = `webhook-secret:${id}`;
+    await attempt(`webhooks:${id}`, async () => {
+      const plain = stored.startsWith('enc1:') ? decryptSecret(stored.slice(5), purpose) : stored;
+      await sql.run('UPDATE webhooks SET secret = ? WHERE id = ?', [`enc1:${encryptSecret(plain, purpose)}`, id]);
+    });
+  }
+
   for (const row of await sql.all("SELECT name, value FROM mayo_ai_settings WHERE name IN ('assistant', 'server')")) {
     const name = String(row.name);
     const data = JSON.parse(String(row.value)) as Record<string, unknown>;

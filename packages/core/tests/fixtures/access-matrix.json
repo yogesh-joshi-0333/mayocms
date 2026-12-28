@@ -141,6 +141,7 @@
     "POST /schema/post-types/:id/fields": "deny,deny,deny",
     "GET /schema/post-types/:slug": "deny,allow,deny",
     "GET /search": "allow,allow,allow",
+    "GET /search/admin": "deny,allow,allow",
     "GET /settings": "allow,allow,allow",
     "PATCH /settings": "deny,deny,deny",
     "PUT /settings": "deny,deny,deny",
@@ -222,6 +223,8 @@
     "DELETE /webhooks/:id": "deny,deny,deny",
     "PUT /webhooks/:id": "deny,deny,deny",
     "GET /webhooks/:id/deliveries": "deny,deny,deny",
+    "POST /webhooks/:id/deliveries/:deliveryId/redeliver": "deny,deny,deny",
+    "POST /webhooks/:id/rotate-secret": "deny,deny,deny",
     "POST /webhooks/:id/test": "deny,deny,deny"
   }
 }

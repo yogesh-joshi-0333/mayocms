@@ -11,14 +11,19 @@ import { requirePermission } from '../middleware/auth.js';
 import { getSiteDir } from '../config/paths.js';
 import {
   countWebhooks,
+  countWebhookDeliveries,
   createWebhook,
   deleteWebhook,
   dispatchWebhookEvent,
+  getWebhook,
   listWebhookDeliveries,
   listWebhooks,
+  redeliverWebhookDelivery,
+  rotateWebhookSecret,
   SUPPORTED_WEBHOOK_EVENTS,
   updateWebhook,
   WebhookError,
+  type WebhookDeliveryStatus,
 } from '../services/webhooks/webhook-service.js';
 import { API_VERSION } from '../http/api-version.js';
 
@@ -36,6 +41,21 @@ const UpdateWebhookSchema = z.object({
   events: z.array(z.string().trim().min(1)).min(1).optional(),
   isActive: z.boolean().optional(),
 });
+
+const RotateSecretSchema = z.object({ secret: z.string().trim().min(8).max(200).optional() }).strict();
+const DELIVERY_STATUSES: WebhookDeliveryStatus[] = ['pending', 'success', 'failed'];
+
+function sendWebhookError(res: Response, err: unknown, next: NextFunction): void {
+  if (err instanceof WebhookError) {
+    res.status(err.httpStatus).json({
+      success: false,
+      error: { code: err.code, message: err.message, httpStatus: err.httpStatus },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+    });
+    return;
+  }
+  next(err);
+}
 
 function getDbPath(): string {
   return process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db');
@@ -168,18 +188,92 @@ export function webhooksRouter(): Router {
 
   router.get('/:id/deliveries', requirePermission('settings:manage'), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
-    const items = await listWebhookDeliveries(db, String(req.params.id ?? ''));
+    const webhookId = String(req.params.id ?? '');
+    if (!(await getWebhook(db, webhookId))) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'WEBHOOK_NOT_FOUND', message: 'Webhook not found.', httpStatus: 404 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
+    const status = req.query.status === undefined ? undefined : String(req.query.status);
+    if (status !== undefined && !(DELIVERY_STATUSES as string[]).includes(status)) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: `Unknown delivery status '${status}'. Use pending, success or failed.`, httpStatus: 400 },
+        meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      });
+      return;
+    }
+    const page = Math.max(1, Number.parseInt(String(req.query.page ?? '1'), 10) || 1);
+    const limit = Math.min(200, Math.max(1, Number.parseInt(String(req.query.limit ?? '50'), 10) || 50));
+    const total = await countWebhookDeliveries(db, webhookId, status as WebhookDeliveryStatus | undefined);
+    const items = await listWebhookDeliveries(db, webhookId, {
+      status: status as WebhookDeliveryStatus | undefined,
+      limit,
+      offset: (page - 1) * limit,
+    });
     res.status(200).json({
       success: true,
       data: { items },
-      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+      meta: {
+        timestamp: new Date().toISOString(),
+        version: API_VERSION,
+        pagination: { total, page, limit, totalPages: Math.max(1, Math.ceil(total / limit)) },
+      },
     });
   });
+
+  router.post(
+    '/:id/rotate-secret',
+    requirePermission('settings:manage'),
+    async (req: Request, res: Response, next: NextFunction) => {
+      const parsed = RotateSecretSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          success: false,
+          error: { code: 'VALIDATION_ERROR', message: 'Secret must be 8-200 characters.', httpStatus: 400 },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+        });
+        return;
+      }
+      try {
+        const { db } = getDatabase(getDbPath());
+        const rotated = await rotateWebhookSecret(db, String(req.params.id ?? ''), parsed.data.secret);
+        res.status(200).json({
+          success: true,
+          data: rotated,
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+        });
+      } catch (err) {
+        sendWebhookError(res, err, next);
+      }
+    }
+  );
+
+  router.post(
+    '/:id/deliveries/:deliveryId/redeliver',
+    requirePermission('settings:manage'),
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const { db } = getDatabase(getDbPath());
+        const delivery = await redeliverWebhookDelivery(db, String(req.params.id ?? ''), String(req.params.deliveryId ?? ''));
+        res.status(202).json({
+          success: true,
+          data: { delivery },
+          meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+        });
+      } catch (err) {
+        sendWebhookError(res, err, next);
+      }
+    }
+  );
 
   router.post('/:id/test', requirePermission('settings:manage'), async (req: Request, res: Response) => {
     const { db } = getDatabase(getDbPath());
     const webhookId = String(req.params.id ?? '');
-    if (!(await listWebhooks(db)).some((w) => w.id === webhookId)) {
+    if (!(await getWebhook(db, webhookId))) {
       res.status(404).json({
         success: false,
         error: { code: 'WEBHOOK_NOT_FOUND', message: 'Webhook not found.', httpStatus: 404 },
