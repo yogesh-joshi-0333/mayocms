@@ -160,6 +160,34 @@ describe('settings transfer and validation (phase 9)', () => {
     expect((await api('/settings/history', owner)).json.data.length).toBe(historyBefore);
   });
 
+  it('import refuses site values the settings form refuses, changing nothing (159)', async () => {
+    const before = (await api('/settings', owner)).json.data;
+    const historyBefore = (await api('/settings/history', owner)).json.data.length;
+    // Each value breaks a PUT /settings rule: font enum, length caps, logo/help address rules.
+    const badSite = {
+      fontFamily: 'bogus-font',
+      footerText: 'f'.repeat(400),
+      siteTagline: 't'.repeat(450),
+      logoUrl: 'javascript:alert(1)',
+      helpUrl: 'ftp://example.com',
+      dateFormat: 'D'.repeat(100),
+    };
+    for (const [field, value] of Object.entries(badSite)) {
+      const file = { version: 1, site: { [field]: value }, server: {} };
+      const dry = await api('/settings/import', owner, 'POST', { file, dryRun: true });
+      expect(dry.status, `${field} dry-run: ${dry.text}`).toBe(422);
+      expect(dry.json.error.details.map((d: { path: string }) => d.path)).toContain(field);
+      const applied = await api('/settings/import', owner, 'POST', { file });
+      expect(applied.status, `${field} import: ${applied.text}`).toBe(422);
+      expect(applied.json.error.details.map((d: { path: string }) => d.path)).toContain(field);
+    }
+    // The flat v0 format is held to the same rules.
+    const v0 = await api('/settings/import', owner, 'POST', { file: { font_family: 'bogus-font' } });
+    expect(v0.status, v0.text).toBe(422);
+    expect((await api('/settings', owner)).json.data).toEqual(before);
+    expect((await api('/settings/history', owner)).json.data.length).toBe(historyBefore);
+  });
+
   it('reverting a reset does not send the new account password to the old server (159)', async () => {
     const reset = await api('/settings/reset', owner, 'POST');
     expect(reset.status, reset.text).toBe(200);

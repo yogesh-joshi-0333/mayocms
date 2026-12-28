@@ -151,7 +151,10 @@ describe('M8: opt-in anonymous telemetry', () => {
       headers: { 'Content-Type': 'application/json', Cookie: adminCookie, Origin: baseUrl },
       body: JSON.stringify({ enabled: 'yes' }),
     });
-    expect(bad.status).toBe(400);
+    // Settings validation answers 422 with details naming the field (was 400).
+    expect(bad.status).toBe(422);
+    const badJson = (await bad.json()) as { error: { details: Array<{ path: string }> } };
+    expect(badJson.error.details.map((d) => d.path)).toContain('enabled');
   });
 
   it('sends at most once a week, without cookies, and failures are silent', async () => {

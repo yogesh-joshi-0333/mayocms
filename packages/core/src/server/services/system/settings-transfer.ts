@@ -19,9 +19,9 @@ import { aiTables } from '../ai/proposals.js';
 import { ToolError } from '../ai/tool-registry.js';
 import { publicRouteCache } from '../cache/route-cache.js';
 import { resetIndexingCache } from '../content/search-visibility.js';
-import { isValidTimeZone } from '../../../shared/site-date.js';
 import { SITE_SETTING_ENTRIES, SERVER_SETTING_ENTRIES, type SettingEntry } from './settings-registry.js';
 import { exportSavedServerSettings, importSavedServerSettings, replaceSavedServerSettings, validateSavedServerSettingsImport } from './server-settings.js';
+import { UpdateSettingsSchema } from './site-settings-schema.js';
 
 export interface SettingsExport {
   version: 1;
@@ -49,28 +49,28 @@ export interface SettingsHistoryEntry {
 
 const HISTORY_NAME = 'settings-history';
 const HISTORY_MAX = 20;
-function checked(entry: SettingEntry, value: string | number | boolean, path: string): string | number | boolean {
-  const problem = entry.apiField ? SITE_LIMITS[entry.apiField]?.(value) : null;
-  if (problem) throw bad(`${entry.label} (${path}): ${problem}.`, path);
-  if (typeof value === 'string' && value.length > 500) throw bad(`${entry.label} (${path}): at most 500 characters.`, path);
-  return value;
-}
-
 const siteByField = new Map(SITE_SETTING_ENTRIES.map((e) => [e.apiField!, e]));
 const serverByKey = new Map(SERVER_SETTING_ENTRIES.map((e) => [e.key, e]));
 
 const bad = (message: string, path: string): ToolError =>
   new ToolError('VALIDATION_ERROR', message, 422, false, [{ path, message }]);
 
-const SITE_LIMITS: Record<string, (v: string | number | boolean) => string | null> = {
-  siteTitle: (v) => (String(v).trim() && String(v).length <= 100 ? null : 'enter 1 to 100 characters'),
-  brandName: (v) => (String(v).trim() && String(v).length <= 100 ? null : 'enter 1 to 100 characters'),
-  primaryColor: (v) => (/^#[0-9a-fA-F]{6}$/.test(String(v)) ? null : 'enter a hex colour like #3b82f6'),
-  adminColor: (v) => (/^#[0-9a-fA-F]{6}(,#[0-9a-fA-F]{6})?$/.test(String(v)) ? null : 'enter a hex colour, or two joined by a comma'),
-  postsPerPage: (v) => (Number.isInteger(v) && Number(v) >= 1 && Number(v) <= 100 ? null : 'enter a whole number from 1 to 100'),
-  revisionsPerPost: (v) => (Number.isInteger(v) && Number(v) >= 0 && Number(v) <= 500 ? null : 'enter a whole number from 0 to 500'),
-  timezone: (v) => (isValidTimeZone(String(v)) ? null : 'use a time zone name like UTC, Europe/Berlin or Asia/Kolkata'),
-};
+/**
+ * The site part of a file must pass the same rules as PUT /api/v1/settings
+ * (one shared schema), or an import could store values the settings form
+ * then refuses to save. Only fields present in the file are kept: zod
+ * fills defaults for missing optional fields, and those must not overwrite.
+ */
+function validateSite(site: SettingsExport['site']): SettingsExport['site'] {
+  const parsed = UpdateSettingsSchema.partial().strict().safeParse(site);
+  if (!parsed.success) {
+    const details = parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }));
+    throw new ToolError('VALIDATION_ERROR', details.map((d) => `${d.path}: ${d.message}`).join('; '), 422, false, details);
+  }
+  return Object.fromEntries(
+    Object.entries(parsed.data).filter(([key]) => key in site)
+  ) as SettingsExport['site'];
+}
 
 function coerce(entry: SettingEntry, value: unknown, path: string): string | number | boolean {
   if (entry.type === 'number') {
@@ -100,9 +100,9 @@ export function migrateSettingsExport(raw: unknown): SettingsExport {
     for (const [key, value] of Object.entries(input)) {
       const entry = SITE_SETTING_ENTRIES.find((e) => e.key === key);
       if (!entry) throw bad(`Unknown setting "${key}" in this settings file.`, key);
-      site[entry.apiField!] = checked(entry, coerce(entry, value, key), key);
+      site[entry.apiField!] = coerce(entry, value, key);
     }
-    return { version: 1, exportedAt: new Date().toISOString(), site, server: {} };
+    return { version: 1, exportedAt: new Date().toISOString(), site: validateSite(site), server: {} };
   }
   if (input.version !== 1) throw bad(`This settings file is version ${String(input.version)}; this Mayo reads version 1 (and the older flat format).`, 'version');
   for (const key of Object.keys(input)) {
@@ -116,7 +116,7 @@ export function migrateSettingsExport(raw: unknown): SettingsExport {
   for (const [field, value] of Object.entries(siteIn)) {
     const entry = siteByField.get(field);
     if (!entry) throw bad(`Unknown site setting "${field}" in this settings file.`, field);
-    site[field] = checked(entry, coerce(entry, value, field), field);
+    site[field] = coerce(entry, value, field);
   }
   const server: Record<string, string> = {};
   for (const [key, value] of Object.entries(serverIn)) {
@@ -128,7 +128,7 @@ export function migrateSettingsExport(raw: unknown): SettingsExport {
   return {
     version: 1,
     exportedAt: typeof input.exportedAt === 'string' ? input.exportedAt : new Date().toISOString(),
-    site,
+    site: validateSite(site),
     server,
   };
 }

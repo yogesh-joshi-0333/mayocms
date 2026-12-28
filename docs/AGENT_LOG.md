@@ -4149,3 +4149,11 @@ Phase 9 had no partly-done task, so the first four were taken; 156 was mostly bu
   settings catalogue regenerated. Full suite, PostgreSQL/MySQL and browser
   click-through not run locally. Still open: phase 9 tasks 160-171, plugin settings
   in export/import, and the phase 10 leftovers in its entry above.
+- Review fix on the same PR: settings import now validates the site part
+  with the same schema as PUT/PATCH /settings (moved to
+  services/system/site-settings-schema.ts, one source of rules; v0 and v1,
+  dry run included, defaults for missing fields never overwrite), so an
+  imported logo/help address, font, tagline, footer or date format the form
+  would refuse is a 422 naming the field and changes nothing. New
+  fail-first settings-transfer case; telemetry validation test updated to
+  the 422 contract with details.
