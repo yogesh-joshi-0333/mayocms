@@ -83,6 +83,8 @@ export function taxonomiesRouter(): Router {
   router.get('/:taxonomy/terms', async (req: Request, res: Response) => {
     const taxSlug = String(req.params.taxonomy);
     const { db } = getDatabase(getDbPath());
+    const tax = await execGet(db.select({ slug: taxonomies.slug }).from(taxonomies).where(eq(taxonomies.slug, taxSlug)));
+    if (!tax) return fail(res, 404, 'TAXONOMY_NOT_FOUND', `Taxonomy '${taxSlug}' not found.`);
     const page = Math.max(1, Number.parseInt(String(req.query.page ?? '1'), 10) || 1);
     const limit = Math.min(500, Math.max(1, Number.parseInt(String(req.query.limit ?? '100'), 10) || 100));
     const totalRow = await execGet(db.select({ n: count() }).from(terms).where(eq(terms.taxonomySlug, taxSlug)));
@@ -128,6 +130,12 @@ export function taxonomiesRouter(): Router {
         meta: { timestamp: new Date().toISOString(), version: API_VERSION },
       });
       return;
+    }
+
+    if (parsed.data.parentId) {
+      if (!tax.hierarchical) return fail(res, 422, 'NOT_HIERARCHICAL', 'This taxonomy has no parent terms.');
+      const parent = await execGet(db.select().from(terms).where(eq(terms.id, parsed.data.parentId)));
+      if (!parent || parent.taxonomySlug !== taxSlug) return fail(res, 422, 'PARENT_INVALID', 'Parent term not found in this taxonomy.');
     }
 
     const slug = parsed.data.slug || slugify(parsed.data.name);

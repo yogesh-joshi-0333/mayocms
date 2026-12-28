@@ -3567,3 +3567,26 @@ Scan items A1 to A6, A13 and B3 to B7. **Handoff: next is A7 (docs/TASKS.md, R1)
   74 pre-existing warnings, none in changed files), the targeted unit/integration files
   above (61 tests) plus neighbouring cache/theme/backup/comment suites (41 passed,
   10 skipped). Full suite not run locally; CI to confirm.
+## 2026-12-28: hierarchy and reference integrity (task 61 leftovers, no migration)
+
+- Terms: listing an unknown taxonomy is 404 `TAXONOMY_NOT_FOUND` (was an
+  empty 200); creating a term under a missing/foreign-taxonomy parent is
+  422 `PARENT_INVALID`, and a parent in a flat taxonomy is 422
+  `NOT_HIERARCHICAL` (was silently dropped). Merging a term into its own
+  child, or deleting with `?reassignTo=` that child, now re-parents the
+  child to the source's parent instead of leaving `parent_id` pointing at
+  the deleted term (`mergeTerms`).
+- Posts/pages: create and update check references before writing — a
+  missing or other-post-type `parentId` is 422 `PARENT_INVALID`, moving a
+  page under its own descendant is 422 `PARENT_CYCLE` (self-parent stays
+  400), an unknown `termIds` entry is 422 `TERM_INVALID` and an unknown
+  `featuredImageId` is 422 `FEATURED_IMAGE_INVALID` (both were 500 FK
+  failures; a refused update keeps the post's existing terms). Deleting a
+  page (single and bulk) moves its children up to its parent.
+- Test: `tests/integration/hierarchy-integrity.test.ts` (12 tests, all
+  failed before, pass after); term-management, content-bulk,
+  post-featured-image, schema-content and inkastra-parity suites pass.
+  Build, lint (0 errors, 74 pre-existing warnings) and typecheck clean.
+- Still open in task 61: `posts.parent_id` FK + `menu_order`/drag reorder
+  and the taxonomy UI — both need a migration or browser work, so they
+  were left for their own batch. WP-v2 parent writes were not changed.

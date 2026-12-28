@@ -128,6 +128,56 @@ function getDbPath(): string {
   return process.env.DATABASE_PATH ?? join(baseDir, 'data', 'mayo.db');
 }
 
+/**
+ * Checks the references a create/update carries (parent, featured image,
+ * terms) before anything is written: each must exist, a parent must be the
+ * same post type and must not make a cycle. Without this a bad id was stored
+ * dangling (parent) or failed the write with a 500 (term/featured image FK).
+ * Returns the refusal to send, or null when every reference is sound.
+ */
+async function checkPostReferences(
+  db: ReturnType<typeof getDatabase>['db'],
+  postTypeSlug: string,
+  input: { parentId?: string | null; featuredImageId?: string | null; termIds?: string[] },
+  selfId?: string
+): Promise<{ code: string; message: string } | null> {
+  const { posts, terms, mediaAssets } = schemaFor(db);
+  if (input.parentId) {
+    const parent = await execGet(
+      db.select({ id: posts.id, parentId: posts.parentId }).from(posts)
+        .where(and(eq(posts.id, input.parentId), eq(posts.postTypeSlug, postTypeSlug)))
+    );
+    if (!parent) return { code: 'PARENT_INVALID', message: 'Parent not found in this post type.' };
+    if (selfId) {
+      let cursor: string | null = parent.parentId;
+      for (let depth = 0; cursor && depth < 50; depth++) {
+        if (cursor === selfId) return { code: 'PARENT_CYCLE', message: 'A post cannot be its own ancestor.' };
+        const row = await execGet(db.select({ parentId: posts.parentId }).from(posts).where(eq(posts.id, cursor)));
+        cursor = row?.parentId ?? null;
+      }
+      if (cursor) return { code: 'PARENT_CYCLE', message: 'That parent chain is too deep.' };
+    }
+  }
+  if (input.featuredImageId) {
+    const image = await execGet(db.select({ id: mediaAssets.id }).from(mediaAssets).where(eq(mediaAssets.id, input.featuredImageId)));
+    if (!image) return { code: 'FEATURED_IMAGE_INVALID', message: 'Featured image not found.' };
+  }
+  if (input.termIds && input.termIds.length > 0) {
+    const wanted = [...new Set(input.termIds)];
+    const found = await execAll(db.select({ id: terms.id }).from(terms).where(inArray(terms.id, wanted)));
+    if (found.length !== wanted.length) return { code: 'TERM_INVALID', message: 'One of the terms was not found.' };
+  }
+  return null;
+}
+
+function refuseReference(res: Response, refusal: { code: string; message: string }): void {
+  res.status(422).json({
+    success: false,
+    error: { code: refusal.code, message: refusal.message, httpStatus: 422 },
+    meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+  });
+}
+
 /** Re-index one post in the SQLite full-text table from its stored row. */
 async function ftsSyncById(conn: ReturnType<typeof getDatabase>, posts: any, id: string): Promise<void> {
   const r = await execGet(
@@ -459,6 +509,8 @@ export function contentDynamicRouter(): Router {
       });
       return;
     }
+    const refusal = await checkPostReferences(db, postTypeSlug, input);
+    if (refusal) return refuseReference(res, refusal);
     const postPasswordHash = input.visibility === 'password' && input.password ? await hashPostPassword(input.password) : null;
 
     const postId = randomUUID();
@@ -845,6 +897,8 @@ export function contentDynamicRouter(): Router {
       });
       return;
     }
+    const refusal = await checkPostReferences(db, postTypeSlug, input, id);
+    if (refusal) return refuseReference(res, refusal);
 
     const nextVisibility = input.visibility ?? existing.visibility;
     if (nextVisibility !== 'password' && input.password) {
@@ -1495,7 +1549,7 @@ export function contentDynamicRouter(): Router {
     for (const id of ids) {
       try {
         const row = await execGet(
-          db.select({ id: posts.id, authorId: posts.authorId, status: posts.status, publishedAt: posts.publishedAt })
+          db.select({ id: posts.id, authorId: posts.authorId, status: posts.status, publishedAt: posts.publishedAt, parentId: posts.parentId })
             .from(posts)
             .where(and(eq(posts.id, id), eq(posts.postTypeSlug, postTypeSlug)))
         );
@@ -1505,6 +1559,7 @@ export function contentDynamicRouter(): Router {
           if (row.status !== 'trash') { results.push({ id, ok: false, error: 'Move to trash first.' }); continue; }
           if (!canSavePostStatus(user, row.status)) { results.push({ id, ok: false, error: 'Your role cannot delete this.' }); continue; }
           await pluginEngine.hooks.emit('before_delete_post', { postId: id, postTypeSlug });
+          await execRun(db.update(posts).set({ parentId: row.parentId }).where(eq(posts.parentId, id)));
           await execRun(db.delete(posts).where(eq(posts.id, id)));
           const conn = getDatabase(getDbPath());
           if (conn.dialect === 'sqlite') deletePostFromFts(conn.sqlite!, id);
@@ -1612,7 +1667,7 @@ export function contentDynamicRouter(): Router {
 
     const existing = await execGet(
       db
-        .select({ id: posts.id, authorId: posts.authorId, status: posts.status })
+        .select({ id: posts.id, authorId: posts.authorId, status: posts.status, parentId: posts.parentId })
         .from(posts)
         .where(and(eq(posts.id, id), eq(posts.postTypeSlug, postTypeSlug)))
     );
@@ -1649,6 +1704,8 @@ export function contentDynamicRouter(): Router {
 
     // Awaited, like WordPress: listeners still see the post (e.g. to clean up their own records).
     await pluginEngine.hooks.emit('before_delete_post', { postId: id, postTypeSlug });
+    // Children move up one level instead of pointing at a post that is gone.
+    await execRun(db.update(posts).set({ parentId: existing.parentId }).where(eq(posts.parentId, id)));
     await execRun(db.delete(posts).where(eq(posts.id, id)));
     const searchConnection = getDatabase(getDbPath());
     if (searchConnection.dialect === 'sqlite') deletePostFromFts(searchConnection.sqlite!, id);
