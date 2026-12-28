@@ -39,9 +39,12 @@ import {
 } from '../services/db/backup-service.js';
 import { createSiteBackup, restoreSiteBackup } from '../services/db/logical-backup.js';
 import {
+  cancelJob,
   deleteJob,
   drainJobQueue,
+  getJobStats,
   listJobs,
+  pruneCompletedJobs,
   purgeDeadJobs,
   retryJob,
   type JobStatus,
@@ -776,6 +779,61 @@ export function toolsRouter(): Router {
       return;
     }
     res.status(200).json({ success: true, data: { deleted: true }, meta });
+  });
+
+  /**
+   * GET /api/v1/tools/jobs/stats  (whole-queue counts; the list above is capped)
+   */
+  router.get('/jobs/stats', requirePermission('settings:manage'), async (_req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const stats = await getJobStats(db);
+    res.status(200).json({
+      success: true,
+      data: { stats },
+      meta: { timestamp: new Date().toISOString(), version: API_VERSION },
+    });
+  });
+
+  /**
+   * POST /api/v1/tools/jobs/:id/cancel  (pending/failed only; finished jobs are history)
+   */
+  router.post('/jobs/:id/cancel', requirePermission('settings:manage'), async (req: Request, res: Response) => {
+    const { db } = getDatabase(getDbPath());
+    const result = await cancelJob(db, String(req.params.id ?? ''));
+    const meta = { timestamp: new Date().toISOString(), version: API_VERSION };
+    if (result === 'not_found') {
+      res.status(404).json({ success: false, error: { code: 'JOB_NOT_FOUND', message: 'Background job not found.', httpStatus: 404 }, meta });
+      return;
+    }
+    if (result === 'running') {
+      res.status(409).json({ success: false, error: { code: 'JOB_RUNNING', message: 'This job is running now and cannot be cancelled.', httpStatus: 409 }, meta });
+      return;
+    }
+    if (result === 'not_cancellable') {
+      res.status(409).json({ success: false, error: { code: 'JOB_NOT_CANCELLABLE', message: 'Only a waiting or failed job can be cancelled.', httpStatus: 409 }, meta });
+      return;
+    }
+    res.status(200).json({ success: true, data: { cancelled: true }, meta });
+  });
+
+  /**
+   * POST /api/v1/tools/jobs/purge-completed  (optional ?olderThanDays=1..365, default 7)
+   */
+  router.post('/jobs/purge-completed', requirePermission('settings:manage'), async (req: Request, res: Response) => {
+    const raw = typeof req.query.olderThanDays === 'string' ? req.query.olderThanDays : undefined;
+    const days = raw === undefined ? 7 : Number(raw);
+    const meta = { timestamp: new Date().toISOString(), version: API_VERSION };
+    if (!Number.isInteger(days) || days < 1 || days > 365) {
+      res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: 'olderThanDays must be a whole number from 1 to 365.', httpStatus: 400 },
+        meta,
+      });
+      return;
+    }
+    const { db } = getDatabase(getDbPath());
+    const purged = await pruneCompletedJobs(db, new Date(Date.now() - days * 86_400_000).toISOString());
+    res.status(200).json({ success: true, data: { purged }, meta });
   });
 
   /**

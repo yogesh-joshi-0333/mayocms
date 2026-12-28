@@ -20,21 +20,39 @@ const STATUS_LABEL: Record<Job['status'], string> = {
   dead: 'Gave up',
 };
 
+interface JobStats {
+  total: number;
+  byStatus: Record<Job['status'], number>;
+  oldestPendingAgeSeconds: number | null;
+}
+
+function ageText(seconds: number): string {
+  if (seconds < 90) return 'under a minute';
+  if (seconds < 5400) return `${Math.round(seconds / 60)} minutes`;
+  if (seconds < 172_800) return `${Math.round(seconds / 3600)} hours`;
+  return `${Math.round(seconds / 86_400)} days`;
+}
+
 export function JobsCard() {
   const [jobs, setJobs] = useState<Job[]>([]);
+  const [stats, setStats] = useState<JobStats | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const res = await fetch('/api/v1/tools/jobs');
+    const [res, statsRes] = await Promise.all([fetch('/api/v1/tools/jobs'), fetch('/api/v1/tools/jobs/stats')]);
     const json = (await res.json().catch(() => null)) as { data?: { items: Job[] } } | null;
     setJobs(json?.data?.items ?? []);
+    const statsJson = (await statsRes.json().catch(() => null)) as { data?: { stats: JobStats } } | null;
+    setStats(statsJson?.data?.stats ?? null);
   }, []);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const count = (s: Job['status']) => jobs.filter((j) => j.status === s).length;
+  // Whole-queue counts from the stats endpoint; the job list itself is capped,
+  // so counting it would under-report on a busy site.
+  const count = (s: Job['status']) => stats?.byStatus[s] ?? jobs.filter((j) => j.status === s).length;
   const problems = jobs.filter((j) => j.status === 'failed' || j.status === 'dead');
 
   const act = async (url: string, done: string) => {
@@ -58,14 +76,17 @@ export function JobsCard() {
         </button>
       </div>
       <p className="text-sm text-slate-400">Work Mayo does in the background, such as sending webhooks. Jobs retry automatically before giving up.</p>
-      <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
-        {(['pending', 'completed', 'failed', 'dead'] as const).map((s) => (
+      <dl className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-sm">
+        {(['pending', 'running', 'completed', 'failed', 'dead'] as const).map((s) => (
           <div key={s} className="rounded-md border border-slate-800 p-3">
             <dt className="text-slate-400 text-xs">{STATUS_LABEL[s]}</dt>
             <dd className="text-xl font-bold text-slate-100">{count(s)}</dd>
           </div>
         ))}
       </dl>
+      {stats && stats.byStatus.pending > 0 && stats.oldestPendingAgeSeconds !== null && (
+        <p className="text-sm text-slate-400">Oldest waiting job has waited {ageText(stats.oldestPendingAgeSeconds)}.</p>
+      )}
       {message && <p role="status" className="text-sm text-slate-300">{message}</p>}
       {problems.length > 0 && (
         <ul className="space-y-2">
