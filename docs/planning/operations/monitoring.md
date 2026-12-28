@@ -1,3 +1,5 @@
+> **Historical (archived 2026-12-28).** This file is part of Mayo's original planning notes and is no longer kept up to date, so it may not match the code. Current docs: [AGENTS.md](../../../AGENTS.md), [docs/TASKS.md](../../TASKS.md) and https://mayo.devyogesh.com/docs. Where they disagree, the code wins.
+
 # Production Monitoring & Diagnostics (monitoring.md)
 
 **Project Name**: Mayo  
@@ -45,4 +47,4 @@ sqlite3 data/mayo.db "PRAGMA wal_checkpoint;"
 sqlite3 data/mayo.db "PRAGMA integrity_check;"
 ls -lh data/mayo.db*
 ```
-If `integrity_check` returns anything other than `ok`, proceed immediately to [operations/backup-and-recovery.md](file://docs/planning/operations/backup-and-recovery.md).
+If `integrity_check` returns anything other than `ok`, proceed immediately to [operations/backup-and-recovery.md](backup-and-recovery.md).

@@ -1,3 +1,5 @@
+> **Historical (archived 2026-12-28).** This file is part of Mayo's original planning notes and is no longer kept up to date, so it may not match the code. Current docs: [AGENTS.md](../../../AGENTS.md), [docs/TASKS.md](../../TASKS.md) and https://mayo.devyogesh.com/docs. Where they disagree, the code wins.
+
 # Module Specification: Core Server & Runtime (core-server.md)
 
 > **Historical document.** Written before the 2026-12-01 audit; some details describe an older design. The current, verified status of every feature is in [framework-master-plan.md](../implementation/framework-master-plan.md). When they disagree, the master plan wins.
@@ -68,4 +70,4 @@ export function startServer(config?: Partial<ServerConfig>): Promise<http.Server
 
 ## 10. Testing Requirements & Tasks
 * Supertest tests asserting port binding and security headers.
-* **Related Tasks**: [TASK-101](file://docs/planning/implementation/phases.md#task-101).
+* **Related Tasks**: [TASK-101](../implementation/phases.md#task-101).

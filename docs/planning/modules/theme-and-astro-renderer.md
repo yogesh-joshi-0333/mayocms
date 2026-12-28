@@ -1,3 +1,5 @@
+> **Historical (archived 2026-12-28).** This file is part of Mayo's original planning notes and is no longer kept up to date, so it may not match the code. Current docs: [AGENTS.md](../../../AGENTS.md), [docs/TASKS.md](../../TASKS.md) and https://mayo.devyogesh.com/docs. Where they disagree, the code wins.
+
 # Module Specification: Theme & Astro Renderer (theme-and-astro-renderer.md)
 
 > **Historical document.** Written before the 2026-12-01 audit; some details describe an older design. The current, verified status of every feature is in [framework-master-plan.md](../implementation/framework-master-plan.md). When they disagree, the master plan wins.
@@ -82,4 +84,4 @@ if (!post) {
 ## 7. Testing Requirements & Tasks
 * Integration test confirming Astro SSR routes render valid HTML with correct title and blocks.
 * Lighthouse CI automated audit asserting 0 KB JavaScript on static article pages.
-* **Related Tasks**: [TASK-501](file://docs/planning/implementation/phases.md#task-501), [TASK-502](file://docs/planning/implementation/phases.md#task-502), [TASK-503](file://docs/planning/implementation/phases.md#task-503).
+* **Related Tasks**: [TASK-501](../implementation/phases.md#task-501), [TASK-502](../implementation/phases.md#task-502), [TASK-503](../implementation/phases.md#task-503).

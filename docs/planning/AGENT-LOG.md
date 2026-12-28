@@ -1,3 +1,5 @@
+> **Historical (archived 2026-12-28).** This file is part of Mayo's original planning notes and is no longer kept up to date, so it may not match the code. Current docs: [AGENTS.md](../../AGENTS.md), [docs/TASKS.md](../TASKS.md) and https://mayo.devyogesh.com/docs. Where they disagree, the code wins.
+
 # Mayo AI Agent Activity Log (AGENT-LOG.md)
 
 **Document Version**: 1.0.0  
@@ -23,7 +25,7 @@ This document tracks all AI agent and developer activity across development sess
 * **Active Phase**: Phase 2 — Auth, RBAC & White-Label Admin Dashboard (Completed)
 * **Current Status**: Phase 2 Complete (TASK-201 to TASK-205 verified). Ready for local testing & Phase 3 (TASK-301).
 * **Active Task**: None (Awaiting initiation of TASK-301)
-* **Next Recommended Action**: Begin Phase 3 — [TASK-301: Dynamic Schema & Custom Post Types](file://docs/planning/implementation/phases.md).
+* **Next Recommended Action**: Begin Phase 3 — [TASK-301: Dynamic Schema & Custom Post Types](implementation/phases.md).
 
 ---
 
@@ -76,7 +78,7 @@ This document tracks all AI agent and developer activity across development sess
 ## 5. Handover Notes for Next Agent Session
 
 1. **Clean Workspace**: Source application directory `./` is prepared and ready for scaffolding.
-2. **First Actionable Task**: Follow prompt in [PROMPT.md](file://docs/planning/PROMPT.md#session-start-prompt) to begin `TASK-101` in [implementation/phases.md](file://docs/planning/implementation/phases.md).
+2. **First Actionable Task**: Follow prompt in [PROMPT.md](PROMPT.md#session-start-prompt) to begin `TASK-101` in [implementation/phases.md](implementation/phases.md).
 3. **Key Technical Invariant**: Ensure that Express and Astro run in a single process utilizing `@astrojs/node` in middleware mode, preserving zero-configuration execution.
 
 ## Phase 9 — Inkastra Full WordPress Parity Extensions

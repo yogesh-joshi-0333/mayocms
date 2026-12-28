@@ -1,3 +1,5 @@
+> **Historical (archived 2026-12-28).** This file is part of Mayo's original planning notes and is no longer kept up to date, so it may not match the code. Current docs: [AGENTS.md](../../../AGENTS.md), [docs/TASKS.md](../../TASKS.md) and https://mayo.devyogesh.com/docs. Where they disagree, the code wins.
+
 # Shopify admin research for Mayo (2026-12-14)
 
 Research only; no repo files were changed. Sections are appended as finished.

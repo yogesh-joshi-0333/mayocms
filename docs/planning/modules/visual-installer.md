@@ -1,3 +1,5 @@
+> **Historical (archived 2026-12-28).** This file is part of Mayo's original planning notes and is no longer kept up to date, so it may not match the code. Current docs: [AGENTS.md](../../../AGENTS.md), [docs/TASKS.md](../../TASKS.md) and https://mayo.devyogesh.com/docs. Where they disagree, the code wins.
+
 # Module Specification: Visual Setup Wizard (visual-installer.md)
 
 > **Historical document.** Written before the 2026-12-01 audit; some details describe an older design. The current, verified status of every feature is in [framework-master-plan.md](../implementation/framework-master-plan.md). When they disagree, the master plan wins.
@@ -79,4 +81,4 @@ export interface InstallPayload {
 
 ## 8. Testing Requirements & Tasks
 * Playwright E2E test verifying full wizard walkthrough from fresh clone to admin dashboard.
-* **Related Tasks**: [TASK-104](file://docs/planning/implementation/phases.md#task-104), [TASK-105](file://docs/planning/implementation/phases.md#task-105).
+* **Related Tasks**: [TASK-104](../implementation/phases.md#task-104), [TASK-105](../implementation/phases.md#task-105).

@@ -1,3 +1,5 @@
+> **Historical (archived 2026-12-28).** This file is part of Mayo's original planning notes and is no longer kept up to date, so it may not match the code. Current docs: [AGENTS.md](../../../AGENTS.md), [docs/TASKS.md](../../TASKS.md) and https://mayo.devyogesh.com/docs. Where they disagree, the code wins.
+
 # Module Specification: Visual Form Builder (form-builder.md)
 
 > **Historical document.** Written before the 2026-12-01 audit; some details describe an older design. The current, verified status of every feature is in [framework-master-plan.md](../implementation/framework-master-plan.md). When they disagree, the master plan wins.
@@ -102,4 +104,4 @@ const form = await formService.getFormById(formId);
 ## 7. Testing Requirements & Tasks
 * Contract test submitting valid form data and asserting database insertion.
 * Security test: Verify submissions with populated honeypot fields are silently rejected without saving.
-* **Related Tasks**: [TASK-603](file://docs/planning/implementation/phases.md#task-603), [TASK-604](file://docs/planning/implementation/phases.md#task-604), [TASK-605](file://docs/planning/implementation/phases.md#task-605).
+* **Related Tasks**: [TASK-603](../implementation/phases.md#task-603), [TASK-604](../implementation/phases.md#task-604), [TASK-605](../implementation/phases.md#task-605).

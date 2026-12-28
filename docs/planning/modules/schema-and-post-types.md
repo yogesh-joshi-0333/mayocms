@@ -1,3 +1,5 @@
+> **Historical (archived 2026-12-28).** This file is part of Mayo's original planning notes and is no longer kept up to date, so it may not match the code. Current docs: [AGENTS.md](../../../AGENTS.md), [docs/TASKS.md](../../TASKS.md) and https://mayo.devyogesh.com/docs. Where they disagree, the code wins.
+
 # Module Specification: Schema & Custom Post Types (schema-and-post-types.md)
 
 > **Historical document.** Written before the 2026-12-01 audit; some details describe an older design. The current, verified status of every feature is in [framework-master-plan.md](../implementation/framework-master-plan.md). When they disagree, the master plan wins.
@@ -70,4 +72,4 @@ export interface CustomFieldDefinition {
 ## 7. Testing Requirements & Tasks
 * Contract tests registering a new post type and verifying dynamic endpoint generation.
 * Unit tests for custom field type validation (e.g., rejecting text in a number field).
-* **Related Tasks**: [TASK-301](file://docs/planning/implementation/phases.md#task-301), [TASK-302](file://docs/planning/implementation/phases.md#task-302), [TASK-303](file://docs/planning/implementation/phases.md#task-303).
+* **Related Tasks**: [TASK-301](../implementation/phases.md#task-301), [TASK-302](../implementation/phases.md#task-302), [TASK-303](../implementation/phases.md#task-303).

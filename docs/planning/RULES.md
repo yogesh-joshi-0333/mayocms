@@ -1,3 +1,5 @@
+> **Historical (archived 2026-12-28).** This file is part of Mayo's original planning notes and is no longer kept up to date, so it may not match the code. Current docs: [AGENTS.md](../../AGENTS.md), [docs/TASKS.md](../TASKS.md) and https://mayo.devyogesh.com/docs. Where they disagree, the code wins.
+
 # Mayo Engineering Rules & Standards (RULES.md)
 
 **Document Version**: 1.0.0  
@@ -9,7 +11,7 @@ This document defines the absolute, non-negotiable engineering rules for the May
 ---
 
 ### Rule 0 — Documentation First
-Before any line of code is created or modified, the reading checklist defined in [README.md](file://docs/planning/README.md) must be satisfied. Implementation must trace directly to an approved task in [implementation/phases.md](file://docs/planning/implementation/phases.md) and a requirement in [requirements/functional-requirements.md](file://docs/planning/requirements/functional-requirements.md).
+Before any line of code is created or modified, the reading checklist defined in [README.md](README.md) must be satisfied. Implementation must trace directly to an approved task in [implementation/phases.md](implementation/phases.md) and a requirement in [requirements/functional-requirements.md](requirements/functional-requirements.md).
 
 ### Rule 1 — Technology Stack Integrity
 The approved platform stack is:
@@ -33,7 +35,7 @@ No unapproved framework or language may be introduced. Absolutely no PHP, Python
     "meta": { "timestamp": "...", "version": "1.0.0" }
   }
   ```
-* All error responses must use the canonical error schema defined in [knowledge/error-handling.md](file://docs/planning/knowledge/error-handling.md).
+* All error responses must use the canonical error schema defined in [knowledge/error-handling.md](knowledge/error-handling.md).
 
 ### Rule 3 — Naming Conventions
 * **Directories & Files**: `kebab-case` (e.g., `visual-installer.ts`, `auth-middleware.ts`, `product-card.astro`).
@@ -52,7 +54,7 @@ No unapproved framework or language may be introduced. Absolutely no PHP, Python
 
 ### Rule 5 — AI Agent Logging Discipline
 Every AI session must:
-1. Update [AGENT-LOG.md](file://docs/planning/AGENT-LOG.md) to `In Progress` with the Agent/Model name and starting timestamp.
+1. Update [AGENT-LOG.md](AGENT-LOG.md) to `In Progress` with the Agent/Model name and starting timestamp.
 2. Record files modified, tests run, and verification evidence.
 3. Update status to `Completed` or `Needs Review` upon task conclusion.
 4. Never fabricate task entries or claim completion without verified test runs.
@@ -66,7 +68,7 @@ Every AI session must:
 ### Rule 7 — Documentation Synchronization
 Whenever code, schema, API contracts, or configuration options change:
 * The corresponding files in `architecture/`, `requirements/`, `modules/`, and `knowledge/` must be updated within the same pull request or commit.
-* [CHANGELOG.md](file://docs/planning/CHANGELOG.md) must be updated with the version increment and changes.
+* [CHANGELOG.md](CHANGELOG.md) must be updated with the version increment and changes.
 
 ### Rule 8 — Project Directory Structure
 All application source code must be organized strictly according to the approved directory layout:

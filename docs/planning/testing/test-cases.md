@@ -1,10 +1,12 @@
+> **Historical (archived 2026-12-28).** This file is part of Mayo's original planning notes and is no longer kept up to date, so it may not match the code. Current docs: [AGENTS.md](../../../AGENTS.md), [docs/TASKS.md](../../TASKS.md) and https://mayo.devyogesh.com/docs. Where they disagree, the code wins.
+
 # Master Test Cases Specification (test-cases.md)
 
 **Project Name**: Mayo  
 **Document Version**: 1.0.0  
 **Last Updated**: 2026-11-25  
 
-This document catalogs test cases mapped directly to functional requirements in [requirements/functional-requirements.md](file://docs/planning/requirements/functional-requirements.md).
+This document catalogs test cases mapped directly to functional requirements in [requirements/functional-requirements.md](../requirements/functional-requirements.md).
 
 ---
 

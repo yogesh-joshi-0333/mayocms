@@ -1,3 +1,5 @@
+> **Historical (archived 2026-12-28).** This file is part of Mayo's original planning notes and is no longer kept up to date, so it may not match the code. Current docs: [AGENTS.md](../../../AGENTS.md), [docs/TASKS.md](../../TASKS.md) and https://mayo.devyogesh.com/docs. Where they disagree, the code wins.
+
 # Production Deployment Guide (deployment-guide.md)
 
 **Project Name**: Mayo  
@@ -62,4 +64,4 @@ sudo apt install -y nginx certbot python3-certbot-nginx
 sudo certbot --nginx -d yourdomain.com
 ```
 
-Link the Nginx site configuration documented in [architecture/deployment-architecture.md](file://docs/planning/architecture/deployment-architecture.md).
+Link the Nginx site configuration documented in [architecture/deployment-architecture.md](../architecture/deployment-architecture.md).

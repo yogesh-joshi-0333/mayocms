@@ -1,3 +1,5 @@
+> **Historical (archived 2026-12-28).** This file is part of Mayo's original planning notes and is no longer kept up to date, so it may not match the code. Current docs: [AGENTS.md](../../../AGENTS.md), [docs/TASKS.md](../../TASKS.md) and https://mayo.devyogesh.com/docs. Where they disagree, the code wins.
+
 # Module Specification: Media Library & Processing Pipeline (media-library.md)
 
 > **Historical document.** Written before the 2026-12-01 audit; some details describe an older design. The current, verified status of every feature is in [framework-master-plan.md](../implementation/framework-master-plan.md). When they disagree, the master plan wins.
@@ -69,4 +71,4 @@ export interface MediaAsset {
 ## 7. Testing Requirements & Tasks
 * Unit test: Upload a malicious executable disguised as `.jpg` and verify rejection.
 * Unit test: Upload a valid PNG and assert generated WebP file existence and dimensions.
-* **Related Tasks**: [TASK-403](file://docs/planning/implementation/phases.md#task-403), [TASK-404](file://docs/planning/implementation/phases.md#task-404), [TASK-405](file://docs/planning/implementation/phases.md#task-405).
+* **Related Tasks**: [TASK-403](../implementation/phases.md#task-403), [TASK-404](../implementation/phases.md#task-404), [TASK-405](../implementation/phases.md#task-405).
