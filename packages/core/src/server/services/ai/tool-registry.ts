@@ -28,7 +28,9 @@ export class ToolError extends Error {
     message: string,
     public readonly httpStatus = 400,
     /** Access refused before the tool ran (MCP answers with a JSON-RPC error instead of `isError`). */
-    public readonly guard = false
+    public readonly guard = false,
+    /** Field-level validation details (`[{ path, message }]`), sent as `error.details` over REST. */
+    public readonly details?: Array<{ path: string; message: string }>
   ) {
     super(message);
     this.name = 'ToolError';

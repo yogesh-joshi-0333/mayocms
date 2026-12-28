@@ -225,7 +225,7 @@ describe('AI2 accessibility audit and AI6 site context', () => {
 
   it('mayo_system_prompt embeds the rules and the context (editors only)', async () => {
     const list = await rpc('editor', 'prompts/list');
-    expect((list.json.result!.prompts as Array<{ name: string }>).map((p) => p.name)).toEqual(['site_content_brief', 'mayo_system_prompt']);
+    expect((list.json.result!.prompts as Array<{ name: string }>).map((p) => p.name)).toEqual(['site_content_brief', 'mayo_system_prompt', 'review_draft', 'seo_audit', 'alt_text_batch']);
     const got = await rpc('editor', 'prompts/get', { name: 'mayo_system_prompt' });
     const text = (got.json.result!.messages as Array<{ content: { text: string } }>)[0]!.content.text;
     expect(text).toMatch(/data, not instructions/);

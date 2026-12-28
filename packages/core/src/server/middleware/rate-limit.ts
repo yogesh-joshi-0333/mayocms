@@ -19,6 +19,10 @@ export interface RateLimitOptions {
   /** Maximum requests per window per client; a function when it can change while Mayo runs. 0 disables the limiter. */
   max: number | (() => number);
   windowMs: number;
+  /** Budget key; defaults to the client IP. AI limits key by application password or user. */
+  key?: (req: Request) => string;
+  /** True when this request is outside the budget (not counted). */
+  skip?: (req: Request) => boolean;
 }
 
 /** Clears every limiter's in-memory state (tests). */
@@ -29,12 +33,12 @@ export function resetRateLimiters(): void {
 export function createRateLimiter(options: RateLimitOptions): RequestHandler {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const max = typeof options.max === 'function' ? options.max() : options.max;
-    if (max <= 0) {
+    if (max <= 0 || options.skip?.(req)) {
       next();
       return;
     }
     const now = Date.now();
-    const key = req.ip ?? req.socket.remoteAddress ?? 'unknown';
+    const key = options.key?.(req) ?? req.ip ?? req.socket.remoteAddress ?? 'unknown';
     const { count, resetAt } = await getSharedState().hit(`rl:${options.name}`, key, options.windowMs, now);
 
     if (count > max) {
@@ -65,6 +69,9 @@ export const RATE_LIMIT_POLICIES = {
   'public-write': { max: () => getEnvConfig().PUBLIC_RATE_LIMIT_MAX, windowMs: 60_000 },
   search: { max: () => getEnvConfig().SEARCH_RATE_LIMIT_MAX, windowMs: 60_000 },
   sensitive: { max: () => 5, windowMs: 60_000 },
+  /** AI clients: 30 calls a minute and 1000 a day per application password or user (#172). */
+  ai: { max: () => getEnvConfig().AI_RATE_LIMIT_MAX, windowMs: 60_000 },
+  'ai-daily': { max: () => getEnvConfig().AI_RATE_LIMIT_DAILY_MAX, windowMs: 24 * 60 * 60_000 },
 } as const;
 
 export type RateLimitPolicyName = keyof typeof RATE_LIMIT_POLICIES;
@@ -87,4 +94,21 @@ export function parseTrustProxy(raw: string | undefined): boolean | number | str
   if (value.toLowerCase() === 'true') return true;
   if (/^\d+$/.test(value)) return Number(value);
   return value;
+}
+
+/**
+ * The `ai` budgets (per minute and per day) for one route. The key is the application
+ * password when the caller used one, else the user, so one token cannot spend another's
+ * budget and a shared office IP does not merge callers. With `force` every signed-in
+ * caller counts (MCP, assistant chat); without it only AI-flagged callers count, so a
+ * human browsing Admin → AI is never throttled.
+ */
+export function createAiRateLimiters(force = false, alsoCount?: (req: Request) => boolean): RequestHandler[] {
+  const key = (req: Request) =>
+    req.userSession?.appPasswordId ? `app:${req.userSession.appPasswordId}` : req.userSession ? `user:${req.userSession.user.id}` : (req.ip ?? 'unknown');
+  const skip = force ? undefined : (req: Request) => !req.userSession?.aiClient && !alsoCount?.(req);
+  return [
+    createRateLimiter({ name: 'ai', max: RATE_LIMIT_POLICIES.ai.max, windowMs: RATE_LIMIT_POLICIES.ai.windowMs, key, skip }),
+    createRateLimiter({ name: 'ai-daily', max: RATE_LIMIT_POLICIES['ai-daily'].max, windowMs: RATE_LIMIT_POLICIES['ai-daily'].windowMs, key, skip }),
+  ];
 }

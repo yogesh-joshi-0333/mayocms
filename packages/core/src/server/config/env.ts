@@ -61,6 +61,10 @@ export const EnvSchema = z.object({
   // setup, password reset). 0 disables. Search uses SEARCH_RATE_LIMIT_MAX.
   PUBLIC_RATE_LIMIT_MAX: z.coerce.number().int().min(0).max(10000).default(20),
   SEARCH_RATE_LIMIT_MAX: z.coerce.number().int().min(0).max(10000).default(60),
+  // AI clients (MCP, AI-flagged /api/v1/ai calls, assistant chat) per application password
+  // (or per user for a session): calls per minute and per day. 0 disables that budget.
+  AI_RATE_LIMIT_MAX: z.coerce.number().int().min(0).max(10000).default(30),
+  AI_RATE_LIMIT_DAILY_MAX: z.coerce.number().int().min(0).max(1000000).default(1000),
   // Reverse proxy support: "" (off), "true", a hop count like "1", or an IP/CIDR list.
   // Without it, behind nginx/Caddy every visitor appears as the proxy's IP.
   TRUST_PROXY: z.string().trim().default(''),

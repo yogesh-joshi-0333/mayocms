@@ -20,6 +20,7 @@ import { runAssistant } from '../services/ai/assistant.js';
 import { roles } from '../db/schema.js';
 import '../services/ai/builtin-tools.js';
 import { canViewWholeSite, hasPerm, toolContext } from './mcp.js';
+import { createAiRateLimiters } from '../middleware/rate-limit.js';
 import { API_VERSION } from '../http/api-version.js';
 
 const meta = () => ({ timestamp: new Date().toISOString(), version: API_VERSION });
@@ -36,6 +37,10 @@ const dbPath = () => process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'ma
 
 export function aiRouter(): Router {
   const router = Router();
+  // AI-flagged callers spend their AI budget on every /ai route, and assistant chat always
+  // counts (it spends provider calls); humans browsing Admin → AI do not (#172).
+  // requireAuth first so the limiter can key by application password or user.
+  router.use(requireAuth(), ...createAiRateLimiters(false, (req) => req.path === '/assistant/chat'));
 
   router.get('/context', requireAuth(), async (req: Request, res: Response) => {
     if (!canViewWholeSite(req)) {

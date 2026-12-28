@@ -79,7 +79,7 @@ describe('MCP tool errors', () => {
   });
 
   it('keeps the message of errors meant for people', async () => {
-    expect((await call('test_tool_error')).result!.content[0]!.text).toBe('That title is already used.');
+    expect((await call('test_tool_error')).result!.content[0]!.text).toBe('NOT_ALLOWED: That title is already used.');
     expect((await call('test_schema_error')).result!.content[0]!.text).toBe('The price must be a number.');
   });
 });

@@ -96,10 +96,18 @@ Generators never overwrite a file unless you pass `--force`.
 | Command | |
 |---|---|
 | `ai:context` | Write `AGENTS.md` into the site folder |
+| `config:export [file]` | Write site settings plus saved (non-secret) server settings as JSON; secrets are never included. No file prints it |
+| `config:import <file> [--dry-run]` | Import a `config:export` file; `--dry-run` only shows what would change |
+| `config:reset --force` | Settings back to defaults; account passwords are forgotten and the settings history keeps a way back |
 | `secrets:rotate` | Re-encrypt stored secrets under a new `MAYO_SECRET_KEY` (old key in `MAYO_SECRET_KEY_PREVIOUS`) |
 | `ai "<prompt>" [--user <login>] [--json]` | Ask the built-in AI assistant |
 | `ai:tool` | List AI tools |
 | `ai:tool <name> [--json '{…}'] [--user <login>] [--ai]` | Run one AI tool; `--ai` runs it as an AI client (policy applies) |
+| `ai:tools` | List AI tools (same as `ai:tool`) |
+| `ai:call <name> [--json '{…}'] [--user <login>] [--ai]` | Run one AI tool (same as `ai:tool <name>`) |
+| `ai:proposals [--status <status>] [--limit <n>]` | List AI proposals (default: pending) |
+| `ai:policy [<off\|read\|proposals\|direct>]` | Show the AI policy, or set the site mode |
+| `ai:audit [--limit <n>]` | Show the newest AI audit log entries |
 
 ## Marketplace
 

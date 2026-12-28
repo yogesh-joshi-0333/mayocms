@@ -42,6 +42,8 @@ export interface UserSession {
   expiresAt: Date;
   /** An AI client: `X-Mayo-AI` header or an application password named "AI …". */
   aiClient?: boolean;
+  /** The application password used, when the caller signed in with one (per-token limits). */
+  appPasswordId?: string;
 }
 
 export class AuthError extends Error {

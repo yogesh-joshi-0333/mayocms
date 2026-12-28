@@ -19,6 +19,8 @@ export default defineConfig({
   database: { client: 'sqlite', path: './data/mayo.db' },
   uploadsDir: './uploads',
   logLevel: 'info',
+  mail: { host: 'smtp.example.com', port: 587, user: 'mailer', from: 'site@example.com' },
+  storage: { provider: 's3', endpoint: 'https://s3.eu-central-1.amazonaws.com', region: 'eu-central-1', bucket: 'media', accessKeyId: '…' },
 });
 ```
 
@@ -27,10 +29,18 @@ export default defineConfig({
 | `port`, `host`, `siteUrl` | `PORT`, `HOST`, `SITE_URL` |
 | `database.client`, `.url`, `.path` | `DATABASE_CLIENT`, `DATABASE_URL`, `DATABASE_PATH` |
 | `uploadsDir`, `logLevel` | `UPLOADS_DIR`, `LOG_LEVEL` |
+| `mail.host`, `.port`, `.user`, `.from` | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_FROM` |
+| `storage.provider`, `.endpoint`, `.region`, `.bucket`, `.accessKeyId`, `.publicUrl`, `.backupBucket`, `.backupPrefix` | `STORAGE_PROVIDER`, `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_PUBLIC_URL`, `BACKUP_S3_BUCKET`, `BACKUP_S3_PREFIX` |
 
 - Relative paths are relative to the site folder.
 - An unknown option or a bad value stops startup with a message naming the file and the option.
 - The active theme and plugins are chosen in the admin, not here.
+- Passwords and secret keys have no config field on purpose: `SMTP_PASS` and `S3_SECRET_ACCESS_KEY` live in the environment, or a Super Admin saves them under **Settings → Email / File storage** (encrypted, never shown again).
+- Editing this file while Mayo runs does not change the running site. The admin shows a "Restart Mayo to apply…" banner naming the changed keys until the next restart. Settings saved in the admin apply at once and need no restart.
+
+## Export, import, reset and history
+
+A Super Admin finds **Settings → Export & history**: download a settings file (site settings plus saved server settings; secrets are never in it), import one (the changes are listed first, and nothing changes until you confirm), reset to defaults (the mail/storage accounts are cleared and their saved passwords forgotten), and put back the settings from before any earlier import, reset or revert. The same file works on the command line: `mayo config:export [file]`, `mayo config:import <file> [--dry-run]` and `mayo config:reset --force`. Importing a file that changes the mail or storage account forgets that account's saved password, so enter it again afterwards; the same happens when a reset or revert changes the account. An import file that is invalid in any part changes nothing, and the preview refuses it the same way. Every export, import, reset and revert is written to the audit log. The file format is described by `docs/settings.schema.json` in the repository, and every setting is listed in the generated catalogue, `docs/configuration.md`.
 
 ## Environment variables
 
@@ -108,6 +118,8 @@ See [Security](/docs/basics/security/).
 | `LOGIN_RATE_LIMIT_MAX` | `5` | Failed sign-ins per IP address per 15 minutes. `0` turns it off |
 | `PUBLIC_RATE_LIMIT_MAX` | `20` | Requests per minute per IP for public forms, comments, setup and password reset. `0` turns it off |
 | `SEARCH_RATE_LIMIT_MAX` | `60` | Searches, and signed-out model API requests, per minute per IP |
+| `AI_RATE_LIMIT_MAX` | `30` | AI client calls (MCP, AI-flagged API calls, assistant chat) per minute per application password or user. `0` turns it off |
+| `AI_RATE_LIMIT_DAILY_MAX` | `1000` | The same AI client calls per day. `0` turns it off |
 | `MAYO_SECRET_KEY` | | At least 32 random characters. Encrypts the AI assistant's API key |
 | `MAYO_SECRET_KEY_PREVIOUS` | | The old key while rotating. Stored secrets stay readable and are re-encrypted with the new `MAYO_SECRET_KEY`; remove it once rotation is done |
 | `PASSKEY_ORIGINS` | `SITE_URL` | Comma-separated origins where passkeys work |

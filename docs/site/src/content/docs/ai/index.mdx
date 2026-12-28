@@ -12,8 +12,10 @@ Mayo has a [Model Context Protocol](https://modelcontextprotocol.io) endpoint at
 The client gets:
 
 - **Tools:** list, read, create and update posts; list media; read and update site settings; create models; site summary, SEO audit, unused media, broken links and an accessibility audit.
-- **Resource `mayo://context`:** a description of your site (post types, models, theme, plugins, routes, APIs) so the AI understands it.
-- **Prompts:** `site_content_brief` and `mayo_system_prompt`.
+- **Resources:** `mayo://context` (a description of your site: post types, models, theme, plugins, routes, APIs), `mayo://models`, `mayo://schema`, and `mayo://posts/{id}` for one post. Whole-site resources need an editor-level account and are hidden from other callers.
+- **Prompts:** `site_content_brief`, `mayo_system_prompt`, `review_draft`, `seo_audit` and `alt_text_batch`.
+
+AI clients are rate-limited per application password (30 calls a minute and 1000 a day by default; `AI_RATE_LIMIT_MAX` and `AI_RATE_LIMIT_DAILY_MAX`).
 
 ## AI policy
 
@@ -35,6 +37,8 @@ When an AI client wants to change something, Mayo stores a **proposal** instead 
 - **Approve:** Mayo checks your permissions, refuses if the content changed in the meantime, takes a backup for schema changes, and applies it.
 - **Reject**, with a note.
 - **Undo** an applied proposal, if nothing changed since.
+
+At most 50 proposals can wait at once, and a pending proposal expires after 14 days. When one arrives, the people who can approve it get an email (if email is set up).
 
 ## Audit log
 

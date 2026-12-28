@@ -35,12 +35,13 @@ function getDbPath(): string {
 
 const aiHeader = (req: Request) => /^(1|true|yes)$/i.test(String(req.headers['x-mayo-ai'] ?? '').trim());
 
-function appPasswordSession(req: Request, basicUser: AuthenticatedUser & { appPasswordName: string }): UserSession {
-  const { appPasswordName, ...user } = basicUser;
+function appPasswordSession(req: Request, basicUser: AuthenticatedUser & { appPasswordName: string; appPasswordId: string }): UserSession {
+  const { appPasswordName, appPasswordId, ...user } = basicUser;
   return {
     sessionId: 'app-password',
     user,
     expiresAt: new Date(Date.now() + 3600_000),
+    appPasswordId,
     ...(aiHeader(req) || isAiAppPasswordName(appPasswordName) ? { aiClient: true } : {}),
   };
 }

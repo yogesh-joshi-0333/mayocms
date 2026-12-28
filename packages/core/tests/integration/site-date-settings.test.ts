@@ -96,7 +96,7 @@ describe('timezone and date format settings drive site dates', () => {
 
   it('refuses a time zone that does not exist', async () => {
     const res = await send('PATCH', '/api/v1/settings', { timezone: 'Mars/Olympus' });
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(422);
     const settings = (await (await send('GET', '/api/v1/settings')).json()) as { data?: { timezone?: string }; timezone?: string };
     expect(settings.data?.timezone ?? settings.timezone).toBe('Asia/Kolkata');
   });

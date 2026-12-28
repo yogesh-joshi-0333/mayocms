@@ -66,7 +66,8 @@ const isProxy = (value: string) => {
   return version > 0 && more === undefined && (bits === undefined || (/^\d{1,3}$/.test(bits) && Number(bits) <= (version === 4 ? 32 : 128)));
 };
 
-const GROUPS: Group[] = [
+/** The admin groups; the settings registry (settings-registry.ts) derives its server entries from these. */
+export const SERVER_SETTING_GROUPS: Group[] = [
   {
     id: 'address',
     title: 'Site address',
@@ -95,7 +96,7 @@ const GROUPS: Group[] = [
       { key: 'SMTP_PASS', label: 'Password', type: 'secret', help: 'Some providers, such as Gmail, need an "app password" made for this, not your normal password.' },
       { key: 'SMTP_FROM', label: 'Send from', type: 'text', placeholder: 'hello@example.com', help: 'The sender people see. Your provider must allow this address.', check: (v) => (isEmail(v) ? null : 'Enter an email address.') },
     ],
-    check: (v) => (v.SMTP_HOST && v.SMTP_FROM === EnvSchema.shape.SMTP_FROM.parse(undefined) ? 'Send from: enter your own sender address.' : null),
+    check: (v) => (v.SMTP_HOST && v.SMTP_FROM === EnvSchema.shape.SMTP_FROM.parse(undefined) ? 'Send from (SMTP_FROM): enter your own sender address.' : null),
   },
   {
     id: 'storage',
@@ -115,10 +116,10 @@ const GROUPS: Group[] = [
       { key: 'BACKUP_S3_PREFIX', label: 'Backup folder', type: 'text', help: 'Folder inside the backup bucket.' },
     ],
     check: (v, hasSecret) => {
-      if (v.BACKUP_S3_BUCKET && v.BACKUP_S3_BUCKET === v.S3_BUCKET) return 'Backup bucket: use a different, private bucket. The media bucket is public.';
-      if (v.STORAGE_PROVIDER === 'vercel-blob' && !process.env.BLOB_STORE_ID) return 'Keep uploads: connect a Blob store to this project in Vercel first.';
+      if (v.BACKUP_S3_BUCKET && v.BACKUP_S3_BUCKET === v.S3_BUCKET) return 'Backup bucket (BACKUP_S3_BUCKET): use a different, private bucket. The media bucket is public.';
+      if (v.STORAGE_PROVIDER === 'vercel-blob' && !process.env.BLOB_STORE_ID) return 'Keep uploads (STORAGE_PROVIDER): connect a Blob store to this project in Vercel first.';
       if (v.STORAGE_PROVIDER !== 's3' && !v.BACKUP_S3_BUCKET) return null;
-      const missing = [['Endpoint', v.S3_ENDPOINT], ['Media bucket', v.STORAGE_PROVIDER !== 's3' || v.S3_BUCKET], ['Access key ID', v.S3_ACCESS_KEY_ID], ['Secret access key', hasSecret('S3_SECRET_ACCESS_KEY')]].filter(([, set]) => !set);
+      const missing = [['Endpoint (S3_ENDPOINT)', v.S3_ENDPOINT], ['Media bucket (S3_BUCKET)', v.STORAGE_PROVIDER !== 's3' || v.S3_BUCKET], ['Access key ID (S3_ACCESS_KEY_ID)', v.S3_ACCESS_KEY_ID], ['Secret access key (S3_SECRET_ACCESS_KEY)', hasSecret('S3_SECRET_ACCESS_KEY')]].filter(([, set]) => !set);
       return missing.length ? `Cloud storage also needs: ${missing.map(([label]) => label).join(', ')}.` : null;
     },
   },
@@ -141,6 +142,8 @@ const GROUPS: Group[] = [
       { key: 'LOGIN_RATE_LIMIT_MAX', label: 'Failed logins allowed', type: 'number', help: 'Per account and address, every 15 minutes. 0 turns the limit off, which lets anyone guess passwords without end.' },
       { key: 'PUBLIC_RATE_LIMIT_MAX', label: 'Form and comment requests per minute', type: 'number', help: 'Per visitor, also for password resets. 0 turns the limit off.' },
       { key: 'SEARCH_RATE_LIMIT_MAX', label: 'Searches per minute', type: 'number', help: 'Per visitor. 0 turns the limit off.' },
+      { key: 'AI_RATE_LIMIT_MAX', label: 'AI calls per minute', type: 'number', help: 'Per application password or user, for MCP and AI-flagged API calls. 0 turns the limit off.' },
+      { key: 'AI_RATE_LIMIT_DAILY_MAX', label: 'AI calls per day', type: 'number', help: 'The same AI calls per day. 0 turns the limit off.' },
       {
         key: 'TRUST_PROXY',
         label: 'Proxies in front of Mayo',
@@ -203,7 +206,7 @@ export async function refreshServerSettings(force = false): Promise<void> {
   const values: Record<string, string> = {};
   if (isSystemInstalled(getSiteDir())) {
     const stored = await readStored();
-    for (const group of GROUPS) {
+    for (const group of SERVER_SETTING_GROUPS) {
       for (const { key } of group.fields) {
         if (isLocked(group, key)) continue;
         if (stored.values[key] !== undefined) values[key] = stored.values[key];
@@ -222,7 +225,7 @@ export async function refreshServerSettings(force = false): Promise<void> {
 export async function listServerSettings() {
   await refreshServerSettings(true);
   const env = getEnvConfig();
-  return GROUPS.map(({ id, title, description, test, ...group }) => ({
+  return SERVER_SETTING_GROUPS.map(({ id, title, description, test, ...group }) => ({
     id,
     title,
     description,
@@ -238,18 +241,44 @@ export async function listServerSettings() {
 
 const Input = z.object({ values: z.record(z.string(), z.union([z.string().max(2000), z.number()])) });
 
-/** Saves one group. A secret that is left out stays; '' removes it. */
-export async function saveServerSettings(groupId: string, input: unknown): Promise<void> {
-  const group = GROUPS.find((g) => g.id === groupId);
-  if (!group) throw new ToolError('NOT_FOUND', 'There is no such group of settings.', 404);
-  const parsed = Input.safeParse(input);
-  if (!parsed.success) throw new ToolError('VALIDATION_ERROR', 'Invalid settings.', 400);
-  const stored = await readStored();
-  const env = getEnvConfig();
+/** Fields that say which account at another service a saved password belongs to. */
+const ACCOUNT_KEYS: Key[] = ['SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'S3_ENDPOINT', 'S3_ACCESS_KEY_ID'];
+
+/** The one write of the saved-settings row; callers build the whole next value first. */
+async function writeStored(next: Stored): Promise<void> {
+  const sql = await aiTables(getDatabase());
+  await sql.run("DELETE FROM mayo_ai_settings WHERE name = 'server'");
+  await sql.run("INSERT INTO mayo_ai_settings (name, value) VALUES ('server', ?)", [JSON.stringify(next)]);
+  await refreshServerSettings(true);
+}
+
+/** Puts one group's planned values into `next` (the default is not stored, so the site follows a later Mayo). */
+function applyPlanned(next: Stored, group: Group, values: Record<string, string>): void {
+  for (const { key, type } of group.fields) {
+    if (type === 'secret' || isLocked(group, key)) continue;
+    if (values[key] === defaultOf(key)) delete next.values[key];
+    else next.values[key] = values[key]!;
+  }
+}
+
+/**
+ * Validates one group's sent values against the values in use and returns what saving
+ * them would store — without writing. A secret that is left out stays; '' removes it.
+ * If an account field changes, that group's saved secrets are forgotten in the plan:
+ * a password belongs to the service and account it was entered for, and another
+ * account must never receive it. Save, import and import dry-run all plan through
+ * here, so a dry run refuses exactly what the import would refuse.
+ */
+function planGroupSave(
+  group: Group,
+  stored: Stored,
+  env: EnvConfig,
+  sentValues: Record<string, string | number | undefined>
+): { values: Record<string, string>; secrets: Record<string, string> } {
   const values: Record<string, string> = {};
   const newSecrets: Record<string, string> = {};
   for (const field of group.fields) {
-    const sent = parsed.data.values[field.key];
+    const sent = sentValues[field.key];
     if (field.type === 'secret') {
       if (sent !== undefined && !isLocked(group, field.key)) newSecrets[field.key] = String(sent);
       continue;
@@ -261,16 +290,14 @@ export async function saveServerSettings(groupId: string, input: unknown): Promi
     const value = String(sent).trim() || defaultOf(field.key);
     const shape = EnvSchema.shape[field.key].safeParse(value);
     const problem = /[\r\n\0]/.test(value) ? 'Enter one line.' : !shape.success ? (shape.error.issues[0]?.message ?? 'Invalid value.') : value ? (value === defaultOf(field.key) ? null : (field.check?.(value) ?? null)) : null;
-    if (problem) throw new ToolError('VALIDATION_ERROR', `${field.label}: ${problem}`, 400);
+    if (problem) throw new ToolError('VALIDATION_ERROR', `${field.label} (${field.key}): ${problem}`, 422, false, [{ path: field.key, message: problem }]);
     values[field.key] = field.key === 'SITE_URL' ? new URL(value).origin : value;
   }
   if (group.fields.every((f) => isLocked(group, f.key))) throw new ToolError('SET_BY_SERVER', "These settings are set in the server's environment, so they cannot be changed here.", 409);
 
   const secrets = { ...stored.secrets };
   if (group.account) {
-    // A saved password belongs to the service and account it was entered for; another one must not receive it.
-    const account: Key[] = ['SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'S3_ENDPOINT', 'S3_ACCESS_KEY_ID'];
-    if (group.fields.some((f) => account.includes(f.key) && (stored.values[f.key] ?? defaultOf(f.key)) !== values[f.key])) {
+    if (group.fields.some((f) => ACCOUNT_KEYS.includes(f.key) && (stored.values[f.key] ?? defaultOf(f.key)) !== values[f.key])) {
       for (const f of group.fields) delete secrets[f.key];
     }
   }
@@ -279,19 +306,21 @@ export async function saveServerSettings(groupId: string, input: unknown): Promi
     else delete secrets[key];
   }
   const problem = group.check?.(values, (key) => Boolean(secrets[key]));
-  if (problem) throw new ToolError('VALIDATION_ERROR', problem, 400);
+  if (problem) throw new ToolError('VALIDATION_ERROR', problem, 422, false, [{ path: group.id, message: problem }]);
+  return { values, secrets };
+}
 
+/** Saves one group. A secret that is left out stays; '' removes it. */
+export async function saveServerSettings(groupId: string, input: unknown): Promise<void> {
+  const group = SERVER_SETTING_GROUPS.find((g) => g.id === groupId);
+  if (!group) throw new ToolError('NOT_FOUND', 'There is no such group of settings.', 404);
+  const parsed = Input.safeParse(input);
+  if (!parsed.success) throw new ToolError('VALIDATION_ERROR', 'Invalid settings.', 422, false, parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
+  const stored = await readStored();
+  const { values, secrets } = planGroupSave(group, stored, getEnvConfig(), parsed.data.values);
   const next: Stored = { values: { ...stored.values }, secrets };
-  for (const { key, type } of group.fields) {
-    if (type === 'secret' || isLocked(group, key)) continue;
-    // The default is not stored, so the site follows a later Mayo with a better one.
-    if (values[key] === defaultOf(key)) delete next.values[key];
-    else next.values[key] = values[key]!;
-  }
-  const sql = await aiTables(getDatabase());
-  await sql.run("DELETE FROM mayo_ai_settings WHERE name = 'server'");
-  await sql.run("INSERT INTO mayo_ai_settings (name, value) VALUES ('server', ?)", [JSON.stringify(next)]);
-  await refreshServerSettings(true);
+  applyPlanned(next, group, values);
+  await writeStored(next);
 }
 
 /** What to do about a failed test email, with the mail server's own words after it. */
@@ -331,4 +360,100 @@ export async function testServerSettings(groupId: string, userEmail: string): Pr
     throw new ToolError('TEST_FAILED', 'Files can be saved, but visitors cannot see them. Allow public reading of the media bucket, or correct the public file address.', 502);
   }
   throw new ToolError('NOT_FOUND', 'There is nothing to test here.', 404);
+}
+
+/** Saved (non-secret) server values, for a settings export. Environment-locked values are not saved, so not exported. */
+export async function exportSavedServerSettings(): Promise<Record<string, string>> {
+  const stored = await readStored();
+  const known = new Set(SERVER_SETTING_GROUPS.flatMap((g) => g.fields.filter((f) => f.type !== 'secret').map((f) => f.key as string)));
+  return Object.fromEntries(Object.entries(stored.values).filter(([key]) => known.has(key)));
+}
+
+/**
+ * Plans an import of exported server values: every group is validated (field checks,
+ * the group's cross-field check, the account guard) into one next stored value, and
+ * nothing is written. A group the environment locks is skipped and named instead of
+ * failing the import. Throws the same 422 the import would throw, so the dry run and
+ * the import agree.
+ */
+async function planImport(values: Record<string, string>): Promise<{ next: Stored; applied: string[]; skippedLocked: string[] }> {
+  await refreshServerSettings(true);
+  const stored = await readStored();
+  const env = getEnvConfig();
+  const next: Stored = { values: { ...stored.values }, secrets: { ...stored.secrets } };
+  const applied: string[] = [];
+  const skippedLocked: string[] = [];
+  for (const group of SERVER_SETTING_GROUPS) {
+    const mine = Object.fromEntries(group.fields.filter((f) => f.type !== 'secret' && values[f.key] !== undefined).map((f) => [f.key, values[f.key]]));
+    if (!Object.keys(mine).length) continue;
+    if (group.fields.every((f) => isLocked(group, f.key))) {
+      skippedLocked.push(...Object.keys(mine));
+      continue;
+    }
+    // Guard compares against the saved account; secrets carry over from earlier groups in the plan.
+    const planned = planGroupSave(group, { values: stored.values, secrets: next.secrets }, env, mine);
+    applyPlanned(next, group, planned.values);
+    next.secrets = planned.secrets;
+    applied.push(...Object.keys(mine));
+  }
+  return { next, applied, skippedLocked };
+}
+
+/** Refuses an import file the import itself would refuse, changing nothing (the dry run). */
+export async function validateSavedServerSettingsImport(values: Record<string, string>): Promise<void> {
+  await planImport(values);
+}
+
+/**
+ * Applies exported server values all at once: every group is validated first and the
+ * saved settings are written in one write, so a file that is invalid in any group
+ * changes nothing — no half-applied import without a history entry to revert.
+ */
+export async function importSavedServerSettings(values: Record<string, string>): Promise<{ applied: string[]; skippedLocked: string[] }> {
+  const { next, applied, skippedLocked } = await planImport(values);
+  if (applied.length) await writeStored(next);
+  return { applied, skippedLocked };
+}
+
+
+/**
+ * Replaces all saved non-secret values with `values` (validated like a save).
+ * Only for reset/revert, where the snapshot came from this same site. The account
+ * guard applies here too: if the snapshot's mail/storage account differs from the
+ * account now saved (a reset clears it; reverting that reset brings the old one
+ * back), the group's saved secrets are forgotten, so a password entered for one
+ * account is never sent to another. Secrets whose account is unchanged stay.
+ * Everything is validated before the one write, so a refusal changes nothing.
+ */
+export async function replaceSavedServerSettings(values: Record<string, string>): Promise<{ skippedLocked: string[] }> {
+  const stored = await readStored();
+  const skippedLocked: string[] = [];
+  const nextValues: Record<string, string> = {};
+  const nextSecrets = { ...stored.secrets };
+  for (const group of SERVER_SETTING_GROUPS) {
+    const mine: Record<string, string> = {};
+    for (const field of group.fields) {
+      if (field.type === 'secret') continue;
+      const raw = values[field.key];
+      if (raw !== undefined && isLocked(group, field.key)) skippedLocked.push(field.key);
+      const value = (raw === undefined || isLocked(group, field.key) ? defaultOf(field.key) : raw.trim()) || defaultOf(field.key);
+      const shape = EnvSchema.shape[field.key].safeParse(value);
+      const problem = /[\r\n\0]/.test(value) ? 'Enter one line.' : !shape.success ? (shape.error.issues[0]?.message ?? 'Invalid value.') : value === defaultOf(field.key) ? null : (field.check?.(value) ?? null);
+      if (problem) throw new ToolError('VALIDATION_ERROR', `${field.label} (${field.key}): ${problem}`, 422, false, [{ path: field.key, message: problem }]);
+      mine[field.key] = field.key === 'SITE_URL' ? new URL(value).origin : value;
+      if (mine[field.key] !== defaultOf(field.key) && !isLocked(group, field.key)) nextValues[field.key] = mine[field.key]!;
+    }
+    if (group.account && !group.fields.every((f) => isLocked(group, f.key))) {
+      if (group.fields.some((f) => ACCOUNT_KEYS.includes(f.key) && (stored.values[f.key] ?? defaultOf(f.key)) !== mine[f.key])) {
+        for (const f of group.fields) delete nextSecrets[f.key];
+      }
+    }
+    const problem = group.check?.(mine, (key) => Boolean(nextSecrets[key]));
+    // A group back at its defaults (reset) must not fail its own cross-field check.
+    if (problem && Object.keys(mine).some((key) => mine[key] !== defaultOf(key as Key))) {
+      throw new ToolError('VALIDATION_ERROR', problem, 422, false, [{ path: group.id, message: problem }]);
+    }
+  }
+  await writeStored({ values: nextValues, secrets: nextSecrets });
+  return { skippedLocked };
 }

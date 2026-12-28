@@ -6,7 +6,7 @@ import { ConfigError } from '../../src/server/config/env.js';
 import { defineConfig, loadSiteConfig } from '../../src/server/config/site-config.js';
 import { formatStartupError } from '../../src/server/startup-errors.js';
 
-const KEYS = ['PORT', 'HOST', 'SITE_URL', 'DATABASE_CLIENT', 'DATABASE_URL', 'DATABASE_PATH', 'UPLOADS_DIR', 'LOG_LEVEL'];
+const KEYS = ['PORT', 'HOST', 'SITE_URL', 'DATABASE_CLIENT', 'DATABASE_URL', 'DATABASE_PATH', 'UPLOADS_DIR', 'LOG_LEVEL', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_FROM', 'STORAGE_PROVIDER', 'S3_ENDPOINT', 'S3_REGION', 'S3_BUCKET', 'S3_ACCESS_KEY_ID', 'S3_PUBLIC_URL', 'BACKUP_S3_BUCKET', 'BACKUP_S3_PREFIX'];
 
 describe('F7: mayo.config in the site folder', () => {
   let siteDir: string;
@@ -64,6 +64,33 @@ export default config;\n`
     expect(message).toMatch(/port: /);
     expect(message).toMatch(/themee/);
     expect(process.env.PORT).toBeUndefined();
+  });
+
+  it('loads typed mail and storage settings; secrets have no config field (156)', async () => {
+    writeFileSync(
+      join(siteDir, 'mayo.config.mjs'),
+      `export default { mail: { host: 'smtp.example.com', port: 465, user: 'mailer', from: 'site@example.com' },
+        storage: { provider: 's3', endpoint: 'https://s3.example.com', region: 'eu-central-1', bucket: 'media', accessKeyId: 'id', backupBucket: 'backups' } };\n`
+    );
+    await loadSiteConfig(siteDir);
+    expect(process.env.SMTP_HOST).toBe('smtp.example.com');
+    expect(process.env.SMTP_PORT).toBe('465');
+    expect(process.env.SMTP_FROM).toBe('site@example.com');
+    expect(process.env.STORAGE_PROVIDER).toBe('s3');
+    expect(process.env.S3_BUCKET).toBe('media');
+    expect(process.env.BACKUP_S3_BUCKET).toBe('backups');
+  });
+
+  it('rejects a bad mail/storage config and a public backup bucket with the field named', async () => {
+    writeFileSync(join(siteDir, 'mayo.config.mjs'), `export default { mail: { from: 'not-an-email' }, storage: { bucket: 'media', backupBucket: 'media' } };\n`);
+    const err = await loadSiteConfig(siteDir).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ConfigError);
+    expect((err as ConfigError).issues.join(' ')).toMatch(/mail\.from/);
+    expect((err as ConfigError).issues.join(' ')).toMatch(/storage\.backupBucket/);
+    writeFileSync(join(siteDir, 'mayo.config.mjs'), `export default { mail: { password: 'x' } };\n`);
+    const secretErr = await loadSiteConfig(siteDir).catch((e: unknown) => e);
+    expect(secretErr).toBeInstanceOf(ConfigError);
+    expect((secretErr as ConfigError).issues.join(' ')).toMatch(/password/);
   });
 
   it('reports a config file that cannot be loaded', async () => {
