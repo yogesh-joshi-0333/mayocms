@@ -41,12 +41,19 @@ The [theme file editor](/docs/themes/visual-editor/#theme-file-editor) is for su
 ## Accounts and sign-in
 
 - Passwords are hashed with Argon2id. Session tokens are stored as SHA-256 hashes.
-- Passkeys are checked against your configured address (`PASSKEY_ORIGINS` or `SITE_URL`), never against the request's `Host` header.
-- Two-factor login with an authenticator app is optional. Turning it off needs the current password. Passkey and application-password sign-ins skip it.
+- Passkeys are checked against your configured address (`PASSKEY_ORIGINS` or `SITE_URL`), never against the request's `Host` header. Mayo does not verify passkey attestation statements (which authenticator model made the key), so any authenticator is accepted; the sign-in itself is still checked cryptographically.
+- Two-factor login with an authenticator app is optional. Turning it off needs the current password. Passkey and application-password sign-ins skip it. The two-factor secret is encrypted with `MAYO_SECRET_KEY` from `.env` (written there at install); if that key is missing, the secret is stored unencrypted in the database, so keep the key set and back up `.env` separately from the database.
 - Lost the phone? Run `npm run cli -- user:reset-2fa <username>`.
 - Writes made with a session cookie must come from your own site (CSRF protection).
 
 See [Users and roles](/docs/basics/users-and-roles/).
+
+## Uploads
+
+- Files are checked by their content, not their name or the type the browser claims. Accepted: JPEG, PNG, WebP, GIF, AVIF, PDF, MP3 and M4A. SVG is refused, because an SVG can carry script.
+- Picture originals are re-encoded without camera metadata (EXIF, including GPS position); GIF and WebP keep their animation. Audio files are stored as uploaded, so MP3/M4A tags (title, artist, cover) stay in the file — remove anything private before uploading.
+- PDFs with active content (JavaScript, launch actions, embedded files, XFA forms and similar) or data appended after the end marker are refused, unless the server sets `MAYO_ALLOW_PDF_ACTIONS=1`.
+- Uploaded files are served with `X-Content-Type-Options: nosniff`; images also carry a sandbox content-security policy, and PDFs open inline in the browser viewer. When uploads live in S3-compatible storage instead, those headers are the storage provider's to set.
 
 ## Rate limits
 
