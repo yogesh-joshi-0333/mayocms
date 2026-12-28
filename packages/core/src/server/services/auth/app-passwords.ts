@@ -74,7 +74,7 @@ export async function revokeApplicationPassword(db: MayoDB, userId: string, id: 
 export async function verifyBasicAuthAppPassword(
   db: MayoDB,
   authHeader: string | undefined
-): Promise<(AuthenticatedUser & { appPasswordName: string }) | null> {
+): Promise<(AuthenticatedUser & { appPasswordName: string; appPasswordId: string }) | null> {
   if (!authHeader || !authHeader.startsWith('Basic ')) return null;
   let decoded = '';
   try {
@@ -123,6 +123,7 @@ export async function verifyBasicAuthAppPassword(
     roleId: user.roleId,
     permissions: await getPermissionsForRole(db, user.roleId),
     appPasswordName: match.name,
+    appPasswordId: match.id,
   };
 }
 

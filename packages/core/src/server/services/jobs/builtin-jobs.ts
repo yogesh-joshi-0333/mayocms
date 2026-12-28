@@ -16,6 +16,9 @@ import { deliverWebhookJob } from '../webhooks/webhook-service.js';
 import { runRevocationCheck, scheduleNextRevocationJob } from '../marketplace/revocations.js';
 import { runExternalLinkCheck, scheduleNextLinkCheck } from '../content/link-checker.js';
 import { registerJobHandler, setJobRetryPolicy } from './job-queue.js';
+import { getDatabase } from '../../db/client.js';
+import { getSiteDir } from '../../config/paths.js';
+import { expireProposals, scheduleProposalExpiry } from '../ai/proposals.js';
 
 /** Webhook delivery retry delays: 1m, 5m, 30m, 2h, 12h (6 attempts total). */
 export const WEBHOOK_RETRY_DELAYS_MS = [60_000, 300_000, 1_800_000, 7_200_000, 43_200_000];
@@ -48,6 +51,16 @@ export function registerBuiltinJobHandlers(): void {
       await runExternalLinkCheck(db);
     } finally {
       await scheduleNextLinkCheck(db);
+    }
+  });
+
+  registerJobHandler('ai:expire-proposals', async (_payload, db) => {
+    try {
+      const conn = getDatabase(process.env.DATABASE_PATH ?? join(getSiteDir(), 'data', 'mayo.db'));
+      await expireProposals(conn);
+    } finally {
+      // Daily sweep; lazy expiry on read covers a missed run.
+      await scheduleProposalExpiry(db);
     }
   });
 

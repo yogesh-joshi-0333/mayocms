@@ -23,17 +23,19 @@ interface Proposal {
   note: string | null;
   backup: string | null;
   createdAt: string;
+  expiresAt?: string;
   reviewedAt: string | null;
 }
 
-const STATUSES = ['pending', 'applied', 'rejected', 'stale', 'undone', ''] as const;
-const STATUS_LABEL: Record<string, string> = { pending: 'Pending', applied: 'Applied', rejected: 'Rejected', stale: 'Stale', undone: 'Undone', applying: 'Applying', '': 'All' };
+const STATUSES = ['pending', 'applied', 'rejected', 'stale', 'undone', 'expired', ''] as const;
+const STATUS_LABEL: Record<string, string> = { pending: 'Pending', applied: 'Applied', rejected: 'Rejected', stale: 'Stale', undone: 'Undone', expired: 'Expired', applying: 'Applying', '': 'All' };
 const STATUS_CLASS: Record<string, string> = {
   pending: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
   applied: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
   rejected: 'bg-slate-500/15 text-slate-300 border-slate-500/30',
   stale: 'bg-red-500/15 text-red-300 border-red-500/30',
   undone: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+  expired: 'bg-slate-500/15 text-slate-400 border-slate-500/30',
 };
 
 const show = (v: unknown) => (v === null || v === undefined ? '—' : typeof v === 'string' ? v : JSON.stringify(v, null, 2));

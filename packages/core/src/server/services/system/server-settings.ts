@@ -141,6 +141,8 @@ const GROUPS: Group[] = [
       { key: 'LOGIN_RATE_LIMIT_MAX', label: 'Failed logins allowed', type: 'number', help: 'Per account and address, every 15 minutes. 0 turns the limit off, which lets anyone guess passwords without end.' },
       { key: 'PUBLIC_RATE_LIMIT_MAX', label: 'Form and comment requests per minute', type: 'number', help: 'Per visitor, also for password resets. 0 turns the limit off.' },
       { key: 'SEARCH_RATE_LIMIT_MAX', label: 'Searches per minute', type: 'number', help: 'Per visitor. 0 turns the limit off.' },
+      { key: 'AI_RATE_LIMIT_MAX', label: 'AI calls per minute', type: 'number', help: 'Per application password or user, for MCP and AI-flagged API calls. 0 turns the limit off.' },
+      { key: 'AI_RATE_LIMIT_DAILY_MAX', label: 'AI calls per day', type: 'number', help: 'The same AI calls per day. 0 turns the limit off.' },
       {
         key: 'TRUST_PROXY',
         label: 'Proxies in front of Mayo',

@@ -76,7 +76,7 @@ Every plugin or theme ZIP is scanned for patterns that look unsafe (network call
 
 ## Rate Limits and Reverse Proxies
 
-- Password login is limited per IP and per account (`LOGIN_RATE_LIMIT_MAX`). Comment and form submission, passkey login, setup and password reset share `PUBLIC_RATE_LIMIT_MAX` (per minute per IP); search uses `SEARCH_RATE_LIMIT_MAX`.
+- Password login is limited per IP and per account (`LOGIN_RATE_LIMIT_MAX`). Comment and form submission, passkey login, setup and password reset share `PUBLIC_RATE_LIMIT_MAX` (per minute per IP); search uses `SEARCH_RATE_LIMIT_MAX`. AI clients (MCP and AI-flagged API calls) are limited per application password or user by `AI_RATE_LIMIT_MAX` (per minute) and `AI_RATE_LIMIT_DAILY_MAX` (per day); at most 50 AI proposals may be pending and they expire after 14 days.
 - **Behind nginx, Caddy or a load balancer, set `TRUST_PROXY`** (e.g. `1` for one proxy hop). Without it, every visitor appears as the proxy's IP and shares one rate-limit budget. Leave it empty when Mayo is reachable directly, otherwise clients could spoof `X-Forwarded-For`.
 
 ## Deployment Scope

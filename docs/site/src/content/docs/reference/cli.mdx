@@ -98,6 +98,11 @@ Generators never overwrite a file unless you pass `--force`.
 | `ai "<prompt>" [--user <login>] [--json]` | Ask the built-in AI assistant |
 | `ai:tool` | List AI tools |
 | `ai:tool <name> [--json '{…}'] [--user <login>] [--ai]` | Run one AI tool; `--ai` runs it as an AI client (policy applies) |
+| `ai:tools` | List AI tools (same as `ai:tool`) |
+| `ai:call <name> [--json '{…}'] [--user <login>] [--ai]` | Run one AI tool (same as `ai:tool <name>`) |
+| `ai:proposals [--status <status>] [--limit <n>]` | List AI proposals (default: pending) |
+| `ai:policy [<off\|read\|proposals\|direct>]` | Show the AI policy, or set the site mode |
+| `ai:audit [--limit <n>]` | Show the newest AI audit log entries |
 
 ## Marketplace
 
